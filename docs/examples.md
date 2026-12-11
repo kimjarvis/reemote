@@ -327,18 +327,24 @@ sub-directory. Pick a page from the navigation, or start from this table:
     apply for real after the dry pass, so review the plan before running them),
     the
     `docker_compose_v2` examples guard on `SUPPORTED_FAMILIES` —
-    Ubuntu only (their sibling `provision_docker_compose_v2.py` installs the
-    archive's `docker.io` and `docker-compose-v2` packages, enables the `docker`
+    `Ubuntu` and `RedHat` (their sibling `provision_docker_compose_v2.py` installs the
+    family's Docker engine and Compose plugin — the archive's `docker.io` and
+    `docker-compose-v2` pair on Ubuntu, the vendor CE set on RedHat — enables the `docker`
     unit, and seeds the `/srv/app` compose project — `compose.yaml`, its
     `compose.prod.yaml` overlay and the `manage.py` stub — that the examples
-    document as pre-existing; every non-Ubuntu host is skipped with a visible
-    reason). The helper is itself family-keyed and already carries a RedHat arm —
-    the vendor CE stable channel written with `dnf.repo` under the example's own
+    document as pre-existing; every other host is skipped with a visible
+    reason). The helper is itself family-keyed: its RedHat arm writes the vendor CE stable
+    channel with `dnf.repo` under the example's own
     repository id (not the vendor `docker-ce-stable`, which the docker role's
-    downloaded repo file already declares) plus the CE package set, gated behind
+    downloaded repo file already declares — the article suite drives that role
+    directly, its `provision_docker_compose_v2.py`/`deprovision_docker_compose_v2.py`
+    pair installing and handing back the vendor set over both families, and the
+    two designs coexist on one host without declaring the channel twice) plus
+    the CE package set, gated behind
     a read-only `modprobe xt_addrtype` capability probe
-    that sets aside an EL10 altarch kernel before any package is sent — which no
-    example reaches until its `SUPPORTED_FAMILIES` tuple widens, and whose
+    that sets aside an EL10 altarch kernel before any package is sent — which
+    every consumer script now forwards through `drop_blocked` instead of
+    failing on the missing binary — and whose
     teardown `deprovision_docker_compose_v2.py` mirrors table for table. The
     operation examples apply for real after the
     dry plan, so review the plan before running them), the

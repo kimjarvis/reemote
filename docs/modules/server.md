@@ -241,17 +241,19 @@ maps it to `None` so a missing user never masquerades as a path. `Hostname`
 takes no arguments: it runs `uname -n` and returns the server's hostname
 string (e.g. `my-host.net`), mirroring the baseline's `server.Hostname`; the
 first non-blank line is the answer and empty output (the command failed)
-reads as `""`, just like `Arch`. `Fqdn` takes no arguments: it runs
-`hostname -f 2>/dev/null || true` and returns the fully qualified domain name
-the host's own resolver canonicalizes its hostname to (e.g. `my-host.net`) —
-Ansible's `ansible_fqdn` counterpart. Where `Hostname` reports what the kernel
-calls itself, this is the spelling every local mapping and DNS lookup answers
-to; the two differ on a host whose kernel name is the short label and whose
-FQDN lives only in `/etc/hosts`. `hostname -f` exits non-zero when the name
-does not resolve, and a failed read must be data (the `hosts` role falls back
-to the kernel name) rather than a raised error, so the command is guarded with
-`|| true` and empty output reads as `""`, just like `Arch`. The `hosts` role
-reads both spellings to derive its default-route line (D10).
+reads as `""`, just like `Arch`. `Fqdn` takes no arguments: it runs a guarded
+`hostname -f 2>/dev/null || uname -n` probe and returns the fully qualified
+domain name the host's own resolver canonicalizes its hostname to (e.g.
+`my-host.net`) — an original reemote fact giving Ansible's `ansible_fqdn`
+parity. Where `Hostname` reports what the kernel calls itself, this is the
+spelling every local mapping and DNS lookup answers to; the two differ on a
+host whose kernel name is the short label and whose FQDN lives only in
+`/etc/hosts`. `hostname -f` exits non-zero when the name does not resolve,
+so the `|| uname -n` fallback answers instead — the name Ansible's pipeline
+takes from `ansible_nodename` — and only when both spellings fail does the
+read come back `""`, just like `Hostname`. The `hosts` role reads it beside
+`Hostname` to derive its default-route line (D10) and the `fail2ban` role
+reads it for the sender default (D2).
 `InitSystem` takes no arguments: it runs a
 guarded PID 1 probe — the `/run/systemd/system` runtime marker systemd itself
 uses, the `/sbin/openrc` binary marker, `/proc/1/comm`, the resolved

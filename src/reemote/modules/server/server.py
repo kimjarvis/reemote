@@ -13,12 +13,14 @@
 # ``/etc/fstab`` lines keyed by mount point, device for a ``none`` swap
 # line), ``FipsEnabled``
 # (whether the kernel is running in FIPS mode, from
-# ``/proc/sys/crypto/fips_enabled``), ``Groups`` (the
+# ``/proc/sys/crypto/fips_enabled``), ``Fqdn`` (the server's fully qualified
+# domain name, ``hostname -f`` with a ``uname -n`` fallback), ``Groups`` (the
 # group names listed in ``/etc/group``), ``GroupDetails`` (the same file
 # keyed by name with each group's ``gid`` and members, backing
 # ``server.group``'s gid reconciliation), ``HasGui`` (whether a known
 # desktop-session binary is installed), ``Home`` (a user's home directory, resolved by shell
-# tilde expansion), ``Hostname`` (the server's hostname from ``uname -n``),
+# tilde expansion), ``Hostname`` (the server's
+# hostname from ``uname -n``),
 # ``Kernel`` (the kernel name from ``uname -s``), ``KernelModules`` (the
 # loaded kernel modules from ``/proc/modules``),
 # ``KernelVersion`` (the kernel release from ``uname -r``),
@@ -1069,7 +1071,7 @@ class Fqdn:
     **Commands:**
 
     ```bash
-    hostname -f 2>/dev/null || true
+    hostname -f 2>/dev/null || uname -n
     ```
 
     **Returns:**
@@ -1094,12 +1096,15 @@ class Fqdn:
     # local mapping and DNS lookup answers to -- the two differ on a host
     # whose kernel name is the short label and whose FQDN lives only in
     # ``/etc/hosts``. ``hostname -f`` exits non-zero when the name does not
-    # resolve, and a failed read must be data (the hosts role falls back to
-    # the kernel name) rather than a raised error, so the command is guarded
-    # with ``|| true`` and empty output reads as ``""``, like ``Arch``.
+    # resolve, so the command is guarded with ``|| uname -n``: an unresolvable
+    # host answers with its kernel name -- what Ansible's pipeline resolves to
+    # from ``ansible_nodename``, and what the ``hosts`` role has already read
+    # through ``Hostname``, so its dotted test is unaffected. Only when both
+    # spellings fail does the read come back ``""``: a failed probe is data,
+    # never a raised error.
 
     #: Shell used to gather the FQDN over SSH.
-    COMMAND = "hostname -f 2>/dev/null || true"
+    COMMAND = "hostname -f 2>/dev/null || uname -n"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str:

@@ -3,10 +3,10 @@
 
 """Install CrowdSec and WireGuard from each family's own repository; elevate nothing.
 
-The bootstrap is the one script of this article whose work genuinely differs by
-family, so it dispatches rather than assuming. CrowdSec publishes a single set of
-packages for every distribution through packagecloud, and each package manager
-names the same repository in its own grammar:
+Provisioning is the one step of this article whose work genuinely differs by
+family, so this script dispatches rather than assuming. CrowdSec publishes a
+single set of packages for every distribution through packagecloud, and each
+package manager names the same repository in its own grammar:
 
 * **Ubuntu** -- ``apt`` reads one-line ``sources.list`` entries, which cannot
   carry a key, so the reviewed ASCII-armored key must land in its own
@@ -36,9 +36,12 @@ Alpine is absent from the fleet entirely: the inventory loader rejects the entry
 rather than contacting a host where CrowdSec ships only in ``testing`` and
 ``wg-quick`` has no systemd unit.
 
+:mod:`crowdsec_deprovision` is this script's teardown twin: it removes the
+``reemote-crowdsec`` repository and keyring written here along with the packages.
+
 Run it with::
 
-    uv run python examples/articles/crowdsec/crowdsec_bootstrap.py
+    uv run python examples/articles/crowdsec/crowdsec_provision.py
 """
 
 import asyncio

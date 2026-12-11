@@ -42,6 +42,15 @@ NO_FLEET = "No CrowdSec fleet hosts in the inventory; nothing to do."
 CREDENTIALS = "/etc/crowdsec/reemote-agent.yaml"
 ACQUIS = "/etc/crowdsec/reemote-acquis.yaml"
 ACQUIS_DIR = "/etc/crowdsec/reemote-acquis.d"
+CONFIG_LOCAL = "/etc/crowdsec/config.yaml.local"
+HUB_CREDENTIALS_LOCAL = "/etc/crowdsec/local_api_credentials.yaml.local"
+
+# The two ordering drop-ins the article writes, named here so the teardown
+# removes exactly what the hub and bouncer steps installed.
+CROWDSEC_DROPIN = "/etc/systemd/system/crowdsec.service.d/reemote-wireguard.conf"
+BOUNCER_DROPIN = (
+    "/etc/systemd/system/crowdsec-firewall-bouncer.service.d/reemote-wireguard.conf"
+)
 
 # The fleet's supported inventory families. Both get the same vendor engine from
 # packagecloud, the same root-owned ``/etc/crowdsec`` layout and the same
@@ -190,7 +199,7 @@ def detection_config(host, hub):
             files.install,
             name="Point hub client at private LAPI",
             content=f"url: {lapi_url(hub)}\n",
-            dest="/etc/crowdsec/local_api_credentials.yaml.local",
+            dest=HUB_CREDENTIALS_LOCAL,
             user="root",
             group="root",
             mode="0644",
@@ -208,7 +217,7 @@ def detection_config(host, hub):
     yield op(
         files.install,
         name="Configure CrowdSec role",
-        dest="/etc/crowdsec/config.yaml.local",
+        dest=CONFIG_LOCAL,
         content=content,
         mode="0644",
         user="root",
@@ -242,7 +251,7 @@ def detection_config(host, hub):
     yield op(
         files.install,
         name="Order CrowdSec after the tunnel",
-        dest="/etc/systemd/system/crowdsec.service.d/reemote-wireguard.conf",
+        dest=CROWDSEC_DROPIN,
         content=f"[Unit]\nRequires=wg-quick@{INTERFACE}.service\nAfter=wg-quick@{INTERFACE}.service\n",
         mode="0644",
         user="root",

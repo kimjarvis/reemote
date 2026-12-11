@@ -1120,12 +1120,13 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**crowdsec_agents.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_agents.py) |  | ✅ |  |  |  |  |  |
 | [**crowdsec_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_article_common.py) |  |  |  |  |  |  |  |
-| [**crowdsec_bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_bootstrap.py) |  |  |  |  |  |  |  |
 | [**crowdsec_bouncers.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_bouncers.py) |  |  |  |  |  |  |  |
 | [**crowdsec_decisions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_decisions.py) |  |  |  |  |  | ✅ |  |
+| [**crowdsec_deprovision.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_deprovision.py) |  |  |  |  |  |  |  |
 | [**crowdsec_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_hello.py) |  | ✅ |  |  |  | ✅ |  |
 | [**crowdsec_hub.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_hub.py) |  |  |  |  |  | ✅ |  |
 | [**crowdsec_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_inspect.py) |  | ✅ |  |  |  | ✅ |  |
+| [**crowdsec_provision.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_provision.py) |  |  |  |  |  |  |  |
 | [**crowdsec_tunnel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_tunnel.py) |  | ❌ |  |  |  |  |  |
 | [**fail2ban_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_article_common.py) |  |  |  |  |  |  |  |
 | [**fail2ban_bans.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_bans.py) |  |  |  |  |  |  | ❌ |

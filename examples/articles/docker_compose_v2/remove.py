@@ -6,8 +6,8 @@
 One ``docker_compose_v2.compose`` request with ``present=False``,
 ``remove_volumes=False`` and ``remove_orphans=True`` brings the project's
 containers and network down while deliberately keeping its named data volume,
-so the stack can be redeployed without losing state. It is ``sudo`` and guarded
-``when=is_ubuntu``.
+so the stack can be redeployed without losing state. It is ``sudo`` and
+guarded ``when=is_docker_host``.
 
 Run it with::
 
@@ -28,7 +28,7 @@ from compose_article_common import (
     PROJECT_DIRECTORY,
     PROJECT_NAME,
     execute,
-    is_ubuntu,
+    is_docker_host,
     parse_args,
 )
 
@@ -44,7 +44,7 @@ def deploy(host):
         remove_volumes=False,
         remove_orphans=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
 
 

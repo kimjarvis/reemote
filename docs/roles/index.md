@@ -33,7 +33,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The seventy-one roles group by what they configure. The [catalogue](#the-catalogue)
+The eighty-one roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -43,6 +43,7 @@ and outputs.
 | --- | --- |
 | [apache](apache.md) | Apache httpd — apt or dnf install, ports, mods (Debian symlinks, RedHat `LoadModule` stubs), rendered vhosts, service state, one restart handler |
 | [apache_php_fpm](apache_php_fpm.md) | Apache PHP-FPM — the `proxy.load`/`proxy_fcgi.load` enable symlinks and the gated `restart apache` handler |
+| [caddy](caddy.md) | Caddy — the `sha512`-pinned GitHub release tarball unpacked and the binary installed into place behind a version probe, the service account and config/cert/log directories, a `Caddyfile`, the Jinja2-rendered `caddy.service` unit, the optional `cap_net_bind_service` `getcap`/`setcap` grant, and two handlers (`Restart caddy` and `Reload caddy`) |
 | [nginx](nginx.md) | nginx — the optional official PPA, vhosts, a `nginx -t`-validated `nginx.conf`, service state, two handler channels |
 | [haproxy](haproxy.md) | HAProxy — the one `haproxy` package (apt or dnf), the Debian `ENABLED=1` line behind a `FileExists` gate, a `haproxy -c`-validated `haproxy.cfg` with its mode companion, service state, one restart handler |
 | [passenger](passenger.md) | Passenger — the Phusion key and apt repository, `nginx` plus `libnginx-mod-http-passenger`, the module enable symlink, the CPU-count-fed `nginx.conf` and one application vhost, one restart handler |
@@ -117,6 +118,7 @@ and outputs.
 | [gitlab](gitlab.md) | GitLab CE — the dependencies and the vendor repository run through its own `script.deb.sh`/`script.rpm.sh` (apt or dnf by family), the optional version pin, the fact-gated bootstrap reconfigure, the optional self-signed certificate, the rendered `/etc/gitlab/gitlab.rb` and one command handler |
 | [aws_inspector](aws_inspector.md) | AWS Inspector — the vendor installer fetched control-side and run behind its own `creates:` gate, the opt-in `/etc/init.d/awsagent.env` proxy fragment with its restart handler, and the unit's running/enabled state |
 | [munin_node](munin_node.md) | Munin node — the family's package (`apt`, or `dnf` scoped with `enablerepo=epel`), the two rendered files each with its metadata companion, plugins installed from a controller-side file or a control-fetched URL, one symlink per enabled plugin, the service and one restart handler |
+| [tailscale](tailscale.md) | Tailscale — the vendor package repository (the apt tree keyed by the Ubuntu release codename, the RPM tree by the enterprise-linux major), the client package, the `tailscaled` unit, the authenticated `tailscale up` connect and the closing status read, or the `state: absent` teardown |
 
 ### Base system
 
@@ -124,9 +126,14 @@ and outputs.
 | --- | --- |
 | [hosts](hosts.md) | Hostname and hosts file — the rendered `/etc/hostname` and `/etc/hosts` (loopback, default-route, additional entries, the IPv6 block), each with its metadata companion |
 | [swap](swap.md) | Swap file — the `/etc/fstab` entry, the file built at the wanted size (`dd`, `0600`, `mkswap`), activated and deactivated around removals and resizes, and `vm.swappiness` in a sysctl drop-in |
+| [zfs](zfs.md) | OpenZFS — the repository and packages, the kernel module with its `modules-load.d` pin, the modprobe, default-zfs and IO-scheduler udev files, the declared pools, volumes and filesystems, the eight units with the scrub and trim timers, and two shell handlers |
 | [systemd](systemd.md) | systemd units — the load path, the rendered unit or drop-in file, the two reload handlers, each unit's running and enabled state, and the opt-in uninstall |
+| [systemd_journald](systemd_journald.md) | journald — the `systemd` package, both journal units running and enabled, the drop-in directory and the persistent or volatile store (2755, `systemd-journal`) behind a `systemd-tmpfiles` act barrier, the settings-tuple `[Journal]` drop-in, and one restart handler over both units |
+| [systemd_networkd](systemd_networkd.md) | systemd-networkd — the family's distro packages, `/etc/systemd/network`, the optional `resolved.conf`, every `.netdev`/`.link`/`.network` unit rendered as plain Python, and the four handlers behind one `configure done` checkpoint |
 | [nut_client](nut_client.md) | NUT client — the one `nut-client` package (apt, or dnf from EPEL), the `MONITOR` line in the family's `upsmon.conf` and `MODE=netclient` in its `nut.conf`, each a `files.transform` with its `0640` mode companion, the unit started and enabled, one restart handler |
+| [netplan](netplan.md) | netplan — the `netplan.io` deb (or EPEL's `netplan` RPM via an `epel-release`-first transaction), the deep-merged YAML drop-in written `0600`, the tunnel `ip_forward` sysctl, and the `generate`/`apply` handler chain as data-carrying `act` barriers inside the default cloud-init backup/rollback recovery block |
 | [backup](backup.md) | Rsync backups — the `backup_user` home directory, the rendered `backup.sh` and `backup-exclude.txt` each with its attribute companion, the named cron entry in the table the login user or `root` owns, and an optional `/etc/ssh/ssh_known_hosts` line |
+| [logrotate](logrotate.md) | Log rotation — the package, the rendered `/etc/logrotate.conf`, one `/etc/logrotate.d/<name>` file per managed entry and the removal of the `absent` ones, the `logrotate.timer` unit's state and its hourly drop-in, with the `daemon-reload` the Ansible task never ran |
 
 ### Security and certificates
 
@@ -137,7 +144,10 @@ and outputs.
 | [clamav](clamav.md) | ClamAV — the family's packages (apt trio or dnf quartet), the install-gated `freshclam` run, the daemon-config edits, both units, RedHat's `clamd-freshclam.service` unit with its gated reload, and one restart handler |
 | [firewall](firewall.md) | iptables firewall — the once-per-machine flush gate, the rendered `/etc/firewall.bash` script and its unit, service state, one restart handler |
 | [certbot](certbot.md) | Certbot — the family's package install (apt by release, or dnf behind the RedHat `crb` setup), the configured certificates (standalone or webroot) and the renewal cron entry |
+| [step_ca](step_ca.md) | Step CA — the `step`/`step-ca` release archives fetched and digest-verified control-side, the service account and password file, the `STEPPATH` layout with its `.step` symlink, the one-time `step ca init`, the rendered unit and one restart handler |
 | [htpasswd](htpasswd.md) | htpasswd — the family's Apache utilities (`apache2-utils` or `httpd-tools`) and `name:hash` entries in root-owned password files, merged by a verify-then-keep read with control-side `$apr1$`/`{SHA}` hashing |
+| [fail2ban](fail2ban.md) | fail2ban — the family's package pair (apt, or dnf with `fail2ban-firewalld`), the per-option `ini_file` loops into `fail2ban.local`, `jail.local` and `action.d/<action>.local` each with its `0640` mode companion, the auth-log file, the started/enabled unit, and one restart handler behind the sender's `Fqdn` read |
+| [wireguard](wireguard.md) | WireGuard VPN — the family's package install (apt `wireguard` plus the obsolete DKMS removal, or dnf `wireguard-tools`) and the kernel module, the keypair generated and preserved on the target, the secret-free spool-and-insert config rendered from typed peers, the `wg-quick@<iface>` unit state, and one two-arm syncconf/restart handler |
 
 ### Accounts
 
@@ -195,6 +205,7 @@ and outputs.
 | [node_exporter](node_exporter.md) | [`geerlingguy.node_exporter`](https://github.com/geerlingguy/ansible-role-node_exporter) | Ubuntu, RedHat | 3 fresh (4 resolving `latest`) / 3 converged (both families) | none | no | 1 |
 | [ruby](ruby.md) | [`geerlingguy.ruby`](https://github.com/geerlingguy/ansible-role-ruby) | Ubuntu, RedHat | 2 (both families; the dnf half carries one more wave-0 request) | none | no | 1 |
 | [apache_php_fpm](apache_php_fpm.md) | [`geerlingguy.apache-php-fpm`](https://github.com/geerlingguy/ansible-role-apache-php-fpm) | Ubuntu | 2 fresh / 1 converged | none | no | 1 |
+| [caddy](caddy.md) | [`mholt/caddy-ansible`](https://github.com/mholt/caddy-ansible) | Ubuntu, RedHat | 3 fresh (4 resolving `latest`, 5 with a `setcap` read) / 3 converged (both families) | none | **yes** | 1 |
 | [clamav](clamav.md) | [`geerlingguy.clamav`](https://github.com/geerlingguy/ansible-role-clamav) | Ubuntu, RedHat | 4 fresh / 2 converged; RedHat 5 fresh / 3 converged (4 when the packages are already installed) | none | no | 1 |
 | [mailhog](mailhog.md) | [`geerlingguy.mailhog`](https://github.com/geerlingguy/ansible-role-mailhog) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
 | [supervisor](supervisor.md) | [`geerlingguy.supervisor`](https://github.com/geerlingguy/ansible-role-supervisor) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
@@ -228,6 +239,15 @@ and outputs.
 | [backup](backup.md) | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [php_pgsql](php_pgsql.md) | [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the family's binary is absent) | none | no | 1 |
+| [fail2ban](fail2ban.md) | [`robertdebock.fail2ban`](https://github.com/robertdebock/ansible-role-fail2ban) | Ubuntu, RedHat | 3 fresh / 2 converged (2 / 1 with `sender` set) | none | no | 1 |
+| [logrotate](logrotate.md) | [`robertdebock.logrotate`](https://github.com/robertdebock/ansible-role-logrotate) | Ubuntu, RedHat, Alpine | `1` on every pass, all three families — no barrier at all | none | **yes** | 1 |
+| [wireguard](wireguard.md) | [`githubixx.wireguard`](https://github.com/githubixx/ansible-role-wireguard) | Ubuntu, RedHat | 4 fresh / 3 converged (Ubuntu); RedHat 4 fresh / 4 converged — the dnf metadata refresh is stateless | `WireguardOutputs(interface, public_key)` | no | 1 |
+| [netplan](netplan.md) | [`mrlesmithjr/ansible-netplan`](https://github.com/mrlesmithjr/ansible-netplan) | Ubuntu, RedHat | recovery 6 fresh / 4 converged; no-recovery 2 fresh / 1 converged | none | **yes** | 2 |
+| [systemd_journald](systemd_journald.md) | [`linux-system-roles/journald`](https://github.com/linux-system-roles/journald) | Ubuntu, RedHat | 3 fresh / 2 converged (both families) | none | no | 1 |
+| [step_ca](step_ca.md) | [`maxhoesel.smallstep.step_ca`](https://github.com/maxhoesel-ansible/ansible-collection-smallstep) | Ubuntu, RedHat | 4 fresh / 3 converged (5 / 4 when `version: "latest"` resolves — each `control` fetch closes its own wave) | `StepCaOutputs(version)` | no | 1 |
+| [tailscale](tailscale.md) | [`artis3n.tailscale.machine`](https://github.com/artis3n/ansible-role-tailscale) | Ubuntu, RedHat | 2 (the distribution read, then the request wave closed by the status read); 1 with `manage_binaries_skip` or `state: absent` | `TailscaleOutputs(backend_state, online, current_tailnet, tailscale_ips)` | no | 1 |
+| [systemd_networkd](systemd_networkd.md) | [`openstack.systemd_networkd`](https://github.com/openstack/ansible-role-systemd_networkd) | Ubuntu, RedHat | 2 (configure, then the handlers) **+ 1** when a `.link` changed and `update-initramfs` is due | none | no | 1 |
+| [zfs](zfs.md) | [`aisbergg.zfs`](https://github.com/aisbergg/ansible-role-zfs) | Ubuntu, RedHat | 7+ per family (distro, install, configure + checkpoint, pool reads, pools, volumes, filesystems, services + checkpoint) — the pool reads and barriers make it host-dependent | `ZfsOutputs(pools, module_loaded)` | no | 1 |
 
 ## Reading the columns
 
@@ -237,18 +257,21 @@ and outputs.
   requires, whether a handler fired at all. "Converged" is the count on a rerun
   against a host that already matches — the interesting number, because a role
   whose wave count *grows* on the second pass has a request that never settles.
-- **Outputs** names the dataclass the deploy returns to a composing role. Five
-  roles publish one: `apache`, `php`, `php_versions`, `minio` and `kubernetes`
-  (whose control plane hands its join command to the nodes). `php_xdebug`
+- **Outputs** names the dataclass the deploy returns to a composing role. Six
+  roles publish one: `apache`, `php`, `php_versions`, `minio`, `kubernetes`
+  (whose control plane hands its join command to the nodes) and `wireguard`
+  (whose public key a composing program collects into its peers). `php_xdebug`
   exists to consume
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the twenty-three roles that render configuration
-  through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`,
+- **`reemote[templates]`** is needed by the twenty-six roles that render
+  configuration through Jinja2 or PyYAML — `apache`, `caddy`, `datadog`,
+  `elasticsearch`,
   `elasticsearch_curator`, `firewall`, `fluentd`, `gitlab`, `haproxy`, `kibana`,
-  `kubernetes`, `logstash`,
-  `memcached`, `minio`, `munin_node`, `nginx`, `ntp`, `passenger`, `postgresql`,
+  `kubernetes`, `logrotate`, `logstash`,
+  `memcached`, `minio`, `munin_node`, `netplan`, `nginx`, `ntp`, `passenger`,
+  `postgresql`,
   `redis`, `supervisor`, `systemd`, `varnish` and
   `zabbix_agent`, the list
   [`reemote.roles._render`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/_render.py)
@@ -405,6 +428,14 @@ role: one barrier, one request wave, no checkpoint.
   gate on each item's own `changed`. Its one `fact(Users)` read — the unit
   owner's home and uid — appears only under a per-user unit, so two hosts on the
   same variables can run two and three waves.
+- **[systemd_journald](systemd_journald.md)** — the `systemd` package, the two
+  journal units, the drop-in directory and the persistent or volatile store,
+  the `[Journal]` drop-in and the `Restart journald services` handler over both
+  units. The barrier-as-`command:` case: the upstream `systemd-tmpfiles --create`
+  task becomes the `act(Shell)` that closes the directory wave — its exit is
+  data, so the body carries the fail gate — and the template is a settings
+  tuple rendered by the shipped `systemd_journald.config` operation, which is
+  why this role needs no `reemote[templates]` at all.
 - **[glusterfs](glusterfs.md)** — the `dirmngr` and `software-properties-common`
   prerequisites, the optional Gluster PPA, the reinstall-on-PPA-add removal
   split, the server and client packages and the `glusterd` unit's
@@ -820,6 +851,19 @@ role: one barrier, one request wave, no checkpoint.
   where a transform does write, its spool-and-install command already ends in
   `chmod 640`, so the paired `files.file` reports no change and only a
   content-free mode drift notifies through it.
+- **[netplan](netplan.md)** — netplan YAML, applied under the upstream role's
+  recovery block: the family's package transaction (`netplan.io`, or
+  `epel-release` then the `netplan` RPM with `update=True`), the drop-in
+  deep-merged and dumped control-side through the `reemote[templates]` YAML
+  seam, the tunnel `net.ipv4.ip_forward` sysctl, and the `netplan generate` →
+  `netplan apply` handler chain. The recovery role: because a request's
+  `CommandError` escapes `run_waves` uncatchably, recovery mode runs the chain
+  as `act(Shell, sudo=True)` barriers whose non-zero exit is data — a failure
+  branches into the rescue deploy (restore the cloud-init backup, remove the
+  failed file, re-apply, wait 120s) and then raises the upstream `fail` text —
+  while `enable_recovery: false` collapses to the plain `checkpoint` + gated
+  apply-request idiom. The rerun claims split accordingly: no-recovery fully
+  converges; recovery re-runs only its backup/cleanup transients.
 - **[go](go.md)** — the Go toolchain from Google's release tarball: the
   `/usr/local/go/bin/go version` probe as an `act` barrier, the gated removal of a
   stale tree, the checksum-pinned download staged under `download_dest` and
@@ -898,6 +942,90 @@ role: one barrier, one request wave, no checkpoint.
   upstream path at all, so parity excludes it — and the toolchains and crates
   land in the connecting user's home (no `rustup_user`), while the two package
   requests elevate.
+- **[fail2ban](fail2ban.md)** — the `fail2ban` package (plus
+  `fail2ban-firewalld` on RedHat, D10), the eleven base `ini_file` options the
+  role's two `vars/main.yml` lists render into `fail2ban.local` and
+  `jail.local` — plus the user lists and one `action.d/<action>.local` per
+  action item — each file paired with a notifying `files.file` mode
+  companion, the fact-gated `/var/log/auth.log` request, the started/enabled
+  unit, and one restart handler. The asserted-variables role: upstream's
+  ten-gate `assert.yml` playbook is entirely `Fail2banVars` — `Literal`
+  enums, `bantime >= -1 and != 0` validators — so a bad value raises before
+  the first connection (D8), and its `root@{{ ansible_facts['fqdn'] }}`
+  sender default is the one inter-task read, a `fact(Fqdn)` barrier that
+  runs *only* while `sender` is unset and costs that host no wave
+  otherwise (D2). Three fresh waves, two once converged; two and one with an
+  explicit sender.
+- **[logrotate](logrotate.md)** — the rotation package, the rendered
+  `/etc/logrotate.conf`, one `/etc/logrotate.d/<name>` file per managed entry and
+  the removal of the entries declared `absent`, the `logrotate.timer` unit's
+  running and enabled state, and the `OnCalendar=hourly` timer drop-in. The
+  **largest barrier-free** role in the corpus: eight tasks, two templates and no
+  `handlers/main.yml` at all, so upstream reads nothing between its steps and the
+  whole task list is a single request wave on every family — the package is
+  present before the unit it starts, and every write precedes every removal (D4).
+  Both templates are vendored and rendered control-side rather than routed through
+  `logrotate.rule`, which types fifteen of `entry.j2`'s twenty-four keys and would
+  silently drop the other nine (D3); `community.general.ini_file` becomes a
+  `systemd.dropin`, which *does* chain the `daemon-reload` the Ansible task never
+  ran (D6); and the role's 24 `assert.yml` gates fire as pydantic validators in
+  `resolve_vars`, before the first connection (D2). The unit name is a frozen
+  `SERVICE_BY_FAMILY` constant, not a variable — Ubuntu rotates by timer, RedHat
+  and Alpine by cron, so on those two the wave stops after the configuration (D1).
+- **[wireguard](wireguard.md)** — a `wg-quick` VPN interface: the family's
+  package install (apt `wireguard` plus the obsolete `wireguard-dkms` removal, or
+  dnf `wireguard-tools` with its stateless cache refresh) and the `wireguard`
+  kernel module, the keypair generated and preserved **on the target**, the
+  root-owned `/etc/wireguard/<iface>.conf` rendered from typed peers through the
+  module's secret-free spool-and-insert path, the unit's running/enabled state,
+  and the role's single handler with two arms — `wg syncconf` where the
+  `wg --help` act barrier says the subcommand exists, a full interface restart
+  where it does not. Peers are inventory data rather than Ansible's `hostvars`
+  mesh: the role publishes each host's `WireguardOutputs.public_key` for a
+  composing program to collect.
+
+- **[caddy](caddy.md)** — the Caddy web server from its GitHub release archive:
+  the `sha512`-pinned tarball fetched control-side and unpacked, the binary
+  installed into `/usr/local/bin`, the service account and the three
+  directories, the `Caddyfile` behind a `FileExists` gate, the Jinja2-rendered
+  `caddy.service` unit, the started and enabled service, and **two** handlers —
+  restart on the binary and unit, reload on the config — fanning out from one
+  checkpoint, with the `getcap`/`setcap` pair as `act` barriers after the flush.
+  The four-barrier role: `fact`, `act`, `control` and `checkpoint` all appear in
+  one body, and a converged host queues neither handler.
+- **[step_ca](step_ca.md)** — a Smallstep certificate authority: the download
+  prerequisites, the `step` account, the `step`/`step-ca` archives verified
+  against each repository's published `checksums.txt` through `control`
+  barriers, the password file, the `STEPPATH` tree and its `.step` symlink, the
+  one-time `step ca init`, the rendered unit and the started service behind one
+  restart handler. The `control`-fed installer: `version: "latest"` costs one
+  extra wave for the releases API, a converged host has no handler wave at all,
+  and the dry pass parks at the very first fetch.
+- **[tailscale](tailscale.md)** — a node onto a tailnet: the vendor repository
+  (the apt tree keyed by the Ubuntu codename, the RPM tree by the enterprise-
+  linux major), the client package, the `tailscaled` unit, the authenticated
+  `tailscale up` connect, and the closing `TailscaleStatus` read that answers
+  both the outputs and the "is connected" check — or, with `state: absent`, the
+  mirror teardown. The mapping role: upstream's registered facts become
+  `TailscaleOutputs`, the whois leg is scoped out, and the auth key never
+  reaches a log line.
+- **[systemd_networkd](systemd_networkd.md)** — systemd-networkd units: the
+  family's packages, `/etc/systemd/network`, an optional `resolved.conf`, and
+  every `.netdev`, `.link` and `.network` file the typed `netdevs`/`networks`
+  variables describe, rendered control-side as plain Python so the role needs no
+  `reemote[templates]`. The four-handler role: one `configure done` checkpoint
+  fans out to the services-running wave and the gated networkd, udev and
+  resolved restarts, and the container-gated `update-initramfs` step opens a
+  wave of its own behind a `systemd-detect-virt --container` `act` barrier (D2).
+- **[zfs](zfs.md)** — OpenZFS end to end: the repository and packages, the
+  kernel module loaded and pinned in `modules-load.d`, the modprobe, default-zfs
+  and IO-scheduler udev files, then the declared pools — create, import or
+  property-manage — the volumes, filesystems, the eight units, the journald
+  drop-in and the per-pool scrub and trim timers. The barrier-heavy role: the
+  `ZfsPools` fact plus a `zpool import` probe drive the three-way pool path
+  (D6/D8), the pool commands are `act` barriers with the property delta computed
+  control-side, and the two shell handlers are a checkpoint-gated `act` deploy
+  because `service_handler` cannot emit shell (D11).
 
 ## Running one
 
@@ -921,11 +1049,12 @@ The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another
 family emits no requests, no barriers and no report lines at all rather than
 failing on the first `apt` call. The `family` field is a declaration the role
-trusts. Twenty-two roles read `fact(LinuxDistribution)` for their own reasons —
+trusts. Twenty-five roles read `fact(LinuxDistribution)` for their own reasons —
 `apache`, `certbot`, `containerd`, `docker`, `elasticsearch_curator`, `fluentd`,
 `java`, `ntp`, `passenger`, `php`, `php_memcached`, `php_mysql`, `php_pgsql`, `php_redis`,
-`php_versions`, `postgresql`, `rabbitmq`, `repo_epel`, `repo_remi`, `solr`,
-`varnish` and `zabbix_agent` — and `certbot`, `containerd`, `docker`, `java`,
+`php_versions`, `postgresql`, `rabbitmq`, `redis`, `repo_epel`, `repo_remi`,
+`solr`, `tailscale`, `varnish`, `zabbix_agent` and `zfs` — and `certbot`,
+`containerd`, `docker`, `java`,
 `ntp`, `postgresql`, `rabbitmq`, `repo_epel` and `repo_remi` treat that read as the check
 that the machine matches the declaration, raising before any request is built
 when it does not.

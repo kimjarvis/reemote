@@ -29,8 +29,10 @@ and the ``os_groups``/``os_group_details`` ``SimulatedHost`` seams), the
 the real-transport path, session-binary parsing edge cases, and the
 ``SimulatedHost`` seam), the ``Home`` fact (the baseline's own fixtures over the
 real-transport path, unexpanded-tilde handling, tilde-username validation,
-and the ``SimulatedHost`` seam), the ``Hostname`` fact (the baseline's own
-fixture over the real-transport path, parsing edge cases, and the
+and the ``SimulatedHost`` seam), the ``Fqdn`` fact (the guarded
+``hostname -f``/``uname -n`` probe over the real-transport path, parsing
+edge cases, and the ``SimulatedHost`` seam), the ``Hostname`` fact (the
+baseline's own fixture over the real-transport path, parsing edge cases, and the
 ``SimulatedHost`` seam), the ``InitSystem`` fact (the guarded PID 1 probe over
 the real-transport path, the closed-vocabulary mapping and ``unknown``
 fallback edge cases, and the ``SimulatedHost`` seam), the ``Kernel`` fact (the baseline's own fixture over
@@ -885,7 +887,16 @@ async def test_fips_enabled_resolves_the_postgresql_auth_method_ternary():
 async def test_fqdn_reads_the_resolver_answer():
     host = CannedShellHost("my-host.net\n")
     assert await Fqdn.process(host) == "my-host.net"
-    assert host.shells == ["hostname -f 2>/dev/null || true"]
+    assert host.shells == ["hostname -f 2>/dev/null || uname -n"]
+
+
+def test_fqdn_command_is_guarded():
+    # ``hostname -f`` exits non-zero on a host without a resolvable domain
+    # (and when the binary is missing); the ``uname -n`` fallback keeps the
+    # read total, answering with the name Ansible takes from
+    # ``ansible_nodename``.
+    assert Fqdn.COMMAND.startswith("hostname -f 2>/dev/null")
+    assert Fqdn.COMMAND.endswith("|| uname -n")
 
 
 def test_fqdn_parse_takes_the_first_non_blank_line():
@@ -895,8 +906,8 @@ def test_fqdn_parse_takes_the_first_non_blank_line():
 
 
 async def test_fqdn_is_empty_when_the_name_does_not_resolve():
-    # The guarded command prints nothing when `hostname -f` cannot resolve
-    # the name: an unresolvable FQDN is data ("no answer"), not an error.
+    # Both halves of the guarded probe answered nothing: an unresolvable
+    # FQDN is data ("no answer"), not an error.
     assert await Fqdn.process(CannedShellHost("")) == ""
 
 

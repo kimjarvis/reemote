@@ -108,7 +108,7 @@ Unlike the throwaway-container quickstart, the following examples target persist
 
 ## Inventory for persistent Ubuntu and RedHat SSH hosts
 
-Use fresh, dedicated machines running Ubuntu 24.04 or newer or Enterprise Linux, with systemd, a WireGuard-capable kernel, working public-key SSH, verified host keys, and passwordless sudo for your deployment account. No target-side Python interpreter is required. Keep console access and an SSH route **outside this tunnel** throughout bootstrap.
+Use fresh, dedicated machines running Ubuntu 24.04 or newer or Enterprise Linux, with systemd, a WireGuard-capable kernel, working public-key SSH, verified host keys, and passwordless sudo for your deployment account. No target-side Python interpreter is required. Keep console access and an SSH route **outside this tunnel** throughout provisioning and teardown.
 
 Save this inventory as `crowdsec-inventory.json` in your checkout. Replace the documentation addresses, SSH user, key path, and hub endpoint. Set an entry's `family` to `RedHat` to have that host served by dnf and read through the `sshd` journal unit instead; the two families mix freely in one fleet. Choose unused RFC1918 tunnel addresses that do not overlap your existing networks. This is a two-host starting point; additional spokes need unique names and `/32` addresses.
 
@@ -161,13 +161,14 @@ Clone [the repository](https://github.com/kimjarvis/reemote), use a revision con
 | Script | What it teaches |
 | --- | --- |
 | [`crowdsec_hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_hello.py) | The canonical greeting on persistent SSH hosts |
-| [`crowdsec_bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_provision.py) | Family-dispatched vendor repository and packages, EPEL enablement, target-local WireGuard identities |
+| [`crowdsec_provision.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_provision.py) | Family-dispatched vendor repository and packages, EPEL enablement, target-local WireGuard identities |
 | [`crowdsec_tunnel.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_tunnel.py) | Public-key discovery, peer configuration, change-driven restart |
 | [`crowdsec_hub.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_hub.py) | Private LAPI binding and SSH detection on the hub |
 | [`crowdsec_agents.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_agents.py) | Target-side enrollment, identity validation, agent-only spokes |
 | [`crowdsec_bouncers.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_bouncers.py) | Explicitly opted-in nftables enforcement after secret provisioning |
 | [`crowdsec_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_inspect.py) | Secret-free peer and registration summary |
 | [`crowdsec_decisions.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_decisions.py) | Add/remove a short-lived test decision |
+| [`crowdsec_deprovision.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_deprovision.py) | Remove the packages, repositories, keyring and article files, keeping EPEL and the tunnel |
 
 The shared [`crowdsec_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_article_common.py) contains inventory validation, the runner, and the detection configuration shared by hub and spokes.
 
@@ -190,17 +191,17 @@ The [CrowdSec module](https://reemote.org/modules/crowdsec/) covers detection co
 
 Supporting [APT](https://reemote.org/modules/apt/), [DNF](https://reemote.org/modules/dnf/), [files](https://reemote.org/modules/files/), [systemd](https://reemote.org/modules/systemd/), [actions](https://reemote.org/actions/), and [handlers](https://reemote.org/handlers/) handle the surrounding operating-system work. There is no interpreter hidden behind the Python: an operation yields commands and transfers, while facts decide whether work is needed.
 
-## Bootstrap packages and identities
+## Provision packages and identities
 
 Follow CrowdSec's [official Linux repository instructions](https://docs.crowdsec.net/u/getting_started/installation/linux/) to obtain and independently verify its current public repository-signing key. Save the reviewed ASCII-armored key as `crowdsec-repo.asc` on the controller. Inspect its full fingerprint with `gpg --show-keys --with-fingerprint crowdsec-repo.asc` and compare it with your approved vendor trust record. Do not treat downloading a key over HTTPS as independent fingerprint verification. The key file is needed only once the fleet contains an Ubuntu host; `--repo-key` is optional for an all-RedHat fleet because dnf imports the keys itself.
 
-Bootstrap is the one step whose work genuinely differs by family, so the script dispatches on `host.family`. CrowdSec publishes one set of packages for every distribution through packagecloud, and each manager names that same repository in its own grammar. On **Ubuntu** the example installs repository prerequisites, the scoped `.asc` keyring, and the official `any` repository with `signed-by` — a one-line `sources.list` entry cannot carry a key, so the keyring has to be its own file. On **RedHat** it installs the CA bundle and calls `dnf.repo`, which *constructs* `/etc/yum.repos.d/reemote-crowdsec.repo`: the `gpgkey=` line carries the metadata key plus packagecloud's two package-signing keys, because pointing dnf at the metadata key alone aborts the transaction with `Error: GPG check FAILED`, and the baseurl is the distribution-agnostic `rpm_any` tree rather than an `el/$releasever` one that resolves to nothing on Enterprise Linux 10. The RPM leg then installs `epel-release` as a request of its own before the tools transaction: Enterprise Linux ships `wireguard-tools` from EPEL rather than a base repository — on EL9 that is its only source — and dnf will not use a repository file that the same transaction is still writing. Both legs then install `crowdsec` and `wireguard-tools` through their own package operation under identical request names, then call `wireguard.ensure_keypair`. The enable step costs nothing on reruns — `dnf.packages` resolves and gates `epel-release` through the provides fact, so a host with EPEL already enabled plans no change. Modern Ubuntu APT accepts armored `.asc` keyrings directly, and both repository files compare byte-for-byte on reruns, so a correctly provisioned host plans no change. Check `apt-cache policy crowdsec` or `dnf info crowdsec` on the targets: other repositories or Ubuntu Pro priorities can override the vendor candidate. Resolve that policy explicitly instead of assuming the newest vendor package wins. Use a current CrowdSec release supporting the documented `.yaml.local` overrides.
+Provisioning is the one step whose work genuinely differs by family, so the script dispatches on `host.family`. CrowdSec publishes one set of packages for every distribution through packagecloud, and each manager names that same repository in its own grammar. On **Ubuntu** the example installs repository prerequisites, the scoped `.asc` keyring, and the official `any` repository with `signed-by` — a one-line `sources.list` entry cannot carry a key, so the keyring has to be its own file. On **RedHat** it installs the CA bundle and calls `dnf.repo`, which *constructs* `/etc/yum.repos.d/reemote-crowdsec.repo`: the `gpgkey=` line carries the metadata key plus packagecloud's two package-signing keys, because pointing dnf at the metadata key alone aborts the transaction with `Error: GPG check FAILED`, and the baseurl is the distribution-agnostic `rpm_any` tree rather than an `el/$releasever` one that resolves to nothing on Enterprise Linux 10. The RPM leg then installs `epel-release` as a request of its own before the tools transaction: Enterprise Linux ships `wireguard-tools` from EPEL rather than a base repository — on EL9 that is its only source — and dnf will not use a repository file that the same transaction is still writing. Both legs then install `crowdsec` and `wireguard-tools` through their own package operation under identical request names, then call `wireguard.ensure_keypair`. The enable step costs nothing on reruns — `dnf.packages` resolves and gates `epel-release` through the provides fact, so a host with EPEL already enabled plans no change. Modern Ubuntu APT accepts armored `.asc` keyrings directly, and both repository files compare byte-for-byte on reruns, so a correctly provisioned host plans no change. Check `apt-cache policy crowdsec` or `dnf info crowdsec` on the targets: other repositories or Ubuntu Pro priorities can override the vendor candidate. Resolve that policy explicitly instead of assuming the newest vendor package wins. Use a current CrowdSec release supporting the documented `.yaml.local` overrides.
 
 ```bash
-uv run python examples/articles/crowdsec/crowdsec_bootstrap.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc
+uv run python examples/articles/crowdsec/crowdsec_provision.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc
 ```
 
-Apply only after reviewing the plan. The bootstrap does not install a bouncer. Native package installation can start a local CrowdSec service; its initial LAPI listens on loopback. The later hub/agent scripts establish the intended fleet roles.
+Apply only after reviewing the plan. The provisioner does not install a bouncer. Native package installation can start a local CrowdSec service; its initial LAPI listens on loopback. The later hub/agent scripts establish the intended fleet roles.
 
 WireGuard identities live in `/etc/wireguard/wg-crowdsec.key` as root-owned mode `0600`. Existing valid identities are preserved, insecure metadata is repaired, and an invalid key causes an error rather than silent rotation. Back up keys through your existing protected backup system, not by printing them in deployment logs.
 
@@ -210,7 +211,7 @@ The tunnel script gathers **only public keys** through authenticated SSH, checks
 
 `wireguard.configure_interface` uploads a secret-free template. The corrected library reads and validates the private key on the target, inserts a real inline `PrivateKey`, and atomically installs the final root-owned `0600` configuration. A filename is not a valid `PrivateKey` value. Reconciliation masks the inline key on the target and detects drift against the key file. Do not use the raw `WireguardConfig` fact for public diagnostics: it contains the private key.
 
-A checkpoint reports whether the configuration changed. Only changed hosts request a restart; stopped services are started and disabled units enabled even when the file is already correct. A restart briefly interrupts this tunnel, which is why its SSH control connection must not depend on it. The `Requires=` drop-ins can also stop dependent CrowdSec/bouncer services when the tunnel stops. After a tunnel change, finish the hub and agent steps below, and rerun the optional bouncer step if you enabled enforcement. Public-key discovery requires a completed bootstrap, even for a tunnel preview.
+A checkpoint reports whether the configuration changed. Only changed hosts request a restart; stopped services are started and disabled units enabled even when the file is already correct. A restart briefly interrupts this tunnel, which is why its SSH control connection must not depend on it. The `Requires=` drop-ins can also stop dependent CrowdSec/bouncer services when the tunnel stops. After a tunnel change, finish the hub and agent steps below, and rerun the optional bouncer step if you enabled enforcement. Public-key discovery requires a completed provisioner run, even for a tunnel preview.
 
 ## Configure the private LAPI hub
 
@@ -241,7 +242,7 @@ After reviewing individual previews and configuring the network rules, run these
 <!-- crowdsec-initial-workflow -->
 ```bash
 uv run python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json --apply
-uv run python examples/articles/crowdsec/crowdsec_bootstrap.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc --apply
+uv run python examples/articles/crowdsec/crowdsec_provision.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc --apply
 uv run python examples/articles/crowdsec/crowdsec_tunnel.py --inventory crowdsec-inventory.json --apply
 uv run python examples/articles/crowdsec/crowdsec_hub.py --inventory crowdsec-inventory.json --apply
 uv run python examples/articles/crowdsec/crowdsec_agents.py --inventory crowdsec-inventory.json --apply
@@ -283,6 +284,19 @@ uv run python examples/articles/crowdsec/crowdsec_decisions.py --inventory crowd
 
 The operation adds a two-minute ban for `192.0.2.123` only on the hub. Inspect the bouncer's set to verify distribution, then remove the decision. Repeating add while the same decision is present is a no-op; after expiry it creates a new decision. It is a presence operation, not a lease renewal. Removal is scoped to the ban type. This test checks decision delivery, not the SSH parser; separately confirm real log acquisition and parser metrics without brute-forcing a production server.
 
+## Take the article back off the hosts
+
+The provisioned repository and the files the later steps write outlive the scripts that created them, so [`crowdsec_deprovision.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_deprovision.py) runs the installation backwards:
+
+```bash
+uv run python examples/articles/crowdsec/crowdsec_deprovision.py --inventory crowdsec-inventory.json
+uv run python examples/articles/crowdsec/crowdsec_deprovision.py --inventory crowdsec-inventory.json --apply
+```
+
+Three checkpointed waves stop and disable the engine and the firewall bouncer, remove the article's own files under `/etc/crowdsec` together with the two `wg-quick` ordering drop-ins, and then remove the packages and reverse each family's repository entry: the scoped `sources.list.d` file plus the keyring beside it on Ubuntu, the constructed `.repo` file on Enterprise Linux. Naming those files is what makes both families finish in the same state, because apt can purge the packaged configuration while `.local` overrides and the acquisition files are not that package's payload, and dnf has no purge verb at all. A `systemd.daemon_reload` follows only a wave that actually removed a unit file, so a second apply reports no changes.
+
+The scope is deliberately narrower than unconfiguring the host. `epel-release` stays: it is the distribution's own repository package, and removing it takes the whole EPEL catalogue with it. `wireguard-tools` and the `wg-crowdsec` tunnel stay running too, because the SSH route you are connected through may already depend on them; retire them yourself once an alternative route exists. The bouncer's `.yaml.local` override is left alone as well, since it carries an API key this suite never wrote. Hub-side machine and bouncer registrations and any live decisions are rows in the hub's database rather than files on the spoke, so they are revoked on the hub with `cscli`, not by this script.
+
 ## Convergence and failure boundaries
 
 Once the initial workflow succeeds, repeat this steady-state sequence:
@@ -290,7 +304,7 @@ Once the initial workflow succeeds, repeat this steady-state sequence:
 <!-- crowdsec-rerun-workflow -->
 ```bash
 uv run python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json --apply
-uv run python examples/articles/crowdsec/crowdsec_bootstrap.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc --apply
+uv run python examples/articles/crowdsec/crowdsec_provision.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc --apply
 uv run python examples/articles/crowdsec/crowdsec_tunnel.py --inventory crowdsec-inventory.json --apply
 uv run python examples/articles/crowdsec/crowdsec_hub.py --inventory crowdsec-inventory.json --apply
 uv run python examples/articles/crowdsec/crowdsec_agents.py --inventory crowdsec-inventory.json --apply
@@ -298,9 +312,9 @@ uv run python examples/articles/crowdsec/crowdsec_agents.py --inventory crowdsec
 
 With unchanged input and a warm package cache, operations converge to zero changes. Read-only validation actions still execute. An APT refresh after the one-hour cache interval, or a dnf metadata expiry, is expected maintenance rather than configuration drift. Agent credentials and WireGuard keys do not rotate, and collection management does not remove unrelated content. The opt-in bouncer deployment also converges when its provisioned configuration is unchanged and `--reload-secrets` is absent.
 
-Hub updates/upgrades, expired test decisions, explicit restarts, credential rotation, and adding/removing peers have different change semantics and are not part of that no-change claim. Removing a spoke from inventory removes its peer from the hub's desired WireGuard configuration on the next tunnel apply, but does not decommission its remote service, machine registration, or bouncer key. Revoke those deliberately on the hub and stop the retired host.
+Hub updates/upgrades, expired test decisions, explicit restarts, credential rotation, and adding/removing peers have different change semantics and are not part of that no-change claim. Removing a spoke from inventory removes its peer from the hub's desired WireGuard configuration on the next tunnel apply, but does not decommission its remote service, machine registration, or bouncer key: run the teardown above on the retired host and revoke the hub-side entries deliberately.
 
-The [offline pytest suite](https://github.com/kimjarvis/reemote/blob/main/tests/test_crowdsec_article_examples.py) executes the canonical code block and every real-host script with simulated hosts, replays the documented multi-script workflow against persistent state on both supported families, and asserts the RedHat fleet writes an RPM repository and the `sshd.service` journal filter. It also exercises shell rendering and registration/preflight failures with local stub tools. These are not live Ubuntu/RedHat/WireGuard interoperability tests; they do not establish that a particular cloud firewall, kernel, journal source, package maintainer script, or bouncer is correctly deployed.
+The [offline pytest suite](https://github.com/kimjarvis/reemote/blob/main/tests/test_crowdsec_article_examples.py) executes the canonical code block and every real-host script with simulated hosts, replays the documented multi-script workflow against persistent state on both supported families, and asserts the RedHat fleet writes an RPM repository and the `sshd.service` journal filter. It also runs the teardown against a converged fleet, checking that the vendor repository, keyring and packages go while `epel-release`, `wireguard-tools` and the tunnel remain, and exercises shell rendering and registration/preflight failures with local stub tools. These are not live Ubuntu/RedHat/WireGuard interoperability tests; they do not establish that a particular cloud firewall, kernel, journal source, package maintainer script, or bouncer is correctly deployed.
 
 ## Further reading
 
@@ -320,6 +334,6 @@ Do not enable routine WireGuard kernel debug logging just to feed CrowdSec. The 
 
 ## Implementation summary
 
-We built a persistent Ubuntu and RedHat fleet with family-dispatched vendor repositories, target-local WireGuard identities, private `/32` peer routes, a tunnel-bound CrowdSec LAPI, authenticated agent enrollment, SSH log acquisition, additive collections, change-driven services, secret-free inspection, and a reversible test decision. Optional nftables enforcement is runnable after explicitly provisioning separate bouncer credentials through a secret manager. Baseline firewall rules, cloud security groups, backups, key rotation, and production log-source selection remain explicit operator responsibilities.
+We built a persistent Ubuntu and RedHat fleet with family-dispatched vendor repositories, target-local WireGuard identities, private `/32` peer routes, a tunnel-bound CrowdSec LAPI, authenticated agent enrollment, SSH log acquisition, additive collections, change-driven services, secret-free inspection, a reversible test decision, and a teardown that returns the vendor repository and packages without taking the host's other tooling with it. Optional nftables enforcement is runnable after explicitly provisioning separate bouncer credentials through a secret manager. Baseline firewall rules, cloud security groups, backups, key rotation, and production log-source selection remain explicit operator responsibilities.
 
 WireGuard supplies encrypted transport and authenticated network membership; CrowdSec supplies behavioral detection and shared decisions that bouncers enforce. Keeping those complementary roles clear makes the Python deployment understandable—and makes its limits as important as its successful run.

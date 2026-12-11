@@ -226,6 +226,11 @@ __marimo__/
 # `git add -A` records them as submodule-style gitlinks.
 /wt-*/
 
+# The IDE's linked-worktree root. Every entry is its own checkout of another
+# branch -- the same hazard /wt-*/ covers, and the same reason ruff and
+# `git status` must see this tree alone.
+/.worktrees/
+
 # Scratch probe dumps that gate and verification runs write to the repository
 # root. Anchored to the top level, so a .txt under docs/ or tests/ still tracks.
 # The two committed root .txt files stay tracked explicitly.

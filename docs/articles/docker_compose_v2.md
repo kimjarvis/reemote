@@ -1,6 +1,6 @@
 # Deploy applications with docker compose in Python
 
-Reemote is a pure-Python configuration-management library: ordinary generators describe operations, typed facts read host state, and a two-phase runner prepares the work before applying it. Its `docker_compose_v2` module manages Docker Compose projects, image preparation, one-off containers and readiness checks through the modern `docker compose` CLI. This article walks through the complete deployment sequence—install Docker, stage an application, start it, verify it, update it—as tested Python running against persistent Ubuntu hosts over SSH.
+Reemote is a pure-Python configuration-management library: ordinary generators describe operations, typed facts read host state, and a two-phase runner prepares the work before applying it. Its `docker_compose_v2` module manages Docker Compose projects, image preparation, one-off containers and readiness checks through the modern `docker compose` CLI. This article walks through the complete deployment sequence—install Docker, stage an application, start it, verify it, update it—as tested Python running against persistent Ubuntu and RedHat hosts over SSH.
 
 ## Try the canonical example first
 
@@ -102,13 +102,13 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the Alpine walkthrough; here, SSH keeps the application state between runs.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the Alpine walkthrough; here, SSH keeps the application state between runs.
 
-## Inventory for persistent Ubuntu hosts
+## Inventory for persistent Ubuntu and RedHat hosts
 
-Use a dedicated Ubuntu 24.04-or-newer machine with systemd, working SSH public-key login, noninteractive sudo for the deployment account, and outbound access to Ubuntu package repositories, public container registries and PyPI. Reemote needs Python 3.13+ on the controller, not on the SSH target. The application will carry its own Python inside a container.
+Use a dedicated Ubuntu 24.04-or-newer or Enterprise Linux 9-or-newer machine with systemd, working SSH public-key login, noninteractive sudo for the deployment account, and outbound access to the distribution's package repositories, `download.docker.com`, public container registries and PyPI. Reemote needs Python 3.13+ on the controller, not on the SSH target. The application will carry its own Python inside a container; the host-local readiness check runs with the target's own `curl`, so leave that binary installed.
 
-The repository's Ubuntu inventory host is shown below. Replace the address, account and key with your own, verified host details; this private address is not a public demo service. Save the list as the repository-root `inventory.json`, or keep other entries and edit just the Ubuntu entry.
+The repository's Ubuntu inventory host is shown below; a RedHat-family entry needs nothing more than its own `host`, `family` and `connection` values beside it. Replace the address, account and key with your own, verified host details; this private address is not a public demo service. Save the list as the repository-root `inventory.json`, or keep other entries and edit just the Ubuntu and RedHat entries.
 
 ```json
 [
@@ -135,7 +135,7 @@ cd reemote
 uv sync
 ```
 
-All subsequent commands run from that checkout. The shared helper selects entries by `family == "Ubuntu"` and rejects a Docker connector for those entries. An inventory group name is not an operating-system check. Multiple selected hosts each get an independent stack and independent Redis data.
+All subsequent commands run from that checkout. The shared helper selects entries whose `family` is in `SUPPORTED_FAMILIES` — `Ubuntu` and `RedHat` — and rejects a Docker connector for those entries; every other family (including the Alpine demo hosts) is dropped without being contacted. An inventory group name is not an operating-system check. Multiple selected hosts each get an independent stack and independent Redis data.
 
 ## Indexed runnable examples
 
@@ -144,13 +144,14 @@ The [example directory](https://github.com/kimjarvis/reemote/tree/main/examples/
 | Step | Script | Purpose |
 | --- | --- | --- |
 | 1 | [`hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/hello.py) | Repeat the greeting on persistent SSH hosts |
-| 2 | [`bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/provision_docker_compose_v2.py) | Install distro Docker, Compose and curl; start Docker |
+| 2 | [`provision_docker_compose_v2.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/provision_docker_compose_v2.py) | Install Docker CE and the Compose plugin with the docker role; start Docker |
 | 3 | [`compose_stage.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_stage.py) | Stage the complete application and protected environment |
 | 4 | [`inspect_stack.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/inspect_stack.py) | Validate configuration, inspect containers and hash resolved config |
 | 5 | [`compose_deploy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_deploy.py) | Stage, build, reconcile and verify a release |
 | 6 | [`one_off.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/one_off.py) | Check Redis from a temporary application container |
 | 7 | [`rolling.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/rolling.py) | Deploy one host at a time, stopping on failure |
 | 8 | [`remove.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/remove.py) | Remove this project while retaining its data |
+| 9 | [`deprovision_docker_compose_v2.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/deprovision_docker_compose_v2.py) | Hand the host back: tear the stack and the Docker install down |
 
 Every mutating script previews by default. `--apply` prints a preview and then starts a fresh prepare/apply run; it is not an interactive approval prompt or an atomic transaction. Inspection only reads and therefore has no `--apply` option.
 
@@ -160,7 +161,7 @@ async def execute(deploy, *, apply_changes=False, inventory=None):
     targets = INVENTORY if inventory is None else inventory
     print("Hosts:", ", ".join(entry["host"] for entry in targets))
     if not targets:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No Ubuntu/RedHat hosts in the inventory; nothing to do.")
         return None
     plans, report, _ = await run(targets, deploy, dry=True)
     print(format_plan(plans))
@@ -202,41 +203,48 @@ That fix does **not** make the start path a predicted container diff. `compose(p
 
 ## Install Docker before planning the application
 
-`bootstrap.py` uses Ubuntu's `docker.io` and `docker-compose-v2` packages. It assumes the Ubuntu repositories containing those packages are enabled. Use it on a dedicated machine without an existing Docker CE/vendor installation; do not mix package families or replace a production Docker installation without a migration plan. The [Docker role](https://reemote.org/roles/docker/) is an alternative for managing vendor repositories and packages.
+`provision_docker_compose_v2.py` runs the [Docker role](https://reemote.org/roles/docker/) at its model defaults: the vendor CE channel and package set — the deb822 `docker.sources` file with its `docker.asc` keyring on Ubuntu, the downloaded `docker-ce.repo` on RedHat — plus `docker-compose-plugin`, and `docker.socket`/`docker.service` started and enabled. Use it on a dedicated machine or one whose vendor installation the role already manages; do not replace a production Docker installation without a migration plan. It shares only its name with the modules suite's archive-pair provisioner of the same name; the two designs coexist on one host without declaring the vendor channel twice.
+
+One RedHat condition is not a package the role can install: dockerd programs its bridge and NAT through the kernel's `xt_addrtype` module, and the EL10 altarch kernel ships no `xt_*` module at all. Every RedHat entry therefore answers one read-only `modprobe xt_addrtype` question before the role runs; a host whose kernel fails it is named with a skip line and left alone instead of receiving a package set its daemon cannot use. Ubuntu carries no such gap, so it is never probed.
 
 ```python
-# bootstrap.py: packages, service
-def packages(host):
-    yield op(
-        apt.update, name="Refresh Ubuntu package indexes", sudo=True, when=is_ubuntu
-    )
-    yield op(
-        apt.packages,
-        name="Install Docker Engine, Compose plugin and curl",
-        packages=("docker.io", "docker-compose-v2", "curl"),
-        sudo=True,
-        when=is_ubuntu,
-    )
+# provision_docker_compose_v2.py: provision_docker_compose_v2
+async def provision_docker_compose_v2(inventory, *, dry=False):
+    """Install Docker CE on every Ubuntu/RedHat entry by running the docker role.
 
+    The shared prerequisite the article awaits before its Compose deploys (and
+    what :mod:`inspect_stack` runs first). For every supported entry the
+    capability probe (:func:`blocked_kernels`, RedHat only) runs first and a
+    blocked host is set aside before any package is sent to it; the survivors
+    get one ``run_waves`` pass of the role at its model defaults -- the family
+    dispatch (vendor repository arm, package names, unit handling) is the
+    role's, not this script's. Entries of any other family are left alone
+    entirely.
 
-def service(host):
-    yield op(
-        systemd.service,
-        name="Start and enable Docker",
-        service="docker",
-        running=True,
-        enabled=True,
-        sudo=True,
-        when=is_ubuntu,
-    )
+    Returns ``(blocked, report)``: the mapping of every host the kernel probe
+    blocked to its reason (empty when nothing was), and the ``run_waves``
+    report -- ``None`` when nothing was left to install on, or, with
+    ``dry=True``, the one-wave-deep preview tree. An unreachable host or a
+    rejected escalation raises ``HostConnectionError``/``PrivilegeError``; a
+    failed wave raises ``CommandError`` naming the host and the command. A
+    failed *capability probe* raises nothing -- it is a skip.
+    """
+    entries = [entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES]
+    blocked = await blocked_kernels(entries)
+    entries = [entry for entry in entries if entry["host"] not in blocked]
+    if not entries:
+        return blocked, None
+    vars_set = resolve_vars(DockerVars, "docker", entries)
+    report, _hosts = await run_waves(entries, docker(vars_set), dry=dry)
+    return blocked, report
 ```
 
 ```bash
-uv run python examples/articles/docker_compose_v2/bootstrap.py
-uv run python examples/articles/docker_compose_v2/bootstrap.py --apply
+uv run python examples/articles/docker_compose_v2/provision_docker_compose_v2.py
+uv run python examples/articles/docker_compose_v2/provision_docker_compose_v2.py --apply
 ```
 
-The script completes package installation before preparing the separate systemd deployment, because Docker's service facts are only meaningful after the unit exists. A repeated package refresh still reports a change; the installed packages and enabled/running service converge.
+The role is a wave stream driven by `run_waves`, so its dry preview is honestly one wave deep: the stream parks on the `LinuxDistribution` fact barrier — the release read that freezes the repository — reads no further state and applies nothing. `--apply` runs every wave for real, and a repeated pass re-derives the barriers and changes nothing. `inspect_stack.py` awaits the same helper before its reads, so a host reprovisioned from scratch is never inspected without a daemon.
 
 All Docker commands in this walkthrough use `sudo=True`, as do writes under `/opt`. This intentionally uses the root-owned Docker daemon and configuration. A rootless installation requires a consistent different identity for both facts and operations; changing only the mutation would inspect one daemon and operate on another. Docker access is highly privileged even when granted through a group.
 
@@ -349,7 +357,7 @@ def deploy(host, *, release="v1"):
         group="root",
         mode="0750",
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
     for name, content in ASSETS:
         yield op(
@@ -361,7 +369,7 @@ def deploy(host, *, release="v1"):
             group="root",
             mode="0644",
             sudo=True,
-            when=is_ubuntu,
+            when=is_docker_host,
         )
     yield op(
         files.install,
@@ -372,7 +380,7 @@ def deploy(host, *, release="v1"):
         group="root",
         mode="0600",
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
 ```
 
@@ -386,7 +394,7 @@ This stage contains nine operations: one protected directory, seven assets and o
 
 The file contains no credentials—only a release label and environment name—but uses mode `0600` to establish the right ownership boundary. File mode is not secret management. Do not commit real credentials, bake them into an image, or assume container environment variables are hidden from Docker administrators. Choose a secret delivery mechanism appropriate to the application; Compose secrets are a delivery feature, not an automatic external vault.
 
-The inspection script runs an elevated `config --quiet` followed by `ps --all --format json`, preserving nonzero exit status. Before first deployment, no container rows is normal; invalid configuration is not. It prints raw container output and a SHA-256 of `ComposeRenderedConfig`, not the resolved YAML, which could contain sensitive interpolation values. `ComposeVersion` identifies the CLI in use.
+The inspection script first awaits its sibling `provision_docker_compose_v2` helper — so a freshly reprovisioned host is never inspected without a daemon, and a kernel-blocked RedHat host gets its own skip line and is left out of every read — then runs an elevated `config --quiet` followed by `ps --all --format json`, preserving nonzero exit status. Before first deployment, no container rows is normal; invalid configuration is not. It prints raw container output and a SHA-256 of `ComposeRenderedConfig`, not the resolved YAML, which could contain sensitive interpolation values. `ComposeVersion` identifies the CLI in use.
 
 The verified Ubuntu Compose 2.40.3 CLI emits newline-delimited JSON (NDJSON) service objects from `ps --format json`—one object per line instead of the JSON array earlier CLIs printed, and a single row appears as a single object. `ComposeProjectServices` accepts both shapes, so service-row facts and `up_check` see rows from either; an array-only parse read NDJSON as an empty list, and readiness polled that emptiness until timeout while the containers were healthy. Removal gates on those rows directly, with the `ComposeProjects` lookup kept as the fallback for a registered project that reports no rows. The inspection script preserves the raw output, and deployment readiness below checks HTTP independently. `gather_action` closes its connections; the script also closes connections opened by subsequent `gather_fact` calls in a `finally` block.
 
@@ -407,7 +415,7 @@ def deploy(host, *, release="v1"):
         pull=False,
         build=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
     yield op(
         docker_compose_v2.compose,
@@ -418,7 +426,7 @@ def deploy(host, *, release="v1"):
         pull="missing",
         remove_orphans=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
     yield op(
         server.wait_url,
@@ -428,7 +436,7 @@ def deploy(host, *, release="v1"):
         status=(200,),
         timeout=120,
         interval=2,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
 ```
 
@@ -477,7 +485,7 @@ def deploy(host):
         ),
         no_deps=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
 ```
 
@@ -543,7 +551,7 @@ def deploy(host):
         remove_volumes=False,
         remove_orphans=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
 ```
 
@@ -566,9 +574,53 @@ uv run python examples/articles/docker_compose_v2/inspect_stack.py
 
 For a persistence check, record the counter and `docker volume inspect reemote-compose-article_redis_data` output on the target before removal and compare them after redeployment. `/health` does not increment the counter; requesting `/` does. Run lifecycle commands and dependent one-off jobs sequentially so they do not race over the shared `.env` and project state.
 
+## Hand the host back
+
+`deprovision_docker_compose_v2.py` is the teardown twin of the provisioning step: it reverses exactly the state that helper and the Compose deploys leave behind, returning a host to its pre-article state. The live sweep calls it at the directory boundary; no other example imports or awaits it. The article's own state goes first — a guarded `docker compose down` while the staged files still exist, then the project directory — and one read-only probe then asks whether the provisioning ever managed the host, so an already-clean host runs nothing. The uninstall is the same docker role in its absent direction, and what the role cannot express (the RedHat vendor `.repo` file and imported GPG key, `/etc/docker`, the image storage under `/var/lib/docker`) rides plain operations afterwards.
+
+```python
+# deprovision_docker_compose_v2.py: deprovision_docker_compose_v2
+async def deprovision_docker_compose_v2(inventory):
+    """Take the article stack down, then hand Docker back, Ubuntu/RedHat only.
+
+    The mirror of ``provision_docker_compose_v2.provision_docker_compose_v2``:
+    every supported entry gets the guarded ``down`` and the project-directory
+    removal (both no-ops on a clean host), the role's absent pass runs only
+    where the probe found the provisioning's footprint, the plain cleanup
+    follows on those same hosts, and the guarded storage removal closes over
+    all supported entries. Entries of any other family are never contacted.
+    Same error contract as the twin: unreachable hosts and rejected
+    escalations raise ``HostConnectionError``/``PrivilegeError``, a failing
+    transaction or shell raises ``CommandError`` naming the host. The helper
+    prints nothing -- the caller owns the output.
+    """
+    supported = [
+        entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    if not supported:
+        return
+    await _run_shell(supported, STACK_DOWN_COMMAND)
+    await _run_shell(supported, PROJECT_CLEANUP_COMMAND)
+    managed = await managed_hosts(supported)
+    if managed:
+        vars_set = resolve_vars(
+            DockerVars, "docker", managed, overrides=UNINSTALL_OVERRIDES
+        )
+        await run_waves(managed, docker(vars_set))
+        await run(managed, cleanup_docker)
+    await _run_shell(supported, STORAGE_CLEANUP_COMMAND)
+```
+
+```bash
+uv run python examples/articles/docker_compose_v2/deprovision_docker_compose_v2.py
+uv run python examples/articles/docker_compose_v2/deprovision_docker_compose_v2.py --apply
+```
+
+Without `--apply` the script only probes and prints the hosts it would touch. Removal keeps the retained Redis volume's *data* promise intact only up to the stack removal — the teardown pass deliberately deletes `/var/lib/docker` whole, image storage and volume included, exactly what a shared demo host needs back and not what a live application's backup story should assume.
+
 ## Verified Ubuntu SSH run
 
-All eight executable examples were run successfully against the inventory's `ubuntu` host (`192.168.0.251`) on Ubuntu 24.04.5 LTS. Docker was initially absent and port 18080 was free. The supplied bootstrap installed the distro packages, yielding Docker Engine 29.1.3 and Compose 2.40.3; Docker was active and enabled. These are observations from that host, not minimum-version requirements or a compatibility matrix.
+All eight executable examples were run successfully against the inventory's `ubuntu` host (`192.168.0.251`) on Ubuntu 24.04.5 LTS. Docker was initially absent and port 18080 was free. The supplied bootstrap installed the distro packages, yielding Docker Engine 29.1.3 and Compose 2.40.3; Docker was active and enabled. These are observations from that host, not minimum-version requirements or a compatibility matrix. The walkthrough has since moved this first step from `bootstrap.py` to the role-based `provision_docker_compose_v2.py` described above; this section stands as the historical Ubuntu record of that earlier run, and the RedHat live pass is outstanding.
 
 | Check | Observed result |
 | --- | --- |
@@ -592,7 +644,7 @@ The verification ended with `v1` running at the host-local `http://127.0.0.1:180
 
 ## Test the deployment contract
 
-[`tests/test_docker_compose_v2_article_examples.py`](https://github.com/kimjarvis/reemote/blob/main/tests/test_docker_compose_v2_article_examples.py) imports the actual scripts and runs them against persistent `SimulatedHost` state. It covers the canonical example, SSH inventory selection, preview-only defaults, every executable entrypoint, package/service sequencing, asset permissions, repeated staging, release changes, readiness failure, one-off argv, serial failure handling, inspection cleanup and presence-gated removal. Canned shell responses exercise NDJSON service rows and the project-list fallback through the real fact parsers; in-memory HTTP requests test the application handler without Docker or Redis. The suite replays the documented CLI sequence through repeated deployment, removal and redeployment, checks article excerpts against Python ASTs and configuration fences against their asset files, and verifies the MkDocs article navigation entry.
+[`tests/test_docker_compose_v2_article_examples.py`](https://github.com/kimjarvis/reemote/blob/main/tests/test_docker_compose_v2_article_examples.py) imports the actual scripts and runs them against persistent `SimulatedHost` state. It covers the canonical example, SSH inventory selection on both supported families, preview-only defaults, every executable entrypoint, role-driven provisioning and its teardown mirror (install streams, convergence, the capability skip and the absent-direction reversal), asset permissions, repeated staging, release changes, readiness failure, one-off argv, serial failure handling, inspection cleanup and presence-gated removal. Canned shell responses exercise NDJSON service rows and the project-list fallback through the real fact parsers; in-memory HTTP requests test the application handler without Docker or Redis. The suite replays the documented CLI sequence through repeated deployment, removal and redeployment, checks article excerpts against Python ASTs and configuration fences against their asset files, and verifies the MkDocs article navigation entry.
 
 ```bash
 uv run pytest -q tests/test_docker_compose_v2_article_examples.py
@@ -619,4 +671,4 @@ For failures, separate the layers: verify SSH and sudo first; check package avai
 
 ## Implementation summary
 
-The implementation separates host prerequisites, deterministic file staging, Compose lifecycle and application verification. Eight real-host programs share one validated Ubuntu SSH inventory and one project identity; all mutating entrypoints preview unless explicitly given `--apply`. The supplied Python/Redis/Nginx assets make the application reproducible enough to study without private images or placeholder credentials, and pytest exercises every example offline. Live Ubuntu execution confirmed readiness, release changes, repeat-run reporting and Redis volume persistence. Repeated file deployment converges, start/build/check operations report execution even when container reuse varies, and the merged Compose fix makes repeated removal a no-op while retaining application data. Service rows parse from both JSON array and NDJSON output, so `up_check` reads Compose 2.40's `ps` rows; raw inspection and host-local HTTP remain the independent verification.
+The implementation separates host prerequisites, deterministic file staging, Compose lifecycle and application verification. Nine real-host programs share one validated Ubuntu/RedHat SSH inventory and one project identity; provisioning and teardown run through the docker role, and all mutating entrypoints preview unless explicitly given `--apply`. The supplied Python/Redis/Nginx assets make the application reproducible enough to study without private images or placeholder credentials, and pytest exercises every example offline. Live Ubuntu execution confirmed readiness, release changes, repeat-run reporting and Redis volume persistence. Repeated file deployment converges, start/build/check operations report execution even when container reuse varies, and the merged Compose fix makes repeated removal a no-op while retaining application data. Service rows parse from both JSON array and NDJSON output, so `up_check` reads Compose 2.40's `ps` rows; raw inspection and host-local HTTP remain the independent verification.

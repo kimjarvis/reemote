@@ -213,6 +213,7 @@ nav:
           - Web Servers:
             - apache: roles/apache.md
             - apache_php_fpm: roles/apache_php_fpm.md
+            - caddy: roles/caddy.md
             - nginx: roles/nginx.md
             - haproxy: roles/haproxy.md
             - passenger: roles/passenger.md
@@ -271,19 +272,28 @@ nav:
             - gitlab: roles/gitlab.md
             - aws_inspector: roles/aws_inspector.md
             - munin_node: roles/munin_node.md
+            - tailscale: roles/tailscale.md
           - Base System:
             - hosts: roles/hosts.md
             - swap: roles/swap.md
+            - zfs: roles/zfs.md
             - systemd: roles/systemd.md
+            - systemd_journald: roles/systemd_journald.md
+            - systemd_networkd: roles/systemd_networkd.md
             - nut_client: roles/nut_client.md
+            - netplan: roles/netplan.md
             - backup: roles/backup.md
+            - logrotate: roles/logrotate.md
           - Security and Certificates:
             - security: roles/security.md
             - ssh_chroot_jail: roles/ssh_chroot_jail.md
             - clamav: roles/clamav.md
             - firewall: roles/firewall.md
             - certbot: roles/certbot.md
+            - step_ca: roles/step_ca.md
             - htpasswd: roles/htpasswd.md
+            - fail2ban: roles/fail2ban.md
+            - wireguard: roles/wireguard.md
           - Accounts:
             - users: roles/users.md
             - github_users: roles/github_users.md

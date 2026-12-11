@@ -22,6 +22,7 @@ from reemote import Shell, act, checkpoint, files, op, systemd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crowdsec_article_common import (
+    BOUNCER_DROPIN,
     INTERFACE,
     NO_FLEET,
     eligible,
@@ -68,7 +69,7 @@ def build_deploy(hub, restart):
         yield op(
             files.install,
             name="Order bouncer after the tunnel",
-            dest="/etc/systemd/system/crowdsec-firewall-bouncer.service.d/reemote-wireguard.conf",
+            dest=BOUNCER_DROPIN,
             content=f"[Unit]\nRequires=wg-quick@{INTERFACE}.service\nAfter=wg-quick@{INTERFACE}.service\n",
             user="root",
             group="root",

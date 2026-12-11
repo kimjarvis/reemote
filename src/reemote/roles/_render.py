@@ -3,12 +3,13 @@
 
 """The single jinja2 / PyYAML import site for the template-rendering roles (§17.4).
 
-Twenty-three roles render a control-side template while building their deploys:
-twenty-two use Jinja2 (``apache``, ``elasticsearch``, ``elasticsearch_curator``,
-``firewall``, ``fluentd``, ``gitlab``, ``haproxy``, ``kibana``, ``kubernetes``,
-``logstash``, ``memcached``, ``minio``, ``munin_node``, ``nginx``, ``ntp``,
-``passenger``, ``postgresql``, ``redis``, ``supervisor``, ``systemd``,
-``varnish``, ``zabbix_agent``) and ``datadog`` dumps YAML with PyYAML. As scripts
+Twenty-six roles render a control-side template while building their deploys:
+twenty-four use Jinja2 (``apache``, ``caddy``, ``elasticsearch``,
+``elasticsearch_curator``, ``firewall``, ``fluentd``, ``gitlab``, ``haproxy``,
+``kibana``, ``kubernetes``, ``logrotate``, ``logstash``, ``memcached``, ``minio``,
+``munin_node``, ``nginx``, ``ntp``, ``passenger``, ``postgresql``, ``redis``,
+``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) and ``datadog`` and
+``netplan`` dump YAML with PyYAML. As scripts
 they each did
 a lazy ``try: import jinja2`` with an ``except ImportError`` branch printing
 ``uv run --with jinja2 python ...``. That advice is a script's privilege, not a

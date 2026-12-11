@@ -2376,9 +2376,11 @@ class SimulatedHost(Host):
     home_directories: dict[str, str] = field(default_factory=dict)
     # The machine's fully qualified domain name (``hostname -f``), backing
     # ``Fqdn``: the spelling the host's own resolver answers with, which a
-    # short ``os_hostname`` does not carry. Defaults to the same fixture name
-    # as ``os_hostname`` -- a simulated machine answers both reads with one
-    # dotted name, deterministically. Seed a short ``os_hostname`` beside a
+    # short ``os_hostname`` does not carry. Named ``os_fqdn`` to stay distinct
+    # from ``Host.name`` (the inventory label) and from the ``os_hostname``
+    # short name. Defaults to the same fixture name as ``os_hostname`` -- the
+    # guarded probe always answers something, and a fixed default keeps
+    # simulated reads deterministic. Seed a short ``os_hostname`` beside a
     # dotted ``os_fqdn`` to model a host whose FQDN lives only in the
     # ``/etc/hosts`` mapping (or an empty ``os_fqdn`` for a name that does
     # not resolve at all).

@@ -35,8 +35,8 @@ hostname to. Where ``server.Hostname`` reports what the kernel calls itself
 (``uname -n``), this is the name every local mapping and DNS lookup answers
 to -- the two differ on a host whose kernel name is the short label and
 whose FQDN lives only in ``/etc/hosts``. A name that does not resolve is
-data, not an error: the guarded command prints nothing and the fact reads
-as ``""``.
+data, not an error: the guarded probe falls back to ``uname -n``, and only
+when both spellings answer nothing does the fact read as ``""``.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven

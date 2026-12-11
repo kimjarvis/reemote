@@ -16,19 +16,22 @@ consumes them -- an outputs dataclass (§17.2). This ``__init__`` re-exports
 those public names explicitly. It is **never** star-imported into
 ``reemote/__init__.py``: a role name would otherwise shadow a module namespace.
 
-The collisions are handled deliberately. ``reemote.postgresql``, ``reemote.git``
-and ``reemote.go`` already name operation-module namespaces re-exported at the
-top level, so roles live only under ``reemote.roles`` and the top-level names
-stay the module namespaces; inside ``roles/postgresql.py`` the module is aliased
+The collisions are handled deliberately. Sixteen role names -- ``caddy``,
+``fail2ban``, ``git``, ``go``, ``logrotate``, ``netplan``, ``pip``,
+``postgresql``, ``rustup``, ``step_ca``, ``systemd``, ``systemd_journald``,
+``systemd_networkd``, ``tailscale``, ``wireguard`` and ``zfs`` -- already name
+operation-module namespaces re-exported at the top level, so roles live only under
+``reemote.roles`` and the top-level names stay the module namespaces; inside
+``roles/postgresql.py`` the module is aliased
 (``from reemote.modules import postgresql as pg``), as it is in
 ``roles/rustup.py`` (``from ..modules import rustup as rustup_mod``).
 ``tests/roles/test_exports.py`` pins both facts.
 
-The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
+The template-rendering roles (``apache``, ``caddy``, ``datadog``, ``elasticsearch``,
 ``elasticsearch_curator``, ``firewall``, ``fluentd``, ``gitlab``, ``haproxy``,
-``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``,
-``munin_node``, ``nginx``, ``ntp``, ``passenger``, ``postgresql``, ``redis``,
-``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) import
+``kibana``, ``kubernetes``, ``logrotate``, ``logstash``, ``memcached``, ``minio``,
+``munin_node``, ``netplan``, ``nginx``, ``ntp``, ``passenger``, ``postgresql``,
+``redis``, ``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
 site for them, which needs the ``reemote[templates]`` extra (§17.4). Nothing in
 this package pulls that module in at import time, so ``import reemote.roles``
@@ -49,6 +52,7 @@ from .apache import ApacheOutputs, ApacheVars, apache
 from .apache_php_fpm import ApachePhpFpmVars, apache_php_fpm
 from .aws_inspector import AwsInspectorVars, aws_inspector
 from .backup import BackupVars, backup
+from .caddy import CaddyVars, caddy
 from .certbot import Cert, CertbotVars, certbot
 from .clamav import ClamavVars, ConfigChange, clamav
 from .composer import ComposerVars, composer
@@ -65,6 +69,7 @@ from .elasticsearch_curator import (
     elasticsearch_curator,
 )
 from .exim import EximVars, exim
+from .fail2ban import ActionSetting, Fail2banVars, IniSetting, fail2ban
 from .firewall import FirewallVars, ForwardedPort, firewall
 from .fluentd import FluentdVars, fluentd
 from .git import GitVars, git
@@ -86,6 +91,7 @@ from .kubernetes import (
     KubernetesVars,
     kubernetes,
 )
+from .logrotate import LogrotateEntry, LogrotateVars, logrotate
 from .logstash import LogstashVars, logstash
 from .mailhog import MailhogVars, mailhog
 from .memcached import MemcachedVars, memcached
@@ -96,6 +102,7 @@ from .munin_node import (
     MuninPlugin,
     munin_node,
 )
+from .netplan import NetplanVars, netplan
 from .nfs import NfsVars, nfs
 from .nginx import NginxVars, nginx
 from .node_exporter import NodeExporterVars, node_exporter
@@ -125,20 +132,32 @@ from .samba import SambaVars, samba
 from .security import SecurityVars, security
 from .solr import SolrVars, solr
 from .ssh_chroot_jail import SshChrootJailVars, ssh_chroot_jail
+from .step_ca import StepCaOutputs, StepCaVars, step_ca
 from .supervisor import Program, SupervisorVars, supervisor
 from .swap import SwapVars, swap
 from .systemd import SystemdVars, UnitSpec, systemd
+from .systemd_journald import JournaldVars, systemd_journald
+from .systemd_networkd import (
+    NetdevSpec,
+    NetworkSpec,
+    SystemdNetworkdVars,
+    systemd_networkd,
+)
+from .tailscale import TailscaleOutputs, TailscaleVars, tailscale
 from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
 from .wireguard import WireguardOutputs, WireguardVars, wireguard
 from .zabbix_agent import ZabbixAgentVars, zabbix_agent
+from .zfs import ZfsOutputs, ZfsVars, zfs
 
 __all__: list[str] = [
+    "ActionSetting",
     "ApacheOutputs",
     "ApachePhpFpmVars",
     "ApacheVars",
     "AwsInspectorVars",
     "BackupVars",
+    "CaddyVars",
     "Cert",
     "CertbotVars",
     "ClamavVars",
@@ -157,6 +176,7 @@ __all__: list[str] = [
     "ElasticsearchVars",
     "EpelVars",
     "EximVars",
+    "Fail2banVars",
     "FirewallVars",
     "FluentdVars",
     "ForwardedPort",
@@ -175,7 +195,9 @@ __all__: list[str] = [
     "HostsVars",
     "HtpasswdCredential",
     "HtpasswdVars",
+    "IniSetting",
     "JavaVars",
+    "JournaldVars",
     "KibanaVars",
     "KubectlChecksum",
     "KubectlVars",
@@ -183,6 +205,8 @@ __all__: list[str] = [
     "KubernetesPackage",
     "KubernetesPodNetwork",
     "KubernetesVars",
+    "LogrotateEntry",
+    "LogrotateVars",
     "LogstashVars",
     "MailhogVars",
     "MemcachedVars",
@@ -191,6 +215,9 @@ __all__: list[str] = [
     "MuninInstallPlugin",
     "MuninNodeVars",
     "MuninPlugin",
+    "NetdevSpec",
+    "NetplanVars",
+    "NetworkSpec",
     "NfsVars",
     "NginxVars",
     "NodeExporterVars",
@@ -224,9 +251,14 @@ __all__: list[str] = [
     "SecurityVars",
     "SolrVars",
     "SshChrootJailVars",
+    "StepCaOutputs",
+    "StepCaVars",
     "SupervisorVars",
     "SwapVars",
+    "SystemdNetworkdVars",
     "SystemdVars",
+    "TailscaleOutputs",
+    "TailscaleVars",
     "UnitSpec",
     "UserSpec",
     "UsersVars",
@@ -234,10 +266,13 @@ __all__: list[str] = [
     "WireguardOutputs",
     "WireguardVars",
     "ZabbixAgentVars",
+    "ZfsOutputs",
+    "ZfsVars",
     "apache",
     "apache_php_fpm",
     "aws_inspector",
     "backup",
+    "caddy",
     "certbot",
     "clamav",
     "composer",
@@ -251,6 +286,7 @@ __all__: list[str] = [
     "elasticsearch",
     "elasticsearch_curator",
     "exim",
+    "fail2ban",
     "firewall",
     "fluentd",
     "git",
@@ -266,11 +302,13 @@ __all__: list[str] = [
     "kibana",
     "kubectl",
     "kubernetes",
+    "logrotate",
     "logstash",
     "mailhog",
     "memcached",
     "minio",
     "munin_node",
+    "netplan",
     "nfs",
     "nginx",
     "node_exporter",
@@ -301,11 +339,16 @@ __all__: list[str] = [
     "security",
     "solr",
     "ssh_chroot_jail",
+    "step_ca",
     "supervisor",
     "swap",
     "systemd",
+    "systemd_journald",
+    "systemd_networkd",
+    "tailscale",
     "users",
     "varnish",
     "wireguard",
     "zabbix_agent",
+    "zfs",
 ]
