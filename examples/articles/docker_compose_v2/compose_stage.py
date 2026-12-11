@@ -8,7 +8,7 @@ directory with ``files.directory`` (mode ``0750``), installs each controller-
 frozen asset from ``ASSETS`` (the Compose overlays, nginx config and Dockerfile
 context) via ``files.install``, and stages a ``0600`` ``.env`` carrying
 ``APP_RELEASE``/``APP_ENV``. The assets are read once at import so prepare and
-apply replay the same bytes; every request is ``sudo``/``when=is_ubuntu``.
+apply replay the same bytes; every request is ``sudo``/``when=is_docker_host``.
 
 Run it with::
 
@@ -25,7 +25,12 @@ from reemote import files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from compose_article_common import PROJECT_DIRECTORY, execute, is_ubuntu, parse_args
+from compose_article_common import (
+    PROJECT_DIRECTORY,
+    execute,
+    is_docker_host,
+    parse_args,
+)
 
 ASSET_DIRECTORY = _HERE / "assets"
 ASSET_NAMES = (
@@ -54,7 +59,7 @@ def deploy(host, *, release="v1"):
         group="root",
         mode="0750",
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
     for name, content in ASSETS:
         yield op(
@@ -66,7 +71,7 @@ def deploy(host, *, release="v1"):
             group="root",
             mode="0644",
             sudo=True,
-            when=is_ubuntu,
+            when=is_docker_host,
         )
     yield op(
         files.install,
@@ -77,7 +82,7 @@ def deploy(host, *, release="v1"):
         group="root",
         mode="0600",
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
 
 

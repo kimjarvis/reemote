@@ -4,9 +4,10 @@
 """Validate staged configuration and inspect container IDs without changing the stack.
 
 A freshly reprovisioned host may ship no Docker, so the script first awaits
-``provision_docker_compose_v2`` from ``examples/modules/docker_compose_v2/``
--- which installs the Ubuntu archive Docker engine and Compose plugin and
-seeds nothing outside its own demo project -- before inspecting.
+the sibling ``provision_docker_compose_v2`` -- which runs the docker role (the
+vendor CE set on Ubuntu and RedHat hosts) and sets aside any RedHat host whose
+kernel cannot load ``xt_addrtype`` -- and then inspects only the surviving
+hosts, seeding nothing outside the article's own project.
 
 Run it with::
 
@@ -15,6 +16,7 @@ Run it with::
 
 import asyncio
 import hashlib
+import importlib.util
 import shlex
 import sys
 from pathlib import Path
@@ -22,10 +24,8 @@ from pathlib import Path
 from reemote import Host, Shell, docker_compose_v2, gather_action, gather_fact
 
 _HERE = Path(__file__).resolve().parent
-_MODULES_DIR = _HERE.parents[1] / "modules" / "docker_compose_v2"
-for _dir in (_HERE, _MODULES_DIR):
-    if str(_dir) not in sys.path:
-        sys.path.insert(0, str(_dir))
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 from compose_article_common import (
     COMPOSE_FILES,
     INVENTORY,
@@ -33,7 +33,20 @@ from compose_article_common import (
     PROJECT_NAME,
     parse_args,
 )
-from provision_docker_compose_v2 import provision_docker_compose_v2
+
+# The sibling ``provision_docker_compose_v2.py`` shares its basename with the
+# modules suite's provisioning helper of that name, so a bare ``import`` would
+# bind whichever of the two a same-process import (the offline example
+# harness) cached first. Load this directory's file explicitly, under its own
+# module name; the helper is unchanged, only its resolution is.
+_SPEC = importlib.util.spec_from_file_location(
+    "compose_article_provision", _HERE / "provision_docker_compose_v2.py"
+)
+assert _SPEC is not None and _SPEC.loader is not None
+_provision = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_provision)
+print_skips = _provision.print_skips
+provision_docker_compose_v2 = _provision.provision_docker_compose_v2
 
 COMPOSE_PREFIX = shlex.join(
     (
@@ -61,9 +74,13 @@ INSPECT_COMMAND = shlex.join(
 async def inspect_stack():
     # Install Docker first, so the validation pipeline below runs against a
     # real daemon instead of exiting 127 (see provision_docker_compose_v2.py).
+    # A kernel-blocked RedHat host is skipped, not failed: it gets its own
+    # skip line and is left out of every read below.
     print("\n== Provisioning docker_compose_v2 (provision_docker_compose_v2.py) ==")
-    await provision_docker_compose_v2(INVENTORY)
-    hosts = [Host.from_inventory(entry) for entry in INVENTORY]
+    blocked, _ = await provision_docker_compose_v2(INVENTORY)
+    print_skips(blocked)
+    entries = [entry for entry in INVENTORY if entry["host"] not in blocked]
+    hosts = [Host.from_inventory(entry) for entry in entries]
     try:
         # An action preserves a nonzero validation exit status; do not infer
         # validation success from a possibly empty parsed fact.

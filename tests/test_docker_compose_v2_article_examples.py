@@ -23,7 +23,16 @@ from unittest.mock import AsyncMock, MagicMock, Mock, call
 import pytest
 import yaml
 
-from reemote import Host, InventoryError, OperationRequest, run, validate_inventory
+import reemote.modules.apt.apt as apt_module
+import reemote.modules.files.files as files_module
+from reemote import (
+    Host,
+    InventoryError,
+    OperationRequest,
+    run,
+    run_waves,
+    validate_inventory,
+)
 from reemote.commands import WaitTimeoutError
 from reemote.core import FactCache, OpContext
 from reemote.drivers import command_shell
@@ -33,6 +42,7 @@ from reemote.modules.docker_compose_v2 import (
     ComposeProjectServices,
     ComposeServiceExecCommand,
 )
+from reemote.roles.docker import DOCKER_KEY_ID, derive_packages
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +53,8 @@ NAMES = (
     "compose_stage",
     "compose_deploy",
     "hello",
-    "bootstrap",
+    "provision_docker_compose_v2",
+    "deprovision_docker_compose_v2",
     "one_off",
     "remove",
     "rolling",
@@ -52,10 +63,10 @@ NAMES = (
 PYTHON_FENCE = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 BRIDGE = (
     "Unlike the throwaway-container quickstart, the migration examples below reuse "
-    "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-    "persistent host state. The existing-container demonstration mentioned above "
-    "belongs to the Alpine walkthrough; here, SSH keeps the application state "
-    "between runs."
+    "the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence "
+    "against persistent host state. The existing-container demonstration mentioned "
+    "above belongs to the Alpine walkthrough; here, SSH keeps the application "
+    "state between runs."
 )
 
 
@@ -113,6 +124,181 @@ async def materialize(host, request):
 
 def key(common):
     return common.PROJECT_DIRECTORY, common.COMPOSE_FILES, common.PROJECT_NAME
+
+
+# --- seams for the role-driven provision/deprovision tests ---------------------
+#
+# The two scripts drive the ``docker`` role through ``run_waves``, so their
+# offline proof mirrors ``tests/roles/test_docker.py``: the same distribution
+# seeds, the same control-side fetch seams, and one persistent ``SimulatedHost``
+# carried across every wave barrier by a ``host_factory`` the tests inject.
+
+SOURCES_PATH = "/etc/apt/sources.list.d/docker.sources"
+KEYRING_PATH = "/etc/apt/keyrings/docker.asc"
+REPO_FILE = "/etc/yum.repos.d/docker-ce.repo"
+YUM_KEY_URL = "https://download.docker.com/linux/centos/gpg"
+YUM_REPO_URL = "https://download.docker.com/linux/centos/docker-ce.repo"
+KEY_BYTES = (
+    b"-----BEGIN PGP PUBLIC KEY BLOCK-----\nfake\n"
+    b"-----END PGP PUBLIC KEY BLOCK-----\n"
+)
+FAKE_YUM_KEY = (
+    "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n"
+    "mQINBFAKEdockerce9keymaterialnotreal0123456789\n"
+    "-----END PGP PUBLIC KEY BLOCK-----\n"
+)
+# The vendor ``.repo`` body ``files.download`` lays down, and the section set
+# the role's ini transform leaves standing (nightly gone, test still disabled).
+DOCKER_REPO = """[docker-ce]
+name=Docker CE Stable - $basearch
+baseurl=https://download.docker.com/linux/centos/9/$basearch/stable
+enabled=1
+gpgcheck=1
+gpgkey=https://download.docker.com/linux/centos/gpg
+
+[docker-ce-test]
+name=Docker CE Test - $basearch
+baseurl=https://download.docker.com/linux/centos/9/$basearch/test
+enabled=0
+gpgcheck=1
+gpgkey=https://download.docker.com/linux/centos/gpg
+
+[docker-ce-nightly]
+name=Docker CE Nightly - $basearch
+baseurl=https://download.docker.com/linux/centos/9/$basearch/nightly
+enabled=0
+gpgcheck=1
+gpgkey=https://download.docker.com/linux/centos/gpg
+"""
+
+UBUNTU_2404 = {
+    "name": "Ubuntu",
+    "family": "Debian",
+    "major": "24",
+    "minor": "04",
+    "release_meta": {
+        "ID": "ubuntu",
+        "VERSION_ID": "24.04",
+        "VERSION_CODENAME": "noble",
+    },
+}
+
+ROCKY_9 = {
+    "name": "Rocky",
+    "family": "RedHat",
+    "major": 9,
+    "minor": None,
+    "release_meta": {},
+}
+
+
+@pytest.fixture
+def key_fetch(monkeypatch):
+    """Make the Ubuntu ``signed_by`` URL fetch offline and observable.
+
+    The same seam ``tests/roles/test_docker.py`` patches: ``apt.sources_file``
+    fetches the armored key control-side through the apt namespace's own
+    ``_fetch_url_bytes`` and records every URL asked for here.
+    """
+    fetched: list[str] = []
+
+    def fake(url: str) -> bytes:
+        fetched.append(url)
+        return KEY_BYTES
+
+    monkeypatch.setattr(apt_module, "_fetch_url_bytes", fake)
+    return fetched
+
+
+@pytest.fixture
+def repo_fetch(monkeypatch):
+    """Make the RedHat control-side pair offline and observable.
+
+    Both the ``control(files.fetch_url)`` barrier and ``files.download`` look
+    ``_fetch_url_bytes`` up on the files namespace at call time, so one stub
+    serves the armored key and the ``.repo`` text and records every URL.
+    """
+    fetched: list[str] = []
+
+    def fake(url: str) -> bytes:
+        fetched.append(url)
+        if url == YUM_KEY_URL:
+            return FAKE_YUM_KEY.encode("utf-8")
+        if url == YUM_REPO_URL:
+            return DOCKER_REPO.encode("utf-8")
+        raise AssertionError(f"unexpected fetch URL: {url}")
+
+    monkeypatch.setattr(files_module, "_fetch_url_bytes", fake)
+    return fetched
+
+
+def docker_entry(family):
+    """One supported family's inventory entry under its stand-in host name."""
+    name = "ubuntu" if family == "Ubuntu" else "rocky"
+    return {"host": name, "family": family, "connection": {}}
+
+
+def role_host(family, *, probe_blocked=False):
+    """A bare supported host: distro fact seeded, capability probe answered.
+
+    The probe seam is seeded for both families -- Ubuntu never consults it (the
+    missing-module gap is an Enterprise Linux kernel one), so an answer that is
+    present but unused stays invisible, and the blocked-kernel test flips it.
+    """
+    entry = docker_entry(family)
+    host = SimulatedHost(name=entry["host"], family=family)
+    host.linux_distribution = dict(UBUNTU_2404 if family == "Ubuntu" else ROCKY_9)
+    if probe_blocked:
+        verdict = {
+            "exit_status": 1,
+            "stdout": "",
+            "stderr": (
+                "modprobe: FATAL: Module xt_addrtype not found in directory "
+                "/lib/modules/6.12.0-122.el10.aarch64"
+            ),
+        }
+    else:
+        verdict = {"exit_status": 0, "stdout": "", "stderr": ""}
+    host.shell_results[command_shell("modprobe xt_addrtype", sudo=True)] = verdict
+    return host
+
+
+def wire_offline(module, hosts, monkeypatch):
+    """Route one script's connection and driver seams through the sim hosts.
+
+    Same pattern the role tests use: a plain (non-async) ``host_factory`` hands
+    the *same* ``SimulatedHost`` to every wave, and ``Host.from_inventory`` is
+    patched so the module's own probe/gather helpers resolve to it too. The
+    ``run`` patch is conditional -- only the deprovision twin imports it.
+    """
+    def factory(entry):
+        return hosts[entry["host"]]
+
+    monkeypatch.setattr(module, "Host", types.SimpleNamespace(from_inventory=factory))
+    monkeypatch.setattr(module, "run_waves", partial(run_waves, host_factory=factory))
+    if hasattr(module, "run"):
+        monkeypatch.setattr(module, "run", partial(run, host_factory=factory))
+    return factory
+
+
+def seed_deprovision_shells(module, host, *, managed=True):
+    """Answer the teardown pass's four elevated shells: three cleanups, one probe.
+
+    The commands are guarded compound bodies the simulation does not execute --
+    ``UnseededShellResult`` proves each one ran, and ``managed`` answers the
+    "was this host ever provisioned?" probe the role pass gates on.
+    """
+    for command, exit_status in (
+        (module.STACK_DOWN_COMMAND, 0),
+        (module.PROJECT_CLEANUP_COMMAND, 0),
+        (module.MANAGED_PROBE_COMMAND, 0 if managed else 1),
+        (module.STORAGE_CLEANUP_COMMAND, 0),
+    ):
+        host.shell_results[command_shell(command, sudo=True)] = {
+            "exit_status": exit_status,
+            "stdout": "",
+            "stderr": "",
+        }
 
 
 def test_canonical_section_verbatim_with_bridge():
@@ -194,21 +380,32 @@ def test_inventory_is_real_ssh_and_family_filtered(examples, tmp_path):
     assert "known_hosts" not in inventory[0]["connection"]
     repository = json.loads((ROOT / "inventory.json").read_text())
     assert common.INVENTORY == [
-        item for item in repository if item["family"] == "Ubuntu"
+        item for item in repository if item["family"] in common.SUPPORTED_FAMILIES
     ]
     path = tmp_path / "inventory.json"
-    # An inventory that holds no Ubuntu host is a valid no-op, not an error.
+    # An inventory that holds no supported host is a valid no-op, not an error.
     path.write_text(
         json.dumps([{"host": "alpine", "family": "Alpine", "connection": {}}])
     )
     assert common.load_inventory(path) == []
+    # The widened filter keeps a RedHat entry beside the Ubuntu ones and still
+    # drops every other family without contacting it.
+    path.write_text(
+        json.dumps(
+            [
+                {"host": "rocky", "family": "RedHat", "connection": {}},
+                {"host": "alpine", "family": "Alpine", "connection": {}},
+            ]
+        )
+    )
+    assert [entry["host"] for entry in common.load_inventory(path)] == ["rocky"]
     inventory[0]["connection"] = {
         "connector": "docker",
         "identifier": "ubuntu:24.04",
         "docker_cmd": "docker",
     }
     path.write_text(json.dumps(inventory))
-    with pytest.raises(InventoryError, match="persistent Ubuntu SSH"):
+    with pytest.raises(InventoryError, match="persistent Ubuntu/RedHat SSH"):
         common.load_inventory(path)
 
 
@@ -227,25 +424,28 @@ def test_cli_help_never_connects(name):
         assert "--apply" in result.stdout
 
 
+@pytest.mark.parametrize("family", ["Ubuntu", "RedHat"])
 @pytest.mark.parametrize(
     "name,entry",
     [
         ("hello", "deploy"),
-        ("bootstrap", "packages"),
-        ("bootstrap", "service"),
         ("compose_stage", "deploy"),
         ("compose_deploy", "deploy"),
         ("one_off", "deploy"),
         ("remove", "deploy"),
     ],
 )
-def test_requests_use_actual_api_and_family_guards(examples, host, name, entry):
+def test_requests_use_actual_api_and_family_guards(examples, name, entry, family):
+    # The same deploy on both supported families: the guards widened from
+    # ``is_ubuntu`` to the multi-family ``is_docker_host`` predicate, and
+    # ``sudo`` serves either family's escalator.
+    host = SimulatedHost(name=family.lower(), family=family)
     requests = list(getattr(examples[name], entry)(host))
     assert requests
     for request in requests:
         assert isinstance(request, OperationRequest)
         hash(request)
-        assert request.when == (examples["compose_article_common"].is_ubuntu,)
+        assert request.when == (examples["compose_article_common"].is_docker_host,)
         assert set(request.kwargs) <= set(inspect.signature(request.func).parameters)
         elevated = name != "hello" and request.func.__name__ != "wait_url"
         assert request.sudo.elevates() is elevated
@@ -316,49 +516,322 @@ async def test_hello_converges_on_persistent_ssh_host(examples, host):
     assert not any(entry.changed for entry in second.log)
 
 
-async def test_bootstrap_packages_and_service_converge_except_refresh(examples, host):
-    bootstrap = examples["bootstrap"]
-    _, first, _ = await apply(host, bootstrap.packages)
-    _, second, _ = await apply(host, bootstrap.packages)
-    assert all(entry.changed for entry in first.log)
-    assert [entry.changed for entry in second.log] == [True, False]
-    assert {"docker.io", "docker-compose-v2", "curl"} <= set(host.apt_packages)
-    # Package-to-init-system discovery is not synthesized by SimulatedHost.
-    host.services["docker.service"] = "inactive"
-    _, first, _ = await apply(host, bootstrap.service)
-    _, second, _ = await apply(host, bootstrap.service)
-    assert first.log[0].changed and not second.log[0].changed
-    assert host.services["docker.service"] == "active"
-    assert "docker.service" in host.enabled_services
+async def test_provision_installs_ce_on_ubuntu(examples, monkeypatch, key_fetch):
+    provision = examples["provision_docker_compose_v2"]
+    entry = docker_entry("Ubuntu")
+    host = role_host("Ubuntu")
+    wire_offline(provision, {host.name: host}, monkeypatch)
+    blocked, report = await provision.provision_docker_compose_v2([entry])
+    assert blocked == {} and report is not None
+
+    # The role's own requests landed: the vendor CE channel, the derived
+    # package set with the compose plugin, and the enabled unit pair.
+    log = {line.name: line for line in report.merged().log}
+    assert log["Install Docker packages"].changed
+    for package in (*derive_packages("ce"), "docker-compose-plugin"):
+        assert package in host.apt_packages
+    assert SOURCES_PATH in host.remote_files
+    assert host.remote_files[KEYRING_PATH] == KEY_BYTES
+    assert key_fetch == ["https://download.docker.com/linux/ubuntu/gpg"]
+    for unit in ("docker.socket", "docker.service"):
+        assert host.services[unit] == "active"
+        assert unit in host.enabled_services
+
+    # The convergence claim: a second pass re-derives every barrier and
+    # changes nothing -- the ``signed_by`` key is refetched only to compare
+    # what is already installed, and no package or file moves.
+    _, second = await provision.provision_docker_compose_v2([entry])
+    assert [line for line in second.merged().log if line.changed] == []
+    assert len(key_fetch) == 2
 
 
-async def test_bootstrap_waits_for_package_application_before_service(
+async def test_provision_installs_ce_on_redhat(examples, monkeypatch, repo_fetch):
+    provision = examples["provision_docker_compose_v2"]
+    entry = docker_entry("RedHat")
+    host = role_host("RedHat")
+    wire_offline(provision, {host.name: host}, monkeypatch)
+    blocked, report = await provision.provision_docker_compose_v2([entry])
+    assert blocked == {} and report is not None
+
+    log = {line.name: line for line in report.merged().log}
+    assert log["Install Docker packages"].changed
+    for package in (*derive_packages("ce"), "docker-compose-plugin"):
+        assert package in host.packages
+    # The vendor ``.repo`` was downloaded and the transform ran: nightly gone,
+    # test still disabled, and the signing key imported under its pinned id.
+    assert REPO_FILE in host.remote_files
+    repo = host.remote_files[REPO_FILE].decode()
+    assert "[docker-ce-nightly]" not in repo and "[docker-ce-test]" in repo
+    assert repo_fetch == [YUM_KEY_URL, YUM_REPO_URL]
+    # The import lands in the rpm keyring, but the simulation derives the
+    # stub entry's keyid from the content hash (it parses no OpenPGP), so the
+    # proof here is the entry's presence, not the pinned id's text.
+    assert len(host.rpm_gpg_keys) == 1
+    for unit in ("docker.socket", "docker.service"):
+        assert host.services[unit] == "active"
+
+    _, second = await provision.provision_docker_compose_v2([entry])
+    assert [line for line in second.merged().log if line.changed] == []
+    assert len(repo_fetch) == 2
+
+
+async def test_provision_dry_preview_parks_at_the_distribution_barrier(
+    examples, monkeypatch, key_fetch
+):
+    provision = examples["provision_docker_compose_v2"]
+    entry = docker_entry("Ubuntu")
+    host = role_host("Ubuntu")
+    wire_offline(provision, {host.name: host}, monkeypatch)
+    blocked, report = await provision.provision_docker_compose_v2([entry], dry=True)
+
+    # One wave deep: the stream parks on the ``LinuxDistribution`` barrier, so
+    # nothing was read past it, nothing was fetched and nothing was applied.
+    assert blocked == {} and report is not None
+    assert [line for line in report.merged().log if line.changed] == []
+    assert host.remote_files == {}
+    assert not any(package in host.apt_packages for package in derive_packages("ce"))
+    assert host.services == {}
+    assert key_fetch == []
+
+
+async def test_provision_skips_blocked_redhat_kernel_before_installing(
+    examples, monkeypatch, repo_fetch
+):
+    provision = examples["provision_docker_compose_v2"]
+    entry = docker_entry("RedHat")
+    host = role_host("RedHat", probe_blocked=True)
+    wire_offline(provision, {host.name: host}, monkeypatch)
+    blocked, report = await provision.provision_docker_compose_v2([entry])
+
+    # The probe's own last stderr line names the skip; no package set and no
+    # repository fetch follow it, and the caller gets ``None`` to park on.
+    assert blocked == {
+        "rocky": (
+            "modprobe: FATAL: Module xt_addrtype not found in directory "
+            "/lib/modules/6.12.0-122.el10.aarch64"
+        )
+    }
+    assert report is None
+    assert host.packages == {}
+    assert REPO_FILE not in host.remote_files
+    assert repo_fetch == []
+
+
+async def test_provision_never_probes_the_ubuntu_half(examples, monkeypatch, key_fetch):
+    provision = examples["provision_docker_compose_v2"]
+    entry = docker_entry("Ubuntu")
+    host = role_host("Ubuntu")
+    # The gap is an Enterprise Linux kernel one; an Ubuntu host must not even
+    # answer the modprobe question. Clearing its probe seam makes any attempt
+    # raise ``UnseededShellResult`` instead of silently succeeding.
+    host.shell_results.clear()
+    wire_offline(provision, {host.name: host}, monkeypatch)
+    blocked, report = await provision.provision_docker_compose_v2([entry])
+    assert blocked == {} and report is not None
+    assert host.ran_shells == []
+
+
+async def test_provision_and_deprovision_leave_unsupported_families_alone(
     examples, monkeypatch
 ):
-    module = examples["bootstrap"]
-    execute = AsyncMock()
-    monkeypatch.setattr(module, "execute", execute)
-    await module.main([])
-    assert execute.await_count == 1
-    assert execute.await_args.args == (module.packages,)
-    execute.reset_mock()
-    await module.main(["--apply"])
-    assert [call.args[0] for call in execute.await_args_list] == [
-        module.packages,
-        module.service,
+    provision = examples["provision_docker_compose_v2"]
+    deprov = examples["deprovision_docker_compose_v2"]
+    entry = {"host": "web1", "family": "Alpine", "connection": {}}
+    # No host was materialised for the Alpine entry: any connection both
+    # scripts try to build raises ``KeyError`` out of the seam factory.
+    wire_offline(provision, {}, monkeypatch)
+    wire_offline(deprov, {}, monkeypatch)
+    blocked, report = await provision.provision_docker_compose_v2([entry])
+    assert blocked == {} and report is None
+    await deprov.deprovision_docker_compose_v2([entry])
+
+
+async def test_deprovision_ubuntu_reverses_the_role_pass(examples, monkeypatch, key_fetch):
+    provision = examples["provision_docker_compose_v2"]
+    deprov = examples["deprovision_docker_compose_v2"]
+    entry = docker_entry("Ubuntu")
+    host = role_host("Ubuntu")
+    hosts = {host.name: host}
+    wire_offline(provision, hosts, monkeypatch)
+    wire_offline(deprov, hosts, monkeypatch)
+    seed_deprovision_shells(deprov, host)
+    await provision.provision_docker_compose_v2([entry])
+    assert SOURCES_PATH in host.remote_files
+
+    await deprov.deprovision_docker_compose_v2([entry])
+
+    # The absent-direction pass took the derived set and the compose plugin
+    # back, and ``add_repo=False`` removed the sources file with its keyring.
+    for package in (*derive_packages("ce"), "docker-compose-plugin"):
+        assert package not in host.apt_packages
+    assert SOURCES_PATH not in host.existing_files
+    assert KEYRING_PATH not in host.remote_files
+
+    # Re-running the teardown finds nothing left to take back: the state is
+    # stable and the key is never refetched.
+    before = (dict(host.apt_packages), set(host.existing_files))
+    await deprov.deprovision_docker_compose_v2([entry])
+    assert (dict(host.apt_packages), set(host.existing_files)) == before
+    assert len(key_fetch) == 1
+
+
+async def test_deprovision_redhat_returns_the_vendor_channel(
+    examples, monkeypatch, repo_fetch
+):
+    provision = examples["provision_docker_compose_v2"]
+    deprov = examples["deprovision_docker_compose_v2"]
+    entry = docker_entry("RedHat")
+    host = role_host("RedHat")
+    hosts = {host.name: host}
+    wire_offline(provision, hosts, monkeypatch)
+    wire_offline(deprov, hosts, monkeypatch)
+    seed_deprovision_shells(deprov, host)
+    await provision.provision_docker_compose_v2([entry])
+    assert REPO_FILE in host.existing_files
+    # The simulation derives the stub keyid from the key's content hash (it
+    # parses no OpenPGP); re-seed the pinned id the real ``rpm --import``
+    # records, which is what the teardown's ``dnf.key`` removal gates on.
+    host.rpm_gpg_keys[:] = [
+        {**item, "keyid": DOCKER_KEY_ID.lower()} for item in host.rpm_gpg_keys
     ]
-    assert all(call.kwargs["apply_changes"] for call in execute.await_args_list)
+
+    await deprov.deprovision_docker_compose_v2([entry])
+
+    # The role pass purged the packages; the plain-op inverse took the vendor
+    # ``.repo`` file and the pinned signing key the role's RedHat branch has
+    # no removal task for.
+    for package in (*derive_packages("ce"), "docker-compose-plugin"):
+        assert package not in host.packages
+    assert REPO_FILE not in host.existing_files
+    assert host.rpm_gpg_keys == []
+
+    before = (dict(host.packages), set(host.existing_files), list(host.rpm_gpg_keys))
+    await deprov.deprovision_docker_compose_v2([entry])
+    assert (dict(host.packages), set(host.existing_files), list(host.rpm_gpg_keys)) == (
+        before
+    )
 
 
-async def test_bootstrap_package_failure_prevents_service_planning(
-    examples, monkeypatch
+async def test_deprovision_clean_host_sends_no_role_pass(examples, monkeypatch):
+    deprov = examples["deprovision_docker_compose_v2"]
+    entry = docker_entry("Ubuntu")
+    host = role_host("Ubuntu")
+    seed_deprovision_shells(deprov, host, managed=False)
+    factory = wire_offline(deprov, {host.name: host}, monkeypatch)
+    del factory
+    role_pass = AsyncMock()
+    monkeypatch.setattr(deprov, "run_waves", role_pass)
+    await deprov.deprovision_docker_compose_v2([entry])
+
+    # The probe answered "clean", so the role and the residue cleanup were
+    # never reached; only the guarded shells -- the read-only probe included,
+    # each a no-op body on a host without the article's state -- crossed the
+    # wire, in order.
+    role_pass.assert_not_awaited()
+    assert host.ran_shells == [
+        command_shell(command, sudo=True)
+        for command in (
+            deprov.STACK_DOWN_COMMAND,
+            deprov.PROJECT_CLEANUP_COMMAND,
+            deprov.MANAGED_PROBE_COMMAND,
+            deprov.STORAGE_CLEANUP_COMMAND,
+        )
+    ]
+    assert host.remote_files == {}
+
+
+def test_deprovision_cleanup_requests_guard_both_supported_families(examples):
+    deprov = examples["deprovision_docker_compose_v2"]
+    ubuntu = SimulatedHost(name="ubuntu", family="Ubuntu")
+    redhat = SimulatedHost(name="rocky", family="RedHat")
+    alpine = SimulatedHost(name="web1", family="Alpine")
+    # ``func.__name__`` is the bare operation name (the namespaces do not
+    # qualify it), so the proof reads ``file``/``key``/``directory``.
+    assert [request.func.__name__ for request in deprov.cleanup_docker(ubuntu)] == [
+        "directory"
+    ]
+    assert [request.func.__name__ for request in deprov.cleanup_docker(redhat)] == [
+        "file",
+        "key",
+        "directory",
+    ]
+    assert list(deprov.cleanup_docker(alpine)) == []
+    for request in deprov.cleanup_docker(redhat):
+        assert request.sudo.elevates()
+        hash(request)
+
+
+async def test_provision_cli_previews_and_applies(examples, monkeypatch, capsys):
+    provision = examples["provision_docker_compose_v2"]
+    monkeypatch.setattr(provision, "INVENTORY", STAND_IN_INVENTORY)
+    report = MagicMock()
+    report.tree.return_value = "wave tree"
+    runner = AsyncMock(return_value=({"blocked": "kernel gap"}, report))
+    monkeypatch.setattr(provision, "provision_docker_compose_v2", runner)
+    await provision.main([])
+    assert runner.await_args.args == (STAND_IN_INVENTORY,)
+    assert runner.await_args.kwargs == {"dry": True}
+    text = capsys.readouterr().out
+    assert "== Skipped (blocked): kernel gap ==" in text
+    assert "dry preview" in text and "wave tree" in text
+    assert "Preview only" in text
+    await provision.main(["--apply"])
+    assert runner.await_args.kwargs == {"dry": False}
+    text = capsys.readouterr().out
+    assert "== Wave tree (apply phase) ==" in text
+    assert "docker compose v2 ready" in text
+
+
+async def test_provision_cli_names_a_fully_blocked_run(examples, monkeypatch, capsys):
+    provision = examples["provision_docker_compose_v2"]
+    monkeypatch.setattr(provision, "INVENTORY", STAND_IN_INVENTORY)
+    runner = AsyncMock(return_value=({"ubuntu": "kernel gap"}, None))
+    monkeypatch.setattr(provision, "provision_docker_compose_v2", runner)
+    await provision.main(["--apply"])
+    text = capsys.readouterr().out
+    assert "== Skipped (ubuntu): kernel gap ==" in text
+    assert "Nothing to provision" in text
+    runner.assert_awaited_once()
+
+
+async def test_deprovision_cli_previews_then_hands_hosts_back(
+    examples, monkeypatch, capsys
 ):
-    module = examples["bootstrap"]
-    execute = AsyncMock(side_effect=RuntimeError("package install failed"))
-    monkeypatch.setattr(module, "execute", execute)
-    with pytest.raises(RuntimeError, match="package install failed"):
-        await module.main(["--apply"])
-    execute.assert_awaited_once_with(module.packages, apply_changes=True)
+    deprov = examples["deprovision_docker_compose_v2"]
+    monkeypatch.setattr(deprov, "INVENTORY", STAND_IN_INVENTORY)
+    managed = AsyncMock(return_value=list(STAND_IN_INVENTORY))
+    monkeypatch.setattr(deprov, "managed_hosts", managed)
+    runner = AsyncMock()
+    monkeypatch.setattr(deprov, "deprovision_docker_compose_v2", runner)
+    await deprov.main([])
+    text = capsys.readouterr().out
+    assert "Would remove Docker CE on: ubuntu" in text
+    assert "Preview only" in text
+    runner.assert_not_awaited()
+    await deprov.main(["--apply"])
+    runner.assert_awaited_once_with(STAND_IN_INVENTORY)
+    assert "== Docker removed" in capsys.readouterr().out
+
+
+async def test_cli_notices_an_empty_supported_selection(examples, monkeypatch, capsys):
+    common = examples["compose_article_common"]
+    provision = examples["provision_docker_compose_v2"]
+    deprov = examples["deprovision_docker_compose_v2"]
+    # Each module holds its own ``INVENTORY`` binding from the shared helper,
+    # so the emptiness is patched on all three names.
+    monkeypatch.setattr(common, "INVENTORY", [])
+    for module in (provision, deprov):
+        monkeypatch.setattr(module, "INVENTORY", [])
+        runner = AsyncMock()
+        monkeypatch.setattr(module, "managed_hosts", runner, raising=False)
+        await module.main([])
+        text = capsys.readouterr().out
+        assert "No Ubuntu/RedHat hosts in the inventory; nothing to do." in text
+        runner.assert_not_awaited()
+    assert await common.execute(examples["hello"].deploy) is None
+    assert "No Ubuntu/RedHat hosts in the inventory; nothing to do." in (
+        capsys.readouterr().out
+    )
 
 
 async def test_stage_installs_all_assets_and_protected_env_and_converges(
@@ -789,22 +1262,36 @@ def test_application_entrypoint_wires_redis_errors_and_server(application, monke
 
 
 async def test_documented_cli_sequence_replays_on_one_persistent_host(
-    examples, monkeypatch, host
+    examples, monkeypatch, host, key_fetch
 ):
     common = examples["compose_article_common"]
     inspection = examples["inspect_stack"]
+    provision = examples["provision_docker_compose_v2"]
+    deprov = examples["deprovision_docker_compose_v2"]
     inventory = [{"host": host.name, "family": "Ubuntu", "connection": {}}]
     monkeypatch.setattr(common, "INVENTORY", inventory)
     monkeypatch.setattr(examples["rolling"], "INVENTORY", inventory)
     monkeypatch.setattr(inspection, "INVENTORY", inventory)
+    monkeypatch.setattr(provision, "INVENTORY", inventory)
+    monkeypatch.setattr(deprov, "INVENTORY", inventory)
     monkeypatch.setattr(
         inspection, "Host", types.SimpleNamespace(from_inventory=lambda _entry: host)
     )
-    # inspect_stack awaits the docker_compose_v2 namespace's provisioner, which
-    # drives its own ``run`` (not the simulated ``common.run``). This sequence
-    # already installed the engine via the documented bootstrap command, so the
-    # prerequisite is neutralized here -- provisioning is covered in its own tests.
-    monkeypatch.setattr(inspection, "provision_docker_compose_v2", AsyncMock())
+    # The two role-driven scripts cross the same wave seams the dedicated
+    # provision tests set up, on this one persistent Ubuntu host: the dry
+    # preview parks at the distribution barrier and the apply pass converges
+    # the vendor CE set exactly once for the whole sequence.
+    host.linux_distribution = dict(UBUNTU_2404)
+    wire_offline(provision, {host.name: host}, monkeypatch)
+    wire_offline(deprov, {host.name: host}, monkeypatch)
+    seed_deprovision_shells(deprov, host)
+    # inspect_stack awaits its sibling module's provisioner through its own
+    # importlib copy, which drives a separate ``run_waves``. The sequence
+    # already ran the documented provisioning command, so the prerequisite is
+    # neutralized here -- provisioning is covered in its own tests.
+    monkeypatch.setattr(
+        inspection, "provision_docker_compose_v2", AsyncMock(return_value=({}, None))
+    )
     host.elevated_docker_compose_version = "2.39.1"
     releases = []
     reports = []
@@ -835,9 +1322,6 @@ async def test_documented_cli_sequence_replays_on_one_persistent_host(
                 assert host.remote_files[common.PROJECT_DIRECTORY + "/.env"] == (
                     f"APP_RELEASE={release}\nAPP_ENV=production\n".encode()
                 )
-            # SimulatedHost does not discover systemd units from package installs.
-            if "docker.io" in host.apt_packages:
-                host.services.setdefault("docker.service", "inactive")
         return result
 
     monkeypatch.setattr(common, "run", simulated_run)
@@ -849,7 +1333,8 @@ async def test_documented_cli_sequence_replays_on_one_persistent_host(
     assert {name for name, _args in commands} == set(NAMES) - {"compose_article_common"}
     for name, arguments in commands:
         if name == "inspect_stack":
-            assert "docker.io" in host.apt_packages
+            assert "docker-ce" in host.apt_packages
+            assert "docker.service" in host.services
             path = common.PROJECT_DIRECTORY + "/compose.yaml"
             assert path in host.remote_files
             host.elevated_docker_compose_rendered_configs[key(common)] = (
@@ -898,7 +1383,7 @@ def test_article_links_navigation_and_configuration_fences():
                     yield {label: value}
 
     assert list(leaves(articles[0])).count({"Docker Compose": "articles/docker_compose_v2.md"}) == 1
-    assert text.index("## Inventory for persistent Ubuntu hosts") < text.index(
+    assert text.index("## Inventory for persistent Ubuntu and RedHat hosts") < text.index(
         "## Indexed runnable examples"
     )
     assert text.rsplit("\n## ", 1)[1].startswith("Implementation summary\n")

@@ -8,8 +8,8 @@ overlays), then ``docker_compose_v2.pull_or_build`` with ``build=True`` to bake
 the image, then ``docker_compose_v2.compose`` with ``pull="missing"`` and
 ``remove_orphans=True`` to reconcile the running stack, and finally
 ``server.wait_url`` polls ``HEALTH_URL`` for the selected ``"release"`` string.
-All requests are ``sudo``/guarded ``when=is_ubuntu`` and ``--release v1|v2``
-picks the release.
+All requests are ``sudo``/guarded ``when=is_docker_host`` and ``--release
+v1|v2`` picks the release.
 
 Run it with::
 
@@ -32,7 +32,7 @@ from compose_article_common import (
     PROJECT_DIRECTORY,
     PROJECT_NAME,
     execute,
-    is_ubuntu,
+    is_docker_host,
     parse_args,
 )
 from compose_stage import deploy as stage_files
@@ -49,7 +49,7 @@ def deploy(host, *, release="v1"):
         pull=False,
         build=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
     yield op(
         docker_compose_v2.compose,
@@ -60,7 +60,7 @@ def deploy(host, *, release="v1"):
         pull="missing",
         remove_orphans=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
     yield op(
         server.wait_url,
@@ -70,7 +70,7 @@ def deploy(host, *, release="v1"):
         status=(200,),
         timeout=120,
         interval=2,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
 
 
