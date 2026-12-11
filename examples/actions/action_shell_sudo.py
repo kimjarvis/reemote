@@ -47,7 +47,9 @@ escalator and issues two ``gather_action`` calls for the elevated pass. The
 parameter, never a caller one.
 
 The password is plain text in the inventory -- the only supported form -- and
-never reaches the ``Result`` or any log: it lives only in the execution string
+comes from the operator's ``REEMOTE_SUDO_PASSWORD`` environment variable, with
+the placeholder below as its documented non-secret default. It never
+reaches the ``Result`` or any log: it lives only in the execution string
 sent over the encrypted channel. Each ``gather_action`` call re-connects and
 closes the host (removing the askpass helper) when it finishes.
 
@@ -58,6 +60,7 @@ Run it with::
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -71,8 +74,8 @@ from reemote import (
     validate_inventory,
 )
 
-# The escalation each family uses. Ubuntu and RedHat ship ``sudo`` and carry the
-# fleet-wide password credential; the demo Alpine hosts are ``doas``-only
+# The escalation each family uses. Ubuntu and RedHat ship ``sudo`` and take the
+# password credential this demo attaches; the demo Alpine hosts are ``doas``-only
 # (stock Alpine ships no ``sudo`` binary), and reemote runs doas passwordless as
 # ``doas -n``, so there is no credential to supply. The escalator is chosen from
 # ``host.family`` -- every family is visited, nothing is skipped.
@@ -83,8 +86,15 @@ BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 # request; ``doas_user`` is the run-AS target of a passwordless ``doas -n``
 # request. Both are ``root`` (only root may read /etc/shadow), which is each
 # escalator's own default, so the sent command is a bare ``sudo id``/``doas -n
-# id``. The call itself supplies neither user nor credential.
-SUDO_PRIVILEGE = {"sudo_user": "root", "sudo_password": "qsefth*4"}
+# id``. The call itself supplies neither user nor credential. The password is
+# the login user's own: it comes from the operator's ``REEMOTE_SUDO_PASSWORD``
+# environment variable, and the placeholder below is a documented non-secret
+# default, never a real credential -- the demo fleet's sudo is passwordless
+# (cloud-init's ``NOPASSWD: ALL``), so the value is inert there and only ever
+# consulted on a host whose sudoers really demands one.
+SUDO_PASSWORD_ENV = "REEMOTE_SUDO_PASSWORD"
+SUDO_PASSWORD = os.environ.get(SUDO_PASSWORD_ENV, "<login user's password>")
+SUDO_PRIVILEGE = {"sudo_user": "root", "sudo_password": SUDO_PASSWORD}
 DOAS_PRIVILEGE = {"doas_user": "root"}
 
 

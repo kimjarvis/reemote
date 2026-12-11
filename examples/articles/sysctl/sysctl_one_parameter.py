@@ -10,7 +10,8 @@ live value from the ``Sysctl`` fact and applies ``sysctl -w`` only on a real
 difference; the persistence half reads the file's raw text with ``SysctlFile``
 and rewrites it only when the keyed line is missing or wrong. The write spools
 the new text to ``/tmp`` as the login user, then one elevated ``sh -c`` installs
-it ``0644`` and a scoped ``sysctl -p`` follows.
+it root-owned ``0644`` -- claiming the owner and the SELinux context too, not
+just the mode -- and a scoped ``sysctl -p`` follows.
 
 Because the file edit is keyed rather than appended, re-running the deploy
 converges: the line is replaced in place, duplicate assignments collapse, and a

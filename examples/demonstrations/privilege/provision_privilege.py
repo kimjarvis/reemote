@@ -4,9 +4,9 @@
 """Put an escalation tool on every family the privilege demos elevate with.
 
 This is a *usage* example, not part of the library. It is the shared
-prerequisite step for ``privilege_sudo_pw.py`` and ``privilege_doas.py``, and it
-exists because those two scripts now run on the whole demo fleet rather than on
-the RedHat hosts alone. The fleet is seven hosts across three families, and no
+prerequisite step for ``privilege_su.py``, ``privilege_sudo_pw.py`` and
+``privilege_doas.py``, and it exists because those three scripts now run on the
+whole demo fleet rather than on the RedHat hosts alone. The fleet is seven hosts across three families, and no
 two of them ship the same escalation tooling: Enterprise Linux and Ubuntu carry
 ``sudo`` as part of the base image, while a stock Alpine image ships no ``sudo``
 binary at all and only a passwordless ``doas``. Ubuntu ships no ``doas`` either.
@@ -16,12 +16,17 @@ ones. This module installs the missing binary -- and only that, because every
 image in the fleet has already granted the login user passwordless sudo -- so
 each demo can elevate with its own vehicle everywhere that vehicle exists.
 
-Only two of the three escalation vehicles can be demonstrated on every host, and
-this helper is where that boundary is drawn from. ``su`` needs a *target
-account's* password, and no account on the fleet -- not ``root``, not the login
-users themselves -- has the demo credential as its password, so
-``privilege_su.py`` stays on the RedHat hosts, where the two operations it composes
-have already converged and nothing has to be elevated. ``sudo`` needs a binary, and
+All three escalation vehicles can be demonstrated on every host, and this
+helper is where the third one becomes possible. ``su`` needs a *target
+account's* password, and no account on the fleet -- not ``root``, whose own
+password is locked on the Enterprise Linux images, not the login users
+themselves -- has one to give, so :func:`provision_su` provisions a real
+unprivileged account (``reemote_su_demo``, with its own home) on every family
+and sets its password from the operator's ``REEMOTE_SU_PASSWORD`` -- an
+operator secret read from the environment in the ``TAILSCALE_AUTH_KEY``
+tradition, never a committed value. ``privilege_su.py`` then points its
+``su_user`` at that account and demonstrates ``su=True`` with operations the
+account can genuinely perform. ``sudo`` needs a binary, and
 one is in all three families' own repositories: ``sudo`` in Ubuntu's main, EL's
 baseos and Alpine's community. ``doas`` needs a binary too, and that is the one
 thing provisioning cannot fix -- no Enterprise Linux repository carries doas at
@@ -62,8 +67,8 @@ this on every visit and pays only for the Alpine sudo and Ubuntu doas installs t
 first time.
 
 The module is importable (``from provision_privilege import provision_sudo,
-provision_doas``) and also runnable on its own, which provisions both tools
-without running an example::
+provision_doas, provision_su``) and also runnable on its own, which provisions
+the tools and the su demonstration account without running an example::
 
     uv run python examples/demonstrations/privilege/provision_privilege.py
 
@@ -76,6 +81,8 @@ another directory's cached helper.
 
 import asyncio
 import json
+import os
+import shlex
 import sys
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -88,12 +95,15 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     apk,
     apt,
     dnf,
     files,
+    gather_action,
     op,
     run,
+    server,
     validate_inventory,
 )
 
@@ -126,6 +136,36 @@ DOAS_PACKAGES = ("doas",)
 # every image already dropped its own rule in ``/etc/sudoers.d``.
 DOAS_CONF = "/etc/doas.conf"
 
+# The account ``privilege_su.py`` elevates to. ``su`` authenticates the target
+# account's own password, and no account on the fleet has one, so this helper
+# creates a real unprivileged login account with its own home and gives it the
+# operator's ``REEMOTE_SU_PASSWORD`` as its password -- an operator secret read
+# from the environment in the ``TAILSCALE_AUTH_KEY`` tradition, never a
+# committed value.
+SU_DEMO_USER = "reemote_su_demo"
+SU_DEMO_HOME = f"/home/{SU_DEMO_USER}"
+SU_PASSWORD_ENV = "REEMOTE_SU_PASSWORD"
+
+# The welcome file the provisioner seeds in the demo account's home: the file
+# ``privilege_su.py`` removes *as the account*, so the ``su=`` path has an
+# operation that account can genuinely perform beside creating its own marker.
+SU_SEEDED_FILE = f"{SU_DEMO_HOME}/welcome"
+SU_SEEDED_CONTENT = "Welcome to the reemote su demonstration account.\n"
+
+# Where the account's plaintext password is staged on the host, and the one
+# elevated command that consumes and removes it. The plaintext never renders
+# in a log: it travels as ``files.install`` content (logged as
+# ``scp <files install>``), and the consuming command names only the spool
+# path -- ``chpasswd`` does the hashing, with the host's own default
+# algorithm, which is why ``server.user``'s encrypted-hash ``password=`` is
+# not the vehicle here.
+SU_CREDENTIAL_SPOOL = "/tmp/reemote-su-credential"
+_chpasswd_inner = (
+    f"chpasswd < {shlex.quote(SU_CREDENTIAL_SPOOL)} "
+    f"&& rm -f {shlex.quote(SU_CREDENTIAL_SPOOL)}"
+)
+CHPASSWD_COMMAND = f"sh -c {shlex.quote(_chpasswd_inner)}"
+
 
 def login_user(host: Host) -> str:
     """The host's inventory login name -- the account the grant is written for.
@@ -139,6 +179,21 @@ def login_user(host: Host) -> str:
 def doas_rule(host: Host) -> str:
     """The doas grant: passwordless, because reemote's doas is ``doas -n``."""
     return f"permit nopass {login_user(host)}\n"
+
+
+def su_credential() -> str:
+    """The demo account's password, from the operator's environment.
+
+    ``REEMOTE_SU_PASSWORD`` is an operator secret kept out of the repository,
+    exactly like the tailscale auth key: the demo fails up front naming the
+    variable rather than carrying a committed credential. The value is plain
+    text -- ``chpasswd``'s only input form -- and reaches the host as
+    ``files.install`` content, never in a command string.
+    """
+    credential = os.environ.get(SU_PASSWORD_ENV)
+    if not credential:
+        raise SystemExit(f"{SU_PASSWORD_ENV} must be set")
+    return credential
 
 
 def ensure_sudo_apt(host: Host) -> Generator[OperationRequest]:
@@ -212,6 +267,59 @@ def ensure_doas_apt(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def ensure_su_sudo(host: Host) -> Generator[OperationRequest]:
+    """Provision the su demo account and seed its welcome file, over ``sudo``.
+
+    The account is one ``server.user`` request (home and all) and the seed one
+    ``files.install``, on the two families whose images ship sudo passwordless.
+    The password is NOT set here: ``server.user``'s ``password=`` wants an
+    *encrypted* hash and the operator supplies plain text, so the account is
+    created locked and :func:`provision_su` fills the password in with the
+    host's own ``chpasswd`` once every request has applied.
+    """
+    yield op(
+        server.user,
+        name="Create the su demonstration account",
+        user=SU_DEMO_USER,
+        home=SU_DEMO_HOME,
+        create_home=True,
+        sudo=True,
+    )
+    yield op(
+        files.install,
+        name="Seed the account's welcome file",
+        content=SU_SEEDED_CONTENT,
+        dest=SU_SEEDED_FILE,
+        mode="0644",
+        sudo=True,
+    )
+
+
+def ensure_su_doas(host: Host) -> Generator[OperationRequest]:
+    """The Alpine twin of :func:`ensure_su_sudo`, over the image's own ``doas``.
+
+    Stock Alpine ships no sudo binary -- and at ``privilege_su.py``'s position
+    in the sweep none has been installed yet -- so the account work elevates
+    over the ``doas`` the image carries with its ``permit nopass`` rule.
+    """
+    yield op(
+        server.user,
+        name="Create the su demonstration account",
+        user=SU_DEMO_USER,
+        home=SU_DEMO_HOME,
+        create_home=True,
+        doas=True,
+    )
+    yield op(
+        files.install,
+        name="Seed the account's welcome file",
+        content=SU_SEEDED_CONTENT,
+        dest=SU_SEEDED_FILE,
+        mode="0644",
+        doas=True,
+    )
+
+
 # The families each demo's tool can be brought to, and how. Alpine appears only
 # under sudo -- it already has a working doas -- and RedHat only under sudo too:
 # no EL repository carries doas, so there is nothing to install there and
@@ -224,6 +332,15 @@ SUDO_PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
 
 DOAS_PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": ensure_doas_apt,
+}
+
+# The su demonstration's account is one request shape on every family -- the
+# only difference is the escalator each family can raise -- so the table maps
+# both sudo families to one provisioner and Alpine to its doas twin.
+SU_PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": ensure_su_sudo,
+    "RedHat": ensure_su_sudo,
+    "Alpine": ensure_su_doas,
 }
 
 
@@ -267,6 +384,65 @@ async def provision_doas(inventory: list[dict[str, Any]]) -> None:
     await _provision(inventory, DOAS_PROVISIONERS)
 
 
+async def _set_credential(
+    entries: list[dict[str, Any]], escalator: dict[str, bool]
+) -> None:
+    """Set the demo account's password on exactly these entries, or raise.
+
+    ``chpasswd`` reads ``user:password`` from the spool the deploy staged and
+    hashes it with the host's own default algorithm; the same elevated
+    ``sh -c`` removes the spool again, so one round trip leaves no plaintext
+    behind and no plaintext ever appears in a command string or a log. Nothing
+    is sent when the list is empty. A non-zero exit is a real failure and is
+    raised as ``CommandError`` naming the host.
+    """
+    if not entries:
+        return
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    results = await gather_action(hosts, Shell, command=CHPASSWD_COMMAND, **escalator)
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(
+                name, CHPASSWD_COMMAND, result["exit_status"], result["stderr"]
+            )
+
+
+async def provision_su(inventory: list[dict[str, Any]], credential: str) -> None:
+    """Give ``privilege_su.py`` a target account it can authenticate as.
+
+    Provisions the ``reemote_su_demo`` account and its seeded welcome file on
+    every family in the inventory, then sets the account's password from
+    *credential* -- the operator's ``REEMOTE_SU_PASSWORD``, handed in by the
+    caller so this helper never reaches for the environment itself. The
+    password is staged as ``files.install`` content (rendered in every log as
+    ``scp <files install>``) and consumed by the host's own ``chpasswd``; the
+    plaintext appears in no command string. Same error contract as
+    :func:`provision_sudo`.
+    """
+    await _provision(inventory, SU_PROVISIONERS)
+
+    def spool(host: Host) -> Generator[OperationRequest]:
+        # One unprivileged request: the /tmp spool is login-user-owned, and
+        # the elevated chpasswd in ``_set_credential`` removes it again.
+        yield op(
+            files.install,
+            name="Spool the account's password",
+            content=f"{SU_DEMO_USER}:{credential}\n",
+            dest=SU_CREDENTIAL_SPOOL,
+            mode="0600",
+        )
+
+    await run(inventory, spool)
+    await _set_credential(
+        [entry for entry in inventory if entry.get("family") in ("Ubuntu", "RedHat")],
+        {"sudo": True},
+    )
+    await _set_credential(
+        [entry for entry in inventory if entry.get("family") == "Alpine"],
+        {"doas": True},
+    )
+
+
 async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -283,7 +459,15 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    for label, table in (("sudo", SUDO_PROVISIONERS), ("doas", DOAS_PROVISIONERS)):
+    # The su account's password is an operator secret; fail naming the
+    # variable before anything is contacted, the tailscale-key pattern.
+    credential = su_credential()
+
+    for label, table in (
+        ("sudo", SUDO_PROVISIONERS),
+        ("doas", DOAS_PROVISIONERS),
+        ("su", SU_PROVISIONERS),
+    ):
         hosts = [entry["host"] for entry in inventory if entry.get("family") in table]
         if hosts:
             print(f"== Provisioning {label} on: {', '.join(hosts)} ==")
@@ -293,6 +477,7 @@ async def main() -> None:
     try:
         await provision_sudo(inventory)
         await provision_doas(inventory)
+        await provision_su(inventory, credential)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -302,7 +487,7 @@ async def main() -> None:
 
     print(
         f"== tools ready (sudo everywhere, doas on Alpine and Ubuntu; "
-        f"{DOAS_CONF} where it was needed) =="
+        f"{DOAS_CONF} where it was needed) and {SU_DEMO_USER} provisioned =="
     )
 
 

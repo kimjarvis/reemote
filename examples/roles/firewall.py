@@ -93,18 +93,25 @@ installed. The pass is explicit, in the order that keeps the unit removable.
 The service goes first -- ``running=False`` before ``enabled=False`` in the same
 request -- because a unit that is still active owns the ruleset the script
 installed, and because disabling it is what stops ``/etc/firewall.bash`` running
-again at the next boot. Then the unit file, then the script, then
-``systemd.daemon_reload`` so the manager forgets a unit whose file is gone.
+again at the next boot. Then the demo's own nat redirects are deleted: one
+``iptables -t nat -D`` per forwarded port per chain, the exact inverse of the
+two ``-I`` lines the script rendered, matched against the loaded ruleset rather
+than assumed -- so a host that never carried them plans nothing. Then the unit
+file, then the script, then ``systemd.daemon_reload`` so the manager forgets a
+unit whose file is gone.
 
-The loaded ruleset is left exactly as the demo left it, and that is the one real
-limit of this pass. The pre-deployment rules are unknowable -- the role itself
-flushed them on its first run, which is why its ``flush_rules_and_chains``
-default exists -- and reemote has no snapshot to write back. Issuing
-``iptables -F`` would not restore the earlier state either: the demo's script
-sets the chains' policies to ``DROP``, so clearing the rules without replacing
-those policies with a default accept would lock out the very SSH session running
-the undo. What survives is the ruleset, not the software: on the next boot
-nothing re-applies it, and the distribution's own firewall takes over again.
+The redirects are the one part of the ruleset worth removing by hand: they
+rewrite traffic for services that never asked for it, so the next postinst that
+binds ``8080`` finds its port answering on the redirected ``80`` instead. The
+rest of the loaded ruleset is left exactly as the demo left it. The
+pre-deployment rules are unknowable -- the role itself flushed them on its first
+run, which is why its ``flush_rules_and_chains`` default exists -- and reemote
+has no snapshot to write back. Issuing ``iptables -F`` would not restore the
+earlier state either: the demo's script sets the chains' policies to ``DROP``,
+so clearing the rules without replacing those policies with a default accept
+would lock out the very SSH session running the undo. What survives is the
+filter half of the ruleset, not the software: on the next boot nothing
+re-applies it, and the distribution's own firewall takes over again.
 
 ``iptables`` itself stays. It is the one package the role's generic
 ``package:`` task names, it is preinstalled on some of the target families, and
@@ -115,7 +122,7 @@ shared-toolchain teardown this corpus declines everywhere else.
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -126,7 +133,9 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    VarsSet,
     files,
+    iptables,
     op,
     resolve_vars,
     run,
@@ -155,45 +164,94 @@ FIREWALL_OVERRIDES = {
 }
 
 
-def undo_firewall(host: Host) -> Generator[OperationRequest]:
-    """Stop the unit, remove both files, reload the manager.
+def undo_firewall(
+    vars_set: VarsSet[FirewallVars],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Build the undo deploy: stop the unit, delete the redirects, remove the files.
 
-    No barrier: the two paths and the unit name are the role's frozen
-    constants. Each operation gates itself on host state except the
-    ``daemon_reload``, which keeps the baseline's unconditional form -- the
-    only kind that still reloads when the plan is materialized before
-    anything is applied. So a host the demo only previewed sends that reload
-    and nothing else.
+    The factory closes over the same resolved variables the apply used, so each
+    delete names exactly the rule the script inserted: one ``iptables -t nat -D``
+    per forwarded port per chain, the twin of the template's ``-I`` pair. Every
+    delete gates on the ``IptablesRules`` fact, so a host that never carried the
+    rule -- a preview-only host, or one whose rules a reboot dropped -- plans
+    nothing.
+
+    No barrier: the forwarded ports come from the resolved vars, and the two
+    paths and the unit name are the role's frozen constants. Each operation
+    gates itself on host state except the ``daemon_reload``, which keeps the
+    baseline's unconditional form -- the only kind that still reloads when the
+    plan is materialized before anything is applied. So a host the demo only
+    previewed sends that reload and nothing else.
     """
-    if host.family not in TARGET_FAMILIES:
-        return
-    yield op(
-        systemd.service,
-        name="Stop and disable the firewall service.",
-        service=SERVICE_NAME,
-        running=False,
-        enabled=False,
-        sudo=True,
-    )
-    yield op(
-        files.file,
-        name="Remove the firewall unit file.",
-        path=FIREWALL_UNIT,
-        present=False,
-        sudo=True,
-    )
-    yield op(
-        files.file,
-        name="Remove the firewall script.",
-        path=FIREWALL_SCRIPT,
-        present=False,
-        sudo=True,
-    )
-    yield op(
-        systemd.daemon_reload,
-        name="Reload systemd after removing the firewall unit.",
-        sudo=True,
-    )
+
+    def deploy(host: Host) -> Generator[OperationRequest]:
+        if host.family not in TARGET_FAMILIES:
+            return
+        forwarded = vars_set.for_host(host)
+        yield op(
+            systemd.service,
+            name="Stop and disable the firewall service.",
+            service=SERVICE_NAME,
+            running=False,
+            enabled=False,
+            sudo=True,
+        )
+        # The template's nat half inverted: the same match spec, deleted from
+        # both chains. ``extras`` carries the ``--dport`` text verbatim -- a
+        # forwarded port is the role's free string, so a range must render as
+        # the script wrote it -- and ``to_ports`` renders as the canonical
+        # ``--to-ports`` the fact compares.
+        for protocol, ports in (
+            ("tcp", forwarded.forwarded_tcp_ports),
+            ("udp", forwarded.forwarded_udp_ports),
+        ):
+            for port in ports:
+                yield op(
+                    iptables.rule,
+                    name=f"Delete the {protocol} {port.src} redirect from PREROUTING.",
+                    chain="PREROUTING",
+                    jump="REDIRECT",
+                    table="nat",
+                    protocol=protocol,
+                    extras=f"--dport {port.src}",
+                    to_ports=port.dest,
+                    present=False,
+                    sudo=True,
+                )
+                yield op(
+                    iptables.rule,
+                    name=f"Delete the {protocol} {port.src} redirect from OUTPUT.",
+                    chain="OUTPUT",
+                    jump="REDIRECT",
+                    table="nat",
+                    protocol=protocol,
+                    extras=f"--dport {port.src}",
+                    to_ports=port.dest,
+                    out_interface="lo",
+                    present=False,
+                    sudo=True,
+                )
+        yield op(
+            files.file,
+            name="Remove the firewall unit file.",
+            path=FIREWALL_UNIT,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            files.file,
+            name="Remove the firewall script.",
+            path=FIREWALL_SCRIPT,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            systemd.daemon_reload,
+            name="Reload systemd after removing the firewall unit.",
+            sudo=True,
+        )
+
+    return deploy
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
@@ -202,8 +260,17 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     if not entries:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
-    await run(entries, undo_firewall)
-    print("\n== Undo pass: the firewall unit stopped, its file and its script removed ==")
+    # The same resolution the apply used -- the deletes must name the very
+    # redirects the script inserted. ``main`` validated these variables before
+    # any host was contacted, so a raise here means the apply never ran.
+    vars_set = resolve_vars(
+        FirewallVars, "firewall", inventory, overrides=FIREWALL_OVERRIDES
+    )
+    await run(entries, undo_firewall(vars_set))
+    print(
+        "\n== Undo pass: the firewall unit stopped, its nat redirects deleted, "
+        "its file and its script removed =="
+    )
 
 
 async def main() -> None:

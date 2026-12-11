@@ -282,7 +282,8 @@ live value from the ``Sysctl`` fact and applies ``sysctl -w`` only on a real
 difference; the persistence half reads the file's raw text with ``SysctlFile``
 and rewrites it only when the keyed line is missing or wrong. The write spools
 the new text to ``/tmp`` as the login user, then one elevated ``sh -c`` installs
-it ``0644`` and a scoped ``sysctl -p`` follows.
+it root-owned ``0644`` -- claiming the owner and the SELinux context too, not
+just the mode -- and a scoped ``sysctl -p`` follows.
 
 Because the file edit is keyed rather than appended, re-running the deploy
 converges: the line is replaced in place, duplicate assignments collapse, and a
@@ -348,7 +349,7 @@ The apply shows all four commands the request expanded into — the direct runti
 ubuntu: Set vm.swappiness to 10  [changed: vm.swappiness not set to 10 at runtime, will apply; /etc/sysctl.conf missing or differs for vm.swappiness, will write]
     $ sudo sysctl -w vm.swappiness=10
     $ scp <sysctl conf> -> /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
-    $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+    $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
     $ sudo sysctl -p /etc/sysctl.conf
 ```
 
@@ -447,7 +448,7 @@ One request, three commands: the spool transfer, the elevated install, and the s
 == Applied ==
 ubuntu: Apply the network tuning profile [changed: sysctl config /etc/sysctl.d/99-reemote-network.conf missing or differs from the settings]
     $ scp <sysctl conf> -> /tmp/reemote-sysctl-b5ef0e99861c8662/sysctl.conf
-    $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-b5ef0e99861c8662/sysctl.conf /etc/sysctl.d/99-reemote-network.conf && chmod 0644 /etc/sysctl.d/99-reemote-network.conf && rm -rf /tmp/reemote-sysctl-b5ef0e99861c8662'
+    $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-b5ef0e99861c8662/sysctl.conf /etc/sysctl.d/99-reemote-network.conf && chown root:root /etc/sysctl.d/99-reemote-network.conf && chmod 0644 /etc/sysctl.d/99-reemote-network.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.d/99-reemote-network.conf) && rm -rf /tmp/reemote-sysctl-b5ef0e99861c8662'
     $ sudo sysctl -p /etc/sysctl.d/99-reemote-network.conf
 ```
 
@@ -1073,7 +1074,7 @@ if __name__ == "__main__":
 == Applied ==
 ubuntu: Remove vm.swappiness from the legacy config [changed: runtime value left unchanged (present=False); vm.swappiness present in /etc/sysctl.conf, will remove]
     $ scp <sysctl conf> -> /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
-    $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+    $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
 ubuntu: Remove the network tuning drop-in [changed: sysctl config /etc/sysctl.d/99-reemote-network.conf present, will remove]
     $ sudo rm -f /etc/sysctl.d/99-reemote-network.conf
 ubuntu: Remove 99-reemote-security.conf [changed: sysctl.d file /etc/sysctl.d/99-reemote-security.conf present, will remove]
@@ -1136,7 +1137,7 @@ The second `sysctl_cleanup.py` pass reports `no change` for all five requests, a
 
 Reemote's sysctl support is six facts and six operations split across two namespaces by what they treat as the resource. The `sysctl` module keys on the parameter: `Sysctl` dumps the live kernel as typed values, `SysctlFile` returns one file's raw text, `SysctlFiles` parses the administrator's whole config set, and `sysctl.setting` reconciles a key through two independently gated halves — `sysctl -w` against the runtime fact, a keyed line edit against the file fact — followed by a scoped `sysctl -p`; `sysctl.conf` owns a whole file from an ordered tuple of pairs and reloads it when an unchanged file still disagrees with the kernel. The `sysctl_d` module keys on the file: `SysctlDropInFiles` lists a directory in merge order, `SysctlDropInConfig` parses one drop-in's assignments, `SysctlEffective` keeps the runtime dump as strings, and the four operations act on files — a deterministic sorted whole-file write with parsed-content comparison, a comment-preserving keyed edit, a stateless `sysctl -p`/`sysctl --system` reload, and an allowlisted prune.
 
-Both write families share one discipline: read-back before writing, an unprivileged spool transfer to a `/tmp` directory derived from the destination's hash, and one elevated shell step that installs `0644` and deletes the spool — so the only commands under `sudo` are the ones that must be, and an unchanged file sends nothing at all. Values converge through parsing rather than byte luck, which is why hand-edited order or comments never fight the deploy. The practical result is a sysctl workflow with no templates and no handlers: a profile is a hashable tuple in an ordinary Python function, staging and activation are two requests you schedule, removal is `present=False` with the runtime honestly left alone, and the preview shows the host state every decision came from. The module references list the complete API — [sysctl](https://reemote.org/modules/sysctl/) and [sysctl_d](https://reemote.org/modules/sysctl_d/) — and the [examples index](https://reemote.org/examples/) describes the shared real-host execution contract.
+Both write families share one discipline: read-back before writing, an unprivileged spool transfer to a `/tmp` directory derived from the destination's hash, and one elevated shell step that installs `0644` and deletes the spool (the `sysctl` family's step also claims root ownership and the policy context, healing what earlier writes mislabelled), so the only commands under `sudo` are the ones that must be, and an unchanged file sends nothing at all. Values converge through parsing rather than byte luck, which is why hand-edited order or comments never fight the deploy. The practical result is a sysctl workflow with no templates and no handlers: a profile is a hashable tuple in an ordinary Python function, staging and activation are two requests you schedule, removal is `present=False` with the runtime honestly left alone, and the preview shows the host state every decision came from. The module references list the complete API — [sysctl](https://reemote.org/modules/sysctl/) and [sysctl_d](https://reemote.org/modules/sysctl_d/) — and the [examples index](https://reemote.org/examples/) describes the shared real-host execution contract.
 
 ## References
 

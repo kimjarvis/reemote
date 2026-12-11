@@ -229,8 +229,11 @@ example swaps to `package_path` instead — the offline/mirror case, and exactly
 one of the two keys may be set.
 
 The `dry=True` pass is a one-wave preview: it plans the install and configure
-requests, parks on the `install done` checkpoint (`barrier: install done →
-unknown until run`) and stops, gathering facts over SSH but applying nothing.
+requests and stops at the wave's first barrier — the `install done` checkpoint
+(`barrier: install done → unknown until run`), or on a RedHat host the D13
+`Read the SELinux mode` fact that gates the labelling pass, since a fact is a
+read and dry stops before the first barrier — gathering facts over SSH but
+applying nothing.
 The `Unpack minio.tar.gz` line of that preview is issue #73's plan line — the
 spool before it is never applied in a preview, so the operation names the
 extraction it would do instead of raising on the absent tarball.
@@ -238,8 +241,11 @@ extraction it would do instead of raising on the absent tarball.
 **Run the program twice.** On a converged host every request reports no change
 — the binaries are unpacked (`creates` gate), the rendered files are
 byte-identical, the unit is running — so the handler wave disappears entirely.
-The `mc` shells still re-run: their results are data, not state (D9), exactly
-like the role's non-idempotent `shell` tasks. That is the migration's
+Two deliberate exceptions: the `mc` shells re-run (their results are data, not
+state (D9), exactly like the role's non-idempotent `shell` tasks) and, on an
+enforcing RedHat host, the D13 `restorecon` relabel reports changed again — it
+is deliberately stateless and cheap, so it carries no "would anything change?"
+preflight. That is the migration's
 idempotence claim, and the offline suite pins both trees.
 
 > **Shared demo host.** The `ubuntu` demo host also runs the apache and nginx
@@ -265,7 +271,7 @@ not appended — so the wave count is **feature-dependent**:
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `install` (group, user, five directories, spool + unarchive) then `configure` (the two rendered files, `Start minio service`) — closed by `checkpoint("install done")` | the checkpoint **is** the role's `notify`: it reads the wave it just closed, and the body slices it twice — once for the two template names (`notified`), once for `Start minio service` (`started`) |
+| 0 | `install` (group, user, five directories, spool + unarchive, and on an enforcing RedHat host the D13 SELinux labelling pass) then `configure` (the two rendered files, `Start minio service`) — closed by `checkpoint("install done")` | the checkpoint **is** the role's `notify`: it reads the wave it just closed, and the body slices it twice — once for the two template names (`notified`), once for `Start minio service` (`started`). On a RedHat host the D13 `Read the SELinux mode` fact is itself a barrier: it closes wave 0 after the unarchive, and the labelling + configure requests ride the next wave into the same checkpoint, shifting every later wave by one |
 | 1 | `handler`: `Restart minio service (handler)` (only where `notified`) then `Waiting for minio console port …` (where either set names the host); the alias-set `act` closes the wave | D8's chained handlers as one wave; the wait rides *inside* it because a poll always reports changed |
 | 2 … *n* | one wave per bucket, policy-create and user `mc` act; policy *copies* ride the first create's wave | every `act` barrier closes its own wave, so the wave count is `1 + H + #mc + (T)`, not a constant |
 | last | the sync units' `files.install` + `systemd.service` requests | they follow the final `Add synchronize config` act; with no barrier left, they form the trailing wave |
@@ -400,6 +406,7 @@ The Alpine host appears in no tree: no barrier record, no request line.
 | D10 | `Create ansible remote_tmp dir` is dropped | `/home/minio/.ansible/tmp` is Ansible's own plumbing, not MinIO state |
 | D11 | The user's hardcoded `home: /home/minio` becomes `/home/<sys_user>` | renaming the service user stays coherent |
 | D12 | The templates' default `mode: 0644` is carried **explicitly** | `files.install` does not imply a mode; the two template installs (and the spool/policy installs) name `mode="0644"` so the rendered files land exactly as Ansible left them |
+| D13 | The install barrier gains an SELinux **labelling pass** (issue #135 problem 20) | the upstream role unpacks into whatever label the tree inherits and leaves the relabel to the admin; on an enforcing EL host that blocks execution. A `selinux.Mode` fact gates the whole pass (self-skipping on permissive/disabled), which provisions its own labeller `policycoreutils-python-utils` (the `semanage` package), writes the persistent `bin_t` rule for `<install_dir>(/.*)?` and applies it with a recursive `restorecon` — the fact-gated no-op pattern the deprovisioners use. `restorecon` is deliberately stateless and always reports changed, so it is the one entry a converged rerun still logs |
 
 ## 9. Scoped out
 

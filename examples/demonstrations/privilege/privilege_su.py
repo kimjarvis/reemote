@@ -1,12 +1,12 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: install httpd and remove its welcome page using ``su``.
+"""Example: create and remove files as a real target account with ``su``.
 
 This is a *usage* example, not part of the library. It is the ``su``
-counterpart of ``privilege_sudo_pw.py`` -- same deploy shape, same two-phase
-``run`` flow over the real asyncssh transport -- but the operations ask to
-elevate with ``su=True`` instead of ``sudo=True``.
+counterpart of ``privilege_sudo_pw.py`` -- same two-phase ``run`` flow over the
+real asyncssh transport -- but the operations ask to elevate with ``su=True``
+instead of ``sudo=True``.
 
 Only *default* ``su`` is supported: ``su <user> -c '<command>'``, with no login
 shell (``su -l``), no environment preservation and no shell override. As with
@@ -29,19 +29,31 @@ Combining escalations. An operation may be flagged both ``sudo=True`` and
 so ``sudo`` is the outer escalation and runs ``su`` inside it
 (``sudo ... su <user> -c ...``). This example uses ``su`` alone.
 
+The target is a real account this suite provisions. ``su`` authenticates the
+*target account's own* password, and no account on the demo fleet -- not
+``root``, whose password is locked on the Enterprise Linux images -- has one
+to give, so ``main`` first awaits :func:`provision_privilege.provision_su`,
+which creates the unprivileged ``reemote_su_demo`` account on every family and
+sets its password from ``REEMOTE_SU_PASSWORD``. That variable is an operator
+secret kept out of the repository exactly like ``TAILSCALE_AUTH_KEY``: the
+script exits up front, naming the variable, when it is unset. The demo's two
+operations are then exactly what that account can do -- create a marker file
+in its own home (which the login user may not even traverse on the Enterprise
+Linux images) and remove the welcome file the provisioner seeded there -- so
+every host in the inventory is in scope, no ``httpd`` and no host state is
+depended on, and the ``su=`` success path is covered on all three families.
+
 The hosts come from ``inventory.json`` in the current working directory, parsed as
-JSON and validated with ``validate_inventory``. ``is_redhat``
-(``host.family == "RedHat"``) is composed onto the deploy with
-``sub_deploy(..., when=is_redhat)``, so the ``dnf`` work runs only on the RedHat hosts
-and is skipped -- facts included -- on the rest; the inner operations carry no ``when``
-of their own. The ``privilege`` section this demo needs is not in the shared file, so
-``main`` attaches it to the loaded RedHat entries: privilege stays an *inventory*
-parameter, never a deploy-script one.
+JSON and validated with ``validate_inventory``. The deploy carries no family
+guard and no inner ``when``: the account is provisioned on every family, so the
+whole fleet runs both requests. The ``privilege`` section this demo needs is not
+in the shared file, so ``main`` attaches it to every loaded entry: privilege stays
+an *inventory* parameter, never a deploy-script one.
 
 The password is plain text in the inventory -- the only supported form -- and
 is shell-quoted into the command sent over the encrypted channel. It never
 reaches the rendered log: ``format_log`` shows the credential-free
-``$ su <user> -c 'dnf install -y httpd'``, because the log renders command
+``$ su reemote_su_demo -c 'touch ...'``, because the log renders command
 descriptors through ``command_shell``, which is deliberately password-free.
 
 A wrong password is reported once, plainly. ``Host.run_shell_su`` recognises
@@ -55,11 +67,12 @@ the same way -- one line, no traceback.
 
 Run it with::
 
-    uv run python examples/demonstrations/privilege/privilege_su.py
+    REEMOTE_SU_PASSWORD=... uv run python examples/demonstrations/privilege/privilege_su.py
 """
 
 import asyncio
 import json
+import os
 import sys
 from collections.abc import Generator
 from pathlib import Path
@@ -71,65 +84,71 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    dnf,
     files,
     format_log,
     format_plan,
     op,
     run,
-    sub_deploy,
     validate_inventory,
 )
 
-HTTPD_WELCOME_CONF = "/etc/httpd/conf.d/welcome.conf"
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_privilege import (
+    SU_DEMO_HOME,
+    SU_DEMO_USER,
+    SU_PASSWORD_ENV,
+    SU_SEEDED_FILE,
+    provision_su,
+    su_credential,
+)
 
-# The privilege section this demo attaches to the loaded RedHat inventory
-# entries (the shared file carries none). ``su_user`` is the ``su`` target --
-# ``root`` here, because installing packages needs superuser. ``root`` is
-# ``su``'s own default target, so the command sent is a bare
-# ``su -c 'dnf install ...'`` with no explicit user. ``su_password`` is the
-# root password, piped to su's stdin through the generated helper. The deploy
-# script supplies neither the user nor the password -- it only asks for
+# The marker the demo creates in the account's own home, as the account: one
+# of the two writes only that account can perform (its home is not traversable
+# by the login user on the Enterprise Linux images).
+SU_DEMO_NOTE = f"{SU_DEMO_HOME}/note"
+
+# The privilege section this demo attaches to every loaded inventory entry (the
+# shared file carries none). ``su_user`` is the ``su`` target -- the unprivileged
+# account ``provision_privilege.provision_su`` creates, because ``su``
+# authenticates the *target's* password and that is the one account on the fleet
+# provisioned with one. ``su_password`` is that account's password, read from the
+# operator's ``REEMOTE_SU_PASSWORD`` environment variable at run time -- an
+# operator secret in the tailscale-key tradition, never a committed value. The
+# deploy script supplies neither the user nor the password -- it only asks for
 # ``su=True``.
-PRIVILEGE = {"su_user": "root", "su_password": "qsefth*4"}
-
-
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only the host's static ``family`` field, so it is deterministic across
-    the prepare and apply phases.
-    """
-    return host.family == "RedHat"
+SU_PASSWORD = os.environ.get(SU_PASSWORD_ENV)
+PRIVILEGE = {"su_user": SU_DEMO_USER, "su_password": SU_PASSWORD}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install httpd, then remove its default welcome configuration.
+    """Create the account's marker, then remove its welcome file.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases, and both operations are flagged ``su=True``. Neither names a target
-    user or a password -- the inventory's ``privilege`` section does. Neither
-    carries a ``when``: the ``is_redhat`` family guard is composed onto the whole
-    deploy below, so it need not be repeated on the inner operations.
+    phases, and both operations are flagged ``su=True``: they run as
+    ``reemote_su_demo`` -- the first writes into the account's own home, the
+    second deletes the file the provisioner seeded there, an operation only the
+    home's owner (or root) can perform. Neither names a target user or a
+    password -- the inventory's ``privilege`` section does. Neither carries a
+    ``when``: the account is provisioned on every family, so every host is in
+    scope and nothing is skipped.
     """
     yield op(
-        dnf.packages, name="Install httpd", packages=("httpd",), present=True, su=True
+        files.file,
+        name="Create the account's marker",
+        path=SU_DEMO_NOTE,
+        present=True,
+        mode="0600",
+        su=True,
     )
     yield op(
         files.file,
-        name="Remove welcome configuration",
-        path=HTTPD_WELCOME_CONF,
+        name="Remove the account's welcome file",
+        path=SU_SEEDED_FILE,
         present=False,
         su=True,
     )
-
-
-# The family guard, composed once at the outermost level: every request above
-# runs only on a RedHat host, and a skipped request is never materialized,
-# so its facts (``DnfPackages``, the welcome file's ``FilesInfo``) are never
-# read on the other hosts either.
-deploy = sub_deploy(deploy, when=is_redhat)
 
 
 async def main() -> None:
@@ -145,14 +164,25 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    # The shared inventory carries no privilege section; attach this demo's to
-    # the RedHat entries, so elevation stays an inventory parameter and the
-    # credential is scoped to the group that actually elevates.
-    for entry in inventory:
-        if entry.get("family") == "RedHat":
-            entry["privilege"] = dict(PRIVILEGE)
+    # The target account's password is an operator secret: it comes from
+    # REEMOTE_SU_PASSWORD and is never a committed value. Fail up front,
+    # naming the variable, before anything is contacted.
+    credential = su_credential()
 
     print("== Inventory loaded from inventory.json ==")
+    # Provision first, on the inventory as the shared file has it: the shared
+    # helper creates the su target account (and sets its password) elevating
+    # with whatever each host already has, and a privilege section would only
+    # get in the way of that. The step is fact-gated, so a fleet that already
+    # has the account pays only for the facts.
+    await provision_su(inventory, credential)
+
+    # The shared inventory carries no privilege section; attach this demo's to
+    # every entry now that the account is in place, so elevation stays an
+    # inventory parameter and the credential is scoped to the run that uses it.
+    for entry in inventory:
+        entry["privilege"] = dict(PRIVILEGE)
+
     try:
         # --dry: prepare phase only. Facts are still gathered over SSH
         # (read-only) so the plan reflects the host's real pre-deployment state;
@@ -162,8 +192,8 @@ async def main() -> None:
         print(format_plan(plans))
 
         # Real run: prepare, then apply over SSH, running each ``su=True``
-        # command as the inventory's su target with its password piped to su's
-        # stdin via the askpass helper.
+        # command as the demo account with its password piped to su's stdin
+        # via the askpass helper.
         plans, report, _hosts = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None

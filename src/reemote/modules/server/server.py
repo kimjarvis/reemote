@@ -1063,6 +1063,69 @@ class FipsEnabled:
         return cls.parse(stdout.splitlines())
 
 
+class Fqdn:
+    """The server's fully qualified domain name (e.g. ``my-host.net``).
+
+    **Commands:**
+
+    ```bash
+    hostname -f 2>/dev/null || true
+    ```
+
+    **Returns:**
+
+    ```python
+    str
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/server/server_fqdn.py``.
+    """
+
+    # Ansible's ``ansible_fqdn`` counterpart: the name the host's own
+    # resolver canonicalizes its hostname to. Where ``Hostname`` reports
+    # what the kernel calls itself (``uname -n``), this is the spelling every
+    # local mapping and DNS lookup answers to -- the two differ on a host
+    # whose kernel name is the short label and whose FQDN lives only in
+    # ``/etc/hosts``. ``hostname -f`` exits non-zero when the name does not
+    # resolve, and a failed read must be data (the hosts role falls back to
+    # the kernel name) rather than a raised error, so the command is guarded
+    # with ``|| true`` and empty output reads as ``""``, like ``Arch``.
+
+    #: Shell used to gather the FQDN over SSH.
+    COMMAND = "hostname -f 2>/dev/null || true"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str:
+        """Parse ``hostname -f`` output into the FQDN string.
+
+        The first non-blank line is the answer; anything after it is ignored
+        (``hostname -f`` prints exactly one line).
+        """
+        for line in output:
+            stripped = line.strip()
+            if stripped:
+                return stripped
+        return ""
+
+    @classmethod
+    async def process(cls, host: Host) -> str:
+        fqdn = getattr(host, "os_fqdn", None)
+        if fqdn is not None:
+            # SimulatedHost seam: read the in-memory state directly.
+            # str is immutable, so no copy is needed.
+            return fqdn
+        # Real transport: `hostname -f` over asyncssh.
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
 class FstabEntry(TypedDict):
     """
     Attributes:
@@ -7889,6 +7952,26 @@ def is_inactive(state: str | None) -> bool:
     return state is None or state == "inactive"
 
 
+def is_down(state: str | None) -> bool:
+    """The ``server.wait_service(state="down")`` predicate: the unit is not running.
+
+    The relaxed stop direction: both terminal non-running states satisfy it --
+    ``"inactive"``, ``"failed"`` and ``None`` (an unknown unit reads ``inactive``
+    on a systemd host and comes back ``None`` from a test seam that never seeded
+    it). A stop systemd books as a failure is still a stop: the packaged
+    logstash unit declares no ``SuccessExitStatus`` for logstash's SIGTERM exit
+    143, so a clean shutdown lands in ``"failed"`` and the strict
+    ``is_inactive`` would keep polling that terminal state until the timeout.
+    ``"active"``, ``"activating"`` and ``"deactivating"`` do not satisfy it --
+    a unit mid-transition has not stopped.
+
+    A module-level function, not a lambda: the deploy generator is re-invoked
+    per phase, and the predicate ends up in the yielded descriptor, so it
+    must be the same object every time.
+    """
+    return state is None or state in ("inactive", "failed")
+
+
 def is_listening(info: PortInfo) -> bool:
     """The ``server.wait`` predicate: the port has a listening socket.
 
@@ -8154,7 +8237,7 @@ async def wait_service(
     service: str,
     timeout: float = 300.0,
     interval: float = 5.0,
-    state: Literal["active", "inactive"] = "active",
+    state: Literal["active", "inactive", "down"] = "active",
 ) -> AsyncGenerator[Command]:
     """Wait for a systemd unit to reach an ``ActiveState``, ``active`` by default.
 
@@ -8164,8 +8247,11 @@ async def wait_service(
         timeout (float, optional): Seconds to keep polling before raising
             ``WaitTimeoutError``. Defaults to 300.0.
         interval (float, optional): Seconds between polls. Defaults to 5.0.
-        state (Literal["active", "inactive"], optional): The ``ActiveState`` to
-            wait for. ``"inactive"`` is the stop direction, for pairing with
+        state (Literal["active", "inactive", "down"], optional): The
+            ``ActiveState`` to wait for. ``"inactive"`` is the strict stop
+            direction and ``"down"`` the relaxed one -- it also accepts the
+            ``failed`` a unit books when its stop exit status is not a declared
+            success -- and both pair with
             ``systemd.service(running=False, no_block=True)``; any other value
             is rejected at plan time. Defaults to "active".
 
@@ -8191,7 +8277,9 @@ async def wait_service(
 
         # Wait for a unit to finish stopping, after enqueuing the stop job
         # without waiting for it -- the bounded stop for a unit whose
-        # TimeoutStopSec leaves a synchronous systemctl stop waiting forever
+        # TimeoutStopSec leaves a synchronous systemctl stop waiting forever,
+        # with "down" accepting the "failed" a SIGTERM stop books when the unit
+        # declares no SuccessExitStatus (the packaged logstash shape)
         yield op(
             systemd.service,
             name="Stop logstash without waiting",
@@ -8202,9 +8290,9 @@ async def wait_service(
         )
         yield op(
             server.wait_service,
-            name="Wait for logstash to be inactive",
+            name="Wait for logstash to stop",
             service="logstash",
-            state="inactive",
+            state="down",
             timeout=120.0,
             interval=2.0,
         )
@@ -8222,21 +8310,25 @@ async def wait_service(
     # the apply log reports the wait descriptor that ran. A unit that never
     # becomes active aborts the run with ``WaitTimeoutError``.
     #
-    # ``state="inactive"`` is the same descriptor over the opposite predicate
-    # (issue #118): ``systemd.service`` waits for its systemctl job by default,
-    # so a unit that opts out of the stop deadline (``TimeoutStopSec=infinity``,
-    # as the packaged logstash unit does) wedges a synchronous stop forever --
-    # and the queued job then blocks every later request on that unit.
-    # ``no_block=True`` enqueues the job and returns; this wait is the bounded
-    # half that confirms the unit actually reached ``inactive`` before the
-    # deploy continues. The value is checked at plan time, like ``wait``'
-    # port and protocol, so a typo fails before anything is sent.
-    if state not in ("active", "inactive"):
+    # ``state="inactive"``/``state="down"`` is the same descriptor over the
+    # opposite predicate (issue #118): ``systemd.service`` waits for its
+    # systemctl job by default, so a unit that opts out of the stop deadline
+    # (``TimeoutStopSec=infinity``, as the packaged logstash unit does) wedges
+    # a synchronous stop forever -- and the queued job then blocks every later
+    # request on that unit. ``no_block=True`` enqueues the job and returns;
+    # this wait is the bounded half that confirms the unit actually stopped
+    # before the deploy continues -- strictly ``"inactive"`` only, or
+    # ``"down"``, which also accepts the ``"failed"`` a stop books when the
+    # unit declares no ``SuccessExitStatus`` for its exit code. The value is
+    # checked at plan time, like ``wait``'s port and protocol, so a typo fails
+    # before anything is sent.
+    if state not in ("active", "inactive", "down"):
         raise ValueError(
-            f"server.wait_service state must be 'active' or 'inactive', got {state!r}"
+            f"server.wait_service state must be 'active', 'inactive' or 'down', "
+            f"got {state!r}"
         )
     unit = unit_name(service)
-    predicate = is_active if state == "active" else is_inactive
+    predicate = {"active": is_active, "inactive": is_inactive, "down": is_down}[state]
     ctx.changed = True
     ctx.reason = f"wait for {unit} to be {state}"
     yield WaitForFactCommand(
@@ -8363,6 +8455,7 @@ __all__ = [
     "EtcHosts",
     "EtcHostsInstallCommand",
     "EtcHostsUploadCommand",
+    "Fqdn",
     "Fstab",
     "FstabEntry",
     "FstabInstallCommand",
@@ -8424,6 +8517,7 @@ __all__ = [
     "group",
     "hostname",
     "is_active",
+    "is_down",
     "is_inactive",
     "is_listening",
     "is_reachable",

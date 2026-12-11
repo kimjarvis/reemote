@@ -48,8 +48,9 @@ unhashable request arguments.
 Both operations write root-owned `/etc` paths through the spool-transfer +
 elevated-install pattern (`systemd.dropin` / `dnf.repo`): an unprivileged scp
 spools the content into a dest-derived `/tmp` directory, then an elevated `sh -c`
-creates the destination directory if needed, installs the file `0644` and removes
-the spool directory. A changed write is followed by a **scoped** `sysctl -p <file>`
+creates the destination directory if needed, installs the file root-owned `0644`
+(claiming the owner and, where SELinux tooling exists, the policy context) and
+removes the spool directory. A changed write is followed by a **scoped** `sysctl -p <file>`
 reload (`reload=False` defers the settings to the next boot) — scoped
 rather than `sysctl --system`, which would re-apply unrelated drop-ins too.
 Writing and applying need root, so flag the requests `sudo=True`; the

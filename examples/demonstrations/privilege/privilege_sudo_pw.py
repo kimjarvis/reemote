@@ -39,7 +39,9 @@ needs is not in the shared file, so ``main`` attaches it to every loaded entry:
 privilege stays an *inventory* parameter, never a deploy-script one.
 
 The password is plain text in the inventory -- the only supported form -- and
-is shell-quoted into the command sent over the encrypted channel. It never
+is shell-quoted into the command sent over the encrypted channel. It comes
+from the operator's ``REEMOTE_SUDO_PASSWORD`` environment variable, with the
+placeholder below as its documented non-secret default. It never
 reaches the rendered log: ``format_log`` shows the credential-free
 ``$ sudo dnf install -y nano`` (``apt`` and ``apk`` on the other two families),
 because the log renders command descriptors through ``command_shell``, which is
@@ -68,6 +70,7 @@ Run it with::
 
 import asyncio
 import json
+import os
 import sys
 from collections.abc import Generator
 from pathlib import Path
@@ -102,9 +105,16 @@ from provision_privilege import (
 # because installing a package needs superuser (``sudo -u kim dnf install`` fails:
 # kim is not root). ``root`` is ``sudo``'s own default target, so the command sent
 # is a bare ``sudo dnf install ...`` with no ``-u root``. ``sudo_password``
-# authenticates the elevation through the askpass helper. The deploy script
-# supplies neither user nor password -- it only asks for ``sudo=True``.
-PRIVILEGE = {"sudo_user": "root", "sudo_password": "qsefth*4"}
+# authenticates the elevation through the askpass helper: it is the login user's
+# own password, read from the operator's ``REEMOTE_SUDO_PASSWORD`` environment
+# variable, and the placeholder below is a documented non-secret default, never
+# a real credential -- the demo fleet's sudo is passwordless (cloud-init's
+# ``NOPASSWD: ALL``), so the value is inert there and only ever consulted on a
+# host whose sudoers really demands one. The deploy script supplies neither user
+# nor password -- it only asks for ``sudo=True``.
+SUDO_PASSWORD_ENV = "REEMOTE_SUDO_PASSWORD"
+SUDO_PASSWORD = os.environ.get(SUDO_PASSWORD_ENV, "<login user's password>")
+PRIVILEGE = {"sudo_user": "root", "sudo_password": SUDO_PASSWORD}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:

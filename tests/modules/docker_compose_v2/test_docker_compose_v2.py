@@ -85,7 +85,7 @@ SERVICES = [
     [
         (ComposeProjects, PROJECTS, PROJECTS),
         (ComposeProjectServices, SERVICES, SERVICES),
-        (ComposeProjects, {}, []),
+        (ComposeProjects, {"Name": "app"}, [{"Name": "app"}]),
         (ComposeProjectServices, None, []),
         (ComposeProjects, "not json", []),
         (ComposeProjectServices, "[1, null, {}]", [{}]),
@@ -102,6 +102,31 @@ def test_json_parser_accepts_line_iterables_and_unicode_separators():
     assert ComposeProjects.parse(json.dumps(PROJECTS, indent=2).splitlines()) == PROJECTS
     payload = json.dumps([{"Name": "app\u2028blue"}])
     assert ComposeProjects.parse([payload]) == [{"Name": "app\u2028blue"}]
+
+
+def test_json_parser_accepts_ndjson_rows():
+    # ``ps --format json`` has shipped both a JSON array and NDJSON rows --
+    # one object per line (Compose 2.40), a single row being a single object
+    # document. Both shapes must decode to rows (issue #135 row 107: an
+    # array-only parse read NDJSON as [] and the readiness wait timed out
+    # against healthy containers).
+    rows = [
+        {"Service": "web", "State": "running", "Health": "healthy"},
+        {"Service": "worker", "State": "running", "Health": "healthy"},
+    ]
+    assert ComposeProjectServices.parse([json.dumps(rows[0])]) == rows[:1]
+    assert ComposeProjectServices.parse([json.dumps(row) for row in rows]) == rows
+    # The NDJSON split is on "\n" alone: a raw U+2028 separator inside a
+    # row's value is legal JSON and must not split the row the way
+    # str.splitlines() would.
+    assert ComposeProjectServices.parse(
+        ['{"Name": "app' + chr(0x2028) + 'blue"}', '{"Name": "x"}']
+    ) == [{"Name": "app" + chr(0x2028) + "blue"}, {"Name": "x"}]
+    # Malformed output reads as [], while a stray non-JSON line between rows
+    # is dropped and the object rows still count.
+    assert ComposeProjects.parse(["not json"]) == []
+    assert ComposeProjects.parse(['{"Name": "app"}', "not json"]) == [{"Name": "app"}]
+    assert ComposeProjects.parse([json.dumps({})]) == [{}]
 
 
 @pytest.mark.parametrize(
@@ -609,6 +634,27 @@ async def test_up_check_wait_success_and_timeout():
             await materialize(
                 host, op(docker_compose_v2.up_check, project_directory="/srv/app", **kwargs)
             )
+
+
+async def test_up_check_reads_ndjson_rows_over_transport():
+    # Issue #135 row 107: Compose 2.40.3 emits NDJSON from ``ps --format
+    # json``; an array-only parse made this wait poll [] for 300s against
+    # healthy containers.
+    ndjson = "\n".join(
+        json.dumps({"Service": name, "State": "running", "Health": "healthy"})
+        for name in ("web", "worker")
+    )
+    host = CannedPrivilegedHost(ndjson)
+    wait = ComposeUpCheckCommand(
+        "/srv/app",
+        project_name="app",
+        services=("web", "worker"),
+        require_healthy=True,
+        timeout=0,
+        sudo=True,
+    )
+    assert await wait.wait(host) == "Compose services ready after 1 poll(s)"
+    assert host.privileged  # the poll ran under the request's sudo identity
 
 
 async def test_end_to_end_lifecycle_and_waits():

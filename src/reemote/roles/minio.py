@@ -22,7 +22,8 @@
 # doc section 5.7); the wave count is host-dependent because every feature is
 # vars-gated:
 #
-# 0. :func:`install` (group, user, directories, package spool + unarchive) and
+# 0. :func:`install` (group, user, directories, package spool + unarchive, and
+#    on an enforcing RedHat host the D13 SELinux labelling pass) and
 #    :func:`configure` (the two rendered files, ``Start minio service``) --
 #    closed by ``checkpoint("install done")``, the role's ``notify``.
 # 1 :func:`handler` -- ``Restart minio service (handler)`` and
@@ -72,6 +73,15 @@
 #   ``/home/<sys_user>``, so renaming the service user stays coherent.
 # * **D12** the templates' default ``mode: 0644`` is carried explicitly on the
 #   two :func:`~reemote.modules.files.install` requests.
+# * **D13** the install barrier gains an SELinux labelling pass the upstream
+#   role never had (issue #135 problem 20). systemd execs the unpacked binary
+#   in ``init_t``, before the ``User=`` drop, and ``init_t`` may not execute
+#   the ``default_t`` an unlabelled ``/data`` tree inherits -- on an enforcing
+#   host the unit dies 203/EXEC however correct the mode and ownership are.
+#   The pass maps ``install_dir(/.*)?`` to ``bin_t`` and relabels the tree;
+#   it is fact-gated (skipped on a permissive or disabled host) and provisions
+#   its own labeller, ``policycoreutils-python-utils`` (the ``semanage``
+#   owner), so the guarantee holds on a bare enforcing host.
 #
 # :func:`minio` returns :class:`MinioOutputs` on every path, including the
 # family guard's early return (design doc sections 9 and 17.2).
@@ -88,9 +98,9 @@ from ..actions import Shell
 from ..core import op
 from ..handlers import changed_hosts, service_handler
 from ..hosts import Host
-from ..modules import files, server, systemd
+from ..modules import dnf, files, selinux, server, systemd
 from ..rolevars import VarsSet
-from ..stages import Deploy, StageItem, act, checkpoint
+from ..stages import Deploy, StageItem, act, checkpoint, fact
 
 # --- role constants (defaults/main.yml, frozen to the target families) ---
 
@@ -123,6 +133,16 @@ CONSOLE_WAIT_TIMEOUT = 60
 
 #: The unarchive ``creates`` gate: the server binary marks an extracted bundle.
 SERVER_BINARY = "minio"
+
+#: The D13 labelling pass's labeller: the package owning ``semanage``, which
+#: :func:`~reemote.modules.selinux.file_context_mapping` needs to write the
+#: persistent fcontext rule. Requested only where the pass runs.
+SEMANAGE_PACKAGE = "policycoreutils-python-utils"
+
+#: The type D13 maps the install tree to: the standard executable type
+#: ``init_t`` is allowed to execute (the ``default_t`` an unlabelled tree
+#: inherits is not).
+SELINUX_FILE_TYPE = "bin_t"
 
 #: The role's bundled ``files/getput_policy.json``, verbatim -- the only
 #: policy file the default ``policies`` anchor names.
@@ -721,7 +741,9 @@ def install(plan: MinioPlan) -> Deploy:
 
     ``Create ansible remote_tmp dir`` is not here (D10). The D5 package route
     is two requests -- the sha1-idempotent spool install, then the ``creates``-
-    gated unarchive -- or, for a ``package_url``, just the unarchive.
+    gated unarchive -- or, for a ``package_url``, just the unarchive. The
+    unarchive is closed by the D13 SELinux labelling pass, a RedHat-only,
+    mode-gated tail (issue #135 problem 20).
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
@@ -779,6 +801,38 @@ def install(plan: MinioPlan) -> Deploy:
             mode="0755",
             sudo=True,
         )
+        if host.family == "RedHat":
+            # D13, the fact-gated no-op pattern the deprovisioners use: the
+            # ``Mode`` read skips the whole pass on a permissive or disabled
+            # host (nothing to label, no labeller needed), and the
+            # ``FileContextMapping`` read inside ``file_context_mapping``
+            # makes the rule itself idempotent. The family cut keeps
+            # ``sestatus`` -- an EL tool that raises ``CommandNotFoundError``
+            # elsewhere -- away from the other target families, where the
+            # labelling question never arises. ``restorecon`` is deliberately
+            # stateless (always reports changed): it applies the new rule to
+            # the tree the unarchive just produced.
+            mode = yield fact(selinux.Mode, name="Read the SELinux mode")
+            if mode["mode"] == "enforcing":
+                yield op(
+                    dnf.packages,
+                    name="Install policycoreutils-python-utils",
+                    packages=(SEMANAGE_PACKAGE,),
+                    sudo=True,
+                )
+                yield op(
+                    selinux.file_context_mapping,
+                    name=f"Map the SELinux file context for {plan.install_dir}",
+                    target=f"{plan.install_dir}(/.*)?",
+                    se_type=SELINUX_FILE_TYPE,
+                    sudo=True,
+                )
+                yield op(
+                    selinux.restorecon,
+                    name=f"Relabel {plan.install_dir} for SELinux",
+                    path=plan.install_dir,
+                    sudo=True,
+                )
 
     return deploy
 

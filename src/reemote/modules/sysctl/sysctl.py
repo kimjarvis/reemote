@@ -490,7 +490,7 @@ class SysctlFileUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class SysctlFileInstallCommand(Command):
-    """Install the spooled config file ``0644``, then remove the spool dir.
+    """Install the spooled config file root-owned ``0644``, then remove the spool dir.
 
     The second half of the operations' write direction and the elevated one:
     writing under ``/etc`` needs root, so the request is flagged ``sudo=True``
@@ -499,9 +499,27 @@ class SysctlFileInstallCommand(Command):
     cleanup running as the login user, whereas ``sudo sh -c '...'`` runs
     every step as root. The sequence creates the destination directory
     (``mkdir -p`` -- ``/etc/sysctl.d`` may not exist yet), copies the spooled
-    content over the target file, chmods it ``0644`` and removes the whole
-    sha1-derived ``/tmp`` spool directory -- the ``SystemdFileInstallCommand``
-    pattern. All paths are shell-quoted.
+    content over the target file and claims the three attributes a system
+    config owns -- owner (``chown root:root``), mode (``chmod 0644``) and,
+    where SELinux tooling exists, policy context (a guarded ``restorecon``)
+    -- then removes the whole sha1-derived ``/tmp`` spool directory (the
+    ``SystemdFileInstallCommand`` pattern, with the ownership step
+    ``files.InstallCommand`` renders). All paths are shell-quoted.
+
+    The chown precedes the chmod on purpose: a ``chown`` clears a file's
+    setuid/setgid bits, so the mode must be applied last to stick. Both run
+    inside the elevated chain *after* the ``cp``, because the copy is not
+    neutral about metadata -- GNU ``cp`` keeps an existing destination's
+    owner and label while BusyBox replaces the inode -- and the defect this
+    closes (issue #135 problem 24) is a file the mode-only install could
+    never heal: login-user-owned and ``user_tmp_t``, unreadable to PID 1 at
+    boot through the distribution's ``99-sysctl.conf`` symlink, leaving
+    ``systemd-sysctl.service`` permanently ``failed`` on an enforcing host.
+    The relabel is guarded on tool presence (``(! command -v restorecon ...
+    || restorecon <dest>)``, the ``sysctl_d`` tier probes' approach): a host
+    without SELinux tooling skips it, a present ``restorecon`` must succeed,
+    and ``cp --no-preserve=context`` is no substitute -- it yields ``etc_t``,
+    not the policy type.
     """
 
     spool: str  # where SysctlFileUploadCommand wrote the content
@@ -512,12 +530,17 @@ class SysctlFileInstallCommand(Command):
         dest = shlex.quote(self.dest)
         parent = shlex.quote(str(PurePosixPath(self.dest).parent))
         # The spool file lives inside a sha1-derived /tmp directory; remove
-        # the whole directory so no leftover lands in /tmp.
+        # the whole directory so no leftover lands in /tmp. The owner/mode
+        # claims sit after the cp (a pre-chown is not durable) and chown
+        # before chmod (chown strips setuid/setgid bits).
         spool_dir = shlex.quote(str(PurePosixPath(self.spool).parent))
         inner = (
             f"mkdir -p {parent} && "
             f"cp {spool} {dest} && "
-            f"chmod 0644 {dest} && rm -rf {spool_dir}"
+            f"chown root:root {dest} && "
+            f"chmod 0644 {dest} && "
+            f"(! command -v restorecon >/dev/null 2>&1 || restorecon {dest}) && "
+            f"rm -rf {spool_dir}"
         )
         return f"sh -c {shlex.quote(inner)}"
 

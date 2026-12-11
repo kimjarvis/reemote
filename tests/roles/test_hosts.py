@@ -11,7 +11,7 @@ assertion is the same as every migrated role's: run the role, then run it
 change anywhere -- here that covers both ``files.install`` content guards and
 both ``files.file`` metadata companions.
 
-Two simulation bridges are set explicitly, in ``make_hosts``:
+Three simulation bridges are set explicitly, in ``make_hosts``:
 
 * ``default_ipv4_addr`` seeds the ``DefaultIpv4Address`` fact seam (the
   ``ansible_default_ipv4`` counterpart), one distinct address per target host;
@@ -19,6 +19,10 @@ Two simulation bridges are set explicitly, in ``make_hosts``:
 * ``login_path_visible`` answers the traversal-visibility question the
   file-read facts ask before an elevated re-probe, so the in-memory host
   never receives a probe shell it cannot model.
+* ``os_hostname`` and ``os_fqdn`` seed the ``server.Hostname`` (``uname
+  -n``) and ``server.Fqdn`` (``hostname -f``) seams with the host's own
+  label, the derivation's identity case (D10); the dedicated short-label
+  tests below reseed one or both with an FQDN to drive each real path.
 
 The role targets every family the inventory schema allows -- ``Ubuntu``,
 ``RedHat`` and ``Alpine`` all run the same family-agnostic stream. The primary
@@ -48,6 +52,7 @@ from reemote.roles.hosts import (
     HOSTS_PATH,
     TARGET_FAMILIES,
     HostsPlan,
+    canonical_hostnames,
     privilege_kwargs,
     render_hosts,
     resolve_hosts,
@@ -172,17 +177,27 @@ def _regular_file(host: SimulatedHost, path: str, text: str, mode: int = 644) ->
     }
 
 
-def expected_pair(name: str, address: str) -> tuple[str, str]:
+def expected_pair(
+    name: str,
+    address: str,
+    running: str | None = None,
+    fqdn: str | None = None,
+) -> tuple[str, str]:
     """The default ``/etc/hostname`` and ``/etc/hosts`` bodies for one host.
 
-    The role renders ``default_ipv4_hostnames`` as ``(name, short)`` when unset,
-    so a single-word host name repeats on its default-route line. Used to seed
-    a converged host of any family and to assert what each family wrote.
+    The role renders ``default_ipv4_hostnames`` as the ``canonical_hostnames``
+    pair (D10) when unset -- ``(name, short)`` for a dotted label, the pair of
+    whichever read is dotted for a short one -- so a one-word name with no FQDN
+    to its back repeats on its default-route line. ``/etc/hostname`` always
+    holds the *label's* short name. Used to seed a converged host of any
+    family and to assert what each family wrote.
     """
     short = short_hostname(name)
     entries = (
         HostsVars().ipv4_loopback,
-        HostsEntry(address=address, hostnames=(name, short)),
+        HostsEntry(
+            address=address, hostnames=canonical_hostnames(name, running, fqdn)
+        ),
     )
     return f"{short}\n", render_hosts(entries)
 
@@ -197,10 +212,13 @@ def make_hosts(
     """Materialize the inventory into persistent simulated hosts.
 
     Every target-family host gets the role-relevant seeding: its own
-    default-address seam (from ``SEAMS``, by host name) and the traversal gate,
-    so each family runs the real stream. ``converged`` pre-places both rendered
-    files with that host's own content (what a rerun sees), ``mode`` drifts
-    their file mode, and ``no_route`` empties every default-address seam.
+    default-address seam (from ``SEAMS``, by host name), the traversal gate,
+    and both name seams (D10) -- ``os_hostname`` and ``os_fqdn`` -- seeded
+    with the host's own label: the identity case, so a one-word label's
+    derived pair is its own name twice exactly as upstream renders it.
+    ``converged`` pre-places both rendered files with that host's own
+    content (what a rerun sees), ``mode`` drifts their file mode, and
+    ``no_route`` empties every default-address seam.
     """
     hosts_map: dict[str, SimulatedHost] = {}
     for entry in inventory:
@@ -208,11 +226,18 @@ def make_hosts(
         if entry.get("family") in ("Ubuntu", "RedHat", "Alpine"):
             seam = {} if no_route else dict(SEAMS[host.name])
             host.default_ipv4_addr = seam
+            host.os_hostname = host.name
+            host.os_fqdn = host.name
             # The file-read facts' traversal gate, answered offline seam-first
             # so the simulated shell never sees a hidden-parent probe.
             host.login_path_visible = lambda path: True
             if converged:
-                hn, hs = expected_pair(host.name, SEAMS[host.name]["address"])
+                hn, hs = expected_pair(
+                    host.name,
+                    SEAMS[host.name]["address"],
+                    host.os_hostname,
+                    host.os_fqdn,
+                )
                 _regular_file(host, HOSTNAME_PATH, hn, mode)
                 _regular_file(host, HOSTS_PATH, hs, mode)
         hosts_map[host.name] = host
@@ -347,6 +372,83 @@ async def test_alpine_host_runs_the_same_stream():
 
     second = await run_role(inventory, hosts_map)
     assert changed_entries(second) == []
+
+
+async def test_short_label_derives_both_spellings_from_the_running_name():
+    """D10 in full: a one-word label takes the pair from ``uname -n``.
+
+    The row-1020 failure: ``inventory.json`` labels its entries short, so the
+    upstream default rendered one spelling twice and the host's own FQDN never
+    entered the file -- ``hostname -f`` stopped resolving afterwards. Here the
+    ``Hostname`` barrier reads ``centos.example.com`` and the default-route
+    line carries both spellings, while ``/etc/hostname`` keeps the label's
+    short name. A kernel name already dotted answers alone: the ``Fqdn`` read
+    is skipped and the tree carries no such barrier. A rerun converges.
+    """
+    inventory = make_family_inventory("RedHat", "centos")
+    hosts_map = make_hosts(inventory)
+    hosts_map["centos"].os_hostname = "centos.example.com"
+    report = await run_role(inventory, hosts_map)
+    host = hosts_map["centos"]
+
+    tree = report.tree()
+    assert "barrier: Hostname \u2192" in tree
+    assert "barrier: Fqdn \u2192" not in tree
+    body = host.remote_files[HOSTS_PATH].decode("utf-8")
+    assert f"{CENTOS_ADDRESS} centos.example.com centos\n" in body
+    assert host.remote_files[HOSTNAME_PATH] == b"centos\n"
+
+    second = await run_role(inventory, hosts_map)
+    assert changed_entries(second) == []
+
+
+async def test_short_kernel_name_falls_back_to_the_fqdn_read():
+    """The dual read's second leg: short ``uname -n`` defers to ``hostname -f``.
+
+    The re-initialized demo hosts carry the short kernel name (``centos``)
+    with the FQDN living only in the resolver's answer, so the ``Hostname``
+    result is undotted and the body crosses a second barrier for
+    ``hostname -f``. Whichever read is dotted supplies the pair; ``/etc/hostname``
+    keeps the label's short name and a rerun converges through the same reads.
+    """
+    inventory = make_family_inventory("RedHat", "centos")
+    hosts_map = make_hosts(inventory)
+    hosts_map["centos"].os_fqdn = "centos.example.com"
+    report = await run_role(inventory, hosts_map)
+    host = hosts_map["centos"]
+
+    tree = report.tree()
+    assert "barrier: Hostname \u2192" in tree
+    assert "barrier: Fqdn \u2192" in tree
+    body = host.remote_files[HOSTS_PATH].decode("utf-8")
+    assert f"{CENTOS_ADDRESS} centos.example.com centos\n" in body
+    assert host.remote_files[HOSTNAME_PATH] == b"centos\n"
+
+    second = await run_role(inventory, hosts_map)
+    assert changed_entries(second) == []
+
+
+async def test_running_name_fact_is_skipped_when_the_names_are_explicit():
+    """The D10 read is gated to the derivation path alone.
+
+    A short label with an explicit ``default_ipv4_hostnames`` (and a set
+    address) has nothing to derive, so the body emits no barrier at all --
+    the fact must not tax a host that pinned its pair.
+    """
+    inventory = make_family_inventory(
+        "RedHat",
+        "centos",
+        default_ipv4_hostnames=("db.example.com",),
+        default_ipv4_address="10.9.8.7",
+    )
+    hosts_map = make_hosts(inventory)
+    report = await run_role(inventory, hosts_map)
+
+    assert not [r for r in host_records(report, "centos") if r.barrier]
+    body = hosts_map["centos"].remote_files[HOSTS_PATH].decode("utf-8")
+    assert "10.9.8.7 db.example.com\n" in body
+    assert "Hostname" not in report.tree()
+    assert "Fqdn" not in report.tree()
 
 
 def test_off_family_host_emits_nothing():
@@ -614,6 +716,44 @@ def test_short_hostname():
     assert short_hostname("a.b.c") == "a"
 
 
+def test_canonical_hostnames():
+    """D10's pair: dotted labels keep upstream's default, short ones derive."""
+    # A dotted label is already canonical: upstream's
+    # (inventory_hostname, inventory_hostname_short) pair, reads ignored.
+    assert canonical_hostnames("web1.example.com") == ("web1.example.com", "web1")
+    assert canonical_hostnames("web1.example.com", "ignored.example.org") == (
+        "web1.example.com",
+        "web1",
+    )
+    assert canonical_hostnames(
+        "web1.example.com", "ignored.example.org", "also.example.net"
+    ) == ("web1.example.com", "web1")
+    # A short label takes the pair from the first dotted read: the kernel
+    # name (``uname -n``) first, then the resolver's answer (``hostname -f``)
+    # when the kernel name carries no dot.
+    assert canonical_hostnames("centos", "centos.example.com") == (
+        "centos.example.com",
+        "centos",
+    )
+    assert canonical_hostnames("centos", "centos", "centos.example.com") == (
+        "centos.example.com",
+        "centos",
+    )
+    assert canonical_hostnames("centos", "", "centos.example.com") == (
+        "centos.example.com",
+        "centos",
+    )
+    # Both reads dotted: the kernel name wins.
+    assert canonical_hostnames(
+        "centos", "centos.example.com", "other.example.net"
+    ) == ("centos.example.com", "centos")
+    # No derivation possible: the label repeats, exactly as upstream renders.
+    assert canonical_hostnames("centos", "centos", "centos") == ("centos", "centos")
+    assert canonical_hostnames("centos", "centos") == ("centos", "centos")
+    assert canonical_hostnames("centos") == ("centos", "centos")
+    assert canonical_hostnames("centos", "") == ("centos", "centos")
+
+
 def test_render_hosts_shape():
     entries = (
         HostsEntry(address="127.0.0.1", hostnames=("localhost",)),
@@ -637,6 +777,36 @@ def test_resolve_hosts_defaults():
         become="sudo",
     )
     assert hash(plan)  # frozen and hashable, as a deploy body's local must be
+
+
+def test_resolve_hosts_derives_names_from_the_running_name():
+    """The pure half of D10: the pair comes from the reads, not the label.
+
+    ``/etc/hostname`` still holds the *label's* short name -- the derivation
+    reaches only the default-route line.
+    """
+    plan = resolve_hosts(
+        HostsVars(), "web1", ADDRESS, "Ubuntu", running_name="web1.example.com"
+    )
+
+    assert f"{ADDRESS} web1.example.com web1\n" in plan.hosts_content
+    assert plan.hostname_content == "web1\n"
+
+    # The resolver's answer carries the pair when the kernel name is short,
+    # and the dotted kernel name wins when both reads are dotted.
+    plan = resolve_hosts(
+        HostsVars(), "web1", ADDRESS, "Ubuntu", fqdn_name="web1.example.com"
+    )
+    assert f"{ADDRESS} web1.example.com web1\n" in plan.hosts_content
+    plan = resolve_hosts(
+        HostsVars(),
+        "web1",
+        ADDRESS,
+        "Ubuntu",
+        running_name="web1.example.com",
+        fqdn_name="other.example.net",
+    )
+    assert f"{ADDRESS} web1.example.com web1\n" in plan.hosts_content
 
 
 def test_resolve_hosts_overrides():
