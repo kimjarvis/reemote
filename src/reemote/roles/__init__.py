@@ -134,6 +134,7 @@ from .step_ca import StepCaOutputs, StepCaVars, step_ca
 from .supervisor import Program, SupervisorVars, supervisor
 from .swap import SwapVars, swap
 from .systemd import SystemdVars, UnitSpec, systemd
+from .tailscale import TailscaleOutputs, TailscaleVars, tailscale
 from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
 from .wireguard import WireguardOutputs, WireguardVars, wireguard
@@ -242,6 +243,8 @@ __all__: list[str] = [
     "SupervisorVars",
     "SwapVars",
     "SystemdVars",
+    "TailscaleOutputs",
+    "TailscaleVars",
     "UnitSpec",
     "UserSpec",
     "UsersVars",
@@ -324,6 +327,7 @@ __all__: list[str] = [
     "supervisor",
     "swap",
     "systemd",
+    "tailscale",
     "users",
     "varnish",
     "wireguard",

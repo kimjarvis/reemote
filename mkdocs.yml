@@ -272,6 +272,7 @@ nav:
             - gitlab: roles/gitlab.md
             - aws_inspector: roles/aws_inspector.md
             - munin_node: roles/munin_node.md
+            - tailscale: roles/tailscale.md
           - Base System:
             - hosts: roles/hosts.md
             - swap: roles/swap.md
