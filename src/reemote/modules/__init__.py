@@ -159,6 +159,11 @@ descriptors they yield,
 ``PodmanNetworks`` JSON facts beside the ``container``, ``image``,
 ``build``, ``volume``, ``network``, ``prune``, ``compose`` and
 ``container_exec`` operations and their typed command descriptors,
+``modules/qm/qm.py`` holds the ``QemuVms`` (with its ``QemuVm`` entry type),
+``QemuVmStatus``, ``QemuVmConfig``, ``QemuVmSnapshots`` and ``QemuNextVmId``
+facts beside the ``vm``, ``clone``, ``state``, ``config``, ``disk``, ``snapshot``
+and ``rollback`` operations for Proxmox VE guests on the node's own ``qm`` and
+``pvesh`` tools and the ``QemuCommand`` descriptor they yield,
 ``modules/quadlet/quadlet.py`` holds the ``QuadletGeneratorPath``, ``QuadletUnits``,
 ``QuadletGeneratedUnits``, ``QuadletLint`` and ``UserLingerEnabled`` facts beside
 the ``unit``, ``directory``, ``validate``, ``service`` and ``prune`` operations
@@ -254,10 +259,10 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, buildx, caddy, cargo, crowdsec, crontab, dnf, docker_compose_v2, fail2ban, files, firewalld, flatpak, fluent_bit, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxc, lxd, mysql, netplan, nftables, npm, openrc, pam_u2f, pip, pnpm, podman, postgresql, quadlet, ruff, rustup, selinux, snap, step_ca, sysctl, sysctl_d, systemd, systemd_journald, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+``from reemote.modules import apk, apt, buildx, caddy, cargo, crowdsec, crontab, dnf, docker_compose_v2, fail2ban, files, firewalld, flatpak, fluent_bit, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxc, lxd, mysql, netplan, nftables, npm, openrc, pam_u2f, pip, pnpm, podman, postgresql, qm, quadlet, ruff, rustup, selinux, snap, step_ca, sysctl, sysctl_d, systemd, systemd_journald, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``caddy.CaddyVersion`` / ``caddy.config`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``crowdsec.CrowdSecVersion`` / ``docker_compose_v2.ComposeProjects`` / ``docker_compose_v2.compose`` / ``fail2ban.Fail2banJails`` / ``fluent_bit.FluentBitVersion`` / ``fluent_bit.configure`` / ``lxc.LxcContainers`` / ``pam_u2f.PamU2fInstalled`` / ``ruff.RuffVersion`` / ``ruff.installed`` / ``sysctl_d.SysctlDropInConfig`` / ``systemd_journald.JournaldConfig`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
-``iptables.IptablesChains`` / ``incus.IncusInstances`` / ``incus.ensure_instance`` / ``logrotate.LogrotateConfig`` / ``logrotate.rule`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
+``iptables.IptablesChains`` / ``incus.IncusInstances`` / ``incus.ensure_instance`` / ``logrotate.LogrotateConfig`` / ``logrotate.rule`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``qm.QemuVms`` / ``qm.disk`` / ``rustup.RustupToolchains`` /
 ``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``systemd_networkd.network_unit`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
 """
 
@@ -296,6 +301,7 @@ from . import (
     pnpm,
     podman,
     postgresql,
+    qm,
     quadlet,
     ruff,
     rustup,
@@ -351,6 +357,7 @@ __all__ = [
     "pnpm",
     "podman",
     "postgresql",
+    "qm",
     "quadlet",
     "ruff",
     "rustup",
