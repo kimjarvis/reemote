@@ -131,6 +131,7 @@ from .systemd import SystemdVars, UnitSpec, systemd
 from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
 from .zabbix_agent import ZabbixAgentVars, zabbix_agent
+from .zfs import ZfsOutputs, ZfsVars, zfs
 
 __all__: list[str] = [
     "ApacheOutputs",
@@ -231,6 +232,8 @@ __all__: list[str] = [
     "UsersVars",
     "VarnishVars",
     "ZabbixAgentVars",
+    "ZfsOutputs",
+    "ZfsVars",
     "apache",
     "apache_php_fpm",
     "aws_inspector",
@@ -304,4 +307,5 @@ __all__: list[str] = [
     "users",
     "varnish",
     "zabbix_agent",
+    "zfs",
 ]

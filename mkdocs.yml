@@ -274,6 +274,7 @@ nav:
           - Base System:
             - hosts: roles/hosts.md
             - swap: roles/swap.md
+            - zfs: roles/zfs.md
             - systemd: roles/systemd.md
             - nut_client: roles/nut_client.md
             - backup: roles/backup.md
