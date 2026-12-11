@@ -22,8 +22,10 @@ the [`files`](files.md) module first.
 `ComposeProjects` returns raw rows from `docker compose ls --all --format json`,
 including stopped projects. `ComposeProjectServices` returns raw `ps` rows for a
 project, including service names, state and health. Both preserve fields added by
-future Compose releases, and malformed or wrong-shaped JSON reads as an empty
-list.
+future Compose releases and accept either output shape Compose has shipped for
+`--format json` (the JSON array `ls` emits, and the newline-delimited JSON rows
+`ps` emits since Compose 2.40); empty or malformed output still reads as an
+empty list.
 
 `ComposeRenderedConfig` returns the resolved YAML text produced by interpolation
 and overlay merging, or `None` for empty output. It deliberately returns text

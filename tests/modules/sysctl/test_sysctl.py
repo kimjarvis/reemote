@@ -476,7 +476,10 @@ def test_sysctl_file_install_command_wraps_the_chain_in_sh():
     cmd = SysctlFileInstallCommand(spool=_CONF_SPOOL, dest=_CONF_PATH)
     assert cmd.shell() == (
         f"sh -c 'mkdir -p /etc && cp {_CONF_SPOOL} /etc/sysctl.conf "
-        f"&& chmod 0644 /etc/sysctl.conf && rm -rf {_CONF_SPOOL_DIR}'"
+        f"&& chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf "
+        f"&& (! command -v restorecon >/dev/null 2>&1 "
+        f"|| restorecon /etc/sysctl.conf) "
+        f"&& rm -rf {_CONF_SPOOL_DIR}'"
     )
     # sudo elevates the WHOLE chain, cleanup included.
     assert command_shell(cmd, sudo=True) == f"sudo {cmd.shell()}"
@@ -485,9 +488,32 @@ def test_sysctl_file_install_command_wraps_the_chain_in_sh():
     ).shell() == (
         f"sh -c 'mkdir -p /etc/sysctl.d && "
         f"cp {_DROPIN_SPOOL} /etc/sysctl.d/99-reemote.conf && "
+        f"chown root:root /etc/sysctl.d/99-reemote.conf && "
         f"chmod 0644 /etc/sysctl.d/99-reemote.conf && "
+        f"(! command -v restorecon >/dev/null 2>&1 "
+        f"|| restorecon /etc/sysctl.d/99-reemote.conf) && "
         f"rm -rf {_DROPIN_SPOOL_DIR}'"
     )
+
+
+def test_sysctl_file_install_claims_the_attributes_in_order():
+    # The owner/mode claims run inside the elevated chain after the cp (an
+    # earlier chown is not durable: GNU cp keeps an existing destination's
+    # owner while BusyBox replaces the inode) and chown precedes chmod (a
+    # chown strips setuid/setgid bits, so the mode is applied last to
+    # stick). The relabel is guarded on tool presence -- an absent
+    # restorecon skips, a present one must succeed, never a bare ``|| true``.
+    shell = SysctlFileInstallCommand(spool=_CONF_SPOOL, dest=_CONF_PATH).shell()
+    inner = shell.removeprefix("sh -c '").removesuffix("'")
+    assert inner.split(" && ") == [
+        "mkdir -p /etc",
+        f"cp {_CONF_SPOOL} /etc/sysctl.conf",
+        "chown root:root /etc/sysctl.conf",
+        "chmod 0644 /etc/sysctl.conf",
+        "(! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf)",
+        f"rm -rf {_CONF_SPOOL_DIR}",
+    ]
+    assert "|| true" not in shell
 
 
 def test_spool_path_is_dest_derived_and_lives_in_a_subdir():
@@ -576,6 +602,33 @@ async def test_setting_punctuated_runtime_value_converges(sysctl_set, expected):
     assert host.sysctls == {"kernel.core_pattern": value}
     assert host.remote_files[_CONF_PATH] == content.encode()
 
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_setting_heals_a_file_an_earlier_write_mislabelled():
+    # Issue #135 problem 24: a pre-existing /etc/sysctl.conf the spool
+    # install did not create (login-user-owned and ``user_tmp_t`` on an
+    # enforcing host) must converge -- the install claims root:root and
+    # relabels where restorecon exists, so the next pass has nothing left
+    # to do instead of re-printing "changed" over the damage forever.
+    host = SimulatedHost(
+        name="h",
+        sysctls={"vm.swappiness": 10},
+        remote_files={_CONF_PATH: b"vm.swappiness = 5\n"},
+    )
+    request = op(sysctl.setting, key="vm.swappiness", value=10)
+    _ctx, commands = await materialize(host, request)
+    install = next(
+        cmd for cmd in commands if isinstance(cmd, SysctlFileInstallCommand)
+    )
+    shell = command_shell(install, sudo=True)
+    assert "chown root:root /etc/sysctl.conf" in shell
+    assert "restorecon /etc/sysctl.conf" in shell
+    for command in commands:
+        await send_command(host, command)
+    assert host.remote_files[_CONF_PATH] == b"vm.swappiness = 10\n"
     ctx, commands = await materialize(host, request)
     assert not ctx.changed
     assert commands == []

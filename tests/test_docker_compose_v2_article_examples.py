@@ -488,7 +488,7 @@ async def test_down_uses_updated_presence_gate_and_preserves_other_projects(
 
 
 @pytest.mark.parametrize("row_count", [1, 3], ids=["single-object", "ndjson"])
-async def test_removal_falls_back_from_nonarray_service_json(
+async def test_removal_gates_on_service_rows_of_either_json_shape(
     examples, monkeypatch, row_count
 ):
     common = examples["compose_article_common"]
@@ -497,11 +497,10 @@ async def test_removal_falls_back_from_nonarray_service_json(
         json.dumps({"Service": name, "State": "running", "Health": "healthy"})
         for name in ("web", "redis", "proxy")[:row_count]
     )
-    projects = json.dumps([{"Name": common.PROJECT_NAME}, {"Name": "unrelated"}])
     transport = AsyncMock(
         side_effect=[
             types.SimpleNamespace(stdout=output, stderr="", exit_status=0)
-            for output in (services, projects, "", '[{"Name":"unrelated"}]')
+            for output in (services, "", '[{"Name":"unrelated"}]')
         ]
     )
     monkeypatch.setattr(host, "run_shell_privileged_result", transport)
@@ -524,19 +523,24 @@ async def test_removal_falls_back_from_nonarray_service_json(
             assert "-v" not in command.shell().split()
         else:
             assert "already absent" in ctx.reason
-    assert (
-        transport.await_args_list
-        == [
-            call(
-                ComposeProjectServices.command(*key(common)),
-                sudo=True,
-                su=False,
-                doas=False,
-            ),
-            call(ComposeProjects.command(), sudo=True, su=False, doas=False),
-        ]
-        * 2
-    )
+    # The single-object/NDJSON service rows gate removal directly on the first
+    # read; only the empty second read falls back to the project list, which
+    # shows no such project.
+    assert transport.await_args_list == [
+        call(
+            ComposeProjectServices.command(*key(common)),
+            sudo=True,
+            su=False,
+            doas=False,
+        ),
+        call(
+            ComposeProjectServices.command(*key(common)),
+            sudo=True,
+            su=False,
+            doas=False,
+        ),
+        call(ComposeProjects.command(), sudo=True, su=False, doas=False),
+    ]
 
 
 async def test_rollout_is_serial_and_stops_before_next_host_on_failure(

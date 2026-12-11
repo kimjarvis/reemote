@@ -121,14 +121,42 @@ def _project_present(
 
 
 def _json_rows(output: Iterable[str]) -> list[dict[str, Any]]:
-    """Decode a Compose JSON array, tolerating empty or malformed output."""
+    """Decode Compose rows from a JSON array or newline-delimited JSON.
+
+    ``--format json`` has shipped both shapes: a JSON array document (what
+    ``compose ls`` emits), and NDJSON rows -- one JSON object per line (what
+    ``compose ps`` emits since Compose 2.40), where a single row is a single
+    object document. Both shapes decode to the same row list, so the facts and
+    the ``up_check`` poll read service state whichever shape the installed CLI
+    prints; empty or malformed output still reads as ``[]`` rather than
+    raising. A document that parses as anything other than rows is retried as
+    newline-delimited JSON, keeping only the lines that decode as objects.
+
+    The NDJSON fallback splits on ``"\\n"`` alone -- never ``str.splitlines``,
+    which also splits on the U+2028/U+2029 separators that are legal raw
+    inside JSON string values and can appear in a container name.
+    """
+    text = "\n".join(output)
     try:
-        data = json.loads("\n".join(output))
+        data = json.loads(text)
     except (json.JSONDecodeError, TypeError, RecursionError):
-        return []
-    if not isinstance(data, list):
-        return []
-    return [row for row in data if isinstance(row, dict)]
+        data = None
+    if isinstance(data, dict):
+        # A single NDJSON row parses as one object document.
+        return [data]
+    if isinstance(data, list):
+        return [row for row in data if isinstance(row, dict)]
+    rows: list[dict[str, Any]] = []
+    for line in text.split("\n"):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except (json.JSONDecodeError, TypeError, RecursionError):
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
 
 
 def _simulated_state(
@@ -177,8 +205,9 @@ class _ComposeFact:
             stdout = result.stdout or ""
         else:
             stdout = await host.run_shell(cls.command(*args))
-        # Compose emits one JSON document; joining without splitlines preserves
-        # Unicode line separators that are legal inside JSON string values.
+        # Compose emits one JSON document -- an array or NDJSON rows; joining
+        # without splitlines preserves Unicode line separators that are legal
+        # inside JSON string values.
         return cls.parse([stdout])
 
 
@@ -208,7 +237,7 @@ class ComposeProjects(_ComposeFact):
     """
 
     # A reemote addition to pyinfra's Docker facts. Raw Compose rows are retained
-    # so future CLI fields remain visible; empty/malformed/non-array JSON is [].
+    # so future CLI fields remain visible; empty or malformed output is [].
     SEAM = "docker_compose_projects"
     COMMAND = "docker compose ls --all --format json"
 

@@ -278,6 +278,7 @@ from reemote.modules.server.server import (
     _security_limit_edit,
     _security_limit_spool_path,
     is_active,
+    is_down,
     is_inactive,
     is_listening,
     is_reachable,
@@ -7043,6 +7044,105 @@ async def test_wait_service_inactive_times_out_on_a_running_unit():
 
     with pytest.raises(WaitTimeoutError, match=r"host web1: .*'active'"):
         await run(INVENTORY, wait_inactive, host_factory=running_factory)
+
+
+# --- server.wait_service down direction (issue #135) --------------------------
+
+
+def test_is_down_predicate():
+    # The relaxed stop direction: both terminal non-running states satisfy it
+    # -- a stop systemd books as a failure is still a stop (logstash's SIGTERM
+    # exit 143 lands in ``failed`` because the packaged unit declares no
+    # ``SuccessExitStatus``) -- but a unit mid-transition never does.
+    assert is_down("inactive")
+    assert is_down("failed")
+    assert is_down(None)
+    assert not is_down("active")
+    assert not is_down("activating")
+    assert not is_down("deactivating")
+
+
+def down_wait_cmd(timeout: float = 0.0, interval: float = 0.0) -> WaitForFactCommand:
+    """The descriptor ``wait_service(state="down")`` must build."""
+    return WaitForFactCommand(
+        fact_cls=SystemdServiceState,
+        args=("httpd.service",),
+        predicate=is_down,
+        timeout=timeout,
+        interval=interval,
+    )
+
+
+def test_wait_service_down_renders_the_relaxed_predicate():
+    cmd = down_wait_cmd(timeout=120.0, interval=2.0)
+    assert (
+        command_shell(cmd)
+        == "wait for SystemdServiceState('httpd.service') <is_down> "
+        "every 2.0s up to 120.0s"
+    )
+
+
+async def test_wait_service_down_always_yields_and_reads_no_facts():
+    host = SimulatedHost(name="h", services={"httpd.service": "deactivating"})
+    cache = FactCache(host, phase="test")
+    ctx = OpContext(host=host, facts=cache)
+    request = op(
+        server.wait_service,
+        service="httpd",
+        timeout=120.0,
+        interval=2.0,
+        state="down",
+    )
+    commands = [cmd async for cmd in request.func(ctx, **request.kwargs)]
+    assert ctx.changed
+    assert ctx.reason == "wait for httpd.service to be down"
+    assert commands == [down_wait_cmd(timeout=120.0, interval=2.0)]
+    assert cache._data == {}
+
+
+def failed_factory(entry: dict) -> Host:
+    """``host_factory`` building SimulatedHosts whose httpd stopped as failed."""
+    host = SimulatedHost.from_inventory(entry)
+    host.services = {"httpd.service": "failed"}  # fresh dict per host
+    return host
+
+
+async def test_wait_service_down_passes_on_a_failed_unit():
+    # The logstash shape: a stop that books the unit ``failed`` (its SIGTERM
+    # exit 143 is not a declared success) is down, so the wait passes on its
+    # first poll instead of polling a terminal state until the timeout.
+    def wait_only(host: Host) -> Generator[OperationRequest]:
+        yield op(
+            server.wait_service,
+            name="Wait for httpd to stop",
+            service="httpd",
+            state="down",
+            timeout=60.0,
+            interval=2.0,
+        )
+
+    _plans, report, hosts = await run(INVENTORY, wait_only, host_factory=failed_factory)
+    assert report is not None
+    for host in hosts:
+        assert host.services == {"httpd.service": "failed"}
+    assert [e.name for e in report.log] == ["Wait for httpd to stop"] * 2
+
+
+async def test_wait_service_inactive_still_rejects_a_failed_unit():
+    # The strict direction keeps its contract: a unit booked ``failed`` is not
+    # ``inactive``, so only ``state="down"`` accepts the logstash stop shape.
+    def wait_only(host: Host) -> Generator[OperationRequest]:
+        yield op(
+            server.wait_service,
+            name="Wait",
+            service="httpd",
+            state="inactive",
+            timeout=1.0,
+            interval=0.1,
+        )
+
+    with pytest.raises(WaitTimeoutError, match=r"last value: 'failed'"):
+        await run(INVENTORY, wait_only, host_factory=failed_factory)
 
 
 # --- server.wait (port) -------------------------------------------------------

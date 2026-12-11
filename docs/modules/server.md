@@ -15,8 +15,8 @@ The systemd surface that used to live here — the `SystemdServiceState` and
 `systemd.SystemdServiceEnabled`, `systemd.unit_name`, `systemd.service`).
 `server` re-exports them for backward compatibility, and `server.service` is
 now a deprecated alias of `systemd.service`; new code should use the `systemd`
-namespace. `server.wait_service` and its `is_active`/`is_inactive` predicates
-stay here, polling the relocated `SystemdServiceState`.
+namespace. `server.wait_service` and its `is_active`/`is_inactive`/`is_down`
+predicates stay here, polling the relocated `SystemdServiceState`.
 
 The `Sysctl` fact has likewise relocated — to the [`sysctl`](sysctl.md)
 namespace (`sysctl.Sysctl`) — but **without** a backward-compatibility
@@ -37,7 +37,7 @@ the host — stage it with `files.put` in a deploy first — executing an
 executable file directly (shebang honoured) and a non-executable one through
 `sh`, with an explicit `interpreter=` overriding both. A missing file comes
 back as an error `Result` (exit 127), never an exception. See the
-[Actions reference](../actions/actions.md).
+[Actions reference](../actions.md).
 
 --->
 
@@ -1032,8 +1032,12 @@ owns it. `server.wait_service` is the same descriptor over
 client-side bound that pairs with
 `systemd.service(running=False, no_block=True)` for a unit whose
 `TimeoutStopSec=infinity` would otherwise wedge a synchronous stop forever
-(issue [#118](https://github.com/kimjarvis/reemote/issues/118)); a bad value
-raises at plan time. Which of the two waits a deploy uses depends
+(issue [#118](https://github.com/kimjarvis/reemote/issues/118)). `"down"`
+(through `is_down`) is the relaxed stop direction: it also accepts a unit
+systemd booked `"failed"`, which is where a SIGTERM shutdown lands when the
+unit carries no `SuccessExitStatus` for its exit code — the packaged
+logstash unit books its clean stop that way. A bad value raises at plan
+time. Which of the two waits a deploy uses depends
 on whether "ready" means *the unit reports active* or *the socket accepts
 connections* — the port is the stronger claim, since a unit can report
 `active` while its daemon is still binding, and a service systemd does not
@@ -1064,8 +1068,8 @@ becomes `server.wait_url(url, status=(200, 403), absent="Please wait while")` �
 one named in-deploy request. The fact and predicate stay importable, so a
 deploy that needs a shape `wait_url` does not cover can compose its own
 `WaitForFactCommand` over them; `server.wait` and `server.wait_service` remain
-the `Port`/`is_listening` and `SystemdServiceState`/`is_active` or
-`is_inactive` wrappers, and
+the `Port`/`is_listening` and `SystemdServiceState`/`is_active`, `is_inactive`
+or `is_down` wrappers, and
 the same constraints below apply to all three.
 
 `server.wait` also takes one option neither the baseline nor Ansible's
@@ -1145,6 +1149,7 @@ already holds or the simulated wait raises `WaitTimeoutError` immediately.
       show_root_heading: false
       members:
         - is_active
+        - is_down
         - is_inactive
         - is_listening
         - is_reachable

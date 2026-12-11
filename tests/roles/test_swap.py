@@ -948,12 +948,12 @@ FIRST_PASS_TREE = """(root)
     ubuntu: Set swappiness.          [changed: vm.swappiness not set to 60 at runtime, will apply; /etc/sysctl.d/90-swap.conf missing or differs for vm.swappiness, will write]
         $ sudo sysctl -w vm.swappiness=60
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf
-        $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf /etc/sysctl.d/90-swap.conf && chmod 0644 /etc/sysctl.d/90-swap.conf && rm -rf /tmp/reemote-sysctl-4e728f06e70ce371'
+        $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf /etc/sysctl.d/90-swap.conf && chown root:root /etc/sysctl.d/90-swap.conf && chmod 0644 /etc/sysctl.d/90-swap.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.d/90-swap.conf) && rm -rf /tmp/reemote-sysctl-4e728f06e70ce371'
         $ sudo sysctl -p /etc/sysctl.d/90-swap.conf
     web1: Set swappiness.          [changed: vm.swappiness not set to 60 at runtime, will apply; /etc/sysctl.d/90-swap.conf missing or differs for vm.swappiness, will write]
         $ sudo sysctl -w vm.swappiness=60
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf
-        $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf /etc/sysctl.d/90-swap.conf && chmod 0644 /etc/sysctl.d/90-swap.conf && rm -rf /tmp/reemote-sysctl-4e728f06e70ce371'
+        $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf /etc/sysctl.d/90-swap.conf && chown root:root /etc/sysctl.d/90-swap.conf && chmod 0644 /etc/sysctl.d/90-swap.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.d/90-swap.conf) && rm -rf /tmp/reemote-sysctl-4e728f06e70ce371'
         $ sudo sysctl -p /etc/sysctl.d/90-swap.conf"""
 
 CONVERGED_TREE = """(root)

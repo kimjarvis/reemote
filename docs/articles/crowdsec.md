@@ -188,7 +188,7 @@ The [WireGuard module](https://reemote.org/modules/wireguard/) groups its capabi
 
 The [CrowdSec module](https://reemote.org/modules/crowdsec/) covers detection content and acquisitions, machine and bouncer registrations, decision lifecycle, Hub maintenance, and inventory/health facts. Registration is not installation of a remote agent or bouncer. Its machine operation writes credentials on the host running `cscli`, and its bouncer operation needs a caller-supplied key. This article uses native target-side agent registration so no machine password needs to be uploaded or returned to the controller.
 
-Supporting [APT](https://reemote.org/modules/apt/), [DNF](https://reemote.org/modules/dnf/), [files](https://reemote.org/modules/files/), [systemd](https://reemote.org/modules/systemd/), [actions](https://reemote.org/actions/actions/), and [handlers](https://reemote.org/handlers/) handle the surrounding operating-system work. There is no interpreter hidden behind the Python: an operation yields commands and transfers, while facts decide whether work is needed.
+Supporting [APT](https://reemote.org/modules/apt/), [DNF](https://reemote.org/modules/dnf/), [files](https://reemote.org/modules/files/), [systemd](https://reemote.org/modules/systemd/), [actions](https://reemote.org/actions/), and [handlers](https://reemote.org/handlers/) handle the surrounding operating-system work. There is no interpreter hidden behind the Python: an operation yields commands and transfers, while facts decide whether work is needed.
 
 ## Bootstrap packages and identities
 
@@ -230,7 +230,7 @@ After the hub is running, the agent script performs three ordered phases:
 2. On the hub, the script reads machine registrations, matches only inventory-derived names, verifies that each source IP matches that peer's pinned WireGuard `/32`, and validates only unvalidated matching registrations. It does not approve every pending machine. There is no NAT between peers to obscure that address.
 3. On the spokes, it disables their LAPI servers, selects the new credentials file, installs the SSH acquisition and collections, validates configuration, and starts the log processors against the hub.
 
-Native registration and validation are explicit [Shell actions](https://reemote.org/actions/actions/), because the public operations do not expose this remote, target-generated enrollment flow. All compound shell syntax stays inside `sh -c`, including when sudo is used. Action output is not printed; failures report the step and exit status, leaving detailed diagnostics on the target.
+Native registration and validation are explicit [Shell actions](https://reemote.org/actions/), because the public operations do not expose this remote, target-generated enrollment flow. All compound shell syntax stays inside `sh -c`, including when sudo is used. Action output is not printed; failures report the step and exit status, leaving detailed diagnostics on the target.
 
 This is enrollment, not automatic credential rotation or disaster recovery. If a hub database is lost, a registration succeeds but credential publication fails, or stored credentials no longer authenticate, investigate and reconcile that particular machine deliberately. The script fails rather than using `--force` and silently replacing an identity. A peer with control of a trusted host is still trusted by this model; the IP check does not protect against compromise of that host.
 

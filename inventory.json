@@ -2,9 +2,6 @@
   {
     "host": "alma10",
     "family": "RedHat",
-    "tags": ["crowdsec"],
-    "crowdsec_role": "spoke",
-    "wg_address": "10.77.0.2/32",
     "connection": {
       "address": "192.168.0.111",
       "username": "supervisor",
@@ -35,10 +32,6 @@
   {
     "host": "ubuntu24",
     "family": "Ubuntu",
-    "tags": ["crowdsec"],
-    "crowdsec_role": "hub",
-    "wg_address": "10.77.0.1/32",
-    "wg_endpoint": "192.168.0.114:51820",
     "connection": {
       "address": "192.168.0.114",
       "username": "supervisor",
@@ -57,7 +50,7 @@
     }
   },
   {
-    "host": "alpine25",
+    "host": "alpine325",
     "family": "Alpine",
     "connection": {
       "address": "192.168.0.116",

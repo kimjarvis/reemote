@@ -132,10 +132,14 @@ The undo pass
 Like the apache example's restore finally, ``main`` ends by handing the machine
 back -- a plain ``run`` of the removal directions: ``systemd.service``
 down-and-disables ``logstash`` with ``no_block=True``, so the request returns
-once the stop job is queued, and ``server.wait_service(state="inactive")``
+once the stop job is queued, and ``server.wait_service(state="down")``
 then confirms the unit actually went down before anything is removed -- the
 client-side bound for the host-side cap the preflight laid (issue #118; a
-killed run must not leave a queued job for the next one). The family's
+killed run must not leave a queued job for the next one). ``"down"`` rather
+than the strict ``"inactive"`` because the packaged unit declares no
+``SuccessExitStatus`` for logstash's SIGTERM exit 143, so even a clean stop
+books the unit as ``failed`` -- down, but not ``inactive``, and the stricter
+predicate would poll that terminal state until the timeout. The family's
 artifacts go (Ubuntu the ``/etc/apt/trusted.gpg.d/logstash.asc`` key download
 and the ``deb`` line out of ``sources.list``, RedHat the ``logstash-7.x`` repo
 file -- issue #107's residue of that name -- plus ``dnf.key(keyid=ELASTIC_KEY_ID)``);
@@ -143,11 +147,19 @@ the package comes out; the ``logstash`` account goes with a ``server.user``
 removal (``present=False``); ``files.directory`` clears ``/etc/logstash``, the
 rendered ``conf.d`` files included, since an RPM keeps modified configs as
 ``.rpmsave`` siblings after remove; and the ``reemote-stop-timeout`` drop-in
-goes last, so the unit tree is handed back as found. The ``logstash-plugin``
-gems live under the package's ``/usr/share/logstash`` and leave with it.
-Fact-gated throughout, so an untouched host or a re-run plans nothing except
-the wait itself -- a wait is never idempotent, but it passes on its first
-poll for an already-stopped unit.
+goes last, so the unit tree is handed back as found. After the run, one
+guarded ``systemctl reset-failed`` fan-out -- the ``minio`` undo's teardown
+shape (issue #135 problem 20's residue steps) -- clears the failure the stop
+booked: the only verb that unpins the ``not-found`` stub the package removal
+leaves in ``systemctl --failed``, start-limit tally and all. It fans out
+rather than yielding the typed ``systemd.reset_failed`` op because that one
+clears only a unit reading ``failed``, while a stop that books clean leaves
+the tally behind unseen. The ``logstash-plugin`` gems live under the
+package's ``/usr/share/logstash`` and leave with it.
+Fact-gated throughout the request stream, so an untouched host or a re-run
+plans nothing except the wait itself -- a wait is never idempotent, but
+``"down"`` passes on its first poll for an already-stopped unit, however
+the stop booked it.
 """
 
 import asyncio
@@ -171,6 +183,7 @@ from reemote import (
     apt,
     dnf,
     files,
+    gather_action,
     op,
     resolve_vars,
     run,
@@ -314,13 +327,30 @@ async def preflight_demo(inventory: list[dict[str, Any]]) -> None:
     print(report.tree())
 
 
+# The residue step (issue #135 problem 20's ``minio`` undo shape, for this
+# example's own stop): the stop books ``failed`` -- the packaged unit
+# declares no ``SuccessExitStatus`` for logstash's SIGTERM exit 143 -- and
+# the package removal leaves that state pinned as a ``not-found`` stub in
+# ``systemctl --failed``, with the failure counter and start-limit tally a
+# ``failed`` unit keeps, state that survives the stop/remove pair and would
+# poison a later install on the same host. ``reset-failed`` is the only verb
+# that clears it, fanned out after the run because the typed
+# ``systemd.reset_failed`` op only acts on a unit reading ``failed`` and a
+# clean stop leaves the tally behind unseen. The guarded ``sh -c`` lands
+# inside one escalation, and the trailing ``true`` keeps a host missing the
+# state at exit 0 -- the guard is the idempotence.
+UNIT_STATE_RESET_COMMAND = (
+    f"sh -c 'systemctl reset-failed {SERVICE}.service 2>/dev/null; true'"
+)
+
+
 def undo_logstash(host: Host) -> Generator[OperationRequest]:
     """Stop the unit, drop key/repository, remove package, user and config.
 
     Same shape as the elasticsearch example's undo, with the two extras the
     logstash role has: the ``logstash`` account, and the bounded stop
     (issue #118) -- the stop job is enqueued with ``no_block`` and the
-    ``state="inactive"`` wait confirms it finished before the removals
+    ``state="down"`` wait confirms it finished before the removals
     touch the package. Every branch reads only ``host.family`` (static
     inventory data) and every request is fact-gated except the wait,
     which passes on its first poll for a unit that is already down.
@@ -338,14 +368,15 @@ def undo_logstash(host: Host) -> Generator[OperationRequest]:
     )
     # The preflight drop-in bounds the job host-side (SIGKILL after 30s);
     # this wait is the client-side bound: continue only once the unit
-    # reads ``inactive``, so the package purge never queues behind a
-    # still-running stop job and a killed run leaves no queued job for
-    # the next one.
+    # reads down -- ``inactive`` or ``failed``, since the packaged unit
+    # books logstash's SIGTERM exit 143 as a failure -- so the package
+    # purge never queues behind a still-running stop job and a killed run
+    # leaves no queued job for the next one.
     yield op(
         server.wait_service,
         name="Wait for logstash to stop",
         service=SERVICE,
-        state="inactive",
+        state="down",
         timeout=120.0,
         interval=2.0,
     )
@@ -421,6 +452,25 @@ def undo_logstash(host: Host) -> Generator[OperationRequest]:
     )
 
 
+async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
+    """Fan one elevated ``Shell`` command out over ``entries`` and check it.
+
+    The P17 teardown shape: the guarded ``sh -c`` body lands inside one
+    escalation, and its trailing ``true`` keeps a host missing the state it
+    cleans at exit 0 -- the guard is the idempotence, so a non-zero exit
+    here really is a failure and raises
+    :class:`~reemote.CommandError` naming the host.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(hosts, Shell, command=command, sudo=True)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(name, command, result["exit_status"], result["stderr"])
+
+
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     """Run the undo deploy over the families the role actually served."""
     entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
@@ -428,6 +478,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
     await run(entries, undo_logstash)
+    await _run_shell(entries, UNIT_STATE_RESET_COMMAND)
     print("\n== Undo pass: logstash removed, repo/key/user/config handed back ==")
 
 

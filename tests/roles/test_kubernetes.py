@@ -1100,12 +1100,12 @@ UBUNTU_FIRST_TREE = """(root)
     ubuntu: Let iptables see bridged traffic (net.bridge.bridge-nf-call-iptables) [changed: net.bridge.bridge-nf-call-iptables not set to 1 at runtime, will apply; /etc/sysctl.conf missing or differs for net.bridge.bridge-nf-call-iptables, will write]
         $ sudo sysctl -w net.bridge.bridge-nf-call-iptables=1
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
-        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
         $ sudo sysctl -p /etc/sysctl.conf
     ubuntu: Let iptables see bridged traffic (net.bridge.bridge-nf-call-ip6tables) [changed: net.bridge.bridge-nf-call-ip6tables not set to 1 at runtime, will apply; /etc/sysctl.conf missing or differs for net.bridge.bridge-nf-call-ip6tables, will write]
         $ sudo sysctl -w net.bridge.bridge-nf-call-ip6tables=1
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
-        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
         $ sudo sysctl -p /etc/sysctl.conf
     ubuntu: Ensure kubelet is started and enabled at boot [changed: kubelet.service not running (None), will start; kubelet.service not enabled, will enable]
         $ sudo systemctl start kubelet.service
@@ -1208,12 +1208,12 @@ kubernetes-canned-armored-key
     rocky1: Let iptables see bridged traffic (net.bridge.bridge-nf-call-iptables) [changed: net.bridge.bridge-nf-call-iptables not set to 1 at runtime, will apply; /etc/sysctl.conf missing or differs for net.bridge.bridge-nf-call-iptables, will write]
         $ sudo sysctl -w net.bridge.bridge-nf-call-iptables=1
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
-        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
         $ sudo sysctl -p /etc/sysctl.conf
     rocky1: Let iptables see bridged traffic (net.bridge.bridge-nf-call-ip6tables) [changed: net.bridge.bridge-nf-call-ip6tables not set to 1 at runtime, will apply; /etc/sysctl.conf missing or differs for net.bridge.bridge-nf-call-ip6tables, will write]
         $ sudo sysctl -w net.bridge.bridge-nf-call-ip6tables=1
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
-        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
         $ sudo sysctl -p /etc/sysctl.conf
     rocky1: Ensure kubelet is started and enabled at boot [changed: kubelet.service not running (None), will start; kubelet.service not enabled, will enable]
         $ sudo systemctl start kubelet.service
@@ -1312,12 +1312,12 @@ NODE_FIRST_TREE = """(root)
     ubuntu: Let iptables see bridged traffic (net.bridge.bridge-nf-call-iptables) [changed: net.bridge.bridge-nf-call-iptables not set to 1 at runtime, will apply; /etc/sysctl.conf missing or differs for net.bridge.bridge-nf-call-iptables, will write]
         $ sudo sysctl -w net.bridge.bridge-nf-call-iptables=1
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
-        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
         $ sudo sysctl -p /etc/sysctl.conf
     ubuntu: Let iptables see bridged traffic (net.bridge.bridge-nf-call-ip6tables) [changed: net.bridge.bridge-nf-call-ip6tables not set to 1 at runtime, will apply; /etc/sysctl.conf missing or differs for net.bridge.bridge-nf-call-ip6tables, will write]
         $ sudo sysctl -w net.bridge.bridge-nf-call-ip6tables=1
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
-        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
         $ sudo sysctl -p /etc/sysctl.conf
     ubuntu: Ensure kubelet is started and enabled at boot [changed: kubelet.service not running (None), will start; kubelet.service not enabled, will enable]
         $ sudo systemctl start kubelet.service
