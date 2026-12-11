@@ -22,7 +22,7 @@
       "key_path": "~/.ssh/id_ed25519"
     }
   },
-    {
+  {
     "host": "ubuntu26",
     "family": "Ubuntu",
     "connection": {
@@ -57,7 +57,7 @@
     }
   },
   {
-    "host": "alpine25",
+    "host": "alpine325",
     "family": "Alpine",
     "connection": {
       "address": "192.168.0.116",

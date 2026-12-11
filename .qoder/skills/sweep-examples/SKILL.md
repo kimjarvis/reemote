@@ -421,7 +421,7 @@ Procedure after each full sweep:
    for the host(s) whose own log line carries it -- the line the sweep log names
    (the `named` set the `Where the failures point at an OS` table is built from) --
    and leave every sibling the run never reached **blank**, not crossed out. A
-   failure on one OS (e.g. the alpine25-only podman overlay error, issue #131) must
+   failure on one OS (e.g. the alpine325-only podman overlay error, issue #131) must
    never turn every column of that row into a ❌; when the log names no specific
    host, blank the whole row rather than spreading the row verdict across it.
 3. Reconcile the derived tables against the matrix so the numbers agree: the
