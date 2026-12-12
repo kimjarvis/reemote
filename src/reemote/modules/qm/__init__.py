@@ -13,11 +13,13 @@ from .qm import (
     QemuVmSnapshots,
     QemuVmStatus,
     clone,
+    cloudinit,
     config,
     disk,
     rollback,
     snapshot,
     state,
+    template,
     vm,
 )
 
@@ -30,11 +32,13 @@ __all__ = [
     "QemuVmStatus",
     "QemuVms",
     "clone",
+    "cloudinit",
     "config",
     "disk",
     "qm",
     "rollback",
     "snapshot",
     "state",
+    "template",
     "vm",
 ]

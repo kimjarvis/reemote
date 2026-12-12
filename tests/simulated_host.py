@@ -5791,7 +5791,10 @@ class SimulatedHost(Host):
         stopped guest with ``qm``'s own defaults (``cores=1``, ``memory=512``,
         a ``vmbr0`` ``net0``) plus the requested options; a clone drops the
         internal snapshot keys and the ``template`` flag and renames its
-        disks, exactly as ``clone_vm`` does. ``destroy`` removes all four
+        disks, exactly as ``clone_vm`` does. ``template`` writes the flag
+        ``qm config`` prints (and, on a real node, converts the volumes to base
+        images); ``cloudinit_update`` rewrites the seed volume no fact prints,
+        so it leaves the stores alone. ``destroy`` removes all four
         entries -- ``--purge`` only decides whether backups and templates go
         too, and the simulation tracks neither. An unknown guest changes
         nothing, which is how ``qm`` answers (it dies), so a test that wants
@@ -5886,6 +5889,13 @@ class SimulatedHost(Host):
                 config[drive] = _drive_size_set(value, grown)
         elif cmd.action == "disk_unlink":
             config.pop(cmd.drive or "", None)
+        elif cmd.action == "template":
+            config["template"] = "1"
+        elif cmd.action == "cloudinit_update":
+            # Regenerating the seed rewrites the guest's own cloud-init volume;
+            # no ``qm`` fact prints that volume's inputs, so there is nothing
+            # for the four stores to record.
+            pass
         elif cmd.action == "snapshot":
             names = snapshots.setdefault(vmid, [])
             if cmd.snapshot_name not in names:

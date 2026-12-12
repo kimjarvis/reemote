@@ -4,7 +4,8 @@ The `qm` module manages Proxmox VE virtual machines through the node's own
 command-line tools: `qm` (from the `qemu-server` package) for guests and `pvesh`
 for the cluster REST API. It reconciles a guest's existence, its clone from a
 template, its power state, its configuration keys, one of its drives, its
-snapshots and the snapshot position it occupies, and it lists what the node holds.
+snapshots, the snapshot position it occupies and its conversion into a template,
+it regenerates a guest's cloud-init seed, and it lists what the node holds.
 
 The module runs **on the Proxmox node itself** — it does not install Proxmox,
 does not manage storage, SDN or pools, and does not speak HTTPS to the API
@@ -31,6 +32,8 @@ every fact read and operation here.
         - disk
         - snapshot
         - rollback
+        - template
+        - cloudinit
 
 
 
@@ -82,6 +85,19 @@ between the requested absolute total and the stored `size=` (`qm disk resize
 raises, because `qm resize` cannot express it. `qm.snapshot` and `qm.rollback`
 converge on `QemuVmSnapshots` and on the read-only `parent` key `qm config`
 prints, so a repeat rollback is a no-op instead of a second teardown.
+
+`qm.template` converts a stopped guest with `qm template`, the API endpoint that
+also turns the guest's volumes into base images — the step that lets a linked
+clone share them and the one `qm set --template 1` skips. It converges on the
+`template` key `qm config` prints and refuses a running guest, whose power state
+is `qm.state`'s job. `qm.cloudinit` issues `qm cloudinit update`, which rewrites
+the attached seed from the guest's current configuration. That one is a
+*request* rather than a reconciliation, deliberately: Proxmox records the values
+the seed was generated from in a `[special:cloudinit]` section of the guest's
+config file, and `qm config` does not print that section, so no fact can say
+whether the seed is stale. A create-only argument such as `pool=reemote` is
+honoured by `qm.vm` on creation and ignored by its reconcile, because no
+configuration key records pool membership and `qm set` does not accept it.
 
 ## Reads, previews and the two-phase run
 

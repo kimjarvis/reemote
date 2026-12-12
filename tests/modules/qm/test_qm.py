@@ -382,6 +382,14 @@ def test_option_carrying_descriptor_rendering():
     )
 
 
+def test_template_and_cloudinit_descriptor_rendering():
+    assert QemuCommand("template", 100).shell() == "qm template 100"
+    assert QemuCommand("cloudinit_update", 100).shell() == "qm cloudinit update 100"
+    assert command_shell(QemuCommand("template", 100), sudo=True) == "sudo qm template 100"
+    with pytest.raises(ValueError, match="invalid Proxmox VMID"):
+        QemuCommand("cloudinit_update", 99).shell()
+
+
 def test_descriptors_reject_what_qm_would_refuse():
     with pytest.raises(ValueError, match="requires a new_id"):
         QemuCommand("clone", 9000).shell()
@@ -444,6 +452,18 @@ async def test_vm_reconciles_only_drifted_keys_against_the_printed_config():
     assert ctx.changed
     assert [command.shell() for command in commands] == [
         "qm set 100 --memory 4096 --onboot 1"
+    ]
+    # ``pool`` is a create-only argument: ``qm config`` never prints it, so it
+    # can not drift, and ``qm set --pool`` is not a valid command at all.
+    ctx, commands = await materialize(
+        host, op(qm.vm, vmid=100, options=("memory=2048", "pool=reemote"), sudo=True)
+    )
+    assert not ctx.changed and commands == []
+    ctx, commands = await materialize(
+        host, op(qm.vm, vmid=101, options=("name=web-02", "pool=reemote"), sudo=True)
+    )
+    assert [command.shell() for command in commands] == [
+        "qm create 101 --name web-02 --pool reemote"
     ]
     with pytest.raises(ValueError, match="no configuration on this node"):
         bare = SimulatedHost(name="node")
@@ -725,6 +745,44 @@ async def test_rollback_is_idempotent_on_the_parent_key():
         await materialize(host, op(qm.rollback, vmid=4242, snapshot_name="base", sudo=True))
 
 
+async def test_template_converts_a_stopped_guest_once():
+    host = proxmox_node()
+    ctx, commands = await materialize(host, op(qm.template, vmid=100, sudo=True))
+    assert ctx.changed
+    assert [command.shell() for command in commands] == ["qm template 100"]
+    await send_command(host, commands[0], sudo=True)
+    assert host.elevated_qemu_vm_config[100]["template"] == "1"
+    ctx, commands = await materialize(host, op(qm.template, vmid=100, sudo=True))
+    assert not ctx.changed and commands == []
+    assert ctx.reason == "VM 100 is already a template"
+    # The seeded template 9000 already carries the flag.
+    ctx, commands = await materialize(host, op(qm.template, vmid=9000, sudo=True))
+    assert not ctx.changed and commands == []
+
+
+async def test_template_refuses_a_running_guest_and_an_absent_one():
+    host = proxmox_node()
+    power(host, 100, "running")
+    with pytest.raises(ValueError, match="VM 100 is running; stop it"):
+        await materialize(host, op(qm.template, vmid=100, sudo=True))
+    with pytest.raises(ValueError, match="VM 4242 does not exist"):
+        await materialize(host, op(qm.template, vmid=4242, sudo=True))
+
+
+async def test_cloudinit_regenerates_the_seed_whenever_the_guest_exists():
+    host = proxmox_node()
+    ctx, commands = await materialize(host, op(qm.cloudinit, vmid=100, sudo=True))
+    assert ctx.changed
+    assert [command.shell() for command in commands] == ["qm cloudinit update 100"]
+    assert ctx.reason == "VM 100 cloud-init seed will be regenerated"
+    # A request, not a reconciliation: PVE keeps the seed's inputs in a section
+    # ``qm config`` does not print, so there is no fact to converge on.
+    ctx, commands = await materialize(host, op(qm.cloudinit, vmid=100, sudo=True))
+    assert ctx.changed
+    with pytest.raises(ValueError, match="VM 4242 does not exist"):
+        await materialize(host, op(qm.cloudinit, vmid=4242, sudo=True))
+
+
 async def test_operations_absorb_unknown_kwargs_and_reject_mutable_arguments():
     host = proxmox_node()
     power(host, 100, "running")
@@ -849,6 +907,14 @@ async def test_a_preview_describes_a_guest_a_earlier_request_will_create():
             op(qm.rollback, vmid=100, snapshot_name="base", sudo=True),
             "VM 100 absent at plan time; rollback to base is described once it exists",
         ),
+        (
+            op(qm.template, vmid=100, sudo=True),
+            "VM 100 absent at plan time; the template conversion is described once it exists",
+        ),
+        (
+            op(qm.cloudinit, vmid=100, sudo=True),
+            "VM 100 absent at plan time; the cloud-init seed is regenerated once it exists",
+        ),
     )
     for request, reason in absent:
         ctx, commands = await materialize(host, request, planning=True)
@@ -933,6 +999,97 @@ async def test_end_to_end_provisioning_converges_on_the_second_run():
     assert not any(plan.changed for plan in plans["node"])
 
 
+async def test_a_template_build_flow_spans_one_run_per_phase():
+    """The shape ``scripts/initilize_templates.py`` drives: one run per phase.
+
+    Each phase re-reads the facts its predecessor changed, because a single
+    deploy materializes every request against the pre-deployment snapshot.
+    """
+    host = SimulatedHost(name="node")
+    inventory = [{"host": "node", "family": "Ubuntu", "connection": {}}]
+
+    def create(_host: Host) -> Generator[OperationRequest]:
+        yield op(
+            qm.vm,
+            vmid=1001,
+            options=(
+                "name=alma10",
+                "cpu=host",
+                "sockets=1",
+                "cores=2",
+                "memory=8196",
+                "numa=1",
+                "net0=virtio,bridge=vmbr0",
+                "ostype=l26",
+                "agent=1",
+                "pool=reemote",
+                "scsihw=virtio-scsi-single",
+            ),
+            sudo=True,
+        )
+
+    def import_disk(_host: Host) -> Generator[OperationRequest]:
+        yield op(
+            qm.disk,
+            vmid=1001,
+            drive="scsi0",
+            volume="local-lvm:0,import-from=/images/alma10.qcow2",
+            sudo=True,
+        )
+
+    def seed(_host: Host) -> Generator[OperationRequest]:
+        yield op(
+            qm.disk, vmid=1001, drive="ide2", volume="local-lvm:cloudinit", sudo=True
+        )
+        yield op(
+            qm.config,
+            vmid=1001,
+            options=(
+                "boot=order=scsi0",
+                "ipconfig0=ip=dhcp",
+                "nameserver=1.1.1.1",
+                "searchdomain=example.com",
+                "ciupgrade=0",
+                "ciuser=supervisor",
+                "sshkeys=/root/id_ed25519.pub",
+            ),
+            sudo=True,
+        )
+
+    def regenerate(_host: Host) -> Generator[OperationRequest]:
+        yield op(qm.cloudinit, vmid=1001, sudo=True)
+
+    def finish(_host: Host) -> Generator[OperationRequest]:
+        yield op(qm.config, vmid=1001, options=("name=alma10-Template",), sudo=True)
+        yield op(qm.template, vmid=1001, sudo=True)
+
+    for phase in (create, import_disk, seed, regenerate, finish):
+        plans, _, _ = await run(inventory, phase, host_factory=lambda entry: host)
+        assert all(plan.changed for plan in plans["node"]), phase.__name__
+
+    config = host.elevated_qemu_vm_config[1001]
+    assert config["template"] == "1"
+    assert config["name"] == "alma10-Template"
+    assert config["scsi0"].startswith("local-lvm:vm-1001-disk-0")
+    assert config["ide2"] == "local-lvm:cloudinit"
+    assert config["ciuser"] == "supervisor"
+    # A second pass over the phases a built template still takes is a no-op:
+    # the imported drive is attached, the seed keys match and the guest is
+    # already a template. ``create`` is not one of them -- the script skips a
+    # VMID the node already holds, which is also why ``pool`` and the
+    # un-suffixed name never have to reconcile against a converted guest.
+    for phase in (import_disk, seed, finish):
+        plans, _, _ = await run(inventory, phase, host_factory=lambda entry: host)
+        assert not any(plan.changed for plan in plans["node"]), phase.__name__
+    # Re-running the create phase would drift on the name the conversion gave
+    # the guest, which is the drift the skip rule exists to avoid.
+    plans, _, _ = await run(inventory, create, host_factory=lambda entry: host)
+    assert any(plan.changed for plan in plans["node"])
+    # ``qm.cloudinit`` is the one request: it re-writes the seed every time.
+    plans, _, _ = await run(inventory, regenerate, host_factory=lambda entry: host)
+    assert [plan.changed for plan in plans["node"]] == [True]
+
+
 async def test_public_exports_are_complete():
     for name in qm.qm.__all__:
         assert hasattr(qm, name)
@@ -948,5 +1105,15 @@ async def test_public_exports_are_complete():
         assert name in reemote.__all__ and hasattr(reemote, name)
     assert "qm" in reemote.modules.__all__ and hasattr(reemote.modules, "qm")
     # Operations stay reachable through the namespace only, as everywhere else.
-    for name in ("vm", "clone", "state", "config", "disk", "snapshot", "rollback"):
+    for name in (
+        "vm",
+        "clone",
+        "state",
+        "config",
+        "disk",
+        "snapshot",
+        "rollback",
+        "template",
+        "cloudinit",
+    ):
         assert name not in reemote.__all__

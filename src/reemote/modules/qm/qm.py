@@ -11,12 +11,14 @@
 #
 # The five facts read the node's guest inventory, one guest's runtime status,
 # one guest's effective configuration, its snapshot list and the cluster's next
-# free VMID. The seven operations reconcile a guest's existence, its clone from
+# free VMID. The eight operations reconcile a guest's existence, its clone from
 # a template, its power state, its configuration keys, one of its drives, its
-# snapshots and its snapshot position. ``qm`` and ``pvesh`` both talk to the
-# local PGD socket as the invoking user, so a non-root login needs
-# ``sudo=True`` (or the inventory's ``su``/``doas`` equivalent) for every fact
-# and operation here.
+# snapshots, its snapshot position and its conversion into a template; the
+# ninth, ``qm.cloudinit``, is the one request in the module -- it regenerates
+# the attached cloud-init seed, whose staleness no fact can report. ``qm`` and
+# ``pvesh`` both talk to the local PGD socket as the invoking user, so a non-root
+# login needs ``sudo=True`` (or the inventory's ``su``/``doas`` equivalent) for
+# every fact and operation here.
 #
 # Because every operation reconciles from a fact read, a request that manages a
 # guest has to see it: ``run()`` materializes the whole deploy against the facts
@@ -67,6 +69,12 @@ _DOWN_STATES = frozenset({"stopped", "stoprequest", "unknown"})
 # ``qm snapshot``/``qm delsnapshot`` refuse these two names: they are the tree's
 # pseudo entries, not things a user may create.
 _RESERVED_SNAPSHOTS = frozenset({"current", "pending"})
+# ``qm create``-only arguments. Proxmox's create API takes these before a guest
+# exists and no configuration file records them afterwards -- pool membership
+# lives in ``/etc/pve/pools.cfg``, so ``qm config`` never prints it -- which
+# means they can never drift and ``qm set`` does not accept them at all.
+# Re-emitting one on the reconcile path would fail the whole deploy.
+_CREATE_ONLY = frozenset({"pool"})
 _UNITS = {"K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4}
 _RAISES = "CommandNotFoundError, HostConnectionError, PrivilegeError"
 
@@ -530,6 +538,7 @@ class QemuCommand(Command):
 
     action: Literal[
         "clone",
+        "cloudinit_update",
         "create",
         "delsnapshot",
         "destroy",
@@ -543,6 +552,7 @@ class QemuCommand(Command):
         "snapshot",
         "start",
         "stop",
+        "template",
     ]
     vmid: int
     new_id: int | None = None
@@ -573,8 +583,12 @@ class QemuCommand(Command):
             )
         if self.action == "destroy":
             return " ".join(["qm", "destroy", str(vmid), *self._arguments()])
-        if self.action in {"start", "stop", "shutdown", "reboot", "resume"}:
+        if self.action in {"start", "stop", "shutdown", "reboot", "resume", "template"}:
             return f"qm {self.action} {vmid}"
+        if self.action == "cloudinit_update":
+            # The one two-word verb: ``qm cloudinit update <vmid>`` regenerates
+            # the attached seed from the guest's current configuration.
+            return f"qm cloudinit update {vmid}"
         if self.action == "set":
             return " ".join(["qm", "set", str(vmid), *self._arguments()])
         if self.action == "disk_resize":
@@ -678,6 +692,8 @@ async def vm(
         present (bool, optional): Ensure the guest exists. Defaults to True.
         options (tuple[str, ...], optional): ``key=value`` ``qm create``/``qm set``
             arguments (``name=web-01``, ``memory=2048``, ``net0=virtio,bridge=vmbr0``).
+            A create-only argument (``pool=web``) is honoured on creation and
+            ignored by the reconcile, since no configuration key records it.
             Defaults to ().
         purge (bool, optional): Pass ``--purge`` when destroying, which also drops the
             guest's backups and templates. Defaults to True.
@@ -736,7 +752,9 @@ async def vm(
     )
     if config is None:
         raise ValueError(f"VM {key} is listed but has no configuration on this node")
-    drift = _reconcile(pairs, config)
+    drift = _reconcile(
+        tuple(pair for pair in pairs if pair[0] not in _CREATE_ONLY), config
+    )
     if drift:
         ctx.changed = True
         reasons.append(
@@ -1239,6 +1257,114 @@ async def rollback(
     )
 
 
+async def template(
+    ctx: OpContext,
+    vmid: int,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Convert a stopped virtual machine into a template with ``qm template``.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        vmid (int): Proxmox VMID of the guest.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The template command, only when the guest is not one yet.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    The guard is the ``template`` key [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig]
+    prints, so a repeat run reports no change instead of re-converting. This is
+    the API's ``POST {vmid}/template`` endpoint, not ``qm set --template 1``:
+    the endpoint also calls ``template_create``, which turns the guest's volumes
+    into base images -- the step that lets a linked clone share them, and the
+    one ``qm set`` skips. Proxmox refuses a guest that is still running or that
+    carries snapshots, so a running one raises here rather than at send time;
+    snapshots are left to the tool, whose message names them. Power state stays
+    [`qm.state`][reemote.modules.qm.qm.state]'s job, which is why this operation
+    never stops the guest for you.
+    """
+
+    key = _validate_vmid(vmid)
+    config_now = await ctx.facts.get(
+        QemuVmConfig, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
+    if config_now is None:
+        if ctx.planning:
+            _plan_only(ctx, f"VM {key}", "the template conversion is described")
+            return
+        raise ValueError(f"VM {key} does not exist on this node")
+    if config_now.get("template") == "1":
+        ctx.reason = f"VM {key} is already a template"
+        return
+    status = await ctx.facts.get(
+        QemuVmStatus, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
+    # ``qm template`` runs ``check_running`` and dies on anything but a stopped
+    # guest; only a ``stopped`` status is that guarantee, and a status the node
+    # would not answer (``None``) is left to the tool's own refusal.
+    if status is not None and status != "stopped":
+        raise ValueError(
+            f"VM {key} is {status}; stop it before converting it to a template"
+        )
+    ctx.changed = True
+    ctx.reason = f"VM {key} will be converted to a template"
+    yield QemuCommand("template", key)
+
+
+async def cloudinit(
+    ctx: OpContext,
+    vmid: int,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Regenerate a virtual machine's cloud-init seed with ``qm cloudinit update``.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        vmid (int): Proxmox VMID of the guest.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The regeneration command, whenever the guest exists.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    This is the module's one *request* rather than a reconciliation, and the
+    asymmetry is deliberate: Proxmox writes the values the attached seed was
+    generated from into a ``[special:cloudinit]`` section of the guest's config
+    file, and ``qm config`` does not print that section, so no fact can say
+    whether the seed is stale. The guest's existence is still checked, so a
+    missing VMID raises here instead of at send time. Call it after changing any
+    cloud-init key ([`qm.config`][reemote.modules.qm.qm.config] with ``ciuser``,
+    ``ipconfig0``, ``sshkeys``, ...) and before the guest is templated or
+    started; a repeat call rewrites the same seed and is harmless. A *running*
+    guest keeps its already-attached seed until the next cold start, exactly as
+    it does for a ``qm.config`` delete.
+    """
+
+    key = _validate_vmid(vmid)
+    config_now = await ctx.facts.get(
+        QemuVmConfig, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
+    if config_now is None:
+        if ctx.planning:
+            _plan_only(ctx, f"VM {key}", "the cloud-init seed is regenerated")
+            return
+        raise ValueError(f"VM {key} does not exist on this node")
+    ctx.changed = True
+    ctx.reason = f"VM {key} cloud-init seed will be regenerated"
+    yield QemuCommand("cloudinit_update", key)
+
+
 __all__ = [
     "QemuCommand",
     "QemuNextVmId",
@@ -1248,10 +1374,12 @@ __all__ = [
     "QemuVmStatus",
     "QemuVms",
     "clone",
+    "cloudinit",
     "config",
     "disk",
     "rollback",
     "snapshot",
     "state",
+    "template",
     "vm",
 ]
