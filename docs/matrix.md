@@ -1121,20 +1121,20 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**crowdsec_agents.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_agents.py) |  | ✅ |  |  |  |  |  |
 | [**crowdsec_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_article_common.py) |  |  |  |  |  |  |  |
-| [**crowdsec_bouncers.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_bouncers.py) |  |  |  |  |  |  |  |
+| [**crowdsec_bouncers.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_bouncers.py) |  | ❌ |  |  |  |  |  |
 | [**crowdsec_decisions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_decisions.py) |  |  |  |  |  | ✅ |  |
-| [**crowdsec_deprovision.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_deprovision.py) |  |  |  |  |  |  |  |
+| [**crowdsec_deprovision.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_deprovision.py) |  | ✅ |  |  |  | ✅ |  |
 | [**crowdsec_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_hello.py) |  | ✅ |  |  |  | ✅ |  |
 | [**crowdsec_hub.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_hub.py) |  |  |  |  |  | ✅ |  |
 | [**crowdsec_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_inspect.py) |  | ✅ |  |  |  | ✅ |  |
-| [**crowdsec_provision.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_provision.py) |  |  |  |  |  |  |  |
-| [**crowdsec_tunnel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_tunnel.py) |  | ❌ |  |  |  |  |  |
+| [**crowdsec_provision.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_provision.py) |  | ✅ |  |  |  | ✅ |  |
+| [**crowdsec_tunnel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_tunnel.py) |  | ✅ |  |  |  | ✅ |  |
 | [**fail2ban_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_article_common.py) |  |  |  |  |  |  |  |
-| [**fail2ban_bans.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_bans.py) |  |  |  |  |  |  | ❌ |
+| [**fail2ban_bans.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_bans.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**fail2ban_check_filters.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_check_filters.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**fail2ban_configure.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_configure.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**fail2ban_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**fail2ban_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_inspect.py) |  |  |  |  |  |  | ❌ |
+| [**fail2ban_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_inspect.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**fail2ban_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_install.py) |  |  |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/articles/dnf`
@@ -1315,14 +1315,14 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**configure_global.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/configure_global.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**deploy_2fa.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/deploy_2fa.py) |  |  |  | ❌ |  |  |  |
-| [**enable_sshd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/enable_sshd.py) |  |  |  | ❌ |  |  |  |
-| [**enable_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/enable_sudo.py) |  |  |  | ❌ |  |  |  |
+| [**deploy_2fa.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/deploy_2fa.py) |  | ⚠️ |  |  |  |  |  |
+| [**enable_sshd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/enable_sshd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**enable_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/enable_sudo.py) | ⚠️ | ⚠️ |  |  | ⚠️ | ⚠️ | ⚠️ |
 | [**exempt_accounts.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/exempt_accounts.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**inspect_u2f.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/inspect_u2f.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**install_u2f.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/install_u2f.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/pam_u2f_article_common.py) |  |  |  |  |  |  |  |
-| [**restart_sshd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/restart_sshd.py) |  |  |  | ❌ |  |  |  |
+| [**restart_sshd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/restart_sshd.py) |  | ❌ |  |  |  |  |  |
 | [**rollback.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/rollback.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**sync_mappings.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/sync_mappings.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 

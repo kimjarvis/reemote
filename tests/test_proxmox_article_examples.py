@@ -3,11 +3,11 @@
 
 """Offline coverage for every runnable example and Python fence in proxmox.md.
 
-The two read-only programs under ``scripts/`` are imported by their real names
-and driven through ``SimulatedHost``; the excerpts are checked against the
-scripts they name, character for character; and the inventory fence is compared
-with the dict every one of the five scripts carries. No SSH connection is
-opened, no Proxmox node is touched.
+The four programs under ``scripts/`` are imported by their real names; the two
+read-only ones are driven through ``SimulatedHost``; the excerpts are checked
+against the scripts they name, character for character; and the inventory fence
+is compared with the dict every one of the four scripts carries. No SSH
+connection is opened, no Proxmox node is touched.
 """
 
 import ast
@@ -27,35 +27,31 @@ ARTICLE = REPO_ROOT / "docs" / "articles" / "proxmox.md"
 
 PYTHON_FENCE = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 JSON_FENCE = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
-# A fence that is a whole file: ``# qm_inventory.py``.
-WHOLE_SCRIPT = re.compile(r"^# (?P<name>[A-Za-z_][A-Za-z0-9_]*)\.py$")
+BASH_FENCE = re.compile(r"```bash\n(.*?)\n```", re.DOTALL)
 # A fence that quotes part of one: ``# initilize_templates.py: import_disks``.
 EXCERPT = re.compile(
     r"^# (?P<name>[A-Za-z_][A-Za-z0-9_]*)\.py: (?P<what>[^\n]+)$"
 )
-TITLE = "# Manage Proxmox with Python\n"
-NAV = r"^\s+- Manage Proxmox with Python: articles/proxmox\.md$"
+TITLE = "# Automate a Proxmox Lab with Python\n"
+# The navigation label is the site's own choice; the path is what this gate
+# pins, so a relabelled entry still counts as registered.
+NAV = r"^\s+- [^:\n]+: articles/proxmox\.md$"
 
-#: The two programs this article adds, shown whole.
+#: The two fact-only programs this article adds.
 NEW_SCRIPTS = ("qm_inventory", "qm_guest_report")
-#: The three programs that already existed, quoted in excerpts.
-CARRIED_SCRIPTS = (
-    "initilize_templates",
-    "reinitilize_hosts",
-    "reinitilize_dev_hosts",
-)
+#: The two programs that build and rebuild guests, quoted in excerpts.
+CARRIED_SCRIPTS = ("initilize_templates", "reinitilize_dev_hosts")
 ALL_SCRIPTS = NEW_SCRIPTS + CARRIED_SCRIPTS
 
 SECTIONS = (
-    "## Try the canonical example first",
+    "## Why templates, and why cloud images",
     "## What qm does on a Proxmox node",
     "## The Reemote qm module",
     "## Inventory for a real Proxmox node",
-    "## Runnable example index",
+    "## The programs this article drives",
+    "## Read the node before you touch it",
     "## Build the templates from the cloud images",
-    "## Clone the templates into a fleet",
-    "## Read the cluster before you touch it",
-    "## Check that the test fleet is up",
+    "## Clone the templates into a test fleet",
     "## Build the test environment end to end",
     "## Test the examples",
     "## Further information",
@@ -63,10 +59,13 @@ SECTIONS = (
     "## Implementation summary",
 )
 
+#: Detail that belongs in the body, never in the two opening paragraphs.
+COMMAND_DETAIL = ("`qm create`", "`qm set`", "`pvesh get", "`qm template`")
+
 
 @pytest.fixture(scope="module")
 def scripts():
-    """Import the five scripts by the names a reader would give them."""
+    """Import the four scripts by the names a reader would give them."""
     names = tuple(ALL_SCRIPTS)
     previous = {name: sys.modules.pop(name, None) for name in names}
     sys.path.insert(0, str(SCRIPTS))
@@ -86,21 +85,14 @@ def host() -> SimulatedHost:
     return SimulatedHost(name="proxmox", family="Ubuntu")
 
 
-def without_module_docstring(source: str) -> ast.Module:
-    tree = ast.parse(source)
-    if (
-        tree.body
-        and isinstance(tree.body[0], ast.Expr)
-        and isinstance(tree.body[0].value, ast.Constant)
-        and isinstance(tree.body[0].value.value, str)
-    ):
-        tree.body.pop(0)
-    return tree
-
-
 def block_after(text: str, marker: str) -> str:
     """The prose and fences between one marker and the next level-2 heading."""
     return text.split(marker, 1)[1].split("\n## ", 1)[0]
+
+
+def first_command_block_after(text: str, marker: str) -> str:
+    """The one ``bash`` fence a workflow marker introduces."""
+    return BASH_FENCE.search(text.split(marker, 1)[1]).group(1)
 
 
 def seed_cluster(
@@ -160,13 +152,121 @@ def test_the_article_opens_with_its_title():
     assert ARTICLE.read_text(encoding="utf-8").startswith(TITLE)
 
 
-def test_the_introduction_names_qm_then_reemote():
+def test_the_opening_paragraphs_motivate_rather_than_specify():
     paragraphs = ARTICLE.read_text(encoding="utf-8").split("\n\n")
-    assert paragraphs[0] == "# Manage Proxmox with Python"
-    assert paragraphs[1].startswith("`qm` is Proxmox VE's")
-    assert "Reemote" not in paragraphs[1]
-    assert "pure-Python configuration-management library" in paragraphs[2]
-    assert "qm" in paragraphs[2]
+    assert paragraphs[0] == TITLE.strip()
+
+    motivation = paragraphs[1]
+    assert "Reemote" not in motivation
+    assert "distribution" in motivation
+    assert "test" in motivation
+
+    hypervisor = paragraphs[2]
+    assert "Proxmox VE" in hypervisor
+    assert "`qm`" in hypervisor
+
+    introduction = paragraphs[3]
+    assert "pure-Python configuration-management library" in introduction
+    assert "https://reemote.org/drivers/" in introduction
+
+    # The command grammar belongs in the body, not in the opening.
+    for paragraph in (motivation, hypervisor, introduction):
+        for detail in COMMAND_DETAIL:
+            assert detail not in paragraph, detail
+
+
+def test_the_article_motivates_templates_from_cloud_images():
+    text = ARTICLE.read_text(encoding="utf-8")
+    section = block_after(text, "## Why templates, and why cloud images")
+    assert "cloud images" in section
+    assert "cloud-init" in section
+    assert "template" in section
+    assert "one prepared guest can become many" in section
+    assert "reinitialized" in section
+    assert "`pvesh`" in section
+
+
+def test_the_cloud_image_table_lists_every_source_with_a_fact(scripts):
+    """The sources the recipe is run against, each with one thing worth knowing."""
+    text = ARTICLE.read_text(encoding="utf-8")
+    section = block_after(text, "## Why templates, and why cloud images")
+    rows = [line for line in section.splitlines() if line.startswith("| ")]
+    assert rows[0] == "| Image | Source | Worth knowing |"
+
+    def cells(row: str) -> list[str]:
+        return [cell.strip() for cell in row.strip().strip("|").split(" | ")]
+
+    # every image this article builds templates from is a row here
+    sources = {cells(row)[1].strip("`") for row in rows[2:]}
+    assert {
+        template.url for template in scripts["initilize_templates"].TEMPLATES
+    } <= sources
+
+    # and the rows are grouped by family: RedHat, then Ubuntu, then Alpine
+    def family(image: str) -> str:
+        for name, key in (
+            ("AlmaLinux", "RedHat"),
+            ("CentOS", "RedHat"),
+            ("Red Hat", "RedHat"),
+            ("Rocky", "RedHat"),
+            ("Ubuntu", "Ubuntu"),
+            ("Alpine", "Alpine"),
+        ):
+            if name in image:
+                return key
+        raise AssertionError(image)
+
+    order = {"RedHat": 0, "Ubuntu": 1, "Alpine": 2}
+    groups = [family(cells(row)[0]) for row in rows[2:]]
+    assert groups == sorted(groups, key=order.__getitem__)
+    assert set(groups) == {"RedHat", "Ubuntu", "Alpine"}
+
+    # and every row ends in a fact, not just a bare URL
+    for row in rows[2:]:
+        row_cells = cells(row)
+        assert len(row_cells) == 3, row
+        assert len(row_cells[2]) > 40, row
+
+    # the distributions the same recipe is run against elsewhere
+    for name in (
+        "AlmaLinux 9",
+        "Red Hat Enterprise Linux 9",
+        "Rocky Linux 9",
+    ):
+        assert name in section, name
+
+    # the oldest LTS in the fleet carries its own end-of-maintenance date
+    jammy = next(line for line in rows if "jammy-server-cloudimg" in line)
+    assert "31 May 2027" in jammy
+
+    # the image has to land on the node, where import-from reads it
+    assert "`/mnt/pve/nfs-data/images/`" in section
+    assert "onto the Proxmox host itself" in section
+
+    # the EL 10 row says why this image, and not RHEL 10, is the one that runs
+    alma10 = next(line for line in rows if "AlmaLinux-10-GenericCloud" in line)
+    assert "x86-64-v2" in alma10
+    assert "RHEL 10" in alma10
+
+
+def test_the_family_initialization_note_follows_the_image_table():
+    """Right after the table: the one place the recipe is not uniform."""
+    text = ARTICLE.read_text(encoding="utf-8")
+    section = block_after(text, "## Why templates, and why cloud images")
+    lines = section.splitlines()
+    last_row = max(index for index, line in enumerate(lines) if line.startswith("| "))
+    note = "\n".join(lines[last_row:])
+
+    # it sits between the table and the paragraph about fetching the images
+    assert note.index("ciuser") < note.index("IMAGES_PATH")
+
+    for family in ("**Ubuntu**", "**RedHat**", "**Alpine**"):
+        assert family in note, family
+    assert "`--ciuser supervisor`" in note
+    assert "`--ciupgrade 0 --ciuser supervisor`" in note
+    # Alpine keeps the login the image ships, so --ciuser stays unset
+    assert "no `--ciuser` at all" in note
+    assert "`alpine`" in note
 
 
 def test_the_article_credits_no_other_author_or_article():
@@ -174,6 +274,24 @@ def test_the_article_credits_no_other_author_or_article():
     text = ARTICLE.read_text(encoding="utf-8")
     for marker in ("dev.to", "gist.github.com", "sebos", "zidenis"):
         assert marker not in text, marker
+
+
+def test_the_article_never_mentions_the_demo_fleet_script():
+    """Only the three-guest dev fleet is built here; the seven-guest script is
+    not part of this article and must not be named."""
+    text = ARTICLE.read_text(encoding="utf-8")
+    assert "reinitilize_hosts" not in text
+    assert "reinitilize_dev_hosts" in text
+
+
+def test_the_qm_module_page_is_described():
+    text = ARTICLE.read_text(encoding="utf-8")
+    section = block_after(text, "## The Reemote qm module")
+    assert "https://reemote.org/modules/qm/" in section
+    assert "QemuVms" in section
+    assert "QemuLocalNode" in section
+    assert "seven facts and twelve operations" in section
+    assert "`qm.disk`" in section
 
 
 def test_the_further_information_section_names_the_background_notes():
@@ -190,32 +308,64 @@ def test_sections_run_in_execution_order():
     assert positions == sorted(positions)
 
 
+def test_the_canonical_container_quickstart_is_gone():
+    text = ARTICLE.read_text(encoding="utf-8")
+    assert "## Try the canonical example first" not in text
+    assert "hello.py" not in text
+
+
 def test_the_inventory_section_introduces_the_real_node():
     text = ARTICLE.read_text(encoding="utf-8")
-    section = text.split("## Inventory for a real Proxmox node", 1)[1].split(
-        "\n## ", 1
-    )[0]
+    section = block_after(text, "## Inventory for a real Proxmox node")
     assert "192.168.0.20" in section
     assert "standalone" in section
     assert "known_hosts" in section
     assert "`SUDO = True`" in section
+    assert "all four scripts" in section
 
 
 def test_the_example_index_lists_every_script():
     text = ARTICLE.read_text(encoding="utf-8")
-    index = text.split("## Runnable example index", 1)[1].split("\n## ", 1)[0]
+    index = block_after(text, "## The programs this article drives")
     for name in ALL_SCRIPTS:
         assert f"`scripts/{name}.py`" in index
     assert "uv sync --group dev" in index
 
 
+def test_the_example_index_links_every_script_to_github():
+    text = ARTICLE.read_text(encoding="utf-8")
+    index = block_after(text, "## The programs this article drives")
+    for name in ALL_SCRIPTS:
+        link = (
+            f"[`scripts/{name}.py`]"
+            f"(https://github.com/kimjarvis/reemote/blob/main/scripts/{name}.py)"
+        )
+        assert link in index, name
+
+
+def test_the_read_only_programs_follow_the_inventory():
+    """The node is introduced first, then read, and only then changed."""
+    text = ARTICLE.read_text(encoding="utf-8")
+    inventory = text.index("## Inventory for a real Proxmox node")
+    read = text.index("## Read the node before you touch it")
+    build = text.index("## Build the templates from the cloud images")
+    assert inventory < read < build
+
+    section = block_after(text, "## Read the node before you touch it")
+    for name in NEW_SCRIPTS:
+        assert f"scripts/{name}.py" in section
+    # The whole program is not reproduced: the page quotes excerpts of it.
+    assert (SCRIPTS / "qm_inventory.py").read_text(encoding="utf-8") not in section
+    assert (SCRIPTS / "qm_guest_report.py").read_text(encoding="utf-8") not in section
+
+
 def test_the_workflow_sequences_are_the_three_commands():
     text = ARTICLE.read_text(encoding="utf-8")
-    initial = block_after(text, "<!-- initial-workflow -->")
-    converged = block_after(text, "<!-- converged-workflow -->")
+    initial = first_command_block_after(text, "<!-- initial-workflow -->")
+    converged = first_command_block_after(text, "<!-- converged-workflow -->")
 
     build = "uv run python scripts/initilize_templates.py --apply"
-    fleet = "uv run python scripts/reinitilize_hosts.py --apply"
+    fleet = "uv run python scripts/reinitilize_dev_hosts.py --apply"
     check = "uv run python scripts/qm_guest_report.py --check"
     assert initial.index(build) < initial.index(fleet) < initial.index(check)
 
@@ -225,45 +375,30 @@ def test_the_workflow_sequences_are_the_three_commands():
     assert fleet not in converged
 
 
-# --- every Python fence is a real file or a real extract ---------------------
+# --- every Python fence is a real extract ------------------------------------
 
 
-def test_every_python_fence_is_a_script_or_a_named_excerpt():
+def test_every_python_fence_is_a_named_excerpt():
     blocks = PYTHON_FENCE.findall(ARTICLE.read_text(encoding="utf-8"))
     assert blocks
 
-    # The first fence is the canonical container example, which lives nowhere
-    # in this repository's scripts/; it is pinned to the Alpine walkthrough.
-    canonical = block_after(
-        ARTICLE.read_text(encoding="utf-8"), "## Try the canonical example first"
-    )
-    assert blocks[0] in canonical
-    assert blocks[0].startswith("# hello.py\n")
-
-    whole = {}
-    excerpts = 0
-    for block in blocks[1:]:
+    quoted = {}
+    for block in blocks:
         ast.parse(block)
         first_line, _, body = block.partition("\n")
-        match = WHOLE_SCRIPT.match(first_line)
-        if match is not None:
-            whole[match["name"]] = block
-            continue
         match = EXCERPT.match(first_line)
         assert match, first_line
-        assert match["name"] in CARRIED_SCRIPTS, first_line
+        assert match["name"] in ALL_SCRIPTS, first_line
         source = (SCRIPTS / f"{match['name']}.py").read_text(encoding="utf-8")
         assert body in source, first_line
-        excerpts += 1
+        quoted.setdefault(match["name"], []).append(match["what"])
 
-    assert set(whole) == set(NEW_SCRIPTS)
-    assert excerpts >= 6
-    for name, block in whole.items():
-        actual = without_module_docstring(
-            (SCRIPTS / f"{name}.py").read_text(encoding="utf-8")
-        )
-        documented = without_module_docstring(block)
-        assert ast.dump(actual) == ast.dump(documented), name
+    # Every script is quoted, and no script is reproduced whole.
+    assert set(quoted) == set(ALL_SCRIPTS)
+    assert sum(len(names) for names in quoted.values()) >= 10
+    for name in ALL_SCRIPTS:
+        source = (SCRIPTS / f"{name}.py").read_text(encoding="utf-8")
+        assert source not in blocks, name
 
 
 def test_the_new_scripts_call_no_operations(scripts):

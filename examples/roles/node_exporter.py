@@ -133,56 +133,6 @@ def is_target(host: Host) -> bool:
     return host.family in TARGET_FAMILIES
 
 
-# A second target-family host so the fan-out is visible in the report tree.
-INVENTORY: list[dict[str, Any]] = [
-    {
-        "host": "monitor1",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "admin",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "tags": ["monitoring"],
-        # The role's variables, exactly as a play's ``roles:`` entry would
-        # carry them. ``resolve_vars`` binds these ``node_exporter``-prefixed
-        # keys to the ``NodeExporterVars`` fields; the rest keep the
-        # ``defaults/main.yml`` values the model reproduces.
-        "roles": {
-            "node_exporter": {
-                "version": "1.8.2",
-                "port": 9100,
-                "options": "--collector.textfile.directory=/var/lib/node_exporter",
-            },
-        },
-    },
-    {
-        # The same role on a second host, with a fixed service uid/gid --
-        # the commented ``node_exporter_uid``/``node_exporter_gid`` knobs.
-        "host": "monitor2",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.11",
-            "username": "admin",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "tags": ["monitoring"],
-        "roles": {"node_exporter": {"version": "1.8.2", "uid": 940, "gid": 940}},
-    },
-    {
-        # Outside the target families: the role's opening guard returns before
-        # its first yield, so this host emits no request, no barrier and no
-        # log line at all (Alpine has OpenRC, not systemd).
-        "host": "legacy-db",
-        "family": "Alpine",
-        "connection": {
-            "address": "192.0.2.12",
-            "username": "admin",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-]
-
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names -- the same names the inventory's
 # ``node_exporter`` role mapping uses -- and win over it for every host.

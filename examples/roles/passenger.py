@@ -234,12 +234,6 @@ _DPKG_RECOVERY_INNER = (
 )
 DPKG_RECOVERY_COMMAND = f"sh -c {shlex.quote(_DPKG_RECOVERY_INNER)}"
 
-# The variables the undo runs on: the model with this demo's call-site
-# overrides folded in, so the paths it names are the paths the vhost was
-# rendered at.
-_UNDO_VARS = PassengerVars(**PASSENGER_OVERRIDES)
-
-
 def undo_passenger(host: Host) -> Generator[StageItem, Any]:
     """Take the vhost, module link, repo, key and the restarted service back.
 

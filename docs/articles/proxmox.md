@@ -1,116 +1,49 @@
-# Manage Proxmox with Python
+# Automate a Proxmox Lab with Python
 
-`qm` is Proxmox VE's virtual-machine command. It lists a node's guests and drives every stage of a guest's life: `qm create` for the empty shell, `qm set` to import a cloud image onto the boot drive and to seed cloud-init, `qm clone` to copy a finished guest, `qm resize` to grow a drive, `qm start`/`qm stop`/`qm destroy` for power and existence, `qm snapshot`/`qm rollback` for state, and `qm template` to turn a guest into the base image every clone starts from. It runs on the Proxmox node itself, because it talks to that node's `qemu-server` sockets and needs root to do so. Three questions it cannot answer alone belong to `pvesh`, the node's REST client: which guests the whole *cluster* holds, which node the answer came from, and which VMID is free.
+A procedure that works on one Linux distribution has a habit of failing on another. The package that carries a service on Ubuntu may be named differently on AlmaLinux, the unit file it drops may live somewhere else on Alpine, and a rule that survives a reboot on one family disappears on the next. The only reliable way to find out is to run the procedure against a machine of each family — and to be able to throw those machines away and start again, because a test that leaves a host in a state nobody wants to debug is a test that stops being run. That is a lab, and a lab is worth automating.
 
-Reemote is a pure-Python configuration-management library: you write an ordinary Python generator that yields operations against a host, gather typed facts from the target, and await a two-phase [run](https://reemote.org/drivers/) that previews the whole plan before it changes anything. It needs no agent and no interpreter on the managed machine — only an SSH connection and a POSIX shell, or a Docker or Podman connector for throwaway containers. The examples below build an OS test lab on one real Proxmox node in the order an operator builds it. The [`qm` module](https://reemote.org/modules/qm/) is described first; `scripts/initilize_templates.py` then turns seven cloud images into seven templates; `scripts/reinitilize_hosts.py` clones them into a fleet of guests; and two read-only programs, `scripts/qm_inventory.py` and `scripts/qm_guest_report.py`, report what the node holds without changing a thing. Every mutating script previews by default and changes the node only with `--apply`, every fact is read before the plan is made, and the template build converges, so a second run over a converged node sends no commands.
+Proxmox VE is a hypervisor that runs on a server, and `qm` is the command its node uses to create, clone, start and destroy guests. 
 
-## Try the canonical example first
+Reemote is a pure-Python configuration-management library that drives it from Python: you write an ordinary Python generator that yields operations against a host, gather typed facts from the target, and await a two-phase [run](https://reemote.org/drivers/) that previews the whole plan before it changes anything. Nothing has to be installed on the managed machine — an SSH connection and a POSIX shell are enough. This article builds that lab on one real Proxmox node, in the order an operator would: templates prepared from cloud images, a small fleet cloned from them, and two read-only programs that report what the node already holds. Every script that changes the node previews by default and sends nothing without `--apply`.
 
-Install Python 3.13 or newer and Docker or Podman. The connector requires you to name the CLI explicitly; there is no default.
+## Why templates, and why cloud images
 
-```bash
-uv venv .venv
-source .venv/bin/activate
-uv pip install reemote
-```
+The intention is narrow, and worth stating plainly: create virtual machines from cloud images, and create them from templates, so that one prepared guest can become many and a machine can be reinitialized in seconds instead of reinstalled.
 
-Save this as `hello.py`. It is the canonical example configured for Podman. The offline pytest suite simulates the connector, and the example was also verified live with Podman. Change both `docker_cmd` values to `"docker"` if that is your local CLI.
+A cloud image is a disk, not an installer. It boots, runs cloud-init against a seed drive the hypervisor attaches, and configures itself from that seed — the login, the SSH key, the network. Turning one into a guest is the same sequence every time: create an empty guest, import the image onto its boot drive, attach the seed drive, write the user-data, regenerate the seed, and convert the guest into a template. Only the image URL and the handful of cloud-init options a distribution's own cloud-init understands differ from one family to the next.
 
-```python
-# hello.py
-import asyncio
+That sequence is slow, and it is identical on every machine you would ever build from it. Doing it once and converting the result into a template is what makes the rest cheap: a clone takes seconds, a full clone copies the base image so a guest can be broken without touching the template or its siblings, and destroying a guest and cloning it again hands back a pristine machine with none of the changes a test left behind. Quick reinitialization is the whole point — a lab whose machines cannot be thrown away is a lab that slowly rots, and one that has to be rebuilt by hand at a console is one nobody rebuilds.
 
-from reemote import files, format_log, format_plan, op, run
+Cloud images are published per distribution, and the choice decides what the guest will be: which package manager a deploy under test meets, which cloud-init user-data it needs, and how large the imported volume is. The table is grouped by family — Enterprise Linux first, then Ubuntu, then Alpine — and inside a group the images this article builds templates from come first, at the VMIDs the build section pins; the remaining rows are the distributions the same recipe is usually run against, and each of those would need its own entry in the template roster and its own cloud-init user-data.
 
-INVENTORY = [
-    {
-        "host": "demo0",
-        "family": "Alpine",
-        "connection": {
-            "connector": "docker",
-            "identifier": "alpine:3.20",
-            "docker_cmd": "podman",
-        },
-    },
-    {
-        "host": "demo1",
-        "family": "Alpine",
-        "connection": {
-            "connector": "docker",
-            "identifier": "alpine:3.20",
-            "docker_cmd": "podman",
-        },
-    },
-]
+| Image | Source | Worth knowing |
+| --- | --- | --- |
+| AlmaLinux 10 GenericCloud (`x86_64_v2`) | `https://repo.almalinux.org/almalinux/10/cloud/x86_64_v2/images/AlmaLinux-10-GenericCloud-latest.x86_64_v2.qcow2` | An EL 10 image. AlmaLinux 10 follows RHEL 10 in shipping x86-64-v3 binaries by default, but it also publishes this x86-64-v2 build, so — unlike RHEL 10 — it still runs on older hardware. |
+| CentOS Stream 9 GenericCloud | `https://cloud.centos.org/centos/9-stream/x86_64/images/CentOS-Stream-GenericCloud-9-latest.x86_64.qcow2` | CentOS Stream is the continuously delivered upstream of RHEL 9, so this image moves with the stream instead of sitting on one fixed minor release. |
+| AlmaLinux 9 GenericCloud | `https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-latest.x86_64.qcow2` | The plain `x86_64` build, which targets the x86-64-v1 baseline and therefore runs on the oldest hardware of any image here. |
+| Red Hat Enterprise Linux 9 | Red Hat's download portal, behind an account | The download needs a personal link, so it cannot be fetched unattended the way every other row can. |
+| Rocky Linux 9 GenericCloud Base | `https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2` | An EL 9 rebuild published as a `latest` pointer, so the file name is stable while its contents move. |
+| Ubuntu 26.04 LTS (Resolute Raccoon) | `https://cloud-images.ubuntu.com/releases/26.04/release/ubuntu-26.04-server-cloudimg-amd64.img` | The newest LTS in the fleet, and the only Ubuntu row taken from the frozen `release` directory rather than the rolling `current` one. |
+| Ubuntu 24.04 LTS (Noble Numbat) | `https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img` | `noble/current` is a rolling pointer that always names the latest rebuild of the same release, which is why the build gates on the file already existing instead of fetching again. |
+| Ubuntu 22.04 LTS (Jammy Jellyfish) | `https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img` | The oldest LTS here, and the smallest of the three Ubuntu boot disks the node reports; its standard security maintenance ends on 31 May 2027, after which only Ubuntu Pro covers it. |
+| Alpine 3.25 cloudinit | `https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/cloud/alpine-3.25.0-x86_64-cloudinit-r0.qcow2` | Its cloud-init already creates the `alpine` login, which is why the template seeds no `ciuser`; the imported boot disk is a fraction of a gigabyte. |
+| Alpine 3.22 bios-cloudinit | `https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/cloud/alpine-3.22.8-x86_64-bios-cloudinit-r0.qcow2` | The BIOS-firmware variant of the same image family, and the smallest boot disk on the node. |
 
+The images differ in more than their URL. The cloud-init user-data each family's own cloud-init understands is not the same, and it is the one place where the recipe is not uniform: the boot order, the DHCP addressing, the nameserver, the search domain and the SSH key are spelled identically for all seven templates, and only these three rows differ.
 
-def deploy(host):
-    yield op(
-        files.install,
-        name="Write a greeting",
-        content="Hello from reemote!\n",
-        dest="/tmp/reemote-hello.txt",
-        mode="0644",
-    )
-    yield op(
-        files.install,
-        name="Record the host name",
-        content=f"written on {host.name}\n",
-        dest="/tmp/reemote-host.txt",
-        mode="0644",
-    )
+- **Ubuntu** — `--ciuser supervisor`, and nothing else. The recipe names no `--ciupgrade`, so Proxmox keeps its own default and an Ubuntu clone upgrades its packages on first boot.
+- **RedHat** — `--ciupgrade 0 --ciuser supervisor`, on both Enterprise Linux images. The login is created by the seed, and the first boot is not spent upgrading a guest the next rebuild throws away.
+- **Alpine** — `--ciupgrade 0` and no `--ciuser` at all. The user name is `alpine` and it has to stay that way, so `--ciuser` remains unset: pointing it at `alpine` would ask cloud-init to create an account the image already ships. That is why the fleet table takes the login from the family — `supervisor` on the RedHat and Ubuntu images, `alpine` on the Alpine one — and why a guest cloned from an Alpine template is reached as `alpine@192.168.0.119` while the other two answer as `supervisor@…`.
 
+Whichever row you pick, the image has to be downloaded onto the Proxmox host itself, into `/mnt/pve/nfs-data/images/` — the directory `IMAGES_PATH` names. That path is what `import-from` reads, so it has to be the node's own view of the mount rather than a path on the controller, and `wget -nc <url>` into it is the shell equivalent of the `files.download` request the build script yields, which creates the directory and fetches only the images the node lacks. Each clone is then re-pointed at a `BC:24:11:00:01:NN` MAC whose last two octets are the last octet of the address the router binds to it, which is what turns template 1001 into `dev-alma10` on `192.168.0.121`.
 
-async def main():
-    plans, report, _ = await run(INVENTORY, deploy, dry=True)
-    print("== Dry run ==")
-    print(format_plan(plans))
-    assert report is None
-
-    _, report, _ = await run(INVENTORY, deploy)
-    print("\n== Applied ==")
-    assert report is not None
-    print(format_log(report))
-
-
-asyncio.run(main())
-```
-
-Run it with `python hello.py`. The dry run connects to both containers and reads real state, but sends no mutating deploy commands inside them. The connector may still create, commit, and remove its temporary containers. The apply then advances through the two operations in lockstep: both hosts finish writing the greeting before either starts recording its name.
-
-Verified output from Podman is shown below. The dry-run plan is host-major, while the apply log is step-major: both `Write a greeting` entries appear before either `Record the host name` entry.
-
-```text
-== Dry run ==
-demo0: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
-demo0: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
-demo1: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
-demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
-
-== Applied ==
-demo0: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
-    $ scp <files install> -> /tmp/reemote-install-2e52d4f8373a608a/content
-    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-2e52d4f8373a608a/content /tmp/reemote-hello.txt && chmod 644 /tmp/reemote-hello.txt && rm -rf /tmp/reemote-install-2e52d4f8373a608a'
-demo1: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
-    $ scp <files install> -> /tmp/reemote-install-2e52d4f8373a608a/content
-    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-2e52d4f8373a608a/content /tmp/reemote-hello.txt && chmod 644 /tmp/reemote-hello.txt && rm -rf /tmp/reemote-install-2e52d4f8373a608a'
-demo0: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
-    $ scp <files install> -> /tmp/reemote-install-8c7265455d37e471/content
-    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-8c7265455d37e471/content /tmp/reemote-host.txt && chmod 644 /tmp/reemote-host.txt && rm -rf /tmp/reemote-install-8c7265455d37e471'
-demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
-    $ scp <files install> -> /tmp/reemote-install-8c7265455d37e471/content
-    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-8c7265455d37e471/content /tmp/reemote-host.txt && chmod 644 /tmp/reemote-host.txt && rm -rf /tmp/reemote-install-8c7265455d37e471'
-```
-
-An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
-
-Unlike the throwaway-container quickstart, every example below drives one persistent Proxmox node over SSH, so a repeated run demonstrates convergence against the node's own state rather than against a container that is discarded afterwards. It also needs more privilege than a container: `qm` and `pvesh` write the node's guest table, so the login is `root` or is able to elevate to it.
+Both halves of that work run on the Proxmox node itself. `qm` talks to the node's own `qemu-server` sockets and needs root to do it; the three questions it cannot answer alone — which guests the whole *cluster* holds, which node the answer came from, and which VMID is free — belong to `pvesh`, the node's REST client. The programs below drive both from Python on the controller, over one SSH connection.
 
 ## What qm does on a Proxmox node
 
 A guest is worth thinking of as two things: a configuration file under `/etc/pve/qemu-server/` named after its VMID, and the volumes that configuration points at. `qm create` writes the first and nothing else; every property afterwards is a `qm set` key. That split explains most of what follows — a pool can only be given at create time (nothing in the configuration file records pool membership), an imported image is a one-shot import rather than a property, and converting a guest into a template rewrites the *volumes* underneath it.
 
-The command-line recipe this article automates, run on the node itself, is short enough to follow end to end:
+The command-line recipe this article automates, run on the node itself, is short enough to follow end to end — once the chosen image is in place under `/mnt/pve/nfs-data/images/`:
 
 ```bash
 # 1. Create the empty guest at a pinned VMID
@@ -127,10 +60,10 @@ qm cloudinit update 1001
 # 4. Convert it into a template
 qm template 1001
 # 5. Clone a guest from the template, grow it and start it
-qm clone 1001 111 --full
-qm set 111 --name alma10 --net0 virtio=BC:24:11:00:01:11,bridge=vmbr0 --delete searchdomain
-qm resize 111 scsi0 32G
-qm start 111
+qm clone 1001 121 --full
+qm set 121 --name dev-alma10 --net0 virtio=BC:24:11:00:01:21,bridge=vmbr0 --delete searchdomain
+qm resize 121 scsi0 32G
+qm start 121
 ```
 
 Five properties of that recipe decide how an automation tool has to treat it.
@@ -158,7 +91,7 @@ The operations are `vm` (create, or destroy with `present=False`), `clone`, `sta
 
 ## Inventory for a real Proxmox node
 
-Every example in this article drives one real node — a standalone Proxmox VE 9 host called `reemote` at `192.168.0.20`. It runs Debian, which is the `Ubuntu` family in this inventory schema (the apt family), and every script logs in as `root`, because that is the account that owns the `/var/run/qemu-server` sockets `qm` talks to. Save an equivalent inventory as `node.json` if you want one you can edit; the scripts carry it hard-coded:
+Every program in this article drives one real node — a standalone Proxmox VE 9 host called `reemote` at `192.168.0.20`. It runs Debian, which is the `Ubuntu` family in this inventory schema (the apt family), and every script logs in as `root`, because that is the account that owns the `/var/run/qemu-server` sockets `qm` talks to. Save an equivalent inventory as `node.json` if you want one you can edit; the scripts carry it hard-coded:
 
 ```json
 [
@@ -175,11 +108,11 @@ Every example in this article drives one real node — a standalone Proxmox VE 9
 ]
 ```
 
-That is the *node's* inventory, and it is the same dict in all five scripts. It is deliberately not `inventory.json`: that file describes hosts reemote configures, and the node is the tool this article drives. The guests the fleet script clones get their own inventory, derived from the guest table, and it is what a deploy under test would be given.
+That is the *node's* inventory, and it is the same dict in all four scripts. It is deliberately not `inventory.json`: that file describes hosts reemote configures, and the node is the tool this article drives. The guests the fleet script clones get their own inventory, derived from the guest table, and it is what a deploy under test would be given.
 
 Two cautions. The `"known_hosts": null` entry disables host-key checking and exists only because the lab node was provisioned ad hoc; on a real network, obtain the fingerprint through a trusted console, populate `~/.ssh/known_hosts` and delete the key instead. And an unprivileged login is possible but must be told to elevate: set `SUDO = True` at the top of each script, which drives every fact read and every operation through `sudo`. `qm` and `pvesh` reach the local PGD socket as the invoking user, so nothing works without one of the two.
 
-## Runnable example index
+## The programs this article drives
 
 Clone [the Reemote repository](https://github.com/kimjarvis/reemote), install its dependencies, and run the commands below from its root. Python runs on the controller, not on the Proxmox node.
 
@@ -189,17 +122,204 @@ cd reemote
 uv sync --group dev
 ```
 
-The five programs all live in [`scripts/`](https://github.com/kimjarvis/reemote/tree/main/scripts). Two of them change the node and preview first; the other two only read.
+The four programs all live in [`scripts/`](https://github.com/kimjarvis/reemote/tree/main/scripts) and all four carry the node inventory above. Two of them change the node and preview first; the other two only read.
 
 | Example | Changes the node | What it demonstrates |
 | --- | --- | --- |
-| `scripts/initilize_templates.py` | With `--apply` | `qm.vm`, `qm.disk` import, the cloud-init seed, `qm.template` |
-| `scripts/reinitilize_hosts.py` | With `--apply` | `qm.clone`, `qm.config`, `qm.disk` resize, `qm.state` |
-| `scripts/reinitilize_dev_hosts.py` | With `--apply` | The same rebuild for three dev guests, plus `--print-inventory` |
-| `scripts/qm_inventory.py` | Never | `QemuVms`, `QemuLocalNode`, `QemuNextVmId` |
-| `scripts/qm_guest_report.py` | Never | `QemuVmStatus`, `QemuVmConfig`, `QemuVmLock`, `QemuVmSnapshots` |
+| [`scripts/qm_inventory.py`](https://github.com/kimjarvis/reemote/blob/main/scripts/qm_inventory.py) | Never | `QemuVms`, `QemuLocalNode`, `QemuNextVmId` |
+| [`scripts/qm_guest_report.py`](https://github.com/kimjarvis/reemote/blob/main/scripts/qm_guest_report.py) | Never | `QemuVmStatus`, `QemuVmConfig`, `QemuVmLock`, `QemuVmSnapshots` |
+| [`scripts/initilize_templates.py`](https://github.com/kimjarvis/reemote/blob/main/scripts/initilize_templates.py) | With `--apply` | `qm.vm`, `qm.disk` import, the cloud-init seed, `qm.template` |
+| [`scripts/reinitilize_dev_hosts.py`](https://github.com/kimjarvis/reemote/blob/main/scripts/reinitilize_dev_hosts.py) | With `--apply` | `qm.clone`, `qm.config`, `qm.disk` resize, `qm.state` |
 
-Run the read-only pair first: they cost nothing and they tell you what the node already holds, which is what decides whether the two build scripts have anything to do.
+Run the read-only pair first: they cost nothing, they cannot change the node, and they tell you what it already holds — which is what decides whether the two build scripts have anything to do.
+
+## Read the node before you touch it
+
+Both build scripts start by asking the node what it already holds, because that answer decides what they do: an existing guest is skipped, a missing image is downloaded, a VMID that is taken is not cloned over. The two programs below ask the same questions and stop there — no operations, no `--apply`, nothing written — so they are safe to run against a node somebody else is using.
+
+### The cluster as a whole
+
+`scripts/qm_inventory.py` gathers the three cluster-wide facts on one connection and prints them:
+
+```python
+# qm_inventory.py: collect
+async def collect(host: Host) -> Cluster:
+    """Gather the three facts on one connection.
+
+    ``gather_fact`` is the library's own fan-out -- one fact across many hosts,
+    keyed by host name -- and with a single host it is the same read a driver
+    memoizes. Every keyword is forwarded to the fact's ``process``, which is
+    where the escalation spelling has to match. The caller owns the connection:
+    nothing here opens or closes it.
+    """
+    vms = (
+        await gather_fact([host], qm.QemuVms, sudo=SUDO, su=SU, doas=DOAS)
+    )[host.name]
+    node = (
+        await gather_fact([host], qm.QemuLocalNode, sudo=SUDO, su=SU, doas=DOAS)
+    )[host.name]
+    next_vmid = (
+        await gather_fact([host], qm.QemuNextVmId, sudo=SUDO, su=SU, doas=DOAS)
+    )[host.name]
+    return Cluster(node=node, next_vmid=next_vmid, vms=vms)
+```
+
+`QemuVms` is the cluster's guest list, so a guest on another member is visible rather than silently absent; `QemuLocalNode` is compared against each record's `node`, so "visible" and "reachable from here" are never confused; and `QemuNextVmId` is a *prediction* rather than a reservation, which is why the build scripts pin their VMIDs instead of asking. The `Cluster` record the three reads produce splits the list into `local` and `remote` by that comparison, and `render` prints the result as a table.
+
+```bash
+uv run python scripts/qm_inventory.py
+```
+
+On the lab node at the time of writing it printed this:
+
+```text
+== node reemote: 12 local guest(s), 0 on another node ==
+     111 Copy-of-VM-alma10-Template stopped     reemote       mem= 8196.0MiB  bootdisk= 10.00GiB
+     112 Copy-of-VM-centos9-Template stopped     reemote       mem= 8196.0MiB  bootdisk=  0.00GiB
+     119 dev-alpine325            running     reemote       mem= 8196.0MiB  bootdisk= 32.00GiB
+     120 dev-ubuntu26             running     reemote       mem= 8196.0MiB  bootdisk= 32.00GiB
+     121 dev-alma10               running     reemote       mem= 8196.0MiB  bootdisk= 32.00GiB
+    1001 alma10-Template          stopped     reemote       mem= 8196.0MiB  bootdisk= 10.00GiB
+    1002 centos9-Template         stopped     reemote       mem= 8196.0MiB  bootdisk= 10.00GiB
+    1003 ubuntu26-Template        stopped     reemote       mem= 8196.0MiB  bootdisk=  3.50GiB
+    1004 ubuntu24-Template        stopped     reemote       mem= 8196.0MiB  bootdisk=  3.50GiB
+    1005 ubuntu22-Template        stopped     reemote       mem= 8196.0MiB  bootdisk=  2.20GiB
+    1006 alpine325-Template       stopped     reemote       mem= 8196.0MiB  bootdisk=  0.44GiB
+    1007 alpine322-Template       stopped     reemote       mem= 8196.0MiB  bootdisk=  0.35GiB
+  total: 98352.0MiB memory, 135.99GiB boot disk
+  next free VMID: 100
+```
+
+Three things in that transcript are worth reading. Every guest reports the memory and boot disk it is *configured* with, even the stopped templates — `maxmem` and `maxdisk` come from the cluster listing, where `qm list` would print `0` for memory until a guest runs. The two guests at 111 and 112 are not part of the roster this article builds: their `Copy-of-VM-…` names read like a manual clone test, and seeing them before a build decides what to skip is exactly what this read is for. And the next free VMID is `100`, not `122`: `pvesh get /cluster/nextid` answers with the lowest free number, which is the reason every table in this article pins its VMIDs instead of asking.
+
+`--json` prints the same rows as a document, which is what a script that wanted to consume them would parse.
+
+### One guest at a time
+
+`scripts/qm_guest_report.py` is the per-guest half. It reads the cluster inventory once, then the four per-node facts of every guest that lives locally:
+
+```python
+# qm_guest_report.py: collect
+async def collect(
+    host: Host, vmids: Iterable[int] = VMIDS
+) -> tuple[GuestReport, ...]:
+    """Read the cluster once, then the four per-node facts of every local guest.
+
+    The cluster inventory is what tells a local guest from a remote one, and it
+    is read with the same ``QemuLocalNode`` comparison the operations use. A
+    remote guest is reported and not read: ``qm status`` would answer nothing for
+    it, which is the answer an absent guest gives too.
+    """
+    local = (
+        await gather_fact([host], qm.QemuLocalNode, sudo=SUDO, su=SU, doas=DOAS)
+    )[host.name]
+    inventory = (
+        await gather_fact([host], qm.QemuVms, sudo=SUDO, su=SU, doas=DOAS)
+    )[host.name]
+
+    reports: list[GuestReport] = []
+    for vmid in vmids:
+        row = inventory.get(vmid)
+        if row is None:
+            reports.append(GuestReport(vmid=vmid, name=f"VM {vmid}", node=None))
+            continue
+        if row["node"] != local:
+            reports.append(GuestReport(vmid=vmid, name=row["name"], node=row["node"]))
+            continue
+        status = (
+            await gather_fact(
+                [host], qm.QemuVmStatus, vmid, sudo=SUDO, su=SU, doas=DOAS
+            )
+        )[host.name]
+        lock = (
+            await gather_fact(
+                [host], qm.QemuVmLock, vmid, sudo=SUDO, su=SU, doas=DOAS
+            )
+        )[host.name]
+        snapshots = (
+            await gather_fact(
+                [host], qm.QemuVmSnapshots, vmid, sudo=SUDO, su=SU, doas=DOAS
+            )
+        )[host.name]
+        config = (
+            await gather_fact(
+                [host], qm.QemuVmConfig, vmid, sudo=SUDO, su=SU, doas=DOAS
+            )
+        )[host.name]
+        reports.append(
+            GuestReport(
+                vmid=vmid,
+                name=row["name"],
+                node=row["node"],
+                status=status,
+                lock=lock,
+                snapshots=snapshots,
+                config=config,
+            )
+        )
+    return tuple(reports)
+```
+
+The four reads are deliberately separate, because they disagree about what "no answer" means: `QemuVmStatus` is the QMP status `qm status` prints, a finer vocabulary than the inventory column (`prelaunch`, `paused`, `suspended` and `stoprequest` all still mean a QEMU process exists); `QemuVmConfig` is `qm config` as the node renders it, drive sizes included; `QemuVmLock` is that config's `lock` key, which is how Proxmox records a running backup, migration, snapshot or clone; and `QemuVmSnapshots` is the `qm listsnapshot` tree with the pseudo `current` leaf dropped. All four answer for the local node only, which is why a guest the cluster lists elsewhere is reported by the node that holds it and never read.
+
+```bash
+uv run python scripts/qm_guest_report.py
+```
+
+```text
+== VM 119 (dev-alpine325) ==
+  node:      reemote
+  status:    running
+  cpu:       2 core(s), 8196MiB
+  scsi0:     local-lvm:vm-119-disk-0,size=32G
+  net0:      virtio=BC:24:11:00:01:19,bridge=vmbr0
+  snapshots: none
+
+== VM 120 (dev-ubuntu26) ==
+  node:      reemote
+  status:    running
+  cpu:       2 core(s), 8196MiB
+  scsi0:     local-lvm:vm-120-disk-0,size=32G
+  net0:      virtio=BC:24:11:00:01:20,bridge=vmbr0
+  snapshots: none
+
+== VM 121 (dev-alma10) ==
+  node:      reemote
+  status:    running
+  cpu:       2 core(s), 8196MiB
+  scsi0:     local-lvm:vm-121-disk-0,size=32G
+  net0:      virtio=BC:24:11:00:01:21,bridge=vmbr0
+  snapshots: none
+```
+
+The `scsi0` value is the drive as `qm config` renders it, `size=` included, which is what the resize operation reads; `net0` is the MAC the clone was re-pointed at, which is the one thing worth checking by eye.
+
+The default roster is the three dev guests, and `--check` turns the report into a gate for the environment itself:
+
+```python
+# qm_guest_report.py: check
+def check(reports: Iterable[GuestReport]) -> int:
+    """Print every problem found and return 0 only when there was none."""
+    checked = 0
+    problems = 0
+    for report in reports:
+        checked += 1
+        for problem in report.problems:
+            problems += 1
+            print(f"FAIL: {report.name} (VM {report.vmid}): {problem}")
+    print(f"\n{checked} guest(s) checked, {problems} problem(s)")
+    return 1 if problems else 0
+```
+
+```bash
+uv run python scripts/qm_guest_report.py --check
+```
+
+```text
+3 guest(s) checked, 0 problem(s)
+```
+
+It exits nonzero unless every guest it was asked about is present in the cluster inventory, local to this node, running, unlocked and holding its `scsi0` drive. That is the definition of "the test fleet is up": a stopped guest, one left `lock`ed by an interrupted backup, or one still on the node that holds it all fail, and each failure names the guest and the reason. `--vmid 111 --vmid 112` reports on other guests, which is how you inspect a single member of the node before rebuilding it.
 
 ## Build the templates from the cloud images
 
@@ -237,7 +357,44 @@ CLOUD_INIT_NAMESERVER = "1.1.1.1"
 CLOUD_INIT_SEARCHDOMAIN = "example.com"
 ```
 
-The create phase yields the recipe's `qm create` line as one `qm.vm` request — `cpu`, `sockets`, `cores`, `memory`, `numa`, `net0`, `ostype`, `agent`, `scsihw`, and `pool=reemote`, which rides this request because it is accepted nowhere else.
+The create phase yields the recipe's `qm create` line as one `qm.vm` request — `cpu`, `sockets`, `cores`, `memory`, `numa`, `net0`, `ostype`, `agent`, `scsihw`, and `pool=reemote`, which rides this request because it is accepted nowhere else:
+
+```python
+# initilize_templates.py: create_guests
+def create_guests(
+    host: Host, *, templates: tuple[Template, ...]
+) -> Generator[OperationRequest]:
+    """Create one stopped guest per template at its pinned VMID.
+
+    The hardware is the recipe's ``qm create`` line: the node's own CPU model,
+    one socket and two cores, the resource pool, the VirtIO-SCSI single
+    controller and the agent flag, on ``vmbr0``. ``pool`` rides this request
+    because Proxmox takes pool membership only at create time; the module
+    ignores it on the reconcile path for the same reason.
+    """
+    for template in templates:
+        yield op(
+            qm.vm,
+            name=f"Create VM {template.vmid} ({template.name})",
+            vmid=template.vmid,
+            options=(
+                f"name={template.name}",
+                f"cpu={CPU_MODEL}",
+                f"sockets={CPU_SOCKETS}",
+                f"cores={CPU_CORES}",
+                f"memory={MEMORY_MIB}",
+                "numa=1",
+                f"net0=virtio,bridge={BRIDGE}",
+                f"ostype={DISK_TYPE}",
+                "agent=1",
+                f"pool={RESOURCE_POOL}",
+                f"scsihw={SCSI_CONTROLLER}",
+            ),
+            sudo=SUDO,
+            su=SU,
+            doas=DOAS,
+        )
+```
 
 The import is a `qm.disk` request rather than a configuration key, because an import bootstraps a volume once:
 
@@ -383,44 +540,46 @@ uv run python scripts/initilize_templates.py --apply
 
 The preview sends nothing and lists the images it would fetch, because `files.download` reads its body while the request is built — planning a download would fetch it. The apply runs each phase in its own `run()`, so the import, the seeding and the conversion each read the guest the previous phase created. `--template NAME` narrows the run to one entry of the table, and `--rebuild` destroys the selected VMIDs first. A template the node already holds is skipped rather than reconciled, since `pool` cannot be re-applied; a second apply prints that every template is already built and sends nothing.
 
-## Clone the templates into a fleet
+## Clone the templates into a test fleet
 
-A template exists so that a guest can be made from it in seconds, and that is what turns a template build into a test environment. `scripts/reinitilize_hosts.py` builds seven guests, 111-117, one per template, with the VMID equal to the last octet of the address the guest answers on: `alma10` is VMID 111 on `192.168.0.111`, `alpine322` is VMID 117 on `192.168.0.117`. Each entry of the table carries the template it clones, the MAC the router binds to its address, and the family its inventory entry will declare.
+A template exists so that a guest can be made from it in seconds, and that is what turns a template build into a test environment. `scripts/reinitilize_dev_hosts.py` rebuilds three guests — 119 `dev-alpine325`, 120 `dev-ubuntu26` and 121 `dev-alma10` — one per OS family, each cloned from the template of that family: 1006, 1003 and 1001. The VMID is pinned as the first field of each table entry rather than asked of the node, and each entry carries the template it clones, the MAC the router binds to the address the guest answers on, and the family its inventory entry will declare.
 
-The inventory for those guests is derived from the same table, so the file and the VMs cannot disagree:
+The rebuild starts by clearing the VMID it is about to use:
 
 ```python
-# reinitilize_hosts.py: guest_inventory
-def guest_inventory() -> list[dict]:
-    """The ``inventory.json`` roster this table implies, validated on the way out.
+# reinitilize_dev_hosts.py: destroy_guests
+def destroy_guests(
+    host: Host, *, guests: tuple[Guest, ...]
+) -> Generator[OperationRequest]:
+    """Destroy the selected guests at the VMIDs the table pins, stopping each one.
 
-    Everything a host entry needs comes from the guest it describes -- the name
-    and family directly, the address from its MAC, the login user from the
-    family -- so the file and the VMs cannot disagree.
+    ``present=False`` is ``qm destroy --purge``, and the operation yields the
+    ``qm stop`` it needs first because ``qm destroy`` refuses a running guest.
+    The table is taken at its word: every guest it lists may already exist, so
+    every one of them is destroyed -- and a VMID the node never held reports no
+    change, so a guest that is not there costs nothing. Clearing the VMID is
+    what lets the clone phase rebuild the guest from its template rather than
+    short-circuit, and it erases every in-guest change on it.
     """
-    inventory = [
-        {
-            "host": guest.name,
-            "family": guest.family,
-            "connection": {
-                "address": f"{NETWORK}.{octet(guest.mac)}",
-                "username": USERS[guest.family],
-                "known_hosts": None,
-                "key_path": KEY_PATH,
-            },
-        }
-        for guest in GUESTS
-    ]
-    validate_inventory(inventory)
-    return inventory
+    for guest in guests:
+        yield op(
+            qm.vm,
+            name=f"Destroy VM {guest.vmid} ({guest.name})",
+            vmid=guest.vmid,
+            present=False,
+            purge=True,
+            sudo=SUDO,
+            su=SU,
+            doas=DOAS,
+        )
 ```
 
-The address comes from the MAC's last two octets, and the login from the family — `supervisor` on the RedHat and Ubuntu images, `alpine` on the Alpine ones. `--print-inventory` prints exactly that document and exits, without connecting at all, so it can be redirected into the file a deploy under test will read.
+That phase is what makes the run a rebuild rather than a check: it erases every in-guest change on the selected guests, which is exactly what a test lab wants and the reason the default run is a preview.
 
-Each guest is a full clone of its template at the pinned VMID:
+Each guest is then a full clone of its template at the pinned VMID:
 
 ```python
-# reinitilize_hosts.py: clone_templates
+# reinitilize_dev_hosts.py: clone_templates
 def clone_templates(
     host: Host, *, guests: tuple[Guest, ...]
 ) -> Generator[OperationRequest]:
@@ -445,12 +604,12 @@ def clone_templates(
         )
 ```
 
-`full=True` copies the base image instead of sharing it, which is what a lab wants: a guest can be broken and rebuilt without touching the template or its siblings. The name is deliberately left to the next phase, because `qm clone` refuses a name another guest on the node holds and, until the destroy phase has run, the guest being replaced still holds it. A VMID the node already holds reports no change rather than re-cloning over the guest.
+`full=True` copies the base image instead of sharing it, which is what a lab wants: a guest can be broken and rebuilt without touching the template or its siblings. The name is deliberately left to the next phase, because `qm clone` refuses a name another guest on the node holds and, until the destroy phase has run, the guest being replaced still holds it.
 
 Then each clone is named, wired and grown, with the two loops ordered so every guest is configured before any is resized:
 
 ```python
-# reinitilize_hosts.py: configure_guests
+# reinitilize_dev_hosts.py: configure_guests
 def configure_guests(
     host: Host, *, guests: tuple[Guest, ...]
 ) -> Generator[OperationRequest]:
@@ -491,630 +650,78 @@ def configure_guests(
         )
 ```
 
-`net0` is spelled exactly as `qm config` prints it so a second run finds no drift, and re-pointing it is what gives the clone the address the router binds. `delete_keys=("searchdomain",)` removes the search domain the template was seeded with, which is what turns the guest's cloud-init hostname into a short name instead of an FQDN; on Enterprise Linux, whose cloud-init prefers the FQDN, that matters — without it `alma10` answers as `alma10.example.com`. The resize requests the absolute total, and the operation sends the difference, so a 10G base image becomes 32G once and then reports no change.
+`net0` is spelled exactly as `qm config` prints it so a second run finds no drift, and re-pointing it is what gives the clone the address the router binds. `delete_keys=("searchdomain",)` removes the search domain the template was seeded with, which is what turns the guest's cloud-init hostname into a short name instead of an FQDN; on Enterprise Linux, whose cloud-init prefers the FQDN, that matters — without it `dev-alma10` answers as `dev-alma10.example.com`. The resize requests the absolute total, and the operation sends the difference, so a 10G base image becomes 32G once and then reports no change.
 
-Two phases have no snippet worth its lines: the destroy phase yields `qm.vm` with `present=False, purge=True` for every selected VMID — `qm destroy --purge`, which also frees each name — and the start phase yields `qm.state` with `running=True`. The destroy phase is what makes the run a rebuild rather than a check: it erases every in-guest change on the selected guests, which is exactly what a test lab wants and the reason the default run is a preview.
-
-```bash
-uv run python scripts/reinitilize_hosts.py
-uv run python scripts/reinitilize_hosts.py --apply
-uv run python scripts/reinitilize_hosts.py --apply --guest alma10
-```
-
-`--guest NAME` (repeatable) narrows every phase at once, so a single guest is redone without touching the other six. `--reseed` adds a stop phase ahead of the start, which is the only way to force a running guest to rebuild its cloud-init seed. Once the guests are up they answer SSH a few seconds after `qm start` returns, because cloud-init finishes their network configuration on boot.
-
-`scripts/reinitilize_dev_hosts.py` is the same program for a smaller fleet: three guests, 119-121, one per family, cloned from templates 1006, 1003 and 1001. It is the roster `dev_inventory.json` describes, and it is what the last section of this article uses.
-
-## Read the cluster before you touch it
-
-Both build scripts start by asking the node what it already holds, because that answer decides what they do: an existing guest is skipped, a missing image is downloaded, a VMID that is taken is not cloned over. The two read-only programs below ask the same questions and stop there — no operations, no `--apply`, nothing written.
-
-`scripts/qm_inventory.py` gathers the three cluster-wide facts and prints them:
+The phases are applied in order, each in its own `run()`:
 
 ```python
-# qm_inventory.py
-# Copyright (c) 2026 Kim Jarvis.
-# SPDX-License-Identifier: EPL-2.0
+# reinitilize_dev_hosts.py: phases
+def phases(
+    guests: tuple[Guest, ...], reseed: bool
+) -> tuple[tuple[str, Phase], ...]:
+    """The run as ordered phases, each applied in its own ``run()``.
 
-"""Read a Proxmox cluster's guest inventory, changing nothing on the node.
-
-This is the read-only companion to ``scripts/initilize_templates.py`` and
-``scripts/reinitilize_hosts.py``, which build and rebuild guests. Nothing here
-is an operation: the program gathers three facts, prints them and exits, so it
-is safe to run against a node somebody else is using.
-
-The three facts answer the questions a ``qm`` operator asks before changing
-anything.
-
-``QemuVms`` is the cluster's whole guest list: one record per VMID carrying the
-node that runs the guest, the coarse ``running``/``stopped`` status, the
-allocated memory (the listing's ``maxmem``) and the boot disk (``maxdisk``).
-It comes from ``pvesh get /cluster/resources --type vm`` rather than ``qm
-list``, which answers for the local node alone -- so on a cluster whose guests
-all live elsewhere the ``qm list`` reading would be an empty one.
-
-``QemuLocalNode`` is the node this host is: ``pvesh get /cluster/status`` marks
-the node whose ``pveshd`` answered with ``local: 1``, and that name is what a
-record's ``node`` has to match for a ``qm status``/``qm config`` run here to
-reach the guest. A standalone node answers with its own single, local entry, so
-the rule holds with no cluster at all.
-
-``QemuNextVmId`` is the only allocation ``qm`` cannot answer locally, so it also
-comes from ``pvesh`` (``get /cluster/nextid``). It is a *prediction*, not a
-reservation: the template and fleet scripts pin their VMIDs instead, because a
-guest a script could not name twice could never be rebuilt.
-
-The two halves of the inventory are what the other scripts gate on. A VMID the
-cluster already holds is skipped by the template build, since ``qm create``
-collides cluster-wide and ``pool`` can only be given at create time; a guest on
-another node is refused by every operation, because each ``qm`` command acts on
-the node it runs on. This program prints both, so the reason a build skipped or
-refused something is visible before anything is sent.
-
-The inventory is hard-coded: one host, the node itself, logged in as ``root``.
-It is the same inventory the three operational scripts carry -- edit the
-address, user and key path for your own node. ``qm`` and ``pvesh`` reach the
-local PGD socket as the invoking user, and ``root`` is the login that owns the
-``/var/run/qemu-server`` sockets, so nothing is elevated here; an unprivileged
-login must set ``SUDO = True``.
-
-Run it with::
-
-    uv run python scripts/qm_inventory.py
-    uv run python scripts/qm_inventory.py --json
-"""
-
-import argparse
-import asyncio
-import json
-import sys
-from dataclasses import dataclass
-
-from reemote import (
-    CommandError,
-    Host,
-    HostConnectionError,
-    InventoryError,
-    PrivilegeError,
-    gather_fact,
-    qm,
-    validate_inventory,
-)
-
-#: The one host this script reads. The node runs Debian with Proxmox VE, which
-#: is the apt family in this inventory schema; ``root`` is the only login that
-#: owns the ``/var/run/qemu-server`` sockets ``qm`` talks to.
-NODE: dict = {
-    "host": "proxmox",
-    "family": "Ubuntu",
-    "connection": {
-        "address": "192.168.0.20",
-        "username": "root",
-        "known_hosts": None,
-        "key_path": "~/.ssh/id_ed25519",
-    },
-}
-
-INVENTORY = [NODE]
-
-# ``qm`` and ``pvesh`` need root on a PVE node, and the login above is root, so
-# nothing is elevated. An unprivileged login must set ``SUDO = True``: the
-# module's own documentation drives every fact and operation that way.
-SUDO = False
-SU = False
-DOAS = False
-
-
-@dataclass(frozen=True)
-class Cluster:
-    """The three cluster-wide facts, gathered once.
-
-    Attributes:
-        node: The local node's name, as ``pvesh get /cluster/status`` marks it.
-        next_vmid: The VMID the cluster would hand out next.
-        vms: Every QEMU guest in the cluster, keyed by VMID.
+    Every phase is bound to ``guests``, so ``--guest`` narrows all of them at
+    once. The destroy phase clears each selected guest's pinned VMID, freeing it
+    so the clone phase re-clones from template instead of skipping. The start is
+    always last; ``--reseed`` puts a stop phase ahead of it, which is the only
+    way the cold cycle survives the pre-deploy facts a single deploy would read.
     """
+    built: list[tuple[str, Phase]] = [
+        (
+            f"Destroying VMs {_join(guest.vmid for guest in guests)}",
+            _bound(destroy_guests, guests),
+        ),
+        ("Cloning the templates", _bound(clone_templates, guests)),
+        ("Configuring the guests", _bound(configure_guests, guests)),
+    ]
+    if reseed:
+        built.append(
+            ("Stopping the guests to reseed cloud-init", _bound(cut_power, guests))
+        )
+    built.append(("Starting the guests", _bound(start_guests, guests)))
+    return tuple(built)
+```
 
-    node: str
-    next_vmid: int
-    vms: dict[int, qm.QemuVm]
+One run per phase rather than one deploy, because `run()` materializes every request against the facts as they were *before* it: a clone, a config change or a start issued in the same deploy as the destroy that precedes it would read a guest that is not there yet, and raise. A preview is planning, which reports those as plan lines instead, so the default run shows the whole flow before anything is sent.
 
-    @property
-    def local(self) -> dict[int, qm.QemuVm]:
-        """The guests a ``qm`` command on this host can reach."""
-        return {
-            vmid: vm for vmid, vm in self.vms.items() if vm["node"] == self.node
-        }
+The inventory for the guests is derived from the same table, so the file and the VMs cannot disagree:
 
-    @property
-    def remote(self) -> dict[int, qm.QemuVm]:
-        """The guests the cluster lists and every operation here refuses."""
-        return {
-            vmid: vm for vmid, vm in self.vms.items() if vm["node"] != self.node
-        }
+```python
+# reinitilize_dev_hosts.py: guest_inventory
+def guest_inventory() -> list[dict]:
+    """The ``dev_inventory.json`` roster this table implies, validated on the way out.
 
-
-async def collect(host: Host) -> Cluster:
-    """Gather the three facts on one connection.
-
-    ``gather_fact`` is the library's own fan-out -- one fact across many hosts,
-    keyed by host name -- and with a single host it is the same read a driver
-    memoizes. Every keyword is forwarded to the fact's ``process``, which is
-    where the escalation spelling has to match. The caller owns the connection:
-    nothing here opens or closes it.
+    Everything a host entry needs comes from the guest it describes -- the name
+    and family directly, the address from its MAC, the login user from the
+    family -- so the file and the VMs cannot disagree.
     """
-    vms = (
-        await gather_fact([host], qm.QemuVms, sudo=SUDO, su=SU, doas=DOAS)
-    )[host.name]
-    node = (
-        await gather_fact([host], qm.QemuLocalNode, sudo=SUDO, su=SU, doas=DOAS)
-    )[host.name]
-    next_vmid = (
-        await gather_fact([host], qm.QemuNextVmId, sudo=SUDO, su=SU, doas=DOAS)
-    )[host.name]
-    return Cluster(node=node, next_vmid=next_vmid, vms=vms)
-
-
-def as_document(cluster: Cluster) -> list[dict]:
-    """Every guest as a JSON-ready row, in VMID order."""
-    return [
+    inventory = [
         {
-            "vmid": vmid,
-            "node": vm["node"],
-            "name": vm["name"],
-            "status": vm["status"],
-            "mem_mib": round(vm["mem_mib"], 1),
-            "bootdisk_gib": round(vm["bootdisk_gib"], 2),
+            "host": guest.name,
+            "family": guest.family,
+            "connection": {
+                "address": f"{NETWORK}.{octet(guest.mac)}",
+                "username": USERS[guest.family],
+                "known_hosts": None,
+                "key_path": KEY_PATH,
+            },
         }
-        for vmid, vm in sorted(cluster.vms.items())
+        for guest in GUESTS
     ]
-
-
-def render(cluster: Cluster) -> str:
-    """The cluster as a table, framed by the local node and the next free VMID."""
-    local, remote = len(cluster.local), len(cluster.remote)
-    lines = [
-        f"== node {cluster.node}: {local} local guest(s), {remote} on another node =="
-    ]
-    if not cluster.vms:
-        lines.append("  the cluster holds no guests")
-    for vmid, vm in sorted(cluster.vms.items()):
-        lines.append(
-            f"  {vmid:>6} {vm['name']:<24} {vm['status']:<10}"
-            f"  {vm['node']:<12}"
-            f"  mem={vm['mem_mib']:>7.1f}MiB"
-            f"  bootdisk={vm['bootdisk_gib']:>6.2f}GiB"
-        )
-    if cluster.vms:
-        memory = sum(vm["mem_mib"] for vm in cluster.vms.values())
-        disk = sum(vm["bootdisk_gib"] for vm in cluster.vms.values())
-        lines.append(f"  total: {memory:.1f}MiB memory, {disk:.2f}GiB boot disk")
-    lines.append(f"  next free VMID: {cluster.next_vmid}")
-    return "\n".join(lines)
-
-
-def parser() -> argparse.ArgumentParser:
-    cli = argparse.ArgumentParser(description="Read the Proxmox cluster inventory.")
-    cli.add_argument(
-        "--json", action="store_true", help="print the guest rows as JSON"
-    )
-    return cli
-
-
-async def main() -> None:
-    args = parser().parse_args()
-    try:
-        validate_inventory(INVENTORY)
-        host = Host.from_inventory(NODE)
-        try:
-            cluster = await collect(host)
-        finally:
-            await host.aclose()
-    except (OSError, InventoryError) as exc:
-        print(f"\nERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError, PrivilegeError, ValueError) as exc:
-        # The node is unreachable, ``qm`` or ``pvesh`` refused a command, or the
-        # tool answered something no fact could parse. Print the typed message
-        # rather than a traceback: this is a read, so nothing is half-done.
-        print(f"\nERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
-
-    if args.json:
-        print(json.dumps(as_document(cluster), indent=2))
-    else:
-        print(render(cluster))
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
+    validate_inventory(inventory)
+    return inventory
 ```
 
-Run it against the node:
+The address comes from the MAC's last two octets, and the login from the family — `supervisor` on the RedHat and Ubuntu images, `alpine` on the Alpine one. `--print-inventory` prints exactly that document and exits, without connecting at all, so it can be redirected into the file a deploy under test will read.
 
 ```bash
-uv run python scripts/qm_inventory.py
+uv run python scripts/reinitilize_dev_hosts.py
+uv run python scripts/reinitilize_dev_hosts.py --apply
+uv run python scripts/reinitilize_dev_hosts.py --print-inventory
 ```
 
-On the lab node at the time of writing it printed this:
-
-```text
-== node reemote: 12 local guest(s), 0 on another node ==
-     111 Copy-of-VM-alma10-Template stopped     reemote       mem= 8196.0MiB  bootdisk= 10.00GiB
-     112 Copy-of-VM-centos9-Template stopped     reemote       mem= 8196.0MiB  bootdisk=  0.00GiB
-     119 dev-alpine325            running     reemote       mem= 8196.0MiB  bootdisk= 32.00GiB
-     120 dev-ubuntu26             running     reemote       mem= 8196.0MiB  bootdisk= 32.00GiB
-     121 dev-alma10               running     reemote       mem= 8196.0MiB  bootdisk= 32.00GiB
-    1001 alma10-Template          stopped     reemote       mem= 8196.0MiB  bootdisk= 10.00GiB
-    1002 centos9-Template         stopped     reemote       mem= 8196.0MiB  bootdisk= 10.00GiB
-    1003 ubuntu26-Template        stopped     reemote       mem= 8196.0MiB  bootdisk=  3.50GiB
-    1004 ubuntu24-Template        stopped     reemote       mem= 8196.0MiB  bootdisk=  3.50GiB
-    1005 ubuntu22-Template        stopped     reemote       mem= 8196.0MiB  bootdisk=  2.20GiB
-    1006 alpine325-Template       stopped     reemote       mem= 8196.0MiB  bootdisk=  0.44GiB
-    1007 alpine322-Template       stopped     reemote       mem= 8196.0MiB  bootdisk=  0.35GiB
-  total: 98352.0MiB memory, 135.99GiB boot disk
-  next free VMID: 100
-```
-
-Three things in that transcript are worth reading. Every guest reports the memory and boot disk it is *configured* with, even the stopped templates — `maxmem` and `maxdisk` come from the cluster listing, where `qm list` would print `0` for memory until a guest runs. The two guests at 111 and 112 are not part of the roster this article builds: their `Copy-of-VM-…` names read like a manual clone test, and seeing them before a build decides what to skip is exactly what this read is for. And the next free VMID is `100`, not `113`: `pvesh get /cluster/nextid` answers with the lowest free number, which is the reason every table in this article pins its VMIDs instead of asking.
-
-`--json` prints the same rows as a document, which is what a script that wanted to consume them would parse.
-
-The two properties that make the program safe are worth naming, because they are what the build scripts rely on. `QemuVms` is the *cluster's* list, not the node's, so a guest on another member is visible and not silently absent; and `QemuLocalNode` is compared against each record's `node`, so "visible" and "reachable from here" are never confused. On a standalone node the two always agree, which is why the count above reads `0 on another node`.
-
-## Check that the test fleet is up
-
-`scripts/qm_guest_report.py` is the per-guest half. It reads the cluster inventory once, then the four per-node facts of every guest that lives locally:
-
-```python
-# qm_guest_report.py
-# Copyright (c) 2026 Kim Jarvis.
-# SPDX-License-Identifier: EPL-2.0
-
-"""Report on named guests of a Proxmox node, changing nothing on it.
-
-``scripts/qm_inventory.py`` reads the cluster as a whole. This is the per-guest
-half: it answers what one VMID is, whether it is the guest you think it is, and
-whether it is ready to be tested against -- again with facts only, so it is safe
-to run on a node somebody else is using.
-
-The four per-guest facts are deliberately separate reads, because they disagree
-about what "no answer" means and the operations rely on that.
-
-``QemuVmStatus`` is the single ``status: <qmpstatus>`` line of ``qm status``,
-which is the finer runtime vocabulary the inventory's coarse column does not
-carry: ``prelaunch``, ``paused``, ``suspended`` and ``stoprequest`` all still
-mean a QEMU process exists. ``QemuVmConfig`` is ``qm config`` parsed into the
-property strings exactly as printed -- sorted keys, no ``digest``, a drive's
-``size=`` intact -- so it is the drive and the hardware as the node renders
-them. ``QemuVmLock`` projects that same config's one ``lock`` key, which is how
-Proxmox records a running backup, migration, snapshot or clone task; a guest
-holding one refuses most work. ``QemuVmSnapshots`` is ``qm listsnapshot`` in
-tree order with the pseudo ``current`` leaf dropped, so it lists exactly the
-names ``qm snapshot``/``qm rollback`` accept.
-
-All four answer for the *local* node only: ``qm status`` on a guest that lives
-on another member prints nothing, which is indistinguishable from a guest that
-does not exist. So the cluster inventory is read first, and a VMID the cluster
-lists on another node is reported by the node that holds it and not read at all.
-That is the same rule the module's operations apply when they refuse a remote
-guest instead of guessing.
-
-The guest roster defaults to the three dev guests ``dev_inventory.json``
-describes -- 119 ``dev-alpine325``, 120 ``dev-ubuntu26`` and 121 ``dev-alma10``
--- the small one-guest-per-family fleet cloned from templates 1006, 1003 and
-1001. ``--vmid`` picks other VMIDs instead. ``--check`` turns the report into a
-gate: it exits nonzero unless every guest it was asked about is present in the
-cluster, local to this node, running, unlocked and holding a ``scsi0`` drive --
-which is what "the test fleet is up" means for the article's last example.
-
-The inventory is hard-coded: one host, the node itself, logged in as ``root``.
-It is the same inventory ``scripts/initilize_templates.py``,
-``scripts/reinitilize_hosts.py`` and ``scripts/reinitilize_dev_hosts.py`` carry.
-``qm`` and ``pvesh`` reach the local PGD socket as the invoking user, and
-``root`` is the login that owns the ``/var/run/qemu-server`` sockets, so nothing
-is elevated; an unprivileged login must set ``SUDO = True``.
-
-Run it with::
-
-    uv run python scripts/qm_guest_report.py
-    uv run python scripts/qm_guest_report.py --check
-    uv run python scripts/qm_guest_report.py --vmid 111 --vmid 112
-"""
-
-import argparse
-import asyncio
-import sys
-from collections.abc import Iterable
-from dataclasses import dataclass
-
-from reemote import (
-    CommandError,
-    Host,
-    HostConnectionError,
-    InventoryError,
-    PrivilegeError,
-    gather_fact,
-    qm,
-    validate_inventory,
-)
-
-#: The one host this script reads. The node runs Debian with Proxmox VE, which
-#: is the apt family in this inventory schema; ``root`` is the only login that
-#: owns the ``/var/run/qemu-server`` sockets ``qm`` talks to.
-NODE: dict = {
-    "host": "proxmox",
-    "family": "Ubuntu",
-    "connection": {
-        "address": "192.168.0.20",
-        "username": "root",
-        "known_hosts": None,
-        "key_path": "~/.ssh/id_ed25519",
-    },
-}
-
-INVENTORY = [NODE]
-
-# ``qm`` and ``pvesh`` need root on a PVE node, and the login above is root, so
-# nothing is elevated. An unprivileged login must set ``SUDO = True``: the
-# module's own documentation drives every fact and operation that way.
-SUDO = False
-SU = False
-DOAS = False
-
-#: The default roster: the three dev guests, one per OS family.
-VMIDS = (119, 120, 121)
-
-#: The boot drive the templates imported their cloud image onto, and the key
-#: ``--check`` insists on -- an unattached drive is not a test target.
-DRIVE = "scsi0"
-
-
-@dataclass(frozen=True)
-class GuestReport:
-    """One guest, as the cluster inventory and four per-node facts describe it.
-
-    Attributes:
-        vmid: The VMID that was asked about.
-        name: The guest name, from the cluster inventory or ``VM <vmid>``.
-        node: The node that runs the guest, or ``None`` when it is absent.
-        status: ``qm status``'s QMP status, or ``None`` when it was not read.
-        lock: The lock the guest holds, if any.
-        snapshots: The snapshot names, oldest first, or ``None`` when unread.
-        config: ``qm config``'s keys, or ``None`` when it was not read.
-    """
-
-    vmid: int
-    name: str
-    node: str | None
-    status: str | None = None
-    lock: str | None = None
-    snapshots: list[str] | None = None
-    config: dict[str, str] | None = None
-
-    @property
-    def present(self) -> bool:
-        """Whether the cluster inventory lists this VMID at all."""
-        return self.node is not None
-
-    @property
-    def readable(self) -> bool:
-        """Whether the per-node facts were read, which needs a local guest."""
-        return self.status is not None
-
-    @property
-    def problems(self) -> tuple[str, ...]:
-        """Why this guest is not a usable test target, in the order worth reading."""
-        if self.node is None:
-            return (f"VM {self.vmid} is not in the cluster inventory",)
-        if self.status is None:
-            reason = (
-                f"VM {self.vmid} lives on node {self.node}, which this host "
-                "cannot read"
-            )
-            return (reason,)
-        found: list[str] = []
-        if self.status != "running":
-            found.append(f"status is {self.status} rather than running")
-        if self.lock:
-            found.append(f"holds the {self.lock} lock")
-        if self.config is not None and DRIVE not in self.config:
-            found.append(f"has no {DRIVE} drive")
-        return tuple(found)
-
-    def render(self) -> str:
-        """This guest as an indented block: what it is, and what it is made of."""
-        lines = [f"== VM {self.vmid} ({self.name}) =="]
-        if not self.present:
-            lines.append("  not in the cluster inventory")
-            return "\n".join(lines)
-        if not self.readable:
-            lines.append(f"  listed on node {self.node}, which this host cannot read")
-            return "\n".join(lines)
-        config = self.config or {}
-        lock = f"  lock: {self.lock}" if self.lock else ""
-        lines.append(f"  node:      {self.node}")
-        lines.append(f"  status:    {self.status}{lock}")
-        lines.append(
-            f"  cpu:       {config.get('cores', 'unset')} core(s), "
-            f"{config.get('memory', 'unset')}MiB"
-        )
-        lines.append(f"  {DRIVE}:     {config.get(DRIVE, 'unattached')}")
-        lines.append(f"  net0:      {config.get('net0', 'unset')}")
-        snapshots = ", ".join(self.snapshots or ()) or "none"
-        lines.append(f"  snapshots: {snapshots}")
-        return "\n".join(lines)
-
-
-async def collect(
-    host: Host, vmids: Iterable[int] = VMIDS
-) -> tuple[GuestReport, ...]:
-    """Read the cluster once, then the four per-node facts of every local guest.
-
-    The cluster inventory is what tells a local guest from a remote one, and it
-    is read with the same ``QemuLocalNode`` comparison the operations use. A
-    remote guest is reported and not read: ``qm status`` would answer nothing for
-    it, which is the answer an absent guest gives too.
-    """
-    local = (
-        await gather_fact([host], qm.QemuLocalNode, sudo=SUDO, su=SU, doas=DOAS)
-    )[host.name]
-    inventory = (
-        await gather_fact([host], qm.QemuVms, sudo=SUDO, su=SU, doas=DOAS)
-    )[host.name]
-
-    reports: list[GuestReport] = []
-    for vmid in vmids:
-        row = inventory.get(vmid)
-        if row is None:
-            reports.append(GuestReport(vmid=vmid, name=f"VM {vmid}", node=None))
-            continue
-        if row["node"] != local:
-            reports.append(GuestReport(vmid=vmid, name=row["name"], node=row["node"]))
-            continue
-        status = (
-            await gather_fact(
-                [host], qm.QemuVmStatus, vmid, sudo=SUDO, su=SU, doas=DOAS
-            )
-        )[host.name]
-        lock = (
-            await gather_fact(
-                [host], qm.QemuVmLock, vmid, sudo=SUDO, su=SU, doas=DOAS
-            )
-        )[host.name]
-        snapshots = (
-            await gather_fact(
-                [host], qm.QemuVmSnapshots, vmid, sudo=SUDO, su=SU, doas=DOAS
-            )
-        )[host.name]
-        config = (
-            await gather_fact(
-                [host], qm.QemuVmConfig, vmid, sudo=SUDO, su=SU, doas=DOAS
-            )
-        )[host.name]
-        reports.append(
-            GuestReport(
-                vmid=vmid,
-                name=row["name"],
-                node=row["node"],
-                status=status,
-                lock=lock,
-                snapshots=snapshots,
-                config=config,
-            )
-        )
-    return tuple(reports)
-
-
-def render(reports: Iterable[GuestReport]) -> str:
-    """Every report as one block per guest, separated by a blank line."""
-    return "\n\n".join(report.render() for report in reports)
-
-
-def check(reports: Iterable[GuestReport]) -> int:
-    """Print every problem found and return 0 only when there was none."""
-    checked = 0
-    problems = 0
-    for report in reports:
-        checked += 1
-        for problem in report.problems:
-            problems += 1
-            print(f"FAIL: {report.name} (VM {report.vmid}): {problem}")
-    print(f"\n{checked} guest(s) checked, {problems} problem(s)")
-    return 1 if problems else 0
-
-
-def parser() -> argparse.ArgumentParser:
-    cli = argparse.ArgumentParser(description="Report on the guests of the node.")
-    cli.add_argument(
-        "--vmid",
-        dest="vmids",
-        action="append",
-        type=int,
-        metavar="N",
-        help="report on this VMID (repeatable; default: the dev guests 119-121)",
-    )
-    cli.add_argument(
-        "--check",
-        action="store_true",
-        help="exit nonzero unless every guest is present, local, running and "
-        "unlocked, with its scsi0 drive attached",
-    )
-    return cli
-
-
-async def main() -> None:
-    args = parser().parse_args()
-    vmids = tuple(args.vmids) if args.vmids else VMIDS
-    try:
-        validate_inventory(INVENTORY)
-        host = Host.from_inventory(NODE)
-        try:
-            reports = await collect(host, vmids)
-        finally:
-            await host.aclose()
-    except (OSError, InventoryError) as exc:
-        print(f"\nERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError, PrivilegeError, ValueError) as exc:
-        # The node is unreachable, ``qm`` or ``pvesh`` refused a command, or the
-        # tool answered something no fact could parse. Print the typed message
-        # rather than a traceback: this is a read, so nothing is half-done.
-        print(f"\nERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
-
-    print(render(reports))
-    if args.check:
-        raise SystemExit(check(reports))
-
-
-if __name__ == "__main__":
-    asyncio.run(main())
-```
-
-```bash
-uv run python scripts/qm_guest_report.py
-```
-
-```text
-== VM 119 (dev-alpine325) ==
-  node:      reemote
-  status:    running
-  cpu:       2 core(s), 8196MiB
-  scsi0:     local-lvm:vm-119-disk-0,size=32G
-  net0:      virtio=BC:24:11:00:01:19,bridge=vmbr0
-  snapshots: none
-
-== VM 120 (dev-ubuntu26) ==
-  node:      reemote
-  status:    running
-  cpu:       2 core(s), 8196MiB
-  scsi0:     local-lvm:vm-120-disk-0,size=32G
-  net0:      virtio=BC:24:11:00:01:20,bridge=vmbr0
-  snapshots: none
-
-== VM 121 (dev-alma10) ==
-  node:      reemote
-  status:    running
-  cpu:       2 core(s), 8196MiB
-  scsi0:     local-lvm:vm-121-disk-0,size=32G
-  net0:      virtio=BC:24:11:00:01:21,bridge=vmbr0
-  snapshots: none
-```
-
-The `scsi0` value is the drive as `qm config` renders it, `size=` included, which is what the resize operation reads; `net0` is the MAC the clone was re-pointed at, which is the one thing worth checking by eye. A guest the cluster lists on another node is reported by that node and not read at all, because `qm status` would answer nothing for it — the same ambiguity the operations refuse.
-
-`--check` turns the report into a gate for the environment itself:
-
-```bash
-uv run python scripts/qm_guest_report.py --check
-```
-
-```text
-3 guest(s) checked, 0 problem(s)
-```
-
-It exits nonzero unless every guest it was asked about is present in the cluster inventory, local to this node, running, unlocked and holding its `scsi0` drive. That is the definition of "the test fleet is up": a stopped guest, one left `lock`ed by an interrupted backup, or one still on the node that holds it all fail, and each failure names the guest and the reason. `--vmid 111 --vmid 112` reports on other guests, which is how you inspect a single member of the roster before rebuilding it.
+`--guest NAME` (repeatable) narrows every phase at once, so a single guest is redone without touching the other two. `--reseed` adds a stop phase ahead of the start, which is the only way to force a running guest to rebuild its cloud-init seed. Once the guests are up they answer SSH a few seconds after `qm start` returns, because cloud-init finishes their network configuration on boot.
 
 ## Build the test environment end to end
 
@@ -1124,11 +731,11 @@ The whole lab, from cloud images to a checked fleet, is three commands. Preview 
 
 ```bash
 uv run python scripts/initilize_templates.py --apply
-uv run python scripts/reinitilize_hosts.py --apply
+uv run python scripts/reinitilize_dev_hosts.py --apply
 uv run python scripts/qm_guest_report.py --check
 ```
 
-The first command builds the seven templates, the second clones and starts the seven guests, and the third proves that the fleet is present, local, running, unlocked and holding its drives. Rebuild the fleet at any time with the second command alone: it destroys each pinned VMID and re-clones it, so the guests come back with none of the changes a test made in them.
+The first command builds the seven templates, the second destroys and re-clones the three guests and starts them, and the third proves that the fleet is present, local, running, unlocked and holding its drives. Rebuild the fleet at any time with the second command alone: it destroys each pinned VMID and re-clones it, so the guests come back with none of the changes a test made in them.
 
 The template build converges, and the check is read-only, so this repeat is a no-op:
 
@@ -1141,7 +748,7 @@ uv run python scripts/qm_guest_report.py --check
 
 The second template build reports every template as already built and sends nothing, and the check still passes. The fleet script is deliberately absent from that list: it is a rebuild, not a reconciliation, and a converged rerun would destroy the guests it had just started.
 
-What the fleet is *for* is the next question. Three guests, one per family, on known addresses, with cloud-init having configured their network and their logins, are a target an application or a procedure can be tested against before it reaches production: the same requests go to `supervisor@192.168.0.119` on Alpine, `192.168.0.120` on Ubuntu and `192.168.0.121` on AlmaLinux, and a deploy that installs a package, writes a unit and starts a service proves itself against all three package managers. `scripts/reinitilize_dev_hosts.py --print-inventory` emits exactly that roster as JSON, which is the inventory such a deploy reads; how a deploy is written is the subject of the [guide](https://reemote.org/guide/).
+What the fleet is *for* is the next question. Three guests, one per family, on known addresses, with cloud-init having configured their network and their logins, are a target an application or a procedure can be tested against before it reaches production: the same requests go to `alpine@192.168.0.119`, `supervisor@192.168.0.120` and `supervisor@192.168.0.121`, and a deploy that installs a package, writes a unit and starts a service proves itself against all three package managers. `scripts/reinitilize_dev_hosts.py --print-inventory` emits exactly that roster as JSON, which is the inventory such a deploy reads; how a deploy is written is the subject of the [guide](https://reemote.org/guide/).
 
 To break one guest without touching the rest, rebuild it alone:
 
@@ -1151,13 +758,13 @@ uv run python scripts/reinitilize_dev_hosts.py --apply --guest dev-alma10
 
 ## Test the examples
 
-Every runnable example in this article is exercised offline. The focused suite imports both read-only programs, drives their facts through a simulated host, checks that the article's scripts are byte-for-byte the files the tests import, that every excerpt really is a verbatim extract of the script it names, and that the inventory fence is the dict the scripts carry:
+Every runnable example in this article is exercised offline. The focused suite imports the four scripts by name, drives the two read-only programs through a simulated host, checks that every excerpt in this page really is a verbatim extract of the script it names, and that the inventory fence is the dict all four scripts carry:
 
 ```bash
 uv run pytest -q tests/test_proxmox_article_examples.py
 ```
 
-The simulated host answers the seven `qemu_*` facts directly, so the suite proves the reporting logic, the remote-guest rule and the `--check` gate without an SSH connection or a Proxmox node. The mutating scripts have their own suites, and both were applied against the node described here.
+The simulated host answers the `qemu_*` facts directly, so the suite proves the reporting logic, the remote-guest rule and the `--check` gate without an SSH connection or a Proxmox node. The mutating scripts have their own suites, and both were applied against the node described here.
 
 ## Further information
 
@@ -1185,7 +792,7 @@ The simulated host answers the seven `qemu_*` facts directly, so the suite prove
 
 ## Implementation summary
 
-The Proxmox workflow is now a set of ordinary Python programs in [`scripts/`](https://github.com/kimjarvis/reemote/tree/main/scripts), each of which carries the node's inventory as a dict and drives the [`qm` module](https://reemote.org/modules/qm/) over one SSH connection. `initilize_templates.py` builds cloud-init templates from seven images across the RedHat, Ubuntu and Alpine families: `qm.vm` creates the empty guest including the create-only pool, two `qm.disk` requests import the image onto `scsi0` and attach the `ide2` seed drive, `qm.config` writes boot order, networking, nameserver, search domain, the SSH key and the family's own user-data, `qm.cloudinit` regenerates the seed, and `qm.template` converts the stopped guest into a base image. `reinitilize_hosts.py` turns those templates into a fleet: `qm.vm` with `present=False` clears each pinned VMID, `qm.clone` re-clones it, `qm.config` names and re-points it at the MAC its address is bound to while deleting the search domain, `qm.disk` grows it to 32G, and `qm.state` starts it. `reinitilize_dev_hosts.py` is the same rebuild for the three-guest dev fleet, and prints the inventory it implies.
+The Proxmox workflow is now a set of ordinary Python programs in [`scripts/`](https://github.com/kimjarvis/reemote/tree/main/scripts), each of which carries the node's inventory as a dict and drives the [`qm` module](https://reemote.org/modules/qm/) over one SSH connection. `initilize_templates.py` builds cloud-init templates from seven images across the RedHat, Ubuntu and Alpine families: `qm.vm` creates the empty guest including the create-only pool, two `qm.disk` requests import the image onto `scsi0` and attach the `ide2` seed drive, `qm.config` writes boot order, networking, nameserver, search domain, the SSH key and the family's own user-data, `qm.cloudinit` regenerates the seed, and `qm.template` converts the stopped guest into a base image. `reinitilize_dev_hosts.py` turns those templates into a small test fleet: `qm.vm` with `present=False` clears each pinned VMID, `qm.clone` re-clones it, `qm.config` names and re-points it at the MAC its address is bound to while deleting the search domain, `qm.disk` grows it to 32G, and `qm.state` starts it; the same table derives the inventory the guests are tested under.
 
 The read half is two fact-only programs. `qm_inventory.py` gathers `QemuVms`, `QemuLocalNode` and `QemuNextVmId` and prints the cluster's guests with the node each lives on, the totals and the next free VMID. `qm_guest_report.py` reads the cluster inventory once and then `QemuVmStatus`, `QemuVmConfig`, `QemuVmLock` and `QemuVmSnapshots` for every guest that is local, skipping a guest the cluster lists elsewhere instead of misreading its silence as absence; its `--check` mode exits nonzero unless the whole requested fleet is present, local, running, unlocked and holding a boot drive. Neither program yields an operation, so neither can change the node.
 

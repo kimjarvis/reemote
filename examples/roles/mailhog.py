@@ -86,62 +86,6 @@ from reemote import (
 from reemote.roles import MailhogVars, mailhog
 from reemote.roles.mailhog import SERVICE, TARGET_FAMILIES, UNIT_PATH
 
-# The shape ``inventory.json`` entries take for this role: role variables in
-# the ``mailhog`` mapping, keyed by the bare ``MailhogVars`` field names.
-# Recognized entry keys: ``host``, ``family``, ``connection``, ``privilege``,
-# ``group``, ``tags``; everything else -- here ``roles`` -- is preserved as
-# host extra for ``resolve_vars`` to bind.
-INVENTORY: list[dict[str, Any]] = [
-    {
-        "host": "dev-mail",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "admin",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "tags": ["dev"],
-        # The role's variables: the upstream defaults, spelled out. Leaving
-        # any key out keeps the model default; ``install_dir`` also lands in
-        # the unit's ``ExecStart`` line.
-        "roles": {
-            "mailhog": {
-                "install_dir": "/opt/mailhog",
-                "version": "1.0.0",
-                "mhsendmail_version": "0.2.0",
-            },
-        },
-    },
-    {
-        # The same role, on the other target family, with nothing in the
-        # mapping: every default applies, and the stream is identical because
-        # every request is a family-agnostic ``files`` operation or
-        # ``systemd.service``.
-        "host": "staging-mail",
-        "family": "RedHat",
-        "connection": {
-            "address": "192.0.2.11",
-            "username": "admin",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "tags": ["staging"],
-        "roles": {"mailhog": {}},
-    },
-    {
-        # Outside the target families: the role's opening guard returns before
-        # its first yield, so this host emits no request, no barrier and no
-        # log line at all.
-        "host": "legacy-db",
-        "family": "Alpine",
-        "connection": {
-            "address": "192.0.2.12",
-            "username": "admin",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-]
-
-
 # The variables the undo runs on: the model's defaults, which are exactly what
 # the demo installed -- no ``mailhog`` mapping in the shipped inventory and no
 # call-site overrides, so ``install_dir`` is the path the role wrote.

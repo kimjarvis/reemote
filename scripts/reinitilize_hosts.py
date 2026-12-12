@@ -3,11 +3,12 @@
 
 """Rebuild the demo guests on the Proxmox node with the ``qm`` module.
 
-The script retires the previous roster (VMIDs 100-106) and rebuilds one guest
-per template (1001-1007): a full clone, re-pointed at the MAC the router binds
-to its address, grown to 32G, then started. It is the reemote spelling of the
-shell recipe that does the same with ``qm stop``/``qm destroy --purge``/
-``qm clone``/``qm set``/``qm resize``/``qm start``.
+The script destroys whatever the node holds at each guest's pinned VMID
+(111-117) and rebuilds one guest per template (1001-1007): a full clone,
+re-pointed at the MAC the router binds to its address, grown to 32G, then
+started. It is the reemote spelling of the shell recipe that does the same with
+``qm stop``/``qm destroy --purge``/``qm clone``/``qm set``/``qm resize``/
+``qm start``.
 
 The inventory is hard-coded: one host, the node itself, logged in as ``root``.
 It is not read from ``inventory.json`` -- the node is the tool this script
@@ -23,15 +24,15 @@ Only the derived guest entries are ever emitted, not the node's own entry, and
 ``crowdsec_role``, ``wg_address``) -- so redirecting the output over that file
 would drop them.
 
-Each guest's VMID is its address's last octet (``alma10`` at 192.168.0.111 is
-VMID 111), derived from the same MAC the DHCP table binds. That is a deliberate
-departure from the recipe's ``export VM_ID=$(pvesh get /cluster/nextid)``: the
-next free VMID is a fact, read before the deploy is applied, so seven clones in
-one deploy would all be handed ``107`` and the second ``qm clone`` would fail --
-and even run one clone per deploy, ``nextid`` hands out a *new* number every
-time, so the script could never report "nothing to do". A pinned VMID is what
-makes a second run converge: the clone sees its target, the config and disk see
-no drift, and the guest is already up.
+Each guest's VMID is pinned as the first field of its table entry, the roster
+starting at 111 (``alma10`` at 192.168.0.111 is VMID 111). The node is never
+asked which number is free: the recipe's ``export VM_ID=$(pvesh get
+/cluster/nextid)`` -- the ``QemuNextVmId`` fact -- is a prediction read before
+the deploy is applied, so seven clones in one deploy would all be handed ``107``
+and the second ``qm clone`` would fail -- and even run one clone per deploy,
+``nextid`` hands out a *new* number every time, so the script could never
+address the same guest twice. A pinned VMID is what lets the destroy phase and
+the clone phase name the same guest, run after run.
 
 The work spans one run per phase rather than one deploy, because ``run()``
 materializes every request against the facts as they were *before* it: a clone, a
@@ -45,7 +46,8 @@ against, and report nothing to do.
 
 The guest name is likewise set by ``qm.config`` rather than by the clone's
 ``vm_name``: ``qm clone`` refuses a name another guest on the node already
-holds, and before the retire phase runs that name is still on VMID 100.
+holds, and before the destroy phase runs that name is still held by the guest
+being replaced.
 
 The images in the table are provenance -- the cloud images the templates were
 imported from. This script imports nothing; it clones what is already there.
@@ -74,8 +76,8 @@ a ``[special:cloudinit]`` section of the conf, which ``qm config`` does not prin
 so the config phase sees no drift and converges -- only the next cold start clears
 the section.
 
-``--guest NAME`` (repeatable) narrows the run to the named guests: their old
-VMIDs are the only ones retired, and the guests that are not named are not
+``--guest NAME`` (repeatable) narrows the run to the named guests: only their
+VMIDs are destroyed and rebuilt, and the guests that are not named are not
 touched at all -- which is how a rebuild is redone for the two that came up with
 the wrong hostname. Nothing is sent unless ``--apply`` is given. After a real run
 the guests boot with ``ip=dhcp`` through cloud-init, so they answer SSH a few
@@ -90,16 +92,12 @@ To reseed two guests the node already has::
     uv run python scripts/reinitilize_hosts.py --apply --reseed \
         --guest alma10 --guest centos9
 
-Because the clone phase short-circuits on a VMID the node already holds, a plain
-``--apply`` on a roster that is already built (the live guests now sit at VMIDs
-111-117, while the retire phase still names the old 100-106) plans zero changes and
-rebuilds nothing. ``--reset`` turns the run into a genuine whole-fleet rebuild: the
-retire phase destroys each guest's current VMID (``qm destroy --purge``, which frees
-the name too) so the clone phase re-clones it fresh from its template. It is
-destructive -- every in-guest change on the selected guests is erased -- so it is
-opt-in, and it only takes effect together with ``--apply``::
-
-    uv run python scripts/reinitilize_hosts.py --apply --reset
+Every ``--apply`` is therefore a genuine rebuild: the destroy phase clears each
+selected guest's pinned VMID (``qm destroy --purge``, which frees the name too),
+so the clone phase re-clones it fresh from its template instead of
+short-circuiting on a VMID the node already holds. It is destructive -- every
+in-guest change on the selected guests is erased -- which is why the default run
+is a preview and nothing is sent without ``--apply``.
 """
 
 import argparse
@@ -149,12 +147,6 @@ SUDO = False
 SU = False
 DOAS = False
 
-# The VMIDs the roster held before this rebuild, in the order the recipe lists
-# them -- positionally parallel to ``GUESTS``, which is what ``old_vmid`` reads.
-# Destroying an absent guest is a no-op, so the list is kept verbatim rather than
-# derived: it is what has to go, not what happens to be there.
-RETIRED_VMIDS = (100, 101, 102, 103, 104, 105, 106)
-
 NETWORK = "192.168.0"
 KEY_PATH = "~/.ssh/id_ed25519"
 BRIDGE = "vmbr0"
@@ -172,9 +164,10 @@ USERS = {"RedHat": "supervisor", "Ubuntu": "supervisor", "Alpine": "alpine"}
 
 @dataclass(frozen=True)
 class Guest:
-    """One demo guest: its template, and how it is addressed once built.
+    """One demo guest: its VMID, its template, and how it is addressed once built.
 
     Attributes:
+        vmid: The VMID the guest is built at, pinned rather than asked of the node.
         template: The VMID of the pre-existing template to clone.
         name: The guest name, which is also the inventory host name.
         mac: The static address the router's DHCP table binds to it.
@@ -182,6 +175,7 @@ class Guest:
         family: The inventory ``family`` of the resulting host.
     """
 
+    vmid: int
     template: int
     name: str
     mac: str
@@ -191,11 +185,14 @@ class Guest:
 
 # ``BC:24:11`` is the range this node hands its guests, and the trailing
 # ``00:01:NN`` is the address's last octet written as digits, so the MAC below
-# is what makes ``alma10`` 192.168.0.111. The templates on the node answer to
+# is what makes ``alma10`` 192.168.0.111. The VMID each entry opens with is
+# written out rather than derived from that MAC, so the number a guest is built
+# at is the table's own decision. The templates on the node answer to
 # ``alma10-Template`` and its kin, each with the template's own MAC on ``net0``
 # -- which is the reason every clone is re-pointed rather than inherited.
 GUESTS: tuple[Guest, ...] = (
     Guest(
+        111,
         1001,
         "alma10",
         "BC:24:11:00:01:11",
@@ -203,6 +200,7 @@ GUESTS: tuple[Guest, ...] = (
         "RedHat",
     ),
     Guest(
+        112,
         1002,
         "centos9",
         "BC:24:11:00:01:12",
@@ -210,6 +208,7 @@ GUESTS: tuple[Guest, ...] = (
         "RedHat",
     ),
     Guest(
+        113,
         1003,
         "ubuntu26",
         "BC:24:11:00:01:13",
@@ -217,6 +216,7 @@ GUESTS: tuple[Guest, ...] = (
         "Ubuntu",
     ),
     Guest(
+        114,
         1004,
         "ubuntu24",
         "BC:24:11:00:01:14",
@@ -224,6 +224,7 @@ GUESTS: tuple[Guest, ...] = (
         "Ubuntu",
     ),
     Guest(
+        115,
         1005,
         "ubuntu22",
         "BC:24:11:00:01:15",
@@ -231,6 +232,7 @@ GUESTS: tuple[Guest, ...] = (
         "Ubuntu",
     ),
     Guest(
+        116,
         1006,
         "alpine325",
         "BC:24:11:00:01:16",
@@ -238,6 +240,7 @@ GUESTS: tuple[Guest, ...] = (
         "Alpine",
     ),
     Guest(
+        117,
         1007,
         "alpine322",
         "BC:24:11:00:01:17",
@@ -250,16 +253,6 @@ GUESTS: tuple[Guest, ...] = (
 def octet(mac: str) -> int:
     """The last octet of the IPv4 address a ``BC:24:11`` guest MAC is bound to."""
     return int("".join(mac.split(":")[-2:]))
-
-
-def vmid_of(guest: Guest) -> int:
-    """The guest's VMID: the same number as the last octet of its address."""
-    return octet(guest.mac)
-
-
-def old_vmid(guest: Guest) -> int:
-    """The VMID ``guest`` held before this rebuild, from the parallel table."""
-    return RETIRED_VMIDS[GUESTS.index(guest)]
 
 
 def selected_guests(names: list[str] | None) -> tuple[Guest, ...]:
@@ -275,7 +268,7 @@ def selected_guests(names: list[str] | None) -> tuple[Guest, ...]:
 
 
 def _join(values: Iterable[int]) -> str:
-    """VMIDs as a phase title can carry them: ``100, 101``."""
+    """VMIDs as a phase title can carry them: ``111, 112``."""
     return ", ".join(str(value) for value in values)
 
 
@@ -303,66 +296,48 @@ def guest_inventory() -> list[dict]:
     return inventory
 
 
-def retire_vms(
-    host: Host, *, guests: tuple[Guest, ...], reset: bool = False
+def destroy_guests(
+    host: Host, *, guests: tuple[Guest, ...]
 ) -> Generator[OperationRequest]:
-    """Destroy the previous roster, stopping each guest that is still up.
+    """Destroy the selected guests at the VMIDs the table pins, stopping each one.
 
     ``present=False`` is ``qm destroy --purge``, and the operation yields the
     ``qm stop`` it needs first because ``qm destroy`` refuses a running guest.
-    A VMID that is already gone reports no change, which is what lets the script
-    be run twice, and which is why a narrowed run retires only the old numbers of
-    the guests it names.
-
-    With ``reset`` the phase also destroys each guest's *current* VMID before the
-    clone phase runs, which is the only way to force a real rebuild: the clone
-    short-circuits on a VMID the node already holds, so retiring 111-117 here frees
-    them for a fresh clone in the next phase. That is the whole point of ``--reset``,
-    and it is destructive to every in-guest change on those guests.
+    The table is taken at its word: every guest it lists may already exist, so
+    every one of them is destroyed -- and a VMID the node never held reports no
+    change, so a guest that is not there costs nothing. Clearing the VMID is
+    what lets the clone phase rebuild the guest from its template rather than
+    short-circuit, and it erases every in-guest change on it.
     """
     for guest in guests:
-        vmid = old_vmid(guest)
         yield op(
             qm.vm,
-            name=f"Retire VM {vmid}",
-            vmid=vmid,
+            name=f"Destroy VM {guest.vmid} ({guest.name})",
+            vmid=guest.vmid,
             present=False,
             purge=True,
             sudo=SUDO,
             su=SU,
             doas=DOAS,
         )
-        if reset:
-            live = vmid_of(guest)
-            if live != vmid:
-                yield op(
-                    qm.vm,
-                    name=f"Rebuild -- destroy live VM {live}",
-                    vmid=live,
-                    present=False,
-                    purge=True,
-                    sudo=SUDO,
-                    su=SU,
-                    doas=DOAS,
-                )
 
 
 def clone_templates(
     host: Host, *, guests: tuple[Guest, ...]
 ) -> Generator[OperationRequest]:
-    """Clone each template to the VMID its address implies.
+    """Clone each template to the guest's pinned VMID.
 
     The name stays out of the clone on purpose: ``qm.clone`` refuses a name
     another guest on the node holds, and the facts this phase reads were taken
-    before the retire phase ran. ``configure_guests`` names each clone once the
-    old guest is gone, from the same table. A VMID the node has already built
+    before the destroy phase ran. ``configure_guests`` names each clone once the
+    guest it replaces is gone, from the same table. A VMID the node still holds
     reports no change rather than re-cloning over it.
     """
     for guest in guests:
         yield op(
             qm.clone,
             name=f"Clone VM {guest.template} as {guest.name}",
-            vmid=vmid_of(guest),
+            vmid=guest.vmid,
             template=guest.template,
             full=True,
             sudo=SUDO,
@@ -388,7 +363,7 @@ def configure_guests(
         yield op(
             qm.config,
             name=f"Name and wire {guest.name}",
-            vmid=vmid_of(guest),
+            vmid=guest.vmid,
             options=(
                 f"name={guest.name}",
                 f"net0=virtio={guest.mac},bridge={BRIDGE}",
@@ -402,7 +377,7 @@ def configure_guests(
         yield op(
             qm.disk,
             name=f"Grow {guest.name} to {DISK_SIZE}",
-            vmid=vmid_of(guest),
+            vmid=guest.vmid,
             drive=DRIVE,
             size=DISK_SIZE,
             sudo=SUDO,
@@ -422,7 +397,7 @@ def cut_power(host: Host, *, guests: tuple[Guest, ...]) -> Generator[OperationRe
         yield op(
             qm.state,
             name=f"Stop {guest.name} to reseed it",
-            vmid=vmid_of(guest),
+            vmid=guest.vmid,
             running=False,
             force=True,
             sudo=SUDO,
@@ -444,7 +419,7 @@ def start_guests(
         yield op(
             qm.state,
             name=f"Start {guest.name}",
-            vmid=vmid_of(guest),
+            vmid=guest.vmid,
             running=True,
             sudo=SUDO,
             su=SU,
@@ -457,23 +432,20 @@ Phase = Callable[[Host], Generator[OperationRequest]]
 
 
 def phases(
-    guests: tuple[Guest, ...], reseed: bool, reset: bool = False
+    guests: tuple[Guest, ...], reseed: bool
 ) -> tuple[tuple[str, Phase], ...]:
     """The run as ordered phases, each applied in its own ``run()``.
 
     Every phase is bound to ``guests``, so ``--guest`` narrows all of them at
-    once. The start is always last; ``--reseed`` puts a stop phase ahead of it,
-    which is the only way the cold cycle survives the pre-deploy facts a single
-    deploy would read. ``--reset`` widens the retire phase to each guest's current
-    VMID, freeing it so the clone phase re-clones from template instead of skipping.
+    once. The destroy phase clears each selected guest's pinned VMID, freeing it
+    so the clone phase re-clones from template instead of skipping. The start is
+    always last; ``--reseed`` puts a stop phase ahead of it, which is the only
+    way the cold cycle survives the pre-deploy facts a single deploy would read.
     """
-    retire_label = f"Retiring VMs {_join(old_vmid(guest) for guest in guests)}"
-    if reset:
-        retire_label += f" and live VMs {_join(vmid_of(guest) for guest in guests)}"
     built: list[tuple[str, Phase]] = [
         (
-            retire_label,
-            functools.partial(retire_vms, guests=guests, reset=reset),
+            f"Destroying VMs {_join(guest.vmid for guest in guests)}",
+            _bound(destroy_guests, guests),
         ),
         ("Cloning the templates", _bound(clone_templates, guests)),
         ("Configuring the guests", _bound(configure_guests, guests)),
@@ -493,7 +465,7 @@ def _bound(
     return functools.partial(phase, guests=guests)
 
 
-def whole_flow(guests: tuple[Guest, ...], reseed: bool, reset: bool = False) -> Phase:
+def whole_flow(guests: tuple[Guest, ...], reseed: bool) -> Phase:
     """Every phase as one deploy -- the shape a preview shows.
 
     The apply does not run this: it runs each phase in its own ``run()``, so a
@@ -506,7 +478,7 @@ def whole_flow(guests: tuple[Guest, ...], reseed: bool, reset: bool = False) -> 
     """
 
     def flow(host: Host) -> Generator[OperationRequest]:
-        for _, phase in phases(guests, reseed, reset):
+        for _, phase in phases(guests, reseed):
             yield from phase(host)
 
     return flow
@@ -554,12 +526,6 @@ def parser() -> argparse.ArgumentParser:
         help="stop then start the guests so cloud-init rebuilds their seed",
     )
     cli.add_argument(
-        "--reset",
-        action="store_true",
-        help="DESTRUCTIVE: destroy each guest's current VMID before re-cloning it "
-        "from its template, forcing a genuine rebuild (only with --apply)",
-    )
-    cli.add_argument(
         "--guest",
         dest="guests",
         action="append",
@@ -587,18 +553,16 @@ async def main() -> None:
         await show_guests("Before")
 
         if not args.apply:
-            plans, _, _ = await run(
-                INVENTORY, whole_flow(guests, args.reseed, args.reset), dry=True
-            )
+            plans, _, _ = await run(INVENTORY, whole_flow(guests, args.reseed), dry=True)
             print("\n== Preview (dry=True; nothing is sent) ==")
             print(format_plan(plans))
             print(
-                "\nPreview only; pass --apply to retire the old guests and "
+                "\nPreview only; pass --apply to destroy the listed guests and "
                 "rebuild them."
             )
             return
 
-        for title, phase in phases(guests, args.reseed, args.reset):
+        for title, phase in phases(guests, args.reseed):
             print(f"\n== {title} ==")
             _, report, _ = await run(INVENTORY, phase)
             assert report is not None

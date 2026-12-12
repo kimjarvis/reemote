@@ -82,37 +82,6 @@ from reemote.roles.caddy import TARGET_FAMILIES, bin_path
 _UNIT_PATH = f"/etc/systemd/system/{CaddyVars().service_name}"
 _STAGED = f"{CaddyVars().home}/caddy"
 
-# Two target-family hosts plus an Alpine entry outside ``TARGET_FAMILIES``.
-INVENTORY: list[dict[str, Any]] = [
-    {
-        "host": "web1",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "admin",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "tags": ["web"],
-        "roles": {
-            "caddy": {
-                "version": "2.8.4",
-                "config": "http://:8080\nrespond \"Hello from Caddy!\"\n",
-            },
-        },
-    },
-    {
-        # Outside the target families: the role's opening guard returns before
-        # its first yield, so this host emits nothing (Alpine has OpenRC).
-        "host": "legacy-db",
-        "family": "Alpine",
-        "connection": {
-            "address": "192.0.2.12",
-            "username": "admin",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-]
-
 # Call-site overrides using the model's bare field names; they win over both the
 # defaults and the inventory mapping. Pinning the version keeps the demo run
 # deterministic.

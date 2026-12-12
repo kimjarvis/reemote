@@ -3,7 +3,7 @@
 
 [Reemote](https://reemote.org/) is a Python library for configuring and deploying servers, specifically built to support the migration of Ansible-based workflows into pure Python.
 
-## Try the canonical example first
+## Try the canonical example in 2 minutes
 
 Install Python 3.13 or newer, uv, and Docker or Podman. The connector requires you to name the CLI explicitly; there is no default.
 
@@ -100,8 +100,6 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
     $ scp <files install> -> /tmp/reemote-install-8c7265455d37e471/content
     $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-8c7265455d37e471/content /tmp/reemote-host.txt && chmod 644 /tmp/reemote-host.txt && rm -rf /tmp/reemote-install-8c7265455d37e471'
 ```
-
-An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
 ## Supported operating systems
 
