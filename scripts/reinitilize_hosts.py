@@ -524,24 +524,24 @@ def show_roster(guests: tuple[Guest, ...]) -> None:
 
 
 async def show_guests(label: str) -> None:
-    """Print the node's ``qm list``, outside any deploy, as read-only context."""
+    """Print the cluster's guest inventory, outside any deploy, as read-only context."""
     host = Host.from_inventory(NODE)
     try:
         gathered = await gather_fact([host], qm.QemuVms, sudo=SUDO, su=SU, doas=DOAS)
     finally:
         await host.aclose()
     vms = gathered[host.name]
-    print(f"== {label}: qm list ==")
+    print(f"== {label}: cluster guest inventory ==")
     if not vms:
-        print("  the node holds no guests")
+        print("  the cluster holds no guests")
         return
     for vmid in sorted(vms):
         entry = vms[vmid]
-        pid = f" pid={entry['pid']}" if entry["pid"] else ""
         print(
             f"  {vmid:>6} {entry['name']:<20} {entry['status']:<10}"
+            f"  {entry['node']:<12}"
             f"  mem={entry['mem_mib']:>7.1f}MiB"
-            f"  bootdisk={entry['bootdisk_gib']:>6.2f}GiB{pid}"
+            f"  bootdisk={entry['bootdisk_gib']:>6.2f}GiB"
         )
 
 

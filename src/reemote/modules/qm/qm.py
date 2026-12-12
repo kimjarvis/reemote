@@ -9,13 +9,19 @@
 # against Proxmox's own Perl source (``PVE::CLI::qm``, ``PVE::API2::Qemu``,
 # ``PVE::GuestHelpers::print_snapshot_tree`` and ``PVE::API2::Cluster``).
 #
-# The five facts read the node's guest inventory, one guest's runtime status,
-# one guest's effective configuration, its snapshot list and the cluster's next
-# free VMID. The eight operations reconcile a guest's existence, its clone from
-# a template, its power state, its configuration keys, one of its drives, its
-# snapshots, its snapshot position and its conversion into a template; the
-# ninth, ``qm.cloudinit``, is the one request in the module -- it regenerates
-# the attached cloud-init seed, whose staleness no fact can report. ``qm`` and
+# The seven facts read the cluster's guest inventory and the node this host is,
+# then one guest's runtime status, its effective configuration, the lock that
+# configuration reports, its snapshot list and the cluster's next free VMID.
+# The inventory is the cluster resource listing rather than ``qm list``, which
+# answers for the local node alone: a VMID that lives on another node has to be
+# seen, because ``qm create`` would refuse it, and refused, because every ``qm``
+# command below acts on the node it runs on. The twelve operations reconcile a
+# guest's existence, its clone from a template, its power state (including
+# suspension and a bounded wait for it to stop), its configuration keys, one of
+# its drives, its snapshots, its snapshot position and its conversion into a
+# template, and clear a stale lock an interrupted task left behind;
+# ``qm.cloudinit`` is the one request in the module -- it regenerates the
+# attached cloud-init seed, whose staleness no fact can report. ``qm`` and
 # ``pvesh`` both talk to the local PGD socket as the invoking user, so a non-root
 # login needs ``sudo=True`` (or the inventory's ``su``/``doas`` equivalent) for
 # every fact and operation here.
@@ -31,6 +37,7 @@
 # API over HTTPS (``ProxmoxAPI``-style token auth is a different connector, not
 # a namespace module).
 
+import json
 import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
@@ -52,12 +59,6 @@ _OPTION_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,31}$")
 _DRIVE_NAME = re.compile(r"^(?:ide|sata|scsi|virtio)[0-9]+$|^(?:efidisk0|tpmstate0|unused[0-9]+)$")
 # ``qm disk resize``'s size pattern: ^\+?\d+(\.\d+)?[KMGT]?$
 _SIZE = re.compile(r"^\+?\d+(\.\d+)?[KMGT]?$")
-# ``qm list`` pads NAME to 20 columns and that name defaults to "VM <vmid>", which
-# holds a space, so the row is matched from both ends instead of being split.
-_LIST_ROW = re.compile(
-    r"^(?P<vmid>\d+)\s+(?P<name>.*?)\s+(?P<status>\S+)\s+"
-    r"(?P<mem>\d+(?:\.\d+)?)\s+(?P<bootdisk>\d+(?:\.\d+)?)\s+(?P<pid>\d+)$"
-)
 _STATUS_LINE = re.compile(r"^status:\s*(?P<status>\S+)")
 # ``qm status`` prints the QMP status, which is ``stopped`` only once the guest is
 # fully down; everything else (``running``, ``paused``, ``suspended``,
@@ -174,6 +175,29 @@ def _bool(value: bool) -> str:
     return "1" if value else "0"
 
 
+def _json_list(output: Iterable[str], what: str) -> list[Any]:
+    """Decode a ``pvesh`` JSON array, refusing an empty or non-array answer.
+
+    ``pvesh`` prints ``[]`` for an empty result -- whether that is a cluster
+    with no guest or a node with no peer -- so blank output is a failed call,
+    not an empty answer, and decoding it as one would let a broken read look
+    like an empty cluster.
+    """
+    text = "\n".join(output).strip()
+    if not text:
+        raise ValueError(f"pvesh returned no {what}")
+    decoded = json.loads(text)
+    if not isinstance(decoded, list):
+        # A wrong-shaped answer is a bad *value* from the tool, not a bad type
+        # handed in by the caller, so it stays a ValueError like every other
+        # unreadable answer here; TRY004 assumes an isinstance guard should
+        # raise TypeError instead.
+        raise ValueError(  # noqa: TRY004
+            f"pvesh returned no {what}: expected a JSON array"
+        )
+    return decoded
+
+
 async def _fact_shell(
     cls: type,
     host: Host,
@@ -196,30 +220,30 @@ def _fact_seam(host: Host, name: str, sudo: bool, su: bool, doas: bool) -> Any:
 
 
 class QemuVm(TypedDict):
-    """One row of the ``qm list`` table.
+    """One guest of the cluster inventory.
 
     Attributes:
+        node: The cluster node that runs the guest.
         name: The guest name, or Proxmox's ``VM <vmid>`` default when unset.
-        status: The QMP status (``running``, ``stopped``, ``suspended``, ...).
-        mem_mib: The maximum memory in MiB (``0.0`` for a guest with no process).
-        bootdisk_gib: The boot disk size in GiB, as the ``%12.2f`` column prints it.
-        pid: The QEMU process id, or ``None`` when the column reads ``0``.
+        status: The coarse ``running``/``stopped`` the cluster reports.
+        mem_mib: The allocated memory in MiB (the listing's ``maxmem``).
+        bootdisk_gib: The boot disk size in GiB (the listing's ``maxdisk``).
     """
 
+    node: str
     name: str
     status: str
     mem_mib: float
     bootdisk_gib: float
-    pid: int | None
 
 
 class QemuVms:
-    """Every virtual machine on the node this command runs on.
+    """Every virtual machine in the cluster this node belongs to.
 
     **Commands:**
 
     ```bash
-    qm list
+    pvesh get /cluster/resources --type vm --output-format json
     ```
 
     **Returns:**
@@ -231,32 +255,48 @@ class QemuVms:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError, PrivilegeError
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
     ``qm list`` answers from the *local node* only (``vmlist`` is a per-node
-    call), and it prints no header at all when the node holds no guest, so an
-    empty node and a node where the command is unavailable look the same to a
-    caller who ignores the exit status. Keys are ints; a guest whose name was
-    never set carries Proxmox's own ``VM <vmid>`` default, which is why the row
-    is matched by its numeric columns rather than split.
+    call), so a guest on another node read as absent and a request to create
+    that VMID collided at send time. The cluster resource listing is the whole
+    cluster's inventory instead, and it is also where each row's ``node``
+    comes from: VMIDs are cluster-unique, so the dict stays keyed by VMID, and
+    every ``qm`` command here acts on the local node alone -- which is why a
+    row naming another node is refused rather than reconciled, and why
+    [`QemuLocalNode`][reemote.modules.qm.qm.QemuLocalNode] exists. ``--type
+    vm`` covers containers too, so only ``qemu`` rows are kept.
+
+    ``status`` is the coarse ``running``/``stopped`` this listing carries; the
+    finer QMP vocabulary (``paused``, ``suspended``, ``prelaunch``, ...) is
+    per-node and stays [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus]'s
+    job. ``mem_mib`` is the allocated memory (the listing's ``maxmem``) and
+    ``bootdisk_gib`` the boot disk (``maxdisk``), both of which a stopped guest
+    still reports; no row carries a QEMU pid, because a process id is only
+    meaningful on the node that runs it. A cluster holding no guest answers
+    ``{}`` -- an empty read raises, since that is a failed ``pvesh`` call
+    rather than an empty cluster.
     """
 
-    COMMAND = "qm list"
+    COMMAND = "pvesh get /cluster/resources --type vm --output-format json"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[int, QemuVm]:
+        entries = _json_list(output, "no cluster inventory")
         vms: dict[int, QemuVm] = {}
-        for line in output:
-            match = _LIST_ROW.match(line.strip())
-            if match is None:
-                continue  # the header row, or a line the column widths broke
-            vms[int(match["vmid"])] = {
-                "name": match["name"],
-                "status": match["status"],
-                "mem_mib": float(match["mem"]),
-                "bootdisk_gib": float(match["bootdisk"]),
-                "pid": int(match["pid"]) or None,
+        for entry in entries:
+            if entry.get("type") != "qemu":
+                continue
+            vmid = entry.get("vmid")
+            if not isinstance(vmid, int) or isinstance(vmid, bool):
+                continue
+            vms[vmid] = {
+                "node": str(entry.get("node") or ""),
+                "name": str(entry.get("name") or f"VM {vmid}"),
+                "status": str(entry.get("status") or "unknown"),
+                "mem_mib": float(entry.get("maxmem") or 0) / 1024**2,
+                "bootdisk_gib": float(entry.get("maxdisk") or 0) / 1024**3,
             }
         return vms
 
@@ -271,6 +311,63 @@ class QemuVms:
         state = _fact_seam(host, "qemu_vms", sudo, su, doas)
         if state is not None:
             return {vmid: deepcopy(entry) for vmid, entry in state.items()}
+        stdout = await _fact_shell(cls, host, cls.COMMAND, sudo, su, doas)
+        return cls.parse(stdout.splitlines())
+
+
+class QemuLocalNode:
+    """The cluster node this host is, as ``pvesh get /cluster/status`` reports it.
+
+    **Commands:**
+
+    ```bash
+    pvesh get /cluster/status --output-format json
+    ```
+
+    **Returns:**
+
+    ```python
+    str
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    Exactly one entry of the status listing is the node whose ``pveshd``
+    answered -- it carries ``local: 1`` -- so this is the name a
+    [`QemuVms`][reemote.modules.qm.qm.QemuVms] row's ``node`` has to match for
+    a ``qm`` command here to reach the guest. A standalone node answers with
+    its own single entry, so the same rule holds with no cluster at all. A
+    listing that names no local node raises instead of guessing, which is what
+    keeps a failed read from quietly treating every guest as remote.
+    """
+
+    COMMAND = "pvesh get /cluster/status --output-format json"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str:
+        entries = _json_list(output, "no cluster status")
+        for entry in entries:
+            if entry.get("type") == "node" and entry.get("local"):
+                name = entry.get("name")
+                if isinstance(name, str) and name:
+                    return name
+        raise ValueError("pvesh reported no local cluster node")
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> str:
+        state = _fact_seam(host, "qemu_local_node", sudo, su, doas)
+        if state is not None:
+            return str(state)
         stdout = await _fact_shell(cls, host, cls.COMMAND, sudo, su, doas)
         return cls.parse(stdout.splitlines())
 
@@ -358,11 +455,13 @@ class QemuVmConfig:
     ``qm set`` arguments. Drive entries keep their property-string form
     (``local-lvm:vm-100-disk-0,size=8G``), which is where
     [`qm.disk`][reemote.modules.qm.qm.disk] reads the current size from. The
-    snapshot bookkeeping keys (``parent``, ``snaptime``, ``vmstate``) are
-    internal: ``qm`` refuses them as ``--parent``-style arguments even though it
-    prints them, so
+    bookkeeping keys the tool keeps for itself (``parent``, ``snaptime``,
+    ``vmstate`` and ``lock``) are internal: ``qm`` refuses them as
+    ``--parent``-style arguments even though it prints them, so
     [`qm.rollback`][reemote.modules.qm.qm.rollback] reads ``parent`` rather than
-    writing it. ``None`` means the guest has no configuration file on this node.
+    writing it and [`qm.unlock`][reemote.modules.qm.qm.unlock] clears ``lock``
+    with ``qm unlock`` instead. ``None`` means the guest has no configuration
+    file on this node.
     """
 
     @classmethod
@@ -395,6 +494,68 @@ class QemuVmConfig:
         if state is not None:
             current = state.get(key)
             return dict(current) if current is not None else None
+        stdout = await _fact_shell(cls, host, cls.command(key), sudo, su, doas)
+        return cls.parse(stdout)
+
+
+class QemuVmLock:
+    """The lock one virtual machine holds, as ``qm config`` prints it.
+
+    **Commands:**
+
+    ```bash
+    qm config <vmid>
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```
+
+    Proxmox keeps a guest's lock as an ordinary ``lock`` key of its
+    configuration (``lock: backup`` while a backup, migration, snapshot or
+    clone task holds the guest), so this is the same ``qm config`` read
+    [`QemuVmConfig`][reemote.modules.qm.qm.QemuVmConfig] parses -- but only that
+    one key is projected, because a lock is a pending condition to test before
+    every other operation rather than a setting to compare. A guest holding no
+    lock answers ``None``, and so does a node with no such guest: the two are
+    told apart by [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus] or
+    [`QemuVms`][reemote.modules.qm.qm.QemuVms], which the operations here read
+    for existence.
+    """
+
+    @classmethod
+    def command(cls, vmid: int) -> str:
+        return f"qm config {_validate_vmid(vmid)}"
+
+    @classmethod
+    def parse(cls, output: str) -> str | None:
+        for line in output.splitlines():
+            key, separator, value = line.strip().partition(":")
+            if separator and key == "lock":
+                return value.strip() or None
+        return None
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        vmid: int,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> str | None:
+        key = _validate_vmid(vmid)
+        state = _fact_seam(host, "qemu_vm_lock", sudo, su, doas)
+        if state is not None:
+            return state.get(key)
         stdout = await _fact_shell(cls, host, cls.command(key), sudo, su, doas)
         return cls.parse(stdout)
 
@@ -552,7 +713,10 @@ class QemuCommand(Command):
         "snapshot",
         "start",
         "stop",
+        "suspend",
         "template",
+        "unlock",
+        "wait",
     ]
     vmid: int
     new_id: int | None = None
@@ -583,7 +747,19 @@ class QemuCommand(Command):
             )
         if self.action == "destroy":
             return " ".join(["qm", "destroy", str(vmid), *self._arguments()])
-        if self.action in {"start", "stop", "shutdown", "reboot", "resume", "template"}:
+        if self.action in {"suspend", "wait"}:
+            # ``qm suspend --todisk/--statestorage`` and ``qm wait --timeout``
+            # are the two lifecycle verbs that carry options of their own.
+            return " ".join(["qm", self.action, str(vmid), *self._arguments()])
+        if self.action in {
+            "start",
+            "stop",
+            "shutdown",
+            "reboot",
+            "resume",
+            "template",
+            "unlock",
+        }:
             return f"qm {self.action} {vmid}"
         if self.action == "cloudinit_update":
             # The one two-word verb: ``qm cloudinit update <vmid>`` regenerates
@@ -608,6 +784,9 @@ class QemuCommand(Command):
         if self.action == "disk_unlink":
             if not self.drive:
                 raise ValueError("qm disk unlink requires a drive")
+            # ``--force 1`` is what makes the unlink delete the volume: without
+            # it ``qm`` only drops the drive key and parks the volume in an
+            # ``unusedN`` entry, which frees nothing.
             return " ".join(
                 [
                     "qm",
@@ -616,6 +795,7 @@ class QemuCommand(Command):
                     str(vmid),
                     "--idlist",
                     shlex.quote(_validate_drive(self.drive)),
+                    *self._arguments(),
                 ]
             )
         if self.action in {"snapshot", "delsnapshot", "rollback"}:
@@ -667,13 +847,48 @@ def _template_vmid(vms: dict[int, QemuVm], template: int | str) -> int:
         return key
     matches = sorted(vmid for vmid, entry in vms.items() if entry["name"] == template)
     if not matches:
-        raise ValueError(f"no VM on this node is named {template!r}")
+        raise ValueError(f"no VM in this cluster is named {template!r}")
     if len(matches) > 1:
         raise ValueError(
             f"VM name {template!r} is ambiguous (VMIDs {', '.join(map(str, matches))}); "
             "clone by VMID"
         )
     return matches[0]
+
+
+async def _local_vm(ctx: OpContext, key: int) -> QemuVm | None:
+    """The inventory row of ``key`` when this node owns it, else ``None``.
+
+    A guest that belongs to another node is refused here: every ``qm`` command
+    in this module talks to this host's own PGD socket, so it could only ever
+    reach the local node's guests. Reporting a misplaced one as absent would
+    invite the two mistakes this guards against -- a ``qm create`` over a
+    cluster-unique VMID that already exists, and a destroy that reports the
+    guest gone when it is merely somewhere else.
+    """
+    vms = await ctx.facts.get(QemuVms, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+    entry = vms.get(key)
+    if entry is None:
+        return None
+    node = await ctx.facts.get(QemuLocalNode, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+    if entry["node"] != node:
+        raise ValueError(
+            f"VM {key} lives on cluster node {entry['node']!r}; qm manages the "
+            "node it runs on"
+        )
+    return entry
+
+
+async def _reject_remote(ctx: OpContext, key: int) -> None:
+    """Refuse ``key`` when another node owns it; tolerate an absent guest.
+
+    The per-node reads behind the operations (``qm status``, ``qm config``,
+    ``qm listsnapshot``) answer nothing both for a guest that does not exist
+    and for one that lives on another node, so they cannot tell the two apart.
+    This is the call that can, and an absent guest stays the caller's own
+    "does not exist" to report.
+    """
+    await _local_vm(ctx, key)
 
 
 async def vm(
@@ -718,6 +933,9 @@ async def vm(
     ``scsi0=local-lvm:vm-100-disk-0,size=32G``) re-applies on every run; drive
     sizing belongs to [`qm.disk`][reemote.modules.qm.qm.disk] for that reason.
     Destroying stops a running guest first, because ``qm destroy`` refuses one.
+    Existence is the cluster's, not the node's: a VMID that already exists on
+    another node is refused rather than created over (``qm create`` aborts on
+    it), and destroying one is refused for the same reason.
     """
 
     # Reemote-original adaptation of the proposal's ensure_vm_present/absent.
@@ -726,8 +944,7 @@ async def vm(
     # hashable and no per-property keyword set has to track PVE's releases.
     key = _validate_vmid(vmid)
     pairs = _option_pairs(options)
-    vms = await ctx.facts.get(QemuVms, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
-    known = vms.get(key)
+    known = await _local_vm(ctx, key)
     reasons: list[str] = []
     if not present:
         if known is None:
@@ -804,11 +1021,13 @@ async def clone(
     ```
 
     The guard is the target VMID, not the name: an existing guest with the wanted
-    name elsewhere on the node is rejected up front (``qm clone`` would fail with
-    a duplicate-name warning the CLI only prints), and a claimed target VMID is
-    reported as no change, because re-cloning over a live guest is never what a
-    second run means. A source the node does not list, and a source that is the
-    target itself, raise for the same reason ``qm clone`` dies. A clone comes up
+    name anywhere in the cluster is rejected up front (``qemu-server`` refuses a
+    duplicate name, which the CLI only warns about), and a claimed target VMID
+    is reported as no change, because VMIDs are cluster-unique and re-cloning
+    over a live guest is never what a second run means. A source the cluster
+    does not list, a source on another node -- ``qm clone`` copies from the
+    local node's own storage -- and a source that is the target itself all
+    raise for the same reason ``qm clone`` dies. A clone comes up
     stopped and keeps the template's disks, so renaming its network, growing a
     disk and starting it are the separate jobs of
     [`qm.config`][reemote.modules.qm.qm.config],
@@ -831,11 +1050,12 @@ async def clone(
     if key in vms:
         ctx.reason = f"VM {key} already exists"
         return
+    await _reject_remote(ctx, source)
     if source not in vms:
         if ctx.planning:
             _plan_only(ctx, f"template VM {source}", "the clone is described")
             return
-        raise ValueError(f"template VM {source} does not exist on this node")
+        raise ValueError(f"template VM {source} does not exist in this cluster")
     if vm_name is not None:
         clashes = sorted(vmid for vmid, entry in vms.items() if entry["name"] == vm_name)
         if clashes:
@@ -901,10 +1121,11 @@ async def state(
         QemuVmStatus, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if status is None:
+        await _reject_remote(ctx, key)
         if ctx.planning:
             _plan_only(ctx, f"VM {key}", "power state is reconciled")
             return
-        raise ValueError(f"VM {key} does not exist on this node")
+        raise ValueError(f"VM {key} does not exist in this cluster")
     if restart:
         ctx.changed = True
         if status in _DOWN_STATES:
@@ -941,6 +1162,184 @@ async def state(
         ctx.changed = True
         ctx.reason = f"VM {key} will be shut down"
         yield QemuCommand("shutdown", key)
+
+
+async def suspend(
+    ctx: OpContext,
+    vmid: int,
+    todisk: bool = False,
+    state_storage: str | None = None,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Suspend a running virtual machine with ``qm suspend``.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        vmid (int): Proxmox VMID of the guest.
+        todisk (bool, optional): Pass ``--todisk`` to write the guest's RAM to
+            storage instead of holding it on the node; the guest then stops and
+            ``qm start`` resumes it. Defaults to False.
+        state_storage (str | None, optional): ``--statestorage`` volume for a
+            to-disk suspend. Requires ``todisk=True``. Defaults to None.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The suspend command, only when the guest is not already
+            suspended.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    The status comes from [`QemuVmStatus`][reemote.modules.qm.qm.QemuVmStatus],
+    so only a guest that still has a QEMU process is suspended: a stopped one
+    raises, which is what ``qm suspend`` itself does. A guest already reporting
+    ``suspended`` is left alone, so the suspend-to-RAM form converges; the
+    suspend-to-disk form is a one-shot request by nature, because the guest it
+    produces answers ``stopped`` and ``qm suspend`` refuses to suspend it
+    again. Existence belongs to [`qm.vm`][reemote.modules.qm.qm.vm], and
+    resuming one belongs to [`qm.state`][reemote.modules.qm.qm.state], which is
+    the other half of this pair.
+    """
+
+    key = _validate_vmid(vmid)
+    if state_storage is not None and not todisk:
+        raise ValueError("state_storage requires todisk=True")
+    status = await ctx.facts.get(
+        QemuVmStatus, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
+    if status is None:
+        await _reject_remote(ctx, key)
+        if ctx.planning:
+            _plan_only(ctx, f"VM {key}", "the guest is suspended")
+            return
+        raise ValueError(f"VM {key} does not exist in this cluster")
+    if status == "suspended":
+        ctx.reason = f"VM {key} is already suspended"
+        return
+    if status in _DOWN_STATES:
+        raise ValueError(
+            f"VM {key} is {status}; only a running guest can be suspended"
+        )
+    pairs: list[tuple[str, str]] = [("todisk", "1")] if todisk else []
+    if state_storage is not None:
+        pairs.append(("statestorage", state_storage))
+    ctx.changed = True
+    ctx.reason = (
+        f"VM {key} will be suspended to disk"
+        if todisk
+        else f"VM {key} will be suspended to RAM"
+    )
+    yield QemuCommand("suspend", key, options=tuple(pairs))
+
+
+async def wait(
+    ctx: OpContext,
+    vmid: int,
+    timeout: int | None = None,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Wait until a virtual machine is stopped, with ``qm wait``.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        vmid (int): Proxmox VMID of the guest.
+        timeout (int | None, optional): ``--timeout`` seconds before ``qm``
+            gives up; omitted waits forever, the tool's own default. Defaults to
+            None.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The wait command, only while the guest still has a process.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    ``qm wait`` blocks on the node until the guest is stopped, so this is the
+    barrier a [`qm.state`][reemote.modules.qm.qm.state] shutdown is followed by:
+    the shutdown is described in one request and the wait in the next, and the
+    apply phase sends them in order, so the wait sees the guest go down. Pass a
+    ``timeout``: a guest that ignores the ACPI event never stops, and the
+    tool's default is to wait forever. A guest already down reports no change.
+    Like every reconciliation here it reads the pre-deployment status, so a
+    guest an earlier request of the same deploy starts is reported as already
+    stopped -- a start-then-wait flow spans two runs.
+    """
+
+    key = _validate_vmid(vmid)
+    if timeout is not None and timeout < 1:
+        raise ValueError(f"timeout must be at least 1 second, got {timeout}")
+    status = await ctx.facts.get(
+        QemuVmStatus, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
+    if status is None:
+        await _reject_remote(ctx, key)
+        if ctx.planning:
+            _plan_only(ctx, f"VM {key}", "the stop is awaited")
+            return
+        raise ValueError(f"VM {key} does not exist in this cluster")
+    if status in _DOWN_STATES:
+        ctx.reason = f"VM {key} is already stopped"
+        return
+    ctx.changed = True
+    ctx.reason = f"VM {key} will be waited on until it stops"
+    options = (("timeout", str(timeout)),) if timeout is not None else ()
+    yield QemuCommand("wait", key, options=options)
+
+
+async def unlock(
+    ctx: OpContext,
+    vmid: int,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Clear a stale lock from a virtual machine with ``qm unlock``.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        vmid (int): Proxmox VMID of the guest.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The unlock command, only when the guest actually holds a lock.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    A lock (``backup``, ``migrate``, ``snapshot``, ``clone``, ...) is what a
+    crashed or interrupted task leaves behind, and every other operation
+    against that guest then fails at send time. The lock comes from
+    [`QemuVmLock`][reemote.modules.qm.qm.QemuVmLock] and existence from
+    [`QemuVms`][reemote.modules.qm.qm.QemuVms], so clearing an already-unlocked
+    guest reports no change instead of a needless call, and a guest the cluster
+    does not hold raises rather than being created -- as does one that lives on
+    another node, whose lock this host cannot reach. ``qm unlock`` is the only
+    safe way to drop the key -- it is read-only for ``qm set`` -- so a stale
+    lock is one condition this module repairs rather than merely reporting.
+    """
+
+    key = _validate_vmid(vmid)
+    if await _local_vm(ctx, key) is None:
+        if ctx.planning:
+            _plan_only(ctx, f"VM {key}", "the lock is cleared")
+            return
+        raise ValueError(f"VM {key} does not exist in this cluster")
+    lock = await ctx.facts.get(
+        QemuVmLock, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
+    if lock is None:
+        ctx.reason = f"VM {key} is not locked"
+        return
+    ctx.changed = True
+    ctx.reason = f"VM {key} lock {lock!r} will be cleared"
+    yield QemuCommand("unlock", key)
 
 
 async def config(
@@ -987,10 +1386,11 @@ async def config(
         QemuVmConfig, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if config_now is None:
+        await _reject_remote(ctx, key)
         if ctx.planning:
             _plan_only(ctx, f"VM {key}", "the configuration is applied")
             return
-        raise ValueError(f"VM {key} does not exist on this node")
+        raise ValueError(f"VM {key} does not exist in this cluster")
     drift = _reconcile(pairs, config_now)
     removals = tuple(entry for entry in wanted if entry in config_now)
     if not drift and not removals:
@@ -1044,10 +1444,13 @@ async def disk(
     Proxmox has no absolute-resize path that would survive a volume that already
     grew. A request smaller than the current size raises -- ``qm resize`` rejects
     shrinking outright, and the storage layer offers no generic shrink. Removing a
-    drive unlinks it (``qm disk unlink`` drops the reference and deletes the
-    volume); an attached drive whose ``volume`` differs from the node's is left
-    alone rather than re-pointed, since replacing a live disk is a different
-    intent than reconciling one.
+    drive unlinks it with ``--force 1``, the one form that deletes the volume:
+    without the flag ``qm disk unlink`` only drops the drive key from the
+    configuration and parks the volume in an ``unusedN`` entry, which frees no
+    storage and leaves nothing here that would reclaim it. An attached drive
+    whose ``volume`` differs from the node's is left alone rather than
+    re-pointed, since replacing a live disk is a different intent than
+    reconciling one.
     """
 
     key = _validate_vmid(vmid)
@@ -1056,10 +1459,11 @@ async def disk(
         QemuVmConfig, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if config_now is None:
+        await _reject_remote(ctx, key)
         if ctx.planning:
             _plan_only(ctx, f"VM {key}", f"drive {name} is reconciled")
             return
-        raise ValueError(f"VM {key} does not exist on this node")
+        raise ValueError(f"VM {key} does not exist in this cluster")
     current = config_now.get(name)
     reasons: list[str] = []
     if not present:
@@ -1068,7 +1472,9 @@ async def disk(
             return
         ctx.changed = True
         ctx.reason = f"drive {name} will be unlinked from VM {key}"
-        yield QemuCommand("disk_unlink", key, drive=name)
+        # ``--force 1`` is part of the intent, not an option: an unforced unlink
+        # leaves the volume behind under ``unusedN``.
+        yield QemuCommand("disk_unlink", key, drive=name, options=(("force", "1"),))
         return
     if current is None:
         if volume is None:
@@ -1154,10 +1560,11 @@ async def snapshot(
         QemuVmSnapshots, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if names is None:
+        await _reject_remote(ctx, key)
         if ctx.planning:
             _plan_only(ctx, f"VM {key}", f"snapshot {name} is reconciled")
             return
-        raise ValueError(f"VM {key} does not exist on this node")
+        raise ValueError(f"VM {key} does not exist in this cluster")
     pairs: list[tuple[str, str]] = []
     if present:
         if name in names:
@@ -1227,10 +1634,11 @@ async def rollback(
         QemuVmSnapshots, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if names is None:
+        await _reject_remote(ctx, key)
         if ctx.planning:
             _plan_only(ctx, f"VM {key}", f"rollback to {name} is described")
             return
-        raise ValueError(f"VM {key} does not exist on this node")
+        raise ValueError(f"VM {key} does not exist in this cluster")
     if name not in names:
         if ctx.planning:
             _plan_only(ctx, f"snapshot {name}", f"rollback to {name} is described")
@@ -1243,7 +1651,7 @@ async def rollback(
         if ctx.planning:
             _plan_only(ctx, f"VM {key}", f"rollback to {name} is described")
             return
-        raise ValueError(f"VM {key} does not exist on this node")
+        raise ValueError(f"VM {key} does not exist in this cluster")
     if config_now.get("parent") == name:
         ctx.reason = f"VM {key} is already on snapshot {name}"
         return
@@ -1295,10 +1703,11 @@ async def template(
         QemuVmConfig, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if config_now is None:
+        await _reject_remote(ctx, key)
         if ctx.planning:
             _plan_only(ctx, f"VM {key}", "the template conversion is described")
             return
-        raise ValueError(f"VM {key} does not exist on this node")
+        raise ValueError(f"VM {key} does not exist in this cluster")
     if config_now.get("template") == "1":
         ctx.reason = f"VM {key} is already a template"
         return
@@ -1356,10 +1765,11 @@ async def cloudinit(
         QemuVmConfig, key, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if config_now is None:
+        await _reject_remote(ctx, key)
         if ctx.planning:
             _plan_only(ctx, f"VM {key}", "the cloud-init seed is regenerated")
             return
-        raise ValueError(f"VM {key} does not exist on this node")
+        raise ValueError(f"VM {key} does not exist in this cluster")
     ctx.changed = True
     ctx.reason = f"VM {key} cloud-init seed will be regenerated"
     yield QemuCommand("cloudinit_update", key)
@@ -1367,9 +1777,11 @@ async def cloudinit(
 
 __all__ = [
     "QemuCommand",
+    "QemuLocalNode",
     "QemuNextVmId",
     "QemuVm",
     "QemuVmConfig",
+    "QemuVmLock",
     "QemuVmSnapshots",
     "QemuVmStatus",
     "QemuVms",
@@ -1380,6 +1792,9 @@ __all__ = [
     "rollback",
     "snapshot",
     "state",
+    "suspend",
     "template",
+    "unlock",
     "vm",
+    "wait",
 ]

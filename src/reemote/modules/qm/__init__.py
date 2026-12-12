@@ -6,9 +6,11 @@
 from . import qm
 from .qm import (
     QemuCommand,
+    QemuLocalNode,
     QemuNextVmId,
     QemuVm,
     QemuVmConfig,
+    QemuVmLock,
     QemuVms,
     QemuVmSnapshots,
     QemuVmStatus,
@@ -19,15 +21,20 @@ from .qm import (
     rollback,
     snapshot,
     state,
+    suspend,
     template,
+    unlock,
     vm,
+    wait,
 )
 
 __all__ = [
     "QemuCommand",
+    "QemuLocalNode",
     "QemuNextVmId",
     "QemuVm",
     "QemuVmConfig",
+    "QemuVmLock",
     "QemuVmSnapshots",
     "QemuVmStatus",
     "QemuVms",
@@ -39,6 +46,9 @@ __all__ = [
     "rollback",
     "snapshot",
     "state",
+    "suspend",
     "template",
+    "unlock",
     "vm",
+    "wait",
 ]

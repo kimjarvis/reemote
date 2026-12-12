@@ -842,9 +842,11 @@ from .modules.postgresql.postgresql import (
 )
 from .modules.qm.qm import (
     QemuCommand,
+    QemuLocalNode,
     QemuNextVmId,
     QemuVm,
     QemuVmConfig,
+    QemuVmLock,
     QemuVms,
     QemuVmSnapshots,
     QemuVmStatus,
@@ -1917,9 +1919,11 @@ __all__ = [
     "PythonVersionInfo",
     "Pythons",
     "QemuCommand",
+    "QemuLocalNode",
     "QemuNextVmId",
     "QemuVm",
     "QemuVmConfig",
+    "QemuVmLock",
     "QemuVmSnapshots",
     "QemuVmStatus",
     "QemuVms",

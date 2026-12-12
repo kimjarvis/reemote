@@ -579,14 +579,14 @@ def whole_flow(todo: tuple[Template, ...], *, rebuild: bool) -> Phase:
 
 
 async def survey() -> tuple[dict[int, qm.QemuVm], tuple[Template, ...]]:
-    """Read the node's guest list and which cloud images are already staged.
+    """Read the cluster's guest list and which cloud images are already staged.
 
     Both reads happen on one connection, outside any deploy, and before a single
-    request is materialized: the two decisions they feed -- skip a VMID that
-    already holds a guest, skip a download for an image that is already there --
-    have to be made then, because ``files.download`` fetches its body while the
-    request is being built, so a post-hoc "no change" would still pay for the
-    transfer.
+    request is materialized: the two decisions they feed -- skip a VMID the
+    cluster already holds a guest at, which is where ``qm create`` would abort,
+    and skip a download for an image that is already there -- have to be made
+    then, because ``files.download`` fetches its body while the request is being
+    built, so a post-hoc "no change" would still pay for the transfer.
     """
     templates = TEMPLATES
     host = Host.from_inventory(NODE)
@@ -613,18 +613,18 @@ def show_templates(templates: tuple[Template, ...]) -> None:
 
 
 def show_guests(vms: dict[int, qm.QemuVm], label: str) -> None:
-    """Print the node's ``qm list`` as read-only context."""
-    print(f"\n== {label}: qm list ==")
+    """Print the cluster's guest inventory as read-only context."""
+    print(f"\n== {label}: cluster guest inventory ==")
     if not vms:
-        print("  the node holds no guests")
+        print("  the cluster holds no guests")
         return
     for vmid in sorted(vms):
         entry = vms[vmid]
-        pid = f" pid={entry['pid']}" if entry["pid"] else ""
         print(
             f"  {vmid:>6} {entry['name']:<24} {entry['status']:<10}"
+            f"  {entry['node']:<12}"
             f"  mem={entry['mem_mib']:>7.1f}MiB"
-            f"  bootdisk={entry['bootdisk_gib']:>6.2f}GiB{pid}"
+            f"  bootdisk={entry['bootdisk_gib']:>6.2f}GiB"
         )
 
 

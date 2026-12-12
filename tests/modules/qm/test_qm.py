@@ -3,6 +3,7 @@
 
 """Offline parser, operation, descriptor and simulated-transport tests for Proxmox ``qm``."""
 
+import json
 from collections.abc import Generator
 
 import pytest
@@ -22,9 +23,11 @@ from reemote.drivers import command_shell, gather_fact, send_command
 from reemote.modules import qm
 from reemote.modules.qm.qm import (
     QemuCommand,
+    QemuLocalNode,
     QemuNextVmId,
     QemuVm,
     QemuVmConfig,
+    QemuVmLock,
     QemuVms,
     QemuVmSnapshots,
     QemuVmStatus,
@@ -58,14 +61,55 @@ class CannedShellHost(Host):
         return self.outputs[shell]
 
 
-def qm_list_row(vmid, name, status, mem, bootdisk, pid) -> str:
-    """One ``qm list`` line, laid out with the widths ``PVE::CLI::qm`` prints.
+def cluster_resource(
+    vmid: int,
+    name: str,
+    status: str,
+    *,
+    node: str = "node",
+    maxmem: int = 2 * 1024**3,
+    maxdisk: int = 32 * 1024**3,
+    kind: str = "qemu",
+) -> dict:
+    """One ``/cluster/resources`` entry, in the shape ``pvesh`` prints it.
 
-    ``%10s %-20s %-10s %-10s %12s %-10s`` -- so VMID is right-aligned (the column
-    is why a bare ``split()`` of the row is unsafe) and ``NAME`` keeps its
-    padding, which a default ``VM 101`` name fills with an interior space.
+    Sizes are bytes, as the API reports them: ``maxmem`` is the allocated
+    memory and ``maxdisk`` the boot disk, both of which a stopped guest keeps
+    (unlike ``qm list``'s MEMORY column, which reads 0 until the guest runs).
     """
-    return f"{vmid!s:>10} {name!s:<20} {status!s:<10} {mem!s:<10} {bootdisk!s:>12} {pid!s:<10}"
+    return {
+        "id": f"{kind}/{vmid}",
+        "vmid": vmid,
+        "type": kind,
+        "node": node,
+        "name": name,
+        "status": status,
+        "template": 0,
+        "maxcpu": 2,
+        "maxmem": maxmem,
+        "maxdisk": maxdisk,
+        "mem": 0,
+        "memhost": 0,
+        "uptime": 0,
+    }
+
+
+CLUSTER_RESOURCES = json.dumps(
+    [
+        cluster_resource(100, "web-01", "running"),
+        cluster_resource(101, "", "stopped", maxdisk=8 * 1024**3),
+        cluster_resource(9000, "base-24", "stopped", maxdisk=1536 * 1024**2),
+        # ``--type vm`` lists containers too, and ``qm`` cannot manage them.
+        cluster_resource(200, "ct-01", "running", kind="lxc"),
+    ]
+)
+
+CLUSTER_STATUS = json.dumps(
+    [
+        {"id": "node/node", "type": "node", "name": "node", "local": 1, "online": 1},
+        {"id": "node/peer", "type": "node", "name": "peer", "local": 0, "online": 1},
+    ]
+)
 
 
 def snapshot_line(prefix: str, name: str, timestring: str, description: str) -> str:
@@ -73,12 +117,11 @@ def snapshot_line(prefix: str, name: str, timestring: str, description: str) -> 
     return f"{prefix} {name:<{30 - len(prefix)}} {timestring:<23} {description}"
 
 
-QM_LIST = "\n".join(
+SNAPSHOT_TREE = "\n".join(
     [
-        qm_list_row("VMID", "NAME", "STATUS", "MEM(MiB)", "BOOTDISK(GiB)", "PID"),
-        qm_list_row(100, "web-01", "running", 2048, "32.00", 12345),
-        qm_list_row(101, "VM 101", "stopped", 0, "8.00", 0),
-        qm_list_row(9000, "base-24", "suspended", 1024, "1.50", 4242),
+        snapshot_line("`->", "base", "2024-01-01 10:00:00", "fresh install"),
+        snapshot_line(" `->", "before-upgrade", "2024-02-02 09:30:00", "no-description"),
+        snapshot_line("   `->", "current", "", "You are here!"),
     ]
 )
 
@@ -99,25 +142,17 @@ CONFIG_TEXT = (
     "vmid: 100"
 )
 
-SNAPSHOT_TREE = "\n".join(
-    [
-        snapshot_line("`->", "base", "2024-01-01 10:00:00", "fresh install"),
-        snapshot_line(" `->", "before-upgrade", "2024-02-02 09:30:00", "no-description"),
-        snapshot_line("   `->", "current", "", "You are here!"),
-    ]
-)
-
 
 def row(
-    name: str, status: str, mem_mib: float, bootdisk_gib: float, pid: int | None
+    name: str, status: str, mem_mib: float, bootdisk_gib: float, node: str = "node"
 ) -> QemuVm:
-    """One ``qm list`` record, as the fact returns it."""
+    """One cluster inventory record, as the fact returns it."""
     return {
+        "node": node,
         "name": name,
         "status": status,
         "mem_mib": mem_mib,
         "bootdisk_gib": bootdisk_gib,
-        "pid": pid,
     }
 
 
@@ -126,8 +161,8 @@ def proxmox_node() -> SimulatedHost:
     host = SimulatedHost(name="node")
     host.elevated_qemu_vms.update(
         {
-            100: row("web-01", "stopped", 0.0, 32.0, None),
-            9000: row("base-24", "stopped", 0.0, 8.0, None),
+            100: row("web-01", "stopped", 2048.0, 32.0),
+            9000: row("base-24", "stopped", 512.0, 8.0),
         }
     )
     host.elevated_qemu_vm_status.update({100: "stopped", 9000: "stopped"})
@@ -160,13 +195,29 @@ def proxmox_node() -> SimulatedHost:
 
 
 def power(host: SimulatedHost, vmid: int, status: str) -> None:
-    """Move a seeded guest to ``status`` in both places ``qm`` reports it."""
+    """Move a seeded guest to ``status`` in both places ``qm`` reports it.
+
+    Nothing else about the row moves: ``mem_mib`` is the allocated memory the
+    cluster listing publishes, which a stopped guest keeps, and ``node`` is
+    where the guest lives rather than what it is doing.
+    """
     host.elevated_qemu_vm_status[vmid] = status
-    entry = host.elevated_qemu_vms[vmid]
-    entry["status"] = status
-    entry["pid"] = vmid + 1000 if status == "running" else None
-    memory = host.elevated_qemu_vm_config[vmid].get("memory", "")
-    entry["mem_mib"] = float(memory) if status == "running" and memory.isdigit() else 0.0
+    host.elevated_qemu_vms[vmid]["status"] = status
+
+
+def remote_vm(host: SimulatedHost, vmid: int = 100) -> None:
+    """Move a seeded guest to another node, taking its local reads with it.
+
+    A node holds no configuration file, QMP status, snapshot list or lock for
+    a guest another node runs -- every per-node ``qm`` read answers nothing --
+    so the simulation drops all four. Only the cluster inventory still names
+    the guest, which is what lets the refusal name the node it lives on.
+    """
+    host.elevated_qemu_vms[vmid]["node"] = "peer"
+    host.elevated_qemu_vm_status.pop(vmid, None)
+    host.elevated_qemu_vm_config.pop(vmid, None)
+    host.elevated_qemu_vm_snapshots.pop(vmid, None)
+    host.elevated_qemu_vm_lock.pop(vmid, None)
 
 
 async def materialize(host: Host, request: OperationRequest, *, planning: bool = False):
@@ -191,27 +242,90 @@ async def materialize(host: Host, request: OperationRequest, *, planning: bool =
 # --- Facts -------------------------------------------------------------------
 
 
-def test_qm_list_parser_reads_padded_columns_and_default_names():
-    assert QemuVms.parse(QM_LIST.splitlines()) == {
-        100: row("web-01", "running", 2048.0, 32.0, 12345),
-        # An unnamed guest carries Proxmox's own ``VM <vmid>`` default, and a
-        # stopped one reports the ``PID`` column as 0.
-        101: row("VM 101", "stopped", 0.0, 8.0, None),
-        9000: row("base-24", "suspended", 1024.0, 1.5, 4242),
+def test_cluster_inventory_parser_reads_qemu_rows_and_names_defaults():
+    assert QemuVms.parse(CLUSTER_RESOURCES.splitlines()) == {
+        100: row("web-01", "running", 2048.0, 32.0),
+        # An unnamed guest carries Proxmox's own ``VM <vmid>`` default.
+        101: row("VM 101", "stopped", 2048.0, 8.0),
+        9000: row("base-24", "stopped", 2048.0, 1.5),
     }
-    # ``qm list`` exits before the header when the node holds no guest.
-    assert QemuVms.parse([]) == {}
-    assert QemuVms.parse(["", "   "]) == {}
+    # ``pvesh`` prints ``[]`` for a cluster holding no guest; a blank answer is
+    # a failed call, and reading one as an empty cluster would let a broken
+    # read look like "no such guest" to every operation.
+    assert QemuVms.parse(["[]"]) == {}
+    for blank in ([], ["", "   "]):
+        with pytest.raises(ValueError, match="no cluster inventory"):
+            QemuVms.parse(blank)
+    with pytest.raises(ValueError, match="expected a JSON array"):
+        QemuVms.parse(['{"vmid": 100}'])
 
 
-async def test_qm_list_uses_plain_shell_until_a_flag_asks_for_elevation():
-    host = CannedShellHost({QemuVms.COMMAND: QM_LIST + "\n"})
+def test_cluster_inventory_parser_skips_rows_that_are_not_keyable_guests():
+    # A row with no integer VMID cannot key the dict at all.
+    assert QemuVms.parse(
+        [
+            (
+                '[{"type": "qemu", "vmid": true}, {"type": "qemu"}, '
+                '{"type": "qemu", "vmid": "100"}, {}]'
+            )
+        ]
+    ) == {}
+    # A missing node, name, status or size still yields a usable record: the
+    # name falls back to Proxmox's own default and the status to the word the
+    # module's down-state set already recognises.
+    assert QemuVms.parse(['[{"type": "qemu", "vmid": 100}]']) == {
+        100: row("VM 100", "unknown", 0.0, 0.0, node="")
+    }
+
+
+async def test_cluster_inventory_uses_plain_shell_until_a_flag_asks_for_elevation():
+    host = CannedShellHost({QemuVms.COMMAND: CLUSTER_RESOURCES + "\n"})
     assert (await QemuVms.process(host))[100]["status"] == "running"
-    assert host.shells == ["qm list"]
+    assert host.shells == ["pvesh get /cluster/resources --type vm --output-format json"]
     assert not host.privileged_shells
-    host = CannedShellHost({QemuVms.COMMAND: QM_LIST + "\n"})
+    host = CannedShellHost({QemuVms.COMMAND: CLUSTER_RESOURCES + "\n"})
     await QemuVms.process(host, su=True)
-    assert host.privileged_shells == [("qm list", False, True, False)]
+    assert host.privileged_shells == [(QemuVms.COMMAND, False, True, False)]
+
+
+def test_local_node_is_the_entry_the_cluster_marks_local():
+    assert QemuLocalNode.parse(CLUSTER_STATUS.splitlines()) == "node"
+    # A standalone node answers with its own single, local entry -- the same
+    # rule over a cluster of one.
+    assert QemuLocalNode.parse(['[{"type": "node", "name": "solo", "local": 1}]']) == (
+        "solo"
+    )
+    # ``local`` decides, not position, and a storage of the same name is not
+    # the node that answered.
+    assert (
+        QemuLocalNode.parse(
+            [
+                (
+                    '[{"type": "storage", "name": "node", "local": 1}, '
+                    '{"type": "node", "name": "peer", "local": 0}, '
+                    '{"type": "node", "name": "solo", "local": 1}]'
+                )
+            ]
+        )
+        == "solo"
+    )
+    with pytest.raises(ValueError, match="no cluster status"):
+        QemuLocalNode.parse([])
+    with pytest.raises(ValueError, match="no local cluster node"):
+        QemuLocalNode.parse(["[]"])
+    with pytest.raises(ValueError, match="no local cluster node"):
+        QemuLocalNode.parse(['[{"type": "node", "name": "peer", "local": 0}]'])
+
+
+async def test_local_node_reads_the_seam_or_the_cluster_status():
+    host = proxmox_node()
+    assert await QemuLocalNode.process(host, sudo=True) == "node"
+    # The unprivileged seam is filled the same way, so a bare test host is a
+    # one-node cluster rather than a host with no seat in the cluster.
+    assert await QemuLocalNode.process(host) == "node"
+    canned = CannedShellHost({QemuLocalNode.COMMAND: CLUSTER_STATUS + "\n"})
+    assert await QemuLocalNode.process(canned, sudo=True) == "node"
+    assert canned.privileged_shells == [(QemuLocalNode.COMMAND, True, False, False)]
 
 
 async def test_qm_status_reads_only_the_plain_status_line():
@@ -249,6 +363,18 @@ async def test_qm_config_keeps_property_strings_and_reports_absence_as_none():
     assert host.privileged_shells == [("qm config 100", True, False, False)]
 
 
+async def test_qm_lock_projects_the_lock_key_and_nothing_else():
+    assert QemuVmLock.parse("lock: backup\nname: web-01\n") == "backup"
+    # An unlocked guest simply has no such key, and a failed read parses to None
+    # too -- the callers tell the two apart with ``QemuVms``.
+    assert QemuVmLock.parse("name: web-01\n") is None
+    assert QemuVmLock.parse("") is None
+    assert QemuVmLock.command(100) == "qm config 100"
+    host = CannedShellHost({"qm config 100": "lock: snapshot\nname: web-01\n"})
+    assert await QemuVmLock.process(host, "100", doas=True) == "snapshot"
+    assert host.privileged_shells == [("qm config 100", False, False, True)]
+
+
 def test_snapshot_parser_skips_the_current_leaf_and_keeps_tree_order():
     assert QemuVmSnapshots.parse(SNAPSHOT_TREE) == ["base", "before-upgrade"]
     # A guest that was never snapshotted has only the pseudo ``current`` entry.
@@ -269,22 +395,28 @@ async def test_next_vmid_accepts_the_plain_and_json_scalar():
 
 async def test_all_simulated_seams_are_copied_and_elevation_selects_identity():
     host = proxmox_node()
-    host.qemu_vms[101] = row("local-only", "stopped", 0.0, 8.0, None)
+    host.qemu_vms[101] = row("local-only", "stopped", 2048.0, 8.0)
     host.qemu_vm_snapshots[101] = ["one"]
+    host.qemu_vm_lock[101] = "backup"
     vms = await QemuVms.process(host, sudo=True)
     vms[100]["name"] = "mutated"
     assert host.elevated_qemu_vms[100]["name"] == "web-01"
     assert (await QemuVms.process(host))[101]["name"] == "local-only"
+    assert await QemuLocalNode.process(host, sudo=True) == "node"
+    assert await QemuLocalNode.process(host) == "node"
     assert await QemuVmStatus.process(host, 100, sudo=True) == "stopped"
     assert await QemuVmStatus.process(host, 4242) is None
     assert (await QemuVmConfig.process(host, 100, sudo=True))["memory"] == "2048"
     assert await QemuVmConfig.process(host, 4242) is None
+    assert await QemuVmLock.process(host, 100, sudo=True) is None
+    assert await QemuVmLock.process(host, 101) == "backup"
     assert await QemuVmSnapshots.process(host, 100, sudo=True) == []
     assert await QemuVmSnapshots.process(host, 101) == ["one"]
     assert await QemuNextVmId.process(host, sudo=True) == 101
     # The unprivileged seam keeps the datacenter lower bound it is seeded with.
     assert await QemuNextVmId.process(host) == 100
     assert await gather_fact([host], QemuVms) == {"node": {101: host.qemu_vms[101]}}
+    assert await gather_fact([host], QemuLocalNode) == {"node": "node"}
 
 
 # --- Size and option helpers --------------------------------------------------
@@ -377,6 +509,10 @@ def test_option_carrying_descriptor_rendering():
     assert QemuCommand("disk_resize", 100, drive="scsi0", size="+16G").shell() == (
         "qm disk resize 100 scsi0 +16G"
     )
+    unlink = QemuCommand("disk_unlink", 100, drive="scsi0", options=(("force", "1"),))
+    assert unlink.shell() == "qm disk unlink 100 --idlist scsi0 --force 1"
+    # The bare form still renders: the flag is the operation's policy, not
+    # something the descriptor forces on every caller.
     assert QemuCommand("disk_unlink", 100, drive="scsi0").shell() == (
         "qm disk unlink 100 --idlist scsi0"
     )
@@ -388,6 +524,24 @@ def test_template_and_cloudinit_descriptor_rendering():
     assert command_shell(QemuCommand("template", 100), sudo=True) == "sudo qm template 100"
     with pytest.raises(ValueError, match="invalid Proxmox VMID"):
         QemuCommand("cloudinit_update", 99).shell()
+
+
+def test_suspend_wait_and_unlock_descriptor_rendering():
+    # The two lifecycle verbs that carry options of their own, and the one
+    # lock repair, which takes none.
+    assert QemuCommand("suspend", 100).shell() == "qm suspend 100"
+    assert QemuCommand("suspend", 100, options=(("todisk", "1"),)).shell() == (
+        "qm suspend 100 --todisk 1"
+    )
+    assert QemuCommand(
+        "suspend", 100, options=(("todisk", "1"), ("statestorage", "local-lvm"))
+    ).shell() == "qm suspend 100 --todisk 1 --statestorage local-lvm"
+    assert QemuCommand("wait", 100).shell() == "qm wait 100"
+    assert QemuCommand("wait", 100, options=(("timeout", "60"),)).shell() == (
+        "qm wait 100 --timeout 60"
+    )
+    assert QemuCommand("unlock", 100).shell() == "qm unlock 100"
+    assert command_shell(QemuCommand("unlock", 100), sudo=True) == "sudo qm unlock 100"
 
 
 def test_descriptors_reject_what_qm_would_refuse():
@@ -467,7 +621,7 @@ async def test_vm_reconciles_only_drifted_keys_against_the_printed_config():
     ]
     with pytest.raises(ValueError, match="no configuration on this node"):
         bare = SimulatedHost(name="node")
-        bare.elevated_qemu_vms[100] = row("web-01", "stopped", 0.0, 0.0, None)
+        bare.elevated_qemu_vms[100] = row("web-01", "stopped", 2048.0, 0.0)
         await materialize(bare, op(qm.vm, vmid=100, options=("onboot=1",), sudo=True))
 
 
@@ -521,7 +675,7 @@ async def test_clone_rejects_unknown_sources_and_duplicate_names():
     host = proxmox_node()
     with pytest.raises(ValueError, match="template VM 9001 does not exist"):
         await materialize(host, op(qm.clone, vmid=101, template=9001, sudo=True))
-    with pytest.raises(ValueError, match="no VM on this node is named"):
+    with pytest.raises(ValueError, match="no VM in this cluster is named"):
         await materialize(host, op(qm.clone, vmid=101, template="ghost", sudo=True))
     with pytest.raises(ValueError, match="already belongs to VMID 100"):
         await materialize(
@@ -538,7 +692,7 @@ async def test_clone_rejects_unknown_sources_and_duplicate_names():
         host, op(qm.clone, vmid=100, template="base-24", sudo=True)
     )
     assert not ctx.changed and commands == []
-    host.elevated_qemu_vms[102] = row("base-24", "stopped", 0.0, 8.0, None)
+    host.elevated_qemu_vms[102] = row("base-24", "stopped", 512.0, 8.0)
     with pytest.raises(ValueError, match="is ambiguous"):
         await materialize(host, op(qm.clone, vmid=101, template="base-24", sudo=True))
     with pytest.raises(TypeError, match="template must be an int VMID or a str name"):
@@ -592,6 +746,97 @@ async def test_state_restart_cycles_a_running_guest_and_starts_a_stopped_one():
     assert [c.shell() for c in commands] == ["qm resume 100"]
 
 
+# --- Operations: suspend, wait, unlock ---------------------------------------
+
+
+async def test_suspend_parks_a_running_guest_and_settles_on_its_status():
+    host = proxmox_node()
+    # Only a guest that still has a QEMU process can be suspended -- this is
+    # what ``qm suspend`` itself refuses, so the operation refuses it earlier.
+    with pytest.raises(ValueError, match="only a running guest can be suspended"):
+        await materialize(host, op(qm.suspend, vmid=100, sudo=True))
+    power(host, 100, "running")
+    ctx, commands = await materialize(host, op(qm.suspend, vmid=100, sudo=True))
+    assert ctx.changed
+    assert [c.shell() for c in commands] == ["qm suspend 100"]
+    assert ctx.reason == "VM 100 will be suspended to RAM"
+    # Sending the plan parks the guest, so the repeat converges on the status.
+    await send_command(host, commands[0], sudo=True)
+    assert host.elevated_qemu_vm_status[100] == "suspended"
+    ctx, commands = await materialize(host, op(qm.suspend, vmid=100, sudo=True))
+    assert not ctx.changed and commands == []
+    assert ctx.reason == "VM 100 is already suspended"
+    # The to-disk form writes the RAM out and leaves the guest stopped.
+    power(host, 100, "running")
+    ctx, commands = await materialize(
+        host, op(qm.suspend, vmid=100, todisk=True, sudo=True)
+    )
+    assert [c.shell() for c in commands] == ["qm suspend 100 --todisk 1"]
+    assert ctx.reason == "VM 100 will be suspended to disk"
+    await send_command(host, commands[0], sudo=True)
+    assert host.elevated_qemu_vm_status[100] == "stopped"
+    power(host, 100, "running")
+    ctx, commands = await materialize(
+        host,
+        op(qm.suspend, vmid=100, todisk=True, state_storage="local-lvm", sudo=True),
+    )
+    assert [c.shell() for c in commands] == [
+        "qm suspend 100 --todisk 1 --statestorage local-lvm"
+    ]
+    with pytest.raises(ValueError, match="state_storage requires todisk=True"):
+        await materialize(
+            host, op(qm.suspend, vmid=100, state_storage="local-lvm", sudo=True)
+        )
+    with pytest.raises(ValueError, match="VM 4242 does not exist"):
+        await materialize(host, op(qm.suspend, vmid=4242, sudo=True))
+
+
+async def test_wait_blocks_only_while_the_guest_still_has_a_process():
+    host = proxmox_node()
+    ctx, commands = await materialize(host, op(qm.wait, vmid=100, sudo=True))
+    assert not ctx.changed and commands == []
+    assert ctx.reason == "VM 100 is already stopped"
+    power(host, 100, "running")
+    ctx, commands = await materialize(
+        host, op(qm.wait, vmid=100, timeout=30, sudo=True)
+    )
+    assert ctx.changed
+    assert [c.shell() for c in commands] == ["qm wait 100 --timeout 30"]
+    assert ctx.reason == "VM 100 will be waited on until it stops"
+    # Omitting the timeout waits forever, which is ``qm wait``'s own default.
+    ctx, commands = await materialize(host, op(qm.wait, vmid=100, sudo=True))
+    assert [c.shell() for c in commands] == ["qm wait 100"]
+    # A suspended guest still has a process, so the wait only short-circuits on
+    # the fully down states.
+    power(host, 100, "suspended")
+    ctx, commands = await materialize(host, op(qm.wait, vmid=100, sudo=True))
+    assert [c.shell() for c in commands] == ["qm wait 100"]
+    with pytest.raises(ValueError, match="timeout must be at least 1 second"):
+        await materialize(host, op(qm.wait, vmid=100, timeout=0, sudo=True))
+    with pytest.raises(ValueError, match="VM 4242 does not exist"):
+        await materialize(host, op(qm.wait, vmid=4242, sudo=True))
+
+
+async def test_unlock_clears_only_a_lock_the_guest_actually_holds():
+    host = proxmox_node()
+    ctx, commands = await materialize(host, op(qm.unlock, vmid=100, sudo=True))
+    assert not ctx.changed and commands == []
+    assert ctx.reason == "VM 100 is not locked"
+    host.elevated_qemu_vm_lock[100] = "backup"
+    ctx, commands = await materialize(host, op(qm.unlock, vmid=100, sudo=True))
+    assert ctx.changed
+    assert [c.shell() for c in commands] == ["qm unlock 100"]
+    assert ctx.reason == "VM 100 lock 'backup' will be cleared"
+    await send_command(host, commands[0], sudo=True)
+    assert 100 not in host.elevated_qemu_vm_lock
+    ctx, commands = await materialize(host, op(qm.unlock, vmid=100, sudo=True))
+    assert not ctx.changed and commands == []
+    # A guest this node does not list raises rather than being created.
+    host.elevated_qemu_vm_lock[4242] = "clone"
+    with pytest.raises(ValueError, match="VM 4242 does not exist"):
+        await materialize(host, op(qm.unlock, vmid=4242, sudo=True))
+
+
 # --- Operations: config, disks, snapshots -------------------------------------
 
 
@@ -629,7 +874,7 @@ async def test_config_sets_and_deletes_in_one_command():
     )
     assert not ctx.changed and commands == []
     assert ctx.reason == "VM 100 configuration already matches"
-    with pytest.raises(ValueError, match="does not exist on this node"):
+    with pytest.raises(ValueError, match="does not exist in this cluster"):
         await materialize(
             host, op(qm.config, vmid=4242, options=("onboot=1",), sudo=True)
         )
@@ -654,9 +899,18 @@ async def test_disk_attaches_grows_to_an_absolute_total_and_unlinks():
     ctx, commands = await materialize(
         host, op(qm.disk, vmid=100, drive="scsi0", present=False, sudo=True)
     )
+    assert ctx.changed
+    # ``--force 1`` is what deletes the volume: without it ``qm disk unlink``
+    # only drops the drive key and parks the volume under ``unusedN``, so the
+    # storage would stay allocated with nothing left to reclaim it.
     assert [command.shell() for command in commands] == [
-        "qm disk unlink 100 --idlist scsi0"
+        "qm disk unlink 100 --idlist scsi0 --force 1"
     ]
+    await send_command(host, commands[0], sudo=True)
+    assert "scsi0" not in host.elevated_qemu_vm_config[100]
+    assert not any(
+        key.startswith("unused") for key in host.elevated_qemu_vm_config[100]
+    )
     ctx, commands = await materialize(
         host, op(qm.disk, vmid=100, drive="ide0", present=False, sudo=True)
     )
@@ -794,6 +1048,84 @@ async def test_operations_absorb_unknown_kwargs_and_reject_mutable_arguments():
         op(qm.vm, vmid=100, options=["name=web-01"], sudo=True)
 
 
+# --- Operations: cluster locality --------------------------------------------
+
+
+async def test_a_guest_on_another_node_is_refused_rather_than_read_as_absent():
+    """Every ``qm`` command here reaches the local node only.
+
+    A remote guest's per-node reads answer nothing, exactly as an absent
+    guest's do, so without the cluster inventory it would be created over or
+    reported destroyed while still running. The refusal names the node that
+    holds it, which is the one thing the operator needs to know.
+    """
+    host = proxmox_node()
+    remote_vm(host)
+    requests = (
+        op(qm.vm, vmid=100, sudo=True),
+        op(qm.vm, vmid=100, present=False, sudo=True),
+        op(qm.state, vmid=100, sudo=True),
+        op(qm.suspend, vmid=100, sudo=True),
+        op(qm.wait, vmid=100, sudo=True),
+        op(qm.unlock, vmid=100, sudo=True),
+        op(qm.config, vmid=100, options=("onboot=1",), sudo=True),
+        op(qm.disk, vmid=100, drive="scsi0", size="48G", sudo=True),
+        op(qm.snapshot, vmid=100, snapshot_name="base", sudo=True),
+        op(qm.rollback, vmid=100, snapshot_name="base", sudo=True),
+        op(qm.template, vmid=100, sudo=True),
+        op(qm.cloudinit, vmid=100, sudo=True),
+        op(qm.clone, vmid=101, template=100, sudo=True),
+    )
+    for request in requests:
+        with pytest.raises(ValueError, match="VM 100 lives on cluster node 'peer'"):
+            await materialize(host, request)
+        # A preview refuses too: no plan line can describe a request this host
+        # could never converge.
+        with pytest.raises(ValueError, match="lives on cluster node 'peer'"):
+            await materialize(host, request, planning=True)
+
+
+async def test_a_cluster_wide_inventory_keeps_remote_guests_visible():
+    host = proxmox_node()
+    host.elevated_qemu_vms[101] = row("web-02", "running", 2048.0, 32.0, node="peer")
+    vms = await QemuVms.process(host, sudo=True)
+    # Both nodes' guests are listed, which is the whole point of the change...
+    assert sorted(vms) == [100, 101, 9000]
+    assert vms[101]["node"] == "peer"
+    # ...and a VMID another node already spent is claimed cluster-wide, so the
+    # clone reports no change instead of failing when it reaches the node.
+    ctx, commands = await materialize(
+        host, op(qm.clone, vmid=101, template=9000, sudo=True)
+    )
+    assert not ctx.changed and commands == []
+    assert ctx.reason == "VM 101 already exists"
+
+
+async def test_clone_refuses_a_source_that_lives_on_another_node():
+    host = proxmox_node()
+    remote_vm(host, 9000)
+    # ``qm clone`` copies from the local node's own storage, so a source it
+    # cannot read has to be refused rather than handed to ``qm``.
+    with pytest.raises(ValueError, match="VM 9000 lives on cluster node 'peer'"):
+        await materialize(host, op(qm.clone, vmid=101, template=9000, sudo=True))
+    # Resolving the source by name goes through the same cluster inventory, so
+    # the refusal is the same one however the template was named.
+    with pytest.raises(ValueError, match="VM 9000 lives on cluster node 'peer'"):
+        await materialize(host, op(qm.clone, vmid=101, template="base-24", sudo=True))
+
+
+async def test_the_local_node_seam_decides_which_guests_are_manageable():
+    host = proxmox_node()
+    # Re-pointing the login at another member makes the seeded guests remote:
+    # the per-node reads hold nothing for them and the inventory says they live
+    # on ``node``, which is what a deploy sent to the wrong member sees. Nothing
+    # is hard-coded -- the seam is the only thing that decides.
+    host.elevated_qemu_local_node = "peer"
+    host.elevated_qemu_vm_status.pop(100)
+    with pytest.raises(ValueError, match="VM 100 lives on cluster node 'node'"):
+        await materialize(host, op(qm.state, vmid=100, sudo=True))
+
+
 # --- Simulation and end-to-end -------------------------------------------------
 
 
@@ -801,14 +1133,16 @@ async def test_simulated_mutations_follow_the_request_identity():
     host = SimulatedHost(name="node")
     await send_command(host, QemuCommand("create", 100), sudo=False, su=False, doas=False)
     assert 100 in host.qemu_vms and 100 not in host.elevated_qemu_vms
-    # An un-named guest keeps ``qm list``'s own ``VM <vmid>`` default.
+    # An un-named guest keeps ``qm list``'s own ``VM <vmid>`` default, and the
+    # row names the node the login sits on.
     assert host.qemu_vms[100]["name"] == "VM 100"
+    assert host.qemu_vms[100]["node"] == "node"
     await send_command(host, QemuCommand("start", 100), sudo=True)
     assert 100 not in host.elevated_qemu_vms
     assert host.elevated_qemu_vm_status == {}
 
 
-async def test_simulated_mutations_keep_the_four_stores_consistent():
+async def test_simulated_mutations_keep_the_five_stores_consistent():
     host = SimulatedHost(name="node")
     await send_command(
         host,
@@ -826,14 +1160,34 @@ async def test_simulated_mutations_keep_the_four_stores_consistent():
         "cores": "1",
         "net0": "virtio,bridge=vmbr0",
     }
-    assert host.elevated_qemu_vms[100] == row("web-01", "stopped", 0.0, 8.0, None)
+    assert host.elevated_qemu_vms[100] == row("web-01", "stopped", 1024.0, 8.0)
     await send_command(host, QemuCommand("start", 100), sudo=True)
-    assert host.elevated_qemu_vms[100] == row("web-01", "running", 1024.0, 8.0, 1100)
+    assert host.elevated_qemu_vms[100] == row("web-01", "running", 1024.0, 8.0)
+    # The listing's memory is the allocated one (``maxmem``), not what the
+    # process holds, so no power verb moves it -- a stopped guest keeps it too.
+    await send_command(host, QemuCommand("suspend", 100), sudo=True)
+    assert host.elevated_qemu_vm_status[100] == "suspended"
+    assert host.elevated_qemu_vms[100] == row("web-01", "suspended", 1024.0, 8.0)
+    await send_command(
+        host, QemuCommand("suspend", 100, options=(("todisk", "1"),)), sudo=True
+    )
+    assert host.elevated_qemu_vm_status[100] == "stopped"
+    assert host.elevated_qemu_vms[100] == row("web-01", "stopped", 1024.0, 8.0)
+    # ``qm wait`` blocks on a real node until the guest stops; the simulated
+    # guest is already at the state the previous steps left it in.
+    await send_command(host, QemuCommand("wait", 100), sudo=True)
+    assert host.elevated_qemu_vm_status[100] == "stopped"
+    await send_command(host, QemuCommand("start", 100), sudo=True)
+    # A clone of a locked source starts unlocked, the way ``clone_vm`` drops
+    # the source's bookkeeping keys.
+    host.elevated_qemu_vm_lock[100] = "clone"
     await send_command(
         host,
         QemuCommand("clone", 100, new_id=101, options=(("full", "1"), ("name", "clone-01"))),
         sudo=True,
     )
+    assert 101 not in host.elevated_qemu_vm_lock
+    assert host.elevated_qemu_vm_lock[100] == "clone"
     clone = host.elevated_qemu_vm_config[101]
     assert clone["scsi0"] == "local-lvm:vm-101-disk-0,size=8G"
     assert clone["cores"] == "1"
@@ -845,6 +1199,9 @@ async def test_simulated_mutations_keep_the_four_stores_consistent():
     )
     assert host.elevated_qemu_vm_snapshots[100] == ["base"]
     assert host.elevated_qemu_vm_config[100]["vmstate"] == "1"
+    # ``qm unlock`` is the only safe way to drop the ``lock`` key a task left.
+    await send_command(host, QemuCommand("unlock", 100), sudo=True)
+    assert 100 not in host.elevated_qemu_vm_lock
     await send_command(
         host,
         QemuCommand("set", 100, options=(("onboot", "1"),), delete_keys=("cores",)),
@@ -864,16 +1221,32 @@ async def test_simulated_mutations_keep_the_four_stores_consistent():
     )
     assert host.elevated_qemu_vm_config[100]["parent"] == "base"
     assert host.elevated_qemu_vm_status[100] == "running"
-    await send_command(
-        host, QemuCommand("disk_unlink", 101, drive="scsi0"), sudo=True
-    )
+    await send_command(host, QemuCommand("disk_unlink", 101, drive="scsi0"), sudo=True)
+    # An unforced unlink is what the operation must never issue: the drive key
+    # goes but the volume is parked under ``unused0``, still allocated.
     assert "scsi0" not in host.elevated_qemu_vm_config[101]
+    assert host.elevated_qemu_vm_config[101]["unused0"] == (
+        "local-lvm:vm-101-disk-0,size=8G"
+    )
     assert host.elevated_qemu_vms[101]["bootdisk_gib"] == 0.0
+    # ``--force 1`` is the form ``qm.disk(present=False)`` emits, and unlinking
+    # the ``unusedN`` alias always removes the volume physically.
+    await send_command(
+        host,
+        QemuCommand("disk_unlink", 101, drive="unused0", options=(("force", "1"),)),
+        sudo=True,
+    )
+    assert not any(
+        key.startswith("unused") for key in host.elevated_qemu_vm_config[101]
+    )
+    # A locked guest still tears down with its lock entry.
+    host.elevated_qemu_vm_lock[100] = "backup"
     await send_command(host, QemuCommand("destroy", 100, options=(("purge", "1"),)), sudo=True)
     assert 100 not in host.elevated_qemu_vms
     assert 100 not in host.elevated_qemu_vm_status
     assert 100 not in host.elevated_qemu_vm_config
     assert 100 not in host.elevated_qemu_vm_snapshots
+    assert 100 not in host.elevated_qemu_vm_lock
     assert list(host.elevated_qemu_vms) == [101]
 
 
@@ -890,6 +1263,18 @@ async def test_a_preview_describes_a_guest_a_earlier_request_will_create():
         (
             op(qm.state, vmid=100, sudo=True),
             "VM 100 absent at plan time; power state is reconciled once it exists",
+        ),
+        (
+            op(qm.suspend, vmid=100, sudo=True),
+            "VM 100 absent at plan time; the guest is suspended once it exists",
+        ),
+        (
+            op(qm.wait, vmid=100, sudo=True),
+            "VM 100 absent at plan time; the stop is awaited once it exists",
+        ),
+        (
+            op(qm.unlock, vmid=100, sudo=True),
+            "VM 100 absent at plan time; the lock is cleared once it exists",
         ),
         (
             op(qm.config, vmid=100, options=("onboot=1",), sudo=True),
@@ -920,7 +1305,7 @@ async def test_a_preview_describes_a_guest_a_earlier_request_will_create():
         ctx, commands = await materialize(host, request, planning=True)
         assert ctx.changed and commands == []
         assert ctx.reason == reason
-        with pytest.raises(ValueError, match="does not exist on this node"):
+        with pytest.raises(ValueError, match="does not exist in this cluster"):
             await materialize(host, request)
     # A clone waits for its template the same way, and the strict path still
     # names the template rather than the target.
@@ -989,7 +1374,7 @@ async def test_end_to_end_provisioning_converges_on_the_second_run():
     assert config["onboot"] == "1"
     assert "tags" not in config
     assert host.elevated_qemu_vm_snapshots[100] == ["base"]
-    assert host.elevated_qemu_vms[100] == row("web-01", "running", 2048.0, 48.0, 1100)
+    assert host.elevated_qemu_vms[100] == row("web-01", "running", 2048.0, 48.0)
     assert "$ sudo qm disk resize 100 scsi0 +16G" in format_log(report)
 
     plans, report, _ = await run(inventory, manage, host_factory=lambda entry: host)
@@ -1095,9 +1480,11 @@ async def test_public_exports_are_complete():
         assert hasattr(qm, name)
     for name in (
         "QemuCommand",
+        "QemuLocalNode",
         "QemuNextVmId",
         "QemuVm",
         "QemuVmConfig",
+        "QemuVmLock",
         "QemuVmSnapshots",
         "QemuVmStatus",
         "QemuVms",
@@ -1109,6 +1496,9 @@ async def test_public_exports_are_complete():
         "vm",
         "clone",
         "state",
+        "suspend",
+        "wait",
+        "unlock",
         "config",
         "disk",
         "snapshot",

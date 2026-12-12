@@ -109,7 +109,7 @@ a real asyncssh transport is missing:
   / ``postgres_schemas`` / ``postgres_settings`` / ``postgres_subscriptions``
   / ``postgres_tables`` / ``postgres_tablespaces`` / ``qemu_vms``
   / ``qemu_vm_status`` / ``qemu_vm_config`` / ``qemu_vm_snapshots``
-  / ``qemu_next_vm_id`` / ``python_versions``
+  / ``qemu_vm_lock`` / ``qemu_next_vm_id`` / ``python_versions``
   / ``ruff_check_issues`` / ``ruff_format_diff`` / ``ruff_path`` / ``ruff_version``
   / ``rustup_components`` / ``rustup_targets`` / ``rustup_toolchains``
   / ``selinux_booleans`` / ``selinux_file_contexts``
@@ -251,9 +251,10 @@ a real asyncssh transport is missing:
   ``PostgresqlPublications``, ``PostgresqlReplication``,
   ``PostgresqlRoleMemberships``, ``PostgresqlRoles``, ``PostgresqlSchemas``,
   ``PostgresqlSettings``, ``PostgresqlSubscriptions``, ``PostgresqlTables``,
-  ``PostgresqlTablespaces``, ``QemuVms``, ``QemuVmStatus``, ``QemuVmConfig``,
-  ``QemuVmSnapshots`` and ``QemuNextVmId`` (each reads its ``qemu_*`` seam or
-  ``elevated_qemu_*`` counterpart),
+  ``PostgresqlTablespaces``, ``QemuVms`` (the cluster-wide inventory),
+  ``QemuLocalNode`` (the node the simulated login sits on), ``QemuVmStatus``,
+  ``QemuVmConfig``, ``QemuVmSnapshots``, ``QemuVmLock`` and ``QemuNextVmId``
+  (each reads its ``qemu_*`` seam or ``elevated_qemu_*`` counterpart),
   ``RuffCheckIssues``, ``RuffFormatDiff``,
   ``RuffPath``, ``RuffVersion``, ``RustupComponents``, ``RustupDefaultToolchain``
   (which projects the ``rustup_toolchains`` store through
@@ -1095,10 +1096,13 @@ def _select_rustup_toolchain(name: str, keys: Iterable[str]) -> str | None:
 
 #: The guest config keys a ``qm clone`` does not carry over. ``digest`` never
 #: reaches ``qm config`` at all, ``parent``/``snaptime``/``vmstate`` describe the
-#: source's snapshot tree (which a full clone leaves behind) and ``template`` is
-#: cleared because the clone is an ordinary guest -- ``clone_vm`` drops exactly
-#: these, so a cloned row converges like the real one.
-_QEMU_CLONE_DROPPED = frozenset({"digest", "parent", "snaptime", "template", "vmstate"})
+#: source's snapshot tree (which a full clone leaves behind), ``lock`` records
+#: the task running against the *source* and ``template`` is cleared because the
+#: clone is an ordinary guest -- ``clone_vm`` drops exactly these, so a cloned
+#: row converges like the real one.
+_QEMU_CLONE_DROPPED = frozenset(
+    {"digest", "lock", "parent", "snaptime", "template", "vmstate"}
+)
 
 
 @dataclass
@@ -2884,25 +2888,38 @@ class SimulatedHost(Host):
     postgres_tables: dict[str, list[PostgresqlTable]] = field(default_factory=dict)
     # Tablespaces and their locations, backing ``PostgresqlTablespaces``.
     postgres_tablespaces: list[PostgresqlTablespace] = field(default_factory=list)
-    # Simulated Proxmox VE: the ``qm list`` inventory plus the per-guest
-    # status, config and snapshot reads. The listing is keyed by VMID and
-    # holds the parsed ``QemuVm`` rows the fact returns (name, status,
-    # mem_mib, bootdisk_gib, pid); the three per-guest seams are keyed by
-    # VMID too, and an absent key is how each fact reports "this node has no
-    # such guest" (None). Elevated requests read the parallel
-    # ``elevated_qemu_*`` stores, because ``qm`` and ``pvesh`` both talk to
-    # the local PGD socket as the invoking user. Every fact copies what it
-    # returns, so a test can seed these directly. The ``execute_command`` arm
-    # maintains them as the corresponding ``qm`` commands would: a create or
-    # a clone fills the listing row, the config and a ``stopped`` status, the
-    # power verbs move the status (and the ``mem_mib``/``pid`` columns),
-    # ``qm set`` edits the config and follows a ``name=`` change into the
-    # listing, a resize rewrites the drive's ``size=`` property, a rollback
-    # re-points ``parent`` and prunes the snapshots after it, and a destroy
+    # Simulated Proxmox VE: the cluster-wide guest inventory, the node the
+    # login sits on, and the per-guest status, config, lock and snapshot
+    # reads. The listing is keyed by VMID and holds the parsed ``QemuVm`` rows
+    # the fact returns (node, name, status, mem_mib, bootdisk_gib); the four
+    # per-guest seams are keyed by VMID too, and an absent key is how each
+    # fact reports "this cluster has no such guest" (None).
+    # ``qemu_local_node`` is the node ``pvesh get /cluster/status`` marks
+    # ``local`` -- ``__post_init__`` fills it with the host's own name, so a
+    # seeded row naming this node is manageable while one naming any other
+    # node models a guest the cluster holds but this node cannot reach.
+    # Elevated requests read the parallel ``elevated_qemu_*`` stores, because
+    # ``qm`` and ``pvesh`` both talk to the local PGD socket as the invoking
+    # user. Every fact copies what it returns, so a test can seed these
+    # directly. The ``execute_command`` arm maintains them as the
+    # corresponding ``qm`` commands would: a create or a clone fills the
+    # listing row on the local node, the config and a ``stopped`` status, the
+    # power verbs move the status, ``qm set`` edits the config and follows a
+    # ``name=``/``memory=`` change into the listing, a resize rewrites the
+    # drive's ``size=`` property, a rollback re-points ``parent`` and prunes
+    # the snapshots after it, ``qm unlock`` drops the lock key, and a destroy
     # drops every trace of the guest.
     qemu_vms: dict[int, QemuVm] = field(default_factory=dict)
     elevated_qemu_vms: dict[int, QemuVm] = field(default_factory=dict)
-    # One guest's QMP status (``qm status``), backing ``QemuVmStatus``.
+    # The cluster node this simulated login answers for, backing
+    # ``QemuLocalNode``. Left empty so ``__post_init__`` can derive it from the
+    # host's own name; seeding a different one declares the host to sit on
+    # that node, so every row naming its own name becomes remote.
+    qemu_local_node: str = ""
+    elevated_qemu_local_node: str = ""
+    # One guest's QMP status (``qm status``), backing ``QemuVmStatus``. A
+    # suspended guest still has its qemu process, so only the fully down
+    # states stop being ``running`` for the power verbs.
     qemu_vm_status: dict[int, str] = field(default_factory=dict)
     elevated_qemu_vm_status: dict[int, str] = field(default_factory=dict)
     # One guest's effective configuration (``qm config``), backing
@@ -2913,6 +2930,13 @@ class SimulatedHost(Host):
     # pseudo entry), backing ``QemuVmSnapshots``.
     qemu_vm_snapshots: dict[int, list[str]] = field(default_factory=dict)
     elevated_qemu_vm_snapshots: dict[int, list[str]] = field(default_factory=dict)
+    # The lock one guest holds (the ``lock`` key ``qm config`` prints), keyed
+    # by VMID and backing ``QemuVmLock``. Only locked guests appear: an absent
+    # key is an unlocked guest, which the fact reports as None -- the same
+    # answer an absent guest gives, so callers read ``QemuVms``/``QemuVmStatus``
+    # for existence. ``qm unlock`` drops the entry.
+    qemu_vm_lock: dict[int, str] = field(default_factory=dict)
+    elevated_qemu_vm_lock: dict[int, str] = field(default_factory=dict)
     # The next free VMID (``pvesh get /cluster/nextid``), backing
     # ``QemuNextVmId``. Defaults to the datacenter's lower bound -- a real
     # cluster always answers, and a fixed default keeps simulated reads
@@ -3418,6 +3442,20 @@ class SimulatedHost(Host):
     privilege_tools: dict[str, PrivilegeToolState] = field(
         default_factory=lambda: {"sudo": "usable"}
     )
+
+    def __post_init__(self) -> None:
+        """Fill the Proxmox locality seam from the host's own name.
+
+        ``qemu_local_node`` cannot carry a static default: it has to name the
+        host it belongs to, or a row a test seeds would read as remote and
+        every ``qm`` operation would refuse it. Deriving it here keeps the
+        simulation a one-node cluster until a test says otherwise, and an
+        explicitly seeded name is left alone (on both identities).
+        """
+        if not self.qemu_local_node:
+            self.qemu_local_node = self.name
+        if not self.elevated_qemu_local_node:
+            self.elevated_qemu_local_node = self.name
 
     # Action transport seam: ``reemote.actions.gather_action``'s
     # ``Shell``/``Script`` fan-out reaches it through
@@ -5708,29 +5746,37 @@ class SimulatedHost(Host):
         dict[int, str],
         dict[int, dict[str, str]],
         dict[int, list[str]],
+        dict[int, str],
     ]:
-        """The selected identity's four Proxmox guest stores."""
+        """The selected identity's five Proxmox guest stores."""
         prefix = "elevated_" if elevated else ""
         return (
             getattr(self, f"{prefix}qemu_vms"),
             getattr(self, f"{prefix}qemu_vm_status"),
             getattr(self, f"{prefix}qemu_vm_config"),
             getattr(self, f"{prefix}qemu_vm_snapshots"),
+            getattr(self, f"{prefix}qemu_vm_lock"),
         )
 
     @staticmethod
     def _qemu_mem_mib(config: dict[str, str]) -> float:
-        """The ``qm list`` MEMORY column for one guest config, in MiB."""
+        """One guest config's allocated memory, in MiB.
+
+        The cluster listing reports ``maxmem`` -- what the guest is configured
+        with -- rather than the memory its process currently holds, so this
+        stays put while the guest stops and starts (``qm list``'s MEMORY
+        column, by contrast, reads 0 until the guest runs).
+        """
         memory = config.get("memory", "")
         return float(memory) if memory.isdigit() else 512.0
 
     @staticmethod
     def _qemu_bootdisk_gib(config: dict[str, str]) -> float:
-        """The ``qm list`` BOOTDISK column for one guest config, in GiB.
+        """One guest config's boot disk, in GiB (the listing's ``maxdisk``).
 
-        ``qm`` prints the *boot* disk only, and which drive that is depends on
-        the ``boot`` order; the simulation takes the first attached drive of
-        the usual creation order, which is what a guest built by
+        The listing reports the *boot* disk only, and which drive that is
+        depends on the ``boot`` order; the simulation takes the first attached
+        drive of the usual creation order, which is what a guest built by
         ``qm.vm``/``qm.clone`` has.
         """
         for drive in ("scsi0", "virtio0", "sata0", "ide0"):
@@ -5769,38 +5815,43 @@ class SimulatedHost(Host):
         status: str,
         vms: dict[int, QemuVm],
         statuses: dict[int, str],
-        configs: dict[int, dict[str, str]],
     ) -> None:
-        """Move one guest to ``status`` in both places ``qm`` reports it."""
+        """Move one guest to ``status`` in both places ``qm`` reports it.
+
+        The two reads disagree by design: ``QemuVmStatus`` answers the QMP
+        status (so a suspended guest is ``suspended``), while the listing
+        carries the coarse one the cluster resource API publishes. Nothing
+        else about the row moves -- ``mem_mib`` is the allocated memory, which
+        a stopped guest keeps.
+        """
         statuses[vmid] = status
         row = vms.get(vmid)
-        if row is None:
-            return
-        running = status == "running"
-        row["status"] = status
-        row["pid"] = vmid + 1000 if running else None
-        row["mem_mib"] = self._qemu_mem_mib(configs.get(vmid, {})) if running else 0.0
+        if row is not None:
+            row["status"] = status
 
     def manage_qemu_vm(self, cmd: QemuCommand, elevated: bool = False) -> None:
         """Mirror one ``qm`` descriptor into the selected identity's guest state.
 
-        Every action keeps the four stores consistent, because the module's
-        facts are four separate reads of the same guest: ``QemuVms`` lists,
-        ``QemuVmStatus`` powers, ``QemuVmConfig`` configures and
-        ``QemuVmSnapshots`` snapshots. ``create`` and ``clone`` register a
-        stopped guest with ``qm``'s own defaults (``cores=1``, ``memory=512``,
-        a ``vmbr0`` ``net0``) plus the requested options; a clone drops the
-        internal snapshot keys and the ``template`` flag and renames its
-        disks, exactly as ``clone_vm`` does. ``template`` writes the flag
-        ``qm config`` prints (and, on a real node, converts the volumes to base
-        images); ``cloudinit_update`` rewrites the seed volume no fact prints,
-        so it leaves the stores alone. ``destroy`` removes all four
-        entries -- ``--purge`` only decides whether backups and templates go
-        too, and the simulation tracks neither. An unknown guest changes
-        nothing, which is how ``qm`` answers (it dies), so a test that wants
-        to see an operation refuse does seed the seams itself.
+        Every action keeps the five stores consistent, because the module's
+        facts are separate reads of the same guest: ``QemuVms`` lists,
+        ``QemuVmStatus`` powers, ``QemuVmConfig`` configures,
+        ``QemuVmLock`` locks and ``QemuVmSnapshots`` snapshots. ``create`` and
+        ``clone`` register a stopped, unlocked guest with ``qm``'s own defaults
+        (``cores=1``, ``memory=512``, a ``vmbr0`` ``net0``) plus the requested
+        options; a clone drops the internal snapshot keys, the ``lock`` key and
+        the ``template`` flag and renames its disks, exactly as ``clone_vm``
+        does. ``template`` writes the flag ``qm config`` prints (and, on a real
+        node, converts the volumes to base images); ``suspend`` parks a guest as
+        ``suspended`` (or as ``stopped`` for the to-disk form, whose RAM has
+        been written out); ``unlock`` drops the lock entry; ``wait`` only blocks
+        on a real node, so it changes nothing here; ``cloudinit_update``
+        rewrites the seed volume no fact prints, so it leaves the stores alone.
+        ``destroy`` removes every entry -- ``--purge`` only decides whether
+        backups and templates go too, and the simulation tracks neither. An
+        unknown guest changes nothing, which is how ``qm`` answers (it dies), so
+        a test that wants to see an operation refuse does seed the seams itself.
         """
-        vms, statuses, configs, snapshots = self._qemu_stores(elevated)
+        vms, statuses, configs, snapshots, locks = self._qemu_stores(elevated)
         vmid = cmd.vmid
         options = dict(cmd.options)
         if cmd.action == "create":
@@ -5813,12 +5864,13 @@ class SimulatedHost(Host):
             config.setdefault("net0", "virtio,bridge=vmbr0")
             configs[vmid] = config
             snapshots[vmid] = []
+            locks.pop(vmid, None)
             vms[vmid] = {
+                "node": self.qemu_local_node,
                 "name": config.get("name") or f"VM {vmid}",
                 "status": "stopped",
-                "mem_mib": 0.0,
+                "mem_mib": self._qemu_mem_mib(config),
                 "bootdisk_gib": self._qemu_bootdisk_gib(config),
-                "pid": None,
             }
             statuses[vmid] = "stopped"
             return
@@ -5848,17 +5900,18 @@ class SimulatedHost(Host):
                     for key, value in config.items()
                 }
             configs[new_id] = config
+            locks.pop(new_id, None)
             # A full clone carries no snapshot tree; a linked clone follows the
             # template, which is the only guest that can be cloned that way.
             snapshots[new_id] = (
                 [] if options.get("full") == "1" else list(snapshots.get(vmid, []))
             )
             vms[new_id] = {
+                "node": self.qemu_local_node,
                 "name": config.get("name") or f"VM {new_id}",
                 "status": "stopped",
-                "mem_mib": 0.0,
+                "mem_mib": self._qemu_mem_mib(config),
                 "bootdisk_gib": self._qemu_bootdisk_gib(config),
-                "pid": None,
             }
             statuses[new_id] = "stopped"
             return
@@ -5867,14 +5920,30 @@ class SimulatedHost(Host):
             statuses.pop(vmid, None)
             configs.pop(vmid, None)
             snapshots.pop(vmid, None)
+            locks.pop(vmid, None)
             return
         config = configs.get(vmid)
         if config is None:
             return
         if cmd.action in {"start", "reboot", "resume"}:
-            self._qemu_power(vmid, "running", vms, statuses, configs)
+            self._qemu_power(vmid, "running", vms, statuses)
         elif cmd.action in {"stop", "shutdown"}:
-            self._qemu_power(vmid, "stopped", vms, statuses, configs)
+            self._qemu_power(vmid, "stopped", vms, statuses)
+        elif cmd.action == "suspend":
+            # Suspend-to-RAM parks the guest; suspend-to-disk has written its
+            # RAM out, so the guest it leaves behind is stopped.
+            self._qemu_power(
+                vmid,
+                "stopped" if options.get("todisk") == "1" else "suspended",
+                vms,
+                statuses,
+            )
+        elif cmd.action == "unlock":
+            locks.pop(vmid, None)
+        elif cmd.action == "wait":
+            # ``qm wait`` blocks until the guest stops; the simulated guest is
+            # already at whatever state the test seeded, so nothing to do.
+            pass
         elif cmd.action == "set":
             for key, value in options.items():
                 config[key] = self._qemu_drive_value(vmid, key, value)
@@ -5888,13 +5957,27 @@ class SimulatedHost(Host):
                 grown = current + _parse_size(cmd.size)
                 config[drive] = _drive_size_set(value, grown)
         elif cmd.action == "disk_unlink":
-            config.pop(cmd.drive or "", None)
+            drive = cmd.drive or ""
+            value = config.pop(drive, None)
+            # ``qm`` only deletes the volume with ``--force 1``; without it the
+            # unlink just drops the drive key and parks the volume under the
+            # next free ``unusedN`` entry. An ``unusedN`` unlink always removes
+            # physically, which is what the CLI documents.
+            if (
+                value is not None
+                and options.get("force") != "1"
+                and not drive.startswith("unused")
+            ):
+                index = 0
+                while f"unused{index}" in config:
+                    index += 1
+                config[f"unused{index}"] = value
         elif cmd.action == "template":
             config["template"] = "1"
         elif cmd.action == "cloudinit_update":
             # Regenerating the seed rewrites the guest's own cloud-init volume;
             # no ``qm`` fact prints that volume's inputs, so there is nothing
-            # for the four stores to record.
+            # for the guest stores to record.
             pass
         elif cmd.action == "snapshot":
             names = snapshots.setdefault(vmid, [])
@@ -5917,11 +6000,11 @@ class SimulatedHost(Host):
                 "running" if options.get("start") == "1" else "stopped",
                 vms,
                 statuses,
-                configs,
             )
         row = vms.get(vmid)
         if row is not None:
             row["name"] = config.get("name") or f"VM {vmid}"
+            row["mem_mib"] = self._qemu_mem_mib(config)
             row["bootdisk_gib"] = self._qemu_bootdisk_gib(config)
 
     def install_apt_repo_file(self, spool: str, dest: str) -> None:

@@ -5,7 +5,9 @@ command-line tools: `qm` (from the `qemu-server` package) for guests and `pvesh`
 for the cluster REST API. It reconciles a guest's existence, its clone from a
 template, its power state, its configuration keys, one of its drives, its
 snapshots, the snapshot position it occupies and its conversion into a template,
-it regenerates a guest's cloud-init seed, and it lists what the node holds.
+it suspends a guest with `qm suspend` and waits for one to stop with `qm wait`, it
+clears a stale lock with `qm unlock`, it regenerates a guest's cloud-init seed,
+and it lists the whole cluster's guests.
 
 The module runs **on the Proxmox node itself** — it does not install Proxmox,
 does not manage storage, SDN or pools, and does not speak HTTPS to the API
@@ -14,20 +16,32 @@ endpoint (`ProxmoxAPI`-style token auth is a connector, not a namespace module).
 non-root login needs `sudo=True` (or the inventory's `su`/`doas` equivalent) on
 every fact read and operation here.
 
+Every `qm` command still acts on the node it runs on, so the inventory is the
+*cluster's* while the per-guest reads are the *node's*. A guest that lives on
+another member is therefore listed and then refused: every operation asked to
+manage one raises and names the node that holds it, because `qm create` is
+cluster-unique and a destroy that reported "already gone" while the guest kept
+running elsewhere would be the one failure an operator could not see.
+
 ::: reemote.modules.qm.qm
     options:
       show_root_heading: false
       members:
         - QemuVm
         - QemuVms
+        - QemuLocalNode
         - QemuVmStatus
         - QemuVmConfig
+        - QemuVmLock
         - QemuVmSnapshots
         - QemuNextVmId
         - QemuCommand
         - vm
         - clone
         - state
+        - suspend
+        - wait
+        - unlock
         - config
         - disk
         - snapshot
@@ -41,14 +55,28 @@ every fact read and operation here.
 
 ## Facts
 
-`QemuVms` is the node inventory — one `QemuVm` record per VMID, read from the
-six padded columns of `qm list` (`%10s %-20s %-10s %-10s %12s %-10s`). The row is
-matched from both ends rather than split, because `NAME` is padded to twenty
-columns and Proxmox's own default name for an unnamed guest, `VM <vmid>`,
-carries an interior space. `mem_mib` and `bootdisk_gib` are the columns verbatim
-(a stopped guest reports `0` memory and `0` for the PID, which the fact normalizes
-to `None`), and an empty table is `{}` — `qm list` exits before printing the
-header when the node holds no guest.
+`QemuVms` is the cluster's guest inventory — one `QemuVm` record per VMID, read
+from `pvesh get /cluster/resources --type vm --output-format json`. `qm list`
+answers for the local node alone (`vmlist` is a per-node call), so a guest on
+another member read as absent: a create over its VMID collided at send time and a
+destroy reported success while the guest kept running. VMIDs are cluster-unique,
+so the dict stays keyed by VMID and each record carries the `node` that runs the
+guest, the coarse `running`/`stopped` status, the allocated memory (`maxmem`) and
+the boot disk (`maxdisk`). Both sizes are what the guest is *configured* with, so
+a stopped guest still reports them — unlike `qm list`, whose memory column reads
+`0` until the guest runs — and no record carries a QEMU pid, because a process id
+means nothing outside the node that owns it. `--type vm` lists containers too, so
+only `qemu` rows are kept, and `pvesh` prints `[]` for a cluster with no guest: a
+blank answer raises rather than reading as an empty cluster.
+
+`QemuLocalNode` is the other half: `pvesh get /cluster/status` marks the node
+whose `pveshd` answered with `local: 1`, and that name is what a record's `node`
+has to match for a `qm` command here to reach the guest. A standalone node
+answers with its own single, local entry, so the rule holds with no cluster at
+all. The per-node reads behind the operations (`qm status`, `qm config`,
+`qm listsnapshot`) answer nothing both for a guest that does not exist and for
+one that lives elsewhere, which is why every operation asks the inventory first
+and refuses a remote guest by the name of the node that holds it.
 
 `QemuVmStatus` reads the single `status: <qmpstatus>` line of `qm status <vmid>`,
 which is the runtime truth the power reconciliation needs and is a finer
@@ -71,7 +99,9 @@ guest is reconciled key by key against `QemuVmConfig`, so an option spelled
 differently than the node renders it re-applies on every run — which is why drive
 sizing is `qm.disk`'s job. `qm.clone` issues one `qm clone` only when the target
 VMID is unclaimed, resolving the source by VMID or unique name, and refuses a
-duplicate `--name` and a self-clone up front.
+duplicate `--name`, a self-clone and a source on another node — which it could
+not read — up front. Both guards are cluster-wide: `qm create` and `qm clone`
+are the two requests that would otherwise collide with a guest they cannot see.
 
 `qm.state` maps the reported status to `start`, `resume`, `shutdown`, `stop` or
 `reboot`: a `suspended` guest is resumed (`qm start` refuses one with saved RAM)
@@ -81,10 +111,12 @@ migrating one; `force=True` picks `qm stop`. `qm.config` folds the drifted keys 
 the deleted ones into a single `qm set <vmid> --key value --delete key,...`.
 `qm.disk` attaches a volume with `qm set`, grows a drive by the *difference*
 between the requested absolute total and the stored `size=` (`qm disk resize
-<vmid> <drive> +16G`), and unlinks with `qm disk unlink --idlist`; shrinking
-raises, because `qm resize` cannot express it. `qm.snapshot` and `qm.rollback`
-converge on `QemuVmSnapshots` and on the read-only `parent` key `qm config`
-prints, so a repeat rollback is a no-op instead of a second teardown.
+<vmid> <drive> +16G`), and unlinks with `qm disk unlink --idlist <drive> --force
+1`, which is the only form that deletes the volume — without `--force` the tool
+merely drops the drive key and parks the volume under `unusedN`, freeing
+nothing; shrinking raises, because `qm resize` cannot express it. `qm.snapshot`
+and `qm.rollback` converge on `QemuVmSnapshots` and on the read-only `parent` key
+`qm config` prints, so a repeat rollback is a no-op instead of a second teardown.
 
 `qm.template` converts a stopped guest with `qm template`, the API endpoint that
 also turns the guest's volumes into base images — the step that lets a linked
