@@ -104,10 +104,9 @@ carries the release codename, which is why the pass opens with the same
 Two halves of the demo are deliberately not mirrored. ``DEPENDENCY_PACKAGES``
 (``apt-transport-https``, ``ca-certificates``, ``python3-debian``) are stock
 distro packages the host may well have had anyway, so leaving them installed is
-the honest reading of "same state" -- the same call the ``nodejs`` example
-makes. And the purge is irreversible: the role removes *other* PHP versions, and
-no teardown can know which ones were there. The repository goes, the purge
-stays.
+the honest reading of "same state". And the purge is irreversible: the role
+removes *other* PHP versions, and no teardown can know which ones were there.
+The repository goes, the purge stays.
 """
 
 import asyncio

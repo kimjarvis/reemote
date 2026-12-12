@@ -113,7 +113,7 @@
 #   to ``item not in solr_cores_current.content`` (the role never parsed the
 #   JSON's ``status`` keys), and ``become_user: solr`` on the two core
 #   commands becomes ``sudo -u solr`` inside the elevated act (the
-#   minio/postgresql precedent), the two commands ``&&``-chained into the
+#   postgresql precedent), the two commands ``&&``-chained into the
 #   task sequence Ansible ran.
 # * D10: ``trim-fat.yml``'s workspace cleanup (the tarball and the extracted
 #   directory, under ``/root`` by default) becomes one ``rm -f``/``rm -rf``

@@ -74,8 +74,8 @@ inventory is therefore skipped: upstream has no Alpine support to migrate.
 On the EL side the ``nut-client`` name comes from EPEL. The role does not enable
 a repository -- upstream never does -- so this script composes the shipped
 :func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``nut_client`` on RedHat
-hosts (the ``elasticsearch_curator`` example's pattern) and the package
-resolves. The composed repository is the one thing the undo pass leaves in
+hosts and the package resolves. The composed repository is the one thing the
+undo pass leaves in
 place: ``epel-release`` is a package the host may well have had before the demo,
 and the other examples that need EPEL bring it up at their own boundary too.
 

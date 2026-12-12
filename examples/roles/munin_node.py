@@ -90,8 +90,7 @@ returns before its first ``yield`` and appears in no wave.
 already installed (its README points at ``geerlingguy.repo-epel``) and only scopes
 the install with ``enablerepo=epel``. This script does not assume it: it composes
 the shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of this one on
-RedHat hosts (the ``elasticsearch_curator`` example's pattern), so the demo run
-installs the repository itself.
+RedHat hosts, so the demo run installs the repository itself.
 
 **This role opens a monitoring port.** munin-node binds ``*:4949`` by default, and
 every ``allow``/``cidr_allow`` line is an access grant to the system statistics

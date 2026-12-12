@@ -66,8 +66,8 @@ The PHP half is the one prerequisite a bare host does not already carry (issue
 #120 item 3: a fresh Ubuntu 26.04 has no ``php`` on the path, and the role's
 installer run dies with ``php: command not found``), so ``deploy`` leads the
 Ubuntu branch with an ``apt.packages`` request for the CLI plus the extensions
-the demonstrated global package and Composer's own downloader need, exactly
-like the ``nodejs`` example leads with ``npm``. ``phpunit/phpunit`` requires
+the demonstrated global package and Composer's own downloader need.
+``phpunit/phpunit`` requires
 ``ext-dom``, ``ext-xmlwriter`` and ``ext-mbstring``, and the require action's
 dist download goes through ``ZipDownloader``, which wants ``ext-zip`` or an
 external ``unzip``/``7z`` -- and reports ``The zip extension and unzip/7z

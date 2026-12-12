@@ -60,7 +60,7 @@ pip install reemote           # no extra: no Jinja2, no PyYAML
 ```
 
 This role needs **no** `reemote[templates]` extra: it ships no template and
-reads no YAML (the `php`/`nodejs` precedent). SSH access with the key named in
+reads no YAML (the `php` precedent). SSH access with the key named in
 each `connection`, and passwordless sudo (or a `privilege` section): every
 request carries `sudo=True`. The `PythonVersion` barrier reads the target's own
 `python3`, which the apt pip package depends on anyway.
@@ -215,8 +215,7 @@ Four rules are load-bearing:
   distinct.
 * **The marker path follows the barrier, not a constant.** The Ubuntu target's
   marker lives at `/usr/lib/python3.<minor>/EXTERNALLY-MANAGED`, and `<minor>`
-  varies by release — which is why this role keeps a `fact` barrier that
-  `nodejs` (zero barriers) does not.
+  varies by release — which is why this role keeps a `fact` barrier.
 
 A host whose `family` is not `"Ubuntu"` returns before its first `yield`: no
 requests, no barriers, no report lines — the CentOS entries in a shared

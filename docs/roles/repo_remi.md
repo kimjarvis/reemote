@@ -66,9 +66,9 @@ on a bare EL host with `Failed dependencies: epel-release = 9 is needed by
 remi-release-9.9-1.el9.remi.noarch`. The role never installs a second
 repository — upstream's `dependencies` are empty and its README puts the same
 requirement as advice — so the example composes the shipped
-[`repo_epel`](repo_epel.md) role ahead of it (the `elasticsearch_curator`
-example's pattern). A host whose distribution already ships an `epel.repo`
-from an alternative package is covered by that package's own `Provides:`
+[`repo_epel`](repo_epel.md) role ahead of it. A host whose distribution already
+ships an `epel.repo` from an alternative package is covered by that package's
+own `Provides:`
 (AlmaLinux 10's `epel-release-almalinux-altarch` provides `epel-release = 10`),
 and `repo_epel` does nothing there beyond tuning `enabled=`.
 

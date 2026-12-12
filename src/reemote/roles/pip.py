@@ -37,7 +37,7 @@
 #
 # No template engine is needed: the role ships no template and reads no YAML, so
 # this module never imports :mod:`reemote.roles._render` and needs no
-# ``reemote[templates]`` extra (the ``php``/``nodejs`` precedent).
+# ``reemote[templates]`` extra (the ``php`` precedent).
 #
 # Deviations from the Ansible role, all deliberate:
 #

@@ -443,7 +443,7 @@ async def test_off_target_alpine_host_is_never_touched():
 
 
 async def test_dry_preview_plans_the_whole_wave_and_applies_nothing():
-    """Barrier-free means the dry pass plans the entire wave (the git/nodejs case).
+    """Barrier-free means the dry pass plans the entire wave (the git case).
 
     There is no barrier to park on, so every request is planned -- and none
     applied: the host's stores stay exactly as seeded.

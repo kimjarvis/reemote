@@ -87,7 +87,7 @@ On RedHat, Exim is an EPEL package and this role installs no repository -- the
 whole EL install relies on the ``exim`` RPM living under ``@epel``, which a bare
 EL host has never enabled. This script composes the shipped
 :func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``exim`` on RedHat
-hosts (the ``elasticsearch_curator``/``clamav`` pattern), so a reader who runs
+hosts (the ``clamav`` pattern), so a reader who runs
 only this example gets the repository and the mailer in one pass.
 
 Sharing the demo host

@@ -24,7 +24,7 @@ and a run is one `run_waves` pass. The Ansible role's task list *is* that single
 deploy, and the one variable `include_vars` brings in is `SambaVars`.
 
 This is the corpus's **barrier-free** role (design doc §18.13, the sibling of
-`git` and `nodejs`): every input is a resolved variable or a frozen constant, so
+`git`): every input is a resolved variable or a frozen constant, so
 the stream carries no `fact`, no `act`, no `checkpoint` and no `control` — one
 wave holding two requests, on either pass, on either family. The stream is:
 

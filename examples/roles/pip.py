@@ -69,7 +69,7 @@ Installing and running
 ----------------------
 
 The role needs no extra: it renders no template and reads no YAML (the
-``php``/``nodejs`` precedent). Run it with::
+``php`` precedent). Run it with::
 
     uv run python examples/roles/pip.py
 

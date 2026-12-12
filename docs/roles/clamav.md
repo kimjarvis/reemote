@@ -115,9 +115,8 @@ ClamAV CDN. On RHEL-family hosts the whole quartet ships from EPEL — none of t
 four names is in the CentOS Stream 9 base set, so a bare EL host answers the
 install with `Unable to find a match`. Upstream's `setup-RedHat.yml` has no repo
 task and neither does the role, so the example composes the shipped
-[`repo_epel`](repo_epel.md) role ahead of it (the `elasticsearch_curator`
-example's pattern); a site that enables the repository by other means does not
-need the composition. Two of the four requested names are
+[`repo_epel`](repo_epel.md) role ahead of it; a site that enables the repository
+by other means does not need the composition. Two of the four requested names are
 not RPM names there: `dnf` reaches `clamav-update` through the `clamav-freshclam`
 package and `clamav-scanner-systemd` through `clamd` (`Provides:`, issue #76), and
 it is `clamd` that ships the `clamd@.service` template unit whose instance name
@@ -216,8 +215,8 @@ to a one-line stderr message and exit 1.
 
 The runner also composes the EPEL prerequisite: on a RedHat-family host
 `scoped("epel", repo_epel(epel_vars))` runs ahead of the role, because the
-quartet only resolves once the repository exists (the `elasticsearch_curator`
-example's pattern). That splits where the `dry` preview parks: the Ubuntu host
+quartet only resolves once the repository exists. That splits where the `dry`
+preview parks: the Ubuntu host
 plans the package request and stops on `barrier: packages installed → unknown
 until run`, while the RedHat hosts reach the composed role's own
 `LinuxDistribution` read first and park there, one barrier earlier. Nothing is

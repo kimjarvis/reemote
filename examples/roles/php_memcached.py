@@ -80,10 +80,10 @@ cause -- what the composition below answers is the documented prerequisite, not
 the sweep. The role does not enable a repository (upstream never does; it only
 offers ``php_enablerepo`` to *scope* a transaction), so this script composes the
 shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of
-``php_memcached`` on RedHat hosts (the ``elasticsearch_curator`` example's
-pattern) and the name resolves. A host that already carries
-``/etc/yum.repos.d/epel.repo`` from its own release package is ``repo_epel``'s
-own skip case: nothing is installed there, only the ``enabled=`` toggle runs.
+``php_memcached`` on RedHat hosts and the name resolves. A host that already
+carries ``/etc/yum.repos.d/epel.repo`` from its own release package is
+``repo_epel``'s own skip case: nothing is installed there, only the ``enabled=``
+toggle runs.
 
 **Shared demo hosts.** The upstream role's notify runs its two handlers, and
 the model defaults restart the webserver unit -- ``apache2`` on Ubuntu,

@@ -150,7 +150,7 @@ Two halves of the demo are deliberately left alone. ``/usr/share/man/man1`` is t
 packaging's own directory, which the Debian arm only re-creates when a chroot-like
 host has lost it -- removing it would take other packages' man pages with it. And
 the service needs no request of its own: ``rabbitmq-server``'s postrm stops and
-disables it, exactly as the ``nodejs`` example reasons.
+disables it.
 """
 
 import asyncio

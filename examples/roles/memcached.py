@@ -96,7 +96,7 @@ What the pass leaves is what the daemon owns rather than the role: the
 ``memcached`` user, ``/var/log/memcached.log`` and the statistics under
 ``/var/run``. The unit goes with the package -- dpkg's prerm and the rpm
 scriptlet both stop and disable it -- so the pass issues no ``systemd.service``
-request of its own, the same reading the ``nodejs`` example makes.
+request of its own.
 """
 
 import asyncio

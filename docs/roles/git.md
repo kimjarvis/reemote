@@ -34,11 +34,11 @@ declares Fedora, Debian and Ubuntu), and it has no Alpine path at all — no apk
 task, no `vars/Alpine.yml`, no Alpine platform in `meta`. So Alpine is out of
 scope here too, and an off-target host returns before its first `yield`.
 
-This is the corpus's **cheapest shape** (design doc §18.12) — one notch below
-even `nodejs`, which yields several requests: git yields exactly **one request
-per host**. Nothing needs a read of the machine before the request can be
-built — `git_packages` is a plain variable, not a version-keyed `include_vars`
-table (that dispatch belongs to the scoped-out source branch) — and the role
+This is the corpus's **cheapest shape** (design doc §18.12): git yields exactly
+**one request per host**. Nothing needs a read of the machine before the
+request can be built — `git_packages` is a plain variable, not a version-keyed
+`include_vars` table (that dispatch belongs to the scoped-out source branch) —
+and the role
 ships no handlers, no `register`/`when` outcome reads and no command tasks, so
 there is no `fact`, no `act`, no `checkpoint` and no `control`:
 
@@ -185,9 +185,9 @@ Three rules are load-bearing:
   raises, and nothing is ever half-applied.
 * **The declared `family` is trusted.** There is no `fact(LinuxDistribution)`
   re-check (D4): each request is a pure function of the variables plus the
-  family, so a speculative barrier would only add a wave (the `nodejs`
-  precedent; `java` reads the distribution because its package table is
-  version-keyed, which this role has no equivalent of).
+  family, so a speculative barrier would only add a wave (`java` reads the
+  distribution because its package table is version-keyed, which this role has
+  no equivalent of).
 
 A host whose `family` is neither `"Ubuntu"` nor `"RedHat"` returns before its
 first `yield`: no requests, no barriers, no report lines — the Alpine entries in
@@ -243,7 +243,7 @@ The Alpine host appears in neither tree: no request line, no report record.
 | D1 | The role's two Debian tasks — `apt: update_cache=true cache_valid_time=86400` and the `apt: name={{ git_packages }}` install — fold into ONE `apt.packages(update=True, cache_valid_time=86400)` | on the default path the refresh exists only to serve the install (the `java` precedent). The refresh is gated on the `AptUpdateStamp` fact against the **controller's** UTC clock, and a stale-cache refresh reports `changed=True`, as Ansible's separate update task would |
 | D2 | `git_install_from_source: true` **fails fast at variable resolution** on either family | the build-from-source branch — dependencies, version probe, kernel.org tarball, `make` — is out of the agreed package-install scope; rejecting beats ignoring (the `drush` precedent). Its sub-knobs (`git_version`, `git_install_path`, `workspace`, `git_install_from_source_force_update`, `git_reinstall_from_source`) are not fields either, so `extra="forbid"` rejects them the same way |
 | D3 | `git_enablerepo` is carried as `enablerepo` and is **live only on the RedHat request** | it maps onto `dnf.packages`' additive `enable_repos` spelling (the `apache` precedent) — never `repos=`, which would replace the host's repository set — and an empty value omits the flag exactly like Ansible's `default(omit, true)`. apt has no such option, so the Ubuntu branch ignores the field, faithfully to the role whose Debian task never reads the variable |
-| D4 | The family guard is the body's opening `if` over `TARGET_FAMILIES = ("Ubuntu", "RedHat")` and the declared inventory `family` is trusted — **no `fact(LinuxDistribution)` barrier** | each request is a pure function of the variables plus the family (the `nodejs` precedent); a re-check would add a wave for a read nothing consumes (design doc §18.9). The RedHat target covers the role's RedHat *and* Fedora branches — upstream splits them only inside the scoped-out source path (`vars/RedHat.yml` vs `vars/Fedora.yml`) |
+| D4 | The family guard is the body's opening `if` over `TARGET_FAMILIES = ("Ubuntu", "RedHat")` and the declared inventory `family` is trusted — **no `fact(LinuxDistribution)` barrier** | each request is a pure function of the variables plus the family; a re-check would add a wave for a read nothing consumes (design doc §18.9). The RedHat target covers the role's RedHat *and* Fedora branches — upstream splits them only inside the scoped-out source path (`vars/RedHat.yml` vs `vars/Fedora.yml`) |
 | D5 | Every request carries `sudo=True` explicitly, and variable validation becomes pydantic validation | the role relies on play-level `become`; run-as users/passwords come from the inventory `privilege` section, never from an operation. A bad `packages` entry raises `ValidationError` — a `ValueError`, so the runner maps it — before any host is contacted |
 
 ## 9. Scoped out

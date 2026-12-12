@@ -253,7 +253,7 @@ async def main() -> None:
 
         # Dry preview. With no barrier on this configuration the pass plans
         # the entire single wave and applies nothing -- the honest shape of
-        # a barrier-free role under run_waves (like git and nodejs).
+        # a barrier-free role under run_waves (like git).
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview) ==")
         print(report.tree())

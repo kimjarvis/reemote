@@ -335,12 +335,6 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # are covered by the static hashability scan above, and the package half of
     # the stream by the live sweep run of the script.
     ("examples/roles/rustup.py", "undo_rustup"),
-    # The logstash preflight leads with the plugin-manager probe ``act``: the
-    # broken leftover it purges is read from the host, so a break-at-barrier
-    # drain stops before the family's removal request. Its op literals are
-    # covered by the static hashability scan above, and the full stream by the
-    # live sweep run of the script (issue #107).
-    ("examples/roles/logstash.py", "repair_logstash"),
     # The classic LXC teardown leads with the container listing, because
     # ``lxc-snapshot -L`` exits 1 for a container that is not there at all: the
     # snapshot names it destroys are read from the host, so a break-at-barrier

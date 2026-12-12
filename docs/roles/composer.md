@@ -174,8 +174,7 @@ barrier. The converged rerun below is the real preview, and it is cheap.
 dies with `php: command not found` before its first artifact lands — issue #120
 item 3 on Ubuntu 26.04. The example therefore leads the Ubuntu branch with one
 `apt.packages` request for the CLI and the extensions the demonstrated global
-package and Composer's own downloader need, the `nodejs` example's `npm` lead
-shape, and its undo pass ends
+package and Composer's own downloader need, and its undo pass ends
 with the paired removal. `phpunit/phpunit` requires `ext-dom`, `ext-xmlwriter`
 and `ext-mbstring`, and the require action's dist download goes through
 `ZipDownloader`, which wants `ext-zip` or an external `unzip`/`7z` — and

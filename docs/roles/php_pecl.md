@@ -57,9 +57,8 @@ family agrees on `php-pear`, so the read would be an action with no consequence
 
 No library gap blocked this migration, so none was filed: reemote has no
 command *operation*, so the looped `shell:` task becomes `act(Shell)` barriers —
-the same resolution `logstash`'s `logstash-plugin install` loop and every other
-command-bodied role reached. The `Result` is data, so the body applies
-upstream's own `failed_when` predicate itself.
+the same resolution every other command-bodied role reached. The `Result` is
+data, so the body applies upstream's own `failed_when` predicate itself.
 
 ## 2. Install
 
@@ -281,7 +280,7 @@ the built extension were then restored off the host.
 | D1 | The `include_vars` `with_first_found` chain collapses to one frozen `PECL_PACKAGE` | on both target families the first matching file (`Ubuntu.yml`/`RedHat.yml`) says `php-pear`; the EOL `Debian-8.yml` (`php-pecl`) is unreachable on a target release and is scoped out, reachable instead as the `package` override |
 | D2 | No `LinuxDistribution` barrier | a role that resolved a per-version package name (`php_mysql`) needs the facts; this one's answer is the same string everywhere, so the read would be an action with no consequence |
 | D3 | The generic `package:` module becomes the family's own manager | `apt.packages` on Ubuntu, `dnf.packages` on RedHat, both under the upstream task name `Ensure pecl is installed (if configured)`; the Ansible `when: php_pecl_install_pecl` gate lives at the call site, not on the request |
-| D4 | The extension loop becomes in-stream `act(Shell)` barriers, and the `notify` becomes nothing | reemote has no command *operation*; the role ships no `handlers/main.yml`, so there is no notification set to feed and the acts are simply the tail (the `logstash` precedent) |
+| D4 | The extension loop becomes in-stream `act(Shell)` barriers, and the `notify` becomes nothing | reemote has no command *operation*; the role ships no `handlers/main.yml`, so there is no notification set to feed and the acts are simply the tail |
 | D5 | `changed_when: pecl_result is succeeded` is dropped | Ansible truthiness on the registered dict is always true — the task reported changed on every run. An `act` records no report entry, so nothing reports it; the visible behaviour (the command runs every pass) is unchanged |
 | D6 | `failed_when` becomes the stdout-marker test alone | Ansible's `failed_when` *replaces* the return-code gate: an exit 1 printing `install ok:` succeeded for the play. The body reproduces exactly that predicate and raises `CommandError` otherwise, carrying the real exit status and stderr |
 | D7 | The extension name is shell-quoted | the `yes ''` half is byte-identical; quoting removes a word-splitting hazard for a name the field validator rejects outright anyway |

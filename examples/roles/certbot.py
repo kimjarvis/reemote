@@ -69,7 +69,7 @@ repo on Rocky/AlmaLinux); the ``certbot`` RPM itself comes from EPEL, which
 a bare EL host has never enabled and the role has no repository task for.
 This script therefore composes the shipped
 :func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``certbot`` on RedHat
-hosts (the ``elasticsearch_curator``/``clamav`` pattern), so the RPM resolves
+hosts (the ``clamav`` pattern), so the RPM resolves
 without asking the operator to run EPEL out of band.
 
 ``main`` drives the deploy twice, exactly like an operation example: a

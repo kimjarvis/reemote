@@ -33,7 +33,7 @@ reads back), the ``SystemctlCommand`` arms the service state and enablement,
 and the files mutators the key and config content with full stat rows. The
 bridges are what no simulated command can create: the ``listening_ports``/
 ``tcp_endpoints`` rows the final ``server.wait`` reads (the simulation never
-starts a daemon -- the minio precedent) and the canned key bytes behind the
+starts a daemon) and the canned key bytes behind the
 fetch stub; on RedHat also the ``rpm_gpg_keys`` entry's *keyid* -- the
 ``rpm --import`` stub keys itself by content hash (no OpenPGP parsing), so the
 convergence test rewrites the entry to the pinned ``ELASTIC_KEY_ID`` between
@@ -398,7 +398,7 @@ def seed_redhat(host: SimulatedHost) -> None:
     ``DnfPackages``/``rpm_packages`` stores, no imported key in
     ``rpm_gpg_keys``, no ``.repo`` file or ``/etc/elasticsearch`` content, the
     service neither running nor enabled -- and the same two wait seams, since
-    the simulation never starts a daemon (the minio precedent).
+    the simulation never starts a daemon.
     """
     host.packages = {}
     host.rpm_packages = {}

@@ -28,7 +28,7 @@
 # D2).
 #
 # The stream is **one request per host, no barrier at all** -- the cheapest
-# shape in the corpus, one notch below the barrier-free ``nodejs``:
+# shape in the corpus:
 #
 # 0. Ubuntu: ``apt.packages(packages, update=True, cache_valid_time=86400)`` --
 #    the role's two Debian tasks folded into one request (D1).
@@ -44,8 +44,8 @@
 # tasks -- so there is no ``fact``, no ``act``, no ``checkpoint`` and no
 # ``control``, and the whole role lands in wave 0. Consequences: a ``dry=True``
 # preview has no barrier to park on, so it plans the request and applies
-# nothing (the ``nodejs`` D9 shape), and the declared inventory ``family`` is
-# trusted without a ``LinuxDistribution`` re-check (D4).
+# nothing, and the declared inventory ``family`` is trusted without a
+# ``LinuxDistribution`` re-check (D4).
 #
 # Deviations from the Ansible role, all deliberate:
 #
@@ -73,8 +73,8 @@
 # * D4: the host-family guard is the body's opening ``if`` and the declared
 #   inventory ``family`` is trusted: no ``fact(LinuxDistribution)`` barrier
 #   exists to re-check it, because the request is a pure function of the
-#   variables (the ``nodejs`` precedent; ``java`` reads the distribution only
-#   for its version-keyed vars table, which this role does not have).
+#   variables (``java`` reads the distribution only for its version-keyed vars
+#   table, which this role does not have).
 # * D5: every request carries ``sudo=True`` explicitly (the role relies on
 #   play-level ``become``); run-as users/passwords come from the inventory
 #   ``privilege`` section, never from an operation. Variable validation becomes

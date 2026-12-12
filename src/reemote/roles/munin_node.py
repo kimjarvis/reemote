@@ -58,9 +58,9 @@
 #   optional fields that win over the family default when set.
 # * D5 -- ``copy: src=`` named a file under the role's own ``files/`` directory.
 #   A library role has no such directory, so :attr:`MuninPlugin.src` is a
-#   *controller-side path* the body reads while it builds the plan (the logstash
-#   SSL-pair precedent). A missing file therefore raises ``FileNotFoundError``
-#   before any host is contacted, not mid-deploy.
+#   *controller-side path* the body reads while it builds the plan. A missing
+#   file therefore raises ``FileNotFoundError`` before any host is contacted,
+#   not mid-deploy.
 # * D6 -- ``item.plugin | default(item.name)`` fires only when ``plugin`` is
 #   *undefined*, so an explicit empty string would have linked against the
 #   plugin directory itself. An empty :attr:`MuninPlugin.plugin` is rejected by

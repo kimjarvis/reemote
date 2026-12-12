@@ -516,7 +516,7 @@ async def test_dry_preview_plans_the_whole_wave(canned_fetch):
 
     The control-side fetch fires in the preview -- the operation needs the bytes
     to plan the spool -- while no command is applied, so the host keeps its
-    pre-state exactly (the nodejs/helm precedent).
+    pre-state exactly.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)

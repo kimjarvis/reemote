@@ -22,7 +22,7 @@
 # not scope.
 #
 # The stream is **one wave and no barriers** -- the simplest shape in the corpus
-# alongside ``git`` and ``nodejs``:
+# alongside ``git``:
 #
 # 0. :func:`install` and :func:`start_service` -- the family's package install,
 #    then the started-and-enabled unit. Nothing is read back: the package lists

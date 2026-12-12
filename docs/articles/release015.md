@@ -43,7 +43,7 @@ Thirty-two of the fifty-two namespaces under `reemote.modules` are new since rel
 
 ## Roles
 
-Each of the seventy-one roles is a library module under `reemote.roles`.  Each row names the Ansible role the port migrated.
+Each of the sixty-six roles is a library module under `reemote.roles`.  Each row names the Ansible role the port migrated.
 
 | Role | What it does | Adapted from Ansible role |
 | --- | --- | --- |
@@ -61,13 +61,11 @@ Each of the seventy-one roles is a library module under `reemote.roles`.  Each r
 | [dotfiles](https://reemote.org/roles/dotfiles/) | Clones a dotfiles repository and symlinks configuration into the user's home. | [`geerlingguy.dotfiles`](https://github.com/geerlingguy/ansible-role-dotfiles) |
 | [drush](https://reemote.org/roles/drush/) | Installs Drush, the Drupal command-line shell. | [`geerlingguy.drush`](https://github.com/geerlingguy/ansible-role-drush) |
 | [elasticsearch](https://reemote.org/roles/elasticsearch/) | Installs and configures Elasticsearch from the Elastic repository. | [`geerlingguy.elasticsearch`](https://github.com/geerlingguy/ansible-role-elasticsearch) |
-| [elasticsearch_curator](https://reemote.org/roles/elasticsearch_curator/) | Installs and configures Elasticsearch Curator, with one cron job per action. | [`geerlingguy.elasticsearch-curator`](https://github.com/geerlingguy/ansible-role-elasticsearch-curator) |
 | [exim](https://reemote.org/roles/exim/) | Installs and configures the Exim mail transfer agent. | [`geerlingguy.exim`](https://github.com/geerlingguy/ansible-role-exim) |
 | [firewall](https://reemote.org/roles/firewall/) | Configures an iptables firewall and its rules through a rendered script. | [`geerlingguy.firewall`](https://github.com/geerlingguy/ansible-role-firewall) |
 | [fluentd](https://reemote.org/roles/fluentd/) | Installs and configures Fluentd through the td-agent package. | [`geerlingguy.fluentd`](https://github.com/geerlingguy/ansible-role-fluentd) |
 | [git](https://reemote.org/roles/git/) | Installs Git from the operating system packages. | [`geerlingguy.git`](https://github.com/geerlingguy/ansible-role-git) |
 | [github_users](https://reemote.org/roles/github_users/) | Manages Linux users and their authorized SSH keys from GitHub. | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) |
-| [gitlab](https://reemote.org/roles/gitlab/) | Installs and configures the GitLab CE omnibus package. | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) |
 | [glusterfs](https://reemote.org/roles/glusterfs/) | Installs GlusterFS and configures its storage service. | [`geerlingguy.glusterfs`](https://github.com/geerlingguy/ansible-role-glusterfs) |
 | [go](https://reemote.org/roles/go/) | Installs the Go toolchain from a checksum-pinned release tarball. | [`geerlingguy.go`](https://github.com/geerlingguy/ansible-role-go) |
 | [haproxy](https://reemote.org/roles/haproxy/) | Installs and configures the HAProxy load balancer. | [`geerlingguy.haproxy`](https://github.com/geerlingguy/ansible-role-haproxy) |
@@ -78,15 +76,12 @@ Each of the seventy-one roles is a library module under `reemote.roles`.  Each r
 | [kibana](https://reemote.org/roles/kibana/) | Installs and configures Kibana from the Elastic repository. | [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana) |
 | [kubectl](https://reemote.org/roles/kubectl/) | Installs the kubectl Kubernetes command-line tool. | [`andrewrothstein.kubectl`](https://github.com/andrewrothstein/ansible-kubectl) |
 | [kubernetes](https://reemote.org/roles/kubernetes/) | Installs and bootstraps a Kubernetes control plane or node. | [`geerlingguy.kubernetes`](https://github.com/geerlingguy/ansible-role-kubernetes) |
-| [logstash](https://reemote.org/roles/logstash/) | Installs and configures the Logstash log pipeline. | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) |
 | [mailhog](https://reemote.org/roles/mailhog/) | Installs MailHog and its mhsendmail command for testing email. | [`geerlingguy.mailhog`](https://github.com/geerlingguy/ansible-role-mailhog) |
 | [memcached](https://reemote.org/roles/memcached/) | Installs and configures the Memcached caching service. | [`geerlingguy.memcached`](https://github.com/geerlingguy/ansible-role-memcached) |
-| [minio](https://reemote.org/roles/minio/) | Installs and runs MinIO object storage, with buckets and mirror units. | [`wezhai/minio`](https://github.com/wezhai/ansible-minio) |
 | [munin_node](https://reemote.org/roles/munin_node/) | Installs and configures the Munin node monitoring agent. | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) |
 | [nfs](https://reemote.org/roles/nfs/) | Installs NFS server tools and configures the shared exports. | [`geerlingguy.nfs`](https://github.com/geerlingguy/ansible-role-nfs) |
 | [nginx](https://reemote.org/roles/nginx/) | Installs and configures the nginx web server with virtual hosts. | [`geerlingguy.nginx`](https://github.com/geerlingguy/ansible-role-nginx) |
 | [node_exporter](https://reemote.org/roles/node_exporter/) | Installs and runs the Prometheus node_exporter metrics agent. | [`geerlingguy.node_exporter`](https://github.com/geerlingguy/ansible-role-node_exporter) |
-| [nodejs](https://reemote.org/roles/nodejs/) | Installs Node.js and npm from the NodeSource repository. | [`geerlingguy.nodejs`](https://github.com/geerlingguy/ansible-role-nodejs) |
 | [ntp](https://reemote.org/roles/ntp/) | Installs and configures an NTP time synchronization daemon. | [`geerlingguy.ntp`](https://github.com/geerlingguy/ansible-role-ntp) |
 | [nut_client](https://reemote.org/roles/nut_client/) | Installs and configures the Network UPS Tools client. | [`geerlingguy.nut_client`](https://github.com/geerlingguy/ansible-role-nut_client) |
 | [packer](https://reemote.org/roles/packer/) | Installs Packer, HashiCorp's machine image builder. | [`geerlingguy.packer`](https://github.com/geerlingguy/ansible-role-packer) |

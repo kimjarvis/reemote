@@ -97,8 +97,7 @@ EPEL, exactly as the upstream task's ``enablerepo: epel`` does -- upstream assum
 the repository is already configured (its README points at
 ``geerlingguy.repo-epel``). This script does not assume it: it composes the
 shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``security`` on
-RedHat hosts, so the demo run installs the repository itself (the
-``elasticsearch_curator`` example's pattern).
+RedHat hosts, so the demo run installs the repository itself.
 
 Undoing the demo
 ----------------

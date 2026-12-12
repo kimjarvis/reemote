@@ -244,7 +244,7 @@ both sudoers lists empty. The `ubuntu`, `web1` and `web2` entries are all target
 `alpine` is the silent one. The runner also composes the EPEL prerequisite: on a
 RHEL-family host `scoped("epel", repo_epel(epel_vars))` runs ahead of the role,
 because the role's `--enablerepo=epel` Fail2Ban request needs the repository to
-exist (the `elasticsearch_curator` example's pattern).
+exist.
 
 The `dry=True` pass is a one-wave preview: it plans the entire configure stage,
 parks on the `checkpoint("configure done")` barrier and stops (`barrier: configure

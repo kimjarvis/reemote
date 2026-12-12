@@ -15,9 +15,8 @@ This is the corpus's simplest stream, and most of what these tests assert is
 * **one wave, zero barriers, on both families** -- the role reads nothing back
   and notifies nothing, so ``barriers(report) == []`` and
   ``waves(report) == [0]`` on the installing pass, on the converged rerun and on
-  the RedHat branch too. ``git`` and ``nodejs`` are the only other roles this
-  quiet, and they earn it the same way: every input is a resolved variable or a
-  frozen constant.
+  the RedHat branch too. ``git`` earns its quiet the same way: every input is a
+  resolved variable or a frozen constant.
 * **no checkpoint** (deviation D3) -- ``handlers/main.yml`` ships ``restart smb``
   but no task notifies it, so Ansible never runs it and the migration carries no
   notification set, no ``Restart smb (handler)`` line and no barrier to report
@@ -256,7 +255,7 @@ async def test_one_stream_is_a_single_wave_with_no_barriers():
     Ansible ran ``include_vars`` and two tasks and then flushed a handler that
     nobody had notified. Here the stream is one wave carrying exactly the two
     requests, and ``barriers`` is empty on both the installing pass and the
-    converged rerun -- the role is barrier-free like ``git`` and ``nodejs``.
+    converged rerun -- the role is barrier-free like ``git``.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)

@@ -23,7 +23,7 @@ This is the corpus's **pure request wave**: the whole seven-task list needs no
 read of the machine at all, because every Ansible `when` here — the per-user
 group gate, the profile gate, the skip-missing key loop — is a function of the
 variables, not of remote state. The body yields only `op()` requests, so even a
-`dry=True` pass plans the entire wave (like `git` and `nodejs`), and the one
+`dry=True` pass plans the entire wave (like `git`), and the one
 barrier that exists, a `fact(Users)` snapshot, appears *only* when a user
 combines `update_password: on_create` with a password (deviation D4).
 

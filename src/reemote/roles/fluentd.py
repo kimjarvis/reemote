@@ -103,10 +103,9 @@
 # * ``gem: name=... executable=... state=...`` ``with_items`` over
 #   ``fluentd_plugins`` maps to one ``gem.packages`` request per item (D9) -- the
 #   reemote ``gem`` operation covers the Ansible ``gem`` module's
-#   ``executable``/``user_install``/version-pin surface, and (unlike logstash's
-#   command-task plugins) records a real changed/unchanged report entry. A bare
-#   string item is a present install of that name; a dict carries
-#   ``name``/``version``/``state``.
+#   ``executable``/``user_install``/version-pin surface, and records a real
+#   changed/unchanged report entry. A bare string item is a present install of
+#   that name; a dict carries ``name``/``version``/``state``.
 # * ``service: name={{ fluentd_service_name }}`` becomes ``systemd.service`` (D10)
 #   with the running/enabled axes fact-gated and the restarted/reloaded verbs
 #   stateless, faithful to Ansible's service module; the service name is a variable

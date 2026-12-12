@@ -119,8 +119,8 @@ section): every request carries `sudo=True`. Each family needs its own manager
 dependency is what upstream's own setup file installs first. On RedHat the
 vendor `varnish` RPM additionally needs `libjemalloc.so.2`, which only EPEL
 provides — the role never names that repo, so the example composes the shipped
-[`repo_epel`](repo_epel.md) role ahead of it (the `elasticsearch_curator`
-example's pattern) and the demo run installs the repository itself.
+[`repo_epel`](repo_epel.md) role ahead of it, and the demo run installs the
+repository itself.
 
 ## 3. Variables
 

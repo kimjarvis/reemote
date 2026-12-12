@@ -121,8 +121,7 @@ the Varnish packages from it -- on the releases the lane covers, which the gate
 above decides per host. On RedHat that alone is not enough: the vendor
 ``varnish`` RPM needs ``libjemalloc.so.2``, which EPEL provides, so this script
 composes the shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of
-``varnish`` on RedHat hosts (the ``elasticsearch_curator`` example's pattern)
-and the package resolves. If your network cannot reach
+``varnish`` on RedHat hosts and the package resolves. If your network cannot reach
 ``packagecloud.io``, set ``apt_use_packagecloud=False`` in the inventory's
 ``varnish`` mapping and the role installs the distribution's own ``varnish``
 package instead, leaving the vendor repository unmanaged -- that switch is

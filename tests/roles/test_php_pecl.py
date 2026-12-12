@@ -27,7 +27,7 @@ Three assertions carry the migration's claims:
 Seeding choices, none of them a bridge:
 
 * the canned ``pecl`` answers are keyed by the exact ``sudo``-prefixed command
-  string the act builds (the logstash precedent): the shell seam reads
+  string the act builds: the shell seam reads
   ``host.shell_results[...]`` verbatim and records the same string in
   ``ran_shells``, so the assertions name the real pipeline.
 * the Ubuntu host keeps the package absent so the install request has something

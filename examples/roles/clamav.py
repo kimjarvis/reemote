@@ -79,8 +79,7 @@ none of the four names is in the CentOS Stream 9 base set, so the install reques
 answers ``Unable to find a match``. Upstream has no repository task and neither
 does the role, so this script composes the shipped
 :func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``clamav`` on RedHat
-hosts (the ``elasticsearch_curator`` example's pattern), which is exactly what
-the role's own reference tells a site to do.
+hosts, which is exactly what the role's own reference tells a site to do.
 
 Sharing the demo host
 ---------------------

@@ -33,7 +33,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The eighty-one roles group by what they configure. The [catalogue](#the-catalogue)
+The seventy-six roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -71,7 +71,6 @@ and outputs.
 | [varnish](varnish.md) | Varnish Cache — the packagecloud repository derived from `varnish_version` (the URL-signed deb822 `.sources` file on Ubuntu, `/etc/yum.repos.d/varnishcache_<repo>.repo` plus a change-gated `makecache` on RedHat), the package, the rendered sysvinit fragment — `/etc/default/varnish` or `/etc/sysconfig/varnish` — and systemd unit override, the default VCL and admin secret, and one restart handler with the daemon reload folded into it |
 | [nfs](nfs.md) | NFS — the packages, the export directories, `/etc/exports`, the gated service and an `exportfs -ra` command handler |
 | [glusterfs](glusterfs.md) | GlusterFS — the optional Gluster PPA with its reinstall split, the server/client packages and the `glusterd` unit started and enabled |
-| [minio](minio.md) | MinIO — the service user and directories, the unpacked `minio`/`mc` bundle, the rendered env and unit, the restart → port-wait handler chain, opt-in buckets, users and mirror units |
 | [samba](samba.md) | Samba — the family's server packages (`samba`/`samba-common` via apt, the four-package list via dnf) and the `smbd`/`smb` unit started and enabled |
 
 ### Language runtimes and tooling
@@ -79,7 +78,6 @@ and outputs.
 | Role | Purpose |
 | --- | --- |
 | [java](java.md) | Java — the distribution's default OpenJDK packages (apt or dnf by family) and an optional `JAVA_HOME` profile script |
-| [nodejs](nodejs.md) | Node.js — the NodeSource key and deb822 repository, the version-pinned `nodejs` package, npm's global prefix and packages |
 | [pip](pip.md) | pip — the distro's pip package, the PEP 668 `EXTERNALLY-MANAGED` marker removed, then the package list |
 | [ruby](ruby.md) | Ruby — the family's ruby packages, the rubygems package, the RedHat package group, the profile-script `$PATH` entry, Bundler and the gem list |
 | [composer](composer.md) | Composer — the signature-verified installer, the phar move, an optional `auth.json`, global packages, the `$PATH` entry |
@@ -110,12 +108,9 @@ and outputs.
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
 | [solr](solr.md) | Solr — the `lsof`/`acl`/`sudo` dependencies and the family's service-wrapper packages, the release tarball fetched into the workspace behind a `FileExists` gate, the `install_solr_service.sh` run, the started/enabled service, the five config `lineinfile` edits folded into one `files.transform`, the on-target core loop and one restart handler |
-| [elasticsearch_curator](elasticsearch_curator.md) | Elasticsearch Curator — the distribution's pip package (apt, or dnf with `--enablerepo=epel`), the two pip installs behind a `fact(LinuxDistribution)` wheel gate, the rendered `curator.yml` and `action.yml` in the elevated user's `~/.curator` with their metadata companions, and one cron entry per job |
-| [logstash](logstash.md) | Logstash — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `logstash` package, the Debian-only adm-group user, the rendered beats/syslog/output and filter config files, the optional SSL key pair, the plugin `list`/`install` command pair, the service and one restart handler |
 | [fluentd](fluentd.md) | Fluentd — the td-agent vendor key and repository (the apt URL-signed `.sources` drop-in, or the `dnf.key`/`dnf.repo` pair behind a control-side key fetch), the `td-agent` package, the rendered `td-agent.conf`, the `fluent-gem`-gated plugin loop, the service and one restart handler |
 | [kubernetes](kubernetes.md) | Kubernetes — the pkgs.k8s.io repository and version pin (the deb822 URL-signed keyring, or the `dnf.key` and `dnf.repo` pair behind a control-side key fetch and a checkpoint-gated makecache), the node packages, `br_netfilter`/bridge-sysctl tuning, then either `kubeadm init` + a CNI apply + the join token (control plane) or the `kubelet.conf`-gated join (node) |
 | [node_exporter](node_exporter.md) | node_exporter — the release tarball unpacked and the binary moved into place, the service group and account, the rendered systemd unit, the running/enabled unit, the restart handler and the metrics-endpoint check |
-| [gitlab](gitlab.md) | GitLab CE — the dependencies and the vendor repository run through its own `script.deb.sh`/`script.rpm.sh` (apt or dnf by family), the optional version pin, the fact-gated bootstrap reconfigure, the optional self-signed certificate, the rendered `/etc/gitlab/gitlab.rb` and one command handler |
 | [aws_inspector](aws_inspector.md) | AWS Inspector — the vendor installer fetched control-side and run behind its own `creates:` gate, the opt-in `/etc/init.d/awsagent.env` proxy fragment with its restart handler, and the unit's running/enabled state |
 | [munin_node](munin_node.md) | Munin node — the family's package (`apt`, or `dnf` scoped with `enablerepo=epel`), the two rendered files each with its metadata companion, plugins installed from a controller-side file or a control-fetched URL, one symlink per enabled plugin, the service and one restart handler |
 | [tailscale](tailscale.md) | Tailscale — the vendor package repository (the apt tree keyed by the Ubuntu release codename, the RPM tree by the enterprise-linux major), the client package, the `tailscaled` unit, the authenticated `tailscale up` connect and the closing status read, or the `state: absent` teardown |
@@ -182,7 +177,6 @@ and outputs.
 | [java](java.md) | [`geerlingguy.java`](https://github.com/geerlingguy/ansible-role-java) | Ubuntu, RedHat | 2 | none | no | 1 |
 | [memcached](memcached.md) | [`geerlingguy.memcached`](https://github.com/geerlingguy/ansible-role-memcached) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
 | [nfs](nfs.md) | [`geerlingguy.nfs`](https://github.com/geerlingguy/ansible-role-nfs) | Ubuntu | 2 changed / 1 converged | none | no | 1 |
-| [nodejs](nodejs.md) | [`geerlingguy.nodejs`](https://github.com/geerlingguy/ansible-role-nodejs) | Ubuntu | exactly 1 | none | no | 1 |
 | [pip](pip.md) | [`geerlingguy.pip`](https://github.com/geerlingguy/ansible-role-pip) | Ubuntu | 2 | none | no | 1 |
 | [git](git.md) | [`geerlingguy.git`](https://github.com/geerlingguy/ansible-role-git) | Ubuntu, RedHat | 1 | none | no | 1 |
 | [security](security.md) | [`geerlingguy.security`](https://github.com/geerlingguy/ansible-role-security) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | no | 1 |
@@ -197,7 +191,6 @@ and outputs.
 | [firewall](firewall.md) | [`geerlingguy.firewall`](https://github.com/geerlingguy/ansible-role-firewall) | Ubuntu, RedHat | 4 first run / 2 converged (both families) | none | **yes** | 1 |
 | [zabbix_agent](zabbix_agent.md) | [`dj-wasabi/ansible-zabbix-agent`](https://github.com/dj-wasabi/ansible-zabbix-agent) | Ubuntu, RedHat | 5 fresh / 4 converged (both families — RedHat's gated `dnf.clean` wave substitutes for Ubuntu's `FindFiles` read) | none | **yes** | 1 |
 | [swap](swap.md) | [`geerlingguy.swap`](https://github.com/geerlingguy/ansible-role-swap) | Ubuntu, RedHat | 5 fresh / 2 converged (both families) | none | no | 1 |
-| [minio](minio.md) | [`wezhai/minio`](https://github.com/wezhai/ansible-minio) | Ubuntu, RedHat | 8 changed / 8 converged on the full set (both families — 1 + handler + one per `mc` act + sync tail) | `MinioOutputs(service, install_dir, endpoint)` | **yes** | 1 |
 | [kibana](kibana.md) | [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana) | Ubuntu, RedHat | 2 changed / 1 converged; RedHat 3 fresh / 2 converged | none | **yes** | 1 |
 | [repo_remi](repo_remi.md) | [`geerlingguy.repo-remi`](https://github.com/geerlingguy/ansible-role-repo-remi) | RedHat | 3–4 | none | no | 1 |
 | [elasticsearch](elasticsearch.md) | [`geerlingguy.elasticsearch`](https://github.com/geerlingguy/ansible-role-elasticsearch) | Ubuntu, RedHat | 2 changed / 2 converged (the wait always reports); RedHat 3 fresh / 3 converged | none | **yes** | 1 |
@@ -212,11 +205,9 @@ and outputs.
 | [daemonize](daemonize.md) | [`geerlingguy.daemonize`](https://github.com/geerlingguy/ansible-role-daemonize) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
 | [varnish](varnish.md) | [`geerlingguy.varnish`](https://github.com/geerlingguy/ansible-role-varnish) | Ubuntu, RedHat | 3 changed / 2 converged; RedHat 4 changed / 3 converged (the extra wave is the gated cache refresh) | none | **yes** | 1 |
 | [htpasswd](htpasswd.md) | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) | Ubuntu, RedHat | `1 + P` (`P` credential paths, both families); 1 install-only | none | no | 1 |
-| [gitlab](gitlab.md) | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) | Ubuntu, RedHat | 8 fresh / 4 converged (both families) | none | **yes** | 1 |
 | [php_mysql](php_mysql.md) | [`geerlingguy.php-mysql`](https://github.com/geerlingguy/ansible-role-php-mysql) | Ubuntu, RedHat | 3 changed / 2 converged (both families) | none | no | 1 |
 | [php_pecl](php_pecl.md) | [`geerlingguy.php-pecl`](https://github.com/geerlingguy/ansible-role-php-pecl) | Ubuntu, RedHat | 1–2 (request + first act close wave 0; +1 wave per remaining extension) | none | no | 1 |
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
-| [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
 | [fluentd](fluentd.md) | [`geerlingguy.fluentd`](https://github.com/geerlingguy/ansible-role-fluentd) | Ubuntu, RedHat | 4 fresh / 3 converged (both families; the `fluent-gem` existence gate, D13, separates the package wave from the config/plugin/service tail) | none | **yes** | 1 |
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
 | [ssh_chroot_jail](ssh_chroot_jail.md) | [`geerlingguy.ssh-chroot-jail`](https://github.com/geerlingguy/ansible-role-ssh-chroot-jail) | Ubuntu, RedHat | 7 fresh / 3 converged (the `mknod` and skeleton waves each drop out when their own gate is met; the `readlink` resolver runs on every pass) | none | no | 1 |
@@ -227,7 +218,6 @@ and outputs.
 | [rabbitmq](rabbitmq.md) | [`geerlingguy.rabbitmq`](https://github.com/geerlingguy/ansible-role-rabbitmq) | Ubuntu, RedHat | 2 changed / 2 converged (Ubuntu — the cache refresh always reports); RedHat 3 fresh / 3 converged | none | no | 1 |
 | [solr](solr.md) | [`geerlingguy.solr`](https://github.com/geerlingguy/ansible-role-solr) | Ubuntu, RedHat | 7 fresh / 5 converged (RedHat 8 fresh, same converged) | none | no | 1 |
 | [containerd](containerd.md) | [`geerlingguy.containerd`](https://github.com/geerlingguy/ansible-role-containerd) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 6 fresh / 5 converged (the two `control` fetches stay) | none | no | 1 |
-| [elasticsearch_curator](elasticsearch_curator.md) | [`geerlingguy.elasticsearch-curator`](https://github.com/geerlingguy/ansible-role-elasticsearch-curator) | Ubuntu, RedHat | exactly 3 (both families, every pass) | none | **yes** | 1 |
 | [passenger](passenger.md) | [`geerlingguy.passenger`](https://github.com/geerlingguy/ansible-role-passenger) | Ubuntu | 5 fresh / 4 converged | none | **yes** | 1 |
 | [php_memcached](php_memcached.md) | [`geerlingguy.php-memcached`](https://github.com/geerlingguy/ansible-role-php-memcached) | Ubuntu, RedHat | Ubuntu 3 changed / 2 converged; RedHat 5 changed / 3 converged (the `crb` act wave only rides a host whose CRB is off) | none | no | 1 |
 | [php_redis](php_redis.md) | [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
@@ -257,20 +247,20 @@ and outputs.
   requires, whether a handler fired at all. "Converged" is the count on a rerun
   against a host that already matches — the interesting number, because a role
   whose wave count *grows* on the second pass has a request that never settles.
-- **Outputs** names the dataclass the deploy returns to a composing role. Six
-  roles publish one: `apache`, `php`, `php_versions`, `minio`, `kubernetes`
+- **Outputs** names the dataclass the deploy returns to a composing role. Five
+  roles publish one: `apache`, `php`, `php_versions`, `kubernetes`
   (whose control plane hands its join command to the nodes) and `wireguard`
   (whose public key a composing program collects into its peers). `php_xdebug`
   exists to consume
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the twenty-six roles that render
+- **`reemote[templates]`** is needed by the twenty-two roles that render
   configuration through Jinja2 or PyYAML — `apache`, `caddy`, `datadog`,
   `elasticsearch`,
-  `elasticsearch_curator`, `firewall`, `fluentd`, `gitlab`, `haproxy`, `kibana`,
-  `kubernetes`, `logrotate`, `logstash`,
-  `memcached`, `minio`, `munin_node`, `netplan`, `nginx`, `ntp`, `passenger`,
+  `firewall`, `fluentd`, `haproxy`, `kibana`,
+  `kubernetes`, `logrotate`,
+  `memcached`, `munin_node`, `netplan`, `nginx`, `ntp`, `passenger`,
   `postgresql`,
   `redis`, `supervisor`, `systemd`, `varnish` and
   `zabbix_agent`, the list
@@ -353,10 +343,6 @@ role: one barrier, one request wave, no checkpoint.
   the gated service, and `reload nfs`. The command-handler role: its handler is an
   `act(Shell, ...)` barrier running `exportfs -ra`, and the body raises its own
   `CommandError`.
-- **[nodejs](nodejs.md)** — the NodeSource key and deb822 repository, the
-  version-pinned `nodejs` package, npm's global prefix directory and `$PATH`
-  script, the global packages and the optional `package.json` install. Zero
-  barriers, one wave: nothing in the plan needs a read of the machine.
 - **[pip](pip.md)** — the distro's pip package, the PEP 668 `EXTERNALLY-MANAGED`
   marker removed from the interpreter's own stdlib path, then the package list.
   One `fact(PythonVersion)` barrier, because that path varies by release.
@@ -473,12 +459,6 @@ role: one barrier, one request wave, no checkpoint.
   upstream dispatches on no family at all and its CI runs the same play on
   `rockylinux10`, so either family gives the same five fresh waves, the same two
   converged and the same request names in the same order.
-- **[minio](minio.md)** — the service group/user, the five directories, the
-  unpacked `minio`/`mc` bundle, the rendered `/etc/default/minio` and unit, the
-  restart → console-port-wait handler chain, and the opt-in `mc` buckets,
-  policies/users and `mc mirror` units. The `act`-heavy role: every imperative
-  `mc` shell is a command barrier whose result is data, so the wave count grows
-  with the provisioning lists.
 - **[kibana](kibana.md)** — on Ubuntu, the `apt-transport-https`/`gnupg2`
   dependencies, the Elasticsearch key downloaded into `trusted.gpg.d`, and the
   Elastic apt repository with its change-gated refresh; on RedHat, the
@@ -624,17 +604,6 @@ role: one barrier, one request wave, no checkpoint.
   control-side-hashing role: `$apr1$` is pure standard-library `hashlib`
   (pinned against openssl vectors), so every fresh salt still converges — a
   rerun rewrites no line, and no request line ever renders the file's content.
-- **[gitlab](gitlab.md)** — the dependency install (plus `gnupg2` and a gated
-  cache refresh on the apt half, a plain `dnf.packages` on RedHat), the vendor
-  repository run through its own `script.deb.sh`/`script.rpm.sh`, the
-  optionally pinned `gitlab-ce` package, the tolerated bootstrap reconfigure,
-  the optional self-signed certificate behind a `creates=` read, the rendered
-  `/etc/gitlab/gitlab.rb` at root:root `0600`, and the `restart gitlab` command
-  handler. The fact-gated role: three `fact(FileExists)` probes and three `act`
-  barriers reproduce upstream's two `stat` registers and its `creates=` gate
-  in-stream, so the wave count is the host's — eight waves on a fresh machine,
-  four once converged — and the dry preview parks at the very first probe
-  rather than planning the whole stream.
 - **[php_mysql](php_mysql.md)** — the family's PHP MySQL extension package
   (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with `enablerepo`
   carried as `enable_repos`) and the dependency role's `restart webserver` →
@@ -662,19 +631,6 @@ role: one barrier, one request wave, no checkpoint.
   emits no installer `act` at all, and the handler rides the service wave rather
   than opening a fifth one — four waves on a fresh host, three once converged, one
   under `role_test_mode`.
-- **[logstash](logstash.md)** — on Ubuntu, the `apt-transport-https`/`gnupg2`
-  dependencies, the Elasticsearch key downloaded into `trusted.gpg.d`, and the
-  Elastic apt repository appended to `sources.list` with its change-gated
-  refresh; on RedHat, the setup-RedHat twin — a `control` key fetch feeding
-  `dnf.key` and the version-sectioned file from `dnf.repo`. Then the package
-  (apt or dnf), the Debian-only adm-group user, the rendered beats/syslog/output
-  and filter files with their metadata companions, the optional SSL key pair, the
-  plugin `list`/`install` pair and the restart handler. The act-pair role: the
-  plugin loop is two `act(Shell)` barriers whose `Result` is data, and a plugin
-  install notifies the restart handler *synthetically* — an `act` leaves no
-  report record, so the body unions the host's own name into the notified set
-  (D7). Alpine is the family the upstream role never supported, and the guard
-  says so.
 - **[ssh_chroot_jail](ssh_chroot_jail.md)** — the jail's base directories and
   the packages its binary list needs: the nine `ssh_chroot_jail_dirs` entries
   plus, on Ubuntu, the profile's library directory the `libns` handler copies
@@ -756,19 +712,6 @@ role: one barrier, one request wave, no checkpoint.
   `get_url` + `ini_file` into one content-gated write fixes an idempotence defect
   upstream actually has (D5/D6). Four waves on a fresh Ubuntu host, six on
   RedHat, one fewer once converged on either.
-- **[elasticsearch_curator](elasticsearch_curator.md)** — the distribution's pip
-  package (`apt.packages` on Ubuntu, `dnf.packages` carrying the additive
-  `--enablerepo=epel` on RedHat), then two `pip.packages` installs into the same
-  interpreter: the version-pinned `elasticsearch-curator` spec with its
-  `executable`/`extra_args`, and the role's `argparse` companion. The
-  `fact(LinuxDistribution)` barrier reproduces the role's `when:` pair, so
-  `python3-wheel` is requested only on Ubuntu 20.04, and `fact(server.Home)`
-  expands `~/.curator` in the elevated account's home before the directory, the
-  two rendered files and their `files.file` metadata companions land; one
-  `crontab.crontab` per job closes the stream. The fixed-shape role: exactly three
-  waves on either family and on every pass, because both reads sit ahead of
-  requests that always exist and `cron_jobs` adds requests, not waves. Alpine is
-  the family the upstream role never supported, and the guard says so.
 - **[passenger](passenger.md)** — the Phusion signing key fetched control-side into
   its own `trusted.gpg.d` keyring, the vendor apt repository whose suite comes
   from the read release codename, `nginx` plus `libnginx-mod-http-passenger`, the
@@ -1049,8 +992,8 @@ The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another
 family emits no requests, no barriers and no report lines at all rather than
 failing on the first `apt` call. The `family` field is a declaration the role
-trusts. Twenty-five roles read `fact(LinuxDistribution)` for their own reasons —
-`apache`, `certbot`, `containerd`, `docker`, `elasticsearch_curator`, `fluentd`,
+trusts. Twenty-four roles read `fact(LinuxDistribution)` for their own reasons —
+`apache`, `certbot`, `containerd`, `docker`, `fluentd`,
 `java`, `ntp`, `passenger`, `php`, `php_memcached`, `php_mysql`, `php_pgsql`, `php_redis`,
 `php_versions`, `postgresql`, `rabbitmq`, `redis`, `repo_epel`, `repo_remi`,
 `solr`, `tailscale`, `varnish`, `zabbix_agent` and `zfs` — and `certbot`,

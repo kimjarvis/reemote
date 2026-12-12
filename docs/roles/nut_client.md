@@ -87,10 +87,9 @@ On the EL side the `nut-client` name comes from **EPEL**, not from the base
 repositories: none of the CentOS Stream 9 base repos carries it, so the install
 request answers `Unable to find a match` on a host that has never enabled the
 repo. The role — upstream or this port — does not enable a repository, but the
-example composes the shipped [repo_epel](repo_epel.md) role ahead of it (the
-`elasticsearch_curator` example's pattern), so a demo run brings the repository
-up itself; a site that enables EPEL by other means simply does not need the
-composition.
+example composes the shipped [repo_epel](repo_epel.md) role ahead of it, so a
+demo run brings the repository up itself; a site that enables EPEL by other
+means simply does not need the composition.
 
 ## 3. Variables
 
@@ -186,8 +185,8 @@ and starts what it installed. A site with a real `nut-server` sets `server`,
 `ups`, `username` and `password` in its own inventory mapping. The runner also
 composes the EPEL prerequisite: on a RedHat-family host
 `scoped("epel", repo_epel(epel_vars))` runs ahead of the role, because the
-`nut-client` request that follows only resolves once the repository exists (the
-`elasticsearch_curator` example's pattern). The dry pass is one wave deep, and the
+`nut-client` request that follows only resolves once the repository exists. The
+dry pass is one wave deep, and the
 two families park in different places: on RedHat the composed role's own
 `LinuxDistribution` read comes first, so the preview stops there; on Ubuntu the six
 requests are planned and printed and the run parks on

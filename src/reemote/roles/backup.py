@@ -48,8 +48,8 @@
 # * D4: Ansible's ``template`` reports a change when only the mode or owner
 #   drifts; :func:`~reemote.modules.files.install` compares content alone. Each
 #   install is therefore paired with a :func:`~reemote.modules.files.file`
-#   attribute request (the elasticsearch-curator precedent), which is where the
-#   upstream task's owner/group/mode enforcement actually lives.
+#   attribute request, which is where the upstream task's owner/group/mode
+#   enforcement actually lives.
 # * D5: the cron task's ``user=`` becomes a privilege mapping
 #   (:func:`cron_privilege`): the upstream default (the connecting user) targets
 #   the unprivileged request's table, ``root`` targets ``sudo=True``, and any

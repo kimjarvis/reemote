@@ -59,9 +59,8 @@
 #   the upstream task name ``Ensure pecl is installed (if configured)``, which
 #   both branches share so one name covers the request on either family.
 # * **D4** the extension task's ``register`` becomes the body's own read, and its
-#   notification is nothing at all: the role has no handlers, so unlike
-#   :mod:`reemote.roles.logstash` there is no notification set to feed and the
-#   acts are simply the tail of the stream.
+#   notification is nothing at all: the role has no handlers, so there is no
+#   notification set to feed and the acts are simply the tail of the stream.
 # * **D5** ``changed_when: pecl_result is succeeded`` is Ansible truthiness on the
 #   registered *dict*, and a mapping is always truthy -- the task reported changed
 #   on every run, installed or not. An ``act`` records no report entry, so nothing
@@ -222,7 +221,7 @@ def extension_install_name(extension: str) -> str:
 
     Upstream had a single task looping over the list; one barrier per item needs
     one name per item to keep the transcript readable, so the task name carries
-    the item it ran (the ``logstash`` per-plugin precedent).
+    the item it ran.
     """
     return f"Install PECL libaries ({extension})"
 

@@ -1643,9 +1643,9 @@ async def test_npm_packages_end_to_end_pinned_removal_uninstalls():
 
 
 async def test_npm_packages_end_to_end_project_scope_with_manifest():
-    """The project-scope pair the nodejs role needs: the stateless
-    ``package_json`` install builds the tree, and the following scoped
-    request re-materializes against it and finds nothing to install."""
+    """The project-scope pair: the stateless ``package_json`` install builds the
+    tree, and the following scoped request re-materializes against it and finds
+    nothing to install."""
 
     def deploy(host):
         yield op(

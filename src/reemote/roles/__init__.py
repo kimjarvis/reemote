@@ -28,9 +28,9 @@ operation-module namespaces re-exported at the top level, so roles live only und
 ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``caddy``, ``datadog``, ``elasticsearch``,
-``elasticsearch_curator``, ``firewall``, ``fluentd``, ``gitlab``, ``haproxy``,
-``kibana``, ``kubernetes``, ``logrotate``, ``logstash``, ``memcached``, ``minio``,
-``munin_node``, ``netplan``, ``nginx``, ``ntp``, ``passenger``, ``postgresql``,
+``firewall``, ``fluentd``, ``haproxy``, ``kibana``, ``kubernetes``, ``logrotate``,
+``memcached``, ``munin_node``, ``netplan``, ``nginx``, ``ntp``, ``passenger``,
+``postgresql``,
 ``redis``, ``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
 site for them, which needs the ``reemote[templates]`` extra (§17.4). Nothing in
@@ -63,18 +63,12 @@ from .docker import DockerVars, docker
 from .dotfiles import DotfilesPlan, DotfilesVars, dotfiles, dotfiles_plan
 from .drush import DrushVars, drush
 from .elasticsearch import ElasticsearchVars, elasticsearch
-from .elasticsearch_curator import (
-    CuratorCronJob,
-    ElasticsearchCuratorVars,
-    elasticsearch_curator,
-)
 from .exim import EximVars, exim
 from .fail2ban import ActionSetting, Fail2banVars, IniSetting, fail2ban
 from .firewall import FirewallVars, ForwardedPort, firewall
 from .fluentd import FluentdVars, fluentd
 from .git import GitVars, git
 from .github_users import GithubUserSpec, GithubUsersVars, github_users
-from .gitlab import GitlabVars, gitlab
 from .glusterfs import GlusterfsVars, glusterfs
 from .go import GoVars, go
 from .haproxy import HaproxyVars, haproxy
@@ -92,10 +86,8 @@ from .kubernetes import (
     kubernetes,
 )
 from .logrotate import LogrotateEntry, LogrotateVars, logrotate
-from .logstash import LogstashVars, logstash
 from .mailhog import MailhogVars, mailhog
 from .memcached import MemcachedVars, memcached
-from .minio import MinioOutputs, MinioVars, minio
 from .munin_node import (
     MuninInstallPlugin,
     MuninNodeVars,
@@ -106,7 +98,6 @@ from .netplan import NetplanVars, netplan
 from .nfs import NfsVars, nfs
 from .nginx import NginxVars, nginx
 from .node_exporter import NodeExporterVars, node_exporter
-from .nodejs import NodejsVars, NpmGlobalPackage, nodejs
 from .ntp import NtpVars, ntp
 from .nut_client import NutClientVars, nut_client
 from .packer import PackerVars, packer
@@ -164,7 +155,6 @@ __all__: list[str] = [
     "ComposerVars",
     "ConfigChange",
     "ContainerdVars",
-    "CuratorCronJob",
     "DaemonizeVars",
     "DatadogVars",
     "DeletedUserSpec",
@@ -172,7 +162,6 @@ __all__: list[str] = [
     "DotfilesPlan",
     "DotfilesVars",
     "DrushVars",
-    "ElasticsearchCuratorVars",
     "ElasticsearchVars",
     "EpelVars",
     "EximVars",
@@ -184,7 +173,6 @@ __all__: list[str] = [
     "GitVars",
     "GithubUserSpec",
     "GithubUsersVars",
-    "GitlabVars",
     "GlusterfsVars",
     "GoVars",
     "GroupSpec",
@@ -207,11 +195,8 @@ __all__: list[str] = [
     "KubernetesVars",
     "LogrotateEntry",
     "LogrotateVars",
-    "LogstashVars",
     "MailhogVars",
     "MemcachedVars",
-    "MinioOutputs",
-    "MinioVars",
     "MuninInstallPlugin",
     "MuninNodeVars",
     "MuninPlugin",
@@ -221,8 +206,6 @@ __all__: list[str] = [
     "NfsVars",
     "NginxVars",
     "NodeExporterVars",
-    "NodejsVars",
-    "NpmGlobalPackage",
     "NtpVars",
     "NutClientVars",
     "PackerVars",
@@ -284,14 +267,12 @@ __all__: list[str] = [
     "dotfiles_plan",
     "drush",
     "elasticsearch",
-    "elasticsearch_curator",
     "exim",
     "fail2ban",
     "firewall",
     "fluentd",
     "git",
     "github_users",
-    "gitlab",
     "glusterfs",
     "go",
     "haproxy",
@@ -303,16 +284,13 @@ __all__: list[str] = [
     "kubectl",
     "kubernetes",
     "logrotate",
-    "logstash",
     "mailhog",
     "memcached",
-    "minio",
     "munin_node",
     "netplan",
     "nfs",
     "nginx",
     "node_exporter",
-    "nodejs",
     "ntp",
     "nut_client",
     "packer",

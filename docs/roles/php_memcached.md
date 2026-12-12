@@ -93,8 +93,8 @@ build upstream ships there, and CRB only carries the dependencies it builds
 against — so a bare EL host answers the install with `Unable to find a match`.
 The role never enables a repository (it only offers `enablerepo` to *scope* a
 transaction), so the example composes the shipped
-[`repo_epel`](repo_epel.md) role ahead of it (the `elasticsearch_curator`
-example's pattern). A host that already carries `/etc/yum.repos.d/epel.repo` from
+[`repo_epel`](repo_epel.md) role ahead of it. A host that already carries
+`/etc/yum.repos.d/epel.repo` from
 its own release package is `repo_epel`'s own skip case: only the `enabled=`
 toggle runs there.
 
@@ -202,8 +202,7 @@ on RedHat that is the composed EPEL role's own read, ahead of the role's, and on
 Ubuntu the role's, which the plan needs for the FPM unit name. Either way the dry
 preview shows no request at all — it never even reaches the repository read — and
 applies nothing. The runner composes the EPEL prerequisite because
-`php-pecl-memcached` is an EPEL name (the `elasticsearch_curator` example's
-pattern); a converged rerun is the honest preview.
+`php-pecl-memcached` is an EPEL name; a converged rerun is the honest preview.
 
 **Shared demo hosts.** The installing pass restarts the webserver unit
 (`apache2` on Ubuntu, `httpd` on RedHat) by default — on a host where another

@@ -365,7 +365,7 @@ def bridge(host: SimulatedHost, path: str = ADMIN_CONF) -> None:
 
     The simulation runs the canned shell but creates no ``admin.conf`` (or
     ``kubelet.conf``), so the convergence reruns need this explicit
-    ``existing_files`` row -- exactly the gitlab-role bridge pattern.
+    ``existing_files`` row.
     """
     host.existing_files.add(path)
 

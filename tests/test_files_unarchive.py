@@ -870,9 +870,9 @@ async def test_unarchive_creates_gate_outranks_the_plan_line():
 
 
 async def test_spool_then_extract_previews_and_applies_in_one_wave():
-    """Issue #73's acceptance proof, in the shape that found it (the minio
-    ``package_content`` route): ``files.install`` spools the tarball, then
-    ``files.unarchive`` extracts that remote path, in one deploy.
+    """Issue #73's acceptance proof, in the shape that found it: ``files.install``
+    spools the tarball, then ``files.unarchive`` extracts that remote path, in one
+    deploy.
     """
 
     def deploy(host: Host) -> Generator[OperationRequest]:

@@ -76,7 +76,7 @@ converge play runs ``geerlingguy.repo-epel`` first) -- the same requirement,
 written as advice. The role's reference states it in reemote terms: compose the
 shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``repo_remi``,
 which is what this script does, on RedHat hosts only and under an ``epel`` scope
-label (the ``elasticsearch_curator`` example's pattern). The order is the point:
+label. The order is the point:
 EPEL's release package has to be laid before remi's is handed to ``rpm``. A host
 whose distribution already ships an ``epel.repo`` from an alternative package
 needs neither half: AlmaLinux 10's ``epel-release-almalinux-altarch``
