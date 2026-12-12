@@ -324,6 +324,7 @@ nav:
         - Incus: articles/incus.md
         - iptables: articles/iptables.md
         - Logrotate: articles/logrotate.md
+        - Manage Proxmox with Python: articles/proxmox.md
         - nftables: articles/nftables.md
         - Using Netplan with Python: articles/netplan.md
         - PAM U2F: articles/pam_u2f.md
