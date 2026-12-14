@@ -33,7 +33,7 @@ no real subsystem (each is a *simulation* limit, not a library bug):
   the shape a live host's ``gpg-pubkey-3228467c-613798eb`` reports.
 
 The control-side fetches (the armored key via ``files.fetch_url``, the binary RPM
-via ``files.download``) are answered by monkeypatching
+via ``files.download_url``) are answered by monkeypatching
 ``files._fetch_url_bytes`` -- the same seam the library's own download tests use.
 The RPM body is deliberately non-UTF-8 so the staging download drives the binary
 install branch.
@@ -84,7 +84,7 @@ CENTOS_DISTRO = {
 }
 
 # An armored key body (text -- files.fetch_url UTF-8-decodes it) and a binary
-# RPM body (never valid UTF-8 -- drives files.download's binary install
+# RPM body (never valid UTF-8 -- drives files.download_url's binary install
 # branch). Both are opaque to the simulation.
 FAKE_KEY = (
     "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n"
@@ -135,7 +135,7 @@ gpgcheck=1
 def canned_fetch(monkeypatch):
     """Replace the control-side fetches with canned-body stubs.
 
-    Both ``files.fetch_url`` (the armored key) and ``files.download`` (the
+    Both ``files.fetch_url`` (the armored key) and ``files.download_url`` (the
     binary RPM) look ``_fetch_url_bytes`` up as a module global at call time, so
     patching the module attribute redirects both. Returns the list of URLs the
     stub was called with, so a test can assert a converged host never fetches at

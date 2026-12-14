@@ -33,7 +33,7 @@ and never touches the network -- this example uses the *default* factory
 connection from its ``connection`` data, gathers facts and runs commands for
 real. Edit ``inventory.json`` in the current working directory to target your
 machines. The Elasticsearch signing key is fetched *control-side* on both
-families -- inside ``files.download`` on Ubuntu, as the ``RedHat`` stream's
+families -- inside ``files.download_url`` on Ubuntu, as the ``RedHat`` stream's
 leading ``control`` barrier on RedHat, where it closes an empty wave 0 -- and
 the Elastic repository (apt on Ubuntu, ``dnf.repo`` on RedHat) brings in the
 ``elasticsearch`` package, so the apply pass transfers a few hundred

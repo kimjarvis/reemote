@@ -40,7 +40,7 @@ Installing and running
 ----------------------
 
 The role needs no extra, but it reads the GPG key and the release RPM
-**control-side** (``files.fetch_url`` / ``files.download``), so the machine
+**control-side** (``files.fetch_url`` / ``files.download_url``), so the machine
 running this script -- not the target host -- needs egress to
 ``rpms.remirepo.net``. Run it with::
 

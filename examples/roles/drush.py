@@ -36,7 +36,7 @@ machines.
 
 ``run_waves`` is a coroutine, so ``main`` is async and driven by ``asyncio.run``.
 The factory itself is a plain (non-``async``) function -- the phar's fetch
-happens inside the ``files.download`` operation, on the control-side
+happens inside the ``files.download_url`` operation, on the control-side
 ``_fetch_url_bytes`` seam, not as factory or barrier IO -- so ``drush(vars_set)``
 is *called*, not awaited.
 
@@ -49,7 +49,7 @@ library rebuilds with a format template). Run it with::
 
     uv run python examples/roles/drush.py
 
-The phar is fetched **control-side** (``files.download``) and spooled to the
+The phar is fetched **control-side** (``files.download_url``) and spooled to the
 host, so the machine running this script -- not the target -- needs egress to
 ``github.com``. The target needs PHP to *run* drush -- the launcher is a phar
 that executes ``php`` -- but this role does not install PHP (the Ansible role

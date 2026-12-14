@@ -22,7 +22,7 @@ import each other's helpers): the ``apt_key_fetch`` fixture patches
 ``apt._fetch_url_bytes`` for the two ``signed_by`` keyring fetches, and
 ``files_fetch`` patches ``files._fetch_url_bytes`` for the RedHat key fetch
 and the ``.rpm`` download, recording every URL. ``rpm_files`` seeds the
-staged ``.rpm``'s name/version metadata -- the simulated ``files.download``
+staged ``.rpm``'s name/version metadata -- the simulated ``files.download_url``
 stores bytes, not rpm headers, so the seam stands in for ``rpm -qp`` reading
 the downloaded file. And ``bridge_keyid`` rewrites the stub entry the
 simulated ``rpm --import`` records (its keyid is content-hash-derived, no
@@ -79,7 +79,7 @@ ARMORED_KEY = (
     "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nfake vendor key\n"
     "-----END PGP PUBLIC KEY BLOCK-----\n"
 )
-# Non-UTF-8 body: ``files.download`` rides the binary (sha1) install path for
+# Non-UTF-8 body: ``files.download_url`` rides the binary (sha1) install path for
 # it, as the real GitHub release .rpm does.
 FAKE_RPM = b"\xed\xab\xee\xderabbitmq-server fake rpm bytes\x00\xff"
 
@@ -163,7 +163,7 @@ def apt_key_fetch(monkeypatch) -> list[str]:
 def files_fetch(monkeypatch) -> list[str]:
     """Make the RedHat control-side pair offline and observable.
 
-    Both the ``control(files.fetch_url)`` barrier and ``files.download`` look
+    Both the ``control(files.fetch_url)`` barrier and ``files.download_url`` look
     ``_fetch_url_bytes`` up on the files namespace at call time; the stub
     serves the armored vendor key and the binary ``.rpm`` body and records
     every URL, so fetch order (key before rpm) is asserted.
@@ -256,7 +256,7 @@ def seed_redhat(
     ``installed`` marks erlang and the pinned rabbitmq-server as installed;
     ``key_imported`` seeds the *real* short keyid (the bridge a live rpm
     database would carry); ``staged`` seeds the ``rpm_files`` metadata for the
-    download's target path (the simulated ``files.download`` stores bytes,
+    download's target path (the simulated ``files.download_url`` stores bytes,
     never rpm headers, so the seam stands in for ``rpm -qp`` reading it).
     """
     host.linux_distribution = dict(ROCKY_9)

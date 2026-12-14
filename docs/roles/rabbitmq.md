@@ -68,7 +68,7 @@ deliberate porting choice).
 | `apt: name=rabbitmq-server={{ version }}-1` | `apt.packages((f"rabbitmq-server={version}-1",))` — the pinned revision converges on the apt database | covered |
 | `package: name=erlang` (RedHat, the file's first task) | `dnf.packages(("erlang",))`, before the key import as upstream ordered it | covered |
 | `rpm_key: url={{ rabbitmq_rpm_gpg_url }}` | `control(files.fetch_url, url)` → `io.BytesIO` stream into `dnf.key(keyid="6026dfca")` — the import gates on `RpmGpgKeys`, the fetch runs every pass as `rpm_key` did | deviation (D6) |
-| `get_url: url={{ rabbitmq_rpm_url }} dest=/tmp/...rpm` | `files.download(url, dest, mode="0644")` — the same control-side fetch, binary body staged intact | recipe (D7) |
+| `get_url: url={{ rabbitmq_rpm_url }} dest=/tmp/...rpm` | `files.download_url(url, dest, mode="0644")` — the same control-side fetch, binary body staged intact | recipe (D7) |
 | `yum: name={{ rpm path }}` | `dnf.rpm(src, package=..., version=...)` — the identity hint parsed from the staged filename, so a cleaned `/tmp` still converges from the rpm database | deviation (D7) |
 | `service: name={{ daemon }} state={{ state }} enabled={{ enabled }}` | `systemd.service(running=state == "started", enabled=...)`, upstream task name kept | covered (D8) |
 | `handlers/main.yml`: `restart rabbitmq` | **dropped** — no task in the role carries a `notify`, so it never ran upstream either | deviation (D9) |
@@ -96,7 +96,7 @@ example therefore stages the vendor's own el10 build as well (§5). The
 `www.rabbitmq.com` key endpoint is one of the vendor CDNs that answer `urllib`'s
 default `Python-urllib/3.x` agent with `403 Forbidden`, so every control-side
 fetch sends a `reemote (+https://reemote.org)` `User-Agent` instead — the
-`files.download`/`apt.sources_file` seam ([files module](../modules/files.md)).
+`files.download_url`/`apt.sources_file` seam ([files module](../modules/files.md)).
 
 -->
 
@@ -209,7 +209,7 @@ example's answer, and it is a deploy of its own because the role cannot host the
 branch: it crosses the same `LinuxDistribution` barrier the role does, and on an
 EL10 host (Fedora is named out — it ships Erlang of its own, and its version
 numbering would otherwise read as a very late Enterprise Linux) stages the
-vendor's `erlang-26.2.5.21-1.el10.x86_64.rpm` with `files.download` and installs
+vendor's `erlang-26.2.5.21-1.el10.x86_64.rpm` with `files.download_url` and installs
 it with `dnf.rpm`. The role's `Ensure erlang is installed.` then reads the rpm
 database, reports the package present and emits no command, and the broker's
 `rpm -i` finds its dependency satisfied. Ubuntu and EL9 hosts read their release
@@ -330,7 +330,7 @@ in no tree at all.
 | D4 | `deb822_repository` maps to `apt.sources_file` one-for-one, with the URL `signed_by` form | the operation fetches the armored key control-side and installs the repo-named `/etc/apt/keyrings/<name>.asc` itself — both vendor URLs were verified to serve armored text of the same key — so no separate key-download request exists |
 | D5 | `apt: update_cache=true` stays a stateless `apt.update()` request | faithful to upstream: the task carried no `cache_valid_time` and reported changed on every run, so Ubuntu's converged rerun legitimately changes exactly this one entry |
 | D6 | `rpm_key` takes the control-side fetch route: `control(files.fetch_url)` feeds the armored text to `dnf.key` as a stream, gated by the pinned short id `6026dfca` | Ansible derived the id from the fetched key itself; the pin reproduces that idempotence but must be updated if upstream rotates the key (the elasticsearch precedent). The fetch runs every pass, as `rpm_key` did — it too downloaded before consulting the keyring |
-| D7 | The `get_url` + `yum` pair becomes `files.download` plus `dnf.rpm` with the `package`/`version` hint parsed from the staged filename | the download is content-idempotent while `/tmp` keeps the file; the hint carries convergence from the rpm database once it is cleaned (issue #55) |
+| D7 | The `get_url` + `yum` pair becomes `files.download_url` plus `dnf.rpm` with the `package`/`version` hint parsed from the staged filename | the download is content-idempotent while `/tmp` keeps the file; the hint carries convergence from the rpm database once it is cleaned (issue #55) |
 | D8 | `service` maps to `systemd.service` on both families; `state: started`/`stopped` becomes the `running` axis | every supported Ubuntu and RHEL 7+ release ships systemd (the solr D6 assumption); `enabled` passes through unchanged |
 | D9 | The never-notified `restart rabbitmq` handler is not migrated, and the role therefore has no checkpoint | no task in either setup arm, the pin or the service carries a `notify`, so the handler never runs under Ansible either — a checkpoint would close an empty wave and notify nobody |
 

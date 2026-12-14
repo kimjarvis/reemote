@@ -7,7 +7,7 @@ The role is library code now, so it is imported (``from reemote.roles import
 ...``) and replayed against ``SimulatedHost`` through the real wave driver:
 ``run_waves(inventory, mailhog(v), host_factory=...)``. The factory is plain
 (non-``async``): the role's one read between tasks is the ``fact(server.Arch)``
-gate, and the two binary fetches live *inside* ``files.download`` -- the
+gate, and the two binary fetches live *inside* ``files.download_url`` -- the
 control-side ``_fetch_url_bytes`` seam the tests stub, so the downloads are
 answered offline exactly as the kubectl/composer tests do. The stub answers
 each URL with its *own* canned bytes, so the two binaries stay distinguishable
@@ -61,7 +61,7 @@ MHS_NAME = "Download the mhsendmail binary."
 UNIT_NAME = "Copy mailhog systemd unit file into place."
 SERVICE_NAME = "Ensure mailhog is enabled and will start on boot."
 
-# Non-UTF-8 bytes drive files.download down the issue-#23 binary install
+# Non-UTF-8 bytes drive files.download_url down the issue-#23 binary install
 # branch, exactly like the real MailHog/mhsendmail ELF archives.
 FAKE_MAILHOG = b"\x7fELF\x02\x01\x00\xff\xfe mailhog-canned-bytes \x00"
 FAKE_MHSENDMAIL = b"\x7fELF\x02\x01\x00\xfe\xff mhsendmail-canned-bytes \x00"
@@ -71,7 +71,7 @@ FAKE_MHSENDMAIL = b"\x7fELF\x02\x01\x00\xfe\xff mhsendmail-canned-bytes \x00"
 def canned_fetch(monkeypatch):
     """Replace the control-side download with a canned-bytes stub.
 
-    ``files.download`` looks ``_fetch_url_bytes`` up as a module global at call
+    ``files.download_url`` looks ``_fetch_url_bytes`` up as a module global at call
     time, so patching the module attribute redirects the fetch. Returns the
     list of URLs the stub was called with, so a test can assert the fetches
     happened (and that a skipped host and a ``dry`` preview fetch nothing).

@@ -6,13 +6,14 @@
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working
-   directory and validate it up front with ``validate_inventory``, so a
-   malformed file fails with an ``InventoryError`` before any host is
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) and validate it up front with ``validate_inventory``, so
+   a malformed file fails with an ``InventoryError`` before any host is
    materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, none of them guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 Unlike the pytest suite -- which injects ``SimulatedHost`` via ``run``'s
 ``host_factory`` and never touches the network -- this example uses the *default*
@@ -34,24 +35,27 @@ Upgrading writes to uv's own per-user tool directory, so the request is
 unprivileged on every family -- no ``sudo`` (``doas=True`` would only be needed
 for a root-owned tool directory).
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
+No request carries a ``when`` guard: the deploy runs on every host the supplied
+inventory holds -- the Alpine host, both RedHat hosts and the Ubuntu one
 -- because ``uv tool upgrade --all`` is the same command everywhere and needs no
 tool state to compare against. A host with no installed tool is not an error
 either: real uv prints "Nothing to upgrade" and exits 0 (verified live on the
 Alpine and Enterprise Linux demo hosts), so the unguarded run still converges.
 
-This example provisions uv itself before deploying -- ``main`` awaits
-``provision_uv`` from the sibling ``provision_uv.py``, which stages Astral's
-official ``install.sh`` with ``files.download``, runs it unprivileged into
-``~/.local/bin``, and links ``uv``/``uvx`` into ``/usr/local/bin`` where the
-non-login SSH PATH lacks that directory -- because the module drops pyinfra's
+The upgrade is inherently stateful and has no inverse: it upgrades previously
+installed tools and cannot restore their prior versions, so the example does not
+undo this change.
+
+This example assumes uv is already provisioned on every host: run the standalone
+``provision_uv.py`` with ``--inventory inventory.json --present True`` first.
+The module drops pyinfra's
 ``requires_command`` gating, so a host without uv would fail the bare
-``uv tool upgrade --all`` with ``CommandNotFoundError``.
+``uv tool upgrade --all`` with ``CommandNotFoundError``. This example does not
+provision uv itself.
 
 Run it with::
 
-    uv run python examples/modules/uv/uv_tools_upgrade_all.py
+    uv run python examples/modules/uv/uv_tools_upgrade_all.py --inventory inventory.json
 """
 
 import asyncio
@@ -81,7 +85,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_uv import provision_uv
+from provision_uv import inventory_parser
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -99,24 +103,25 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install uv on every host of the three families before deploying, so
-        # the bare ``uv tool upgrade --all`` runs against a real tool (see
-        # provision_uv.py).
-        print("\n== Provisioning uv (provision_uv.py) ==")
-        await provision_uv(inventory)
 
         # --dry: prepare phase only. The stateless operation still plans as a
         # change (it never reads a fact to compare against); nothing is sent.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)

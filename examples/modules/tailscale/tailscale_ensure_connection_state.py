@@ -16,7 +16,7 @@ exits naming the nodes that have never enrolled, rather than sending an
 elevation is family-aware, with no ``when`` guard: a stock Alpine image ships no
 ``sudo`` at all -- only a passwordless ``doas`` -- so both requests spread
 ``privilege_kwargs(host.family)`` from the table below, the spelling
-``files_download.py`` establishes.
+``files_download_url.py`` establishes.
 
 Run it with::
 

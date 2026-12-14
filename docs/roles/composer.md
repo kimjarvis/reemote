@@ -34,7 +34,7 @@ The role's tasks map onto reemote operations and barriers:
 | `stat: path={{ composer_path }}` + `register` | `yield fact(FileExists, path=composer_path)` | barrier |
 | `~/.composer` tilde expansion in the `become_user`'s context | `yield fact(server.Home, user=home_owner)` + `resolve_home` | barrier |
 | `uri: url=<installer.sig> return_content=yes` (gated on *any* host needing install) | `yield control(files.fetch_url, SIGNATURE_URL)` gated on *this* host's `need_install` | deviation (D3) |
-| `get_url: url=<installer> dest=/tmp checksum=sha384:…` | `files.download(url, dest, mode, checksum)` | deviation (D2) |
+| `get_url: url=<installer> dest=/tmp checksum=sha384:…` | `files.download_url(url, dest, mode, checksum)` | deviation (D2) |
 | `command: php composer-installer.php chdir=/tmp` (creates-gated) | `act(Shell, "cd /tmp && php composer-installer.php --2")` | barrier (action) |
 | `command: mv /tmp/composer.phar {{ composer_path }}` (creates-gated) | `files.copy(src, dest, mode, overwrite)` + `files.file(phar, present=False)` | deviation (D5) |
 | `file: path={{ composer_home }} state=directory owner= group= mode=` | `files.directory(home, mode, user, group)` | covered |
@@ -46,7 +46,7 @@ The role's tasks map onto reemote operations and barriers:
 | `project-bin.yml` (`composer_add_project_to_path`) branch | **rejected** at resolution time | scoped out |
 
 The migration surfaced **no new library gaps**: `files.fetch_url` /
-`files.download` (issue #20) cover the control-side signature and installer
+`files.download_url` (issue #20) cover the control-side signature and installer
 fetch, and the `act` barrier carries the installer and require commands with
 their `env` and `sudo`.
 
@@ -59,7 +59,7 @@ pip install reemote          # or: uv add reemote
 No `reemote[templates]` — the role renders `auth.json` with `json.dumps` and the
 `$PATH` entry with an f-string, so there is no Jinja2 and no PyYAML. The
 signature and the installer are fetched **control-side** (`files.fetch_url` /
-`files.download`), so the control machine needs outbound HTTPS to
+`files.download_url`), so the control machine needs outbound HTTPS to
 `composer.github.io` and `getcomposer.org`; the host downloads nothing for the
 install itself.
 
@@ -225,7 +225,7 @@ One deploy. For a fresh host with `P` global packages the wave count is
 | 1 | `fact(server.Home, user=home_owner)` | the `~/.composer` tilde expansion |
 | 2 … `1+P` | `fact(FileExists, path=home/vendor/<name>)` × `P` | the require loop's `creates=` gate, one wave per package |
 | `2+P` | `control(files.fetch_url, SIGNATURE_URL)` | only when `need_install`; the *need* is per-host, so it cannot be hoisted into a factory (D3) |
-| `3+P` | `files.download` request, closed by `act(Shell, installer)` | the download is applied before the installer action runs |
+| `3+P` | `files.download_url` request, closed by `act(Shell, installer)` | the download is applied before the installer action runs |
 | `4+P` | `files.copy` + `files.file` (phar cleanup) + `files.directory` + `files.install` (auth) requests, closed by the first `act(Shell, require)` | the phar the installer produced is copied into place, then the first package is required |
 | … | `act(Shell, require)` × `P-1` | one require action per remaining missing package |
 | last | `files.install` (`/etc/profile.d/composer.sh`) | the `$PATH` entry, after the require loop exactly as the role orders it |
@@ -300,7 +300,7 @@ The CentOS host appears in neither tree: no barrier record, no request line.
 | # | Deviation | Why |
 | --- | --- | --- |
 | D1 | A host outside the `"Ubuntu"` family emits **nothing at all** | the family guard is the body's opening `if`, not a `when=` on each request |
-| D2 | The signature and the installer are fetched **control-side** (`files.fetch_url` / `files.download`) | `uri`/`get_url` fetch on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress and the host downloads nothing for the install |
+| D2 | The signature and the installer are fetched **control-side** (`files.fetch_url` / `files.download_url`) | `uri`/`get_url` fetch on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress and the host downloads nothing for the install |
 | D3 | The signature fetch is a per-host `control` barrier gated on this host's `need_install`, not an inventory-wide `async def` factory fetch | the role gated it on "any host needs install", an inventory-wide condition a per-host body cannot see; §18.8 recommends the per-host `control` form, which keeps the factory synchronous and never touches the network for an already-installed host |
 | D4 | Every elevated request carries `sudo=True` explicitly | the role's `become_user: {{ composer_home_owner }}` maps to the inventory `privilege` section (a non-root owner needs `privilege.sudo_user`), never to an operation argument |
 | D5 | `mv /tmp/composer.phar {{ composer_path }}` becomes `files.copy` (rename form, mode 0755) plus a paired `files.file(present=False)` cleanup | copy is sha1-idempotent but keeps its source, so the cleanup reproduces `mv`'s source consumption and keeps the second pass a no-op |

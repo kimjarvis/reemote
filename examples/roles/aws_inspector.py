@@ -44,7 +44,7 @@ Installing and running
 ----------------------
 
 The role needs no extra (its one template is a plain f-string render), but it
-fetches the vendor installer **control-side** (``files.download``), so the
+fetches the vendor installer **control-side** (``files.download_url``), so the
 machine running this script -- not the target host -- needs egress to
 ``inspector-agent.amazonaws.com``. Run it with::
 

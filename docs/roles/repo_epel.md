@@ -32,7 +32,7 @@ that matter are the target and whether the mapping is direct:
 | --- | --- | --- |
 | `stat: path={{ epel_repofile_path }}` + `register` | `yield fact(FileExists, path=…)` | barrier |
 | `rpm_key: key={{ epel_repo_gpg_key_url }} state=present` | `dnf.key(src=stream, keyid=…)` | covered |
-| `yum: name={{ epel_repo_url }} state=present` | `files.download(url, spool)` + `dnf.rpm(src=spool)` + `files.file(spool, present=False)` | deviation (D3) |
+| `yum: name={{ epel_repo_url }} state=present` | `files.download_url(url, spool)` + `dnf.rpm(src=spool)` + `files.file(spool, present=False)` | deviation (D3) |
 | `ini_file: section=epel option=enabled no_extra_spaces=true mode=0644` | `files.ini_option(…)` + `files.file(mode="0644")` | covered |
 | `until` / `retries: 5` / `delay: 10` | dropped — fail-fast | deviation (D4) |
 | URL defaults interpolating `distribution_major_version` | `yield fact(LinuxDistribution)` + `resolve_epel` | recipe |
@@ -53,7 +53,7 @@ pip install reemote          # or: uv add reemote
 
 Nothing else. No `reemote[templates]` — the role renders no template and reads no
 YAML. Its two URL fetches use the standard-library control-side helpers
-(`files.fetch_url` for the armored key, `files.download` for the binary RPM), so
+(`files.fetch_url` for the armored key, `files.download_url` for the binary RPM), so
 the control machine needs outbound HTTPS to `dl.fedoraproject.org` and the target
 needs no egress at all.
 
@@ -152,7 +152,7 @@ Everything before the requests is a barrier the driver runs for all hosts at onc
 | 0 | `fact(LinuxDistribution)` | the major version the URLs interpolate, and the only proof that the declared family matches the machine |
 | 1 | `fact(FileExists, path=repofile)` | the role's `stat` register — the install guard |
 | 2 | `control(files.fetch_url, key_url)` | only when the repo file is absent; the URL came from wave 0, so it cannot be hoisted into a factory |
-| 3 | `install(...)` then `configure(...)`: `dnf.key`, `files.download`, `dnf.rpm`, `files.file` (spool cleanup), `files.ini_option`, `files.file` (mode) | the role's four tasks, in one stream |
+| 3 | `install(...)` then `configure(...)`: `dnf.key`, `files.download_url`, `dnf.rpm`, `files.file` (spool cleanup), `files.ini_option`, `files.file` (mode) | the role's four tasks, in one stream |
 
 There is **no barrier between install and configure**. The driver materializes and
 applies one request per host before pulling the next, so `epel-release` is
@@ -219,7 +219,7 @@ The Ubuntu host appears in neither tree: no barrier record, no request line.
 | # | Deviation | Why |
 | --- | --- | --- |
 | D1 | A host outside the `"RedHat"` family emits **nothing at all** | the family guard is the body's opening `if`, not a `when=` on each request. The old example logged every request as `[skipped: when guard …]`; a return emits no records |
-| D2 | The key and the RPM are read **control-side** (`files.fetch_url` / `files.download`) | `rpm_key` and `yum` download on the target. reemote's URL operations fetch control-side by design: the control machine needs egress, the host needs none |
+| D2 | The key and the RPM are read **control-side** (`files.fetch_url` / `files.download_url`) | `rpm_key` and `yum` download on the target. reemote's URL operations fetch control-side by design: the control machine needs egress, the host needs none |
 | D3 | `yum: name=<URL>.rpm` becomes a staged download plus `dnf.rpm(src=spool)` plus a spool cleanup | `dnf.rpm` installs an `.rpm` already on the host and rejects a URL. The cleanup (`files.file(present=False)`) has no Ansible counterpart — yum leaves no local file, and removing the spool keeps a later pass from installing an aged RPM |
 | D4 | `until` / `retries` / `delay` are dropped | reemote is fail-fast: a transient fetch aborts the run and the operator re-runs it |
 | D5 | The GPG key id is **pinned** per major rather than derived from the key material | `rpm_key` reads the id host-side; reemote's gate takes an explicit `keyid` and the library does no OpenPGP parsing. A custom `repo_gpg_key_url` still imports — its id simply matches nothing |

@@ -252,7 +252,7 @@ The Alpine host appears in neither tree: no request line, no report record.
   `git_install_from_source: false`): the opt-in path its own README flags as
   slow — dependency installs, a `git --version` probe, a version-pinned
   kernel.org tarball, `make install`. Every sub-task maps onto shipped
-  operations (`apt.packages`/`dnf.packages`, `act(Shell)`, `files.download`,
+  operations (`apt.packages`/`dnf.packages`, `act(Shell)`, `files.download_url`,
   `files.unarchive`, `server.shell`), so it is a scope decision, not a gap;
   setting the knob raises (D2). Its `include_vars` OS dispatch
   (`vars/Debian.yml`, `vars/RedHat.yml`, `vars/Fedora.yml` — the dependency

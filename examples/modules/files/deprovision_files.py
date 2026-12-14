@@ -5,7 +5,7 @@
 
 This is a *usage* example, not part of the library. Most scripts here are
 self-reversing -- ``files_move`` moves its file back, ``dnf_rpm``-style
-examples end on a ``present=False`` request -- but ``files_download.py`` ends
+examples end on a ``present=False`` request -- but ``files_download_url.py`` ends
 on its downloads, and those two Docker CE artifacts are the ``docker-ce``
 repo-file residue of issue #107::
 
@@ -16,9 +16,9 @@ repo-file residue of issue #107::
 The reversal is one branch-free deploy: two ``files.file`` requests with
 ``present=False`` for the downloaded repo file and key, then a
 ``files.directory`` request with ``present=False`` for the demo directory the
-``files.download`` parent-creation brought with them -- nothing else lives
+``files.download_url`` parent-creation brought with them -- nothing else lives
 under it. Every request is fact-gated (``File``, ``Directory``), so a host where the example never ran -- or a teardown re-run
--- sends no command. All three families run it, because ``files_download.py``
+-- sends no command. All three families run it, because ``files_download_url.py``
 does: the deploy's escalator is the example's own ``BECOME_METHODS`` choice
 (``doas`` on the sudo-less Alpine host, ``sudo`` elsewhere), a static
 ``host.family`` read, so both phases of one run plan the identical request.
@@ -51,7 +51,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from files_download import KEY_DEST, REPO_DEST
+from files_download_url import KEY_DEST, REPO_DEST
 
 # The demo directory both downloads were staged into -- the parent of the
 # example's own destination paths, and the directory its setup installed.

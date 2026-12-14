@@ -6,13 +6,14 @@
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working
-   directory and validate it up front with ``validate_inventory``, so a
-   malformed file fails with an ``InventoryError`` before any host is
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) and validate it up front with ``validate_inventory``, so
+   a malformed file fails with an ``InventoryError`` before any host is
    materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, none of them guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 Unlike the pytest suite -- which injects ``SimulatedHost`` via ``run``'s
 ``host_factory`` and never touches the network -- this example uses the *default*
@@ -35,7 +36,8 @@ The script yields the *same* install request twice and the *same* removal reques
 twice to show that idempotence across the two phases: prepare plans both halves
 of each pair as changes, while apply runs the first and reports the second as a
 no-op against the fresh per-step fact cache. Installing and then removing the
-same tool makes the example *self-restoring*.
+same tool restores a host where the example installed it; the removal is
+unconditional, so on a host that already had that tool it removes it too.
 
 The pinned ``ruff==0.8.4`` rides through to the shell exactly as spelled for the
 install (``uv tool install --no-progress 'ruff==0.8.4'``), while removal feeds
@@ -49,8 +51,8 @@ executables into uv's tool bin directory, a per-user change on every family -- n
 request carries ``sudo`` (``doas=True`` would only be needed to write a
 root-owned tool directory).
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
+No request carries a ``when`` guard: the deploy runs on every host the supplied
+inventory holds -- the Alpine host, both RedHat hosts and the Ubuntu one
 -- because ``uv tool install``/``uninstall`` address the connecting user's own uv
 tool directory with the same commands on all three families. Plan and log
 therefore show four lines per host instead of a ``[skipped: when guard ...]``
@@ -69,17 +71,15 @@ with ``latest=True`` or by removing the tool first. This script installs plain
 ``ruff`` rather than demoing the flags, because pinning an interpreter version
 would make the run download that interpreter on the shared demo host.
 
-This example provisions uv itself before deploying: ``main`` first awaits
-``provision_uv`` from the sibling ``provision_uv.py`` -- the helper stages
-Astral's official ``install.sh`` with ``files.download``, runs it unprivileged
-into ``~/.local/bin``, and links ``uv``/``uvx`` into ``/usr/local/bin`` where
-the non-login SSH PATH lacks that directory -- because a host without uv would
-exit 127 on the fact read and raise ``CommandNotFoundError`` before a single
-change was planned.
+This example assumes uv is already provisioned on every host: run the standalone
+``provision_uv.py --inventory inventory.json --present True`` first. A host
+without uv would exit 127 on the fact read and raise ``CommandNotFoundError``
+before a single change
+was planned. This example does not provision uv itself.
 
 Run it with::
 
-    uv run python examples/modules/uv/uv_tools_op.py
+    uv run python examples/modules/uv/uv_tools_op.py --inventory inventory.json
 """
 
 import asyncio
@@ -109,7 +109,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_uv import provision_uv
+from provision_uv import inventory_parser
 
 # The tool to install and remove again, pinned so the idempotence is a version
 # match rather than a bare name. A module-level tuple, so the request kwargs
@@ -155,18 +155,16 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install uv on every host of the three families before anything below
-        # reads or mutates tool state, so the example runs even on a host where
-        # uv was never installed (see provision_uv.py).
-        print("\n== Provisioning uv (provision_uv.py) ==")
-        await provision_uv(inventory)
 
         # --dry: prepare phase only. Facts are gathered over SSH (the
         # ``uv tool list`` read is read-only) so the plan reflects each host's
@@ -174,6 +172,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)

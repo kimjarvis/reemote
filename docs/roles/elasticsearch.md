@@ -68,7 +68,7 @@ The role's tasks — and its handler — map onto reemote requests and one barri
 | --- | --- | --- |
 | `include_tasks: setup-{{ ansible_os_family }}.yml` | the `TARGET_FAMILIES` guard and the family branch inside `install`: `setup-Debian.yml`'s requests on Ubuntu, `setup-RedHat.yml`'s on RedHat (D7) — no `LinuxDistribution` read, the inventory `family` declaration dispatches | recipe |
 | `apt: name=[apt-transport-https, gnupg2]` | `apt.packages(packages=DEPENDENCIES, sudo=True)` — one request, the role's own order | covered |
-| `get_url: url=…/GPG-KEY-elasticsearch dest=/etc/apt/trusted.gpg.d/elasticsearch.asc force=yes` | `files.download(url=KEY_URL, dest=KEY_PATH, mode="0644")` — control-side fetch, content-idempotent install (D1) | recipe |
+| `get_url: url=…/GPG-KEY-elasticsearch dest=/etc/apt/trusted.gpg.d/elasticsearch.asc force=yes` | `files.download_url(url=KEY_URL, dest=KEY_PATH, mode="0644")` — control-side fetch, content-idempotent install (D1) | recipe |
 | `apt_repository: repo="deb …/{{ version }}/apt stable main" update_cache=true` (no `name`) | `apt.repo(src=…, update_cache=True)` with **no `filename`** — the same `/etc/apt/sources.list` the unnamed task appended to; the refresh rides the change (issue #14) (D2) | covered |
 | `rpm_key: key=…/GPG-KEY-elasticsearch state=present` | `control(files.fetch_url)` → `dnf.key(src=BytesIO, keyid="d88e42b4", sudo=True)` — a stream, not a URL the target reads, and a pinned short id so the import converges through `RpmGpgKeys` (D9) | recipe |
 | `template: elasticsearch.repo.j2 → /etc/yum.repos.d/elasticsearch.repo` | `dnf.repo(src=f"elasticsearch-{version}", baseurl=…, description=…, gpgkey=KEY_URL)` — the constructed file keeps the section id and the still-honoured lines, drops the two inert ones (D10) | recipe |
@@ -107,7 +107,7 @@ time.
 SSH access to each Ubuntu host with the key named in its `connection`, and
 passwordless sudo (or a `privilege` section in the inventory): every request
 carries `sudo=True`, because reemote has no play-level `become`. The key and
-config writes are spool-and-install (`files.download`, `files.install`), so
+config writes are spool-and-install (`files.download_url`, `files.install`), so
 the transfers themselves never elevate. Elasticsearch also needs a **Java
 runtime** — the README's `geerlingguy.java` prerequisite; the migrated answer
 is to compose the shipped `java` role in the parent deploy (D8). The
@@ -214,7 +214,7 @@ service, wait — is a second wave *even once converged*, because Ansible ran
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `install`: `apt.packages(DEPENDENCIES)`, `files.download(key)`, `apt.repo(src, update_cache=True)`, `apt.packages((package,))` — then `configure`: two `files.install` + `files.file` companion pairs — then `checkpoint("configure done")` | every input is a resolved variable or a frozen constant, so the whole task list is one pure request wave, in the role's own order; the checkpoint reads its outcome |
+| 0 | `install`: `apt.packages(DEPENDENCIES)`, `files.download_url(key)`, `apt.repo(src, update_cache=True)`, `apt.packages((package,))` — then `configure`: two `files.install` + `files.file` companion pairs — then `checkpoint("configure done")` | every input is a resolved variable or a frozen constant, so the whole task list is one pure request wave, in the role's own order; the checkpoint reads its outcome |
 | 1 | `handler`: `restart_handler(notified, "elasticsearch")` (request only on notified hosts), then `start`: `systemd.service(running=…, enabled=…)`, `server.wait(host=…, port=…, timeout=300.0)` | the post-`flush_handlers` tail: restart first, then state enforcement, then the readiness check — in yield order within the wave |
 
 On RedHat, `install` opens with the `control(files.fetch_url)` barrier, so the
@@ -406,7 +406,7 @@ notifies the handler.
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | `get_url force: yes` becomes a content-idempotent `files.download` | Ansible re-fetched and re-wrote the key on every run; reemote fetches the URL *control-side*, compares the bytes against the destination and installs only on a real difference, so a converged pass writes nothing. The key is deliberately not checksum-pinned — Elastic rotates the artifact and a pinned digest would fail the deploy on the first rotation |
+| D1 | `get_url force: yes` becomes a content-idempotent `files.download_url` | Ansible re-fetched and re-wrote the key on every run; reemote fetches the URL *control-side*, compares the bytes against the destination and installs only on a real difference, so a converged pass writes nothing. The key is deliberately not checksum-pinned — Elastic rotates the artifact and a pinned digest would fail the deploy on the first rotation |
 | D2 | The unnamed `apt_repository` maps to `apt.repo` with **no `filename`** | `apt_repository` without a `name` appended its line to `/etc/apt/sources.list`, and `apt.repo(filename=None)` manages exactly that file — a faithful mapping (contrast the kibana role's derived drop-in name); `update_cache: true` becomes the change-gated `apt.repo(update_cache=True)` refresh (issue #14), so a converged pass runs no `apt-get update` |
 | D3 | `ansible_managed` is frozen to the literal `Ansible managed` | Ansible's ansible.cfg default is a *timestamped* string, which would rewrite `elasticsearch.yml` on every run and fire the restart handler forever; the frozen header keeps it byte-stable (the redis/memcached precedent) |
 | D4 | `files.file` metadata companions are **added**, and their names **notify** | `files.install`'s idempotence is content-only, so a `root:elasticsearch` `0660` drift on unchanged content would never converge, while Ansible's template module reports a change on owner/group/mode drift too (the java/redis/kibana companion precedent). The elevated install's own `mkdir -p` creates `jvm.options.d`, so no directory task exists in either role |

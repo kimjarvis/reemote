@@ -71,7 +71,7 @@
 #   reproduces that idempotence but must be updated if upstream rotates the
 #   key. The fetch itself runs on every pass, as ``rpm_key`` did -- it too
 #   downloaded the key before consulting the keyring.
-# * D6: the ``get_url`` + ``yum`` pair becomes :func:`~reemote.modules.files.download`
+# * D6: the ``get_url`` + ``yum`` pair becomes :func:`~reemote.modules.files.download_url`
 #   (control-side fetch, binary body installed intact, content-idempotent while
 #   the staged file survives) plus :func:`~reemote.modules.dnf.rpm` with the
 #   ``package``/``version`` hint parsed from the staged filename, so a host
@@ -473,7 +473,7 @@ def redhat_setup(plan: RabbitmqPlan) -> Deploy:
     ``control(files.fetch_url)`` barrier feeding ``dnf.key`` the armored key
     as a stream, gated on the pinned short id (D5); the barrier closes the
     ``erlang`` wave, so the import lands after the distro package, as the
-    task list did. ``get_url`` is ``files.download`` (control-side fetch,
+    task list did. ``get_url`` is ``files.download_url`` (control-side fetch,
     binary body, the default ``0644`` the task's ``/tmp`` target needs for
     its sha1 read-back) and ``yum: name=/tmp/...`` is ``dnf.rpm`` with the
     filename-derived convergence hint (D6), so a cleaned ``/tmp`` still
@@ -500,7 +500,7 @@ def redhat_setup(plan: RabbitmqPlan) -> Deploy:
             sudo=True,
         )
         yield op(
-            files.download,
+            files.download_url,
             name="Download RabbitMQ package.",
             url=plan.rpm_url,
             dest=plan.rpm_path,

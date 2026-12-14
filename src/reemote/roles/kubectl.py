@@ -24,7 +24,7 @@
 # its tasks reads remote state. The first wave closes the ``fact(server.Arch)`` gate (the
 # role's ``ansible_facts.architecture`` lookup), the second carries the three
 # requests in the role's task order: ``files.directory`` for the install
-# directory, ``files.download`` for the checksum-pinned binary, ``files.link``
+# directory, ``files.download_url`` for the checksum-pinned binary, ``files.link``
 # for the symlink. A converged host re-runs the same two waves -- the fact read
 # and the requests are idempotent, but the ``Arch`` gate never disappears.
 #
@@ -35,7 +35,7 @@
 #   are statically skipped, and every Linux family the inventory schema allows
 #   is a target (:data:`TARGET_FAMILIES`).
 #   reemote drives Linux hosts only.
-# * **D2** the binary is fetched **control-side** by :func:`~reemote.modules.files.download`
+# * **D2** the binary is fetched **control-side** by :func:`~reemote.modules.files.download_url`
 #   (checksum-verified, then spool-installed); Ansible's ``get_url`` downloads
 #   on the target. The control machine needs egress to ``dl.k8s.io`` (or the
 #   configured mirror); the host downloads nothing.
@@ -417,7 +417,7 @@ def install(hv: KubectlVars, arch: str, become: str) -> Deploy:
             **privilege_kwargs(become),
         )
         yield op(
-            files.download,
+            files.download_url,
             name=f"Download {url}",
             url=url,
             dest=exe,

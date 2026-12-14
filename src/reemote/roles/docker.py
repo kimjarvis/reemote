@@ -116,7 +116,7 @@
 #   families.
 # * D9: RedHat's ``rpm_key`` and ``get_url`` read **control-side** --
 #   ``files.fetch_url`` feeds the armored key to ``dnf.key`` as a stream (with
-#   its :data:`DOCKER_KEY_ID` gate on ``RpmGpgKeys``) and ``files.download``
+#   its :data:`DOCKER_KEY_ID` gate on ``RpmGpgKeys``) and ``files.download_url``
 #   installs the ``.repo`` file, the repo_epel shape; the pair is guarded by
 #   ``fact(FileExists, repofile)``, so a converged host fetches nothing where
 #   upstream re-downloads on every pass. ``add_repo`` false installs no repo on
@@ -733,7 +733,7 @@ def redhat_setup(plan: DockerPlan, key_stream: io.BytesIO | None) -> Deploy:
     runs only when the body's ``FileExists`` guard found no repo file
     (``key_stream`` is then the stream the ``control`` barrier built): the key
     is imported with the :data:`DOCKER_KEY_ID` gate and the ``.repo`` file is
-    laid down by ``files.download``, both fetched control-side (D9). With
+    laid down by ``files.download_url``, both fetched control-side (D9). With
     ``add_repo`` the ini pair then runs on every pass, idempotent by content:
     the nightly-section drop is ``files.transform`` over
     :func:`drop_ini_section` (D10), the test toggle a
@@ -761,7 +761,7 @@ def redhat_setup(plan: DockerPlan, key_stream: io.BytesIO | None) -> Deploy:
                 sudo=True,
             )
             yield op(
-                files.download,
+                files.download_url,
                 name="Add Docker repository.",
                 url=plan.repo_url,
                 dest=plan.repofile,

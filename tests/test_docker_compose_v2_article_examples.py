@@ -147,7 +147,7 @@ FAKE_YUM_KEY = (
     "mQINBFAKEdockerce9keymaterialnotreal0123456789\n"
     "-----END PGP PUBLIC KEY BLOCK-----\n"
 )
-# The vendor ``.repo`` body ``files.download`` lays down, and the section set
+# The vendor ``.repo`` body ``files.download_url`` lays down, and the section set
 # the role's ini transform leaves standing (nightly gone, test still disabled).
 DOCKER_REPO = """[docker-ce]
 name=Docker CE Stable - $basearch
@@ -214,7 +214,7 @@ def key_fetch(monkeypatch):
 def repo_fetch(monkeypatch):
     """Make the RedHat control-side pair offline and observable.
 
-    Both the ``control(files.fetch_url)`` barrier and ``files.download`` look
+    Both the ``control(files.fetch_url)`` barrier and ``files.download_url`` look
     ``_fetch_url_bytes`` up on the files namespace at call time, so one stub
     serves the armored key and the ``.repo`` text and records every URL.
     """

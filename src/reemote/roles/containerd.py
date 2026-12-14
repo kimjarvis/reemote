@@ -90,7 +90,7 @@
 #   next task has just rewritten those bytes, so every run re-downloads the file
 #   and re-applies the toggle -- a genuine upstream idempotence defect, not a
 #   shape the migration must inherit. The fetch stays control-side
-#   (``control(files.fetch_url)``, the seam ``files.download`` would have used),
+#   (``control(files.fetch_url)``, the seam ``files.download_url`` would have used),
 #   the toggle becomes the pure :func:`apply_nightly_enabled` (``ini_file``'s
 #   section-scoped ``enabled = <value>`` rendering, every other line left
 #   byte-identical), and the result goes through ``files.install`` at mode
@@ -311,7 +311,7 @@ class ContainerdVars(BaseModel):
     @field_validator("apt_repo_url", "apt_gpg_key", "yum_repo_url", "yum_gpg_key")
     @classmethod
     def _url_supported(cls, value: str | None) -> str | None:
-        """``files.download`` and the ``signed_by`` URL form take http(s) only."""
+        """``files.download_url`` and the ``signed_by`` URL form take http(s) only."""
         if value is not None and not value.startswith(("http://", "https://")):
             raise ValueError(f"must be an http(s) URL, got {value!r}")
         return value

@@ -35,7 +35,7 @@ controller-side one: upload the file first with ``files.put`` (or place it
 there by any other means). Unlike the baseline -- whose ``dnf.rpm`` can also
 *download* a remote ``.rpm`` mid-deploy -- reemote's ``dnf.rpm`` installs a
 *binary* file that must already be on the host, so a ``src`` with a URL scheme
-raises ``ValueError``; stage a URL with ``files.download`` (which fetches
+raises ``ValueError``; stage a URL with ``files.download_url`` (which fetches
 control-side and installs a binary body
 intact since #23) or, as here, on the host itself. This example stages the
 file with a demo-side ``curl`` one-liner (a raw ``StringCommand``, the same
@@ -139,7 +139,7 @@ from reemote import (
 
 # The ``.rpm`` to install, as a ``(path on the target host, URL to stage it
 # from)`` pair per Enterprise Linux major. A ``.rpm`` is binary, so it is curled
-# onto the host here (``files.download`` would fetch it control-side and install
+# onto the host here (``files.download_url`` would fetch it control-side and install
 # the bytes intact) before ``dnf.rpm`` reads it. EPEL publishes a distinct build
 # per major -- measured December 2026 against dl.fedoraproject.org, whose
 # ``epel/9`` tree carries ``sl-5.02-1.el9.x86_64.rpm`` and whose ``epel/10`` tree

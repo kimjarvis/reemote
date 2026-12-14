@@ -53,7 +53,7 @@
 #   ``changed_when: false`` asked for. The two ``when`` clauses become ``if``
 #   statements on that same record.
 # * **D3** ``get_url`` fetches on the *target* in Ansible;
-#   :func:`~reemote.modules.files.download` fetches **control-side** and
+#   :func:`~reemote.modules.files.download_url` fetches **control-side** and
 #   spools the bytes to the host (the kubectl/node_exporter stance). The
 #   controller needs egress to ``dl.google.com``; the host downloads nothing.
 #   ``checksum: "sha256:{{ go_checksum }}"`` carries over verbatim as
@@ -224,7 +224,7 @@ class GoVars(BaseModel):
     @field_validator("checksum")
     @classmethod
     def _checksum_shape(cls, value: str | None) -> str | None:
-        """``None`` (no pin) or the 64 hex characters ``files.download`` wants.
+        """``None`` (no pin) or the 64 hex characters ``files.download_url`` wants.
 
         The prefix is folded case-insensitively, the way ``files`` parses an
         Ansible ``checksum: "sha256:..."`` string, so a digest copied straight
@@ -341,7 +341,7 @@ def remove(plan: GoPlan) -> Deploy:
 def unpack(plan: GoPlan) -> Deploy:
     """``Download Go.`` then ``Extract Go.`` -- the role's own two steps (D4).
 
-    ``files.download`` fetches the tarball control-side, verifies the pinned
+    ``files.download_url`` fetches the tarball control-side, verifies the pinned
     digest and installs it at ``staged`` (deviation D3), then ``files.unarchive``
     extracts *that remote path* into ``/usr/local`` with no ``creates=`` gate --
     ``copy: no`` and its absence, task for task (deviation D6). Both requests
@@ -351,7 +351,7 @@ def unpack(plan: GoPlan) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         yield op(
-            files.download,
+            files.download_url,
             name=DOWNLOAD_NAME,
             url=plan.url,
             dest=plan.staged,

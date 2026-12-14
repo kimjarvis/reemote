@@ -55,7 +55,7 @@
 # The baseline's URL source -- which downloads the file mid-deploy -- is dropped,
 # since ``apt.deb`` installs a *binary* package file that must already be on the
 # host, so a URL ``src`` raises ``ValueError`` (stage a URL ``.deb`` with
-# ``files.download``, which installs a binary body intact since #23), and the
+# ``files.download_url``, which installs a binary body intact since #23), and the
 # baseline's ``force`` option (the
 # deprecated ``--force-yes`` apt flag) is deliberately dropped. ``apt.dist_upgrade``
 # mirrors the baseline's ``apt.dist_upgrade`` (simulate ``dist-upgrade``, skip
@@ -2233,7 +2233,7 @@ async def deb(
     # is deliberately dropped: ``apt.deb`` installs a *binary* package file that
     # must already be on the host, so a ``src`` with a URL scheme raises
     # ``ValueError`` (mirroring ``dnf.rpm``). Stage a URL ``.deb`` with
-    # ``files.download`` first -- it fetches control-side and installs a
+    # ``files.download_url`` first -- it fetches control-side and installs a
     # binary body intact (#23) -- then install from the staged path.
     #
     # What the ``package``/``version`` hint adds is Ansible's convergence
@@ -2269,7 +2269,7 @@ async def deb(
     if urlparse(src).scheme:
         raise ValueError(
             "apt.deb does not support a URL src (it installs a binary .deb "
-            "that must already be on the host); stage it with files.download "
+            "that must already be on the host); stage it with files.download_url "
             f"first, got: {src}"
         )
     if version is not None and package is None:
@@ -4522,7 +4522,7 @@ _FETCH_USER_AGENT = "reemote (+https://reemote.org)"
 def _fetch_url_bytes(url: str) -> bytes:
     """Fetch an ``http(s)`` ``url`` control-side and return its body bytes.
 
-    The apt namespace's own copy of the ``files.download`` fetch seam
+    The apt namespace's own copy of the ``files.download_url`` fetch seam
     (``files._fetch_url_bytes``): namespaces never import each other's
     operations -- the ``apt.key`` pattern -- so the small helper is
     duplicated rather than shared. The single network read behind

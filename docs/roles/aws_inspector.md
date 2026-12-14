@@ -23,7 +23,7 @@ tasks (the `creates:` stat and the handler-notification set) are barriers inside
 that generator:
 
 ```python
-yield from install(hv)(host)                        # wave 0: files.download (+ proxy)
+yield from install(hv)(host)                        # wave 0: files.download_url (+ proxy)
 wave_report = yield checkpoint("configure done")    # the notify: read
 notified = changed_hosts(wave_report, NOTIFYING)
 if not hv.role_test_mode:
@@ -47,7 +47,7 @@ deliberate porting choice).
 
 | Ansible task | reemote request | Status |
 | --- | --- | --- |
-| `get_url: url={{ aws_inspector_url }} dest={{ aws_inspector_installer_dest }}` | `files.download(url=…, dest=…, mode="0644", sudo=True)` — the fetch runs on the **controller** | recipe (D2) |
+| `get_url: url={{ aws_inspector_url }} dest={{ aws_inspector_installer_dest }}` | `files.download_url(url=…, dest=…, mode="0644", sudo=True)` — the fetch runs on the **controller** | recipe (D2) |
 | `template: src=awsagent.env.j2 dest=/etc/init.d/awsagent.env owner/group=root mode: '0644'`, `when: aws_inspector_proxy_enabled` | `render_agent_env(hv)` → `files.install(content=…, dest=ENV_PATH, user="root", group="root", mode="0644", sudo=True)`, behind a plain `if` | recipe (D3, D5) |
 | `notify: restart awsagent` | `wave_report = yield checkpoint("configure done")` → `changed_hosts(wave_report, NOTIFYING)` | barrier (D7) |
 | `command: bash "{{ aws_inspector_installer_dest }}"`, `args: creates: /etc/init.d/awsagent`, `when: not aws_inspector_role_test_mode` | `fact(FileExists, path=INIT_SCRIPT)` gating `act(Shell, command=f"bash {hv.installer_dest}", sudo=True)`, with the `Result` fail-checked in the body | barrier (D4, D5) |
@@ -56,7 +56,7 @@ deliberate porting choice).
 | `meta/main.yml` (Debian/Ubuntu) vs README "RedHat/CentOS or Debian/Ubuntu" vs CI `centos7` + `ubuntu1804` | `TARGET_FAMILIES = ("Ubuntu", "RedHat")` and the body's opening guard | deviation (D1) |
 | `defaults/main.yml` value gates (`awsagent_state`, the two `when:` flags) | `AwsInspectorVars` fields — a `Literal` plus field validators, applied in `resolve_vars` | deviation (D8) |
 
-No library gap blocked this migration, so none was filed: `files.download`
+No library gap blocked this migration, so none was filed: `files.download_url`
 already carries `get_url`'s control-side-fetch-plus-content-idempotence and the
 spool-and-install write (the `converting-inplace-to-spool-install` family),
 `files.install(content=…)` is the template task's landing, `FileExists` is the
@@ -79,7 +79,7 @@ the installer action carry `sudo=True`, because reemote has no play-level
 `become`.
 
 Egress matters twice, and asymmetrically (D2). The **controller** needs outbound
-HTTPS to `inspector-agent.amazonaws.com`, because `files.download` fetches the
+HTTPS to `inspector-agent.amazonaws.com`, because `files.download_url` fetches the
 installer there and spools it to the host. The **host** needs no download, but
 running the vendor installer registers the agent with AWS Inspector for the
 instance's role and region — so outside EC2 that run fails, which is exactly what
@@ -116,7 +116,7 @@ the inventory mapping — `proxy_enbled` — raises `RoleVarsError` naming the k
 instead of being silently ignored. Every field is a scalar; the role carries no
 sequence, so nothing needs the tuple-not-list rule. The validators are the reason
 a bad value fails before any host is contacted: `url` must be `http(s)` (that is
-what `files.download` accepts), `installer_dest` absolute (a relative one would
+what `files.download_url` accepts), `installer_dest` absolute (a relative one would
 run from wherever the shell landed), and each proxy value non-empty (an empty one
 renders an invalid `export` line). The unit name, the init-script path and the env
 path are module constants (`SERVICE`, `INIT_SCRIPT`, `ENV_PATH`), not knobs — they
@@ -200,7 +200,7 @@ barrier model:
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `install`: `files.download` of the installer, then `files.install` of the proxy fragment **when `proxy_enabled`** — closed by `checkpoint("configure done")` | the checkpoint **is** the `notify: restart awsagent` read: it reports exactly the wave that carried the notifying request, which is why it must sit immediately after `install` |
+| 0 | `install`: `files.download_url` of the installer, then `files.install` of the proxy fragment **when `proxy_enabled`** — closed by `checkpoint("configure done")` | the checkpoint **is** the `notify: restart awsagent` read: it reports exactly the wave that carried the notifying request, which is why it must sit immediately after `install` |
 | 1 | `fact(FileExists, path=/etc/init.d/awsagent)` — skipped entirely under `role_test_mode` | the upstream `creates:` gate, re-read *after* wave 0 applied, so a host that installed the agent on an earlier pass closes the gate |
 | 2 | `act(Shell, "bash <installer>", sudo=True)` — **only while the gate is open** | a converged host never reaches this wave; the body fail-checks the `Result` and raises, because an act never raises on a non-zero exit |
 | 3 | `service_task`: `systemd.service` for `awsagent`, then `handler` on the notified hosts | no barrier separates the two, so the handler rides the service wave instead of opening a fifth one — Ansible runs handlers at the end of the play, after the last task |
@@ -298,7 +298,7 @@ checkpoint — the gate, the installer and the unit are `unknown until run`.
 | # | Deviation | Why |
 | --- | --- | --- |
 | D1 | Target families are `("Ubuntu", "RedHat")`, and the guard is the body's opening `if` | upstream's `meta/main.yml` declares only Debian/Ubuntu, but its README opens "RedHat/CentOS or Debian/Ubuntu" and its CI matrix tests `centos7` beside `ubuntu1804`; the installer is one self-detecting vendor script with no per-family task dispatch to freeze, so both families run the identical stream (the tests pin that parity). The project's `family` field has three values, so a Debian host is declared `"Ubuntu"`. An off-family host emits nothing at all — no requests, no barriers, no log lines |
-| D2 | `get_url` downloads **control-side** | `files.download` fetches with the controller's HTTP client and spools the body to the host, where Ansible downloads on the target. The controller therefore needs egress to `inspector-agent.amazonaws.com` and the host needs none for this step. The write is pinned to mode `0644` (`get_url` would leave the umask), which is inert here because the script is always run via `bash <path>` as root. The "latest" URL carries no checksum, so every pass re-fetches it to compare content — a converged host fetches and installs nothing |
+| D2 | `get_url` downloads **control-side** | `files.download_url` fetches with the controller's HTTP client and spools the body to the host, where Ansible downloads on the target. The controller therefore needs egress to `inspector-agent.amazonaws.com` and the host needs none for this step. The write is pinned to mode `0644` (`get_url` would leave the umask), which is inert here because the script is always run via `bash <path>` as root. The "latest" URL carries no checksum, so every pass re-fetches it to compare content — a converged host fetches and installs nothing |
 | D3 | `template: awsagent.env.j2` becomes an f-string render | the file is three `export` lines of pure substitution, so Jinja2 would buy nothing and would make the role need the `reemote[templates]` extra. `test_render_agent_env_is_byte_identical_to_the_template` pins the render against the upstream bytes (three lines, one trailing newline), the `php`/`mailhog` precedent |
 | D4 | `command:` + `creates:` becomes a `fact(FileExists)` gate on an `act(Shell)` | reemote has no command *operation*: a command is an action, and inside a role an action is an `act` barrier. A barrier never raises — the `Result` is data — so the body reads `exit_status` and raises `ValueError` itself, which reproduces the unguarded Ansible task's fail-the-play behavior (and its ordering: a failed install never reaches the service wave). The validated absolute `installer_dest` needs no shell quoting |
 | D5 | The three `when:` guards become plain `if` statements | an Ansible skip still prints `skipping: [host]` and appears in `changed_when` bookkeeping; here a skipped branch contributes no request and no record at all, which is what the report's shape then asserts (`role_test_mode` collapses the run to a single wave) |

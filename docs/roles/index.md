@@ -319,7 +319,7 @@ The template role, and the one whose wave count is host-dependent.
   post-install `systemd-timesyncd` stop, the templated config, `restart ntp` and
   `restart cron`. Two checkpoints, read separately: two channels, two reports.
 - **[docker](docker.md)** — the Docker CE repository with its signing key (apt's
-  URL-signed keyring, or the `dnf.key`/`files.download` pair behind a
+  URL-signed keyring, or the `dnf.key`/`files.download_url` pair behind a
   `fact(FileExists)` guard and a `control` fetch on RedHat), the obsolete-package
   purge, the edition packages, `daemon.json`, an ExecStart drop-in, the service,
   the `docker_users` memberships; on RedHat also the test/nightly section edits
@@ -1056,7 +1056,7 @@ defaults, then the entry's role mapping, then call-site `overrides` — is
   handler factories in [Handlers](../handlers.md) generate theirs.
 - **Transfers never elevate.** Root-owned config files go through the
   spool-and-install family — `files.install`, `files.transform`,
-  `files.download` — with `sudo=True` on the request, and a `files.file` metadata
+  `files.download_url` — with `sudo=True` on the request, and a `files.file` metadata
   companion where the Ansible template also owned `mode=`.
 - **Two-pass convergence.** Every role's offline test runs `run_waves` twice on a
   `SimulatedHost` and pins both trees, so the second pass reporting no change is

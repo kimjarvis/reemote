@@ -6,23 +6,23 @@
 This is a *usage* example, not part of the library. Like
 ``examples/modules/uv/uv_packages.py``, it reads a single **fact** directly over
 the *real SSH transport* (asyncssh) instead of driving the two-phase execution
-model -- the target hosts are not hard-coded: the inventory comes from
-``inventory.json`` in the current working directory:
+model -- the target hosts are not hard-coded: the inventory comes from the file
+named by ``--inventory``:
 
-1. Read ``inventory.json`` from the current working directory and parse it as
-   JSON -- an inventory is just a list of dictionaries, which is exactly what
-   JSON expresses -- then validate it up front with ``validate_inventory`` so a
-   malformed file fails with an ``InventoryError`` naming the offending entry,
-   *before* any host is materialized or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which
+   is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
 3. Gather the fact on **every** inventory host -- the read needs no ``when``
    guard. ``gather_fact`` takes no ``when`` parameter of its own, so a predicate
-   could only ever have narrowed the host list before the fan-out; uv is
-   installed on all three families by the provisioning step below, there is
-   nothing to exclude, every materialized host is connected and gathered, and no
-   name appears on a ``== Skipped ... ==`` line.
+   could only ever have narrowed the host list before the fan-out; uv is assumed
+   provisioned on all inventory hosts, there is nothing to exclude, every
+   materialized host is connected and gathered, and no name appears on a
+   ``== Skipped ... ==`` line.
 4. Gather ``Info`` on every inventory host at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out across
    the inventory with ``asyncio.gather`` and returns a host-name-keyed mapping --
@@ -49,13 +49,11 @@ chain anchors on ``uv --version``, so on a host without uv the shell exits 127
 and the gather raises ``CommandNotFoundError`` (a ``CommandError``) rather than
 answering six empty scalars. An older uv that lacks one of the dir subcommands
 short-circuits the chain instead, and the fields past that point simply read
-``None``. To make the read a *meaningful* one, this script provisions uv first,
-awaiting ``provision_uv`` from the sibling ``provision_uv.py`` -- that helper
-stages Astral's official ``install.sh`` with ``files.download``, runs it
-unprivileged into ``~/.local/bin``, and links ``uv``/``uvx`` into
-``/usr/local/bin`` where the non-login SSH PATH lacks that directory -- before
-the gather, so the chained shell runs against a real ``uv`` on every family and
-never exits 127.
+``None``. This script assumes uv is already provisioned on every host: run the
+standalone ``provision_uv.py`` with ``--inventory inventory.json --present True``
+first, so the chained shell runs against a real ``uv`` on every family and never
+exits 127. The
+example itself does not provision the hosts.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -63,7 +61,7 @@ by ``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/uv/uv_info.py
+    uv run python examples/modules/uv/uv_info.py --inventory inventory.json
 """
 
 import asyncio
@@ -88,25 +86,21 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_uv import provision_uv
+from provision_uv import inventory_parser
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install uv on every host of the three families before the fact is
-        # gathered, so the chained shell runs against a real ``uv`` and never
-        # exits 127 (see provision_uv.py).
-        print("\n== Provisioning uv (provision_uv.py) ==")
-        await provision_uv(inventory)
-
-        # Materialize every inventory entry: uv now exists on all three
-        # families, so the read needs no family guard and no host is skipped.
+        # Materialize every inventory entry: uv is assumed provisioned on every
+        # host, so the read needs no family guard and no host is skipped.
         hosts = [Host.from_inventory(entry) for entry in inventory]
         # Gather the fact across every inventory host concurrently: gather_fact
         # fans Info.process out with asyncio.gather and returns a host-name-keyed
@@ -125,12 +119,12 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        # The library reports an unreachable host, a failed command or a
-        # rejected sudo credential as a typed error whose message already names
-        # the host -- and a missing uv too: the chain heads with ``uv
-        # --version``, so a 127 exit surfaces as ``CommandNotFoundError``, a
-        # ``CommandError`` subclass caught here (it only reaches this if
-        # provisioning failed). Print that message -- no traceback -- and exit
+        # The library reports an unreachable host (``HostConnectionError``) or
+        # a failed command (``CommandError``) as a typed error whose message
+        # already names the host -- and a missing uv too: the chain heads with
+        # ``uv --version``, so a 127 exit surfaces as ``CommandNotFoundError``,
+        # a ``CommandError`` subclass caught here (it only reaches this if uv
+        # was not provisioned). Print that message -- no traceback -- and exit
         # non-zero.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

@@ -122,7 +122,7 @@ Then the deploy: ``systemd.service`` down-and-disables ``docker`` and the
 ``docker.socket`` activation unit the role converged beside it (D11); the
 repository goes back (Ubuntu one ``apt.sources_file`` with ``present=False``,
 which takes the ``docker.sources`` file *and* the ``docker.asc`` keyring its
-URL ``signed_by`` installed, RedHat the ``files.download``-installed
+URL ``signed_by`` installed, RedHat the ``files.download_url``-installed
 ``docker-ce.repo`` as a plain file plus ``dnf.key(keyid=DOCKER_KEY_ID)`` --
 the role lays that repo down as a file, not a ``dnf.repo`` section); the
 whole derived package set -- the edition quartet, ``containerd.io``,
@@ -266,7 +266,7 @@ def undo_docker(host: Host) -> Generator[OperationRequest]:
             sudo=True,
         )
     else:
-        # The role's RedHat repo is a files.download of docker-ce.repo, not a
+        # The role's RedHat repo is a files.download_url of docker-ce.repo, not a
         # dnf.repo section, and its key rides a dnf.key import: a file removal
         # and a key removal are the exact inverses.
         yield op(

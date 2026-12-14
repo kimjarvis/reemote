@@ -61,7 +61,7 @@
 #
 # Deviations from the Ansible role, all deliberate:
 #
-# * ``get_url force: true`` becomes a content-idempotent ``files.download``
+# * ``get_url force: true`` becomes a content-idempotent ``files.download_url``
 #   (D1): Ansible re-fetched and re-wrote the key on every run; reemote fetches
 #   the URL *control-side*, compares the bytes against the destination and
 #   installs only on a real difference, so a converged pass writes nothing. The
@@ -155,7 +155,7 @@ KEY_URL = "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
 
 #: The ``get_url: dest=``: the role drops the *armored* key into apt's legacy
 #: trusted directory (``.asc`` there is read as armored), so
-#: ``files.download``'s text path preserves it byte-for-byte.
+#: ``files.download_url``'s text path preserves it byte-for-byte.
 KEY_PATH = "/etc/apt/trusted.gpg.d/elasticsearch.asc"
 KEY_MODE = "0644"
 
@@ -717,7 +717,7 @@ def install(plan: ElasticsearchPlan) -> Deploy:
             # trusted.gpg.d (D1: content-idempotent, control-side fetch; the key
             # needs a login-readable 0644 so its read-back converges).
             yield op(
-                files.download,
+                files.download_url,
                 name="Add Elasticsearch apt key",
                 url=KEY_URL,
                 dest=KEY_PATH,

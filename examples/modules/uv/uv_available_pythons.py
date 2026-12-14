@@ -4,8 +4,9 @@
 """Example: gather the downloadable ``uv.AvailablePythons`` catalogue.
 
 Like ``uv_pythons.py``, this reads one fact directly over the real SSH transport.
-It validates ``inventory.json``, provisions uv on every host, gathers the fact
-concurrently with ``gather_fact``, and prints each host's catalogue as JSON.
+It validates the inventory file named by ``--inventory``, assumes uv is already
+provisioned on every host, gathers the fact concurrently with ``gather_fact``,
+and prints each host's catalogue as JSON.
 
 ``AvailablePythons`` runs ``uv python list --only-downloads
 --output-format=json``. The filter excludes installed-only interpreters, which
@@ -18,13 +19,15 @@ this host.
 ``uv.pythons(latest=True)`` reads this same fact to resolve the newest CPython
 satisfying a version request before issuing an exact-patch install.
 
-A host without uv exits 127 and raises ``CommandNotFoundError``. Provisioning
-first makes the read meaningful: the helper installs only the uv tool, not a
-managed interpreter, so the catalogue is independent of installed state.
+A host without uv exits 127 and raises ``CommandNotFoundError``; provision uv
+beforehand with the standalone ``provision_uv.py --inventory inventory.json
+--present True``.
+Provisioning installs only the uv tool, not a managed interpreter, so the
+catalogue is independent of installed state.
 
 Run it with::
 
-    uv run python examples/modules/uv/uv_available_pythons.py
+    uv run python examples/modules/uv/uv_available_pythons.py --inventory inventory.json
 """
 
 import asyncio
@@ -46,19 +49,18 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_uv import provision_uv
+from provision_uv import inventory_parser
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        print("\n== Provisioning uv (provision_uv.py) ==")
-        await provision_uv(inventory)
 
         hosts = [Host.from_inventory(entry) for entry in inventory]
         catalogues = await gather_fact(hosts, AvailablePythons)

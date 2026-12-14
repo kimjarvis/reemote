@@ -8,7 +8,7 @@ The role is library code now, so it is imported (``from reemote.roles import
 ``run_waves(inventory, kubectl(v), host_factory=...)``. The factory is plain
 (non-``async``): the role's one read between tasks is the
 ``fact(server.Arch)`` gate, and the binary fetch lives *inside*
-``files.download`` -- the control-side ``_fetch_url_bytes`` seam the tests
+``files.download_url`` -- the control-side ``_fetch_url_bytes`` seam the tests
 stub, so the download is answered offline exactly as the composer/drush
 tests do.
 
@@ -19,7 +19,7 @@ while the shipped :data:`~reemote.roles.kubectl.LINUX_CHECKSUMS` table is
 pinned directly by the ``resolve_checksum`` unit tests and by
 ``test_unpinned_download_fails_the_checksum`` -- a table-shipped version
 fetched against canned bytes must raise ``Checksum mismatch``, proving the
-digest the role passes to ``files.download`` really comes from the table.
+digest the role passes to ``files.download_url`` really comes from the table.
 
 The role targets every family the inventory schema allows -- ``Ubuntu``,
 ``RedHat`` and ``Alpine`` all run the same family-agnostic stream (no
@@ -68,7 +68,7 @@ EXE = "/usr/local/bin/kubectl-v1.37.2"
 LINK = "/usr/local/bin/kubectl"
 URL = "https://dl.k8s.io/release/v1.37.2/bin/linux/amd64/kubectl"
 
-# Non-UTF-8 bytes drive files.download down the issue-#23 binary install
+# Non-UTF-8 bytes drive files.download_url down the issue-#23 binary install
 # branch, exactly like the real kubectl ELF.
 FAKE_BINARY = b"\x7fELF\x02\x01\x00\x00\xff\xfe kubectl-canned-bytes \x00"
 FAKE_SHA = hashlib.sha256(FAKE_BINARY).hexdigest()
@@ -86,7 +86,7 @@ LINK_NAME = f"Link {EXE} to {LINK}."
 def canned_fetch(monkeypatch):
     """Replace the control-side download with a canned-bytes stub.
 
-    ``files.download`` looks ``_fetch_url_bytes`` up as a module global at call
+    ``files.download_url`` looks ``_fetch_url_bytes`` up as a module global at call
     time, so patching the module attribute redirects the fetch. Returns the
     list of URLs the stub was called with, so a test can assert the fetch
     happened (and that a skipped host and a ``dry`` preview fetch nothing).
@@ -464,7 +464,7 @@ async def test_unshipped_version_fails_fast_without_an_override(canned_fetch):
 
 
 async def test_unpinned_download_fails_the_checksum(canned_fetch):
-    """The table's digest reaches ``files.download`` and rejects wrong bytes.
+    """The table's digest reaches ``files.download_url`` and rejects wrong bytes.
 
     No override is configured, so the role pins the *shipped* v1.37.2/amd64
     digest; the stub returns different canned bytes, and the control-side

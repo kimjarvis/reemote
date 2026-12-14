@@ -131,7 +131,7 @@ CRUFT_NAMES = ("Remove Solr docs", "Remove Solr example dir")
 def canned_fetch(monkeypatch):
     """Replace the control-side tarball fetch with a canned-bytes stub.
 
-    Both ``files.download`` and ``files.unarchive`` look ``_fetch_url_bytes``
+    Both ``files.download_url`` and ``files.unarchive`` look ``_fetch_url_bytes``
     up as a module global at call time, so patching the module attribute
     redirects both fetches. Returns the list of URLs the stub was called with,
     so a test can assert the fresh branch fetches twice -- and that a

@@ -37,7 +37,7 @@ with ``files.put`` (or place it there by any other means). Unlike the baseline -
 whose ``apt.deb`` can also *download* a remote ``.deb`` mid-deploy -- reemote's
 ``apt.deb`` installs a *binary* file that must already be on the host, so a
 ``src`` with a URL scheme raises ``ValueError``; stage a URL with
-``files.download`` (which fetches control-side and installs a binary body
+``files.download_url`` (which fetches control-side and installs a binary body
 intact since #23) or, as here, on the host itself. This example stages the file
 with a demo-side ``curl``
 one-liner (a raw ``StringCommand``, the same pattern as
@@ -140,7 +140,7 @@ from reemote import (
 
 # The ``.deb`` file to install, as a path on the *target host*, and the URL
 # the demo-side download step stages it from. A ``.deb`` is binary, so it is
-# curled onto the host here (``files.download`` would fetch it control-side and
+# curled onto the host here (``files.download_url`` would fetch it control-side and
 # install the bytes intact) before ``apt.deb`` reads it. BAT_DEB is shared by
 # the install requests below so they carry identical operation kwargs (only the
 # log ``name`` differs). BAT_PACKAGE is the identity hint (issue #55) the install

@@ -189,7 +189,7 @@ The translation from an Ansible package task is mostly a change in how desired s
 | `update_cache` | `update_cache=True`, or a separate `dnf.makecache` request |
 | A package group | `dnf.group`, using its displayed name without `@` |
 | An application stream | `dnf.module`, then a separate package request |
-| An RPM URL | Stage with `files.download`, then use `dnf.rpm` on the target path |
+| An RPM URL | Stage with `files.download_url`, then use `dnf.rpm` on the target path |
 | Play-level privilege escalation | `sudo=True` on requests that write protected state |
 
 This is not a parameter-for-parameter compatibility layer. Version comparisons such as `python3 >= 3.11`, automatic module resets, a dedicated security-advisory filter and Ansible's `lock_timeout` are not equivalent first-class options here. Do not copy unsupported keywords into `op()` and assume they have an effect.
@@ -379,7 +379,7 @@ These previews deliberately separate four policies:
 
 ## Install a local or downloaded RPM
 
-A URL is not a package name in this API. The RPM example composes a binary staging operation with `dnf.rpm`, which expects a path on the **target**. A local `--rpm-file` is read on the **control machine**, verified against the required SHA-256 and staged with `files.install`. A `--url` is fetched control-side by `files.download`, with the same required checksum verified on each fetch. Even a preview can contact the artifact server.
+A URL is not a package name in this API. The RPM example composes a binary staging operation with `dnf.rpm`, which expects a path on the **target**. A local `--rpm-file` is read on the **control machine**, verified against the required SHA-256 and staged with `files.install`. A `--url` is fetched control-side by `files.download_url`, with the same required checksum verified on each fetch. Even a preview can contact the artifact server.
 
 Set `RPM_FILE` or `RPM_URL`, `RPM_PACKAGE` and `RPM_SHA256` for a trusted RPM built for the selected hosts' release and architecture. Obtain the digest from authenticated release metadata, not from an untrusted download alongside the artifact. These two commands select the two branches of the same runnable example:
 

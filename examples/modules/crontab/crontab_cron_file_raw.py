@@ -10,7 +10,7 @@ inventory host with an elevated fact request and prints the result as JSON.
 The elevation is family-aware, with no ``when`` guard: a stock Alpine image
 ships no ``sudo`` at all -- only a passwordless ``doas`` -- so the hosts are
 gathered family by family, each group with its own escalator from the table
-below, the spelling ``files_download.py`` establishes.
+below, the spelling ``files_download_url.py`` establishes.
 
 The inventory is read from ``inventory.json`` in the current working directory.
 Every opened connection is closed after the gather.

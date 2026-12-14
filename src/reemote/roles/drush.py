@@ -24,7 +24,7 @@
 # **two ``fact`` barriers then ``yield from`` -- and nothing else.** No
 # checkpoint, no handler, no ``act``, no ``control``. The role ships no
 # ``handlers/main.yml``, nothing reads an outcome, and the phar's fetch is
-# *inside* the ``files.download`` operation (the control-side ``_fetch_url_bytes``
+# *inside* the ``files.download_url`` operation (the control-side ``_fetch_url_bytes``
 # seam), not a barrier of the body. The wave count is fixed at three -- wave 0
 # ``fact(FileLink)``, wave 1 ``fact(File)``, wave 2 the launcher requests -- on
 # every host and every pass; if a fourth ever appears, a barrier has been added
@@ -33,26 +33,26 @@
 # The role's ``stat`` + ``register: drush_path_state`` + ``when: …islnk``
 # construct, which the two-phase script had to freeze in ``main()`` as a
 # gather → snapshot → factory, is simply two in-body ``fact`` barriers here --
-# §17.2's table applied. Like every ``files.download`` caller, the role fetches
+# §17.2's table applied. Like every ``files.download_url`` caller, the role fetches
 # the phar on *every* pass (the sha1 comparison must read the body), so the
 # convergence claim is about changed entries, not fetch counts; the second pass
 # answers both barriers ``True``-consistent and reports no change.
 #
 # The gap this role's migration originally found -- no binary
 # spool-and-install to a root-owned path -- was filed as issue #23 and is closed
-# on main: ``files.download`` fetches bytes control-side and a non-UTF-8 body
+# on main: ``files.download_url`` fetches bytes control-side and a non-UTF-8 body
 # installs through ``files.install``'s binary path, sha1-idempotent. No new
 # library gaps surfaced in this migration.
 #
 # Deviations from the Ansible role, all deliberate:
 #
-# * the phar is fetched **control-side** (``files.download``) and spooled to the
+# * the phar is fetched **control-side** (``files.download_url``) and spooled to the
 #   host, where ``get_url`` downloads on the target. The control machine needs
 #   egress to ``github.com``; the host downloads nothing.
 # * ``get_url`` with the default ``force: no`` skips an *existing* destination
-#   regardless of content; ``files.download`` is sha1-idempotent -- equal bytes
+#   regardless of content; ``files.download_url`` is sha1-idempotent -- equal bytes
 #   no-op, a drifted binary converges to the release content once.
-# * the 0755 mode is applied **at install time** (``files.download(mode=…)``)
+# * the 0755 mode is applied **at install time** (``files.download_url(mode=…)``)
 #   rather than by a separate chmod after a default-mode download; the role's
 #   final "Ensure Drush is executable." task is kept as a ``files.file(mode=…)``
 #   metadata-convergence request for an already-present destination, because
@@ -253,7 +253,7 @@ def launcher(hv: DrushVars, is_symlink: bool, dest_exists: bool) -> Deploy:
         # 0755 at install time: the binary sha1 read-back is unprivileged, so
         # the launcher must stay login-readable for the no-op gate to work.
         yield op(
-            files.download,
+            files.download_url,
             name="Install Drush.",
             url=phar_url(hv),
             dest=path,

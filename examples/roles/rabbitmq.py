@@ -114,7 +114,7 @@ arm's opening ``dnf.packages(("erlang",))`` request therefore fails on an EL10
 host with ``Unable to find a match: erlang`` (GitHub issue #107, class B). The
 demo answers it with a pass of its own rather than by editing the role: the
 vendor's own Erlang RPM built for el10, in the 26.2 series the pinned 3.13
-broker accepts, staged with ``files.download`` and installed with ``dnf.rpm``.
+broker accepts, staged with ``files.download_url`` and installed with ``dnf.rpm``.
 After it the role's erlang request reads the rpm database, reports the package
 installed and emits no command, and the broker's ``rpm -i`` finds its
 dependency present.
@@ -309,7 +309,7 @@ def preinstall_erlang(host: Host) -> Generator[StageItem, Any]:
     if not needs_vendor_erlang(distribution):
         return
     yield op(
-        files.download,
+        files.download_url,
         name="Download the Erlang RPM.",
         url=ERLANG_VENDOR_URL,
         dest=ERLANG_VENDOR_RPM_PATH,

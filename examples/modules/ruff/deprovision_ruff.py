@@ -22,9 +22,10 @@ provision's shape. First the *unprivileged* ``ruff.installed`` request with
 ``present=False``: it reads the installed-ruff version fact and, when Ruff is
 there, runs ``uv tool uninstall ruff`` in the connecting user's tool bin -- uv
 must still be on the PATH for that, which is why it goes after the unseed. Then
-the same uv teardown ``deprovision_uv`` performs: the snap removal (both snap
-families), the snapd unit stop-and-disable and package removal plus the guarded
-wrapper/``/snap`` cleanup action on RedHat, or the ``uv`` apk deletion on Alpine.
+the same uv teardown ``provision_uv.py --inventory inventory.json --present False`` performs: the snap
+removal (both snap families), the snapd unit stop-and-disable and package removal
+plus the guarded wrapper/``/snap`` cleanup action on RedHat, or the ``uv`` apk
+deletion on Alpine.
 RedHat's snapd and epel-release are removed because ``provision_ruff`` installed
 them; Ubuntu's base-image snapd stays.
 

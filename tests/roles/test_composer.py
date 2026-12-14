@@ -9,7 +9,7 @@ The role is library code now, so it is imported (``from reemote.roles import
 (non-``async``) function -- the control-side signature fetch is a per-host
 ``control`` barrier *inside* the body, gated on that host's ``need_install``, so
 it is reached only by a host that actually installs. The test stubs
-``files._fetch_url_bytes`` (the seam ``files.fetch_url`` and ``files.download``
+``files._fetch_url_bytes`` (the seam ``files.fetch_url`` and ``files.download_url``
 share) so the signature and the installer are answered offline and the role's
 ``sha384:`` checksum pin verifies exactly as it does against getcomposer.org.
 
@@ -92,7 +92,7 @@ def canned_fetch(monkeypatch):
     """Replace the control-side fetches with canned bytes, keyed by URL.
 
     ``files.fetch_url`` (the ``control`` barrier's signature read) and
-    ``files.download`` (the installer) share ``_fetch_url_bytes``; patching the
+    ``files.download_url`` (the installer) share ``_fetch_url_bytes``; patching the
     module attribute redirects both. Returns the list of URLs fetched, so a test
     can assert the signature/installer fetch happened -- and that a converged
     second pass, an already-installed host and a ``dry`` preview fetch nothing.

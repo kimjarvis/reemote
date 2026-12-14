@@ -114,7 +114,7 @@ removal direction (`present=False`, Ansible
 `rpm_key state=absent` parity) reads `RpmGpgKeys` and idempotently erases the
 matching `gpg-pubkey` pseudo-packages with an elevated `rpm -e`.
 `dnf.rpm` installs a host-staged `.rpm` (a URL `src` raises `ValueError`; stage
-one with `files.download`, which installs a binary body intact since #23) and
+one with `files.download_url`, which installs a binary body intact since #23) and
 takes the same optional `package`/`version` *identity hint* as `apt.deb` (issue
 #55): when the staged file answers nothing, presence falls back to the
 installed rpm database, so a request still converges after the artifact is

@@ -7,15 +7,15 @@
 ``return_content: true`` mapped to a plain coroutine called from ``main()``,
 not an operation: it takes no ``OpContext``, yields no commands and never
 touches a host. The *control* machine opens the connection (the same
-``_fetch_url_bytes`` seam ``files.download`` rides), the optional Ansible-style
+``_fetch_url_bytes`` seam ``files.download_url`` rides), the optional Ansible-style
 ``"<algorithm>:<hexdigest>"`` checksum is verified against the raw bytes before
 the caller sees the content, and the body is decoded as UTF-8 -- a binary
-response raises ``ValueError``. ``files.download`` shares the scheme guard
+response raises ``ValueError``. ``files.download_url`` shares the scheme guard
 and checksum contract through ``_fetch_url_verified``; unlike this helper it
 also installs a binary body (issue #23).
 
 The single network read (``_fetch_url_bytes``) is monkeypatched to a canned-bytes
-stub so every test stays offline (the ``tests/test_files_download.py``
+stub so every test stays offline (the ``tests/test_files_download_url.py``
 precedent). Covers the content-returning contract (verbatim text, once per
 call), the http(s) scheme guard and malformed/unknown checksum rejection before
 any fetch, checksum match/mismatch, the binary-body rejection, error
@@ -167,7 +167,7 @@ async def test_checksum_is_keyword_only(canned_fetch):
 async def test_fetch_url_rejects_a_binary_body(monkeypatch):
     """The helper returns text only -- a non-UTF-8 response raises rather than
     handing back mojibake; installing a binary body at a path is
-    ``files.download``'s or ``files.install(content=<bytes>)``'s job."""
+    ``files.download_url``'s or ``files.install(content=<bytes>)``'s job."""
     monkeypatch.setattr(
         files_module, "_fetch_url_bytes", lambda url: b"\xff\xfe\x00\x01binary"
     )
@@ -227,7 +227,7 @@ def test_fetch_url_is_exported_from_the_package():
 
 
 async def test_download_shares_the_verified_fetch_seam(monkeypatch):
-    """``files.download`` rides the same ``_fetch_url_verified`` helper for its
+    """``files.download_url`` rides the same ``_fetch_url_verified`` helper for its
     fetch half, so the scheme guard and checksum contract are shared, not
     duplicated -- but it keeps the raw bytes, so a binary body can install."""
     calls: list[tuple[str, str | None]] = []
@@ -242,7 +242,7 @@ async def test_download_shares_the_verified_fetch_seam(monkeypatch):
     host = SimulatedHost(name="h")
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
-        cmd async for cmd in files.download(ctx, URL, DEST, checksum=CHECKSUM)
+        cmd async for cmd in files.download_url(ctx, URL, DEST, checksum=CHECKSUM)
     ]
 
     assert calls == [(URL, CHECKSUM)]

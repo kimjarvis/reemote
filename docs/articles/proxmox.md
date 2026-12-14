@@ -35,7 +35,7 @@ The images differ in more than their URL. The cloud-init user-data each family's
 - **RedHat** — `--ciupgrade 0 --ciuser supervisor`, on both Enterprise Linux images. The login is created by the seed, and the first boot is not spent upgrading a guest the next rebuild throws away.
 - **Alpine** — `--ciupgrade 0` and no `--ciuser` at all. The user name is `alpine` and it has to stay that way, so `--ciuser` remains unset: pointing it at `alpine` would ask cloud-init to create an account the image already ships. That is why the fleet table takes the login from the family — `supervisor` on the RedHat and Ubuntu images, `alpine` on the Alpine one — and why a guest cloned from an Alpine template is reached as `alpine@192.168.0.119` while the other two answer as `supervisor@…`.
 
-Whichever row you pick, the image has to be downloaded onto the Proxmox host itself, into `/mnt/pve/nfs-data/images/` — the directory `IMAGES_PATH` names. That path is what `import-from` reads, so it has to be the node's own view of the mount rather than a path on the controller, and `wget -nc <url>` into it is the shell equivalent of the `files.download` request the build script yields, which creates the directory and fetches only the images the node lacks. Each clone is then re-pointed at a `BC:24:11:00:01:NN` MAC whose last two octets are the last octet of the address the router binds to it, which is what turns template 1001 into `dev-alma10` on `192.168.0.121`.
+Whichever row you pick, the image has to be downloaded onto the Proxmox host itself, into `/mnt/pve/nfs-data/images/` — the directory `IMAGES_PATH` names. That path is what `import-from` reads, so it has to be the node's own view of the mount rather than a path on the controller, and the build script's [`files.download`](https://reemote.org/modules/files/) request is the node running the recipe's `wget` for itself: the target's own `curl` fetches into a spool file beside the image, renames it into place, and leaves an image the node already holds alone. Each clone is then re-pointed at a `BC:24:11:00:01:NN` MAC whose last two octets are the last octet of the address the router binds to it, which is what turns template 1001 into `dev-alma10` on `192.168.0.121`.
 
 Both halves of that work run on the Proxmox node itself. `qm` talks to the node's own `qemu-server` sockets and needs root to do it; the three questions it cannot answer alone — which guests the whole *cluster* holds, which node the answer came from, and which VMID is free — belong to `pvesh`, the node's REST client. The programs below drive both from Python on the controller, over one SSH connection.
 
@@ -128,7 +128,7 @@ The four programs all live in [`scripts/`](https://github.com/kimjarvis/reemote/
 | --- | --- | --- |
 | [`scripts/qm_inventory.py`](https://github.com/kimjarvis/reemote/blob/main/scripts/qm_inventory.py) | Never | `QemuVms`, `QemuLocalNode`, `QemuNextVmId` |
 | [`scripts/qm_guest_report.py`](https://github.com/kimjarvis/reemote/blob/main/scripts/qm_guest_report.py) | Never | `QemuVmStatus`, `QemuVmConfig`, `QemuVmLock`, `QemuVmSnapshots` |
-| [`scripts/initilize_templates.py`](https://github.com/kimjarvis/reemote/blob/main/scripts/initilize_templates.py) | With `--apply` | `qm.vm`, `qm.disk` import, the cloud-init seed, `qm.template` |
+| [`scripts/initilize_templates.py`](https://github.com/kimjarvis/reemote/blob/main/scripts/initilize_templates.py) | With `--apply` | `files.download`, `qm.vm`, `qm.disk` import, the cloud-init seed, `qm.template` |
 | [`scripts/reinitilize_dev_hosts.py`](https://github.com/kimjarvis/reemote/blob/main/scripts/reinitilize_dev_hosts.py) | With `--apply` | `qm.clone`, `qm.config`, `qm.disk` resize, `qm.state` |
 
 Run the read-only pair first: they cost nothing, they cannot change the node, and they tell you what it already holds — which is what decides whether the two build scripts have anything to do.
@@ -357,6 +357,8 @@ CLOUD_INIT_NAMESERVER = "1.1.1.1"
 CLOUD_INIT_SEARCHDOMAIN = "example.com"
 ```
 
+The first phase is the `mkdir` and the downloads: `files.directory` creates `IMAGES_PATH`, then one `files.download` request per image has the node fetch it with its own `curl` (or `wget`, where that is all the node provides) into a spool file inside that same directory, which the operation renames onto the image's final name. Spooling beside the destination keeps the install a same-filesystem rename instead of a multi-gigabyte copy out of `/tmp`, and because the fetch runs on the target, an image the node already holds is compared through the `File` fact and left alone — the recipe's `wget -nc` behaviour, at request level.
+
 The create phase yields the recipe's `qm create` line as one `qm.vm` request — `cpu`, `sockets`, `cores`, `memory`, `numa`, `net0`, `ostype`, `agent`, `scsihw`, and `pool=reemote`, which rides this request because it is accepted nowhere else:
 
 ```python
@@ -538,7 +540,7 @@ uv run python scripts/initilize_templates.py
 uv run python scripts/initilize_templates.py --apply
 ```
 
-The preview sends nothing and lists the images it would fetch, because `files.download` reads its body while the request is built — planning a download would fetch it. The apply runs each phase in its own `run()`, so the import, the seeding and the conversion each read the guest the previous phase created. `--template NAME` narrows the run to one entry of the table, and `--rebuild` destroys the selected VMIDs first. A template the node already holds is skipped rather than reconciled, since `pool` cannot be re-applied; a second apply prints that every template is already built and sends nothing.
+The preview sends nothing, and it plans the image downloads rather than fetching them: `files.download` has the node run its own `curl`/`wget`, so planning reads a fact and moves no bytes. The apply runs each phase in its own `run()`, so the import, the seeding and the conversion each read the guest the previous phase created. `--template NAME` narrows the run to one entry of the table, and `--rebuild` destroys the selected VMIDs first. A template the node already holds is skipped rather than reconciled, since `pool` cannot be re-applied; a second apply prints that every template is already built and sends nothing.
 
 ## Clone the templates into a test fleet
 
@@ -725,7 +727,7 @@ uv run python scripts/reinitilize_dev_hosts.py --print-inventory
 
 ## Build the test environment end to end
 
-The whole lab, from cloud images to a checked fleet, is three commands. Preview each first — every script's default run is a preview, and the template build's preview lists the images it would download.
+The whole lab, from cloud images to a checked fleet, is three commands. Preview each first — every script's default run is a preview, and the template build's preview plans the image downloads, so the plan says which images the node already holds and which it has to fetch.
 
 <!-- initial-workflow -->
 
@@ -792,7 +794,7 @@ The simulated host answers the `qemu_*` facts directly, so the suite proves the 
 
 ## Implementation summary
 
-The Proxmox workflow is now a set of ordinary Python programs in [`scripts/`](https://github.com/kimjarvis/reemote/tree/main/scripts), each of which carries the node's inventory as a dict and drives the [`qm` module](https://reemote.org/modules/qm/) over one SSH connection. `initilize_templates.py` builds cloud-init templates from seven images across the RedHat, Ubuntu and Alpine families: `qm.vm` creates the empty guest including the create-only pool, two `qm.disk` requests import the image onto `scsi0` and attach the `ide2` seed drive, `qm.config` writes boot order, networking, nameserver, search domain, the SSH key and the family's own user-data, `qm.cloudinit` regenerates the seed, and `qm.template` converts the stopped guest into a base image. `reinitilize_dev_hosts.py` turns those templates into a small test fleet: `qm.vm` with `present=False` clears each pinned VMID, `qm.clone` re-clones it, `qm.config` names and re-points it at the MAC its address is bound to while deleting the search domain, `qm.disk` grows it to 32G, and `qm.state` starts it; the same table derives the inventory the guests are tested under.
+The Proxmox workflow is now a set of ordinary Python programs in [`scripts/`](https://github.com/kimjarvis/reemote/tree/main/scripts), each of which carries the node's inventory as a dict and drives the [`qm` module](https://reemote.org/modules/qm/) over one SSH connection. `initilize_templates.py` builds cloud-init templates from seven images across the RedHat, Ubuntu and Alpine families: `files.download` stages each image on the node itself, `qm.vm` creates the empty guest including the create-only pool, two `qm.disk` requests import the image onto `scsi0` and attach the `ide2` seed drive, `qm.config` writes boot order, networking, nameserver, search domain, the SSH key and the family's own user-data, `qm.cloudinit` regenerates the seed, and `qm.template` converts the stopped guest into a base image. `reinitilize_dev_hosts.py` turns those templates into a small test fleet: `qm.vm` with `present=False` clears each pinned VMID, `qm.clone` re-clones it, `qm.config` names and re-points it at the MAC its address is bound to while deleting the search domain, `qm.disk` grows it to 32G, and `qm.state` starts it; the same table derives the inventory the guests are tested under.
 
 The read half is two fact-only programs. `qm_inventory.py` gathers `QemuVms`, `QemuLocalNode` and `QemuNextVmId` and prints the cluster's guests with the node each lives on, the totals and the next free VMID. `qm_guest_report.py` reads the cluster inventory once and then `QemuVmStatus`, `QemuVmConfig`, `QemuVmLock` and `QemuVmSnapshots` for every guest that is local, skipping a guest the cluster lists elsewhere instead of misreading its silence as absence; its `--check` mode exits nonzero unless the whole requested fleet is present, local, running, unlocked and holding a boot drive. Neither program yields an operation, so neither can change the node.
 

@@ -11,7 +11,7 @@ Supported OSs: Ubuntu, RedHat
 | Outputs | none — the deploy returns `None` |
 | Extra deps | none (the launcher path has no templates — the phar URL's version interpolation is rebuilt with a format template) |
 | Offline test | [`tests/roles/test_drush.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_drush.py) |
-| Factory | plain (non-`async`) — the runner calls `drush(v)`; the phar's fetch lives inside `files.download`, not as a barrier |
+| Factory | plain (non-`async`) — the runner calls `drush(v)`; the phar's fetch lives inside `files.download_url`, not as a barrier |
 
 `drush` installs the [Drush launcher](https://www.drush.org/), the Drupal
 command-line shell's version-delegating phar, on Ubuntu and RedHat hosts: the
@@ -32,7 +32,7 @@ This is the smallest role in the corpus and the shape check for the design (desi
 doc §18.9): **two `fact` barriers then `yield from` — and nothing else.** No
 checkpoint, no handler, no `act`, no `control`. The role ships no
 `handlers/main.yml`, nothing reads an outcome, and the phar's fetch is *inside* the
-`files.download` operation, not a barrier of the body.
+`files.download_url` operation, not a barrier of the body.
 
 ## 1. What it is, and where it came from
 
@@ -43,7 +43,7 @@ The role's tasks map onto reemote operations and barriers:
 | `stat: path={{ drush_launcher_path }}` + `register: drush_path_state` | two barriers: `yield fact(FileLink, path)` then `yield fact(File, path)` | barrier |
 | `file: …state=absent` when `drush_path_state.stat.islnk` | `files.file(path, present=False, force=True)` (guarded on the `FileLink` barrier) | covered (D5) |
 | `file: path={{ path \| dirname }} state=directory mode=0755` | `files.directory(dirname(path), mode="0755")` | covered |
-| `get_url: url={{ drush_launcher_phar_url }} dest=… mode=0755` | `files.download(url, dest, mode="0755")` | deviation (D1/D2/D3/D4) |
+| `get_url: url={{ drush_launcher_phar_url }} dest=… mode=0755` | `files.download_url(url, dest, mode="0755")` | deviation (D1/D2/D3/D4) |
 | `file: path={{ drush_launcher_path }} mode=0755` (executable) | `files.file(path, mode="0755")` (guarded on the `File` barrier) | covered (D3) |
 | `include_tasks` gated on `when: drush_launcher_install` | body-opening `if host.family not in TARGET_FAMILIES or not launcher_install: return` | recipe |
 | `composer global require` + symlink branch (`drush_composer_global_install`) | **rejected** at resolution time | scoped out |
@@ -51,7 +51,7 @@ The role's tasks map onto reemote operations and barriers:
 
 The migration surfaced **no new library gaps**. The one gap this role originally
 found — no binary spool-and-install to a root-owned path — was filed as issue #23
-and is closed on main: `files.download` fetches bytes control-side and a non-UTF-8
+and is closed on main: `files.download_url` fetches bytes control-side and a non-UTF-8
 body installs through `files.install`'s binary path, sha1-idempotent.
 
 ## 2. Install
@@ -63,7 +63,7 @@ pip install reemote          # or: uv add reemote
 No `reemote[templates]` — the launcher path has no templates at all; the role's
 only Jinja2 interpolation is the phar URL's version substitution, which the
 library rebuilds with a format template. The phar is fetched **control-side**
-(`files.download`), so the machine running the program needs outbound HTTPS to
+(`files.download_url`), so the machine running the program needs outbound HTTPS to
 `github.com`; the target downloads nothing.
 
 The target needs PHP to *run* drush — the launcher is a phar that executes `php` —
@@ -160,7 +160,7 @@ fixed, so a fourth would mean a barrier had been added speculatively:
 | --- | --- | --- |
 | 0 | `fact(FileLink, path=launcher_path)` | the role's `stat` register — answers the `islnk` gate (the symlink target, or `None`) |
 | 1 | `fact(File, path=launcher_path)` | whether a regular file already sits at the path (its metadata is what the executable-bit task converges) |
-| 2 | `files.file(present=False)` (when a symlink) + `files.directory` + `files.download` + `files.file(mode=…)` (when a file existed) requests | the whole launcher task list, in role order |
+| 2 | `files.file(present=False)` (when a symlink) + `files.directory` + `files.download_url` + `files.file(mode=…)` (when a file existed) requests | the whole launcher task list, in role order |
 
 There is **no checkpoint and no handler**: the role ships no `handlers/main.yml`
 and nothing reads an outcome. A host outside the `"Ubuntu"`/`"RedHat"` target
@@ -211,9 +211,9 @@ same install wave, same converged rerun.
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | The phar is fetched **control-side** (`files.download`) and spooled to the host | `get_url` downloads on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress to `github.com` and the host downloads nothing |
-| D2 | `files.download` is **sha1-idempotent**, not exists-skip | `get_url` with the default `force: no` skips an *existing* destination regardless of content; here equal bytes no-op and a drifted binary converges to the release content once |
-| D3 | The `0755` mode is applied **at install time** (`files.download(mode=…)`), and the role's final `Ensure Drush is executable.` task is kept as a `files.file(mode=…)` convergence request | install/download idempotence is content-only and never compares mode, so the metadata task is what converges a pre-existing destination; a binary install's sha1 read-back is unprivileged, so the launcher stays login-readable |
+| D1 | The phar is fetched **control-side** (`files.download_url`) and spooled to the host | `get_url` downloads on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress to `github.com` and the host downloads nothing |
+| D2 | `files.download_url` is **sha1-idempotent**, not exists-skip | `get_url` with the default `force: no` skips an *existing* destination regardless of content; here equal bytes no-op and a drifted binary converges to the release content once |
+| D3 | The `0755` mode is applied **at install time** (`files.download_url(mode=…)`), and the role's final `Ensure Drush is executable.` task is kept as a `files.file(mode=…)` convergence request | install/download idempotence is content-only and never compares mode, so the metadata task is what converges a pre-existing destination; a binary install's sha1 read-back is unprivileged, so the launcher stays login-readable |
 | D4 | **No checksum pin** | the role sets none, and GitHub release assets are immutable; the request sequence is deterministic without a pin |
 | D5 | The symlink cleanup uses `force=True` | the `File` fact reads a symlink as a non-file, so `files.file(present=False)` would raise without it |
 | D6 | The old script's one optimistic edge is **gone** on the wave path | a symlink whose target already held the exact phar bytes planned a no-op in prepare but installed in apply; `run_waves` materializes once, after the cleanup applied, so the download's read-back sees the real post-cleanup state |

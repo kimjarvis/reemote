@@ -28,7 +28,7 @@
 # Deviations from the Ansible role, all deliberate:
 # 
 # * the key and the RPM are read **control-side** (``files.fetch_url`` /
-#   ``files.download``); ``rpm_key`` and ``yum`` download on the target. The
+#   ``files.download_url``); ``rpm_key`` and ``yum`` download on the target. The
 #   control machine needs egress to ``dl.fedoraproject.org``; the host downloads
 #   nothing.
 # * ``yum: name=<URL>.rpm`` becomes a staged download plus ``dnf.rpm(src=spool)``
@@ -60,7 +60,7 @@ from ..modules.server import LinuxDistribution
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, control, fact
 
-#: Where :func:`~reemote.modules.files.download` stages the release RPM before
+#: Where :func:`~reemote.modules.files.download_url` stages the release RPM before
 #: ``dnf.rpm`` installs it, and what the cleanup request afterwards removes.
 SPOOL_DIR = "/tmp"
 
@@ -188,7 +188,7 @@ def install(
         # The 0644 spool mode keeps the file login-readable for the binary
         # sha1 read-back and for the RpmPackage fact's ``rpm -qp`` query.
         yield op(
-            files.download,
+            files.download_url,
             name="Stage the EPEL release RPM.",
             url=plan.rpm_url,
             dest=plan.rpm_spool,

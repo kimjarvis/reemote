@@ -58,13 +58,13 @@
 #   extraction) and the install script's ``creates=`` of
 #   ``install_path/bin/solr`` merge into one ``fact(FileExists)`` barrier on
 #   the ``bin/solr`` path gating the whole install branch. The stricter gate
-#   is also the *load-bearing* one: ``files.download``'s content read-back
+#   is also the *load-bearing* one: ``files.download_url``'s content read-back
 #   runs unprivileged, and the default workspace ``/root`` (mode ``0700``) is
 #   unreadable to the login user, so a content-only gate there would re-fetch
 #   on every pass; behind this barrier a converged host emits no download, no
 #   extraction and no script at all.
 # * D3: the ``get_url`` + ``unarchive(copy: false)`` pair becomes
-#   ``files.download`` (the tarball, which ``install_solr_service.sh`` takes
+#   ``files.download_url`` (the tarball, which ``install_solr_service.sh`` takes
 #   as its argument) plus ``files.unarchive`` whose ``src`` is the *URL*, not
 #   the downloaded remote path -- an ``unarchive`` remote-path source is
 #   validated with a login-user read that ``/root`` blocks. The tarball is
@@ -577,7 +577,7 @@ def fetch(plan: SolrPlan) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         yield op(
-            files.download,
+            files.download_url,
             name="Download Solr",
             url=plan.tarball_url,
             dest=plan.tgz_path,

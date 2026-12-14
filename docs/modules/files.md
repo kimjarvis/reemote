@@ -36,6 +36,7 @@ operations, and compose other namespaces for services and software.
         - copy
         - directory
         - download
+        - download_url
         - edit
         - fetch_url
         - file
@@ -473,7 +474,34 @@ Idempotence is content-only, so an owner/group/mode-only drift does not
 re-install — `files.file` converges metadata, which is the companion step the
 `htpasswd` role runs.
 
-`files.download` is the general download-to-path operation and a reemote
+`files.download` is the pyinfra `files.download` migration and the mirror of
+`files.download_url` below: the *target* runs `curl` (else `wget`, else
+pyinfra's `( curl ) || ( wget )` fallback, selected through the `Which` fact)
+and the body lands on the host, so it serves a fleet with internet egress whose
+control machine has none. pyinfra's option set is carried over whole —
+`src`/`dest`, `user`/`group`/`mode`, `force`, `cache_time`, the `sha1sum`/
+`sha256sum`/`sha384sum`/`md5sum` pins, `headers`, `insecure`, `proxy`,
+`limit_rate`, `temp_dir` and `extra_curl_args`/`extra_wget_args` — with the
+dict-shaped ones spelled as tuples of pairs (request arguments must be
+hashable). Idempotence is pyinfra's ladder read from facts: an absent `dest`
+downloads, `cache_time` compares the host's `Date` clock — converted to UTC,
+because `File` reports mtimes as naive UTC while `Date` carries the host's own
+offset — against the mtime, each pin compares the destination's own hash fact,
+and `force` short-circuits all of it; a converged file yields only the
+`chown`/`chmod` that differ, else zero commands with pyinfra's `file <dest> has
+already been downloaded` reason. Two deliberate tightenings: the body is spooled
+to a dest-derived file under `temp_dir` (`/tmp`), the pins verify **on the
+spool** before the `mv` (pyinfra verifies the installed file), and a failed
+fetch or mismatch removes the spool. That `mv` is an atomic rename only when the
+spool and `dest` share a filesystem; a `temp_dir` on another mount is copied and
+then unlinked. Every command is shell text, so `sudo=True` elevates the fetch,
+the verification, the move and the metadata alike — unlike
+`files.download_url`, whose scp spool transfer never elevates. The name was the
+control-side fetch before that operation became `files.download_url`, so its old
+`url`/`checksum`/`validate` arguments raise `TypeError` rather than being
+dropped by `**kwargs`.
+
+`files.download_url` is the general download-to-path operation and a reemote
 original: it takes an `http(s)` `url` and lands its body at a (root-owned)
 `dest` in one `sudo=True` request, retiring the hand-rolled `urllib.request` +
 `io.BytesIO` workaround that `dnf.key`/`apt.key`/`gpg.key` force (each
@@ -482,8 +510,8 @@ at (`dnf.repo`/`dnf.rpm`/`apt.deb` reject a URL `src` because they build or
 install a host-side binary file, not because reemote cannot download). The fetch is *control-side* — the control machine
 opens the connection (`urllib` in a worker thread), not the target host, so the
 download works when only the control side has internet egress and the host never
-needs `curl`/`wget` (the opposite of Ansible's `get_url`, which fetches on the
-target). The request names its client — `User-Agent: reemote (+https://reemote.org)`
+needs `curl`/`wget` (the mirror of `files.download` above and of Ansible's
+`get_url`, which both fetch on the target). The request names its client — `User-Agent: reemote (+https://reemote.org)`
 — because `urllib`'s default `Python-urllib/3.x` is answered with `403 Forbidden`
 by the vendor CDNs that serve release keys and tarballs (`www.rabbitmq.com` among
 them), the same reason Ansible's `get_url` roles ship an explicit agent string.
@@ -505,7 +533,7 @@ full `get_url` parity): a text body installs through `FileContents`
 idempotence, a binary body (a `.phar` launcher, a `.rpm`) through the
 binary-safe `RemoteFileSha1` idempotence — never the text-decode `ValueError`.
 The canonical binary case is the geerlingguy.drush launcher:
-`files.download(url=<drush.phar URL>, dest="/usr/local/bin/drush", mode="0755",
+`files.download_url(url=<drush.phar URL>, dest="/usr/local/bin/drush", mode="0755",
 sudo=True)`.
 `mode`/`user`/`group`/`validate` forward straight to the install, `url` must be
 `http(s)` (a `file:`/`ftp:` scheme raises `ValueError` before any fetch), and
@@ -567,7 +595,7 @@ command sequence and convergence stays `creates`-scoped: a mode- or owner-only
 drift on an already-extracted tree is not re-applied (no fact enumerates the
 members) -- manage such a tree's metadata with `files.directory(recursive=True)`.
 The optional `checksum` is
-a reemote addition, the `files.download` contract
+a reemote addition, the `files.download_url` contract
 (`"<algorithm>:<hexdigest>"`): a URL-fetched body must match it or
 `ValueError` raises before anything is staged -- pinning it is what keeps the
 two-phase fetch deterministic, because the body runs once per phase and both
@@ -577,7 +605,7 @@ chown and chmod are shell text, so flag the request `sudo=True` for a root-owned
 
 `files.fetch_url` is the control-side GET helper and a reemote original: it
 fetches an `http(s)` `url` on the *control* machine (`urllib` in a worker
-thread, the same seam `files.download` rides, so the same
+thread, the same seam `files.download_url` rides, so the same
 `reemote (+https://reemote.org)` `User-Agent` rather than `urllib`'s
 `Python-urllib/3.x`, which vendor CDNs `403`) and returns the response body
 to the program as UTF-8 text — Ansible's `uri` with `return_content: true`
@@ -586,7 +614,7 @@ mapped to a plain coroutine. It is **not an operation**: it takes no
 control-side code), so the determinism recipe is to fetch once and freeze the
 returned text into the per-host plan the deploy consumes — the composer
 installer-signature shape, where a fetched sha384 digest becomes
-`files.download(checksum=f"sha384:{signature}")`'s pin. `files.download`
+`files.download_url(checksum=f"sha384:{signature}")`'s pin. `files.download_url`
 shares the fetch seam (`_fetch_url_verified`), so the two share one scheme
 guard (a
 `file:`/`ftp:` scheme raises `ValueError` before any fetch) and one
@@ -594,7 +622,7 @@ Ansible-style
 `checksum` contract (an optional `"<algorithm>:<hexdigest>"` verified against
 the raw bytes before the caller sees the content); this helper alone applies
 the text-only decode (a binary body raises `ValueError` — installing one at a
-path is `files.download`'s or `files.install(content=<bytes>)`'s job). On-target HTTP —
+path is `files.download_url`'s or `files.install(content=<bytes>)`'s job). On-target HTTP —
 a POST, a webhook, anything that must run on the host — stays a `Shell`
 action outside the deploy. See
 [Migrating a content-returning GET](../migrating.md#migrating-a-content-returning-get-uri)

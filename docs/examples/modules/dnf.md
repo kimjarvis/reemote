@@ -92,7 +92,7 @@ The repository-file operation: `dnf.repo` builds an
 what the [`DnfRepoFile`][reemote.modules.dnf.dnf.DnfRepoFile] fact reads back
 — so re-running is a no-op. Where the baseline's `dnf.repo` can also *download* a
 remote `.repo` file, reemote's `dnf.repo` *constructs* the file from its
-arguments, so a URL `src` raises `ValueError` (use `files.download` to place a
+arguments, so a URL `src` raises `ValueError` (use `files.download_url` to place a
 vendor `.repo` straight from a URL).
 The script yields the same repository request twice — the second is a
 guaranteed no-op in the apply phase, because the first write is visible to it
@@ -165,7 +165,7 @@ file's, so `present=True` installs with `rpm -i` only when it does not and is
 otherwise a no-op, while `present=False` removes it with `dnf remove -y <name>`.
 Where the baseline's `dnf.rpm` can also *download* a remote `.rpm` mid-deploy,
 reemote's `dnf.rpm` installs a binary `.rpm` that must already be on the host,
-so a URL `src` raises `ValueError` (stage a URL with `files.download`, which
+so a URL `src` raises `ValueError` (stage a URL with `files.download_url`, which
 fetches control-side and installs a binary body intact since #23). The
 example therefore stages the file itself first: a demo-side `curl` one-liner (a
 raw `StringCommand`, the same pattern as `apt_deb.py`'s `download_deb`)

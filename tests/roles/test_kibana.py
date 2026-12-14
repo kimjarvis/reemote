@@ -7,7 +7,7 @@ The role is library code now, so it is imported (``from reemote.roles import
 ...``) and replayed against ``SimulatedHost`` through the real wave driver:
 ``run_waves(inventory, kibana(v), host_factory=...)``. The factory is plain
 (non-``async``) -- every input is a resolved variable or a frozen constant --
-so it is called, not awaited. Both key paths -- the Ubuntu ``files.download``
+so it is called, not awaited. Both key paths -- the Ubuntu ``files.download_url``
 fetch and the RedHat ``control(files.fetch_url)`` barrier -- ride the same
 ``files._fetch_url_bytes`` stub, so nothing touches the network.
 
@@ -78,7 +78,7 @@ HANDLER_NAME = "Restart kibana (handler)"
 #: The path the role installs the rendered config at (``kibana_config_file_path``).
 CONF_PATH = "/etc/kibana/kibana.yml"
 
-#: An armored OpenPGP-shaped body: valid UTF-8, so ``files.download`` takes the
+#: An armored OpenPGP-shaped body: valid UTF-8, so ``files.download_url`` takes the
 #: text install path exactly as the real armored ``elasticsearch.asc`` does.
 FAKE_KEY = b"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmQIN fake elastic key\n=ABCD\n-----END PGP PUBLIC KEY BLOCK-----\n"
 
@@ -230,7 +230,7 @@ elasticsearch.hosts: http://localhost:9200
 def canned_fetch(monkeypatch):
     """Replace the control-side key fetch with a canned-bytes stub.
 
-    ``files.download`` looks ``_fetch_url_bytes`` up as a module global at call
+    ``files.download_url`` looks ``_fetch_url_bytes`` up as a module global at call
     time, so patching the module attribute redirects the fetch. Returns the list
     of URLs the stub was called with, so a test can assert the fetch happened
     (and that a skipped host fetched nothing).
@@ -770,7 +770,7 @@ async def test_redhat_dry_preview_parks_at_the_control_barrier(canned_fetch):
     """The RedHat dry fetches nothing: the body stops *before* any request.
 
     Unlike the Ubuntu dry -- where the fetch rides the planned
-    ``files.download`` because it lives inside the operation -- the RedHat
+    ``files.download_url`` because it lives inside the operation -- the RedHat
     barrier *is* the fetch, and ``dry=True`` never runs a barrier: no log, no
     planned request, no fetch, no store mutation.
     """

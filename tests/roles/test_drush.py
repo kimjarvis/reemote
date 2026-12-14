@@ -10,8 +10,8 @@ needs no ``SimulatedHost`` subclass -- every mutator it reaches
 (``install_file``/``make_directory``/``remove_tree``) maintains the file stores
 itself, and the role runs no ``Shell`` action whose side effect would have to be
 bridged in-stream. The factory is plain (non-``async``), because the phar's fetch
-lives *inside* ``files.download`` (the control-side ``_fetch_url_bytes`` seam the
-library's own ``tests/test_files_download.py`` patches), not as a barrier.
+lives *inside* ``files.download_url`` (the control-side ``_fetch_url_bytes`` seam the
+library's own ``tests/test_files_download_url.py`` patches), not as a barrier.
 
 The load-bearing assertion is the migration's shape claim from §18.9: **two
 ``fact`` barriers then ``yield from`` -- and nothing else**, so every pass is
@@ -25,7 +25,7 @@ directory matches, the phar's sha1 matches (``content already up to date``), the
 mode matches. ``run_waves`` re-derives both barriers on the rerun rather than
 reusing a frozen plan, so convergence proves the barriers themselves are honest.
 
-Like every ``files.download`` caller, the role fetches the phar on *every* real
+Like every ``files.download_url`` caller, the role fetches the phar on *every* real
 pass (the sha1 comparison must read the body), so the no-change claim is about
 changed entries, not fetch counts. A ``dry=True`` pass is one wave deep: the
 role's first item is the ``FileLink`` fact barrier, so the run parks there before
@@ -59,7 +59,7 @@ SPOOL = _install_spool_path(DEST)
 
 # A binary phar body (never valid UTF-8): the launcher is a PHP archive with
 # binary sections, opaque to the simulation. The non-UTF-8 bytes are what drive
-# files.download down the issue-#23 binary install branch.
+# files.download_url down the issue-#23 binary install branch.
 FAKE_PHAR = b"#!/usr/bin/env php\n<?php /* \xff\xfe\x00drush-launcher-phar */"
 
 
@@ -67,7 +67,7 @@ FAKE_PHAR = b"#!/usr/bin/env php\n<?php /* \xff\xfe\x00drush-launcher-phar */"
 def canned_fetch(monkeypatch):
     """Replace the control-side phar fetch with a canned-bytes stub.
 
-    ``files.download`` looks ``_fetch_url_bytes`` up as a module global at call
+    ``files.download_url`` looks ``_fetch_url_bytes`` up as a module global at call
     time, so patching the module attribute redirects the fetch. Returns the list
     of URLs the stub was called with, so a test can assert the fetch happened
     (and that a disabled launcher, a skipped host and a ``dry`` preview fetch

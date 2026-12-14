@@ -35,7 +35,7 @@ HTTPS, so the ``key_fetch`` fixture monkeypatches **``apt._fetch_url_bytes``**
 (the apt namespace's own seam, not ``files``') with canned bytes and records
 the URLs, keeping the suite offline. The third is the RedHat control-side
 pair: ``repo_fetch`` patches **``files._fetch_url_bytes``** -- the seam both
-``files.fetch_url`` and ``files.download`` look up at call time, the same one
+``files.fetch_url`` and ``files.download_url`` look up at call time, the same one
 the repo_epel tests patch -- to serve the armored key and the ``.repo`` text
 and to record every URL, so a converged host's total silence is observable.
 
@@ -118,7 +118,7 @@ REPO_FILE = "/etc/yum.repos.d/docker-ce.repo"
 
 # The armored body the ``control(files.fetch_url)`` barrier receives (text --
 # the real centos/``gpg`` key is ASCII-armored), and the three-section
-# ``.repo`` body ``files.download`` lays down, in the shape the live
+# ``.repo`` body ``files.download_url`` lays down, in the shape the live
 # download.docker.com file ships it: [docker-ce] enabled, test and nightly
 # enabled=0.
 FAKE_YUM_KEY = (
@@ -196,7 +196,7 @@ def key_fetch(monkeypatch):
 def repo_fetch(monkeypatch):
     """Make the RedHat control-side pair offline and observable.
 
-    Both the ``control(files.fetch_url)`` barrier and ``files.download`` look
+    Both the ``control(files.fetch_url)`` barrier and ``files.download_url`` look
     ``_fetch_url_bytes`` up on the files namespace at call time (the seam the
     repo_epel tests patch), so one stub serves the armored key and the
     ``.repo`` text and records every URL -- including URL order, which is how
@@ -845,7 +845,7 @@ async def test_redhat_first_pass_purges_installs_and_configures(repo_fetch):
         assert package not in host.packages
 
     # The key/repo pair: both fetched control-side, in order (D9) -- the
-    # armored stream into ``dnf.key``, the ``.repo`` text into ``files.download``.
+    # armored stream into ``dnf.key``, the ``.repo`` text into ``files.download_url``.
     assert repo_fetch == [YUM_KEY_URL, YUM_REPO_URL]
     assert log[RH_KEY].changed
     assert log[RH_REPO].changed

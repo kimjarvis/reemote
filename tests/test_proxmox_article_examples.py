@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from reemote.drivers import ApplyReport
 from tests.simulated_host import SimulatedHost
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -599,3 +600,69 @@ def test_guest_report_parser_reads_vmid_and_check(scripts, monkeypatch):
     )
     args = module.parser().parse_args()
     assert (args.check, args.vmids) == (True, [111])
+
+
+# --- initilize_templates.py, offline ------------------------------------------
+
+
+def test_the_staging_phase_downloads_on_the_node(scripts, host):
+    """``files.download``, not a control-side fetch: the node runs its own
+    curl/wget, so a multi-gigabyte image never crosses the connection."""
+    module = scripts["initilize_templates"]
+    template = module.TEMPLATES[0]
+
+    requests = list(module.stage_images(host, templates=(template,)))
+
+    assert requests[0].func is module.files.directory
+    assert requests[0].kwargs["path"] == module.IMAGES_PATH
+    download = requests[1]
+    assert download.func is module.files.download
+    assert download.kwargs["src"] == template.url
+    assert download.kwargs["dest"] == template.path
+    # Spooled beside the destination, so the install is a same-filesystem
+    # rename rather than a multi-gigabyte copy out of /tmp.
+    assert download.kwargs["temp_dir"] == module.IMAGES_PATH
+
+
+def test_the_preview_plans_the_image_downloads(scripts, host):
+    """The download phase is part of the planned flow: planning reads a fact and
+    moves no bytes, so a preview shows it like any other request."""
+    module = scripts["initilize_templates"]
+
+    plan = list(module.whole_flow(module.TEMPLATES[:1], rebuild=False)(host))
+
+    funcs = [request.func for request in plan]
+    assert funcs[:2] == [module.files.directory, module.files.download]
+
+
+async def test_main_previews_then_applies_each_phase(
+    scripts, monkeypatch, capsys
+):
+    """``main`` itself, with its two IO calls replaced: a preview plans the whole
+    flow (downloads included) and the apply runs one ``run()`` per phase and
+    then re-reads the guest list -- the read no other offline test exercises."""
+    module = scripts["initilize_templates"]
+    calls: list[bool] = []
+
+    async def survey():
+        return {}
+
+    async def fake_run(inventory, deploy, *, dry=False):
+        calls.append(dry)
+        return {}, ApplyReport(), None
+
+    monkeypatch.setattr(module, "survey", survey)
+    monkeypatch.setattr(module, "run", fake_run)
+
+    monkeypatch.setattr(sys, "argv", ["initilize_templates.py"])
+    await module.main()
+    assert calls == [True]
+    assert "Preview (dry=True; nothing is sent)" in capsys.readouterr().out
+
+    calls.clear()
+    monkeypatch.setattr(sys, "argv", ["initilize_templates.py", "--apply"])
+    await module.main()
+    assert calls == [False] * len(module.phases(module.TEMPLATES, rebuild=False))
+    printed = capsys.readouterr().out
+    assert "Staging 7 cloud image(s)" in printed
+    assert "After: cluster guest inventory" in printed

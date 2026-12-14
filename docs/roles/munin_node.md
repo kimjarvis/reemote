@@ -62,7 +62,7 @@ deliberate porting choice).
 | `template: munin-node.conf.j2 dest=/etc/munin/munin-node.conf` `owner/group/mode`, `notify:` | control-side Jinja2 render → `files.install(content=…, dest=CONF_PATH, user="root", group="root", mode="0644")` + a `files.file` metadata companion; both names notify | recipe (D3) |
 | `template: plugin-conf.j2 dest=…/plugin-conf.d/zzz-ansible.conf` `notify:` | the same pair against the second destination | recipe (D2/D3) |
 | `copy: src={{ item.src }} dest=…{{ item.src\|basename }} mode=0755` `when: item.src is defined` | the controller reads `Path(item.src)` while the plan is built (D5) → `files.install(content=…, mode="0755")` + companion | recipe (D5) |
-| `get_url: url={{ item.remote_src }} dest=… mode=0755` `when: item.remote_src is defined` | `files.download(url=…, dest=…, mode="0755", sudo=True)` + companion | covered |
+| `get_url: url={{ item.remote_src }} dest=… mode=0755` `when: item.remote_src is defined` | `files.download_url(url=…, dest=…, mode="0755", sudo=True)` + companion | covered |
 | `file: path=…{{ item.name }} src=…{{ item.plugin\|default(item.name) }} state=link` | `files.link(path=…, target=…, sudo=True)`; the `plugin or name` fallback is resolved in the plan | covered (D6; no mode on a symlink) |
 | `service: name=munin-node state=started enabled=yes` | `systemd.service(service="munin-node", running=True, enabled=True)` — its name is deliberately *absent* from the notifying set | covered |
 | `handlers/main.yml: restart munin-node` (`service: state=restarted`) | `wave_report = yield checkpoint("configure done")` → `changed_hosts(…, notifying_names(plan))` → `restart_handler(notified, "munin-node")` | barrier |
@@ -70,7 +70,7 @@ deliberate porting choice).
 | the `include_vars` + `when: ansible_facts.os_family == …` dispatch | the body's opening family guard and one `host.family` branch inside `install` | recipe (D1) |
 
 No library gap blocks this migration — the audit filed zero tickets. Every
-construct is a shipped operation: `files.install`/`files.download`/`files.file`/
+construct is a shipped operation: `files.install`/`files.download_url`/`files.file`/
 `files.link` carry the write family, `dnf.packages`' `enable_repos` is Ansible's
 additive `enablerepo=`, and `systemd.service` covers the two service tasks. The
 role ships no Alpine branch — no `vars/Alpine.yml`, no `apk` task, no Alpine
@@ -101,7 +101,7 @@ Two things the target must already have: the `munin-node` package must be
 upstream only scopes `enablerepo=epel` and points at `geerlingguy.repo-epel`, so
 compose the shipped [`repo_epel`](repo_epel.md) role first; D10), and for a
 `remote_src` plugin the **controller** needs egress to that URL, since
-`files.download` fetches on the controller and installs over SSH.
+`files.download_url` fetches on the controller and installs over SSH.
 
 ## 3. Variables
 
@@ -173,7 +173,7 @@ here it is a `ValidationError` at `resolve_vars` time.
 | Field | Required | Becomes |
 | --- | --- | --- |
 | `src` | one of the two | a **controller-side** path read while the plan is built (D5); its basename is the installed file's name |
-| `remote_src` | one of the two | an `http(s)` URL fetched control-side by `files.download`; its basename is the installed file's name |
+| `remote_src` | one of the two | an `http(s)` URL fetched control-side by `files.download_url`; its basename is the installed file's name |
 
 An item carrying both keys does both, upstream's behaviour kept verbatim: the
 local copy first, then the download, landing two files with different basenames
@@ -285,7 +285,7 @@ converged**, the same shape on both families:
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `install`: one package request, `apt.packages` on Ubuntu or `dnf.packages(enable_repos=("epel",))` on RedHat → `configure`: `files.install` + `files.file` for each of the two config files, then per `src` item a `files.install` + companion, then per `remote_src` item a `files.download` + companion, then one `files.link` per enabled plugin → `start`: `systemd.service(running=True, enabled=True)` — then `checkpoint("configure done")` | every input is a resolved variable or a frozen per-family constant, so the whole task list is one pure request wave — six entries per host on the default path, ten with every stage of the role live; the checkpoint reads its outcome |
+| 0 | `install`: one package request, `apt.packages` on Ubuntu or `dnf.packages(enable_repos=("epel",))` on RedHat → `configure`: `files.install` + `files.file` for each of the two config files, then per `src` item a `files.install` + companion, then per `remote_src` item a `files.download_url` + companion, then one `files.link` per enabled plugin → `start`: `systemd.service(running=True, enabled=True)` — then `checkpoint("configure done")` | every input is a resolved variable or a frozen per-family constant, so the whole task list is one pure request wave — six entries per host on the default path, ten with every stage of the role live; the checkpoint reads its outcome |
 | 1 | `handler`: `restart_handler(notified, "munin-node")` — a request only on the hosts the checkpoint selected | the role's one `notify:` channel; an empty notification set emits no request, the wave holds no records, and the driver never appends it — which is why the rerun is one wave shorter |
 
 Four rules are load-bearing:
@@ -311,7 +311,7 @@ Four rules are load-bearing:
   deliberately silent: installing the package or starting a stopped unit does not
   queue a restart. Each name is tested individually.
 * **The companion pair is a first-pass no-op by design, and it notifies.**
-  `files.install`/`files.download` are idempotent on *content* only, so a
+  `files.install`/`files.download_url` are idempotent on *content* only, so a
   root:root `0644` drift on unchanged content would never converge; the paired
   `files.file` request fixes it and — like Ansible's template/copy/get_url
   modules reporting a change on owner/group/mode drift — notifies the handler too
@@ -557,9 +557,9 @@ spool directory survived either pass.
 | --- | --- | --- |
 | D1 | The `when: ansible_facts.os_family == …` guards become the body's opening family check; a host outside `"Ubuntu"`/`"RedHat"` returns before its first `yield` | the family guard is the body's opening `if`, not a `when:` on every task — such a host emits no requests, no barriers and no `[skipped]` lines. Upstream's task names, the `(Debian)`/`(RedHat)` suffix included, are kept verbatim because a log entry and a notification are keyed by them |
 | D2 | The plugin fragment lands at `plugin-conf.d/zzz-ansible.conf`, not the README's `plugin-conf.d/ansible.conf` | the task's `dest:` wins over the documentation, and the `zzz-` prefix is what makes the fragment sort last when munin merges the `plugin-conf.d` files — the role's own override precedence |
-| D3 | A `files.file` metadata companion is **added** after every content write, and each companion's name **notifies** | `files.install`/`files.download` are idempotent on content only, so a root:root mode or owner drift would never converge; Ansible's `template`/`copy`/`get_url` enforce owner, group and mode on every run and report `changed` — and so notify — on metadata drift (the java/memcached companion precedent) |
+| D3 | A `files.file` metadata companion is **added** after every content write, and each companion's name **notifies** | `files.install`/`files.download_url` are idempotent on content only, so a root:root mode or owner drift would never converge; Ansible's `template`/`copy`/`get_url` enforce owner, group and mode on every run and report `changed` — and so notify — on metadata drift (the java/memcached companion precedent) |
 | D4 | `vars/Debian.yml` and `vars/RedHat.yml` become the frozen `LOG_BY_FAMILY`/`PID_BY_FAMILY` tables | the inventory declares the family, so `include_vars` is a table lookup and no `LinuxDistribution` gather survives. Because those files sat *below* play and extra variables in Ansible's precedence, `log` and `pid` are optional fields: `None` means "not defined" and the family entry applies, an explicit key wins |
-| D5 | `copy: src=` names a **controller-side path**, not a file under the role's `files/` directory | a library role has no such directory, so the body reads `Path(item.src)` while building the plan. A missing file is a `FileNotFoundError` before any host is contacted, not a mid-deploy failure; content is text when it decodes as UTF-8 and raw bytes otherwise — the rule `files.download` applies to a fetched body — so a script plugin converges through its contents and a compiled one through its digest |
+| D5 | `copy: src=` names a **controller-side path**, not a file under the role's `files/` directory | a library role has no such directory, so the body reads `Path(item.src)` while building the plan. A missing file is a `FileNotFoundError` before any host is contacted, not a mid-deploy failure; content is text when it decodes as UTF-8 and raw bytes otherwise — the rule `files.download_url` applies to a fetched body — so a script plugin converges through its contents and a compiled one through its digest |
 | D6 | An empty `plugin` is rejected by the model instead of linking against the plugin directory | `item.plugin \| default(item.name)` fires only when `plugin` is *undefined*, so upstream an explicit `plugin: ""` produced a link to `…/plugins/` itself. `None` means undefined here; `""` is a `ValidationError` |
 | D7 | The two loops over `install_plugins` stay two passes | the role ran its `copy` task over every item with a `src` and only then its `get_url` task over every item with a `remote_src`, so a mixed list installs all local plugins before any downloaded one. The order is kept, and an item carrying both keys lands two files |
 | D8 | `munin_plugin_src_path`/`munin_plugin_dest_path` become `plugin_src_path`/`plugin_dest_path` | the only pair in the role that dropped `node` from the prefix; inside the `munin_node` role mapping every key is bare anyway, so this is the prefix drop plus consistency, not a new name |

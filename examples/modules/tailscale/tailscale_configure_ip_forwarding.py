@@ -8,7 +8,7 @@ The example reconciles IPv4 and IPv6 kernel forwarding, then composes
 of requests need root, and the elevation is family-aware with no ``when`` guard:
 a stock Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` --
 so every request here spreads ``privilege_kwargs(host.family)`` from the table
-below, the spelling ``files_download.py`` establishes. The routing values are
+below, the spelling ``files_download_url.py`` establishes. The routing values are
 documentation examples; replace them with the routes managed by your tailnet
 before applying. The demo hosts may ship no Tailscale, so the harness first
 awaits ``provision_tailscale`` from the sibling ``provision_tailscale.py``,

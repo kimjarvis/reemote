@@ -39,7 +39,7 @@ def build_deploy(*, content=b"", url=None, checksum=None, package="myapp", depen
             )
         if url:
             yield op(
-                files.download,
+                files.download_url,
                 name="Stage the checksum-pinned RPM from HTTPS",
                 url=url,
                 checksum=checksum,

@@ -22,7 +22,7 @@
 # The stream carries four waves on a fresh host, three once converged -- one per
 # barrier, then the requests (design doc section 5.7):
 #
-# 0. :func:`install` -- the installer ``files.download``, plus the proxy
+# 0. :func:`install` -- the installer ``files.download_url``, plus the proxy
 #    ``files.install`` when ``proxy_enabled`` -- closed by
 #    ``checkpoint("configure done")``, the ``notify`` read.
 # 1. ``fact(FileExists, path=/etc/init.d/awsagent)`` -- the ``creates:`` gate.
@@ -45,7 +45,7 @@
 #   log lines at all. Debian hosts map onto the ``"Ubuntu"`` selector (the
 #   inventory family field has three values); an Ansible host that reports
 #   ``Debian`` is declared ``Ubuntu`` here.
-# * D2: ``get_url`` downloads **control-side** (``files.download`` fetches with
+# * D2: ``get_url`` downloads **control-side** (``files.download_url`` fetches with
 #   the controller's ``urllib`` and spools the body to the host); Ansible fetches
 #   on the target. The control machine needs egress to
 #   ``inspector-agent.amazonaws.com``; the host downloads nothing. The install
@@ -98,7 +98,7 @@ from ..stages import Deploy, StageItem, act, checkpoint, fact
 # --- role constants (defaults/main.yml, both target families) -----------------
 
 #: ``aws_inspector_url`` -- the vendor's rolling "latest" installer URL. It has
-#: no checksum to pin (D2), so :func:`~reemote.modules.files.download` fetches
+#: no checksum to pin (D2), so :func:`~reemote.modules.files.download_url` fetches
 #: it control-side and compares content on every pass.
 AGENT_URL = "https://inspector-agent.amazonaws.com/linux/latest/install"
 
@@ -151,7 +151,7 @@ class AwsInspectorVars(BaseModel):
     @field_validator("url")
     @classmethod
     def _url_supported(cls, value: str) -> str:
-        """Fail before any host read: ``files.download`` takes http(s) only."""
+        """Fail before any host read: ``files.download_url`` takes http(s) only."""
         if not value.startswith(("http://", "https://")):
             raise ValueError(f"url must be an http(s) URL, got {value!r}")
         return value
@@ -201,7 +201,7 @@ def install(hv: AwsInspectorVars) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         yield op(
-            files.download,
+            files.download_url,
             name="Download AWS Inspector agent installer.",
             url=hv.url,
             dest=hv.installer_dest,

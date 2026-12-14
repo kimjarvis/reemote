@@ -10,7 +10,7 @@ operation enforces upstream's 4 KiB limit and installs as ``root:root``/``0644``
 The elevation is family-aware, with no ``when`` guard: a stock Alpine image ships
 no ``sudo`` at all -- only a passwordless ``doas`` -- so each request spreads
 ``privilege_kwargs(host.family)`` from the table below, the spelling
-``files_download.py`` establishes. Edit the settings and inventory before
+``files_download_url.py`` establishes. Edit the settings and inventory before
 running; ``run`` closes its connections.
 
 Run it with::

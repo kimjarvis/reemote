@@ -26,7 +26,7 @@ The four `/etc/cron.d` scripts below read and write root-owned files, so each
 escalates with the inventory family's own tool — `sudo` on Ubuntu and RedHat,
 `doas` on Alpine, which ships no `sudo` binary — selected per family from a
 `BECOME_METHODS` table rather than a `when` guard, the spelling
-`files_download.py` establishes.
+`files_download_url.py` establishes.
 
 ## Reading the parsed crontab
 

@@ -7,7 +7,7 @@ This is a *usage* example, not part of the library. ``files.fetch_url`` is the
 control-side GET helper -- Ansible's ``uri`` with ``return_content: true``
 mapped to a plain coroutine: it fetches an ``http(s)`` URL on the *control*
 machine and hands the response body back to the program as text, instead of
-installing it at a remote path (that is its sibling ``files.download``'s job,
+installing it at a remote path (that is its sibling ``files.download_url``'s job,
 which shares the scheme guard and checksum contract through the same
 verified-fetch seam -- and, unlike this helper, also installs a binary body).
 
@@ -15,14 +15,14 @@ The geerlingguy.composer role is the canonical case: a ``uri`` task fetches
 the Composer installer's SHA-384 signature from ``composer.github.io`` and
 registers its content, then a ``get_url`` task downloads the installer pinned
 by ``checksum: "sha384:{{ composer_installer_signature.content }}"``. The
-``get_url`` half maps to ``files.download(checksum=...)``; the ``uri`` half is
+``get_url`` half maps to ``files.download_url(checksum=...)``; the ``uri`` half is
 this helper:
 
 1. ``main()`` awaits ``files.fetch_url(SIG_URL)`` -- once per program run --
    and prints the signature (the ``return_content`` payoff: the body is a
    plain ``str`` the program can branch on, print, or freeze into a plan).
 2. The signature is frozen into the deploy through the ``build_installer``
-   factory, which yields one ``files.download`` request whose
+   factory, which yields one ``files.download_url`` request whose
    ``checksum=f"sha384:{signature}"`` pins the installer bytes.
 
 How it works -- and why the fetch lives in ``main()``, not in the deploy:
@@ -41,7 +41,7 @@ How it works -- and why the fetch lives in ``main()``, not in the deploy:
   each target (here the controller fetches for all targets -- the same HTTPS
   trust model), and Ansible re-fetches per host per run (here once per run).
 * **Text only.** The body is decoded as UTF-8; a binary response raises
-  ``ValueError`` -- installing one at a path is ``files.download``'s or
+  ``ValueError`` -- installing one at a path is ``files.download_url``'s or
   ``files.install(content=<bytes>)``'s job. A ``file:``/``ftp:``
   scheme raises before any fetch, and an optional Ansible-style
   ``checksum="<algorithm>:<hexdigest>"`` is verified before the caller sees
@@ -49,7 +49,7 @@ How it works -- and why the fetch lives in ``main()``, not in the deploy:
 
 The installer lands at ``/tmp/composer-installer.php`` with mode ``0755`` --
 a login-writable path, so no ``sudo`` is needed (a root-owned destination
-would carry ``sudo=True`` like the ``files_download`` sibling example). The
+would carry ``sudo=True`` like the ``files_download_url`` sibling example). The
 script runs the same deploy twice: the first run writes, the second reports
 no change on every host. A real role would gate the fetch on a gathered
 "composer already installed" fact (the role's ``when:
@@ -105,7 +105,7 @@ def build_installer(signature: str):
 
     def deploy(host: Host) -> Generator[OperationRequest]:
         yield op(
-            files.download,
+            files.download_url,
             name="Download Composer installer",
             url=INSTALLER_URL,
             dest=INSTALLER_DEST,

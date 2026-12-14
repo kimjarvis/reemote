@@ -32,7 +32,7 @@
 # Deviations from the Ansible role, all deliberate:
 #
 # * the installer signature and the installer itself are fetched **control-side**
-#   (``files.fetch_url`` / ``files.download``); ``uri``/``get_url`` fetch on the
+#   (``files.fetch_url`` / ``files.download_url``); ``uri``/``get_url`` fetch on the
 #   target. The control machine needs egress to ``composer.github.io`` and
 #   ``getcomposer.org``; the host downloads nothing. (The global-require step
 #   *does* download on the host -- that is Composer itself running, exactly as in
@@ -382,7 +382,7 @@ def require_command(composer_path: str, name: str, release: str) -> str:
 def download_installer(settings: ComposerSettings, signature: str) -> Deploy:
     """The role's "Download Composer installer." task (one request).
 
-    ``files.download`` fetches the installer control-side, verifies the role's
+    ``files.download_url`` fetches the installer control-side, verifies the role's
     ``sha384:`` checksum pin against the signature the ``control`` barrier just
     returned, and spools it to ``/tmp/composer-installer.php`` at 0755. The pin is
     what makes the fetch deterministic. No ``sudo``: the role's ``get_url`` task
@@ -391,7 +391,7 @@ def download_installer(settings: ComposerSettings, signature: str) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         yield op(
-            files.download,
+            files.download_url,
             name="Download Composer installer.",
             url=INSTALLER_URL,
             dest=INSTALLER_PATH,

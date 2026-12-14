@@ -2413,7 +2413,7 @@ async def test_apt_deb_converges_after_the_staged_file_is_cleaned_up():
 
 async def test_apt_deb_rejects_a_url_src():
     """The baseline downloads a URL ``.deb``; reemote's apt.deb installs a binary
-    that must already be on the host (stage a URL with files.download, which
+    that must already be on the host (stage a URL with files.download_url, which
     installs a binary body intact since #23), so a URL src raises instead of
     silently doing nothing (mirroring dnf.rpm)."""
     host = SimulatedHost(name="h")
@@ -7952,7 +7952,7 @@ async def test_apt_deb_update_cache_end_to_end_then_noop():
 # that path. The key gate (content idempotence via AptSourcesFile) and the
 # repository-identity gate (AptSources) are independent. The single network
 # read (``_fetch_url_bytes``, this namespace's own copy) is monkeypatched to
-# a canned-armored-key stub -- the files.download seam pattern.
+# a canned-armored-key stub -- the files.download_url seam pattern.
 
 KEY_URL = "https://download.docker.com/linux/debian/gpg"
 KEY_TEXT = (
@@ -7982,7 +7982,7 @@ def canned_key_fetch(monkeypatch):
 
     ``apt.sources_file`` looks ``_fetch_url_bytes`` up as a module global at
     call time (through ``asyncio.to_thread``), so patching the module
-    attribute redirects the fetch -- the ``files.download`` seam pattern, in
+    attribute redirects the fetch -- the ``files.download_url`` seam pattern, in
     this namespace's own copy. Returns the list of URLs the stub was called
     with, so a test can assert the fetch happened once per materialization
     -- and never on the removal path.

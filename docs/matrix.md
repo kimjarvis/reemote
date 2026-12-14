@@ -269,7 +269,7 @@
 | [**files_copy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_copy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**files_directory.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_directory.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**files_directory_entries.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_directory_entries.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**files_download.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_download.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**files_download_url.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_download_url.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**files_edit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_edit.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**files_fetch_url.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_fetch_url.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**files_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_file.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -1018,20 +1018,19 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_uv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/deprovision_uv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_uv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/provision_uv.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_available_pythons.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_available_pythons.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_info.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_packages_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages_op.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_packages_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages_venv.py) |  |  |  |  |  |  |  |
-| [**uv_pythons.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_pythons.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_pythons_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_pythons_op.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_tools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_tools_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_op.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_tools_update_shell.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_update_shell.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_tools_upgrade_all.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_upgrade_all.py) |  |  |  |  |  |  | ⚠️ |
-| [**uv_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_venv.py) |  |  |  |  |  |  | ⚠️ |
+| [**provision_uv.py --inventory inventory.json --present True**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/provision_uv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_available_pythons.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_available_pythons.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_info.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_packages_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages_op.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_packages_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages_venv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_pythons.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_pythons.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_pythons_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_pythons_op.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_tools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_tools_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_op.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_tools_update_shell.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_update_shell.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_tools_upgrade_all.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_upgrade_all.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_venv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/wireguard`
 

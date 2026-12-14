@@ -6,14 +6,16 @@
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working
-   directory -- a list of dictionaries, each a host's name plus its SSH
-   ``connection`` data -- and validate it up front with ``validate_inventory``
-   so a malformed file fails with an ``InventoryError`` before any host is
-   materialized or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- a list of dictionaries, each a host's name plus its
+   SSH ``connection`` data -- and validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   before any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, none of them guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` is read-only: it never bootstraps or removes the venv and
+   stops after the plan, or reports that the example venv is absent).
 
 Unlike the pytest suite -- which injects ``SimulatedHost`` via ``run``'s
 ``host_factory`` and never touches the network -- this example uses the
@@ -63,37 +65,35 @@ environment's root directory, ``venv=PACKAGES_VENV``, passed as uv's
 against is the very environment it mutates. That venv must exist before
 ``run`` gathers facts, since ``uv pip list --python <missing>`` exits 2 on the
 target and the prepare read would fail -- so ``main`` bootstraps it with a
-short ``uv.venv`` deploy right after provisioning and removes it again with a
-cleanup deploy when the run is done. The sibling ``uv_venv.py`` covers creation
-on its own, and ``uv_packages_venv.py`` joins the two inside a container -- it
-bootstraps uv, creates the venv and then drives the scoped request, on
-``run_waves`` so every step lands before the next one is planned. Installing
+short ``uv.venv`` deploy before the main run and removes it again with a
+cleanup deploy when the run is done. ``--check`` never creates or removes that
+venv: it probes the venv with a dry bootstrap plan, and only when every host
+already has it does it print the scoped deploy plan; otherwise it reports the
+hosts where the venv is absent and returns. The sibling ``uv_venv.py`` covers creation
+on its own, and ``uv_packages_venv.py`` joins the two on real hosts -- it creates
+the venv and then drives the scoped request on ``run_waves``, so every step
+lands before the next one is planned. Installing
 into a venv under the connecting user's ``/tmp`` is per-user and unprivileged,
 so no request carries ``sudo``; managing the *system* interpreter instead would
 need ``--system`` and root -- ``sudo`` on the Ubuntu and RedHat hosts, ``doas``
 on the sudo-less Alpine one.
 
-No request carries a ``when`` guard: the deploys run on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+No request carries a ``when`` guard: the deploys run on every host the supplied
+inventory holds -- the Alpine host, both RedHat hosts and the Ubuntu
 one -- because each addresses the same venv through the same ``uv pip`` commands,
 and the ``/tmp`` path it names is writable for every SSH user. Plan and log
 therefore show four lines per host instead of a ``[skipped: when guard ...]``
-one. That is safe only because of the provisioning step below: the ``Packages``
-read is a bare ``uv pip list --format json`` (pyinfra's ``requires_command``
-gating is deliberately dropped), so on a host with no uv it exits 127 and the
-gather raises ``CommandNotFoundError``.
-
-The tool itself comes from Astral's official installer, so ``main`` awaits
-``provision_uv`` from the sibling ``provision_uv.py`` before deploying: the
-helper stages ``install.sh`` with ``files.download``, runs it unprivileged into
-``~/.local/bin``, and links ``uv``/``uvx`` into ``/usr/local/bin`` where the
-non-login SSH PATH lacks that directory. Without that step the fact read
-``uv pip list --format json`` would exit 127 on the missing tool and raise
-``CommandNotFoundError`` before a single change was planned.
+one. That is safe only because the hosts are assumed to have uv already
+provisioned: run the standalone ``provision_uv.py --inventory inventory.json
+--present True`` first. The ``Packages`` read is a bare ``uv pip list --format
+json`` (pyinfra's
+``requires_command`` gating is deliberately dropped), so on a host with no uv it
+exits 127 and the gather raises ``CommandNotFoundError`` before a single change
+is planned. This example does not provision uv itself.
 
 Run it with::
 
-    uv run python examples/modules/uv/uv_packages_op.py
+    uv run python examples/modules/uv/uv_packages_op.py --inventory inventory.json
 """
 
 import asyncio
@@ -123,7 +123,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_uv import provision_uv
+from provision_uv import inventory_parser
 
 # The package to install and remove again -- pinned so the idempotence is a
 # version match rather than a bare name. A module-level tuple, so the request
@@ -216,18 +216,43 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install uv on every host of the three families before anything below
-        # reads or mutates uv state, so the example runs even on a host where uv
-        # was never installed (see provision_uv.py).
-        print("\n== Provisioning uv (provision_uv.py) ==")
-        await provision_uv(inventory)
+        if args.check:
+            # Read-only preview: the uv.venv existence probe and the scoped
+            # Packages read gather facts for real, but no create, install or
+            # removal command is sent. A scoped plan needs the venv to exist
+            # already, so report any host missing it instead of bootstrapping.
+            print("\n== Check (read-only): probing the example venv ==")
+            bootstrap_plans, _, _hosts = await run(inventory, bootstrap, dry=True)
+            print("\n== Bootstrap plan (prepare phase, --dry) ==")
+            print(format_plan(bootstrap_plans))
+            missing = [
+                host_name
+                for host_name, host_plans in bootstrap_plans.items()
+                if any(planned.changed for planned in host_plans)
+            ]
+            if missing:
+                print(
+                    "\nExample venv is absent on "
+                    + ", ".join(missing)
+                    + "; skipping the scoped plan (run without --check to create it)."
+                )
+                return
+
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+            return
 
         # Create the example venv before the deploy below can name it: the
         # prepare-phase ``Packages`` read issues ``--python <path>``, and uv
@@ -236,6 +261,7 @@ async def main() -> None:
         print("\n== Bootstrapping the example venv ==")
         await run(inventory, bootstrap)
 
+        ok = False
         try:
             # --dry: prepare phase only. Facts are still gathered over SSH (the
             # ``uv pip list`` read is read-only) so the plan reflects each host's
@@ -251,11 +277,19 @@ async def main() -> None:
             print("\n== Run log (apply phase) ==")
             assert report is not None
             print(format_log(report))
+            ok = True
         finally:
             # Remove the venv whatever happened above -- the shared host must
-            # come back exactly as the sweep found it (see cleanup()).
+            # come back exactly as the sweep found it (see cleanup()). A cleanup
+            # failure must not replace the deploy's own error: print it and exit
+            # non-zero only when the deploy itself succeeded.
             print("\n== Cleaning up the example venv ==")
-            await run(inventory, cleanup)
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)

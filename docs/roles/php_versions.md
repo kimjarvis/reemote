@@ -11,7 +11,7 @@ Supported OSs: Ubuntu
 | Outputs | `PhpVersionsOutputs` — the thirteen `set_fact` aliases, the composition channel to the `php` role |
 | Extra deps | **none** — every derived path is an f-string, no template engine |
 | Offline test | [`tests/roles/test_php_versions.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_php_versions.py) |
-| Factory | plain (non-`async`) — the runner calls `php_versions(v)`; the release read is a `fact` barrier, and the binary signing key is fetched control-side by the role's own `files.download` request |
+| Factory | plain (non-`async`) — the runner calls `php_versions(v)`; the release read is a `fact` barrier, and the binary signing key is fetched control-side by the role's own `files.download_url` request |
 
 `php_versions` prepares an Ubuntu host for exactly one PHP version: the
 repository dependencies, the Ondrej Sury PPA as a deb822 `.sources` file with
@@ -59,7 +59,7 @@ The role's tasks map onto reemote operations and barriers:
 | `set_fact: php_opcache_conf_filename` | the `OPCACHE_CONF_FILENAME` constant, carried on the outputs | covered |
 | `set_fact` opcache/deps pair | module constants | covered |
 | `apt: name=[apt-transport-https, ca-certificates, python3-debian]` | `apt.packages(packages=DEPENDENCY_PACKAGES)` | covered |
-| `deb822_repository: name=ondrej-php-{{distribution_release}} signed_by=https://packages.sury.org/php/apt.gpg` | `files.download` of the key to `/etc/apt/keyrings/ondrej-php-<codename>.gpg` **then** `apt.sources_file(signed_by=<that path>)` — the URL is a *binary* OpenPGP key, outside the URL `signed_by` form | deviation (D8) |
+| `deb822_repository: name=ondrej-php-{{distribution_release}} signed_by=https://packages.sury.org/php/apt.gpg` | `files.download_url` of the key to `/etc/apt/keyrings/ondrej-php-<codename>.gpg` **then** `apt.sources_file(signed_by=<that path>)` — the URL is a *binary* OpenPGP key, outside the URL `signed_by` form | deviation (D8) |
 | `apt: update_cache=true` (`when: php_ondrej_debian_repo.changed`) | `apt.sources_file(update_cache=True)` chains the refresh on a real sources change | deviation (D1) |
 | `apt: name={{ php_versions_debian \| reject('search', 'php'~php_version) }} state=absent purge=true force=true` | `apt.packages(packages=purge_packages(v), present=False, purge=True)` | covered, minus `force` (D2) |
 | `apt: name=php-common state=absent purge=true` (`when: php_version_purge.changed \| bool`) | the gated wave, `changed_hosts(yield checkpoint("setup done"), names)` | barrier (D4) |
@@ -69,7 +69,7 @@ The role's tasks map onto reemote operations and barriers:
 No library gap blocked this migration, so none was filed: issues #14
 (`update_cache` chains fire-on-change) and #17 (the URL `signed_by` form) were
 the two prerequisites and both are closed. Sury's key being binary sends the
-repository task through the *other* sanctioned key route (D8, `files.download`
+repository task through the *other* sanctioned key route (D8, `files.download_url`
 issue #23) rather than the URL form.
 
 ## 2. Install
@@ -246,7 +246,7 @@ The RedHat host appears in neither tree: no barrier record, no request line.
 | D5 | The `with_fileglob` include pair — `vars/Debian.yml` plus the (nonexistent upstream) `vars/Debian-php<version>.yml` — collapses to frozen constants | the second glob arm matches nothing in the role, so there is nothing to reproduce |
 | D6 | `reject('search', 'php' ~ php_version)` becomes a substring exclusion | the list entries differ only in digits and a literal dot, so the substring test is the regex search's exact result on every entry the list can hold |
 | D7 | `php_versions_install_recommends` reaches no request | the Ansible role only aliases it to `php_install_recommends` for the downstream php role; here it is a vars field carried onto the outputs, where the composer maps it onto `PhpVars.install_recommends` |
-| D8 | The key is installed by a separate `files.download` request, and `signed_by` takes the keyring **path** | Sury's `apt.gpg` is a *binary* OpenPGP key and `apt.sources_file`'s URL form installs armored text only (issue #17's documented boundary); `files.download`'s binary path (issue #23) is the sanctioned route, sha1-idempotent on content — one extra request in the same wave, no extra barrier |
+| D8 | The key is installed by a separate `files.download_url` request, and `signed_by` takes the keyring **path** | Sury's `apt.gpg` is a *binary* OpenPGP key and `apt.sources_file`'s URL form installs armored text only (issue #17's documented boundary); `files.download_url`'s binary path (issue #23) is the sanctioned route, sha1-idempotent on content — one extra request in the same wave, no extra barrier |
 | D9 | The family guard is the **body's opening `if`**; variable gates become **pydantic validation** | off-target hosts emit nothing at all; a bad `php_version` raises `ValidationError` before any host is contacted |
 
 ## 9. Scoped out

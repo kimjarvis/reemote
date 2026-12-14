@@ -13,7 +13,7 @@ lives in the ``"Ubuntu"`` or ``"RedHat"`` OS family (every request is a
 family-agnostic ``files`` operation or ``systemd.service``, so both families
 run the identical stream; upstream declares RedHat and never Alpine). The
 role downloads the pinned MailHog and mhsendmail release binaries into
-``/opt/mailhog`` (control-side, the ``files.download`` stance) and installs
+``/opt/mailhog`` (control-side, the ``files.download_url`` stance) and installs
 the ``mailhog.service`` systemd unit it then starts and enables. The
 variables come from the inventory through
 :func:`~reemote.resolve_vars` -- the ``roles.mailhog`` mapping below
@@ -22,7 +22,7 @@ Ansible -- and the deploy runs through
 :func:`~reemote.run_waves <reemote.drivers.run_waves>`, which drives one
 resumable generator per host: a ``server.Arch`` fact read that picks the
 release archives' architecture suffix, then five requests, in the task order
-``files.directory``, ``files.download`` x2, ``files.install`` (the rendered
+``files.directory``, ``files.download_url`` x2, ``files.install`` (the rendered
 unit), ``systemd.service``.
 
 Two passes demonstrate convergence: the first creates the directory, installs

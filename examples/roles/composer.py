@@ -55,7 +55,7 @@ PyYAML. Run it with::
     uv run python examples/roles/composer.py
 
 The signature and the installer are fetched **control-side**
-(``files.fetch_url`` / ``files.download``), so the machine running this script --
+(``files.fetch_url`` / ``files.download_url``), so the machine running this script --
 not the target host -- needs egress to ``composer.github.io`` and
 ``getcomposer.org``. The target needs PHP >= 5.4 and ``git`` on its ``$PATH``
 before the run, and -- for the demonstrated global-require step -- egress to

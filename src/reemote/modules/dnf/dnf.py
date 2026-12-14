@@ -85,7 +85,7 @@
 # ``proxy_password``) plus the packagecloud pair ``module_hotfixes``/
 # ``priority`` the varnish role's repo file needs; a URL source is
 # dropped, since ``dnf.repo`` constructs the file -- place a vendor's
-# ``.repo`` byte-for-byte with ``files.download`` instead. ``dnf.makecache``
+# ``.repo`` byte-for-byte with ``files.download_url`` instead. ``dnf.makecache``
 # and ``dnf.clean`` are reemote
 # originals: stateless metadata refresh/cache removal,
 # optionally scoped to named repos with ``--disablerepo='*' --enablerepo=<id>``
@@ -2671,7 +2671,7 @@ async def repo(
     # file from), a ``gpgkey`` token that is neither a URL nor an absolute path,
     # a ``proxy`` that is neither a URL nor dnf's ``_none_`` disable token,
     # and a ``priority`` that is not a non-negative integer.
-    # To place a vendor's ``.repo`` straight from a URL, use ``files.download``.
+    # To place a vendor's ``.repo`` straight from a URL, use ``files.download_url``.
     # ``**kwargs`` absorbs any further global arguments (``op()`` already strips
     # ``name``/``sudo``/``su``).
     #
@@ -2695,7 +2695,7 @@ async def repo(
     if urlparse(src).scheme:
         raise ValueError(
             "dnf.repo does not support a URL src (it constructs the file from "
-            "its arguments; use files.download to place a URL .repo); pass a "
+            "its arguments; use files.download_url to place a URL .repo); pass a "
             f"repository name and baseurl instead, got: {src}"
         )
 
@@ -3009,7 +3009,7 @@ async def rpm(
         ```python
         from reemote import op, dnf
 
-        # Install a .rpm already staged on the host (e.g. via files.download/files.put)
+        # Install a .rpm already staged on the host (e.g. via files.download_url/files.put)
         yield op(
             dnf.rpm,
             name="Install the vendored package",
@@ -3057,7 +3057,7 @@ async def rpm(
     # deliberately dropped: ``dnf.rpm`` installs a *binary* package file that
     # must already be on the host, so a ``src`` with a URL scheme raises
     # ``ValueError`` (mirroring ``dnf.repo``). Stage a URL ``.rpm`` with
-    # ``files.download`` first -- it fetches control-side and installs a
+    # ``files.download_url`` first -- it fetches control-side and installs a
     # binary body intact (#23) -- then install from the staged path.
     #
     # What the ``package``/``version`` hint adds is Ansible's convergence
@@ -3080,7 +3080,7 @@ async def rpm(
     if urlparse(src).scheme:
         raise ValueError(
             "dnf.rpm does not support a URL src (it installs a binary .rpm "
-            "that must already be on the host); stage it with files.download "
+            "that must already be on the host); stage it with files.download_url "
             f"first, got: {src}"
         )
     if version is not None and package is None:

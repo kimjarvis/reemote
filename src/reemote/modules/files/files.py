@@ -33,10 +33,12 @@
 #
 # Operation side (design doc section 6): ``files.link``, ``files.file``,
 # ``files.put``, ``files.get``, ``files.edit``, ``files.install``,
-# ``files.move``, ``files.copy``, ``files.unarchive``,
+# ``files.download`` (the host fetches with curl/wget), ``files.download_url``
+# (the controller fetches), ``files.move``, ``files.copy``, ``files.unarchive``,
 # ``files.directory`` and ``files.flags`` plus the typed command descriptors
 # they yield (``LinkCommand``/``FileCommand``/``PutCommand``/``GetCommand``/
-# ``InstallSpoolCommand``/``InstallCommand``/
+# ``InstallSpoolCommand``/``InstallCommand``/``HostDownloadCommand``/
+# ``DownloadChecksumCommand``/
 # ``MoveCommand``/``RemoveTreeCommand``/``CopyCommand``/``MkdirCommand``/
 # ``ChmodCommand``/``ChownCommand``/``ChattrCommand``/
 # ``UnarchiveSpoolCommand``/``UnarchiveCommand``). Operations
@@ -63,13 +65,14 @@ import urllib.parse
 import urllib.request
 from collections.abc import AsyncGenerator, Callable, Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 from typing import IO, Any, Literal, TypedDict
 
 from ...commands import Command, TransferCommand
 from ...core import OpContext
 from ...hosts import Host, PrivilegeUnavailableError
+from ..server.server import Date, Which
 
 # --- Facts -------------------------------------------------------------------
 
@@ -2815,7 +2818,7 @@ async def put(ctx: OpContext, src: IO[Any], dest: str) -> AsyncGenerator[Command
     # the login user, so the ``sudo``/``su`` escalation flags do not apply to
     # it and ``dest`` must be writable by that user (a root-owned target is
     # ``files.install``'s job -- it takes binary ``content`` as bytes and
-    # spools-and-installs in one deploy -- or ``files.download``'s for a URL
+    # spools-and-installs in one deploy -- or ``files.download_url``'s for a URL
     # source).
     local_sha1 = await asyncio.to_thread(_sha1_of_source, src)
     remote_sha1 = await ctx.facts.get(RemoteFileSha1, dest)
@@ -4647,14 +4650,16 @@ def _fetch_url_bytes(url: str) -> bytes:
     """Fetch an ``http(s)`` ``url`` control-side and return its body bytes.
 
     The single network read behind ``files.fetch_url`` (and so
-    ``files.download``), run in a worker thread
+    ``files.download_url``), run in a worker thread
     (``asyncio.to_thread``) because ``urllib`` blocks the event loop. The
     *control* machine -- not the target host -- opens the connection, so the
     download works when only the control side has internet egress and the host
     never needs ``curl``/``wget`` (the same control-side-fetch stance the
     ``dnf.key``/``apt.key``/``gpg.key`` stream workaround already takes, now
-    behind a first-class operation). The caller validates the scheme, so this
-    only ever sees an ``http(s)`` URL. The request carries
+    behind a first-class operation; ``files.download`` is the host-side
+    alternative for a fleet that has egress and no control-side route). The
+    caller validates the scheme, so this only ever sees an ``http(s)`` URL. The
+    request carries
     :data:`_FETCH_USER_AGENT` rather than ``urllib``'s default
     ``Python-urllib/3.x``, which vendor CDNs serving release keys and tarballs
     (``www.rabbitmq.com`` among them) answer with ``403``. An unreachable URL or
@@ -4693,12 +4698,12 @@ def _parse_checksum(checksum: str) -> tuple[str, str]:
 async def _fetch_url_verified(url: str, checksum: str | None) -> bytes:
     """Scheme-guarded, checksum-verified control-side fetch of a URL's bytes.
 
-    The shared fetch half of ``files.fetch_url`` and ``files.download``:
+    The shared fetch half of ``files.fetch_url`` and ``files.download_url``:
     reject a non-http(s) scheme and parse the optional checksum *before* any
     fetch, so a typo fails fast at the call line rather than after a network
     round-trip, then verify the digest against the raw bytes. The body is
     returned undecoded -- ``fetch_url`` applies its text-only UTF-8 decode on
-    top, while ``download`` falls back to install's binary path when the
+    top, while ``download_url`` falls back to install's binary path when the
     decode fails. Tests replace ``_fetch_url_bytes`` to stay offline.
     """
     if not url.startswith(("http://", "https://")):
@@ -4725,7 +4730,7 @@ async def fetch_url(url: str, *, checksum: str | None = None) -> str:
     from ``main()`` (or any control-side code), never through ``op()``, and
     freeze the returned text into the per-host plan the deploy consumes --
     the fetch-once-then-freeze recipe that keeps both deploy phases
-    deterministic. ``files.download`` is the install-at-a-path sibling and
+    deterministic. ``files.download_url`` is the install-at-a-path sibling and
     shares the scheme guard and checksum contract through
     ``_fetch_url_verified``; unlike this helper it also installs a binary
     body (issue #23), so a binary URL belongs there, not here.
@@ -4753,13 +4758,15 @@ async def fetch_url(url: str, *, checksum: str | None = None) -> str:
 
     # The uri ``return_content: true`` GET shape: the *control* machine opens
     # the connection (``urllib`` in a worker thread, the same seam
-    # ``files.download`` rides), so the fetch works when only the control side
+    # ``files.download_url`` rides), so the fetch works when only the control side
     # has internet egress and the target never needs ``curl``/``wget``. Unlike
     # an operation body -- which runs once per phase per host -- this helper
     # runs exactly when the caller awaits it, so the determinism recipe is to
     # fetch once in ``main()`` and freeze the text into the plan (a checksum
     # pin then makes any per-phase re-fetch byte-identical). On-target HTTP
-    # stays a ``Shell`` action: no command execution inside deploys.
+    # *actions* -- a POST, a webhook, anything that must run as the host -- stay
+    # a ``Shell`` action: no command execution inside deploys. A plain
+    # URL-to-path fetch *on the host* is ``files.download``, not this helper.
     #
     # The guard order is download's, shared through ``_fetch_url_verified``:
     # reject a non-http(s) scheme and parse the optional checksum *before*
@@ -4768,7 +4775,7 @@ async def fetch_url(url: str, *, checksum: str | None = None) -> str:
     # decoding, so a mismatch raises before the caller sees the content.
     # This helper stays text only -- a binary body (a ``.phar``, a ``.rpm``,
     # a tarball) raises ``ValueError``; installing one at a path is
-    # ``files.download``'s or ``files.install(content=<bytes>)``'s job
+    # ``files.download_url``'s or ``files.install(content=<bytes>)``'s job
     # (issue #23). An unreachable URL or a non-2xx response raises
     # ``urllib.error.URLError``/``HTTPError`` (both ``OSError`` subclasses).
     # Tests replace ``_fetch_url_bytes`` to stay offline.
@@ -4779,12 +4786,12 @@ async def fetch_url(url: str, *, checksum: str | None = None) -> str:
         raise ValueError(
             f"{url} is not valid UTF-8 text; files.fetch_url returns text "
             "content only (a binary body -- a .phar, a .rpm, a tarball -- "
-            "installs through files.download or files.install with bytes "
+            "installs through files.download_url or files.install with bytes "
             "content)"
         ) from exc
 
 
-async def download(
+async def download_url(
     ctx: OpContext,
     url: str,
     dest: str,
@@ -4795,7 +4802,8 @@ async def download(
     validate: str | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Download a text or binary file from a URL to a (root-owned) path.
+    """Download a text or binary file from a URL to the controller, then
+    install it at a (root-owned) path on the host.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -4839,7 +4847,7 @@ async def download(
         # Download a text artifact control-side and install it at a root-owned
         # path; ``checksum`` pins both deploy phases to the same bytes.
         yield op(
-            files.download,
+            files.download_url,
             name="Fetch the repo signing key",
             url="https://example.com/keys/repo.gpg",
             dest="/etc/apt/trusted.gpg.d/repo.gpg",
@@ -4854,7 +4862,7 @@ async def download(
         # path; give it a login-readable mode so the read-back does not
         # re-download every deploy.
         yield op(
-            files.download,
+            files.download_url,
             name="Install the composer launcher",
             url="https://getcomposer.org/composer.phar",
             dest="/usr/local/bin/composer.phar",
@@ -4863,7 +4871,7 @@ async def download(
         )
         ```
 
-        Examples can be found in ``examples/modules/files/files_download.py``.
+        Examples can be found in ``examples/modules/files/files_download_url.py``.
     """
 
     # The general download-to-path operation, and the answer to the friction
@@ -4902,7 +4910,9 @@ async def download(
     # The fetch is control-side, not host-side: the *control* machine opens the
     # connection (``urllib`` in a worker thread), so the download works when
     # only the control side has internet egress and the target never needs
-    # ``curl``/``wget``. The cost is that the body runs once per phase (prepare,
+    # ``curl``/``wget``. The mirror-image operation is ``files.download``
+    # (pyinfra's host-side ``curl``/``wget``) for a fleet where the target has
+    # egress instead. The cost is that the body runs once per phase (prepare,
     # then apply) per host, so the URL is fetched twice per host. That is
     # harmless for the small text artifacts this targets -- and *deterministic*
     # when ``checksum`` is passed, because both phases verify the same pinned
@@ -4944,6 +4954,577 @@ async def download(
         **kwargs,
     ):
         yield command
+
+
+#: The checksum tools a pinned download verifies with, per algorithm, in
+#: pyinfra's ``files.download`` verification order: GNU coreutils first, then
+#: the BSD ``shasum`` spelling, then the bare BSD digest -- the chains upstream
+#: renders, with one addition: pyinfra's ``sha384`` chain stops at ``shasum -a
+#: 384``, while ``Sha384File``'s chain also tries the bare ``sha384``, so a host
+#: whose only SHA-384 tool is that spelling could read the destination's digest
+#: (and skip the download) yet never verify a download it did make. ``md5`` has
+#: no ``shasum`` variant, matching ``Md5File``.
+_DOWNLOAD_DIGEST_TOOLS: dict[str, tuple[str, ...]] = {
+    "sha1": ("sha1sum", "shasum", "sha1"),
+    "sha256": ("sha256sum", "shasum -a 256", "sha256"),
+    "sha384": ("sha384sum", "shasum -a 384", "sha384"),
+    "md5": ("md5sum", "md5"),
+}
+
+#: The hex digit count each pinned digest must carry -- the ``DIGITS`` of the
+#: matching hash fact, so a truncated or transposed pin is rejected before any
+#: fact read (the ``_parse_checksum`` fail-fast stance) instead of planning a
+#: download that can never converge and then failing at apply.
+_DOWNLOAD_DIGEST_DIGITS: dict[str, int] = {
+    "sha1": 40,
+    "sha256": 64,
+    "sha384": 96,
+    "md5": 32,
+}
+
+#: The fact each pinned algorithm compares against for idempotence -- the digest
+#: the destination already holds, so a matching file is not downloaded again.
+#: ``sha1`` reads through ``RemoteFileSha1`` (the ``files.put``/``files.get``
+#: probe ``files.install``'s binary path uses too), the rest through the
+#: ``_HashFileBase`` family.
+_DOWNLOAD_HASH_FACTS: dict[str, type] = {
+    "sha1": RemoteFileSha1,
+    "sha256": Sha256File,
+    "sha384": Sha384File,
+    "md5": Md5File,
+}
+
+
+def _download_pairs(
+    pairs: tuple[tuple[str, str], ...], option: str
+) -> tuple[tuple[str, str], ...]:
+    """Validate a ``(key, value)`` option and return it as a pair tuple.
+
+    pyinfra takes ``headers``/``extra_curl_args``/``extra_wget_args`` as dicts;
+    a request argument must be hashable, so reemote spells them as tuples of
+    two-string pairs (the ``buildx``/``incus`` shape). Anything else -- a dict
+    passed straight through, a bare string, a pair of the wrong arity, an empty
+    key -- raises before a fact read, so a malformed option fails at the deploy
+    line rather than rendering a broken ``curl`` invocation.
+    """
+    result: list[tuple[str, str]] = []
+    for entry in pairs:
+        if isinstance(entry, (str, bytes)):
+            raise TypeError(
+                f"{option} must be a tuple of (key, value) pairs, got {entry!r}"
+            )
+        try:
+            key, value = entry
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"{option} entry {entry!r} is not a (key, value) pair"
+            ) from exc
+        if not isinstance(key, str) or not key or not isinstance(value, str):
+            raise ValueError(
+                f"{option} entry {entry!r} must be a non-empty string key "
+                "and a string value"
+            )
+        result.append((key, value))
+    return tuple(result)
+
+
+def _download_tool_args(
+    headers: tuple[tuple[str, str], ...],
+    extra_curl_args: tuple[tuple[str, str], ...],
+    extra_wget_args: tuple[tuple[str, str], ...],
+    insecure: bool,
+    proxy: str | None,
+    limit_rate: str | None,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The curl and wget arguments for one download, in pyinfra's order.
+
+    Returns two tuples of *argument chunks* -- each element is either a bare
+    flag (``--insecure``) or a flag plus its quoted value (``--proxy '...'``)
+    -- so ``HostDownloadCommand`` renders them by joining with spaces. The order
+    is pyinfra's: the caller's ``extra_curl_args``/``extra_wget_args`` first,
+    then ``proxy``, ``insecure``, ``limit_rate`` and one ``--header`` per pair,
+    which keeps a reemote download's command line recognizable to a pyinfra
+    operator. The two tools share the ``--header``/``--limit-rate`` spellings;
+    the proxy is the one divergence (curl's ``--proxy`` against wget's
+    environment-variable form), which is why the two lists are built together
+    rather than derived from one.
+    """
+    curl_args: list[str] = []
+    wget_args: list[str] = []
+    for key, value in extra_curl_args:
+        curl_args.append(f"{shlex.quote(key)} {shlex.quote(value)}")
+    for key, value in extra_wget_args:
+        wget_args.append(f"{shlex.quote(key)} {shlex.quote(value)}")
+    if proxy:
+        curl_args.append(f"--proxy {shlex.quote(proxy)}")
+        # wget has no --proxy flag; `-e` sets the environment variable for this
+        # one invocation, the form pyinfra renders.
+        wget_args.append("-e use_proxy=yes")
+        wget_args.append(f"-e http_proxy={shlex.quote(proxy)}")
+    if insecure:
+        curl_args.append("--insecure")
+        wget_args.append("--no-check-certificate")
+    if limit_rate:
+        curl_args.extend(("--limit-rate", shlex.quote(limit_rate)))
+        wget_args.extend(("--limit-rate", shlex.quote(limit_rate)))
+    for key, value in headers:
+        header = f"--header {shlex.quote(f'{key}: {value}')}"
+        curl_args.append(header)
+        wget_args.append(header)
+    return tuple(curl_args), tuple(wget_args)
+
+
+def _download_checksum_pins(
+    sha1sum: str | None,
+    sha256sum: str | None,
+    sha384sum: str | None,
+    md5sum: str | None,
+) -> tuple[tuple[str, str], ...]:
+    """The requested ``(algorithm, hexdigest)`` pins, validated and lowercased.
+
+    pyinfra's four separate ``*sum`` options gathered into one tuple, so the
+    idempotence compare and the post-download verification walk one sequence.
+    Each digest must be hex of the algorithm's own length; a shorter or
+    non-hex pin raises ``ValueError`` before any fact read. Lowercasing mirrors
+    ``_parse_checksum``: every checksum tool prints lowercase hex, so an
+    uppercase pin copied from a vendor page still matches.
+    """
+    pins: list[tuple[str, str]] = []
+    for algorithm, digest in (
+        ("sha1", sha1sum),
+        ("sha256", sha256sum),
+        ("sha384", sha384sum),
+        ("md5", md5sum),
+    ):
+        if digest is None:
+            continue
+        value = digest.strip().lower()
+        digits = _DOWNLOAD_DIGEST_DIGITS[algorithm]
+        if len(value) != digits or any(c not in "0123456789abcdef" for c in value):
+            raise ValueError(
+                f"{algorithm}sum must be {digits} hex digits, got: {digest!r}"
+            )
+        pins.append((algorithm, value))
+    return tuple(pins)
+
+
+def _download_spool_path(dest: str, temp_dir: str | None = None) -> str:
+    """The deterministic spool *file* a host-side ``files.download`` writes to.
+
+    The host's ``curl``/``wget`` writes the body here and the paired
+    ``MoveCommand`` renames it onto ``dest``, so a failed, truncated or
+    mismatched download never leaves a partial file at the target: ``dest`` is
+    only ever replaced once a complete body is in hand. The rename is atomic
+    only when the spool and ``dest`` share a filesystem -- a ``temp_dir`` on
+    another mount makes ``mv`` copy and then unlink, during which ``dest`` is
+    momentarily incomplete. The name follows ``_install_spool_path``'s
+    collision rule -- the destination's sha1 prefix, so two downloads targeting
+    different paths never share (and clobber) one spool while the same dest
+    always yields the same name in both phases -- but is a single top-level file
+    rather than a per-install directory, because nothing else needs to be staged
+    beside it. ``temp_dir`` (pyinfra's override for a host whose ``/tmp`` cannot
+    hold the artifact) replaces ``/tmp``. Like install's spool the name avoids
+    collisions, not a hostile local user: it is predictable on a world-writable
+    directory.
+    """
+    base = (temp_dir or "/tmp").rstrip("/")
+    digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
+    return f"{base}/reemote-download-{digest}"
+
+
+@dataclass(frozen=True)
+class HostDownloadCommand(Command):
+    """Fetch ``src`` on the target host into the spool file ``dest``.
+
+    The host-side half of ``files.download`` and the deliberate opposite of
+    ``files.download_url``: the *target* runs ``curl``/``wget`` (pyinfra's
+    ``files.download``), so the artifact crosses the network once -- straight
+    into the host -- instead of being pulled control-side and pushed back. That
+    is the right shape when the host has internet egress and the control side
+    does not; on a fleet with no egress use ``files.download_url``.
+
+    ``tool`` selects the rendering: ``"curl"`` and ``"wget"`` emit one tool's
+    command line, ``"auto"`` the ``( curl ... ) || ( wget ... )`` fallback
+    pyinfra uses when neither tool is known to be installed. The argument
+    tuples come from ``_download_tool_args`` and are already shell-quoted
+    chunks, so they stay hashable strings and render by joining with spaces.
+    Both renderings remove the partial spool before failing, so a truncated
+    artifact is never left behind for a retry to mistake for a download (the
+    driver aborts on the non-zero exit either way).
+
+    The whole line is wrapped in ``sh -c`` because it is a compound: ``sudo``
+    execs its argument directly rather than through a shell, so a bare
+    ``sudo curl ... || ( rm -f ... )`` would elevate only the download and
+    fail to parse the cleanup branch, whereas ``sudo sh -c '...'`` runs the
+    fetch and its failure branch as one elevated command (the
+    ``InstallCommand`` idiom).
+    """
+
+    src: str  # the http(s) URL the host fetches
+    dest: str  # the spool file the body lands in before the move
+    tool: Literal["curl", "wget", "auto"] = "curl"
+    curl_args: tuple[str, ...] = ()
+    wget_args: tuple[str, ...] = ()
+
+    def shell(self) -> str:
+        src = shlex.quote(self.src)
+        spool = shlex.quote(self.dest)
+        cleanup = f"|| ( rm -f {spool} ; exit 1 )"
+        curl = " ".join(("curl", "-sSLf", *self.curl_args, src, "-o", spool))
+        wget = " ".join(("wget", "-q", *self.wget_args, src, "-O", spool))
+        if self.tool == "curl":
+            inner = f"{curl} {cleanup}"
+        elif self.tool == "wget":
+            inner = f"{wget} {cleanup}"
+        elif self.tool == "auto":
+            inner = f"( {curl} {cleanup} ) || ( {wget} {cleanup} )"
+        else:
+            raise ValueError(f"unknown download tool {self.tool!r}")
+        return f"sh -c {shlex.quote(inner)}"
+
+
+@dataclass(frozen=True)
+class DownloadChecksumCommand(Command):
+    """Verify a downloaded file's digest, failing the run on a mismatch.
+
+    One shell per pinned digest, ported from pyinfra's ``files.download``
+    verification: the algorithm's tool spellings are tried in order
+    (``sha256sum``, ``shasum -a 256``, ``sha256``) with the failures silenced,
+    the digest is grepped out of the tool's output, and a miss prints
+    ``<ALGO> did not match!`` and exits non-zero -- which the driver turns into
+    ``CommandError``, aborting the run. The chain succeeds when any spelling
+    prints the digest, so a host without GNU coreutils still verifies through
+    its BSD tool.
+
+    ``path`` is the spool file, not the destination: ``files.download`` verifies
+    the bytes *before* the move (pyinfra verifies the installed file after it),
+    so a mismatched download leaves the destination's previous content intact.
+    The failure branch also removes the spool, so the bad bytes cannot outlive
+    the aborted run. Like the download itself the chain is wrapped in ``sh -c``,
+    so a ``sudo=True`` request elevates the digest check and its failure branch
+    as one command instead of elevating only the pipeline's head.
+    """
+
+    path: str  # the spool file holding the downloaded body
+    algorithm: str  # "sha1", "sha256", "sha384" or "md5"
+    digest: str  # the expected lowercase hex digest
+
+    def shell(self) -> str:
+        tools = _DOWNLOAD_DIGEST_TOOLS.get(self.algorithm)
+        if tools is None:
+            raise ValueError(f"unsupported checksum algorithm {self.algorithm!r}")
+        quoted = shlex.quote(self.path)
+        chain = " || ".join(f"{tool} {quoted} 2> /dev/null" for tool in tools)
+        # ``algorithm`` is one of the four table keys, so interpolating it into
+        # the message cannot inject shell text.
+        message = f'"{self.algorithm.upper()} did not match!"'
+        inner = (
+            f"(( {chain} ) | grep {shlex.quote(self.digest)} ) "
+            f"|| ( rm -f {quoted} ; echo {message} ; exit 1 )"
+        )
+        return f"sh -c {shlex.quote(inner)}"
+
+
+async def download(
+    ctx: OpContext,
+    src: str,
+    dest: str,
+    user: str | None = None,
+    group: str | None = None,
+    mode: int | str | None = None,
+    cache_time: int | None = None,
+    force: bool = False,
+    sha1sum: str | None = None,
+    sha256sum: str | None = None,
+    sha384sum: str | None = None,
+    md5sum: str | None = None,
+    headers: tuple[tuple[str, str], ...] = (),
+    insecure: bool = False,
+    proxy: str | None = None,
+    limit_rate: str | None = None,
+    temp_dir: str | None = None,
+    extra_curl_args: tuple[tuple[str, str], ...] = (),
+    extra_wget_args: tuple[tuple[str, str], ...] = (),
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Download a file from a URL directly on the target host with curl or
+    wget.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        src (str): The ``http(s)`` URL to download. pyinfra spells it ``src``;
+            the *host* fetches it, so it must be reachable from the target.
+        dest (str): The remote path to save the file at. Its parent directory
+            must exist; a path already holding something that is not a regular
+            file raises ``ValueError``.
+        user (str | None, optional): The user to own the file. Defaults to None
+            (whoever ran the download -- root for a ``sudo=True`` request).
+        group (str | None, optional): The group to own the file.
+            Defaults to None.
+        mode (int | str | None, optional): The file's permissions -- an
+            octal-digit int or string (``644``, ``"0644"``, ``"0o644"``) or a
+            symbolic mode. Defaults to None (the downloaded file's own mode,
+            typically ``644`` under the host's umask).
+        cache_time (int | None, optional): Re-download an existing file older
+            than this many seconds, comparing the host's clock (``Date``)
+            against the file's mtime. Defaults to None (an existing file is
+            never re-downloaded just for age).
+        force (bool, optional): Download even when the destination already
+            matches (no digest pin, no ``cache_time``). Defaults to False.
+        sha1sum (str | None, optional): The expected sha1 hex digest of the
+            file. A destination whose digest already matches is left alone; a
+            download is verified against the pin before it is moved into place.
+            Defaults to None.
+        sha256sum (str | None, optional): The expected sha256 hex digest, the
+            same contract as ``sha1sum``. Defaults to None.
+        sha384sum (str | None, optional): The expected sha384 hex digest, the
+            same contract as ``sha1sum``. Defaults to None.
+        md5sum (str | None, optional): The expected md5 hex digest, the same
+            contract as ``sha1sum`` (legacy vendor manifests, not a security
+            boundary). Defaults to None.
+        headers (tuple[tuple[str, str], ...], optional): Extra HTTP headers, as
+            ``(name, value)`` pairs -- a dict is unhashable, so no request
+            could carry one. Defaults to ().
+        insecure (bool, optional): Disable SSL certificate verification
+            (``curl --insecure``, ``wget --no-check-certificate``).
+            Defaults to False.
+        proxy (str | None, optional): The ``http://host:port`` proxy the
+            download goes through. Defaults to None.
+        limit_rate (str | None, optional): Cap the bandwidth in the tool's own
+            spelling (``"1M"``, ``"500k"``). Defaults to None.
+        temp_dir (str | None, optional): The directory the body is spooled in
+            before the move; use it when the host's ``/tmp`` cannot hold the
+            artifact. Defaults to None (``/tmp``).
+        extra_curl_args (tuple[tuple[str, str], ...], optional): Extra
+            arguments passed to curl only, as ``(flag, value)`` pairs.
+            Defaults to ().
+        extra_wget_args (tuple[tuple[str, str], ...], optional): Extra
+            arguments passed to wget only, as ``(flag, value)`` pairs.
+            Defaults to ().
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The host's download command, one checksum verification per
+            pinned digest, and the move plus the requested ``chown``/``chmod``
+            -- only when the file must be downloaded; an already-downloaded
+            file yields only the owner/mode reconciliations that differ.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, files
+
+        # The host fetches the file itself -- one curl/wget straight into
+        # place, no control-side fetch and no scp. The target needs egress.
+        yield op(
+            files.download,
+            name="Download the Docker repo file",
+            src="https://download.docker.com/linux/centos/docker-ce.repo",
+            dest="/etc/yum.repos.d/docker-ce.repo",
+            mode="0644",
+            sudo=True,
+        )
+
+        # A pinned digest both proves the download and makes a second run a
+        # no-op; cache_time re-fetches a release tarball once it is a day old
+        # even though no digest is pinned.
+        yield op(
+            files.download,
+            name="Download the release tarball",
+            src="https://example.com/releases/app-1.2.3.tar.gz",
+            dest="/srv/releases/app-1.2.3.tar.gz",
+            sha256sum=(
+                "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
+            ),
+            cache_time=86400,
+            user="deploy",
+            group="deploy",
+            limit_rate="1M",
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/files/files_download.py``.
+    """
+
+    # pyinfra ``files.download`` parity, the host-side half of the URL pair:
+    # the *target* runs ``curl``/``wget`` and the body lands on the host
+    # directly, whereas ``files.download_url`` fetches control-side and pushes
+    # the bytes over scp. Neither subsumes the other -- a host with egress and
+    # a control machine without favours this one, a locked-down fleet favours
+    # ``download_url`` -- so both exist and the deploy author picks. pyinfra's
+    # option set is carried over whole: ``src``/``dest``, ``user``/``group``/
+    # ``mode``, ``force``, ``cache_time``, the four ``*sum`` pins, ``headers``,
+    # ``insecure``, ``proxy``, ``limit_rate``, ``temp_dir`` and the two raw
+    # ``extra_*_args`` escape hatches. The dict-shaped options are spelled as
+    # tuples of two-string pairs because a request argument must be hashable
+    # (the ``buildx``/``incus`` convention); pyinfra's ``_temp_dir`` *global*
+    # argument has no reemote counterpart, so this ``temp_dir`` is the only
+    # spelling.
+    #
+    # Idempotence is pyinfra's decision ladder, read from facts instead of
+    # re-running the tool: ``File(dest)`` says absent (download), and for an
+    # existing file ``cache_time`` compares the host's own clock (``Date``)
+    # against the file's mtime, while each pinned ``*sum`` compares the digest
+    # the destination already holds (the ``_DOWNLOAD_HASH_FACTS`` fact per
+    # algorithm). ``force`` short-circuits the whole ladder, exactly as
+    # upstream's ``download = force`` does. A digest that cannot be read (no
+    # checksum tool on the host) reads as ``None``, which counts as a mismatch:
+    # the pin cannot be disproved, so the file is fetched again and then
+    # verified -- the safe direction.
+    #
+    # The tool is chosen the way pyinfra chooses it: ``Which("curl")`` first,
+    # then ``Which("wget")``, else the ``( curl ) || ( wget )`` fallback, so a
+    # host with one tool gets one clean command line and a host with neither
+    # fails at apply with both spellings visible in the log. The chosen tool is
+    # a fact read, so a host whose tool set changes between phases would plan
+    # one rendering and apply another -- the same class of drift every fact
+    # comparison carries, and no new hazard.
+    #
+    # Two deliberate tightenings of pyinfra's apply sequence, both following
+    # the project's all-or-nothing write rule: the body is spooled to a
+    # dest-derived file (``temp_dir`` or ``/tmp``) and moved into place only
+    # after the pinned digests verify, so a bad download never replaces the
+    # destination (pyinfra checks the installed file, after the move), and a
+    # failed fetch or failed verification removes the spool instead of leaving
+    # a truncated artifact behind. The ``chown`` precedes the ``chmod`` (a
+    # chown clears setuid/setgid bits), the ``files.install``/``move``
+    # ordering, and the metadata steps run only when requested.
+    #
+    # The no-download branch still reconciles owner and mode against the
+    # ``File`` row -- pyinfra's issue #1200 fix -- so a changed ``user``/
+    # ``group``/``mode`` converges without forcing a re-download; when nothing
+    # differs the reason is pyinfra's own noop sentence. ``File`` rows that omit
+    # a key (the simulation's install rows carry no timestamps) are read with
+    # ``.get`` so a metadata-only drift is never a ``KeyError``.
+    #
+    # ``/etc`` and ``/usr/local/bin`` targets are root-owned, so flag the
+    # request ``sudo=True`` (or ``su=True``): every command here is shell text,
+    # so the elevation applies to the download and the metadata steps alike --
+    # unlike ``files.download_url``, where the scp spool transfer cannot
+    # elevate. ``**kwargs`` absorbs any further global arguments (``op()``
+    # already strips ``name``/``sudo``/``su``).
+    #
+    # This name was the control-side fetch before that operation was renamed
+    # ``files.download_url`` and this one took over pyinfra's host-side
+    # download, so a call written against the old signature would otherwise
+    # have its arguments absorbed by ``**kwargs`` and its integrity pin silently
+    # dropped. The pre-rename names are rejected instead of ignored.
+    legacy = {"url", "checksum", "validate"} & set(kwargs)
+    if legacy:
+        raise TypeError(
+            f"files.download does not accept {', '.join(sorted(legacy))}; "
+            "the control-side fetch is files.download_url"
+        )
+    if not src.startswith(("http://", "https://")):
+        raise ValueError(f"src must be an http(s) URL, got: {src!r}")
+    mode = _ensure_mode_int(mode)
+    pins = _download_checksum_pins(sha1sum, sha256sum, sha384sum, md5sum)
+    headers = _download_pairs(headers, "headers")
+    extra_curl_args = _download_pairs(extra_curl_args, "extra_curl_args")
+    extra_wget_args = _download_pairs(extra_wget_args, "extra_wget_args")
+
+    info = await ctx.facts.get(File, dest)
+    if info is False:
+        raise ValueError(f"dest {dest} already exists and is not a regular file")
+
+    reasons: list[str] = []
+    download = force
+    if force:
+        reasons.append(f"force is set, will download {dest}")
+    if info is None:
+        download = True
+        reasons.append(f"{dest} is absent, will download")
+    else:
+        if cache_time:
+            now = await ctx.facts.get(Date)
+            if now is None:
+                # The host's clock could not be read, so the age is unknowable:
+                # downloading again is the safe answer.
+                download = True
+                reasons.append(f"clock of the host is unknown, will download {dest}")
+            else:
+                # ``File`` reports mtimes as naive *UTC* (``_parse_epoch``
+                # strips the zone), while ``Date`` is aware and carries the
+                # host's own offset, so the clock is normalised to UTC before
+                # its tzinfo is dropped. Stripping it straight off -- pyinfra's
+                # ``replace(tzinfo=None)`` -- puts the comparison off by the
+                # host's UTC offset: east of UTC a fresh file reads as stale
+                # (re-downloaded every run), west of UTC a stale one reads as
+                # fresh (never refreshed).
+                now_utc = now.astimezone(UTC) if now.tzinfo else now
+                try:
+                    stale_before = now_utc.replace(tzinfo=None) - timedelta(
+                        seconds=cache_time
+                    )
+                except OverflowError:
+                    stale_before = datetime.min if cache_time > 0 else datetime.max
+                mtime = info.get("mtime")
+                if mtime is not None and mtime < stale_before:
+                    download = True
+                    reasons.append(f"{dest} is older than {cache_time}s, will download")
+        for algorithm, digest in pins:
+            current = await ctx.facts.get(_DOWNLOAD_HASH_FACTS[algorithm], dest)
+            if current is None or current.lower() != digest:
+                download = True
+                reasons.append(f"{algorithm} of {dest} differs, will download")
+
+    if not download:
+        changed = False
+        if (user and info.get("user") != user) or (
+            group and info.get("group") != group
+        ):
+            changed = True
+            reasons.append(f"ownership of {dest} differs, will chown")
+            yield ChownCommand(path=dest, user=user, group=group)
+        if mode is not None and info.get("mode") != mode:
+            changed = True
+            reasons.append(
+                f"mode {info.get('mode')} of {dest} differs, will chmod {mode}"
+            )
+            yield ChmodCommand(path=dest, mode=mode)
+        if not changed:
+            reasons.append(f"file {dest} has already been downloaded")
+        ctx.changed = changed
+        ctx.reason = "; ".join(reasons)
+        return
+
+    ctx.changed = True
+    ctx.reason = "; ".join(reasons)
+    curl_args, wget_args = _download_tool_args(
+        headers=headers,
+        extra_curl_args=extra_curl_args,
+        extra_wget_args=extra_wget_args,
+        insecure=insecure,
+        proxy=proxy,
+        limit_rate=limit_rate,
+    )
+    if await ctx.facts.get(Which, "curl"):
+        tool = "curl"
+    elif await ctx.facts.get(Which, "wget"):
+        tool = "wget"
+    else:
+        tool = "auto"
+    spool = _download_spool_path(dest, temp_dir)
+    yield HostDownloadCommand(
+        src=src,
+        dest=spool,
+        tool=tool,
+        curl_args=curl_args,
+        wget_args=wget_args,
+    )
+    for algorithm, digest in pins:
+        yield DownloadChecksumCommand(path=spool, algorithm=algorithm, digest=digest)
+    yield MoveCommand(src=spool, dest=dest)
+    if user or group:
+        yield ChownCommand(path=dest, user=user, group=group)
+    if mode is not None:
+        yield ChmodCommand(path=dest, mode=mode)
 
 
 # The archive formats ``files.unarchive`` extracts, ported from the baseline's
@@ -5203,7 +5784,7 @@ async def unarchive(
     # nothing, so strictness there only made the flow unpreviewable. The
     # siblings ``files.move``/``files.copy`` degrade the same way. The format
     # is validated from the basename before any fetch or fact read, and the
-    # optional ``checksum`` (a reemote addition, the ``files.download``
+    # optional ``checksum`` (a reemote addition, the ``files.download_url``
     # contract) is parsed before the fetch
     # and verified against the raw bytes before anything is staged -- the
     # body runs once per phase, so the pin is what keeps both phases'
@@ -6161,6 +6742,7 @@ __all__ = [
     "Directory",
     "DirectoryEntries",
     "DirectoryEntry",
+    "DownloadChecksumCommand",
     "File",
     "FileCommand",
     "FileContents",
@@ -6175,6 +6757,7 @@ __all__ = [
     "FindLinks",
     "FoundFile",
     "GetCommand",
+    "HostDownloadCommand",
     "InstallBinarySpoolCommand",
     "InstallCommand",
     "InstallSpoolCommand",
@@ -6196,6 +6779,7 @@ __all__ = [
     "copy",
     "directory",
     "download",
+    "download_url",
     "edit",
     "fetch_url",
     "file",

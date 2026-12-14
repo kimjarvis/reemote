@@ -460,12 +460,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     needs a `docker` (or `podman`) CLI
     with a reachable daemon on the control machine, and each run commits a
     new image (the dry run included). The
-    [`uv_packages_venv`](examples/modules/uv.md#managing-one-virtualenv-inside-a-container)
-    script works the same way for its `uv.packages(venv=...)` demo — one
-    inline `ubuntu:24.04` container entry, no SSH host, an image committed per
-    run — but drives it through `run_waves` and skips the dry pass, because
-    planning the scoped `Packages` read against the pristine image would fail
-    on the venv that no earlier step has created yet.
+    [`uv_packages_venv`](examples/modules/uv.md#managing-one-virtualenv-in-a-single-wave-run)
+    script is an SSH example rather than a container one: it reads
+    `--inventory`, drives its `uv.packages(venv=...)` demo through `run_waves`,
+    and skips the dry pass, because planning the scoped `Packages` read before
+    `uv.venv` has applied would fail on the venv that no earlier step has
+    created yet.
 
 Each real-host script also owns its *error reporting*, because the library is
 CLI-free and only raises: `main` catches the typed errors a run can produce —

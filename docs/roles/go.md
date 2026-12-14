@@ -11,7 +11,7 @@ Supported OSs: Ubuntu, RedHat
 | Outputs | none — the deploy returns `None` |
 | Extra deps | none (`reemote[templates]` is not needed — nothing is templated; the role ships no `templates/`) |
 | Offline test | [`tests/roles/test_go.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_go.py) |
-| Factory | plain (non-`async`) — the runner calls `go(v)`; the tarball fetch lives *inside* `files.download`, and the role's one barrier is the version probe |
+| Factory | plain (non-`async`) — the runner calls `go(v)`; the tarball fetch lives *inside* `files.download_url`, and the role's one barrier is the version probe |
 
 `go` installs [Go](https://go.dev), the language toolchain, on Ubuntu and RedHat
 hosts from Google's release tarball: the probe that decides whether anything has
@@ -48,13 +48,13 @@ The role's tasks map onto reemote operations and one barrier:
 | *(no upstream OS dispatch — `tasks/main.yml` never reads `ansible_os_family`, and there is no `vars/<OS>.yml`)* | frozen Linux constants plus the `TARGET_FAMILIES` guard (Ubuntu, RedHat) (D1); the tarball and URL formulas become `go_tarball` and `resolve_download_url` | deviation (D1) |
 | `command: /usr/local/go/bin/go version` + `ignore_errors: true` + `changed_when: false` + `register: go_version_result` | `yield act(Shell, command=PROBE_COMMAND, name=PROBE_NAME)` — the `Result` is data (exit 127 for a missing binary, never an exception), and an action records no change (D2) | deviation (D2) |
 | `file: state=absent path=/usr/local/go` (`when:` succeeded and version absent) | `files.directory(GO_ROOT, present=False, sudo=True)`, reached by an `if` on the same record (D5) | deviation |
-| `get_url: url=… dest={{ go_download_dest }}/{{ go_tarball }} checksum="sha256:{{ go_checksum }}"` | `files.download(url=…, dest=plan.staged, checksum=f"sha256:{…}", mode="0644", sudo=True)` — control-side fetch (D3) | deviation |
+| `get_url: url=… dest={{ go_download_dest }}/{{ go_tarball }} checksum="sha256:{{ go_checksum }}"` | `files.download_url(url=…, dest=plan.staged, checksum=f"sha256:{…}", mode="0644", sudo=True)` — control-side fetch (D3) | deviation |
 | `unarchive: src={{ go_download_dest }}/{{ go_tarball }} dest=/usr/local copy: no` | `files.unarchive(src=plan.staged, dest=EXTRACT_DEST, sudo=True)` — the archive's *remote path* as `src`, and no `creates` (D4, D6) | deviation |
 | `copy: dest=/etc/profile.d/go-path.sh content: \|-` | `files.install(content=PROFILE_CONTENT, dest=PROFILE_PATH, mode="0644", user="root", group="root", sudo=True)` — unterminated bytes (D7) | covered (recipe) |
 | `handlers/main.yml` | absent upstream — no checkpoint, no handler; installing a compiler restarts nothing | n/a |
 
 The migration surfaced **no new library gaps**. `act` is the barrier the
-`command` + `register` + two `when:` pair was written for; `files.download`,
+`command` + `register` + two `when:` pair was written for; `files.download_url`,
 `files.unarchive` and `files.install` are the spool-and-install equivalents of
 `get_url`, `unarchive: copy: no` and `copy: content=`; `files.directory` is what
 `state: absent` means for a tree. The two upstream tasks that consume remote
@@ -73,7 +73,7 @@ pip install reemote          # or: uv add reemote
 No `reemote[templates]` — the role renders nothing; the archive name, the URL and
 the staged path are plain f-strings, and the profile file is one module constant.
 
-The tarball is fetched **control-side** by `files.download`, so the control
+The tarball is fetched **control-side** by `files.download_url`, so the control
 machine needs outbound HTTPS to `dl.google.com` (or to whatever host
 `download_url` points at); the target downloads nothing. SSH access to each
 target host with passwordless sudo (or a `privilege` section in the inventory):
@@ -196,7 +196,7 @@ appended — so two waves is what every pass runs, and what the test pins:
 | Wave | Item | Why |
 | --- | --- | --- |
 | 0 | `act(Shell, "/usr/local/go/bin/go version")` | the role's `command` + `ignore_errors` + `register` task; the barrier hands its `Result` back to the body, which is where both `when:` clauses now live |
-| 1 | `files.directory(present=False)` — only when a *different* Go is installed; `files.download` + `files.unarchive` — only when the banner misses the wanted version; `files.install` — always | the role's remaining four tasks in task order; the body ends, so the wave closes with the stream |
+| 1 | `files.directory(present=False)` — only when a *different* Go is installed; `files.download_url` + `files.unarchive` — only when the banner misses the wanted version; `files.install` — always | the role's remaining four tasks in task order; the body ends, so the wave closes with the stream |
 
 Four rules are load-bearing:
 
@@ -205,7 +205,7 @@ Four rules are load-bearing:
   converged host's single line is the profile write, and it reports no change.
 * **The download and the extraction stay two requests, in one wave.**
   `run_waves` materializes and applies each request before pulling the next, so
-  `files.download` really has landed the tarball by the time `files.unarchive`
+  `files.download_url` really has landed the tarball by the time `files.unarchive`
   reads it as a remote `src` (D4). That ordering is also why removing the stale
   tree ahead of them takes effect first.
 * **No checkpoint.** The role ships no `handlers/main.yml` and no `register`
@@ -365,7 +365,7 @@ role installs no package at all.
 | --- | --- | --- |
 | D1 | The `meta/main.yml` platform list (Fedora, Amazon, Debian, Ubuntu) freezes to the `TARGET_FAMILIES` guard (Ubuntu, RedHat), with **zero** OS dispatch beyond it | the inventory names two families for those four platforms, and upstream has nothing to dispatch on: no `vars/<OS>.yml`, no `ansible_os_family` reference, no templated path — every one of the five tasks is a `command`/`file`/`get_url`/`unarchive`/`copy` that behaves identically on apt and dnf machines, so a `fact(LinuxDistribution)` barrier would be read by nobody |
 | D2 | `command: /usr/local/go/bin/go version` with `ignore_errors: true`, `changed_when: false` and `register` becomes `yield act(Shell, command=…)`, and the two `when:` clauses become `if` statements on that record | a `Result` is data — exit 127 from a missing binary is the empty-`stdout` reading Ansible's `is failed` tested for, never an exception — and an action records no change, which is exactly what `changed_when: false` asked for. The probe is the role's only barrier, so the whole play still fits one `run_waves` pass |
-| D3 | `get_url` downloads on the *target*; `files.download` fetches **control-side** and spools the bytes to the host | reemote's URL operations are control-side by design (the `kubectl`/`helm`/`node_exporter` stance): the controller needs egress to `dl.google.com`, the host downloads nothing, and one fetch serves a fan-out. `checksum: "sha256:{{ go_checksum }}"` carries over verbatim |
+| D3 | `get_url` downloads on the *target*; `files.download_url` fetches **control-side** and spools the bytes to the host | reemote's URL operations are control-side by design (the `kubectl`/`helm`/`node_exporter` stance): the controller needs egress to `dl.google.com`, the host downloads nothing, and one fetch serves a fan-out. `checksum: "sha256:{{ go_checksum }}"` carries over verbatim |
 | D4 | `get_url` + `unarchive: copy: no` stay **two** requests, unlike `daemonize` and `packer`, which collapse such a pair into one URL-sourced `files.unarchive` | `go_download_dest` exists in `defaults/main.yml` for exactly one reason — to say where the tarball is staged — and a collapsed request would delete that variable's meaning while also cleaning the archive up. The remote-path `src` is what `copy: no` means, and the tarball is left under `download_dest` just as the role leaves it |
 | D5 | `file: state=absent` on `/usr/local/go` maps to `files.directory(present=False)`, not `files.file` | Ansible's generic `file` module removes whatever the path is; reemote splits the two types and `files.file` refuses a non-regular path ("exists and is not a file") unless `force=True` — and `/usr/local/go` is a tree. `files.directory` reads the `Directory` fact, so a vanished path issues no command at all |
 | D6 | Idempotence is the version probe alone: `files.unarchive` gets no `creates=` | that is literally what the role wrote — the `unarchive` task has no `creates`, only the shared `when:`. So **bumping `version` does reinstall**: the probe misses, the old tree is removed and the new tarball is unpacked. Contrast `packer`, whose `creates` gate is upstream's own and which therefore never upgrades (its D7) |

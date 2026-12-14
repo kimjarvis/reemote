@@ -8,8 +8,8 @@ The role is library code now, so it is imported (``from reemote.roles import
 ``run_waves(inventory, munin_node(v), host_factory=...)``. The factory is plain
 (non-``async``) -- every input is a resolved variable, a frozen constant or a
 controller-side file the body reads while it builds the plan -- so it is called,
-not awaited. Only the ``files.download`` fetch needs stubbing, and it is stubbed
-the way every other ``files.download`` caller stubs it: the module-level
+not awaited. Only the ``files.download_url`` fetch needs stubbing, and it is stubbed
+the way every other ``files.download_url`` caller stubs it: the module-level
 ``_fetch_url_bytes`` seam, requested explicitly by the tests that install a
 remote plugin.
 
@@ -102,7 +102,7 @@ REMOTE_BASENAME = "phpfpm-multi"
 REMOTE_PLUGIN_PATH = f"/usr/share/munin/plugins/{REMOTE_BASENAME}"
 
 #: A text body: munin plugins are shell/python scripts, so this rides
-#: ``files.download``'s ``FileContents`` idempotence path rather than the sha1 one.
+#: ``files.download_url``'s ``FileContents`` idempotence path rather than the sha1 one.
 FAKE_PLUGIN = b"#!/bin/bash\n# a canned munin plugin\n"
 
 #: The role's Debian-family render with every default, byte-for-byte: the
@@ -567,7 +567,7 @@ async def test_dry_preview_plans_the_requests_and_parks_at_the_checkpoint(canned
 def canned_fetch(monkeypatch):
     """Replace the control-side plugin fetch with a canned-bytes stub.
 
-    ``files.download`` looks ``_fetch_url_bytes`` up as a module global at call
+    ``files.download_url`` looks ``_fetch_url_bytes`` up as a module global at call
     time, so patching the module attribute redirects the fetch. Returns the list
     of URLs the stub was called with, so a test can assert both that the fetch
     happened and that the local-``src`` path never reaches it. Every inventory
@@ -599,7 +599,7 @@ async def test_remote_plugin_is_downloaded_and_made_executable(canned_fetch):
     report = await run_role(inventory, hosts)
     install_name, attrs_name = remote_plugin_names(REMOTE_BASENAME)
 
-    # One fetch per target host: ``files.download`` pulls the body on the
+    # One fetch per target host: ``files.download_url`` pulls the body on the
     # controller as each host's request is staged, and ``run_waves`` passes once.
     assert canned_fetch == [REMOTE_URL, REMOTE_URL]
     assert host.remote_files[REMOTE_PLUGIN_PATH] == FAKE_PLUGIN

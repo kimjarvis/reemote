@@ -35,7 +35,7 @@ nothing, exactly the contract every step in this script keeps.
 
 What the role cannot express rides plain operations, mirroring
 ``examples/roles/docker.py``'s undo pass. On RedHat the vendor
-``docker-ce.repo`` was laid down by ``files.download`` and the key by
+``docker-ce.repo`` was laid down by ``files.download_url`` and the key by
 ``dnf.key``, so a file removal and a key removal are the exact inverses --
 leaving the channel behind would poison every later transaction on a shared
 host. ``/etc/docker`` is not package payload either, and neither is the image
@@ -105,7 +105,7 @@ UNINSTALL_OVERRIDES = {
 
 # RedHat half of the role's setup arm, read off the model defaults the
 # provisioning left in place: the edition-derived ``.repo`` path the
-# ``files.download`` wrote, and the pinned signing key's rpm short id.
+# ``files.download_url`` wrote, and the pinned signing key's rpm short id.
 YUM_REPOFILE = "/etc/yum.repos.d/docker-ce.repo"
 
 # "Did the provisioning ever manage this host?" -- the docker binary the
@@ -155,7 +155,7 @@ def cleanup_docker(host):
     The branches read only ``host.family`` -- static inventory data -- so the
     deploy is as deterministic as the role's own body, and every request is
     fact-gated: an already-clean host plans nothing. RedHat loses the vendor
-    ``.repo`` file (the exact inverse of the role's ``files.download``) and
+    ``.repo`` file (the exact inverse of the role's ``files.download_url``) and
     the imported signing key; both families lose ``/etc/docker``, which no
     package owns once the daemon configuration is gone.
     """

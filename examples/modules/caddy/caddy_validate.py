@@ -13,7 +13,7 @@ which installs Caddy per family -- before deploying, so ``caddy validate`` runs
 against a real binary instead of exiting 127. The elevation is family-aware too,
 with no ``when`` guard: a stock Alpine image ships no ``sudo`` at all -- only a
 passwordless ``doas`` -- so the request spreads ``privilege_kwargs(host.family)``
-from the table below, the spelling ``files_download.py`` establishes.
+from the table below, the spelling ``files_download_url.py`` establishes.
 
 Run it with::
 

@@ -17,7 +17,7 @@ The elevation is family-aware, with no ``when`` guard: a stock Alpine image
 ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a hard-coded
 ``sudo=True`` would die on the first elevated read there. Each request
 instead spreads ``privilege_kwargs(host.family)`` from the table below, the
-spelling ``files_download.py`` establishes, and the fact reads and the
+spelling ``files_download_url.py`` establishes, and the fact reads and the
 install inside the operation ride the request's own escalation.
 
 The inventory is read from ``inventory.json`` in the current working directory.

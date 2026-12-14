@@ -8,7 +8,7 @@ The role is library code now, so it is imported (``from reemote.roles import
 ``run_waves(inventory, elasticsearch(v), host_factory=...)``. The factory is
 plain (non-``async``) -- every input is a resolved variable or a frozen
 constant -- so it is called, not awaited. Both key paths -- the Ubuntu
-``files.download`` fetch and the RedHat ``control(files.fetch_url)`` barrier --
+``files.download_url`` fetch and the RedHat ``control(files.fetch_url)`` barrier --
 ride the same ``_fetch_url_bytes`` stub the kubectl tests use.
 
 The load-bearing assertion is the migration's shape claim per family: the
@@ -117,7 +117,7 @@ FIRST_PASS_ORDER = [
     WAIT_NAME,
 ]
 
-#: Canned armored-key bytes the ``files.download`` stub returns: valid UTF-8,
+#: Canned armored-key bytes the ``files.download_url`` stub returns: valid UTF-8,
 #: so the operation's text path preserves them byte-for-byte at the dest.
 FAKE_KEY = (
     b"-----BEGIN PGP PUBLIC KEY BLOCK-----\n"
@@ -284,7 +284,7 @@ DEFAULT_HEAP = """\
 def canned_fetch(monkeypatch):
     """Replace the control-side download with a canned-bytes stub.
 
-    ``files.download`` looks ``_fetch_url_bytes`` up as a module global at call
+    ``files.download_url`` looks ``_fetch_url_bytes`` up as a module global at call
     time, so patching the module attribute redirects the fetch. Returns the
     list of URLs the stub was called with, so a test can assert the fetch
     happened (and that a skipped host and a ``dry`` preview fetch nothing).
@@ -722,7 +722,7 @@ async def test_dry_preview_plans_the_requests_and_parks_at_the_checkpoint(canned
     Nothing is applied and no notification is reported. The key fetch *does*
     run: dry mode drives the operation generators (their fact gates read the
     host) but never executes a command, and the control-side fetch happens
-    before ``files.download`` yields anything -- the kubectl dry test sees no
+    before ``files.download_url`` yields anything -- the kubectl dry test sees no
     fetch only because that role *opens* with a fact barrier, which parks the
     body before its download.
     """
@@ -894,7 +894,7 @@ async def test_redhat_dry_preview_parks_at_the_control_barrier(canned_fetch):
     """The RedHat dry fetches nothing: the body stops *before* any request.
 
     Unlike the Ubuntu dry -- where the fetch rides the planned
-    ``files.download`` because it lives inside the operation -- the RedHat
+    ``files.download_url`` because it lives inside the operation -- the RedHat
     barrier *is* the fetch, and ``dry=True`` never runs a barrier: no log, no
     planned request, no fetch, no store mutation.
     """

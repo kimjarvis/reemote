@@ -21,7 +21,7 @@ Ansible -- and the deploy runs through
 :func:`~reemote.run_waves <reemote.drivers.run_waves>`, which drives one
 resumable generator per host: a ``server.Arch`` fact read that picks the
 mirror's architecture name, then three requests, in the task order
-``files.directory``, ``files.download`` (a control-side, checksum-verified
+``files.directory``, ``files.download_url`` (a control-side, checksum-verified
 fetch), ``files.link``.
 
 The stream is identical on every family except for the tool each request asks

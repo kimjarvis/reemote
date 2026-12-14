@@ -82,7 +82,7 @@
 # * D8: the repository request does **not** take the ``signed_by`` URL form
 #   ``apt.sources_file`` supports (issue #17): Sury's ``apt.gpg`` is a *binary*
 #   OpenPGP key, and the URL form installs armored text only -- the library's
-#   documented boundary. ``files.download`` (whose binary path issue #23 exists
+#   documented boundary. ``files.download_url`` (whose binary path issue #23 exists
 #   for) installs the same key control-side-fetched at
 #   ``/etc/apt/keyrings/ondrej-php-<codename>.gpg``, sha1-idempotent on
 #   content, and ``signed_by`` gets that path -- Ansible's
@@ -113,7 +113,7 @@ from ..stages import Deploy, StageItem, checkpoint, fact
 
 #: ``setup-Debian.yml``'s ``set_fact`` pair, verbatim: the Sury PHP repository
 #: and its signing key. The key URL serves a *binary* OpenPGP body, so the
-#: keyring rides ``files.download`` and ``apt.sources_file`` takes the
+#: keyring rides ``files.download_url`` and ``apt.sources_file`` takes the
 #: installed path (deviation D8), not the URL form of issue #17.
 SURY_REPO_URI = "https://packages.sury.org/php"
 SURY_KEY_URL = "https://packages.sury.org/php/apt.gpg"
@@ -381,7 +381,7 @@ def setup(plan: PhpVersionsPlan) -> Deploy:
             sudo=True,
         )
         yield op(
-            files.download,
+            files.download_url,
             name="Install Ondrej's PHP repo key.",
             url=SURY_KEY_URL,
             dest=keyring,

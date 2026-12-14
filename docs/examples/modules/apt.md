@@ -46,7 +46,7 @@ tolerant `dpkg -i`, an `apt-get install -f` to resolve dependencies, then a fina
 `dpkg -i` that fails fast if they are still missing). Where the baseline's `apt.deb`
 can also *download* a remote `.deb` mid-deploy, reemote's `apt.deb` installs a
 binary `.deb` that must already be on the host, so a URL `src` raises
-`ValueError` (stage a URL with `files.download`, which fetches control-side and
+`ValueError` (stage a URL with `files.download_url`, which fetches control-side and
 installs a binary body intact since #23). The example therefore stages the
 file itself first: a demo-side `curl` one-liner (a raw `StringCommand`, the same
 pattern as `server_op_sysctl.py`'s `sysctl_set`) downloads the small,

@@ -187,6 +187,13 @@ SNAPSHOT_ARGS = {
         "examples/modules/quadlet/quadlet_validate.py",
         "make_deploy",
     ): lambda name: {name: "/usr/libexec/podman/quadlet"},
+    # The uv_venv cleanup deploy closes over the hosts that carried no uv-managed
+    # 3.13 before the run; one host in the set exercises the cleanup request
+    # alongside the four venv requests.
+    (
+        "examples/modules/uv/uv_venv.py",
+        "make_deploy",
+    ): lambda name: frozenset({name}),
     # The firewall undo deletes the nat redirects the demo inserted, so it
     # resolves the same variables the demo's overrides build: one TCP and one
     # UDP forward make both protocol loops build their twin chain deletes.

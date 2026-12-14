@@ -11,7 +11,7 @@ Supported OSs: Ubuntu, RedHat
 | Outputs | none — the deploy returns `None` |
 | Extra deps | none (`reemote[templates]` is not needed — the unit renders as an f-string) |
 | Offline test | [`tests/roles/test_mailhog.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_mailhog.py) |
-| Factory | plain (non-`async`) — the runner calls `mailhog(v)`; the binary fetches live *inside* `files.download`, not in a `control` barrier |
+| Factory | plain (non-`async`) — the runner calls `mailhog(v)`; the binary fetches live *inside* `files.download_url`, not in a `control` barrier |
 
 `mailhog` installs [MailHog](https://github.com/mailhog/MailHog), a Go-based
 SMTP server and web UI that captures email instead of delivering it, plus its
@@ -34,13 +34,13 @@ The role's tasks map onto reemote operations and barriers:
 | `include_tasks` `service_mgr != systemd` init branch (+ `geerlingguy.daemonize` dependency) | `TARGET_FAMILIES` guard (Ubuntu, RedHat) + systemd-only constants — the branch is statically skipped | deviation (D1) |
 | `ansible_architecture` → `'arm' if … == 'aarch64' else 'amd64'` | `yield fact(server.Arch)` + `arch_for` | barrier |
 | `file: path={{ mailhog_install_dir }} state: directory owner=root group=root mode=0755` | `files.directory(install_dir, mode="0755", sudo=True)` | covered |
-| `get_url:` `with_items` loop over the two binaries (`mode: 0755`) | two `files.download(url, dest, mode="0755", sudo=True)` requests, one per item | deviation (D2/D3) |
+| `get_url:` `with_items` loop over the two binaries (`mode: 0755`) | two `files.download_url(url, dest, mode="0755", sudo=True)` requests, one per item | deviation (D2/D3) |
 | `template: src=mailhog.init.j2` (non-systemd only) | not shipped — both target families run systemd | scoped out (D1) |
 | `template: src=mailhog.unit.j2 dest=/etc/systemd/system/mailhog.service mode=0755` | control-side f-string render (`render_unit`) → `files.install(content, dest, mode="0755", sudo=True)` | recipe (D5/D6) |
 | `service: name=mailhog state=started enabled=yes` | `systemd.service(running=True, enabled=True, daemon_reload=True, sudo=True)` | deviation (D7) |
 | `handlers/main.yml` | absent upstream — no checkpoint, no handler | n/a (D8) |
 
-The migration surfaced **no new library gaps**: `files.download` is the
+The migration surfaced **no new library gaps**: `files.download_url` is the
 `get_url` equivalent (control-side fetch, binary spool-install), the `fact`
 barrier carries the architecture read that used to come from Ansible's
 implicit fact gathering, and `systemd.service`'s `daemon_reload` is
@@ -57,7 +57,7 @@ No `reemote[templates]` — the unit template is pure substitution (one
 interpolation of the install directory), so `render_unit` reproduces
 `mailhog.unit.j2` byte-for-byte with an f-string.
 
-The binaries are fetched **control-side** by `files.download`, so the control
+The binaries are fetched **control-side** by `files.download_url`, so the control
 machine needs outbound HTTPS to `github.com` (or to the mirrors named by the
 `binary_url` overrides); the host downloads nothing. SSH access to each target
 host with passwordless sudo (or a `privilege` section in the
@@ -157,7 +157,7 @@ One deploy, exactly two waves on every non-dry pass:
 | Wave | Item | Why |
 | --- | --- | --- |
 | 0 | `fact(server.Arch)` | the role's `ansible_architecture` read — the one barrier; its answer feeds `arch_for` and both download URLs |
-| 1 | `files.directory` + `files.download` ×2 + `files.install` + `systemd.service` requests | the role's five systemd-path tasks in task order; the body ends, so the wave closes with the stream |
+| 1 | `files.directory` + `files.download_url` ×2 + `files.install` + `systemd.service` requests | the role's five systemd-path tasks in task order; the body ends, so the wave closes with the stream |
 
 The wave count does not move with the host: fresh and converged passes both
 run two waves, and a dry pass parks after wave 0. There is **no checkpoint
@@ -176,7 +176,7 @@ barriers and no report lines at all.
 
 From `tests/roles/test_mailhog.py`, against the simulated Ubuntu (`ubuntu`)
 and CentOS (`web1`) targets (`arch = "x86_64"` each) plus an Alpine host the
-role never touches. Fresh hosts, first pass (the two `files.download`
+role never touches. Fresh hosts, first pass (the two `files.download_url`
 spool-installs are named after their destinations; the unit install carries
 the rendered text; the wave engine runs each request across both hosts, so
 the entries interleave per request):
@@ -263,7 +263,7 @@ line.
 | # | Deviation | Why |
 | --- | --- | --- |
 | D1 | The `service_mgr` dispatch freezes to systemd: the `mailhog.init.j2` branch, the `mailhog_daemonize_bin_path` default and the `geerlingguy.daemonize` role dependency are scoped out, and the `TARGET_FAMILIES` guard (Ubuntu, RedHat) drops off-family hosts | both target families' servers run systemd; a target host without systemd would need the init script, which the migration does not ship. The RedHat widening is free — every request is a family-agnostic `files` operation or `systemd.service` — and mirrors upstream, whose README installs "on RedHat or Debian-based linux systems" and whose molecule default instance is rockylinux9 |
-| D2 | The binaries are fetched **control-side** by `files.download` (spool-installed) | `get_url` downloads on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress to GitHub and the host downloads nothing |
+| D2 | The binaries are fetched **control-side** by `files.download_url` (spool-installed) | `get_url` downloads on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress to GitHub and the host downloads nothing |
 | D3 | Idempotence is content-only and **unchecksummed**, exactly as the role's `get_url` (no `checksum` argument): a converged pass re-fetches each URL to compare, and a pure permission drift on an installed binary is not re-applied | the role pins no digests; adding checksum pins would refuse releases the role accepts. To pin, set the full `binary_url` against a mirrored, digested copy in your own deploy |
 | D4 | The `mailhog_arch` default freezes to `arch_for`, the role's literal ternary: `aarch64` → `arm`, everything else → `amd64` | MailHog publishes only those two Linux archives; unlike `kubectl` there is no fail-fast map to invent, and an unmapped machine gets the role's own answer |
 | D5 | The unit template renders as an f-string (`render_unit`), byte-identical to the Jinja2 output including the single trailing newline | the template interpolates exactly one variable, so no Jinja2 — and no `reemote[templates]` extra — is needed |

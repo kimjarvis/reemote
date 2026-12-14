@@ -20,7 +20,7 @@ no real subsystem (each is a *simulation* limit, not a library bug):
   so a *successful* run of exactly that shell plants the init script -- inside
   the same drain, because ``run_waves`` has no between-pass gap for the next
   wave's ``FileExists`` read and service request to see.
-* the control-side fetch: ``files.download`` reads the URL through
+* the control-side fetch: ``files.download_url`` reads the URL through
   ``files._fetch_url_bytes`` (the same seam ``test_repo_epel`` patches), so the
   canned body needs no network. The installer body is valid UTF-8, so it rides
   download's text (``FileContents``) idempotence path.
@@ -54,7 +54,7 @@ INSTALLER = "/tmp/aws_inspector_agent_installer"
 # ``_build_sudo_command`` prepends.
 INSTALLER_SHELL = f"sudo bash {INSTALLER}"
 
-# A valid-UTF-8 installer body: files.download decodes it and rides install's
+# A valid-UTF-8 installer body: files.download_url decodes it and rides install's
 # text (FileContents) idempotence path.
 FAKE_INSTALLER = b"#!/bin/sh\necho 'AWS Inspector agent installer'\n"
 
@@ -75,7 +75,7 @@ ENV_TEXT = (
 def canned_fetch(monkeypatch):
     """Replace the control-side installer fetch with a canned-body stub.
 
-    ``files.download`` looks ``_fetch_url_bytes`` up as a module global at call
+    ``files.download_url`` looks ``_fetch_url_bytes`` up as a module global at call
     time, so patching the module attribute redirects it. Returns the list of
     URLs the stub was called with, so a test can prove the dry pass fetches
     nothing -- and that a converged host re-fetches to compare content while

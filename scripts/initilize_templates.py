@@ -6,11 +6,13 @@
 Each template is one cloud image imported into a guest of its own, seeded with
 cloud-init and converted into a template with ``qm template``. The work is the
 reemote spelling of the shell recipe that does the same with ``wget``/``mkdir``,
-``qm create``/``qm set``/``qm cloudinit update``/``qm template``: images are
-fetched with [`files.download`][reemote.modules.files.files.download], the
-directory with [`files.directory`][reemote.modules.files.files.directory], and
-everything that touches a guest with the ``qm`` namespace -- no shell command is
-sent to the node directly.
+``qm create``/``qm set``/``qm cloudinit update``/``qm template``: the images are
+fetched by the node itself with
+[`files.download`][reemote.modules.files.files.download] -- the recipe's
+``wget``, run with the target's own ``curl``/``wget`` -- the directory with
+[`files.directory`][reemote.modules.files.files.directory], and everything that
+touches a guest with the ``qm`` namespace -- no shell command is sent to the
+node directly.
 
 The inventory is hard-coded: one host, the node itself, logged in as ``root``.
 It is not read from ``inventory.json`` -- the node is the tool this script
@@ -23,15 +25,15 @@ builder, and the family table carries the only difference -- the cloud-init
 user-data each image wants (``ciuser``/``ciupgrade``). That is the "much
 commonality, optimize it" the recipe asks for.
 
-A missing cloud image is fetched *control-side* (that is what ``files.download``
-does: the body is read here and installed over the connection), and the fetch
-happens while the request is built, so it runs twice per apply -- once to plan,
-once to apply. The whole roster is therefore gated on
-[`files.FileExists`][reemote.modules.files.files.FileExists] first and only the
-images the node does not already hold are requested, which is the ``wget -nc``
-half of the recipe: staging the images by hand beforehand leaves the script with
-nothing but ``qm`` work to do. For the same reason a preview lists the pending
-downloads instead of planning them -- planning one would fetch it.
+A missing cloud image is fetched *by the node itself*: ``files.download`` has
+the target run ``curl`` (or ``wget``, or both in turn) into a spool file beside
+the image's destination and rename that into place, so the multi-gigabyte body
+never crosses the connection to this machine. An image the node already holds is
+left alone -- the operation compares the ``File`` fact, which is the recipe's
+``wget -nc`` half -- so staging the images by hand beforehand leaves the script
+with nothing but ``qm`` work to do. And because the fetch happens on the target
+rather than while the request is built, a preview plans the downloads like every
+other request instead of listing them.
 
 The images in the table are the recipe's, with one correction: it fetches
 ``aws_alpine-3.19.9-x86_64-bios-cloudinit-r0.vhd`` for ``alpine322`` while its
@@ -305,12 +307,14 @@ def stage_images(
 ) -> Generator[OperationRequest]:
     """Create the images directory and fetch the images the node lacks.
 
-    Only the templates whose image is missing reach this phase -- the caller
-    gates on ``files.FileExists`` -- because ``files.download`` reads its body
-    control-side while the request is built. The directory is requested in the
-    same phase because a request is materialized against the pre-deploy facts:
-    asking for it here, ahead of the downloads in request order, is the
-    recipe's ``mkdir -p`` before the first ``wget``.
+    The directory is requested in the same phase because a request is
+    materialized against the pre-deploy facts: asking for it here, ahead of the
+    downloads in request order, is the recipe's ``mkdir -p`` before the first
+    ``wget``. Each download is the node fetching for itself (``files.download``,
+    so the target's own ``curl``/``wget`` reads the URL), spooled into
+    ``IMAGES_PATH`` -- the directory the image lands in, so the install is a
+    same-filesystem rename instead of a multi-gigabyte copy out of ``/tmp`` --
+    and an image already there is left alone.
     """
     yield op(
         files.directory,
@@ -324,9 +328,10 @@ def stage_images(
         yield op(
             files.download,
             name=f"Download {template.image}",
-            url=template.url,
+            src=template.url,
             dest=template.path,
             mode="0644",
+            temp_dir=IMAGES_PATH,
             sudo=SUDO,
             su=SU,
             doas=DOAS,
@@ -507,7 +512,6 @@ Phase = Callable[[Host], Generator[OperationRequest]]
 
 def phases(
     todo: tuple[Template, ...],
-    download: tuple[Template, ...],
     *,
     rebuild: bool,
 ) -> tuple[tuple[str, Phase], ...]:
@@ -515,9 +519,9 @@ def phases(
 
     Every phase is bound to the templates it must touch, so ``--template``
     narrows all of them at once. ``--rebuild`` puts the destroy ahead of the
-    create; the image download comes before the import that reads the image,
-    and the import, the cloud-init work and the conversion each follow the
-    phase that created the guest they name.
+    create; the image staging comes before the import that reads the image, and
+    the import, the cloud-init work and the conversion each follow the phase
+    that created the guest they name.
     """
     built: list[tuple[str, Phase]] = []
     if rebuild:
@@ -527,13 +531,7 @@ def phases(
                 _bound(destroy_templates, todo),
             )
         )
-    if download:
-        built.append(
-            (
-                f"Staging {len(download)} cloud image(s)",
-                _bound(stage_images, download),
-            )
-        )
+    built.append((f"Staging {len(todo)} cloud image(s)", _bound(stage_images, todo)))
     built.extend(
         (
             ("Creating the guests", _bound(create_guests, todo)),
@@ -562,14 +560,14 @@ def whole_flow(todo: tuple[Template, ...], *, rebuild: bool) -> Phase:
     so the whole flow can be planned at once, and the requests that need a
     guest an earlier request creates report a plan line saying so.
 
-    The image download is deliberately *not* here. ``files.download`` reads its
-    body control-side while the request is built, so planning one would fetch
-    the whole multi-gigabyte image -- a preview has to list the downloads
-    instead of planning them, which is what ``main`` does.
+    The image downloads are part of it, planned rather than performed:
+    ``files.download`` fetches on the node, so building the plan reads the
+    ``File`` fact and moves no bytes -- which is what lets the preview report
+    which images the node is still missing.
     """
 
     def flow(host: Host) -> Generator[OperationRequest]:
-        for _, phase in phases(todo, (), rebuild=rebuild):
+        for _, phase in phases(todo, rebuild=rebuild):
             yield from phase(host)
 
     return flow
@@ -578,28 +576,22 @@ def whole_flow(todo: tuple[Template, ...], *, rebuild: bool) -> Phase:
 # --- The node, read before anything is planned -------------------------------
 
 
-async def survey() -> tuple[dict[int, qm.QemuVm], tuple[Template, ...]]:
-    """Read the cluster's guest list and which cloud images are already staged.
+async def survey() -> dict[int, qm.QemuVm]:
+    """Read the cluster's guest list.
 
-    Both reads happen on one connection, outside any deploy, and before a single
-    request is materialized: the two decisions they feed -- skip a VMID the
-    cluster already holds a guest at, which is where ``qm create`` would abort,
-    and skip a download for an image that is already there -- have to be made
-    then, because ``files.download`` fetches its body while the request is being
-    built, so a post-hoc "no change" would still pay for the transfer.
+    The read happens on one connection, outside any deploy, and before a single
+    request is materialized: the decision it feeds -- skip a VMID the cluster
+    already holds a guest at, which is where ``qm create`` would abort -- has to
+    be made then, because a preview plans the whole flow against one snapshot of
+    the node. Which images are still missing is not asked here: ``files.download``
+    decides that from the ``File`` fact without fetching anything.
     """
-    templates = TEMPLATES
     host = Host.from_inventory(NODE)
     try:
         gathered = await gather_fact([host], qm.QemuVms, sudo=SUDO, su=SU, doas=DOAS)
-        missing: list[Template] = []
-        for template in templates:
-            staged = await gather_fact([host], files.FileExists, template.path)
-            if not staged[host.name]:
-                missing.append(template)
     finally:
         await host.aclose()
-    return gathered[host.name], tuple(missing)
+    return gathered[host.name]
 
 
 def show_templates(templates: tuple[Template, ...]) -> None:
@@ -654,12 +646,8 @@ async def main() -> None:
         validate_inventory(INVENTORY)
         show_templates(templates)
 
-        vms, missing = await survey()
+        vms = await survey()
         show_guests(vms, "Before")
-        print(
-            f"\nImages still to fetch: "
-            f"{', '.join(t.name for t in missing) if missing else 'none'}"
-        )
 
         # A VMID the node already holds is left alone: ``pool`` can only be
         # given at create time, so reconciling an existing guest would neither
@@ -676,20 +664,11 @@ async def main() -> None:
                 "\nAlready built (pass --rebuild to redo): "
                 + ", ".join(template.name for template in built)
             )
-        download = tuple(template for template in todo if template in missing)
         if not todo:
             print("\nNothing to build.")
             return
 
         if not args.apply:
-            if download:
-                print(
-                    f"\n== Images --apply would fetch ({len(download)}) ==\n"
-                    + "\n".join(
-                        f"  {template.image}\n    from {template.url}"
-                        for template in download
-                    )
-                )
             plans, _, _ = await run(
                 INVENTORY, whole_flow(todo, rebuild=args.rebuild), dry=True
             )
@@ -699,19 +678,20 @@ async def main() -> None:
                 "\nPreview only; pass --apply to build the listed templates. The "
                 "import, cloud-init and conversion lines read 'once it exists' "
                 "because a preview plans the whole flow against one snapshot of "
-                "the node; the apply runs each phase on its own. Planned images "
-                "are listed rather than planned, because planning a download "
-                "would fetch it."
+                "the node; the apply runs each phase on its own. The image "
+                "downloads are planned too: the node fetches them itself with "
+                "its own curl/wget, so planning them moves no bytes, and an "
+                "image it already holds says so instead of downloading again."
             )
             return
 
-        for title, phase in phases(todo, download, rebuild=args.rebuild):
+        for title, phase in phases(todo, rebuild=args.rebuild):
             print(f"\n== {title} ==")
             _, report, _ = await run(INVENTORY, phase)
             assert report is not None
             print(format_log(report))
 
-        vms, _ = await survey()
+        vms = await survey()
         show_guests(vms, "After")
     except (OSError, InventoryError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)

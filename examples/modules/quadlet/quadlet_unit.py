@@ -15,7 +15,7 @@ request carries the family's escalator; a repeat deploy converges to a no-op.
 The elevation is family-aware: a stock Alpine image ships
 no ``sudo`` at all -- only a passwordless ``doas`` -- so the request spreads
 ``privilege_kwargs(host.family)`` from the table below, the spelling
-``files_download.py`` establishes.
+``files_download_url.py`` establishes.
 
 The reload half is what ties this example to systemd: Quadlet is a *systemd*
 generator, so ``quadlet.unit`` chains ``systemctl daemon-reload`` after every

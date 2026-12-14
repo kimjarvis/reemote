@@ -47,7 +47,7 @@
 #   ``plugin-conf.d/ansible.conf``; the task wins, and the ``zzz-`` name is what
 #   makes the file sort last when munin merges the ``plugin-conf.d`` fragments.
 # * D3 -- each content write is followed by a ``files.file`` metadata companion.
-#   ``files.install``/``files.download`` are idempotent on *content* only, while
+#   ``files.install``/``files.download_url`` are idempotent on *content* only, while
 #   Ansible's ``template``/``copy``/``get_url`` enforce owner, group and mode on
 #   every run and report ``changed`` (and so notify) on metadata drift. The
 #   companion restores both the enforcement and the notification.
@@ -304,7 +304,7 @@ class MuninInstallPlugin(BaseModel):
     #: becomes the installed file's name.
     src: str | None = None
     #: ``item.remote_src``: an ``http(s)`` URL fetched control-side by
-    #: ``files.download``. Its basename becomes the installed file's name.
+    #: ``files.download_url``. Its basename becomes the installed file's name.
     remote_src: str | None = None
 
     @field_validator("src", "remote_src")
@@ -495,7 +495,7 @@ def read_plugin_source(src: str) -> str | bytes:
     """The ``copy:`` item's controller-side content (D5).
 
     Text whenever the bytes decode as UTF-8, raw bytes otherwise -- the same
-    rule :func:`~reemote.modules.files.download` applies to a fetched body, so a
+    rule :func:`~reemote.modules.files.download_url` applies to a fetched body, so a
     shell-script plugin converges through ``FileContents`` and a compiled one
     through its sha1. Both are hashable, so the request sequence stays
     deterministic.
@@ -688,7 +688,7 @@ def configure(plan: MuninNodePlan) -> Deploy:
         for plugin in plan.extra_remote:
             download_name, attrs_name = remote_plugin_names(plugin.basename)
             yield op(
-                files.download,
+                files.download_url,
                 name=download_name,
                 url=plugin.url,
                 dest=plugin.dest,

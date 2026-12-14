@@ -28,7 +28,7 @@
 # remote state. The first wave closes the ``fact(server.Arch)`` gate (the
 # role's ``ansible_architecture`` lookup inside the two URL defaults), the
 # second carries the five requests in the role's task order:
-# ``files.directory`` for the install directory, two ``files.download``s for
+# ``files.directory`` for the install directory, two ``files.download_url``s for
 # the binaries (the ``get_url`` ``with_items`` loop, one request per item),
 # ``files.install`` for the rendered unit, ``systemd.service`` for the
 # started-and-enabled unit. A converged host re-runs the same two waves --
@@ -46,7 +46,7 @@
 #   families (Alpine, with its OpenRC service manager, is never declared
 #   upstream anyway).
 # * **D2** the binaries are fetched **control-side** by
-#   :func:`~reemote.modules.files.download` (spool-installed); Ansible's
+#   :func:`~reemote.modules.files.download_url` (spool-installed); Ansible's
 #   ``get_url`` downloads on the target. The control machine needs egress to
 #   ``github.com``; the host downloads nothing.
 # * **D3** idempotence is content-only and **unchecksummed**, exactly as the
@@ -195,7 +195,7 @@ class MailhogVars(BaseModel):
     @field_validator("binary_url", "mhsendmail_binary_url")
     @classmethod
     def _url_form(cls, value: str | None) -> str | None:
-        """An override must be an http(s) URL (``files.download``'s guard)."""
+        """An override must be an http(s) URL (``files.download_url``'s guard)."""
         if value is None:
             return None
         if not value.startswith(("http://", "https://")):
@@ -258,7 +258,7 @@ def render_unit(install_dir: str) -> str:
 def install(hv: MailhogVars, arch: str) -> Deploy:
     """The role's first two tasks: the directory and the ``get_url`` loop.
 
-    The ``with_items`` pair becomes one ``files.download`` request per item
+    The ``with_items`` pair becomes one ``files.download_url`` request per item
     (control-side fetch, deviation D2), each installed ``0755`` root:root
     exactly as the task's ``mode``/``owner``/``group`` spell it (deviation
     D3). ``sudo=True`` on every request (deviation D9).
@@ -279,7 +279,7 @@ def install(hv: MailhogVars, arch: str) -> Deploy:
             sudo=True,
         )
         yield op(
-            files.download,
+            files.download_url,
             name="Download the MailHog binary.",
             url=mailhog_url,
             dest=f"{hv.install_dir}/mailhog",
@@ -289,7 +289,7 @@ def install(hv: MailhogVars, arch: str) -> Deploy:
             sudo=True,
         )
         yield op(
-            files.download,
+            files.download_url,
             name="Download the mhsendmail binary.",
             url=mhsendmail_url,
             dest=f"{hv.install_dir}/mhsendmail",

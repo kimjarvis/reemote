@@ -263,7 +263,7 @@ SOLR_TREES = (
 
 # The plain files: the template's destination, the SysV script, and the tarball
 # the ``Download Solr`` task left in the workspace -- ``files.unarchive`` removes
-# only its own spool, not what ``files.download`` deliberately parked there.
+# only its own spool, not what ``files.download_url`` deliberately parked there.
 SOLR_FILES = (_UNDO_PLAN.config_file, INIT_SCRIPT, _UNDO_PLAN.tgz_path)
 
 

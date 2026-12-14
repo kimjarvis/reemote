@@ -1077,7 +1077,7 @@ come from `download.docker.com`, and the role pairs the key download with an
 `rpm_key` import.
 
 reemote's answer is
-[`files.download`][reemote.modules.files.files.download]: it takes the same
+[`files.download_url`][reemote.modules.files.files.download_url]: it takes the same
 `url`/`dest`/`mode`/`checksum` and lands the body at a root-owned path in one
 `sudo=True` request. This retires the workaround the key-import operations force
 — [`dnf.key`][reemote.modules.dnf.dnf.key], `apt.key` and `gpg.key` each
@@ -1102,22 +1102,38 @@ install's content-only idempotence (a converged file yields zero commands), its
 dest-derived `/tmp` spool, its owner/mode handling and its two-privilege-level
 signature: an *unprivileged* scp transfer plus an *elevated* `sh -c` install.
 
+When the fleet *does* have internet egress -- or when a large artifact should
+not be pulled down twice (once per phase, as a control-side body is) -- the same
+`get_url` work is served host-side by
+[`files.download`][reemote.modules.files.files.download]: the *target* runs
+`curl` or `wget`, spools the body to a `temp_dir`/`/tmp` file, verifies every
+pinned `*sum` **on the spool** and only then moves it onto `dest`. Every step is
+shell text, so one `sudo=True` request covers the download, the digest checks,
+the move and the owner/mode steps -- the opposite trade-off from
+`download_url`'s unprivileged scp spool. Its idempotence is pyinfra's ladder read
+from facts (`File`, `Date`, the hash facts) rather than a re-run of the tool:
+an absent `dest` downloads, `force` always does, `cache_time` compares the
+host's clock against the file's mtime, and each pin compares the digest the
+destination already holds. Neither operation subsumes the other: pick
+`download_url` for a fleet without egress, `download` when the hosts have it.
+
 ### The mapping
 
 | Ansible | reemote |
 | --- | --- |
-| `get_url: {url, dest}` | `files.download(url=..., dest=...)` |
-| `get_url: {mode, owner, group}` | `files.download(mode=..., user=..., group=...)` — forwarded to the install |
-| `get_url: {checksum: "sha256:<hex>"}` | `files.download(checksum="sha256:<hex>")` — the same spelling, verified before the write |
-| `get_url: {validate: ...}` | `files.download(validate=...)` — the atomic validate-then-install hook |
-| `get_url` of a **binary** (a launcher `.phar`, an executable) | `files.download` installs it directly — a non-UTF-8 body rides `files.install(content=<bytes>)`, sha1-idempotent, in the same one-request `sudo=True` shape (the drush launcher: `dest="/usr/local/bin/drush"`, `mode="0755"`) |
+| `get_url: {url, dest}` | `files.download_url(url=..., dest=...)` |
+| `get_url: {mode, owner, group}` | `files.download_url(mode=..., user=..., group=...)` — forwarded to the install |
+| `get_url: {checksum: "sha256:<hex>"}` | `files.download_url(checksum="sha256:<hex>")` — the same spelling, verified before the write |
+| `get_url: {validate: ...}` | `files.download_url(validate=...)` — the atomic validate-then-install hook |
+| `get_url` of a **binary** (a launcher `.phar`, an executable) | `files.download_url` installs it directly — a non-UTF-8 body rides `files.install(content=<bytes>)`, sha1-idempotent, in the same one-request `sudo=True` shape (the drush launcher: `dest="/usr/local/bin/drush"`, `mode="0755"`) |
+| `get_url` where the **target** may fetch (the fleet has egress) | [`files.download(src=..., dest=...)`][reemote.modules.files.files.download] — the host runs `curl`/`wget`, carrying pyinfra's option names whole (`src`, `dest`, `user`, `group`, `mode`, `cache_time`, `force`, `sha1sum`/`sha256sum`/`sha384sum`/`md5sum`, `headers`, `insecure`, `proxy`, `limit_rate`, `temp_dir`, `extra_curl_args`, `extra_wget_args`) |
 | `get_url` of a `.rpm`/`.deb` **to install as a package** | the package module ([`dnf.rpm`][reemote.modules.dnf.dnf.rpm], `apt.deb`) — download-then-install is their job; a tarball **to extract** is [`files.unarchive(src=<url>, dest=...)`][reemote.modules.files.files.unarchive] — it fetches the binary control-side itself |
-| `rpm_key: {key: <url or path>}` (import into the keyring) | a separate [`dnf.key`][reemote.modules.dnf.dnf.key] request — it takes the key *content* as a control-side IO stream (`src=io.BytesIO(...)`), **not** the downloaded path (`dnf.key` rejects a filename/URL `src`). `files.download` places the key *file* a `.repo`'s `gpgkey=file://` references; `dnf.key` does the `rpm --import` |
+| `rpm_key: {key: <url or path>}` (import into the keyring) | a separate [`dnf.key`][reemote.modules.dnf.dnf.key] request — it takes the key *content* as a control-side IO stream (`src=io.BytesIO(...)`), **not** the downloaded path (`dnf.key` rejects a filename/URL `src`). `files.download_url` places the key *file* a `.repo`'s `gpgkey=file://` references; `dnf.key` does the `rpm --import` |
 | the module's own privilege escalation | `sudo=True` on the [`op(...)`][reemote.core.op]: the spool transfer stays unprivileged, only the install elevates |
 
 ### The process
 
-1. **Yield the `files.download` request.** Pass `url` (an `http(s)` URL) and
+1. **Yield the `files.download_url` request.** Pass `url` (an `http(s)` URL) and
    `dest` (the root-owned target). Flag `sudo=True`: an `/etc` file needs root
    for the install half.
 2. **Pin the `checksum` in production.** The Ansible
@@ -1130,7 +1146,7 @@ signature: an *unprivileged* scp transfer plus an *elevated* `sh -c` install.
    the install. Idempotence stays **content-only**: a mode- or owner-only drift
    does not re-download (use
    [`files.file`][reemote.modules.files.files.file] to converge metadata).
-4. **Import a downloaded key as a separate step.** `files.download` lands the key
+4. **Import a downloaded key as a separate step.** `files.download_url` lands the key
    *file*; loading it into the rpm keyring is
    [`dnf.key`][reemote.modules.dnf.dnf.key], which takes the key *content* as a
    control-side IO stream — fetch the same bytes into an `io.BytesIO` for it,
@@ -1162,24 +1178,24 @@ signature: an *unprivileged* scp transfer plus an *elevated* `sh -c` install.
 from reemote import files, op
 
 def configure_docker_repo(host):
-    yield op(files.download, name="Add the Docker CE repo",
+    yield op(files.download_url, name="Add the Docker CE repo",
              url="https://download.docker.com/linux/centos/docker-ce.repo",
              dest="/etc/yum.repos.d/docker-ce.repo", sudo=True)
-    yield op(files.download, name="Add the Docker CE GPG key",
+    yield op(files.download_url, name="Add the Docker CE GPG key",
              url="https://download.docker.com/linux/centos/gpg",
              dest="/etc/pki/rpm-gpg/RPM-GPG-KEY-DOCKER", sudo=True)
 ```
 
-Both `get_url` tasks become one `files.download` each, and the downloaded
+Both `get_url` tasks become one `files.download_url` each, and the downloaded
 `.repo`'s `gpgkey=` line then points dnf at the key. If the role *also* ran
 `rpm_key` to import the key into the keyring, add a
 [`dnf.key`][reemote.modules.dnf.dnf.key] request whose `src` is the key bytes in
 an `io.BytesIO` (fetched control-side) — `dnf.key` imports content, it does not
-read the path `files.download` wrote.
+read the path `files.download_url` wrote.
 
 The runnable version of this — the two Docker CE downloads, run twice to prove
 the second is a no-op — is the
-[`files.download` example](examples/modules/files.md#downloading-a-url-to-a-root-owned-path).
+[`files.download_url` example](examples/modules/files.md#downloading-a-url-to-a-root-owned-path).
 The companion shape — a role that needs the response *body back in the
 program* rather than installed at a path (Ansible's `uri` with
 `return_content: true`) — is
@@ -1191,8 +1207,11 @@ program* rather than installed at a path (Ansible's `uri` with
   the *control* machine opens the connection. That is what lets a host with no
   internet egress still receive the file, but it means the control side must be
   able to reach the URL, and the body is fetched once per phase (twice per host
-  per run). Pass `checksum` to pin it.
-- **Text or binary.** `files.download` decodes the body as UTF-8 when it can
+  per run). Pass `checksum` to pin it. If the inverse is true -- the fleet has
+  egress and the control side does not -- use
+  [`files.download`][reemote.modules.files.files.download] instead, which fetches
+  on the target.
+- **Text or binary.** `files.download_url` decodes the body as UTF-8 when it can
   and delegates the text to `files.install`; a non-UTF-8 body (a launcher
   `.phar`, an executable) installs the raw bytes through the same
   spool-and-install chain, idempotent on the destination's
@@ -1227,7 +1246,7 @@ geerlingguy.composer role is the canonical case: a `uri` task fetches the
 Composer installer's SHA-384 signature from `composer.github.io`, and the
 registered `.content` then pins the installer download
 (`checksum: "sha384:{{ composer_installer_signature.content }}"`). The
-`get_url` half maps to [`files.download`][reemote.modules.files.files.download]
+`get_url` half maps to [`files.download_url`][reemote.modules.files.files.download_url]
 above; the `uri` half — an HTTP fetch whose *body returns to the program* —
 maps to [`files.fetch_url`][reemote.modules.files.files.fetch_url].
 
@@ -1235,12 +1254,12 @@ maps to [`files.fetch_url`][reemote.modules.files.files.fetch_url].
 an operation**: a plain coroutine you await from `main()` (or any control-side
 code), never through [`op(...)`][reemote.core.op]. It fetches the `http(s)` URL
 on the *control* machine (`urllib` in a worker thread — both it and
-`files.download` ride the same verified-fetch seam, `_fetch_url_verified`),
+`files.download_url` ride the same verified-fetch seam, `_fetch_url_verified`),
 verifies the
 optional Ansible-style `"<algorithm>:<hexdigest>"` checksum against the raw
 bytes, and returns the body decoded as UTF-8. It stays **text only** — a
 binary response raises `ValueError`; installing one at a path is
-`files.download`'s or `files.install(content=<bytes>)`'s job. The determinism recipe is
+`files.download_url`'s or `files.install(content=<bytes>)`'s job. The determinism recipe is
 **fetch once, then freeze**: await it once in `main()` and close the returned
 text into the per-host plan the deploy consumes, so both deploy phases build
 identical requests from the same frozen string.
@@ -1251,7 +1270,7 @@ identical requests from the same frozen string.
 | --- | --- |
 | `uri: {url, return_content: true}` (a GET) | `await files.fetch_url(url)` in `main()` — the body comes back as a `str` |
 | `register: sig` + `{{ sig.content }}` | an ordinary Python variable — freeze it into the deploy factory |
-| the signature-pinned `get_url` follow-up | [`files.download(checksum=f"sha384:{signature}")`][reemote.modules.files.files.download] — the same `"<algorithm>:<hexdigest>"` spelling |
+| the signature-pinned `get_url` follow-up | [`files.download_url(checksum=f"sha384:{signature}")`][reemote.modules.files.files.download_url] — the same `"<algorithm>:<hexdigest>"` spelling |
 | `uri` running **on each target host** | the *controller* fetches once for all targets (the same HTTPS trust model); on-target HTTP stays a [`Shell`][reemote.actions.Shell] action outside the deploy |
 | full `uri` parity (POST/PUT, headers, body, status-code handling) | out of scope for this helper — an op-level HTTP surface is tracked separately if POST/webhook use cases materialize |
 
@@ -1267,7 +1286,7 @@ identical requests from the same frozen string.
    inside the deploy generator: the body runs once per phase per host, and a
    URL whose body changes mid-run would plan one value and apply another.
 3. **Consume the frozen text.** The composer shape feeds it to
-   `files.download(checksum=f"sha384:{signature}")`; other roles feed a fetched
+   `files.download_url(checksum=f"sha384:{signature}")`; other roles feed a fetched
    config to `files.install(content=...)` or branch on it between deploys.
 4. **Gate the fetch as the role gated the task.** The composer role runs the
    `uri` task `when: not composer_bin.stat.exists` — gather the
@@ -1305,7 +1324,7 @@ INSTALLER_URL = "https://getcomposer.org/installer"
 
 def build_installer(signature):
     def deploy(host):
-        yield op(files.download, name="Download Composer installer",
+        yield op(files.download_url, name="Download Composer installer",
                  url=INSTALLER_URL, dest="/tmp/composer-installer.php",
                  mode="0755", checksum=f"sha384:{signature}")
     return deploy
@@ -1320,7 +1339,7 @@ asyncio.run(main())
 
 The registered variable becomes an ordinary `str`: the `uri` task is the
 `await files.fetch_url(...)` line, and the `get_url` task is the
-checksum-pinned `files.download` request the factory yields. The runnable
+checksum-pinned `files.download_url` request the factory yields. The runnable
 version — signature fetch, pinned download, second-run no-op — is the
 [`files.fetch_url` example](examples/modules/files.md#fetching-a-urls-content-control-side).
 
@@ -1339,7 +1358,7 @@ version — signature fetch, pinned download, second-run no-op — is the
   by [`gather_action`](guide.md#actions), outside any deploy.
 - **Text only, `http(s)` only.** A binary body raises `ValueError` —
   installing one at a path is
-  [`files.download`][reemote.modules.files.files.download]'s or
+  [`files.download_url`][reemote.modules.files.files.download_url]'s or
   [`files.install(content=<bytes>)`][reemote.modules.files.files.install]'s
   job; a `file:`/`ftp:` scheme raises before any fetch.
 - **The checksum pin is the determinism guarantee.** Without it, a URL whose

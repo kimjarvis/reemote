@@ -37,14 +37,14 @@ machines.
 ``run_waves`` is a coroutine, so ``main`` is async and driven by ``asyncio.run``.
 The factory itself is a plain (non-``async``) function -- the distribution read
 is a ``fact`` barrier, not factory IO, and the repository's (binary) signing key
-is fetched control-side by the role's own ``files.download`` request -- so
+is fetched control-side by the role's own ``files.download_url`` request -- so
 ``php_versions(vars_set)`` is *called*, not awaited.
 
 What the role does -- and does not -- change
 -------------------------------------------
 
 Exactly like the Ansible role, this prepares a host for *one* PHP version: it
-installs the Sury keyring with a ``files.download`` request (the URL serves a
+installs the Sury keyring with a ``files.download_url`` request (the URL serves a
 binary OpenPGP key), adds the ``packages.sury.org/php`` repository referring to
 that keyring (with its index refresh chained onto the sources change), purges
 every *other* version's ``php<X>-common`` package from the list

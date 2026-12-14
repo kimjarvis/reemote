@@ -57,7 +57,7 @@ the `checkpoint` on both families, plus RedHat's one `control` key fetch:
 | `setup-RedHat.yml: rpm_key: key=GPG-KEY-elasticsearch` | `control(files.fetch_url)` then `dnf.key(src=BytesIO, keyid="d88e42b4")` — the key bytes as an argument, the family's one in-stream read (D5) | barrier |
 | `setup-RedHat.yml: template kibana.repo.j2 → /etc/yum.repos.d/kibana.repo` | `dnf.repo(src, baseurl, description, gpgkey)` — the constructed file, section id as filename (D7) | recipe |
 | `apt: name=[apt-transport-https, gnupg2]` | `apt.packages(packages=DEPENDENCIES)` — one request, the role's own first task | covered |
-| `get_url: url=GPG-KEY-elasticsearch dest=/etc/apt/trusted.gpg.d/elasticsearch.asc mode=0644 force=true` | `files.download(url, dest, mode="0644")` — control-side fetch, content-idempotent install of the *armored* bytes verbatim (D1) | recipe |
+| `get_url: url=GPG-KEY-elasticsearch dest=/etc/apt/trusted.gpg.d/elasticsearch.asc mode=0644 force=true` | `files.download_url(url, dest, mode="0644")` — control-side fetch, content-idempotent install of the *armored* bytes verbatim (D1) | recipe |
 | `apt_repository: repo='deb https://artifacts.elastic.co/packages/{{ kibana_version }}/apt stable main' update_cache=true` | `apt.repo(src, filename="kibana-<version>", update_cache=True)` — explicit drop-in name (D2); the refresh rides the change | recipe |
 | `package: name={{ kibana_package }} state={{ kibana_package_state }}` | `apt.packages`/`dnf.packages(packages=(plan.package,), present=…, latest=…)` — the generic module dispatches by family, as here | covered |
 | `service: name=kibana state={{ kibana_service_state }} enabled={{ kibana_service_enabled }}` | `systemd.service(service="kibana", running=…, restarted=…, reloaded=…, enabled=…)` | covered |
@@ -68,7 +68,7 @@ The task mapping needed no library extension — every task landed on a shipped
 operation. The only barrier beyond the checkpoint is RedHat's `control` key
 fetch, because `rpm_key`'s key bytes become a `dnf.key` argument (the
 elasticsearch recipe); there are no `fact`/`act` barriers anywhere, because
-`files.download` and `apt.repo` carry their own idempotence fact gates *inside*
+`files.download_url` and `apt.repo` carry their own idempotence fact gates *inside*
 their commands: the key comparison is content equality at the destination, the
 repository's is line identity — neither feeds a later request, so nothing has
 to be read between tasks. A prior audit of this role had flagged adjacent
@@ -91,7 +91,7 @@ extra and a missing `jinja2` surfaces at render time rather than at import time.
 SSH access to each target host with the key named in its `connection`, and
 passwordless sudo (or a `privilege` section in the inventory): every request
 carries `sudo=True`, because reemote has no play-level `become`. The key and
-config writes are spool-and-install (`files.download`, `files.install`,
+config writes are spool-and-install (`files.download_url`, `files.install`,
 `dnf.key`, `dnf.repo`), so the transfers themselves never elevate; on Ubuntu
 both files are login-readable `0644`, so the idempotence probes read them back
 without any elevated fallback. The key fetch is *control-side* for both
@@ -202,7 +202,7 @@ is not appended — so the shape below is what the test pins:
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `configure`: `apt.packages(DEPENDENCIES)`, `files.download(KEY_URL → KEY_PATH)`, `apt.repo(src, filename=…, update_cache=True)`, `apt.packages((package,))`, `systemd.service(…)`, `files.install(/etc/kibana/kibana.yml, root:root, mode="0644")` + `files.file(mode="0644")` companion — then `checkpoint("configure done")` | every input is a resolved variable or a frozen constant, so the whole task list is one pure request wave — in the role's own order, repository **before** package; the checkpoint reads its outcome |
+| 0 | `configure`: `apt.packages(DEPENDENCIES)`, `files.download_url(KEY_URL → KEY_PATH)`, `apt.repo(src, filename=…, update_cache=True)`, `apt.packages((package,))`, `systemd.service(…)`, `files.install(/etc/kibana/kibana.yml, root:root, mode="0644")` + `files.file(mode="0644")` companion — then `checkpoint("configure done")` | every input is a resolved variable or a frozen constant, so the whole task list is one pure request wave — in the role's own order, repository **before** package; the checkpoint reads its outcome |
 | 1 | `handler`: `restart_handler(notified, "kibana")` — a request only on the hosts the checkpoint selected | the role's one `notify:` channel; an empty notification set emits no request, so a converged pass has no wave 1 at all |
 
 On RedHat the numbering shifts one: wave `0` is the `control` key fetch closing
@@ -215,7 +215,7 @@ Five rules are load-bearing:
   vars split by OS family, not release, so the family branch collapses
   `include_tasks` to frozen constants and no `LinuxDistribution` read survives
   (the redis precedent). Unlike redis, even Ubuntu's *content* reads are
-  internal: `files.download` and `apt.repo` consult their fact gates inside
+  internal: `files.download_url` and `apt.repo` consult their fact gates inside
   their own commands, so no barrier feeds them — a `fact` or `act` barrier here
   would be speculatively added (§18.13). RedHat adds exactly one `control`
   fetch: `rpm_key`'s key bytes are a `dnf.key` *argument*, the elasticsearch
@@ -237,7 +237,7 @@ Five rules are load-bearing:
   content-only) and the companion re-applies root:root `0644` — and, like
   Ansible's template module reporting a change on owner/group/mode drift, its
   notification fires the restart too (D3). Conversely the *key* drift test
-  isolates the other half: `files.download` rewrites stale key bytes and no
+  isolates the other half: `files.download_url` rewrites stale key bytes and no
   name in that wave notifies, so the service is never restarted for it.
 * **The handler entry is the library's generated name.** The log line is
   `Restart kibana (handler)` — `restart_handler`'s default label — not a
@@ -331,7 +331,7 @@ while `Set Kibana configuration attributes [changed: …]` converges root:root
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | `get_url force: true` becomes a content-idempotent `files.download` | Ansible re-fetched and re-wrote the key on *every* run; reemote fetches the URL control-side, compares the bytes against the destination and installs only on a real difference, so a converged pass writes nothing. The key is deliberately not checksum-pinned — Elastic rotates the artifact, a pinned digest would fail the deploy on the first rotation. `apt.key` was rejected because it dearmors to a binary `.gpg` file; `files.download` preserves the armored `.asc` verbatim, exactly where the role put it |
+| D1 | `get_url force: true` becomes a content-idempotent `files.download_url` | Ansible re-fetched and re-wrote the key on *every* run; reemote fetches the URL control-side, compares the bytes against the destination and installs only on a real difference, so a converged pass writes nothing. The key is deliberately not checksum-pinned — Elastic rotates the artifact, a pinned digest would fail the deploy on the first rotation. `apt.key` was rejected because it dearmors to a binary `.gpg` file; `files.download_url` preserves the armored `.asc` verbatim, exactly where the role put it |
 | D2 | `apt_repository`'s derived `sources.list.d` file name becomes an explicit one | the module mangles the repo string into the file name; the role passes `filename="kibana-<version>"` so the drop-in is stable and self-describing. `update_cache: true` maps to `apt.repo(update_cache=True)`, whose refresh is change-gated — a converged repository never runs `apt-get update` (the stamp assertion pins it) |
 | D3 | A `files.file` metadata companion is **added**, and its name **notifies** | `files.install`'s idempotence is content-only, so an owner/mode `0644` drift on unchanged content would never converge; Ansible's template module reports a change on owner/group/mode drift too, so the companion joins `NOTIFY_RESTART` (the java/redis companion precedent) |
 | D4 | `kibana_config_template` keeps its swap knob in controller-side form | the literal `kibana.yml.j2` renders the bundled template text; any other value is a *controller* filesystem path read and rendered there (the apache vhosts-template precedent). Ansible read it from the role's own `templates/` directory on the controller, which is what this preserves |

@@ -478,9 +478,11 @@ from reemote.modules.files.files import (
     ChownCommand,
     CopyCommand,
     DirectoryEntry,
+    DownloadChecksumCommand,
     FileCommand,
     FoundFile,
     GetCommand,
+    HostDownloadCommand,
     InstallBinarySpoolCommand,
     InstallCommand,
     InstallSpoolCommand,
@@ -1118,7 +1120,11 @@ class SimulatedHost(Host):
     ``ZfsDatasets`` and its ``ZfsFilesystems``/``ZfsSnapshots``/``ZfsVolumes``
     projections share ``zfs_datasets``; ``zfs.dataset``/``snapshot``/``volume``/
     ``filesystem`` mutate that dataset store through their command descriptors,
-    including clone origins and opt-in dependent destruction.
+    including clone origins and opt-in dependent destruction. The host-side
+    downloader behind ``files.download`` reads ``url_bodies`` -- the bytes the
+    target's own ``curl``/``wget`` would receive -- through
+    ``download_to_path``/``verify_checksum``, the mutations its two descriptors
+    drive.
     """
 
     # Installed dnf packages -- the state store the fact reads, kept as the
@@ -1201,6 +1207,17 @@ class SimulatedHost(Host):
     # extracted tree and a second run is a no-op. An unseeded archive
     # extracts nothing.
     archive_members: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # URL -> the body the target's own ``curl``/``wget`` would receive, backing
+    # the ``HostDownloadCommand`` seam of ``files.download`` (no fact reads it).
+    # This is the *target's* egress store, not a file store: it describes what
+    # the machine can reach over the network, which is what separates the
+    # host-side download from ``files.download_url``'s control-side fetch.
+    # Defaults to {} -- a simulated machine with no egress -- so a download of
+    # an unseeded URL fails at apply exactly as a ``404`` does (``CommandError``
+    # from ``send_command``'s fail-fast), and a test seeds only the URLs it
+    # wants a body for. ``download_to_path`` writes the body into
+    # ``remote_files`` at the spool path; ``verify_checksum`` hashes it there.
+    url_bodies: dict[str, bytes] = field(default_factory=dict)
     # Spool paths whose ``files.install`` validation is simulated to fail: the
     # ``InstallValidateCommand`` case raises ``CommandError`` for a spool named
     # here, so a test can drive the abort path and prove a failed ``validate``
@@ -3730,6 +3747,17 @@ class SimulatedHost(Host):
                 self.put_file(io.BytesIO(content), dest)
             case UnarchiveCommand(src=src, dest=dest):
                 self.extract_archive(src, dest)
+            case HostDownloadCommand(src=url, dest=temp):
+                # ``files.download``'s host-side fetch: the target's own
+                # curl/wget writes the body to the /tmp spool, elevated when
+                # the request is (so the spool lands root-owned, like the real
+                # `sudo curl -o`).
+                self.download_to_path(url, temp, elevated=elevated)
+            case DownloadChecksumCommand(path=path, algorithm=algorithm, digest=digest):
+                # The digest check the operation pins on the spool *before* the
+                # move, so a mismatch aborts the apply with the destination
+                # still untouched.
+                self.verify_checksum(path, algorithm, digest)
             case MoveCommand(src=src, dest=dest):
                 self.move_path(src, dest)
             case RemoveTreeCommand(src=src):
@@ -8003,6 +8031,64 @@ class SimulatedHost(Host):
         back out.
         """
         self.remote_files[dest] = read_source_bytes(src)
+
+    def download_to_path(self, url: str, dest: str, *, elevated: bool = False) -> None:
+        """Record a simulated host-side ``curl``/``wget`` download.
+
+        ``files.download``'s egress mutation: the body comes from the
+        ``url_bodies`` seam -- what the target itself can reach -- and lands at
+        ``dest`` (the operation's dest-derived ``/tmp`` spool) in the
+        ``remote_files``/``existing_files``/``file_stats`` shape a real
+        download leaves: a ``644`` file (``curl -o``/``wget -O`` under the usual
+        ``022`` umask) owned by the invoking identity -- root for an elevated
+        request, the login user and its primary group otherwise. The paired
+        ``MoveCommand`` then renames the spool onto the destination, carrying
+        the row with it, so a second run's ``File`` read sees the file. A URL
+        absent from ``url_bodies`` models a target with no egress: the real
+        ``curl -f``/``wget`` exits non-zero on a ``404``, so nothing is written
+        and the failure surfaces as the ``CommandError`` that aborts the apply.
+        """
+        data = self.url_bodies.get(url)
+        if data is None:
+            raise CommandError(
+                self.name, f"curl {url}", 22, "simulated download failure (404)"
+            )
+        if elevated:
+            owner, group = "root", "root"
+        else:
+            login, _groups = self._login_identity()
+            owner = login
+            group = self.os_users.get(login, {}).get("group") or login
+        self.remote_files[dest] = data
+        self.existing_files.add(dest)
+        self.file_stats[dest] = {
+            "user": owner,
+            "group": group,
+            "mode": 644,
+            "size": len(data),
+        }
+
+    def verify_checksum(self, path: str, algorithm: str, digest: str) -> None:
+        """Record a simulated on-host ``sha*sum``/``md5sum`` check.
+
+        ``DownloadChecksumCommand``'s mutation: the spool's bytes are hashed
+        with the named algorithm and compared against the expected digest. A
+        mismatch removes the spool (the descriptor's own ``rm -f``) and raises
+        ``CommandError``, so ``send_command``'s fail-fast aborts before the
+        ``MoveCommand`` can install a tampered or truncated body -- the failure
+        path a test drives by seeding the wrong digest. An absent spool is a
+        mismatch too: the real ``sha256sum`` exits non-zero on a missing file.
+        """
+        data = self.remote_files.get(path)
+        actual = None if data is None else hashlib.new(algorithm, data).hexdigest()
+        if actual != digest:
+            self.remove_tree(path)
+            raise CommandError(
+                self.name,
+                f"{algorithm}sum {path}",
+                1,
+                f"{algorithm.upper()} did not match!",
+            )
 
     def get_file(self, src: str, dest) -> None:
         """Record a simulated scp download: write the remote content into dest.

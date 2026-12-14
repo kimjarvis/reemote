@@ -426,7 +426,7 @@ runs the same deploy twice to show every request reporting no change.
 
 ## Downloading a URL to a root-owned path
 
-`files.download` (a reemote original) is the general download-to-path operation
+`files.download_url` (a reemote original) is the general download-to-path operation
 every package-repository role needs: it takes an `http(s)` `url` and lands its
 body at a root-owned `dest` in one elevated request, retiring the hand-rolled
 `urllib.request` + `io.BytesIO` workaround that `dnf.key`/`apt.key`/`gpg.key`
@@ -459,6 +459,49 @@ published value. See
 [Migrating a URL download](../../migrating.md#migrating-a-url-download-get_url)
 for the `get_url`/`rpm_key` mapping.
 
+::: files_download_url
+    options:
+      members: []
+
+## Downloading a URL directly on the host
+
+`files.download` (the pyinfra `files.download` migration) is the mirror image of
+`files.download_url` above and its deliberate opposite: the **target** runs
+`curl` (or `wget`) itself, so the artifact crosses the network once, straight
+onto the host, and never touches the control machine. That is the shape for a
+fleet with internet egress and a control host without — neither operation
+subsumes the other, so both exist and the deploy picks. pyinfra's option set is
+carried over whole: `src` (the `http(s)` URL), `dest`, `user`/`group`/`mode`,
+`force`, `cache_time`, the four pins (`sha1sum`/`sha256sum`/`sha384sum`/
+`md5sum`), `headers`, `insecure`, `proxy`, `limit_rate`, `temp_dir` and the two
+raw `extra_curl_args`/`extra_wget_args` escape hatches. The dict-shaped options
+are spelled as tuples of `(name, value)` pairs, since a request argument must
+be hashable. `Which` picks the tool — `curl`, then `wget`, then pyinfra's
+`( curl ... ) || ( wget ... )` fallback — and because every step is shell text,
+one `sudo`/`doas` request covers the whole sequence (unlike
+`files.download_url`, whose scp spool transfer never elevates). Idempotence is
+pyinfra's ladder read from facts instead of by re-running the tool: an absent
+`dest` downloads, `force` always does, `cache_time` compares the host's own
+clock (`Date`, converted to UTC because `File` reports mtimes as naive UTC)
+against the file's mtime, and each pin compares the digest the
+destination already holds — a converged file yields no commands, though a
+drifted `user`/`group`/`mode` is still reconciled without a re-download. Two
+deliberate tightenings follow the project's all-or-nothing write rule: the body
+is spooled to a dest-derived `temp_dir`/`/tmp` file, the pinned digests verify
+**on the spool**, and only then is it moved onto `dest` (pyinfra verifies the
+installed file, after the move); a failed fetch or a bad digest removes the
+spool and aborts, so a truncated or tampered artifact never replaces the
+destination. The move is a rename — so an atomic replacement — only when the
+spool and `dest` share a filesystem; a `temp_dir` on another mount is copied and
+then unlinked. The example pulls the same two Docker CE artifacts the
+`files.download_url` section does — into the same neutral
+`/etc/reemote-download-demo/` directory — but *on each host*, elevated with the
+host family's tool, and runs the same deploy again to show the second run
+reporting no change through `cache_time` (this example pins no digest, so a
+live vendor file does not rot the script; pin `sha256sum` in production). See
+[Migrating a URL download](../../migrating.md#migrating-a-url-download-get_url)
+for how the two URL operations divide the `get_url` work.
+
 ::: files_download
     options:
       members: []
@@ -468,7 +511,7 @@ for the `get_url`/`rpm_key` mapping.
 `files.fetch_url` (a reemote original) is the control-side GET helper —
 Ansible's `uri` with `return_content: true` mapped to a plain coroutine: it
 fetches an `http(s)` URL on the *control* machine (`urllib` in a worker
-thread, the same `_fetch_url_verified` seam `files.download` rides) and hands
+thread, the same `_fetch_url_verified` seam `files.download_url` rides) and hands
 the response body
 back to the program as UTF-8 text, instead of installing it at a remote path.
 It is **not an operation** — no `OpContext`, never `op()` — so the
@@ -477,16 +520,16 @@ text into the per-host plan the deploy consumes. The example is the
 geerlingguy.composer signature shape: `main()` fetches the installer's SHA-384
 signature from `composer.github.io` (the `return_content` payoff — the body
 is a plain `str` the program prints and freezes), the `build_installer`
-factory closes over it, and one `files.download` request lands the installer
+factory closes over it, and one `files.download_url` request lands the installer
 at `/tmp/composer-installer.php` with `mode="0755"` and
 `checksum=f"sha384:{signature}"` — the pin that makes both phases install
 byte-identical content. `/tmp` is login-writable, so no `sudo` is needed. The
 optional `checksum` is verified before the caller sees the content, a
 `file:`/`ftp:` scheme raises before any fetch, and a binary body raises
 `ValueError` (the helper stays text only — installing a binary body at a path
-is `files.download`'s or `files.install(content=<bytes>)`'s job). The
+is `files.download_url`'s or `files.install(content=<bytes>)`'s job). The
 script runs the same deploy twice to show the second reporting no change.
-Unlike the `files_download` sibling it passes a live checksum: the fetched
+Unlike the `files_download_url` sibling it passes a live checksum: the fetched
 signature *is* the pin. On-target HTTP —
 a POST, a webhook — stays a `Shell` action outside the deploy. See
 [Migrating a content-returning GET](../../migrating.md#migrating-a-content-returning-get-uri)

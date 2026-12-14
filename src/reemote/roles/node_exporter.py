@@ -54,7 +54,7 @@
 #   the only path the unit file ever executes.
 # * **D5** ``remote_src: true`` with a URL ``src`` downloads on the target in
 #   Ansible; here ``files.unarchive`` fetches the tarball **control-side** and
-#   spools it to a URL-derived ``/tmp`` path (the ``files.download``/kubectl
+#   spools it to a URL-derived ``/tmp`` path (the ``files.download_url``/kubectl
 #   stance). The controller needs egress to ``github.com``; the host downloads
 #   nothing.
 # * **D6** the ``copy`` task becomes ``files.copy`` in its rename form with

@@ -69,7 +69,7 @@ How it works:
 
 The body runs once per phase (prepare, then apply), so the URL is fetched
 twice per host. Pass ``checksum="sha256:<hexdigest>"`` (the
-``files.download`` contract) to pin the bytes -- both phases then verify the
+``files.download_url`` contract) to pin the bytes -- both phases then verify the
 same digest and stage byte-identical content. This example omits it so it
 stays runnable against the live xdebug.org URL; add it in production from the
 vendor's published value.

@@ -24,7 +24,7 @@ bugs. The Ubuntu signing key is fetched over HTTPS by ``apt.sources_file``'s own
 control-side step, so ``key_fetch`` patches **``apt._fetch_url_bytes``** with
 canned bytes and records the URLs. The RedHat pair is read through
 **``files._fetch_url_bytes``** -- the seam both ``files.fetch_url`` and
-``files.download`` look up at call time -- which is also how the URL *order* and
+``files.download_url`` look up at call time -- which is also how the URL *order* and
 a converged host's silence are observed. The probe command rides the action
 seam: ``shell_results`` keyed by the exact elevated shell. And the simulated
 ``rpm --import`` records a keyid derived from the stream's hash rather than the

@@ -7,7 +7,7 @@ The role is library code now, so it is imported (``from reemote.roles import
 ...``) and replayed against ``SimulatedHost`` through the real wave driver:
 ``run_waves(inventory, php_versions(v), host_factory=...)``. The factory is
 plain (non-``async``) -- the only read is a ``fact`` barrier inside the body,
-and the signing-key fetch is ``files.download``'s own control-side step -- so
+and the signing-key fetch is ``files.download_url``'s own control-side step -- so
 it is called, not awaited.
 
 The load-bearing assertion is the migration's shape claim: **one checkpoint
@@ -25,7 +25,7 @@ bugs. The first is the seed: a stock machine here carries *no* PHP at all, so
 packages and the shared ``php-common`` -- without them the purge gate could
 never fire and the run would be a no-op. The second is the signing key: Sury's
 URL serves a *binary* OpenPGP body (the role's deviation D8), installed by
-``files.download``, which fetches control-side over HTTPS -- so the
+``files.download_url``, which fetches control-side over HTTPS -- so the
 ``key_fetch`` fixture monkeypatches **``files._fetch_url_bytes``** (the files
 namespace's own seam) with canned binary bytes and records the URLs, keeping
 the suite offline.
@@ -58,7 +58,7 @@ from tests.simulated_host import SimulatedHost
 SOURCES_PATH = "/etc/apt/sources.list.d/ondrej-php-noble.sources"
 KEYRING_PATH = "/etc/apt/keyrings/ondrej-php-noble.gpg"
 # The real Sury apt.gpg is a binary OpenPGP keyring, not armored text (D8);
-# these canned bytes stand in for it through files.download's binary path.
+# these canned bytes stand in for it through files.download_url's binary path.
 KEY_BYTES = b"\x99\x01\x00\x04\x5c\x8f\x6f\x9f\x01\x0c\x00\xd3\x0e\x52\x4b"
 
 EXPECTED_SOURCES = (
@@ -86,7 +86,7 @@ UBUNTU_2404 = {
 def key_fetch(monkeypatch):
     """Make the keyring's URL fetch offline and observable.
 
-    ``files.download`` fetches the binary key control-side through the files
+    ``files.download_url`` fetches the binary key control-side through the files
     namespace's own ``_fetch_url_bytes`` seam; this stands in for the network
     (D8's reason for not using ``apt.sources_file``'s URL ``signed_by``) and
     records every URL asked for.
@@ -313,7 +313,7 @@ async def test_first_pass_adds_repo_and_purges(key_fetch):
 
     # The repository landed exactly as the deb822_repository task wrote it,
     # and the binary keyring under the repo's own codename-derived filename
-    # (D8's files.download, not the URL signed_by form).
+    # (D8's files.download_url, not the URL signed_by form).
     assert host.remote_files[SOURCES_PATH].decode() == EXPECTED_SOURCES
     assert host.remote_files[KEYRING_PATH] == KEY_BYTES
     assert host.file_stats[KEYRING_PATH]["mode"] == 644

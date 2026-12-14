@@ -445,7 +445,7 @@ installed. `wait_for_lock`
 of failing instantly. Installing or removing needs root, so flag the request
 `sudo=True` (or `su=True`). Two the baseline options are deliberately dropped: a URL
 `src` (`apt.deb` installs a binary `.deb` that must already be on the host, so
-it raises `ValueError`, mirroring `dnf.rpm`; stage a URL with `files.download`,
+it raises `ValueError`, mirroring `dnf.rpm`; stage a URL with `files.download_url`,
 which fetches control-side and installs a binary body intact since #23) and
 `force` (`--force-yes` is deprecated in modern apt).
 
@@ -794,7 +794,7 @@ regardless. This spool-and-install pair is the deliberate replacement for
 the baseline's `files.put` delegation: reemote's transfers are unprivileged
 scp and namespaces never reuse each other's operations.
 With a URL `signed_by`, the key is fetched **control-side** once per phase
-(the apt namespace's own `_fetch_url_bytes` copy — the `files.download`
+(the apt namespace's own `_fetch_url_bytes` copy — the `files.download_url`
 seam pattern, keeping the zero-cross-module-import invariant, and the same
 `reemote (+https://reemote.org)` `User-Agent`, since vendor key CDNs `403`
 `urllib`'s default `Python-urllib/3.x` and NodeSource discriminates the

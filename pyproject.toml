@@ -3,8 +3,8 @@
 
 [project]
 name = "reemote"
-version = "0.1.5"
-description = "A Python library for configuring and deploying servers"
+version = "0.1.6"
+description = "A Python library for configuring management"
 readme = "README.md"
 license = "EPL-2.0"
 license-files = ["LICENSE"]

@@ -7,7 +7,7 @@ The role is library code now, so it is imported (``from reemote.roles import
 go``) and replayed against ``SimulatedHost`` through the real wave driver:
 ``run_waves(inventory, go(v), host_factory=...)``. The factory is plain
 (non-``async``) and the whole stream answers offline: the only control-side
-fetch is the tarball inside ``files.download``, so the zabbix ``canned_fetch``
+fetch is the tarball inside ``files.download_url``, so the zabbix ``canned_fetch``
 seam -- patching ``files._fetch_url_bytes`` -- is the one stub the role needs.
 
 Two simulation seams are bridged explicitly, both through the ``settle``
@@ -21,7 +21,7 @@ pass:
   skips the download half;
 * the tarball's member listing rides ``archive_members``, keyed by the
   *staged remote path* rather than a ``/tmp`` spool, because the archive stays
-  where ``files.download`` put it and ``files.unarchive`` extracts that path
+  where ``files.download_url`` put it and ``files.unarchive`` extracts that path
   (deviation D4).
 
 The load-bearing assertion is the migration's idempotence claim, which this
@@ -75,7 +75,7 @@ TARBALL = go_tarball(VERSION, "linux", ARCH)
 URL = f"{DOWNLOAD_BASE}/{TARBALL}"
 STAGED = f"/usr/local/src/{TARBALL}"
 
-#: A gzip-magic body that is never valid UTF-8: ``files.download`` therefore
+#: A gzip-magic body that is never valid UTF-8: ``files.download_url`` therefore
 #: installs it through ``files.install``'s binary path, as it does the real
 #: tarball, and the simulation only ever reads ``archive_members``.
 FAKE_TARBALL = b"\x1f\x8b GOFAKE tarball bytes \x00" * 4
@@ -120,7 +120,7 @@ PROFILE_NAME = "Add Go to to system-wide $PATH."
 def canned_fetch(monkeypatch):
     """Replace the control-side tarball fetch with a canned-bytes stub.
 
-    ``files.download`` resolves ``_fetch_url_bytes`` as a module global through
+    ``files.download_url`` resolves ``_fetch_url_bytes`` as a module global through
     ``_fetch_url_verified``, so patching the module attribute redirects the
     fetch and keeps the deploy network-free. The returned list records the URLs
     fetched, in order, which is how the probe gate is asserted: a converged
@@ -468,7 +468,7 @@ async def test_preinstalled_matching_version_downloads_nothing(canned_fetch):
 async def test_staged_tarball_skips_the_write_but_not_the_extract(canned_fetch):
     """The two requests stay independent: a matching archive still extracts.
 
-    ``files.download`` converges on the remote sha1, so the spool-and-install
+    ``files.download_url`` converges on the remote sha1, so the spool-and-install
     pair is skipped, while ``files.unarchive`` has no gate of its own (D6) and
     runs ``tar`` again -- exactly the pair of tasks the role sequences.
     """
@@ -680,7 +680,7 @@ STALE_RERUN_TREE = _spools(_STALE_RERUN_RAW)
 async def test_dry_tree_snapshot(canned_fetch):
     """The one-wave preview parks on the probe: nothing after it is knowable.
 
-    The dry pass also fetches the tarball once -- ``files.download`` materializes
+    The dry pass also fetches the tarball once -- ``files.download_url`` materializes
     control-side to plan -- but writes nothing, which the state assertions of
     :func:`test_dry_pass_writes_nothing` pin.
     """

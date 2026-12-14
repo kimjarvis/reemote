@@ -11,7 +11,7 @@ Supported OSs: Ubuntu, RedHat, Alpine
 | Outputs | none — the deploy returns `None` |
 | Extra deps | none (`reemote[templates]` is not needed — nothing is templated) |
 | Offline test | [`tests/roles/test_kubectl.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_kubectl.py) |
-| Factory | plain (non-`async`) — the runner calls `kubectl(v)`; the binary fetch lives *inside* `files.download`, not in a `control` barrier |
+| Factory | plain (non-`async`) — the runner calls `kubectl(v)`; the binary fetch lives *inside* `files.download_url`, not in a `control` barrier |
 
 `kubectl` installs [kubectl](https://dl.k8s.io/), the Kubernetes
 command-line tool, on Ubuntu, RedHat and Alpine hosts: the version-pinned
@@ -38,12 +38,12 @@ The role's tasks map onto reemote operations and barriers:
 | `ansible_facts.architecture` → `kubectl_arch_map[...]` | `yield fact(server.Arch)` + `arch_for` | barrier |
 | `kubectl_checksums[ver]["linux"][arch]` (a 4,300-line default) | `LINUX_CHECKSUMS` (recent releases) + the `checksums` var, `resolve_checksum` fail-fast | deviation (D4) |
 | `file: path={{ kubectl_install_dir }} state: directory mode: '755'` + `become` | `files.directory(install_dir, mode="0755", sudo=…)` | covered |
-| `get_url: url=… dest=… checksum=sha256:… mode: '755'` + `become` | `files.download(url, dest, mode, checksum, sudo=…)` | deviation (D2) |
+| `get_url: url=… dest=… checksum=sha256:… mode: '755'` + `become` | `files.download_url(url, dest, mode, checksum, sudo=…)` | deviation (D2) |
 | `file: src=… dest=… state: link` + `become` | `files.link(path, target, sudo=…)` | covered |
 | `handlers/main.yml` | empty upstream — no checkpoint, no handler | n/a |
 | `test.yml` smoke (`kubectl version`) | outside the role body upstream too | scoped out |
 
-The migration surfaced **no new library gaps**: `files.download` (issue #20,
+The migration surfaced **no new library gaps**: `files.download_url` (issue #20,
 binary path #23) is the checksum-verified `get_url` equivalent, and the
 `fact` barrier carries the architecture read that used to come from Ansible's
 implicit fact gathering.
@@ -57,7 +57,7 @@ pip install reemote          # or: uv add reemote
 No `reemote[templates]` — the role renders nothing; the URL, the version-
 suffixed destination and the link name are plain f-strings.
 
-The binary is fetched **control-side** by `files.download`, so the control
+The binary is fetched **control-side** by `files.download_url`, so the control
 machine needs outbound HTTPS to `dl.k8s.io` (or the configured mirror); the
 host downloads nothing. SSH access to each target-family host with a
 passwordless escalation tool (or a `privilege` section in the inventory): every
@@ -165,7 +165,7 @@ One deploy, exactly two waves on every non-dry pass:
 | Wave | Item | Why |
 | --- | --- | --- |
 | 0 | `fact(server.Arch)` | the role's `ansible_facts.architecture` read — the one barrier; its answer feeds `arch_for` and `resolve_checksum`, both fail-fast |
-| 1 | `files.directory` + `files.download` + `files.link` requests | the role's three tasks in task order; the body ends, so the wave closes with the stream |
+| 1 | `files.directory` + `files.download_url` + `files.link` requests | the role's three tasks in task order; the body ends, so the wave closes with the stream |
 
 The wave count does not move with the host: fresh and converged passes both
 run two waves, and a dry pass parks after wave 0. There is **no checkpoint
@@ -243,7 +243,7 @@ line.
 | # | Deviation | Why |
 | --- | --- | --- |
 | D1 | The `include_vars` OS dispatch freezes to the Linux path: the `vars/Windows.yml` branch (with its `.exe` names) and the darwin table half are statically skipped, and `kubectl_os`/`kubectl_bin` stay module constants rather than variables | reemote drives Linux hosts only, every family the inventory schema allows (`Ubuntu`, `RedHat`, `Alpine` via `TARGET_FAMILIES`) is a target, and the tasks are family-agnostic `files` operations |
-| D2 | The binary is fetched **control-side** by `files.download` (verified, then spool-installed) | `get_url` downloads on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress to the mirror and the host downloads nothing |
+| D2 | The binary is fetched **control-side** by `files.download_url` (verified, then spool-installed) | `get_url` downloads on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress to the mirror and the host downloads nothing |
 | D3 | Idempotence is content-only: a converged pass re-fetches the URL control-side to compare, and a pure permission drift on the installed binary is not re-applied | the install read-back short-circuits on matching content, as `get_url`'s own checksum comparison does; the pin makes the repeated fetch deterministic |
 | D4 | The checksum table ships only the recent Linux releases (`LINUX_CHECKSUMS`, v1.36.x/v1.37.x); `checksums` extends or overrides it, and an unshipped version with no override raises `ValueError` before any fetch | the role's own default is a 4,300-line generated table; embedding the corpus is neither reviewable nor hashable-friendly, and the fail-fast reproduces Ansible's undefined-key error on `kubectl_checksums[ver]` |
 | D5 | `kubectl_arch_map` freezes to `ARCH_MAP` (it was an overridable default); an unmapped `uname -m` raises | the map is upstream metadata, not a tuning knob; inventing a URL for an unmapped architecture is the one outcome the role never produced |
