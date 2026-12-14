@@ -165,35 +165,43 @@ view.
 
 The operation example for [`uv.packages`](../../modules/uv.md): the `uv pip`
 counterpart of `pip.packages`, it installs, upgrades or removes packages given
-as bare names or `<pkg>==<version>` pins. The script assumes uv is already
-provisioned, bootstraps a venv at `/tmp/reemote-uv-example-packages-venv` with a short
-`uv.venv` deploy, then yields the same install of `six==1.16.0` twice and the
-same removal twice — all four naming that venv, none of them guarded by a
-`when` predicate: prepare plans all four as changes, while apply runs the first
-install, reports the second as a no-op against the fresh per-step `Packages`
-cache, then removes
-the package and no-ops the repeat; a final `uv.venv` deploy (in a `finally`, so
-it runs even when the run fails) removes the venv — a self-restoring cycle. A
-pinned request is present only when an installed version satisfies the pin —
-verbatim for a literal one, or by `fnmatch` for a wildcard like `six==1.16.*`
-(issue #82, mirroring `apt.packages` #41, `dnf.packages` #80 and
-`pip.packages`/`apk.packages` #81), the `==1.16.*` token riding through
-shell-quoted with no translation — an unpinned one at any version, and unlike
-`pip.packages` a request and a fact entry
-meet at the lowercased name alone (uv prints canonical names, so no PEP 503
-folding); removal feeds `uv pip uninstall` bare names, and every command keeps
-`--no-progress`. Scoping is not a stylistic choice here: uv reads its fallback
-interpreter but refuses to install into one (exit 2, "No virtual environment
-found ... or pass `--system`", verified on uv 0.12.21), so the unscoped form
-cannot mutate anything on the demo host. `venv=` names the environment onto
-uv's `--python` on both the `Packages` read and every command; the venv must
-pre-exist the prepare read, which is why it is bootstrapped before `run` and
-not inside the deploy (`uv_packages_venv.py` below builds its venv inside a
-`run_waves` deploy, where each step lands before the next is planned); the
-change is unprivileged. No request carries a `when` guard, so plan and log show
-four lines per host rather than a `[skipped: when guard ...]` one: the same
-`uv pip` commands address the same writable `/tmp` venv on the Alpine, Ubuntu
-and RedHat demo hosts alike once uv has been provisioned.
+as bare names or `<pkg>==<version>` pins, applies a `requirements` file and
+forwards free-form `extra_args`. The script assumes uv is already provisioned,
+bootstraps a venv at `/tmp/reemote-uv-example-packages-venv` with a short
+`uv.venv` deploy and stages `/tmp/reemote-uv-example-packages-requirements.txt`
+(holding `packaging==25.0`) with `files.install`; it then yields seven
+requests, none guarded by a `when` predicate, each naming that venv and
+`extra_args="--no-cache"`: the pinned `six==1.16.0` install twice, the
+requirements install, the unpinned `six` upgrade with `latest=True`, the
+unpinned `six` removal twice, and the requirements removal. Prepare plans the
+install pair as changes while `Packages` reports six absent, while apply runs
+the first, reports the second as a no-op against the fresh per-step cache,
+always builds the stateless `UvPipRequirementsCommand` for the file, and
+resolves `latest=True` against the fresh listing as `UvPipUpgradeCommand`; the
+removal pair then lands and no-ops. A `cleanup` deploy in a `finally` removes
+the venv (`uv.venv present=False`) and the staged file (`files.file
+present=False`) — a self-restoring cycle — and `--check` probes both read-only
+instead of bootstrapping. A pinned request is present only when an installed
+version satisfies the pin — verbatim for a literal one, or by `fnmatch` for a
+wildcard like `six==1.16.*` (issue #82, mirroring `apt.packages` #41,
+`dnf.packages` #80 and `pip.packages`/`apk.packages` #81), the `==1.16.*`
+token riding through shell-quoted with no translation — an unpinned one at any
+version, and unlike `pip.packages` a request and a fact entry meet at the
+lowercased name alone (uv prints canonical names, so no PEP 503 folding);
+`latest=True` upgrades only installed unpinned packages, removal feeds `uv pip
+uninstall` bare names, and every command keeps `--no-progress`. Scoping is not
+a stylistic choice here: uv reads its fallback interpreter but refuses to
+install into one (exit 2, "No virtual environment found ... or pass
+`--system`", verified on uv 0.12.21), so the unscoped form cannot mutate
+anything on the demo host. `venv=` names the environment onto uv's `--python`
+on both the `Packages` read and every command; the venv must pre-exist the
+prepare read, which is why it is bootstrapped before `run` and not inside the
+deploy (`uv_packages_venv.py` below builds its venv inside a `run_waves`
+deploy, where each step lands before the next is planned); the change is
+unprivileged. No request carries a `when` guard, so plan and log show seven
+lines per host rather than a `[skipped: when guard ...]` one: the same `uv pip`
+commands address the same writable `/tmp` venv on the Alpine, Ubuntu and RedHat
+demo hosts alike once uv has been provisioned.
 
 ::: uv_packages_op
     options:
@@ -240,20 +248,24 @@ so even a failed wave leaves the shared hosts clean and a rerun starts pristine.
 
 The operation example for [`uv.pythons`](../../modules/uv.md): one `uv python
 install`/`uv python uninstall` command per version. The script requests the newest
-`3.13` twice with `latest=True`, then removes `3.13` twice to show convergence,
-assuming uv is already provisioned and running unguarded on every inventory host. Where
-pyinfra keys its normal comparison on the exact version string -- so a `"3.13"`
-request never matches an installed `"3.13.4"` and reinstalls forever -- reemote
-compares dotted components, so `3.13` converges once any `3.13.*` interpreter is
+`3.13` twice with `latest=True`, removes `3.13` twice to show convergence, then
+names `managed=False` for `3.13` — satisfied by a system interpreter where one
+exists, otherwise installing uv-managed `3.13` — and finishes with a
+managed-default removal so a system-only interpreter stays untouched and the
+managed build the example installed is removed. It assumes uv is already
+provisioned and runs unguarded on every inventory host. Where pyinfra keys its
+normal comparison on the exact version string -- so a `"3.13"` request never
+matches an installed `"3.13.4"` and reinstalls forever -- reemote compares
+dotted components, so `3.13` converges once any `3.13.*` interpreter is
 present. `latest=True` instead reads `AvailablePythons` and resolves the newest
 matching CPython with PEP 440 ordering (`3.13.10` after `3.13.9`, a final after
 its prereleases), then installs that exact patch -- not `uv python upgrade`. An
 older managed patch therefore upgrades, the repeat no-ops against fresh state,
 and removal ignores `latest`. `managed=True` (the default) counts only entries
 the `Pythons` fact flagged uv-managed; `managed=False` also accepts system
-interpreters. Installs write to uv's own download
-directory and are unprivileged. The unguarded run is safe because uv never needs
-the distribution's interpreter: it downloads a managed build of its own, and the
+interpreters. Installs write to uv's own download directory and are
+unprivileged. The unguarded run is safe because uv never needs the
+distribution's interpreter: it downloads a managed build of its own, and the
 musl Alpine host and the glibc Ubuntu and Enterprise Linux hosts accept the very
 same install/uninstall pair (verified live).
 
@@ -265,27 +277,28 @@ same install/uninstall pair (verified live).
 
 The operation example for [`uv.tools`](../../modules/uv.md): one `uv tool
 install`/`uv tool uninstall` command per tool. The script installs `ruff==0.8.4`
-twice and removes it twice (feeding uninstall the bare `ruff` name), assuming uv
-is already provisioned and running unguarded on every inventory host — the same
-commands address the connecting user's own uv tool directory on all three
-families. Presence is dict membership for a bare name, not a truthy version: a
-tool installed from a local path or git URL
-carries `version=None` yet is installed, so a bare name matching it converges —
-where pyinfra discarded such a versionless header and reinstalled forever. A
-`<pkg>==<version>` pin is present only when an installed version satisfies it —
-verbatim for a literal pin or by `fnmatch` for a wildcard one such as `ruff==0.*`
-(issue #82, the `uv.packages` gate mirrored) — and a pin is never satisfied by a
-versionless `None` header. `latest=True` upgrades an installed unpinned tool with
-`uv tool install --upgrade` (a pinned tool, wildcard or not, stays out of that
-set).
-`python=` and `with_packages=` declare the tool's isolated environment (uv's
-`--python` and its repeatable `--with`), riding on the install and the upgrade but
-never the uninstall; because the gathered fact reports neither, changing only
-them does not reinstall a tool already at the requested version — `latest=True`
-or a removal converges on that drift. The script installs plain `ruff` rather
-than demoing the flags, which would download a pinned interpreter on the shared
-host. Installing links executables into the user's uv tool bin directory and is
-unprivileged.
+twice with `python="3.13"` and `with_packages=("packaging==25.0",)`, upgrades
+unpinned `ruff` with `latest=True` carrying both flags, removes the unpinned
+tool twice (feeding uninstall the bare `ruff` name), and — only on hosts whose
+pre-run `Pythons` read showed no uv-managed 3.13 — removes the managed 3.13
+that `--python 3.13` may have downloaded. It assumes uv is already provisioned
+and runs unguarded on every inventory host — the same commands address the
+connecting user's own uv tool directory on all three families. Presence is dict
+membership for a bare name, not a truthy version: a tool installed from a local
+path or git URL carries `version=None` yet is installed, so a bare name
+matching it converges — where pyinfra discarded such a versionless header and
+reinstalled forever. A `<pkg>==<version>` pin is present only when an installed
+version satisfies it — verbatim for a literal pin or by `fnmatch` for a
+wildcard one such as `ruff==0.*` (issue #82, the `uv.packages` gate mirrored) —
+and a pin is never satisfied by a versionless `None` header. `latest=True`
+upgrades an installed unpinned tool with `uv tool install --upgrade` (a pinned
+tool, wildcard or not, stays out of that set). `python=` and `with_packages=`
+declare the tool's isolated environment (uv's `--python` and its repeatable
+`--with`), riding on the install and the upgrade but never the uninstall;
+because the gathered fact reports neither, changing only them does not reinstall
+a tool already at the requested version — `latest=True` or a removal converges
+on that drift. Installing links executables into the user's uv tool bin
+directory and is unprivileged.
 
 ::: uv_tools_op
     options:
@@ -355,21 +368,25 @@ helper's teardown removes those pairs.
 
 The operation example for [`uv.venv`](../../modules/uv.md): create (and, with
 `present=False`, remove) a virtualenv with `uv venv`, idempotent on a private
-existence probe. The script creates `/tmp/reemote-uv-example-venv` with
-`seed=True` and `python="3.13"` twice and removes it twice, assuming uv is
-already provisioned and running unguarded on every inventory host. It first
-gathers `Pythons` to decide cleanup eligibility: only a host that had no
-uv-managed Python 3.13 before the run gets the final `uv.pythons` removal, so a
-pre-existing managed 3.13 is preserved while an interpreter the create
-downloaded is removed. `path` is the venv directory throughout — the probe, the
-create and the `rm -rf` removal all point at it — correcting pyinfra's own
-`.venv/bin/activate`-versus-create-at-`<path>` mismatch;
+existence probe. The script creates `/tmp/reemote-uv-example-venv` twice and
+removes it twice with `seed=True`, `python="3.13"`, `link_mode="copy"`,
+`site_packages=True` and `extra_args="--no-cache"`, then exercises the mutually
+exclusive `allow_existing` and `clear_existing` flags on their own `/tmp` paths
+(`/tmp/reemote-uv-example-venv-allow` and
+`/tmp/reemote-uv-example-venv-clear`), creating and removing each again,
+assuming uv is already provisioned and running unguarded on every inventory
+host. It first gathers `Pythons` to decide cleanup eligibility: only a host
+that had no uv-managed Python 3.13 before the run gets the final `uv.pythons`
+removal, so a pre-existing managed 3.13 is preserved while an interpreter the
+create downloaded is removed. `path` is the venv directory throughout — the
+probe, the create and the `rm -rf` removal all point at it — correcting
+pyinfra's own `.venv/bin/activate`-versus-create-at-`<path>` mismatch;
 `allow_existing`/`clear_existing` are mutually exclusive and rejected, with an
-empty `path`, before the fact read. The venv sits in the user's own `/tmp` path,
-so the cycle is unprivileged and restores the venv path. A host whose system
+empty `path`, before the fact read. The venvs sit in the user's own `/tmp`
+paths, so the cycle is unprivileged and self-restoring. A host whose system
 interpreter is not 3.13 does not fail: uv downloads its own managed 3.13 build
-first, which was verified live on the musl (Alpine) and glibc (Ubuntu, Enterprise
-Linux) demo hosts alike.
+first, which was verified live on the musl (Alpine) and glibc (Ubuntu,
+Enterprise Linux) demo hosts alike.
 
 ::: uv_venv
     options:

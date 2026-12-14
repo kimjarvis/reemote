@@ -41,9 +41,14 @@ The script yields the *same* latest request twice to show convergence: when an
 older ``3.13`` is present, apply installs the newest patch and reports the second
 request as a no-op against the fresh per-step fact cache; when the newest patch
 is already present, both are no-ops. It then removes ``3.13`` twice, the second
-removal converging after the first. Installing and then removing the interpreter
-restores a host where the example installed it; the removal is unconditional, so
-on a host that already had a managed 3.13 it removes that interpreter too.
+removal converging after the first. Next it issues a ``managed=False`` request
+for ``3.13``: where a system 3.13 interpreter already satisfies it the request
+is a no-op, otherwise it installs uv-managed 3.13; a final managed-default
+removal then deletes only a uv-managed interpreter, leaving a system-only 3.13
+untouched and restoring the host where the ``managed=False`` request installed
+one. Installing and then removing the interpreter restores a host where the
+example installed it; the earlier removal is unconditional, so on a host that
+already had a managed 3.13 it removes that interpreter too.
 
 Each version rides through to the shell shell-quoted (``uv python install
 --no-progress 3.13`` for a normal request, or the resolved patch for ``latest``),
@@ -56,7 +61,7 @@ inventory holds -- the Alpine host, both RedHat hosts and the Ubuntu one
 -- because uv downloads a managed build of its own on each, whatever the
 distribution ships: the musl Alpine host and the glibc Ubuntu and Enterprise
 Linux hosts accept the very same ``uv python install 3.13``/``uv python
-uninstall 3.13`` pair. Plan and log therefore show four lines per host instead of
+uninstall 3.13`` pair. Plan and log therefore show six lines per host instead of
 a ``[skipped: when guard ...]`` one, and no host is skipped.
 
 This example assumes uv is already provisioned on every host: run the standalone
@@ -115,11 +120,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     ``3.13`` unless that exact patch is already managed by uv; the second carries
     the same arguments and is a no-op in the apply phase once the first download
     landed it. The third removes the interpreter again (``present=False``) and the
-    fourth is its no-op repeat, leaving uv's download directory as found so the
-    shared-host sweep is not polluted. ``latest`` is ignored for removal.
+    fourth is its no-op repeat. The fifth names ``managed=False``, so it counts
+    every interpreter on the host: a system 3.13 satisfies it and plans nothing,
+    while a host without one gets uv-managed 3.13 installed. The sixth removes
+    the managed interpreter again under the default ``managed=True`` filter, so a
+    system-only 3.13 is left untouched and the shared host ends as found.
 
-    uv installs to its own per-user download directory on every family, so no
-    request needs elevation.
+    ``latest`` is ignored for removal. uv installs to its own per-user download
+    directory on every family, so no request needs elevation.
     """
     yield op(
         uv.pythons,
@@ -142,6 +150,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         uv.pythons,
         name="Re-run removal (no-op)",
+        versions=VERSIONS,
+        present=False,
+    )
+    yield op(
+        uv.pythons,
+        name="Install 3.13 unless a system interpreter satisfies it (managed=False)",
+        versions=VERSIONS,
+        managed=False,
+    )
+    yield op(
+        uv.pythons,
+        name="Remove the managed Python 3.13 again",
         versions=VERSIONS,
         present=False,
     )

@@ -38,14 +38,19 @@ the removed interpreter is one this example caused to exist.
 ``uv venv <path>`` create and the ``rm -rf <path>`` removal all point at the same
 location -- which corrects pyinfra's own mismatch (it keyed existence on
 ``<path>/.venv/bin/activate`` yet created the venv *at* ``<path>``). The create
-here passes ``seed=True`` (bootstrap ``pip`` into the venv) and a base
-``python="3.13"``, rendered as ``uv venv --seed --python 3.13 <path>``. A host
-whose system interpreter is not 3.13 does not fail: uv downloads its own managed
-3.13 build first, which was verified live on the musl (Alpine) and glibc
-(Ubuntu, Enterprise Linux) demo hosts alike.
-``allow_existing`` and ``clear_existing`` are mutually exclusive and, together
-with an empty ``path``, are rejected before the fact read so a bad request fails
-without an SSH round trip; neither is used here.
+here passes ``seed=True`` (bootstrap ``pip`` into the venv), a base
+``python="3.13"``, ``link_mode="copy"``, ``site_packages=True`` and
+``extra_args="--no-cache"``, rendered as ``uv venv --seed --link-mode copy
+--system-site-packages --python 3.13 --no-cache <path>``. A host whose system
+interpreter is not 3.13 does not fail: uv downloads its own managed 3.13 build
+first, which was verified live on the musl (Alpine) and glibc (Ubuntu,
+Enterprise Linux) demo hosts alike. ``allow_existing`` and ``clear_existing``
+are mutually exclusive: each is exercised on its own separate ``/tmp`` path
+(``allow_existing`` on ``/tmp/reemote-uv-example-venv-allow``,
+``clear_existing`` on ``/tmp/reemote-uv-example-venv-clear``), each created and
+removed again in the same deploy. The mutual exclusion, like an empty ``path``,
+is rejected before the fact read so a bad request fails without an SSH round
+trip.
 
 The venv lives in the SSH user's own writable ``/tmp`` path, so both the create
 and the removal are unprivileged on every family -- no request carries ``sudo``
@@ -55,12 +60,12 @@ root-owned parent instead).
 No request carries a ``when`` guard: the deploy runs on every host the supplied
 inventory holds -- the Alpine host, both RedHat hosts and the Ubuntu one
 -- because ``uv venv`` is the same command on all three families and the ``/tmp``
-path it names is writable for every SSH user. Plan and log therefore show four
+path it names is writable for every SSH user. Plan and log therefore show eight
 lines per host where a managed Python 3.13 already existed (it is preserved) and
-five where the cleanup request is built, instead of a ``[skipped: when guard
-...]`` one. Every host really runs the create and the removal; the cleanup runs
-only where the create may have downloaded the managed 3.13, so a pre-existing
-managed interpreter is never deleted.
+nine where the cleanup request is built, instead of a ``[skipped: when guard
+...]`` one. Every host really runs all four create/remove cycles; the cleanup
+runs only where the create may have downloaded the managed 3.13, so a
+pre-existing managed interpreter is never deleted.
 
 This example assumes uv is already provisioned on every host: run the standalone
 ``provision_uv.py --inventory inventory.json --present True`` first. The
@@ -109,8 +114,18 @@ from provision_uv import inventory_parser
 # kwargs stay hashable and identical across the two phases.
 VENV_PATH = "/tmp/reemote-uv-example-venv"
 
+# Separate paths for the mutually exclusive ``allow_existing`` and
+# ``clear_existing`` creates, each removed again in the same deploy so the
+# shared host is left as found.
+ALLOW_VENV_PATH = "/tmp/reemote-uv-example-venv-allow"
+CLEAR_VENV_PATH = "/tmp/reemote-uv-example-venv-clear"
+
 # The base interpreter to build the venv from, passed as ``uv venv --python``.
 BASE_PYTHON = "3.13"
+
+# Free-form arguments appended unquoted to the main create -- the global
+# ``--no-cache`` flag exercises ``extra_args`` on the create command.
+VENV_EXTRA_ARGS = "--no-cache"
 
 
 def _has_managed_python(pythons: list[PythonInfo]) -> bool:
@@ -138,17 +153,21 @@ def make_deploy(
         """Create the venv -- twice, to show idempotence -- then remove it.
 
         The first request creates the venv where the existence probe finds
-        none; the second carries the same arguments and is a no-op in the apply
+        none, with ``seed``, ``link_mode``, ``site_packages`` and ``extra_args``
+        set; the second carries the same arguments and is a no-op in the apply
         phase once the first created it. The third removes the whole tree again
         (``present=False``) and the fourth is its no-op repeat, leaving the venv
-        path as found so the shared-host sweep is not polluted.
+        path as found so the shared-host sweep is not polluted. The next four
+        exercise the mutually exclusive ``allow_existing`` and ``clear_existing``
+        flags on their own paths -- create then remove each -- so every ``uv
+        venv`` option is built at apply.
 
-        Only a host in *cleanup_hosts* gets the fifth request, which removes the
+        Only a host in *cleanup_hosts* gets the ninth request, which removes the
         uv-managed Python 3.13 the create may have downloaded (``uv venv
         --python 3.13`` fetches one where the system lacks it). A host that
         already had a managed 3.13 before the run keeps it.
 
-        The venv sits in the user's own ``/tmp`` path on every family, so no
+        The venvs sit in the user's own ``/tmp`` paths on every family, so no
         request needs elevation.
         """
         yield op(
@@ -157,6 +176,9 @@ def make_deploy(
             path=VENV_PATH,
             python=BASE_PYTHON,
             seed=True,
+            link_mode="copy",
+            site_packages=True,
+            extra_args=VENV_EXTRA_ARGS,
         )
         yield op(
             uv.venv,
@@ -164,6 +186,9 @@ def make_deploy(
             path=VENV_PATH,
             python=BASE_PYTHON,
             seed=True,
+            link_mode="copy",
+            site_packages=True,
+            extra_args=VENV_EXTRA_ARGS,
         )
         yield op(
             uv.venv,
@@ -175,6 +200,32 @@ def make_deploy(
             uv.venv,
             name="Re-run removal (no-op)",
             path=VENV_PATH,
+            present=False,
+        )
+        yield op(
+            uv.venv,
+            name="Create the venv with allow_existing",
+            path=ALLOW_VENV_PATH,
+            python=BASE_PYTHON,
+            allow_existing=True,
+        )
+        yield op(
+            uv.venv,
+            name="Remove the allow_existing venv again",
+            path=ALLOW_VENV_PATH,
+            present=False,
+        )
+        yield op(
+            uv.venv,
+            name="Create the venv with clear_existing",
+            path=CLEAR_VENV_PATH,
+            python=BASE_PYTHON,
+            clear_existing=True,
+        )
+        yield op(
+            uv.venv,
+            name="Remove the clear_existing venv again",
+            path=CLEAR_VENV_PATH,
             present=False,
         )
         if host.name in cleanup_hosts:

@@ -1207,7 +1207,7 @@ def test_uv_venv_create_command_renders_bare_path():
 
 def test_uv_venv_create_command_renders_flags_in_pyinfra_order():
     """The flags render in pyinfra's own order -- ``--allow-existing`` /
-    ``--clear``, ``--seed``, ``--link-mode``, ``--site-packages``,
+    ``--clear``, ``--seed``, ``--link-mode``, ``--system-site-packages``,
     ``--python`` -- then extra args, then the path."""
     cmd = UvVenvCreateCommand(
         path="/srv/app/.venv",
@@ -1217,7 +1217,7 @@ def test_uv_venv_create_command_renders_flags_in_pyinfra_order():
         site_packages=True,
     )
     assert cmd.shell() == (
-        "uv venv --seed --link-mode symlink --site-packages"
+        "uv venv --seed --link-mode symlink --system-site-packages"
         " --python python3.12 /srv/app/.venv"
     )
     clear = UvVenvCreateCommand(path="/v", clear_existing=True)

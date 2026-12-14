@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install and remove uv-managed packages with ``uv pip install``/``uninstall``.
+"""Install, upgrade and remove uv-managed packages with ``uv pip``.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport** (asyncssh):
@@ -14,8 +14,9 @@ two-phase execution model end to end over a **real SSH transport** (asyncssh):
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, none of them guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it
-   (``--check`` is read-only: it never bootstraps or removes the venv and
-   stops after the plan, or reports that the example venv is absent).
+   (``--check`` is read-only: it never bootstraps or removes the venv or the
+   staged requirements file, and stops after the plan, or reports that the
+   example setup is absent).
 
 Unlike the pytest suite -- which injects ``SimulatedHost`` via ``run``'s
 ``host_factory`` and never touches the network -- this example uses the
@@ -25,33 +26,47 @@ closes those connections when it finishes.
 
 ``uv.packages`` is reemote's port of pyinfra's ``uv.packages``: it installs,
 upgrades or removes Python packages given as bare names or ``<pkg>==<version>``
-pins, or applies a ``requirements`` file. The operation is idempotent on the
-``uv.Packages`` fact (``uv pip list --format json``): a pinned request is
-present only when an installed version satisfies the pin -- verbatim for a
-literal one, or by ``fnmatch`` for a wildcard such as ``six==1.16.*`` (issue
-#82, mirroring ``apt.packages``' #41, ``dnf.packages``' #80 and
-``pip.packages``/``apk.packages``' #81) -- an unpinned one when the
+pins, applies a ``requirements`` file, and forwards free-form ``extra_args``.
+The operation is idempotent on the ``uv.Packages`` fact (``uv pip list --format
+json``): a pinned request is present only when an installed version satisfies
+the pin -- verbatim for a literal one, or by ``fnmatch`` for a wildcard such as
+``six==1.16.*`` (issue #82, mirroring ``apt.packages``' #41, ``dnf.packages``'
+#80 and ``pip.packages``/``apk.packages``' #81) -- an unpinned one when the
 name is installed at any version, and a request and a fact entry meet at the
 *lowercased* name (uv prints each distribution's canonical name, so there is no
-PEP 503 folding here as ``pip.packages`` does). The script yields the *same*
-install request twice and the *same* removal request twice to show that
-idempotence across the two phases: prepare plans both halves of each pair as
-changes (nothing is sent yet), while apply runs the first and reports the
-second as a no-op, because the fresh per-step fact cache re-reads the listing
-against the updated state. Installing, removing and finally deleting the whole
-venv makes the example *self-restoring*: it leaves the host as it found it,
-which matters because ``run_examples.py`` sweeps every example over the same
+PEP 503 folding here as ``pip.packages`` does). ``requirements`` is stateless:
+the operation always yields its ``-r`` command first, install when ``present``
+and uninstall when not. ``latest=True`` upgrades every installed, unpinned
+package with ``uv pip install --upgrade``; a pin (literal or wildcard) stays
+out of that set. The script yields the *same* pinned install request twice and
+the *same* unpinned removal request twice to show idempotence across the two
+phases: prepare plans both halves of the install pair as changes (nothing is
+sent yet) and plans nothing for the removal pair, while apply runs each pair's
+first and reports its second as a no-op, because the fresh per-step fact cache
+re-reads the listing against the updated state. Between them
+it installs the staged requirements file, upgrades unpinned ``six`` with
+``latest=True``, and removes the file's packages again, so every descriptor of
+the family -- install, upgrade, remove and requirements -- is built at apply.
+Installing, removing, deleting the staged requirements file and finally deleting
+the whole venv make the example *self-restoring*: it leaves the host as it found
+it, which matters because ``run_examples.py`` sweeps every example over the same
 shared hosts.
 
 The pinned ``six==1.16.0`` rides through to the shell exactly as spelled
 (``uv pip install --no-progress --python /tmp/reemote-uv-example-packages-venv
-six==1.16.0``, then ``uv pip uninstall --no-progress
---python /tmp/reemote-uv-example-packages-venv six`` -- removal feeds uv *bare
-names*, since ``uv pip uninstall`` rejects ``==`` requirement tokens); a
-wildcard pin such as ``six==1.16.*`` rides through quoted the same way, with no
-translation, since PEP 440's prefix is uv's own spelling. Every command keeps
-pyinfra's ``--no-progress`` so uv never repaints a progress bar into captured
-stdout.
+--no-cache six==1.16.0``, then ``uv pip uninstall --no-progress
+--python /tmp/reemote-uv-example-packages-venv --no-cache six`` -- removal feeds
+uv *bare names*, since ``uv pip uninstall`` rejects ``==`` requirement tokens);
+``extra_args="--no-cache"`` is appended unquoted to every command, including the
+``-r`` requirements install and uninstall. A wildcard pin such as ``six==1.16.*``
+would ride through quoted the same way, with no translation, since PEP 440's
+prefix is uv's own spelling. Every command keeps pyinfra's ``--no-progress`` so
+uv never repaints a progress bar into captured stdout. The upgrade request names
+the unpinned ``six``: prepare sees six absent from the pre-deployment listing and
+plans it as an install, while apply's fresh fact cache sees the installed package
+and builds ``UvPipUpgradeCommand`` (``uv pip install --upgrade --no-progress
+--python ... --no-cache six``); removal also names the unpinned ``six`` so it
+still matches if the upgrade moved it past the ``1.16.0`` pin.
 
 Which environment uv manages is a choice rather than an inference, and on this
 host the unscoped form cannot mutate anything: uv reads its fallback
@@ -64,15 +79,18 @@ environment's root directory, ``venv=PACKAGES_VENV``, passed as uv's
 ``Packages`` read *and* to every command, so the listing the operation compares
 against is the very environment it mutates. That venv must exist before
 ``run`` gathers facts, since ``uv pip list --python <missing>`` exits 2 on the
-target and the prepare read would fail -- so ``main`` bootstraps it with a
-short ``uv.venv`` deploy before the main run and removes it again with a
-cleanup deploy when the run is done. ``--check`` never creates or removes that
-venv: it probes the venv with a dry bootstrap plan, and only when every host
-already has it does it print the scoped deploy plan; otherwise it reports the
-hosts where the venv is absent and returns. The sibling ``uv_venv.py`` covers creation
-on its own, and ``uv_packages_venv.py`` joins the two on real hosts -- it creates
-the venv and then drives the scoped request on ``run_waves``, so every step
-lands before the next one is planned. Installing
+target and the prepare read would fail -- so ``main`` bootstraps it with a short
+deploy before the main run (``uv.venv`` plus a ``files.install`` staging
+``/tmp/reemote-uv-example-packages-requirements.txt`` from the inline
+``REQUIREMENTS_CONTENT``, unprivileged in the user's ``/tmp``) and removes both
+again with a cleanup deploy (``uv.venv present=False`` and
+``files.file present=False``) when the run is done. ``--check`` never creates or
+removes that setup: it probes it with a dry bootstrap plan, and only when every
+host already has both does it print the scoped deploy plan; otherwise it reports
+the hosts where the setup is absent and returns. The sibling ``uv_venv.py``
+covers creation on its own, and ``uv_packages_venv.py`` joins the two on real
+hosts -- it creates the venv and then drives the scoped request on
+``run_waves``, so every step lands before the next one is planned. Installing
 into a venv under the connecting user's ``/tmp`` is per-user and unprivileged,
 so no request carries ``sudo``; managing the *system* interpreter instead would
 need ``--system`` and root -- ``sudo`` on the Ubuntu and RedHat hosts, ``doas``
@@ -82,7 +100,7 @@ No request carries a ``when`` guard: the deploys run on every host the supplied
 inventory holds -- the Alpine host, both RedHat hosts and the Ubuntu
 one -- because each addresses the same venv through the same ``uv pip`` commands,
 and the ``/tmp`` path it names is writable for every SSH user. Plan and log
-therefore show four lines per host instead of a ``[skipped: when guard ...]``
+therefore show seven lines per host instead of a ``[skipped: when guard ...]``
 one. That is safe only because the hosts are assumed to have uv already
 provisioned: run the standalone ``provision_uv.py --inventory inventory.json
 --present True`` first. The ``Packages`` read is a bare ``uv pip list --format
@@ -109,6 +127,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
     op,
@@ -130,6 +149,21 @@ from provision_uv import inventory_parser
 # kwargs stay hashable and identical in the prepare and apply phases.
 PACKAGES = ("six==1.16.0",)
 
+# The same package unpinned, for the upgrade and removal requests: an upgrade
+# may move six past the pinned version, and removal feeds uv bare names anyway.
+UNPINNED_PACKAGES = ("six",)
+
+# The requirements file staged by ``bootstrap`` and removed by ``cleanup``.
+# Under the connecting user's ``/tmp`` so staging and removal are unprivileged;
+# the content names a package distinct from six so both directions are real.
+REQUIREMENTS_PATH = "/tmp/reemote-uv-example-packages-requirements.txt"
+REQUIREMENTS_CONTENT = "packaging==25.0\n"
+
+# Free-form arguments appended unquoted to every ``uv pip`` command -- the
+# global ``--no-cache`` flag exercises ``extra_args`` on install, upgrade,
+# uninstall and requirements alike.
+EXTRA_ARGS = "--no-cache"
+
 # The venv every request names with ``venv=`` -- created by the ``bootstrap``
 # deploy before the main run gathers facts and removed by ``cleanup`` after it
 # (see the module docstring). Under the connecting user's ``/tmp`` so the whole
@@ -139,27 +173,33 @@ PACKAGES_VENV = "/tmp/reemote-uv-example-packages-venv"
 
 
 def bootstrap(host: Host) -> Generator[OperationRequest]:
-    """Create the example venv with ``uv.venv``.
+    """Create the example venv and stage the requirements file.
 
     The pre-run step the scoped deploy needs: ``uv pip list --python <path>``
     exits 2 on a missing target, so the venv has to exist before the main
     run's prepare phase reads the ``Packages`` fact. ``uv.venv`` is idempotent
-    on its own existence probe, so a sweep that died before cleanup converges
-    without re-creating.
+    on its own existence probe and ``files.install`` on the file's content, so
+    a sweep that died before cleanup converges without re-creating either.
     """
     yield op(
         uv.venv,
         name="Create the example venv",
         path=PACKAGES_VENV,
     )
+    yield op(
+        files.install,
+        name="Stage the requirements file",
+        content=REQUIREMENTS_CONTENT,
+        dest=REQUIREMENTS_PATH,
+    )
 
 
 def cleanup(host: Host) -> Generator[OperationRequest]:
-    """Remove the example venv again -- the ``present=False`` direction.
+    """Remove the example venv and requirements file again.
 
-    ``uv.venv`` removal is the whole-tree ``rm -rf`` and is itself idempotent
-    (absent path, no change), so the shared host is left exactly as found even
-    if the venv never got created.
+    ``uv.venv`` removal is the whole-tree ``rm -rf`` and ``files.file``
+    removal is ``rm -f``; both are idempotent (absent path, no change), so the
+    shared host is left exactly as found even if the setup never got created.
     """
     yield op(
         uv.venv,
@@ -167,21 +207,32 @@ def cleanup(host: Host) -> Generator[OperationRequest]:
         path=PACKAGES_VENV,
         present=False,
     )
+    yield op(
+        files.file,
+        name="Remove the example requirements file",
+        path=REQUIREMENTS_PATH,
+        present=False,
+    )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install the package -- twice, to show idempotence -- then remove it.
+    """Install, upgrade and remove packages, with a requirements file.
 
     Branch-free, so the request sequence is identical in the prepare and apply
     phases (a branch on a mutable fact would raise DeterminismError). Every
-    request names ``venv=PACKAGES_VENV``, so the ``Packages`` read and the
-    ``uv pip`` commands all address the bootstrap-created environment. The
-    first request installs whatever pin the ``Packages`` listing does not carry
-    yet; the second carries the same arguments and is a no-op in the apply
-    phase once the first install landed it. The third removes the package again
-    (``present=False``) and the fourth is its no-op repeat; the venv itself
-    leaves with the ``cleanup`` run, leaving the environment as found so the
-    shared-host example sweep is not polluted.
+    request names ``venv=PACKAGES_VENV`` and ``extra_args=EXTRA_ARGS``, so the
+    ``Packages`` read and every ``uv pip`` command address the bootstrap-created
+    environment. The first request installs the pinned ``six==1.16.0`` unless the
+    ``Packages`` listing already satisfies it; the second carries the same
+    arguments and is a no-op in apply once the first landed it. The third
+    installs the staged requirements file -- stateless, so its
+    ``UvPipRequirementsCommand`` is always built. The fourth names the unpinned
+    ``six`` with ``latest=True``: prepare sees it absent and plans an install,
+    while apply's fresh fact cache sees the installed package and yields
+    ``UvPipUpgradeCommand``. The fifth and sixth remove the unpinned ``six`` and
+    repeat that removal as a no-op; the last removes the requirements file's
+    packages again. The staged file and the venv itself leave with ``cleanup``,
+    leaving the host as found so the shared-host example sweep is not polluted.
 
     Installing into a venv under the user's ``/tmp`` is unprivileged on every
     family, so no request needs elevation; the *system* interpreter would flag
@@ -193,26 +244,53 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Install six",
         packages=PACKAGES,
         venv=PACKAGES_VENV,
+        extra_args=EXTRA_ARGS,
     )
     yield op(
         uv.packages,
         name="Re-run install (no-op)",
         packages=PACKAGES,
         venv=PACKAGES_VENV,
+        extra_args=EXTRA_ARGS,
+    )
+    yield op(
+        uv.packages,
+        name="Install the requirements file",
+        requirements=REQUIREMENTS_PATH,
+        venv=PACKAGES_VENV,
+        extra_args=EXTRA_ARGS,
+    )
+    yield op(
+        uv.packages,
+        name="Upgrade unpinned six to latest",
+        packages=UNPINNED_PACKAGES,
+        latest=True,
+        venv=PACKAGES_VENV,
+        extra_args=EXTRA_ARGS,
     )
     yield op(
         uv.packages,
         name="Remove six again",
-        packages=PACKAGES,
+        packages=UNPINNED_PACKAGES,
         present=False,
         venv=PACKAGES_VENV,
+        extra_args=EXTRA_ARGS,
     )
     yield op(
         uv.packages,
         name="Re-run removal (no-op)",
-        packages=PACKAGES,
+        packages=UNPINNED_PACKAGES,
         present=False,
         venv=PACKAGES_VENV,
+        extra_args=EXTRA_ARGS,
+    )
+    yield op(
+        uv.packages,
+        name="Remove the requirements file packages",
+        requirements=REQUIREMENTS_PATH,
+        present=False,
+        venv=PACKAGES_VENV,
+        extra_args=EXTRA_ARGS,
     )
 
 
@@ -228,11 +306,12 @@ async def main(argv: list[str] | None = None) -> None:
         print(", ".join(entry["host"] for entry in inventory))
 
         if args.check:
-            # Read-only preview: the uv.venv existence probe and the scoped
-            # Packages read gather facts for real, but no create, install or
-            # removal command is sent. A scoped plan needs the venv to exist
-            # already, so report any host missing it instead of bootstrapping.
-            print("\n== Check (read-only): probing the example venv ==")
+            # Read-only preview: the uv.venv existence probe, the requirements
+            # file read and the scoped Packages read gather facts for real, but
+            # no create, install or removal command is sent. A scoped plan needs
+            # the venv and the requirements file to exist already, so report any
+            # host missing either instead of bootstrapping.
+            print("\n== Check (read-only): probing the example setup ==")
             bootstrap_plans, _, _hosts = await run(inventory, bootstrap, dry=True)
             print("\n== Bootstrap plan (prepare phase, --dry) ==")
             print(format_plan(bootstrap_plans))
@@ -243,7 +322,7 @@ async def main(argv: list[str] | None = None) -> None:
             ]
             if missing:
                 print(
-                    "\nExample venv is absent on "
+                    "\nExample setup (venv or requirements file) is absent on "
                     + ", ".join(missing)
                     + "; skipping the scoped plan (run without --check to create it)."
                 )
@@ -254,11 +333,12 @@ async def main(argv: list[str] | None = None) -> None:
             print(format_plan(plans))
             return
 
-        # Create the example venv before the deploy below can name it: the
-        # prepare-phase ``Packages`` read issues ``--python <path>``, and uv
-        # exits 2 on a missing target (see bootstrap()). Nothing is guarded,
-        # so the venv is created on every host of the inventory.
-        print("\n== Bootstrapping the example venv ==")
+        # Create the example venv and stage the requirements file before the
+        # deploy below can name them: the prepare-phase ``Packages`` read issues
+        # ``--python <path>``, and uv exits 2 on a missing target (see
+        # bootstrap()). Nothing is guarded, so the setup is created on every
+        # host of the inventory.
+        print("\n== Bootstrapping the example setup ==")
         await run(inventory, bootstrap)
 
         ok = False
@@ -279,11 +359,12 @@ async def main(argv: list[str] | None = None) -> None:
             print(format_log(report))
             ok = True
         finally:
-            # Remove the venv whatever happened above -- the shared host must
-            # come back exactly as the sweep found it (see cleanup()). A cleanup
-            # failure must not replace the deploy's own error: print it and exit
-            # non-zero only when the deploy itself succeeded.
-            print("\n== Cleaning up the example venv ==")
+            # Remove the venv and staged requirements file whatever happened
+            # above -- the shared host must come back exactly as the sweep found
+            # it (see cleanup()). A cleanup failure must not replace the
+            # deploy's own error: print it and exit non-zero only when the
+            # deploy itself succeeded.
+            print("\n== Cleaning up the example setup ==")
             try:
                 await run(inventory, cleanup)
             except Exception as exc:

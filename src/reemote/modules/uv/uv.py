@@ -1905,9 +1905,10 @@ class UvVenvCreateCommand(Command):
 
     pyinfra's uv venv builder. Flags render in pyinfra's own order --
     ``--allow-existing``/``--clear`` (mutually exclusive, validated by the
-    operation), ``--seed``, ``--link-mode <mode>``, ``--site-packages``,
-    ``--python <interpreter>`` -- then the unquoted ``extra_args``, then the
-    path. Every user string (interpreter, link mode, path) is ``shlex``-quoted
+    operation), ``--seed``, ``--link-mode <mode>``,
+    ``--system-site-packages``, ``--python <interpreter>`` -- then the unquoted
+    ``extra_args``, then the path. Every user string (interpreter, link mode,
+    path) is ``shlex``-quoted
     so a metacharacter cannot break out of the argument.
     """
 
@@ -1931,7 +1932,7 @@ class UvVenvCreateCommand(Command):
         if self.link_mode:
             parts.extend(["--link-mode", shlex.quote(self.link_mode)])
         if self.site_packages:
-            parts.append("--site-packages")
+            parts.append("--system-site-packages")
         if self.python:
             parts.extend(["--python", shlex.quote(self.python)])
         if self.extra_args:
@@ -1992,7 +1993,7 @@ async def venv(
         seed (bool, optional): Seed the venv with ``pip`` (and, pre-3.12,
             ``setuptools``/``wheel``) (``--seed``). Defaults to False.
         site_packages (bool, optional): Give the venv access to the global
-            site-packages (``--site-packages``). Defaults to False.
+            site-packages (``--system-site-packages``). Defaults to False.
         extra_args (str | None, optional): Free-form arguments appended
             (unquoted) to the command. Defaults to None.
         **kwargs: Additional keyword arguments.
