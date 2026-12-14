@@ -9,8 +9,8 @@ The examples read the project-root `inventory.json`, validate it, and use the
 public `Host`, `gather_fact`, `op`, and `run` APIs. **Host prerequisite:** the
 demo hosts ship no Ruff in apt, dnf or apk, so eight of the nine scripts await
 `provision_ruff` from the sibling `provision_ruff.py` before their own logic — it
-installs uv on every family the way the [`uv` examples](uv.md) do (the `astral-uv`
-snap on Ubuntu and RedHat, the `uv` apk on Alpine), then installs Ruff through
+installs uv on every family (the `astral-uv` snap on Ubuntu and RedHat, the `uv`
+apk on Alpine), then installs Ruff through
 `uv tool install`, so the version and path facts and the lint, format and fix
 operations run against a real binary instead of exiting 127. The scripts carry no
 family guard, because uv and Ruff install on all three families. Only

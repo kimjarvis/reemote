@@ -49,9 +49,11 @@ honestly answers ``[]``. And pyinfra's ``requires_command = "uv"`` gate is
 dropped: the bare command exits 127 on a host without uv and the gather raises
 ``CommandNotFoundError``. To make the read a *meaningful* one, this script
 provisions uv first, awaiting ``provision_uv`` from the sibling
-``provision_uv.py`` -- the ``astral-uv`` snap on the Ubuntu and RedHat hosts,
-Alpine's own ``uv`` apk on the Alpine host -- which installs the *tool* only, so
-unless the demo host was used for one, the first honest answer is the empty list.
+``provision_uv.py`` -- which stages Astral's official ``install.sh`` with
+``files.download``, runs it unprivileged into ``~/.local/bin``, and links
+``uv``/``uvx`` into ``/usr/local/bin`` where the non-login SSH PATH lacks that
+directory -- and installs the *tool* only, so unless the demo host was used for
+one, the first honest answer is the empty list.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven

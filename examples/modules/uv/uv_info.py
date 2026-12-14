@@ -50,12 +50,12 @@ and the gather raises ``CommandNotFoundError`` (a ``CommandError``) rather than
 answering six empty scalars. An older uv that lacks one of the dir subcommands
 short-circuits the chain instead, and the fields past that point simply read
 ``None``. To make the read a *meaningful* one, this script provisions uv first,
-awaiting ``provision_uv`` from the sibling ``provision_uv.py`` -- an idempotent
-``snap.package`` install of Astral's ``astral-uv`` snap on the Ubuntu and RedHat
-hosts (neither Ubuntu's noble apt suite nor the Enterprise Linux suites ship a
-uv package) and an ``apk.packages`` install of Alpine's own ``uv`` apk under
-``doas`` on the sudo-less Alpine host -- before the gather, so the chained shell
-runs against a real ``uv`` on every family and never exits 127.
+awaiting ``provision_uv`` from the sibling ``provision_uv.py`` -- that helper
+stages Astral's official ``install.sh`` with ``files.download``, runs it
+unprivileged into ``~/.local/bin``, and links ``uv``/``uvx`` into
+``/usr/local/bin`` where the non-login SSH PATH lacks that directory -- before
+the gather, so the chained shell runs against a real ``uv`` on every family and
+never exits 127.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven

@@ -55,12 +55,11 @@ lines per host instead of a ``[skipped: when guard ...]`` one, and every host
 really runs the create and the removal.
 
 This example provisions uv itself before deploying -- ``main`` awaits
-``provision_uv`` from the sibling ``provision_uv.py``, an idempotent
-``snap.package`` install of Astral's ``astral-uv`` snap under ``sudo`` on the
-Ubuntu and RedHat hosts and an ``apk.packages`` install of Alpine's own ``uv`` apk
-under ``doas`` on the Alpine host -- because the existence probe's ``uv venv`` and
-the fact commands both need uv on the PATH, and neither Ubuntu's noble apt suite
-nor the Enterprise Linux suites ship a ``uv`` package.
+``provision_uv`` from the sibling ``provision_uv.py``, which stages Astral's
+official ``install.sh`` with ``files.download``, runs it unprivileged into
+``~/.local/bin``, and links ``uv``/``uvx`` into ``/usr/local/bin`` where the
+non-login SSH PATH lacks that directory -- because the existence probe's
+``uv venv`` and the fact commands both need uv on the PATH.
 
 Run it with::
 

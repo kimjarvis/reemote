@@ -6,56 +6,40 @@
 This is a *usage* example, not part of the library. It is the shared
 prerequisite step for every script in this directory: the reemote ``uv`` module
 drives the ``uv`` tool and deliberately does not install it, and the module drops
-pyinfra's ``requires_command`` gating, so — because each fact command is bare (or,
-for ``Info`` and ``Pythons``, a chain anchored on a ``uv`` command) — a host
-without uv exits 127 and the gather raises ``CommandNotFoundError``. The module
-reports a missing tool as an error on purpose; this helper makes the error go
-away by installing the tool, so the examples demonstrate the real
+pyinfra's ``requires_command`` gating, so -- because each fact command is bare
+(or, for ``Info`` and ``Pythons``, a chain anchored on a ``uv`` command) -- a
+host without uv exits 127 and the gather raises ``CommandNotFoundError``. The
+module reports a missing tool as an error on purpose; this helper makes the
+error go away by installing the tool, so the examples demonstrate the real
 ``uv pip list --format json`` reading path.
 
-Provisioning is the reemote equivalent of one shell command per family::
+Provisioning is the reemote equivalent of Astral's official standalone
+installer, which works across Ubuntu, Enterprise Linux, Alpine and most Linux
+distros::
 
-    sudo snap install astral-uv --classic    # Ubuntu, RedHat
-    doas apk add uv                          # Alpine
+    curl -LsSf https://astral.sh/uv/install.sh | sh
 
-with a snapd bring-up ahead of the snap on Enterprise Linux, since a bare
-EL9/EL10 host ships no snap client::
+The helper splits that pipeline across the two reemote halves. First
+:func:`download_uv_installer` yields a ``files.download`` request that stages
+the official script on the target at ``/tmp/reemote-uv-install.sh``: the target
+fetches it itself with ``curl`` or ``wget``, idempotently on the ``File`` fact,
+with no control-side fetch and no elevation. Then an unprivileged ``Shell``
+action runs the staged script only when ``~/.local/bin/uv`` is still missing --
+the installer needs neither Python nor sudo, unpacks ``uv`` and ``uvx`` into
+``~/.local/bin``, and writes its install receipt to ``~/.config/uv`` plus a path
+snippet sourced from the login shell's profile files. A second invocation over
+an existing install therefore plans no download and runs no installer.
 
-    sudo dnf -y install epel-release         # RedHat, before the snap
-    sudo dnf -y install snapd                # RedHat, before the snap
-    sudo systemctl enable --now snapd snapd.socket   # RedHat
-    sudo ln -s /var/lib/snapd/snap /snap             # RedHat
-    sudo sh -c 'printf ... > /usr/sbin/uv'           # RedHat PATH wrapper
-
-Each install is a real operation: ``install_uv_snap`` yields a ``snap.package``
-request (``packages=UV_SNAPS``, ``classic=True``, ``sudo=True``) and
-``install_uv_apk`` an ``apk.packages`` request (``packages=UV_PACKAGES``,
-``doas=True``), driven by ``run`` over the default ``Host.from_inventory``
-factory, so they install over the real SSH transport and are idempotent on their
-manager's own fact -- a host that already has uv plans no change and sends
-nothing. On RedHat, :func:`install_snapd_dnf` first installs the EPEL
-``snapd`` RPM (``epel-release`` then ``snapd``, the same two-step the ``lxd`` and
-``ufw`` examples use, since a bare EL host enables neither) and an elevated
-:data:`SNAP_SETUP_COMMAND` action enables the units, links ``/snap`` and drops a
-``/usr/sbin/uv`` exec wrapper into sudo's ``secure_path`` -- the snap's own
-binary lives in ``/var/lib/snapd/snap/bin``, outside that path. The Snap Store
-publishes Astral's official uv build as ``astral-uv`` with classic confinement,
-which is what puts the binary on the PATH (``/snap/bin/uv`` on Ubuntu,
-``/var/lib/snapd/snap/bin/uv`` behind the wrapper on Enterprise Linux). Neither
-Ubuntu's noble nor Enterprise Linux's apt or dnf suites carry a ``uv`` package at
-all, which is why the snap stands in for them. Alpine needs no store: its
-community repository ships ``uv`` directly (the demo host resolves 0.11.19-r2, an
-apk that installs ``/usr/bin/uv``).
-
-The three deploys carry no ``when`` guard -- the family is selected *before* the
-deploy runs, because each half needs its own package manager and its own
-escalator. ``provision_uv`` groups the inventory by ``family`` and drives only the
-matching deploy, so a host is contacted exactly once and by the manager that
-exists on it. Elevation differs the same way: the snap writes root-owned system
-state that ``sudo`` reaches, while the Alpine host has no ``sudo`` installed at
-all -- ``sudo apk add`` would die with ``sh: sudo: not found`` before reaching
-``apk`` -- so its request is flagged ``doas=True`` and the driver runs the
-passwordless ``doas -n`` its ``/etc/doas.conf`` allows.
+Because reemote's SSH transport runs a non-login shell, the profile lines the
+installer appends do not reach the commands the examples send. Ubuntu and
+Alpine do not put ``~/.local/bin`` on that session PATH (the RedHat demo hosts
+already do), so -- mirroring the ruff provisioner's PATH-link workaround -- a
+second action fans a guarded family-keyed symlink out over the hosts: where
+``command -v uv`` fails it links ``~/.local/bin/uv`` and ``~/.local/bin/uvx``
+into ``/usr/local/bin``, the one directory already on every family's PATH, with
+``sudo`` on Ubuntu/RedHat and passwordless ``doas -n`` on the sudo-less Alpine
+image. Where the PATH already resolves uv the guard short-circuits and no
+symlink is made.
 
 Note what uv does and does not do once installed: it puts the ``uv`` executable
 on the PATH and nothing else. There is no project or virtualenv to create; the
@@ -81,7 +65,7 @@ resolve ``from ... import`` against the wrong directory's cached helper.
 import asyncio
 import json
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -93,186 +77,124 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     Shell,
-    apk,
-    dnf,
+    files,
     gather_action,
     op,
     run,
-    snap,
     validate_inventory,
 )
 
-# The one Snap Store publication that puts ``uv`` (the package manager and
-# every uv fact command's only dependency) on the PATH on both snap-equipped
-# families. Astral ships it as ``astral-uv`` with classic confinement. A
-# module-level tuple, so the request kwargs stay hashable and identical in the
-# prepare and apply phases.
-UV_SNAPS = ("astral-uv",)
+# Astral's official standalone installer and the unprivileged staging path the
+# deploy writes it to. The script is fetched by the target itself and runs via
+# ``sh``, so it needs no executable bit.
+UV_INSTALL_URL = "https://astral.sh/uv/install.sh"
+UV_INSTALL_SCRIPT = "/tmp/reemote-uv-install.sh"
 
-# The Alpine community apk that owns ``/usr/bin/uv`` -- the same tool, from the
-# distribution's own repository instead of the Snap Store. A module-level tuple
-# for the same hashability reason.
-UV_PACKAGES = ("uv",)
+# Families the uv examples cover; an inventory entry of any other family is
+# left alone entirely, matching the other examples' self-provisioning scope.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
-# The EPEL repository-release package and the ``snapd`` client it supplies,
-# installed on Enterprise Linux before the uv snap, since a bare EL9/EL10 host
-# enables neither the repository nor ships the client. Module-level tuples for
-# the hashability reason.
-EPEL_PACKAGES = ("epel-release",)
-SNAPD_PACKAGES = ("snapd",)
-
-# Where the snapd RPM puts its snaps' application binaries -- outside sudo's
-# ``secure_path`` on Enterprise Linux, which is why the ``uv`` wrapper below
-# exists.
-SNAP_BIN_DIR = "/var/lib/snapd/snap/bin"
-
-# The RedHat snapd bring-up in one elevated shell so a single round-trip does
-# every job and ``set -e`` reports the first failure: enable the disabled
-# units, link ``/snap`` to ``/var/lib/snapd/snap``, and drop an ``exec`` wrapper
-# for ``uv`` into ``/usr/sbin`` (inside sudo's ``secure_path``) pointing at the
-# snap's own binary. Each step is self-guarding so a re-run is a no-op; a
-# renamed symlink does not work, because the snap dispatcher keys on the
-# invoked name.
-SNAP_SETUP_COMMAND = (
-    "sh -c 'set -e; "
-    "systemctl enable --now snapd snapd.socket; "
-    "[ -L /snap ] || ln -s /var/lib/snapd/snap /snap; "
-    '[ -x "/usr/sbin/uv" ] || printf "%s\\n" "#!/bin/sh" '
-    f'"exec {SNAP_BIN_DIR}/uv \\"\\$@\\"" > /usr/sbin/uv; '
-    "chmod 755 /usr/sbin/uv'"
+# Run the staged installer unless it already produced ``~/.local/bin/uv``, so a
+# second example run (each script awaits ``provision_uv``) is a no-op.
+UV_INSTALL_COMMAND = (
+    '[ -x "$HOME/.local/bin/uv" ] || sh "' + UV_INSTALL_SCRIPT + '"'
 )
 
+# The official installer's profile edits do not reach reemote's non-login SSH
+# commands, and Ubuntu/Alpine's session PATH lacks ``~/.local/bin``. Link both
+# binaries into ``/usr/local/bin`` (already on every family's PATH) only when
+# bare ``uv`` does not resolve; the escalator is embedded per family because
+# the Alpine demo image has no ``sudo``. The guard runs unprivileged, only the
+# two ``ln`` calls elevate.
+PATH_LINK_COMMANDS = {
+    family: (
+        "command -v uv >/dev/null 2>&1 || { "
+        f'{esc} ln -sf "$HOME/.local/bin/uv" /usr/local/bin/uv && '
+        f'{esc} ln -sf "$HOME/.local/bin/uvx" /usr/local/bin/uvx; '
+        "}"
+    )
+    for family, esc in (("Ubuntu", "sudo"), ("RedHat", "sudo"), ("Alpine", "doas -n"))
+}
 
-def install_uv_snap(host: Host) -> Generator[OperationRequest]:
-    """Install the uv snap with ``snap.package``.
 
-    The Ubuntu and RedHat half of the step: ``snap.package`` is idempotent on the
-    ``SnapPackages`` fact, so a host already carrying ``astral-uv`` plans no
-    change. Installing writes system state, so the request is flagged
-    ``sudo=True`` and the driver elevates the rendered
-    ``snap install astral-uv --classic``. A branch-free deploy yielding one
-    request, so the sequence is identical in the prepare and apply phases.
+def download_uv_installer(host: Host) -> Generator[OperationRequest]:
+    """Stage Astral's official installer with ``files.download``.
+
+    The host fetches the script itself with ``curl`` or ``wget`` into
+    ``/tmp/reemote-uv-install.sh``; no control-side fetch or scp transfer is
+    involved, and the request is idempotent on the ``File`` fact (an existing
+    script is left in place, reconciled for mode if needed). The request is
+    unprivileged -- ``/tmp`` is writable by the connecting user -- so no
+    elevation flag is set. A branch-free deploy yielding one request, so the
+    sequence is identical in the prepare and apply phases.
     """
     yield op(
-        snap.package,
-        name="Install uv",
-        packages=UV_SNAPS,
-        classic=True,
-        sudo=True,
-    )
-
-
-def install_uv_apk(host: Host) -> Generator[OperationRequest]:
-    """Install uv with ``apk.packages``.
-
-    Alpine's half of the step asks for the ``uv`` apk its community repository
-    ships, and ``apk.packages`` is idempotent on ``ApkInstalledPackages``. The
-    request is flagged ``doas=True`` rather than ``sudo=True``: the Alpine host
-    has no ``sudo``, and the driver runs the passwordless ``doas -n apk add uv``
-    that its ``/etc/doas.conf`` allows.
-    """
-    yield op(
-        apk.packages,
-        name="Install uv",
-        packages=UV_PACKAGES,
-        doas=True,
-    )
-
-
-def install_snapd_dnf(host: Host) -> Generator[OperationRequest]:
-    """Enable EPEL and install the snap client -- the RedHat pre-snap step.
-
-    A branch-free deploy yielding two ``dnf.packages`` requests in order: the
-    ``snapd`` RPM lives in EPEL, which a bare EL9/EL10 host does not enable, so
-    ``epel-release`` is installed first and only then ``snapd``, which the
-    now-enabled repository supplies; the separate requests let the second
-    ``dnf`` run read the repository file the first installed. Each is idempotent
-    on the installed-packages fact, and both write the root-owned rpm database,
-    hence ``sudo=True``.
-    """
-    yield op(
-        dnf.packages,
-        name="Install EPEL repository",
-        packages=EPEL_PACKAGES,
-        sudo=True,
-    )
-    yield op(
-        dnf.packages,
-        name="Install snapd",
-        packages=SNAPD_PACKAGES,
-        sudo=True,
+        files.download,
+        name="Download uv installer",
+        src=UV_INSTALL_URL,
+        dest=UV_INSTALL_SCRIPT,
+        mode="0644",
     )
 
 
 async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
-    """Fan one elevated ``Shell`` command out over ``entries`` and check it.
+    """Fan one unprivileged ``Shell`` command out over ``entries`` and check it.
 
-    ``gather_action`` re-connects (each deploy closed its hosts) and closes them
-    again when it finishes, so fresh ``Host`` objects are built here. An action's
-    exit status is data, so a non-zero result is raised as a ``CommandError``
-    naming the host and the elevated command.
+    ``gather_action`` re-connects and closes each host when it finishes. An
+    action's exit status is data, so a non-zero result is raised as a
+    ``CommandError`` naming the host and the command.
     """
     hosts = [Host.from_inventory(entry) for entry in entries]
-    results = await gather_action(hosts, Shell, command=command, sudo=True)
+    results = await gather_action(hosts, Shell, command=command)
     for name, result in results.items():
         if result["exit_status"] != 0:
-            raise CommandError(
-                name,
-                f"sudo {command}",
-                result["exit_status"],
-                result["stderr"],
-            )
+            raise CommandError(name, command, result["exit_status"], result["stderr"])
 
 
-# Each inventory family's uv-provisioning deploy -- its package manager, its
-# uv-providing package and its escalator, frozen into one request each. The two
-# snap families share the deploy; only Alpine swaps the apk for it. RedHat runs
-# a snapd bring-up (:func:`install_snapd_dnf` + :data:`SNAP_SETUP_COMMAND`)
-# ahead of this deploy -- see :func:`provision_uv`.
-PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
-    "Ubuntu": install_uv_snap,
-    "RedHat": install_uv_snap,
-    "Alpine": install_uv_apk,
-}
+async def _link_uv_on_path(entries: list[dict[str, Any]]) -> None:
+    """Expose uv and uvx in ``/usr/local/bin`` where the SSH PATH lacks them.
+
+    One unprivileged ``Shell`` action per family group, because each family's
+    embedded escalator (``sudo`` or passwordless ``doas -n``) differs. A host
+    whose PATH already resolves ``uv`` is a no-op, as is one with no host of
+    that family in the inventory.
+    """
+    for family, command in PATH_LINK_COMMANDS.items():
+        group = [entry for entry in entries if entry.get("family") == family]
+        if group:
+            await _run_shell(group, command)
 
 
 async def provision_uv(inventory: list[dict[str, Any]]) -> None:
     """Install uv on every host of the three supported families.
 
-    The shared prerequisite the uv examples await before their own logic. One
-    ``run`` per family, driven by that family's deploy from :data:`PROVISIONERS`:
-    the inventory is grouped by ``family`` first, so no host is contacted by a
-    package manager it does not have, and an entry of an unknown family is left
-    alone entirely. On RedHat the snap family needs snapd first, so that group
-    runs three barriers in order -- the EPEL ``snapd`` install, the elevated
-    snap bring-up (:data:`SNAP_SETUP_COMMAND`), then the uv snap -- because an
-    action cannot run inside a deploy. Returns nothing and prints nothing -- it
-    is a pure helper; the caller (an example's ``main`` or this module's) owns
-    the output.
+    The shared prerequisite the uv examples await before their own logic.
+    Entries of an unknown family are left alone entirely. Three barriers run in
+    order: a ``run`` of :func:`download_uv_installer` stages the script on
+    every host, an unprivileged ``Shell`` action executes it where
+    ``~/.local/bin/uv`` is absent (:data:`UV_INSTALL_COMMAND`), and
+    :func:`_link_uv_on_path` links the binaries into ``/usr/local/bin`` where
+    the non-login PATH cannot see them. Returns nothing and prints nothing --
+    it is a pure helper; the caller (an example's ``main`` or this module's)
+    owns the output.
 
-    Each ``run`` drives its deploy to completion over the real SSH transport and
-    closes the hosts it opened. An unreachable host or a rejected escalation
-    raises ``HostConnectionError`` / ``PrivilegeError``; a failed install raises
-    ``CommandError`` naming the host and the package command. With no host of a
-    family in the inventory that family's step is skipped.
+    Each ``run`` drives its deploy to completion over the real SSH transport
+    and closes the hosts it opened. An unreachable host raises
+    ``HostConnectionError``; a failed download, installer run or symlink step
+    raises ``CommandError`` naming the host and the command. The embedded
+    ``sudo``/``doas -n`` escalators run inside the shell command, so a rejected
+    escalation also surfaces as a ``CommandError`` rather than
+    ``PrivilegeError``. With no supported host in the inventory nothing is
+    contacted.
     """
-    # RedHat: bring snapd up from EPEL before the uv snap can install.
-    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
-    if redhat:
-        await run(redhat, install_snapd_dnf)
-        await _run_shell(redhat, SNAP_SETUP_COMMAND)
-
-    # Ubuntu (ships snapd) and Alpine: the uv package itself, one run per family.
-    for family, deploy in PROVISIONERS.items():
-        if family == "RedHat":
-            continue
-        entries = [entry for entry in inventory if entry.get("family") == family]
-        if entries:
-            await run(entries, deploy)
-
-    # RedHat: now the snap client is on PATH, the uv snap installs.
-    if redhat:
-        await run(redhat, install_uv_snap)
+    entries = [
+        entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    if not entries:
+        return
+    await run(entries, download_uv_installer)
+    await _run_shell(entries, UV_INSTALL_COMMAND)
+    await _link_uv_on_path(entries)
 
 
 async def main() -> None:
@@ -291,22 +213,19 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        if not hosts:
-            continue
-        provisioned = True
-        print(f"== Provisioning uv on the {family} hosts: {', '.join(hosts)} ==")
-    if not provisioned:
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    if not hosts:
         print(
             "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
             "nothing to provision =="
         )
         return
 
+    print(f"== Provisioning uv on: {', '.join(hosts)} ==")
     try:
         await provision_uv(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:

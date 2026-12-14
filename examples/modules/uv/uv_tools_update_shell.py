@@ -64,11 +64,11 @@ error, so the tool bin directory stays off a PATH uv cannot edit there and the
 deployer reads the blocking shell from the reason.
 
 This example provisions uv itself before deploying -- ``main`` awaits
-``provision_uv`` from the sibling ``provision_uv.py``, an idempotent
-``snap.package`` install of Astral's ``astral-uv`` snap under ``sudo`` on the
-Ubuntu and RedHat hosts and an ``apk.packages`` install of Alpine's own ``uv`` apk
-under ``doas`` on the sudo-less Alpine host -- because the ``Info`` read
-that resolves the tool bin directory runs a chain anchored on ``uv`` and a host
+``provision_uv`` from the sibling ``provision_uv.py``, which stages Astral's
+official ``install.sh`` with ``files.download``, runs it unprivileged into
+``~/.local/bin``, and links ``uv``/``uvx`` into ``/usr/local/bin`` where the
+non-login SSH PATH lacks that directory -- because the ``Info`` read that
+resolves the tool bin directory runs a chain anchored on ``uv`` and a host
 without uv would exit 127 and raise ``CommandNotFoundError``.
 
 Run it with::

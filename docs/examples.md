@@ -219,13 +219,13 @@ sub-directory. Pick a page from the navigation, or start from this table:
     isort `I` group, and `ruff_config.py` needs neither tool — it
     writes only a TOML file through `files.install`),
     the `uv` examples carry no family guard at
-    all (their provisioning helper installs uv on every host: Astral's
-    `astral-uv` snap under `sudo` on Ubuntu and Enterprise Linux — neither the
-    `noble` apt suite nor any EL repository, `epel` included, ships a `uv`
-    package — and Alpine's own `uv` apk under `doas`, the sudo-less demo image
-    permitting only that escalator; the module deliberately
-    drops pyinfra's `requires_command` gating, so a host without uv exits 127
-    and raises `CommandNotFoundError` rather than answering an empty listing),
+    all (their provisioning helper downloads Astral's official standalone
+    installer with `files.download`, runs it unprivileged into `~/.local/bin`,
+    and links `uv`/`uvx` into `/usr/local/bin` where the non-login SSH PATH
+    lacks that directory, so it provisions every host without a family-specific
+    package manager; the module deliberately drops pyinfra's
+    `requires_command` gating, so a host without uv exits 127 and raises
+    `CommandNotFoundError` rather than answering an empty listing),
     the [`fail2ban` examples](examples/modules/fail2ban.md) guard on
     `is_ubuntu_or_redhat` (their shared helper installs the family's own fail2ban
     package — the `fail2ban` deb through `apt.packages`, and on RedHat the

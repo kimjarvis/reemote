@@ -55,10 +55,11 @@ silently overwritten. pyinfra's ``requires_command = "uv"`` gate is dropped too:
 the chain heads with ``uv python dir``, so a host without uv exits 127 and the
 gather raises ``CommandNotFoundError``. To make the read a *meaningful* one, this
 script provisions uv first, awaiting ``provision_uv`` from the sibling
-``provision_uv.py`` -- the ``astral-uv`` snap on the Ubuntu and RedHat hosts,
-Alpine's own ``uv`` apk on the Alpine host -- which installs the *tool* only, so a
-bare demo host answers with the system interpreters uv discovers, none of them
-managed.
+``provision_uv.py`` -- which stages Astral's official ``install.sh`` with
+``files.download``, runs it unprivileged into ``~/.local/bin``, and links
+``uv``/``uvx`` into ``/usr/local/bin`` where the non-login SSH PATH lacks that
+directory -- and installs the *tool* only, so a bare demo host answers with the
+system interpreters uv discovers, none of them managed.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven

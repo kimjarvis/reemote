@@ -58,11 +58,10 @@ uninstall 3.13`` pair. Plan and log therefore show four lines per host instead o
 a ``[skipped: when guard ...]`` one, and no host is skipped.
 
 This example provisions uv itself before deploying: ``main`` first awaits
-``provision_uv`` from the sibling ``provision_uv.py`` -- an idempotent
-``snap.package`` install of Astral's ``astral-uv`` snap under ``sudo`` on the
-Ubuntu and RedHat hosts, an ``apk.packages`` install of Alpine's own ``uv`` apk
-under ``doas`` on the sudo-less Alpine host -- because neither Ubuntu's noble apt
-suite nor the Enterprise Linux suites ship a ``uv`` package and the module drops
+``provision_uv`` from the sibling ``provision_uv.py`` -- the helper stages
+Astral's official ``install.sh`` with ``files.download``, runs it unprivileged
+into ``~/.local/bin``, and links ``uv``/``uvx`` into ``/usr/local/bin`` where
+the non-login SSH PATH lacks that directory -- because the module drops
 pyinfra's ``requires_command`` gating: a host without uv would exit 127 on the
 fact read and raise ``CommandNotFoundError`` before a single change was planned.
 

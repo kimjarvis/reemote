@@ -50,11 +50,10 @@ fact command is bare: on a host without uv it exits 127 and the gather raises
 ``CommandNotFoundError`` (a ``CommandError``), because an environment without
 the tool is an error the deployer hears about, not a silently empty fact. To
 make the read a *meaningful* one, this script provisions uv first, awaiting
-``provision_uv`` from the sibling ``provision_uv.py`` -- an idempotent
-``snap.package`` install of Astral's ``astral-uv`` snap on the Ubuntu and RedHat
-hosts (neither Ubuntu's noble apt suite nor the Enterprise Linux suites ship a
-uv package) and an ``apk.packages`` install of Alpine's own ``uv`` apk under
-``doas`` on the sudo-less Alpine host -- before the gather. Each provider
+``provision_uv`` from the sibling ``provision_uv.py`` -- that helper stages
+Astral's official ``install.sh`` with ``files.download``, runs it unprivileged
+into ``~/.local/bin``, and links ``uv``/``uvx`` into ``/usr/local/bin`` where
+the non-login SSH PATH lacks that directory -- before the gather. The installer
 installs the tool only: a bare host has no project or virtualenv, so the honest
 first answer is whatever the fallback environment uv resolves already holds --
 ``/usr`` on all three demo families -- the empty ``[]`` for an environment with

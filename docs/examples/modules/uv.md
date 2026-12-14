@@ -9,15 +9,21 @@ warning and the error-reporting contract every script follows.
 
 The provisioning helper (`provision_uv.py`) is not rendered here — it is the
 shared prerequisite step the scripts below await, not a per-fact
-demonstration: no apt or dnf suite ships `uv` (neither Ubuntu's `noble` nor the
-Enterprise Linux suites, and `epel` has no such package), so the helper installs
-Astral's official `astral-uv` snap (classic confinement, so the binary lands
-directly on the PATH: `/snap/bin/uv` on Ubuntu, `/var/lib/snapd/snap/bin/uv` on
-Enterprise Linux) under `sudo` on the Ubuntu and RedHat hosts, and Alpine's own
-`uv` apk package under `doas` on the Alpine host — the sudo-less demo image only
-permits that escalator. Both providers answer `command -v uv` with a real path,
-and the module deliberately drops pyinfra's `requires_command` gating, so —
-because every fact command is bare (or, for `Info` and `Pythons`, a chain
+demonstration: it stages Astral's official standalone installer with
+`files.download` (the target fetches `https://astral.sh/uv/install.sh` itself
+into `/tmp/reemote-uv-install.sh`), then runs it unprivileged — the installer
+needs neither Python nor sudo — into `~/.local/bin`, where it places `uv` and
+`uvx` and writes its install receipt under `~/.config/uv` plus a PATH snippet
+in the login shell's profile files. Because reemote's SSH transport runs a
+non-login shell whose PATH on Ubuntu and Alpine lacks `~/.local/bin`, a second
+unprivileged action links `uv` and `uvx` into `/usr/local/bin` (with `sudo` on
+Ubuntu/RedHat and passwordless `doas -n` on the sudo-less Alpine demo image)
+only where `command -v uv` fails; the RedHat demo hosts already have
+`~/.local/bin` on PATH and skip the link. Both steps are idempotent — the
+download on the `File` fact, the installer on `~/.local/bin/uv` — so every
+example can await the helper. The result answers `command -v uv` with a real
+path, and the module deliberately drops pyinfra's `requires_command` gating, so
+— because every fact command is bare (or, for `Info` and `Pythons`, a chain
 anchored on a `uv` command) — a host without uv exits 127 and the gather raises
 `CommandNotFoundError` rather than answering an empty listing. Note what an
 install does and does not do: it installs the *tool*, not any environment —

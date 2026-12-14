@@ -83,15 +83,13 @@ read is a bare ``uv pip list --format json`` (pyinfra's ``requires_command``
 gating is deliberately dropped), so on a host with no uv it exits 127 and the
 gather raises ``CommandNotFoundError``.
 
-The tool itself comes from a different provider per family, so ``main`` awaits
-``provision_uv`` from the sibling ``provision_uv.py`` before deploying: an
-idempotent ``snap.package`` install of Astral's ``astral-uv`` snap under
-``sudo`` on the Ubuntu and RedHat hosts -- neither Ubuntu's noble apt suite nor
-the Enterprise Linux suites ship a ``uv`` package -- and an ``apk.packages``
-install of Alpine's own ``uv`` apk under ``doas`` on the Alpine host. Without
-that step the fact read ``uv pip list --format json`` would exit 127 on the
-missing tool and raise ``CommandNotFoundError`` before a single change was
-planned.
+The tool itself comes from Astral's official installer, so ``main`` awaits
+``provision_uv`` from the sibling ``provision_uv.py`` before deploying: the
+helper stages ``install.sh`` with ``files.download``, runs it unprivileged into
+``~/.local/bin``, and links ``uv``/``uvx`` into ``/usr/local/bin`` where the
+non-login SSH PATH lacks that directory. Without that step the fact read
+``uv pip list --format json`` would exit 127 on the missing tool and raise
+``CommandNotFoundError`` before a single change was planned.
 
 Run it with::
 

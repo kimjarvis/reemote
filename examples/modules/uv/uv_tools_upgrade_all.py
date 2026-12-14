@@ -42,10 +42,10 @@ either: real uv prints "Nothing to upgrade" and exits 0 (verified live on the
 Alpine and Enterprise Linux demo hosts), so the unguarded run still converges.
 
 This example provisions uv itself before deploying -- ``main`` awaits
-``provision_uv`` from the sibling ``provision_uv.py``, an idempotent
-``snap.package`` install of Astral's ``astral-uv`` snap under ``sudo`` on the
-Ubuntu and RedHat hosts and an ``apk.packages`` install of Alpine's own ``uv`` apk
-under ``doas`` on the sudo-less Alpine host -- because the module drops pyinfra's
+``provision_uv`` from the sibling ``provision_uv.py``, which stages Astral's
+official ``install.sh`` with ``files.download``, runs it unprivileged into
+``~/.local/bin``, and links ``uv``/``uvx`` into ``/usr/local/bin`` where the
+non-login SSH PATH lacks that directory -- because the module drops pyinfra's
 ``requires_command`` gating, so a host without uv would fail the bare
 ``uv tool upgrade --all`` with ``CommandNotFoundError``.
 
