@@ -1,27 +1,28 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``ufw.UfwStatus`` fact on real RedHat hosts.
+"""Example: gather the ``ufw.UfwStatus`` fact on real Ubuntu and Alpine hosts.
 
 This is a *usage* example, not part of the library. It reads a single
 **fact** directly over the *real SSH transport* (asyncssh) instead of
 driving the two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) and parse it as JSON -- an inventory is just a list of
+   dictionaries, which is exactly what JSON expresses -- then validate it up front
+   with ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_redhat`` reads only
+3. Guard the gather with a ``when`` predicate: ``is_supported`` reads only
    **static** inventory data -- ``host.family`` -- and the fact is gathered
    on the hosts that pass it. ``gather_fact`` itself takes no ``when``
    parameter, so the predicate filters the host list before the fan-out --
    the direct equivalent of a driver-side skip. Hosts outside the
-   ``\"RedHat\"`` family are named on a
-   ``== Skipped (when guard is_redhat): ... ==`` line and never connected.
+   ``\"Ubuntu\"`` and ``\"Alpine\"`` families (including RedHat, where ufw is
+   unsupported and not recommended) are named on a
+   ``== Skipped (when guard is_supported): ... ==`` line and never connected.
 4. Gather ``UfwStatus`` on the guarded hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a
@@ -35,23 +36,30 @@ default policies ``default_incoming``/``default_outgoing``/
 prints only ``Status: inactive``, so every other field reports ``""`` --
 the ``ufw.state``, ``ufw.default_policy`` and ``ufw.logging`` operations
 compare against exactly this record. Reading the verbose status needs
-root, so the read is two-tier: the login-user command, a passwordless
-``sudo -n`` retry, and -- when both are refused -- an elevated re-read
-through the inventory's configured privilege (``sudo_user``/
-``sudo_password``), so a password-sudo host reads the true record instead of
-the inactive-shaped empty record an unprivileged login fell back to (which
-once made ``ufw.state`` skip a needed disable).
+root, so the read is two-tier: the cheap probe runs the login-user command
+and retries under passwordless ``sudo -n``; when that probe is refused --
+including on a stock Alpine host, which ships no ``sudo`` at all -- the
+fact re-reads elevated through the host's privilege ladder
+(``run_shell_privileged_auto``: the inventory's configured ``privilege``
+method, or probing sudo, doas and su), so a password-sudo host and a
+doas-only Alpine host both read the true record instead of an
+inactive-shaped empty record (which once made ``ufw.state`` skip a needed
+disable).
 
 Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
 async and driven by ``asyncio.run``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+This example assumes ufw is already provisioned on the hosts it reads: run the
+standalone ``provision_ufw.py --inventory inventory.json --present True`` first.
+It does not install the package itself.
+
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); edit it there to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/ufw/ufw_ufw_status.py
+    uv run python examples/modules/ufw/ufw_ufw_status.py --inventory inventory.json
 """
 
 import asyncio
@@ -70,24 +78,37 @@ from reemote import (
     validate_inventory,
 )
 
+# The ufw provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_ufw`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_ufw import SUPPORTED_FAMILIES, inventory_parser
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host belongs to a family ufw serves.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    so both deploy phases reach the same eligibility decision. ufw runs on
+    Ubuntu and Alpine; RedHat is unsupported and not recommended, and a host
+    outside the supported families has no ``ufw`` binary to run, so the gather
+    skips it rather than failing on ``command not found``.
     """
-    return host.family == "RedHat"
+    return host.family in SUPPORTED_FAMILIES
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Materialize every inventory entry up front, then guard the gather
@@ -98,10 +119,10 @@ async def main() -> None:
         # predicate is the equivalent of the driver skipping a guarded
         # request on ineligible hosts -- the skipped hosts are never
         # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_redhat(host)]
+        hosts = [host for host in all_hosts if is_supported(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+            print("\n== Skipped (when guard is_supported): " + ", ".join(skipped) + " ==")
         # Gather the fact across the guarded hosts concurrently: gather_fact
         # fans UfwStatus.process out with asyncio.gather and returns a
         # host-name-keyed mapping of UfwStatusInfo records.

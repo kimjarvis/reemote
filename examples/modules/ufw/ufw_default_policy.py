@@ -1,21 +1,24 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: set ufw's default routed policy on real Ubuntu hosts, then undo it.
+"""Example: set ufw's default routed policy on real Ubuntu and Alpine hosts, then undo it.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
 (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
+1. Read the inventory file named by ``--inventory`` (for example
+   ``inventory.json``) and parse it as JSON -- an
    inventory is just a list of dictionaries, which is exactly what JSON expresses --
    then validate it up front with ``validate_inventory`` so a malformed file fails with
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects. Every request is flagged ``sudo=True``: ufw mutations need
-   root, so the commands ride under sudo.
+   objects. Every request elevates with the family's tool -- ``sudo`` on
+   Ubuntu, passwordless ``doas`` on Alpine, spread from
+   ``privilege_kwargs(host.family)`` -- because ufw mutations need root.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
+   ``--check`` stops after the plan and makes no host changes.
 
 ``ufw.default_policy`` validates the direction (``incoming``/``outgoing``/
 ``routed``) and the policy word (``allow``/``deny``/``reject``), reads the
@@ -30,17 +33,16 @@ The deploy yields the same policy request twice: in the prepare phase
 second request's fresh per-step fact cache sees the first ``ufw default``
 and reports the routed policy is already deny.
 
-ufw ships only in the Debian/Ubuntu archives -- the demo RedHat hosts have no
-``ufw`` binary at all, which is why this deploy targets the ``"Ubuntu"``
-family: anywhere else every request would fail on ``command not found``.
-The demo Ubuntu host may already ship ufw, so ``main`` first ensures the
-package via ``apt.packages`` under ``sudo=True`` (idempotent: a no-op once
-installed). Installing ufw does not activate it, so the install needs no
-undo.
+ufw is packaged in the Ubuntu and Alpine archives, which is why this deploy
+targets those two families; RedHat is unsupported and not recommended, and on
+any other family every request would fail on ``command not found``.
+The other scripts in this directory assume ufw is already present on their
+hosts; they do not provision it. Run ``provision_ufw.py --inventory
+inventory.json --present True`` first to install ufw, then run this example.
 
 The script does not leave the routed default changed: ``main`` reads the
-``DEFAULT_FORWARD_POLICY`` line of ``/etc/default/ufw`` *after* the install
-and *before* the demo (the ``UfwStatus`` routed word is empty while the
+``DEFAULT_FORWARD_POLICY`` line of ``/etc/default/ufw`` *before* the demo
+(the ``UfwStatus`` routed word is empty while the
 firewall is down, so the file is the authoritative source), and a restore
 pass driven from a ``finally`` sets the policy back to that captured word
 whenever it differs from the demo's ``deny``. A host already defaulting to
@@ -49,19 +51,21 @@ capture (no ``/etc/default/ufw`` to read) builds nothing rather than
 guessing. Even an interrupted demo therefore hands the host back its
 original default policy.
 
-Every request carries ``when=is_ubuntu``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"Ubuntu"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_ubuntu]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+Every request carries ``when=is_supported``, the declarative eligibility guard:
+the predicate reads only **static** inventory data -- ``host.family``, set by
+the ``\"family\"`` key of the inventory entry -- and is a stable module-level
+function, so the prepare and apply phases reach the same skip decision. The
+driver skips a rejected request without materializing it, so on hosts outside
+the ``"Ubuntu"`` and ``"Alpine"`` families (including RedHat, where ufw is
+unsupported and not recommended) neither the commands nor the facts behind
+them run, and plan and log render the step as
+``[skipped: when guard is_supported]`` in its lockstep slot. The inventory is
+read from the file named by ``--inventory`` (for example ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/ufw/ufw_default_policy.py
+    uv run python examples/modules/ufw/ufw_default_policy.py --inventory inventory.json
 """
 
 import asyncio
@@ -78,7 +82,6 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     Shell,
-    apt,
     format_log,
     format_plan,
     gather_action,
@@ -87,6 +90,11 @@ from reemote import (
     ufw,
     validate_inventory,
 )
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_ufw import SUPPORTED_FAMILIES, inventory_parser, privilege_kwargs
 
 # The routed default the demo sets, and the file that stores it. The
 # ``ufw default ... routed`` command writes ``DEFAULT_FORWARD_POLICY``,
@@ -97,25 +105,25 @@ POLICY_FILE = "/etc/default/ufw"
 _POLICY_WORDS = {"ACCEPT": "allow", "DROP": "deny", "REJECT": "reject"}
 
 # Each host's original routed policy word (``allow``/``deny``/``reject``)
-# read from ``/etc/default/ufw`` after the install and before the demo.
+# read from ``/etc/default/ufw`` before the demo.
 # Filled by ``main``; ``restore_deploy`` reads only this static snapshot,
 # so its two phases agree, and offline it is empty -- the restore builds
 # nothing.
 ORIGINAL_ROUTED: dict[str, str] = {}
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host belongs to a family ufw serves.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. ufw is the
-    reason for the guard: outside the ``"Ubuntu"`` family there is no
-    ``ufw`` binary to install or run, so the driver skips every request
-    rather than failing on ``command not found``.
+    so both deploy phases reach the same eligibility decision. ufw runs on
+    Ubuntu and Alpine; RedHat is unsupported and not recommended, and a host
+    outside the supported families has no ``ufw`` binary to run, so the driver
+    skips every request rather than failing on ``command not found``.
     """
-    return host.family == "Ubuntu"
+    return host.family in SUPPORTED_FAMILIES
 
 
 def _parse_forward_policy(stdout: str) -> str | None:
@@ -139,15 +147,17 @@ async def probe_routed(hosts: list[Host]) -> None:
 
     One ``grep`` of ``/etc/default/ufw``; the trailing ``true`` keeps the
     shell green on a host with no such file, and ``Shell`` reports the exit
-    status as data. The file is normally world-readable; the ``sudo -n``
-    retry covers the tightened 0640 installs.
+    status as data. The file is normally world-readable; the ``sudo -n`` retry
+    covers the tightened 0640 installs on Ubuntu and the ``doas -n`` retry
+    covers them on Alpine, which ships no sudo.
     """
     results = await gather_action(
         hosts,
         Shell,
         command=(
             f"grep -E '^DEFAULT_FORWARD_POLICY' {POLICY_FILE} 2>/dev/null "
-            f"|| sudo -n grep -E '^DEFAULT_FORWARD_POLICY' {POLICY_FILE} "
+            f"|| sudo -n grep -E '^DEFAULT_FORWARD_POLICY' {POLICY_FILE} 2>/dev/null "
+            f"|| doas -n grep -E '^DEFAULT_FORWARD_POLICY' {POLICY_FILE} "
             "2>/dev/null; true"
         ),
     )
@@ -157,45 +167,30 @@ async def probe_routed(hosts: list[Host]) -> None:
             ORIGINAL_ROUTED[name] = word
 
 
-def install(host: Host) -> Generator[OperationRequest]:
-    """Ensure the ufw package the deploy needs.
-
-    Branch-free and idempotent: an already-installed package plans and
-    applies as no change. Installing ufw does not activate it, so this
-    leaves the default policies untouched.
-    """
-    yield op(
-        apt.packages,
-        name="Install ufw",
-        packages=("ufw",),
-        sudo=True,
-        when=is_ubuntu,
-    )
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Deny routed traffic by default, twice.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
-    ufw default needs root, so every request is flagged ``sudo=True``.
+    ufw default needs root, so every request elevates with the family's tool:
+    ``sudo`` on Ubuntu, passwordless ``doas`` on Alpine.
     """
     yield op(
         ufw.default_policy,
         name="Deny routed traffic by default",
         direction="routed",
         policy=POLICY,
-        sudo=True,
-        when=is_ubuntu,
+        when=is_supported,
+        **privilege_kwargs(host.family),
     )
     yield op(
         ufw.default_policy,
         name="Deny routed traffic by default (again)",
         direction="routed",
         policy=POLICY,
-        sudo=True,
-        when=is_ubuntu,
+        when=is_supported,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -216,37 +211,37 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
             name=f"Restore routed default to {original}",
             direction="routed",
             policy=original,
-            sudo=True,
-            when=is_ubuntu,
+            when=is_supported,
+            **privilege_kwargs(host.family),
         )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize the Ubuntu hosts up front so the capture can read
+        # Materialize the supported hosts up front so the capture can read
         # their file through the inventory's own connections (closed
         # below), before the demo mutates it.
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
+        hosts = [host for host in all_hosts if is_supported(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
+            print("\n== Skipped (when guard is_supported): " + ", ".join(skipped) + " ==")
 
-        # Prerequisite run: ensure ufw (idempotent, sudo=True). Installing
-        # leaves the default policies untouched, so nothing here needs
-        # undoing.
-        await run(inventory, install)
-
-        # Capture the original routed default now that the package (and so
-        # its config file) is present -- before the demo rewrites it. The
-        # restore sets the policy back exactly when it differs from deny.
+        # Capture the original routed default now that ufw is provisioned
+        # (and so its config file is present) -- before the demo rewrites
+        # it. The restore sets the policy back exactly when it differs from
+        # deny.
         await probe_routed(hosts)
         restore_needed = bool(ORIGINAL_ROUTED)
         print("\n== Original routed default (captured for the restore pass) ==")
@@ -258,6 +253,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -288,7 +286,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
         # The undo pass runs even when the demo failed midway -- a routed
         # default the demo already moved is still handed back.
-        if restore_needed:
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

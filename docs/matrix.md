@@ -8,6 +8,7 @@
 | ❌ | The example did not execute successfully on that OS |
 | 🕒 | The example was still running when its budget expired |
 | ⚠️ | The example could not complete on that OS for a reason outside itself — the host lost DNS resolution mid-sweep, or state left by an earlier row (a half-configured package, a snap store proxy) or by an earlier host in the same row blocked it — not a verdict on the example |
+| 🚫 | The example does not target that OS: the software is not supported or recommended on that OS family, and the example's family guard excludes it |
 | (blank) | The example did not run on that OS: family guard, eligibility filter, skipped roster, or the row was killed before its log named that host |
 
 ## Tested operating systems
@@ -1004,15 +1005,15 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**ufw_default_policy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_default_policy.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**ufw_logging.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_logging.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**ufw_reset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_reset.py) |  | ❌ |  |  |  |  |  |
-| [**ufw_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_rule.py) |  | ❌ |  |  |  |  |  |
-| [**ufw_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | ❌ |  |  |  |  |  |  |
-| [**ufw_ufw_applications.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_applications.py) | ✅ | ✅ |  |  |  |  |  |
-| [**ufw_ufw_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_rules.py) |  | ❌ |  |  |  |  |  |
-| [**ufw_ufw_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_status.py) |  | ❌ |  |  |  |  |  |
-| [**ufw_ufw_status_password_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_status_password_sudo.py) |  | ❌ |  |  |  |  |  |
+| [**ufw_default_policy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_default_policy.py) | 🚫 | 🚫 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ufw_logging.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_logging.py) | 🚫 | 🚫 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ufw_reset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_reset.py) | 🚫 | 🚫 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ufw_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_rule.py) | 🚫 | 🚫 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ufw_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | 🚫 | 🚫 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ufw_ufw_applications.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_applications.py) | 🚫 | 🚫 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ufw_ufw_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_rules.py) | 🚫 | 🚫 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ufw_ufw_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_status.py) | 🚫 | 🚫 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ufw_ufw_status_password_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_status_password_sudo.py) | 🚫 | 🚫 | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/uv`
 
@@ -1505,4 +1506,3 @@
 | [**users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/users.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**varnish.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/varnish.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**zabbix_agent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-

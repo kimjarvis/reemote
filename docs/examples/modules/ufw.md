@@ -5,6 +5,30 @@ Scripts under `examples/modules/ufw/` — one per fact or operation of the
 [Examples overview](../../examples.md) for the shared "connects for real"
 warning and the error-reporting contract every script follows.
 
+The provisioning helper (`provision_ufw.py`) is not rendered here — it is the
+standalone prerequisite and teardown program, not a per-fact demonstration. It
+is run separately from the examples with a required inventory file
+(`--inventory`, `-i`, help "inventory file", no default) and a boolean desired
+state (`--present`, `-p`): `--present True` (also `-p=True`) provisions ufw, and
+`--present False` (also `-p=False`) uninstalls it. The scripts below assume ufw
+is already present on their hosts and do not provision it themselves; they only
+import utility functions such as `inventory_parser()` from the helper.
+
+When provisioning, the helper installs only the supporting software: on Ubuntu
+it installs the `ufw` deb through `apt.packages` under `sudo=True`; on the
+Alpine family it installs the `ufw` apk through `apk.packages` under
+passwordless `doas=True` (a stock Alpine image ships no `sudo`). Both are
+idempotent on their installed-packages facts, so a second run plans no change,
+and hosts of any other family (including the RedHat demo hosts, where ufw is
+unsupported and not recommended) are left alone entirely. Installing ufw does
+not activate the firewall. When deprovisioning (`--present False`), the helper
+reverses the same package: it removes `ufw` on Ubuntu and Alpine through each
+family's package manager. It is responsible only for the supporting software,
+not for undoing changes made by the examples: each operation example snapshots
+and restores its own ufw state (rules, defaults, logging and active flag), and
+`ufw_state.py` owns the `ufw-*` chain sweep that clears chains a failed or
+interrupted restore leaves behind.
+
 The read-only fact-gathering examples (`ufw_ufw_status.py` reading
 `UfwStatus`, `ufw_ufw_rules.py` reading `UfwRules`,
 `ufw_ufw_applications.py` reading `UfwApplications`, and
@@ -12,48 +36,53 @@ The read-only fact-gathering examples (`ufw_ufw_status.py` reading
 `privilege` section, all over
 `gather_fact`) are not rendered here — they read a single fact, and the
 facts themselves are documented on the
-[`ufw` module page](../../modules/ufw.md). Like the dnf examples they
-read the shared project-root `inventory.json` and guard on the `"RedHat"`
-family: `is_redhat` filters the host list before the `gather_fact`
-fan-out. Every operation script below carries its own family guard on
-every request — `when=is_redhat` or `when=is_ubuntu`, per the two routes
-below — so a host outside the guarded family skips the step rather than
-running blind. The reads are two-tier (the module's privilege note): a
-login-user command, a passwordless `sudo -n` retry, then — when the probe
-is *denied*, recognised by an error signature and never by empty output —
-an elevated re-read through the inventory's configured privilege. The
-plain fact scripts run key-based and stop at the `sudo -n` rung, reading
-the empty record on an unprivileged login (or a host without ufw) rather
-than failing; the
-password-sudo script attaches a `sudo_user`/`sudo_password` `privilege`
-section so the elevated rung carries a credential and a password-sudo host
-reads the true `active` flag instead of the inactive-shaped empty record
-that once made `ufw.state` skip a needed disable. A refusal the elevation
-cannot satisfy raises `PrivilegeError`; a missing `ufw` raises
-`CommandNotFoundError` — name your own machines in `inventory.json` in your
-working directory before executing.
+[`ufw` module page](../../modules/ufw.md). Like the other module examples they
+read the inventory file named by `--inventory` (for example
+`--inventory inventory.json`, validated up front with `validate_inventory`)
+and guard on the supported OS families: `is_supported`
+(`host.family in ("Ubuntu", "Alpine")`) filters the host list before the
+`gather_fact` fan-out, skipping hosts outside those families (including
+RedHat, where ufw is unsupported and not recommended). Every operation script
+below carries the same static predicate on every request — `when=is_supported`
+— so a host outside the guarded families skips the step rather than running
+blind. The reads are two-tier (the module's privilege note): a login-user
+command, a passwordless `sudo -n` retry, then — when the probe is *denied*,
+recognised by an error signature and never by empty output — an elevated
+re-read through `run_shell_privileged_auto`, which uses the inventory's
+`privilege.method` when named or probes sudo, then doas, then su. The plain
+fact scripts attach no privilege section, so the ladder probes the host's own
+tools (reaching the `doas -n` rung on stock Alpine, which ships no `sudo`);
+the password-sudo script attaches a per-family `privilege` section — a
+`sudo_user`/`sudo_password` credential on Ubuntu, a passwordless `doas_user`
+target on Alpine — so the elevated rung carries the right escalator and reads
+the true `active` flag instead of the inactive-shaped empty record that once
+made `ufw.state` skip a needed disable. A refusal the elevation cannot satisfy
+raises `PrivilegeError`; a missing `ufw` raises `CommandNotFoundError` — name
+your own machines in the inventory file named by `--inventory` before
+executing.
 
-ufw is a Debian-family frontend, and the operation scripts take the two
-routes its packaging offers. The `state`, `reset` and `rule` scripts show
-the RHEL-family route: ufw arrives there only through EPEL, so each opens
-its deploy by installing `epel-release` and then `ufw` with
-`dnf.packages`, guarded `when=is_redhat`. The `default_policy` and
-`logging` scripts show the Ubuntu route, where ufw sits in the main
-archive: each opens its deploy by ensuring `ufw` with `apt.packages`,
-guarded `when=is_ubuntu` — without the guard the same requests would die
-on a host that has no `ufw` binary at all (`command not found`). Both
-installs are idempotent and the ufw facts are exit-masked, so the prepare
-phase tolerates ufw being absent until the apply phase installs it.
-Installing ufw does **not** activate it, so the install step is safe. Each
-operation script is also **self-undoing**: it snapshots the state it is
+ufw is packaged in both the Ubuntu and Alpine archives, and the operation
+scripts target exactly those two supported families. Every request carries
+`when=is_supported` — without the guard the requests would die on a host that
+has no `ufw` binary at all (`command not found`), and RedHat is unsupported
+and not recommended. Every request also elevates with its family's tool via
+`**privilege_kwargs(host.family)`: `sudo=True` on Ubuntu and passwordless
+`doas=True` on Alpine. The scripts assume ufw is already provisioned with
+`provision_ufw.py --inventory inventory.json --present True` and do not
+install it; `provision_ufw.py` is the only place the packages are managed.
+Each operation script is also **self-undoing**: it snapshots the state it is
 about to change (the ruleset via `UfwRules`, the active flag via
 `UfwStatus`, and the `/etc/default/ufw` policy words and `/etc/ufw/ufw.conf`
 `LOGLEVEL` that read empty while the firewall is down), then runs a
 `finally`-driven restore pass that hands the host back exactly what it
-found. The mutations stay compile-checked by the test suite — never
-executed against the shared demo hosts, which already run a firewall —
-but the capture-and-restore means a run that *is* aimed at real hosts
-leaves no permanent change, so the scripts can sit alongside the others.
+found. Each script reads its inventory from the file named by `--inventory`
+(for example `--inventory inventory.json`, validated up front with
+`validate_inventory`), and the dry-then-apply scripts accept `--check`
+(`-c`), which stops after the prepare-phase plan and makes no host changes.
+The mutations stay compile-checked by the test suite — never executed
+against the shared demo hosts, which already run a firewall — but the
+capture-and-restore means a run that *is* aimed at real hosts leaves no
+permanent change, so the scripts can sit alongside the others.
 
 ## Enabling the firewall
 
@@ -69,8 +98,9 @@ original state: a `UfwStatus`/`UfwRules` capture feeds a restore pass that
 re-disables a firewall the host was not already running and deletes the
 guard rule the demo added. **Compile-checked by the test suite, not
 executed against the shared demo hosts**; it is self-undoing, so a real
-run returns the firewall to the captured active flag. The requests are
-flagged `sudo=True`.
+run returns the firewall to the captured active flag. Every request carries
+`when=is_supported` and elevates with the family's tool (`sudo` on Ubuntu,
+passwordless `doas` on Alpine).
 
 Two things keep that hand-back honest, because *enabling* is the one ufw
 mutation a host can fail half-way. ufw restores its ruleset chain by chain,
@@ -84,45 +114,28 @@ deactivates the unit, flushes the rules and reports `inactive`, and leaves all
 eighteen `ufw-*` user chains loaded. So `ufw_state.py` leads with a read-only
 `modprobe -n xt_conntrack` probe (it resolves the module and loads nothing) and
 prints `== Skipped (host): reason ==` for every host whose kernel answers no,
-dropping it from the install, the capture, the demo and the restore alike — the
+dropping it from the capture, the demo and the restore alike — the
 same recipe the [classic LXC examples](lxc.md) use, and just as necessary: on
-this rig one Enterprise Linux host's trimmed kernel fails the probe while its
-sibling passes it, so no family guard can express it. And after the restore pass
-it deletes the chains the demo made, then counts them back
+this rig a demo host's trimmed kernel fails the probe while its sibling
+passes it, so no family guard can express it. And after the restore pass
+it deletes the chains the demo made with its own `sweep_chains` teardown — an
+elevated `Shell` action (escalated per family, `sudo` on Ubuntu and `doas` on
+Alpine) that disables an active firewall, walks `iptables` and
+`ip6tables` across the `filter`, `nat`, `mangle` and `raw` tables deleting the
+rules that jump into a `ufw`-prefixed chain before flushing and removing the
+chains themselves, and prints a line for any table that still holds one — then
+counts them back
 (`iptables -S | grep -c '^-N ufw'`), so a run that still finds `ufw-*` chains
 prints an `ERROR:` naming each host and its count and exits non-zero rather than
-reporting a clean hand-back. The deletion is the sweep
-`deprovision_ufw.py` owns, imported rather than duplicated — see below.
+reporting a clean hand-back. The sweep touches nothing else — the built-in
+chains, their `ACCEPT` policies and the `DOCKER`/`KUBE`/netavark chains other
+directories own are never flushed — and a host with no `ufw-*` chains walks
+the same command and changes nothing. `--check` stops after the plan, so no
+restore or sweep runs in check mode.
 
 ::: ufw_state
     options:
       members: []
-
-## Clearing the residue: the boundary teardown
-
-`deprovision_ufw.py` is the directory's boundary teardown — the scripts here
-install their own tool and are each self-undoing, so this directory has no
-provisioner, and until now no teardown either. Its sweep is the one
-`ufw_state.py` imports into its own undo pass; running the file by itself is how
-chains left by an aborted or interrupted run get cleared, and it is what a
-full-directory sweep calls on the way out. The script makes one guarded elevated
-`Shell` action disable an active firewall, then walk `iptables` and `ip6tables`
-across the `filter`, `nat`, `mangle` and `raw` tables deleting the rules that jump
-into a `ufw`-prefixed chain before flushing and removing the chains themselves
-(the order x_tables requires), and print a line for any table that still holds one
-so it exits non-zero instead of claiming the host is clean. Nothing else is
-touched —
-the built-in chains, their `ACCEPT` policies and the `DOCKER`/`KUBE`/netavark
-chains other directories own are never flushed, so no run of this teardown can
-lock the sweep out of a host, and a host with no `ufw-*` chains (the normal case,
-and every re-run) walks the same command and changes nothing. The packages
-*deliberately stay*: a disabled ufw carries no rules, chains or service state,
-and no other firewall directory's teardown erases the package it installed
-either — compare the [`iptables` examples](iptables.md), whose teardown removes
-only the `ipset` the provisioner really adds and keeps the image-owned
-`iptables`. `dnf`/`apt` removals are the class of change worth making only when
-the transaction is scoped and proven, and erasing an RPM a later directory may
-assume is present is the risk this one refuses.
 
 ## Setting a default policy
 
@@ -133,12 +146,13 @@ idempotent on the same
 `default_<direction>` field. The script targets `routed` deny — the
 forwarded-traffic default a non-router host can safely deny, leaving
 `incoming` alone so SSH stays reachable — and yields the request twice.
-Guarded `when=is_ubuntu`, with `ufw` ensured through `apt.packages`. A
-read of `DEFAULT_FORWARD_POLICY` from `/etc/default/ufw` feeds a restore
+Guarded `when=is_supported`, with ufw assumed already provisioned and each
+request elevating with the family's tool (`sudo` on Ubuntu, passwordless
+`doas` on Alpine). A read of `DEFAULT_FORWARD_POLICY` from `/etc/default/ufw`
+(including a `doas -n` fallback on Alpine) feeds a restore
 pass that returns the routed default when the demo moved it. **Compile-checked
 by the test suite, not executed against the shared demo hosts**; it is
-self-undoing, so a real run leaves the captured default in place. The
-requests are flagged `sudo=True`.
+self-undoing, so a real run leaves the captured default in place.
 
 ::: ufw_default_policy
     options:
@@ -151,12 +165,13 @@ The logging operation: `ufw.logging` sets the audit level
 [`UfwStatus`][reemote.modules.ufw.ufw.UfwStatus] fact's `logging` word.
 `on` mirrors ufw's own semantics — it keeps the current level when
 already logging — so the script targets the concrete `low` level (ufw's
-installation default) and yields it twice. Guarded `when=is_ubuntu`, with
-`ufw` ensured through `apt.packages`. A read of `LOGLEVEL` from
-`/etc/ufw/ufw.conf` feeds a restore pass that returns the level when the
-demo moved it. **Compile-checked by the test suite, not executed against
-the shared demo hosts**; it is self-undoing, so a real run leaves the
-captured level in place. The requests are flagged `sudo=True`.
+installation default) and yields it twice. Guarded `when=is_supported`, with
+ufw assumed already provisioned and each request elevating with the family's
+tool (`sudo` on Ubuntu, passwordless `doas` on Alpine). A read of `LOGLEVEL`
+from `/etc/ufw/ufw.conf` (including a `doas -n` fallback on Alpine) feeds a
+restore pass that returns the level when the demo moved it. **Compile-checked
+by the test suite, not executed against the shared demo hosts**; it is
+self-undoing, so a real run leaves the captured level in place.
 
 ::: ufw_logging
     options:
@@ -174,8 +189,9 @@ pre-reset snapshot — the captured `UfwRules` rules, the `/etc/default/ufw`
 policy words, the `/etc/ufw/ufw.conf` `LOGLEVEL` and the active flag — in
 its restore pass. **Compile-checked by the test suite, not executed
 against the shared demo hosts**; it is self-undoing, so even a reset aimed
-at a real host hands the captured ruleset back. The request is flagged
-`sudo=True`.
+at a real host hands the captured ruleset back. The request carries
+`when=is_supported` and elevates with the family's tool (`sudo` on Ubuntu,
+passwordless `doas` on Alpine).
 
 ::: ufw_reset
     options:
@@ -198,7 +214,9 @@ rule number), including the source-port and routed-interface fields. A
 `UfwRules` snapshot feeds a restore pass that deletes each demo rule the
 host did not already carry. **Compile-checked by the test suite, not
 executed against the shared demo hosts**; it is self-undoing, so a real run
-hands the original ruleset back. The requests are flagged `sudo=True`.
+hands the original ruleset back. Every request carries `when=is_supported`
+and elevates with the family's tool (`sudo` on Ubuntu, passwordless `doas`
+on Alpine).
 
 ::: ufw_rule
     options:
