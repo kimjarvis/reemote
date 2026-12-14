@@ -1157,13 +1157,13 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/bootstrap.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**compose_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_article_common.py) |  |  |  |  |  |  |  |
 | [**compose_deploy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_deploy.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**compose_stage.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_stage.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**inspect_stack.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/inspect_stack.py) |  |  |  |  |  | ❌ |  |
 | [**one_off.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/one_off.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**provision_docker_compose_v2.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/provision_docker_compose_v2.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**remove.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/remove.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**rolling.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/rolling.py) |  |  |  |  | ✅ | ✅ | ✅ |
 
