@@ -318,17 +318,31 @@ sub-directory. Pick a page from the navigation, or start from this table:
     logs a skipped line. Their operation examples create or update pools, networks,
     profiles and instances for real after the dry plan, so review the plan before
     running them), and the
-    `logrotate` examples carry no family guard and self-provision through their
-    shared `provision_logrotate.py`, which installs the family's own `logrotate`
-    package — the deb, the RPM or the apk, from stock repositories on all three
-    families — providing the `/etc/logrotate.conf` the validate and rotate
-    scripts read and the `logrotate.timer` the service script reconciles, so all
-    three families run; the sole guard is on the systemd-only timer script, whose
-    requests carry `when=is_systemd_host` (`Ubuntu` and `RedHat`, the families
-    whose logrotate schedule is a systemd timer; OpenRC Alpine rotates through
-    cron, so its slot logs a skipped line). They still create no application log
-    files, so target hosts where the demo logs exist and review the plan before
-    forcing rotation, the
+    `logrotate` examples run on all three families and rely on their shared
+    standalone `provision_logrotate.py --inventory inventory.json --present
+    True` helper, which installs the family's own `logrotate` package — the
+    standard choice on Ubuntu (often pre-installed; `apt.packages` with
+    `sudo=True`) and RedHat (`dnf.packages` with `sudo=True`), and available
+    though conditional on minimal Alpine images (`apk.packages` with `doas=True`)
+    — from stock repositories. The package provides the `/etc/logrotate.conf`
+    the validate and rotate scripts read and, on the Ubuntu and RedHat
+    families, the `logrotate.timer` the service script reconciles; `--present
+    False` uninstalls it again (purge on Ubuntu, remove on RedHat and Alpine).
+    The examples read the inventory file named by `--inventory` (for example
+    `inventory.json`), validate it up front with `validate_inventory`, assume
+    logrotate is present, only import utility functions from the helper and undo
+    their own changes — repeating each rule request for convergence, exercising
+    validated and `validate=False` drop-ins plus `present=False` removal,
+    removing both drop-ins in cleanup, and snapshotting and restoring the
+    timer's running and enabled state (failing closed on an ambiguous state) —
+    with `--check` stopping after the dry plan on the operation examples. The
+    systemd-only timer script is the sole family-guarded example: its requests
+    carry `when=is_systemd_host` (`Ubuntu` and `RedHat`, the families whose
+    logrotate schedule is a systemd timer; OpenRC Alpine rotates through cron,
+    so its snapshot skips Alpine and its slot logs a skipped line). They still
+    create no application log files, so target hosts where the demo logs exist
+    and review the plan before forcing rotation,
+    the
     [`lxc` examples](examples/modules/lxc.md) on `is_lxc_host` (Ubuntu and
     RedHat: their shared `provision_lxc.py` installs the liblxc tools — the
     `lxc`/`lxc-templates` deb, or the EPEL RPM pair plus the `dnsmasq` that serves

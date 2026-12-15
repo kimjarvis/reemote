@@ -45,10 +45,18 @@ first when the binary is absent.
 ## Examples
 
 The scripts under [`examples/modules/logrotate/`](../examples/modules/logrotate.md)
-gather every fact and exercise every operation. They read `inventory.json`,
-print a dry-run plan before applying operations, and select sudo or doas from
-the host family. The forced-rotation example changes real log files and state;
-run it only where immediate rotation is intended.
+gather every fact and exercise every operation. They read the inventory file
+named by `--inventory` (for example `inventory.json`), validate it up front,
+print a dry-run plan before applying operations, select sudo or doas from the
+host family, and assume the package is provisioned: run the standalone
+`provision_logrotate.py --inventory inventory.json --present True` first (and
+`--present False` afterwards to uninstall it). The operation examples take
+`--check` to stop after the plan, and every mutating example except forced
+rotation restores its own changes — the timer example snapshots each systemd
+host's prior `logrotate.timer` running and enabled state (failing closed on an
+ambiguous state) and restores it afterwards. The forced-rotation example
+changes real log files and state; run
+it only where immediate rotation is intended.
 
 -->
 

@@ -492,7 +492,6 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_logrotate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/deprovision_logrotate.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**logrotate_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/logrotate_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**logrotate_rotate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/logrotate_rotate.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**logrotate_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/logrotate_rule.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -500,7 +499,6 @@
 | [**logrotate_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/logrotate_status.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**logrotate_validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/logrotate_validate.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**logrotate_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/logrotate_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_logrotate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/provision_logrotate.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/lxc`
 
