@@ -6,23 +6,22 @@
 This is a *usage* example, not part of the library. Like the sibling
 ``cargo_cargo_packages.py``, it reads a single **fact** directly over the
 *real SSH transport* (asyncssh) instead of driving the two-phase execution
-model -- the target hosts are not hard-coded: the inventory comes from
-``inventory.json`` in the current working directory:
+model -- the target hosts are not hard-coded: the inventory comes from the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``):
 
-1. Read ``inventory.json`` from the current working directory and parse it as
-   JSON -- an inventory is just a list of dictionaries, which is exactly what
-   JSON expresses -- then validate it up front with ``validate_inventory`` so a
-   malformed file fails with an ``InventoryError`` naming the offending entry,
-   *before* any host is materialized or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
 3. Gather on every one of them, with no ``when`` predicate filtering the host
    list: the read touches no family-specific tool at all -- it resolves
    ``$CARGO_HOME`` and prints two plain files -- so a family-only guard would
-   only hide results rather than protect a host. The whole shared
-   ``inventory.json`` fan-out is printed: the Alpine host, both RedHat hosts and
-   the Ubuntu one.
+   only hide results rather than protect a host. The whole shared inventory
+   fan-out is printed: every host the inventory holds.
 4. Gather ``CargoConfig`` on those hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out across
    the inventory with ``asyncio.gather`` and returns a host-name-keyed mapping --
@@ -44,10 +43,13 @@ target paths the host has configured. An optional ``cargo_home`` argument
 replaces the host-side resolution with one ``shlex``-quoted path; this gather
 leaves it at the default, so each host answers for its own cargo home.
 
-Unlike the sibling examples this one needs no ``provision_cargo`` await: the
-chain never invokes the ``cargo`` binary -- it only tests and cats two files
--- so no host can answer 127 here and the design's ``requires_command`` gate
-is dropped at no cost. That also makes the empty answer common and *honest*: a
+Unlike the sibling examples this one needs no provisioned cargo toolchain: the
+chain never invokes the ``cargo`` binary -- it only tests and cats two files --
+so no host can answer 127 here and the design's ``requires_command`` gate is
+dropped at no cost. It still reads its hosts from the inventory file named by
+``--inventory`` (validated up front with ``validate_inventory``) and imports the
+shared ``inventory_parser`` utility from the sibling ``provision_cargo.py``;
+the read itself changes nothing on the hosts. That also makes the empty answer common and *honest*: a
 host whose cargo home holds no config file (the usual state on a machine where
 cargo was never configured) reads ``{}`` -- the design's ``default = dict`` --
 and unparseable content reads ``{}`` too, the total-parser rule every fact
@@ -61,7 +63,7 @@ by ``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/cargo/cargo_cargo_config.py
+    uv run python examples/modules/cargo/cargo_cargo_config.py --inventory inventory.json
 """
 
 import asyncio
@@ -80,19 +82,29 @@ from reemote import (
     validate_inventory,
 )
 
+# The cargo provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_cargo`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_cargo import inventory_parser
 
-async def main() -> None:
+
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Materialize every inventory entry up front: nothing is filtered out,
-        # so each family's host is connected and gets its own answer. No
-        # provisioning step: the chain only tests and prints two files, it never
-        # invokes the cargo binary (see the module docstring).
+        # so each family's host is connected and gets its own answer. No cargo
+        # toolchain is needed: the chain only tests and prints two files, it
+        # never invokes the cargo binary (see the module docstring).
         hosts = [Host.from_inventory(entry) for entry in inventory]
         # Gather the fact across the hosts concurrently: gather_fact
         # fans CargoConfig.process out with asyncio.gather and returns a

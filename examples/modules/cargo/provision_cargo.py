@@ -1,20 +1,31 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the cargo toolchain on the demo hosts before the cargo examples run.
+"""Provision or deprovision the cargo toolchain on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for ``cargo_packages.py``, ``cargo_cache_clean.py`` and
-``cargo_cargo_packages.py``: the reemote ``cargo`` module installs and reads the
-globally installed crates through the ``cargo`` client and deliberately does not
-install it. Unlike the go module's self-guarded command -- where a missing ``go``
-reads as an empty ``[]`` -- the fact command here is bare, so on a host without
-cargo it exits 127 and the gather raises ``CommandNotFoundError``. The module
-reports a missing toolchain as an error on purpose; this helper makes the error
-go away by installing the toolchain, so the examples demonstrate the real
-``cargo install --list`` listing path (and any crates already installed). It
-provisions on every host family the shared inventory holds, because every
-sibling example runs on all three of them.
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for the other scripts in this directory:
+the reemote ``cargo`` module installs and reads the globally installed crates
+through the ``cargo`` client and deliberately does not install it. Unlike the
+go module's self-guarded command -- where a missing ``go`` reads as an empty
+``[]`` -- the fact command here is bare, so on a host without cargo it exits
+127 and the gather raises ``CommandNotFoundError``. The module reports a
+missing toolchain as an error on purpose; this script installs (or removes) the
+toolchain, so the examples demonstrate the real ``cargo install --list``
+listing path (and any crates already installed).
+
+The other example scripts in this directory assume the cargo toolchain is
+already present on their hosts and do not call this script to install it; they
+only import utility functions such as :func:`inventory_parser` from here. Run
+this script separately to provision the hosts before the examples, or
+deprovision them afterwards.
+
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions the
+toolchain on every host of the three supported families; ``--present False``
+(``-p False``, also accepted as ``-p=False``) uninstalls it and returns the
+hosts to their previous state. This script is responsible only for installing
+and uninstalling supporting software, not for undoing every change made by the
+example scripts: each example removes the crates or files it creates itself.
 
 Provisioning is the reemote equivalent of these shell commands::
 
@@ -46,24 +57,24 @@ and skip the ``rustup`` steps, which would only exit 127 there.
 
 That proxy is why the ``rustup``-deb releases get two unprivileged follow-up
 steps. A freshly installed ``rustup`` has downloaded no toolchain, so ``cargo``
-on the deb's shim
-has nothing to run and fails; ``rustup default stable`` fetches and selects one,
-and the ``if rustup default ...; then exit 0; fi`` test in front of it makes the
-whole step a no-op on the host that already carries a toolchain. The
-``rustup set auto-self-update disable`` step runs before it for the same reason
-as in the sibling ``provision_rustup.py``: rustup's own build self-updates after
-installing a toolchain unless told otherwise, and that self-update refuses with
-``error: rustup is not installed at '~/.cargo'`` and exit 1 when the connecting
-user's cargo home holds no ``bin/rustup`` -- which is the normal state for a
-distro-packaged rustup. The two shell steps are unprivileged because both write
-the *connecting user's* ``~/.rustup`` and ``~/.cargo`` trees, the same trees the
-facts read and ``cargo install`` later writes; elevating them would provision
-root's toolchain instead. ``cargo`` compiles every crate from source and links the
-result through the system C toolchain, so each family's package list above carries
-a compiler too -- ``gcc`` on the glibc families, ``gcc`` plus ``musl-dev`` for the
-headers the linker needs on Alpine. The demo hosts happen to already ship one, but
-a fresh minimal machine does not, and a ``cargo install`` without a linker dies in
-its first ``rustc`` invocation rather than in this helper.
+on the deb's shim has nothing to run and fails; ``rustup default stable``
+fetches and selects one, and the ``if rustup default ...; then exit 0; fi`` test
+in front of it makes the whole step a no-op on the host that already carries a
+toolchain. The ``rustup set auto-self-update disable`` step runs before it for
+the same reason as in the sibling ``provision_rustup.py``: rustup's own build
+self-updates after installing a toolchain unless told otherwise, and that
+self-update refuses with ``error: rustup is not installed at '~/.cargo'`` and
+exit 1 when the connecting user's cargo home holds no ``bin/rustup`` -- which is
+the normal state for a distro-packaged rustup. The two shell steps are
+unprivileged because both write the *connecting user's* ``~/.rustup`` and
+``~/.cargo`` trees, the same trees the facts read and ``cargo install`` later
+writes; elevating them would provision root's toolchain instead. ``cargo``
+compiles every crate from source and links the result through the system C
+toolchain, so each family's package list above carries a compiler too -- ``gcc``
+on the glibc families, ``gcc`` plus ``musl-dev`` for the headers the linker
+needs on Alpine. The demo hosts happen to already ship one, but a fresh minimal
+machine does not, and a ``cargo install`` without a linker dies in its first
+``rustc`` invocation rather than in this helper.
 
 The three family steps carry no ``when`` guard: the family is selected *before*
 the step runs, because each one needs its own package manager, its own package
@@ -71,23 +82,47 @@ name and (for Ubuntu) steps the other two do not. Ubuntu is additionally split
 by release -- its deploy depends on the gathered ``LinuxDistribution``, so
 :func:`provision_cargo` reads that fact over the Ubuntu entries first and
 drives each release group with its own package list, hosts unreachable to the
-gather notwithstanding. ``provision_cargo`` groups the
-inventory by ``family`` and drives only the matching step, so a host is contacted
-exactly once and by the tools that exist on it, and an entry of an unknown family
-is left alone entirely.
+gather notwithstanding. ``provision_cargo`` groups the inventory by ``family``
+and drives only the matching step, so a host is contacted exactly once and by
+the tools that exist on it, and an entry of an unknown family is left alone
+entirely.
 
-The module is importable (``from provision_cargo import provision_cargo``) and
-also runnable on its own to provision the hosts without running an example::
+Deprovisioning reverses exactly the actions provisioning performs::
 
-    uv run python examples/modules/cargo/provision_cargo.py
+    sudo apt-get purge -y rustup cargo gcc          # Ubuntu (whichever deb route ran)
+    rm -rf ~/.rustup ~/.cargo                       # the Ubuntu toolchain trees
+    sudo dnf -y remove cargo gcc                    # RedHat
+    doas apk delete cargo gcc musl-dev              # Alpine
 
-The basename is deliberately ``provision_cargo.py`` rather than ``install.py``
-or ``provision.py``: the flatpak, gem, lxd, go, rustup and server example
-directories already own those module names, and the offline example harness
-imports every example in one process, where a reused basename would resolve
-``from ... import`` against the wrong directory's cached helper.
+Each family's package step is one ``*.packages`` request with ``present=False``
+(``purge=True`` on apt), fact-gated on the same installed-packages fact the
+installer rode, so a name the host never had plans no change. That gating is
+what lets the Ubuntu request name both of that family's release routes at once
+-- the ``rustup`` deb from 24.04 up and the plain ``cargo`` deb below it --
+without either host seeing a spurious removal. The Ubuntu package alone is not
+the whole provision: the helper also ran two *unprivileged* ``rustup`` commands
+whose state lives in the login user's home (``~/.rustup/settings.toml`` and the
+``stable`` toolchain, plus the ``~/.cargo`` proxy tree). No deb removal touches
+those, so the Ubuntu teardown follows the purge with one guarded, unprivileged
+``Shell`` action that deletes exactly those two directories when present -- the
+mirror of what the two provisioning commands created. The package removals on
+all three families are themselves idempotent and leave unrelated packages alone.
+
+The module is both importable (``from provision_cargo import provision_cargo``)
+and a standalone program. Pass the inventory file with ``--inventory`` (``-i``)
+and the desired state with ``--present`` (``-p``), for example::
+
+    uv run python examples/modules/cargo/provision_cargo.py --inventory inventory.json --present True
+
+Use ``--present False`` to deprovision. The basename is deliberately
+``provision_cargo.py`` rather than ``install.py`` or ``provision.py``: the
+flatpak, gem, lxd, go, rustup and server example directories already own those
+module names, and the offline example harness imports every example in one
+process, where a reused basename would resolve ``from ... import`` against the
+wrong directory's cached helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -113,6 +148,10 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# Families the cargo examples cover; an inventory entry of any other family is
+# left alone entirely.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 # The Ubuntu deb behind ``cargo`` on releases from :data:`UBUNTU_RUSTUP_DEB_MAJOR`
 # up: the ``cargo`` client is the ``rustup`` deb's ``/usr/bin/cargo`` proxy,
@@ -144,6 +183,13 @@ REDHAT_CARGO_PACKAGES = ("cargo", "gcc")
 # the C headers that link a musl binary.
 ALPINE_CARGO_PACKAGES = ("cargo", "gcc", "musl-dev")
 
+# Both Ubuntu release routes' names in one purge: whichever deb the provisioner
+# installed is removed and the other is a fact-gated no-op. dict.fromkeys
+# deduplicates the shared ``gcc`` while keeping the tuple hashable.
+UBUNTU_PURGE_PACKAGES = tuple(
+    dict.fromkeys((*UBUNTU_CARGO_PACKAGES, *UBUNTU_ARCHIVE_CARGO_PACKAGES))
+)
+
 # Turns rustup's post-install self-update off for the connecting user, so the
 # toolchain step below exits 0 on a distro-packaged rustup (see the module
 # docstring). Unprivileged: it writes ``~/.rustup/settings.toml``.
@@ -157,6 +203,45 @@ SELF_UPDATE_COMMAND = "rustup set auto-self-update disable"
 DEFAULT_TOOLCHAIN_COMMAND = (
     "sh -c 'if rustup default >/dev/null 2>&1; then exit 0; fi; rustup default stable'"
 )
+
+# Deletes the trees the two unprivileged provisioning ``rustup`` commands
+# wrote: the per-user toolchain state (``SELF_UPDATE_COMMAND``,
+# ``DEFAULT_TOOLCHAIN_COMMAND``) and the cargo home the proxies manage.
+# Guarded on existence and unprivileged, matching how they were created; a
+# host whose user never ran rustup sends a no-op.
+TOOLCHAIN_CLEANUP_COMMAND = (
+    "sh -c 'for d in \"$HOME/.rustup\" \"$HOME/.cargo\"; do "
+    "if [ -d \"$d\" ]; then rm -rf \"$d\"; fi; done'"
+)
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the cargo examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 
 def _ubuntu_major(info: dict[str, Any]) -> int:
@@ -327,12 +412,12 @@ PROVISIONERS: dict[str, Callable[[list[dict[str, Any]]], Coroutine[Any, Any, Non
 async def provision_cargo(inventory: list[dict[str, Any]]) -> None:
     """Install the cargo toolchain on every host of the three supported families.
 
-    The shared prerequisite the cargo examples await before their own logic. One
-    step per family, driven by :data:`PROVISIONERS`: the inventory is grouped by
-    ``family`` first, so no host is contacted by a package manager it does not
-    have, and an entry of an unknown family is left alone entirely. Returns
-    nothing and prints nothing -- it is a pure helper; the caller (an example's
-    ``main`` or this module's) owns the output.
+    The shared prerequisite the cargo examples assume before their own logic.
+    One step per family, driven by :data:`PROVISIONERS`: the inventory is
+    grouped by ``family`` first, so no host is contacted by a package manager it
+    does not have, and an entry of an unknown family is left alone entirely.
+    Returns nothing and prints nothing -- it is a pure helper; the caller (an
+    example's ``main`` or this module's) owns the output.
 
     Each step's ``run`` drives its deploy to completion over the real SSH
     transport and closes the hosts it opened, and each ``Shell`` step runs only
@@ -341,10 +426,6 @@ async def provision_cargo(inventory: list[dict[str, Any]]) -> None:
     raises ``HostConnectionError`` / ``PrivilegeError``; a failed install or
     ``rustup`` step raises ``CommandError`` naming the host and the command. With
     no host of a family in the inventory that family's step is skipped.
-
-    ``cargo_cargo_config.py`` deliberately does *not* await this helper: its fact
-    chain only tests and cats two files, so no host can answer 127 there and
-    nothing needs installing for the read to be honest.
     """
     for family, step in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
@@ -352,9 +433,92 @@ async def provision_cargo(inventory: list[dict[str, Any]]) -> None:
             await step(entries)
 
 
-async def main() -> None:
+async def _deprovision_ubuntu(entries: list[dict[str, Any]]) -> None:
+    """Ubuntu: purge whichever cargo debs the route installed, then the rustup trees."""
+
+    def purge_cargo(host: Host) -> Generator[OperationRequest]:
+        yield op(
+            apt.packages,
+            name="Remove rustup, cargo and gcc",
+            packages=UBUNTU_PURGE_PACKAGES,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+
+    await run(entries, purge_cargo)
+    await _run_shell(entries, TOOLCHAIN_CLEANUP_COMMAND)
+
+
+async def _deprovision_redhat(entries: list[dict[str, Any]]) -> None:
+    """RedHat: remove the ``cargo``/``gcc`` RPMs (one fact-gated request)."""
+
+    def remove_cargo(host: Host) -> Generator[OperationRequest]:
+        yield op(
+            dnf.packages,
+            name="Remove cargo and gcc",
+            packages=REDHAT_CARGO_PACKAGES,
+            present=False,
+            sudo=True,
+        )
+
+    await run(entries, remove_cargo)
+
+
+async def _deprovision_alpine(entries: list[dict[str, Any]]) -> None:
+    """Alpine: delete the ``cargo``/``gcc``/``musl-dev`` apks with ``doas``."""
+
+    def remove_cargo(host: Host) -> Generator[OperationRequest]:
+        yield op(
+            apk.packages,
+            name="Remove cargo, gcc and musl-dev",
+            packages=ALPINE_CARGO_PACKAGES,
+            present=False,
+            doas=True,
+        )
+
+    await run(entries, remove_cargo)
+
+
+# Each family's teardown step, keyed exactly like provision_cargo's table; the
+# Ubuntu entry carries the extra shell cleanup its provisioning needed.
+DEPROVISIONERS: dict[
+    str, Callable[[list[dict[str, Any]]], Coroutine[Any, Any, None]]
+] = {
+    "Ubuntu": _deprovision_ubuntu,
+    "RedHat": _deprovision_redhat,
+    "Alpine": _deprovision_alpine,
+}
+
+
+async def deprovision_cargo(inventory: list[dict[str, Any]]) -> None:
+    """Remove the cargo toolchain on every supported inventory host.
+
+    The mirror of :func:`provision_cargo`: group by ``family``, ``run`` that
+    family's removal step, leave unknown families alone. Same error contract:
+    ``HostConnectionError`` / ``PrivilegeError`` for transport and escalation
+    failures, ``CommandError`` naming the host for a failing transaction or
+    cleanup shell.
+    """
+    for family, step in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await step(entries)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether cargo should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -365,25 +529,31 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [entry["host"] for entry in inventory if entry.get("family") == family]
-        if not hosts:
-            continue
-        provisioned = True
-        print(f"== Provisioning cargo on the {family} hosts: {', '.join(hosts)} ==")
-    if not provisioned:
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
             "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
-            "nothing to provision =="
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} cargo on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_cargo(inventory)
+        if args.present:
+            await provision_cargo(inventory)
+        else:
+            await deprovision_cargo(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -391,7 +561,10 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== cargo ready (cargo install --list runs on the host) ==")
+    if args.present:
+        print("== cargo ready (cargo install --list runs on the host) ==")
+    else:
+        print("== cargo removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

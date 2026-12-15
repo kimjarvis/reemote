@@ -6,17 +6,15 @@
 This is a *usage* example, not part of the library. Like
 ``cargo_cargo_packages.py``, it reads a single **fact** directly over the
 *real SSH transport* (asyncssh) instead of driving the two-phase execution
-model. The target hosts come from ``inventory.json`` in the current working
-directory:
+model. The target hosts come from the inventory file named by ``--inventory``
+(e.g. ``inventory.json``):
 
-1. Read and parse the inventory JSON, then validate it up front with
-   ``validate_inventory`` so a malformed entry fails before any host is
-   materialized or connected.
+1. Read and parse the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``), then validate it up front with ``validate_inventory`` so
+   a malformed entry fails before any host is materialized or connected.
 2. Materialize every entry as a plain ``Host`` with ``Host.from_inventory``.
    Each host lazily opens its asyncssh connection when the fact is gathered.
-3. Await ``provision_cargo`` so every family has a real cargo binary before
-   the bare ``cargo search`` command runs.
-4. Gather ``CargoAvailableVersion`` for ``ripgrep`` across every host with
+3. Gather ``CargoAvailableVersion`` for ``ripgrep`` across every host with
    ``gather_fact`` and print each host's answer as JSON.
 
 ``CargoAvailableVersion`` runs ``cargo search <package> --limit 100`` against the
@@ -26,13 +24,20 @@ published; registry command failures raise ``CommandError`` rather than looking
 like an absent crate. The example leaves ``cargo_home`` unset, letting each
 host use its own ``CARGO_HOME`` (or cargo's default).
 
+This example assumes cargo is already provisioned on every host: run the
+standalone ``provision_cargo.py --inventory inventory.json --present True``
+first, so the bare ``cargo search`` command finds a real cargo binary. It does
+not provision cargo itself; it only imports the shared ``inventory_parser``
+utility from the helper. The gather is read-only and leaves every host as it
+found it.
+
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
 by ``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/cargo/cargo_cargo_available_version.py
+    uv run python examples/modules/cargo/cargo_cargo_available_version.py --inventory inventory.json
 """
 
 import asyncio
@@ -57,26 +62,23 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_cargo import provision_cargo
+from provision_cargo import inventory_parser
 
 PACKAGE = "ripgrep"
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # The fact command is bare, so install the family's cargo toolchain
-        # first rather than letting an unprovisioned host answer exit 127.
-        print("\n== Provisioning cargo (provision_cargo.py) ==")
-        await provision_cargo(inventory)
-
         # No family guard: every host queries the same registry through cargo,
-        # and provisioning above makes the command meaningful on all families.
+        # and a provisioned toolchain makes the command meaningful on all hosts.
         hosts = [Host.from_inventory(entry) for entry in inventory]
         # gather_fact fans CargoAvailableVersion.process out concurrently and
         # returns a host-name-keyed mapping. The required package argument is
@@ -95,7 +97,7 @@ async def main() -> None:
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # Host-level failures are typed and already name the host. A missing
         # cargo surfaces as CommandNotFoundError, a CommandError subclass, and
-        # is caught here if provisioning did not leave a usable toolchain.
+        # is caught here on an unprovisioned host.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

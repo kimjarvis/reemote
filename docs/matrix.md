@@ -178,8 +178,6 @@
 | [**cargo_cargo_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cargo_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**cargo_cargo_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cargo_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**cargo_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**deprovision_cargo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/deprovision_cargo.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_cargo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/provision_cargo.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/crontab`
 

@@ -197,10 +197,14 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `lsblk`, `vmstat` and a `--show`-capable `swapon` are missing from Alpine's
     BusyBox image — so every gather runs on all three families),
     the `cargo` examples carry no family guard at
-    all (their provisioning helper installs the family's own cargo package —
-    the `rustup` deb, the `cargo` RPM or the `cargo` apk — plus the C compiler
-    `cargo install` links through, on every host, so the deploy and the gather
-    run on all three families),
+    all (their standalone `provision_cargo.py --inventory inventory.json --present True`
+    installs the family's own cargo package — the `rustup` deb on Ubuntu
+    24.04+, the plain `cargo` deb on older Ubuntu, the `cargo` RPM or the
+    `cargo` apk — plus the C compiler `cargo install` links through, on every
+    host, and `--present False` reverses it; the examples assume cargo is
+    present, only import utility functions from the helper and undo their own
+    changes, the deploy scripts carry `--check`, and the gather scripts stay
+    read-only, so the deploy and the gather run on all three families),
     the `rustup` examples carry no family guard at
     all (their provisioning helper puts `rustup` in place on every host: the
     `rustup` deb on Ubuntu, the `rustup` apk — whose only binary is

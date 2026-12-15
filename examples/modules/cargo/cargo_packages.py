@@ -7,25 +7,26 @@ This is a *usage* example, not part of the library. It shows how an application
 drives reemote's two-phase execution model end to end over a **real SSH
 transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working
-   directory -- an inventory is just a list of dictionaries, each holding a
-   host's name plus its SSH ``connection`` information (address, username and
-   client key), which is exactly what JSON expresses -- and validate it up front
-   with ``validate_inventory``, so a malformed file fails with an
-   ``InventoryError`` naming the offending entry before any host is materialized
-   or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each
+   holding a host's name plus its SSH ``connection`` information (address,
+   username and client key), which is exactly what JSON expresses -- and
+   validate it up front with ``validate_inventory``, so a malformed file fails
+   with an ``InventoryError`` naming the offending entry before any host is
+   materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
    none of them guarded by a ``when`` predicate, so every host in the inventory
-   runs the same four requests.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+   runs the same six requests.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory`` and never touches the network -- this example uses
 the *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens
 an asyncssh connection from its ``connection`` data, gathers facts and runs
 commands for real, and ``run`` closes those connections when it finishes. The
-inventory is read from ``inventory.json`` in the current working directory; edit
-it there to target your machines.
+inventory is read from the file named by ``--inventory``; edit it there to
+target your machines.
 
 ``cargo.packages`` is reemote's port of the baseline's ``cargo.packages``: it
 installs, upgrades or removes the ``cargo install`` crates on a host, given as
@@ -36,16 +37,23 @@ verbatim for a literal one, or by ``fnmatch`` for a wildcard such as
 ``ripgrep=14.1.*`` (issue #81, mirroring ``apt.packages``' #41 and
 ``dnf.packages``' #80) -- while an unpinned one -- and one pinned to the
 special ``latest`` -- is present when the crate is installed at any version, so
-re-running is a no-op. The script yields
-the *same* install request twice and the *same* removal request twice to show
-that idempotence across the two phases: the prepare phase plans both halves of
-each pair as changes (nothing is sent yet), while the apply phase runs the first
-and reports the second as a no-op, because the fresh per-step fact cache
-re-reads the listing against the updated state. Installing and then removing the
-same crates makes the example *self-restoring*: it leaves the host's
-``~/.cargo`` tree as it found it (as long as the crates were not installed
-beforehand), which matters because ``run_examples.py`` sweeps every example over
-the same shared hosts.
+re-running is a no-op. The script yields six branch-free requests: it installs
+``PACKAGES`` twice, checks the wildcard pin ``xsv=0.13.*``, re-asserts the
+unpinned ``cargo-arch`` with ``latest=True``, then removes ``PACKAGES`` twice.
+Prepare reads the pristine crate listing, so the install, wildcard and
+``latest`` requests plan changes while both removal requests plan
+``[no change: no packages to remove]``; apply runs the first of each pair and
+reports the repeat as a no-op against the fresh per-step fact cache. The
+wildcard request plans ``xsv@0.13.*`` in prepare and, in apply, converges on the
+installed ``xsv`` 0.13.0 through the ``fnmatch`` presence rule; the ``latest``
+request plans an install in prepare and, in apply, reads
+``CargoAvailableVersion`` (``cargo search cargo-arch --limit 100``) and no-ops
+because that newest version is already installed. Installing and then removing
+the same crates makes the deploy *self-restoring*, and a separate ``cleanup``
+deploy in a ``finally`` removes them again if the main run fails partway: the
+host's ``~/.cargo`` tree is left as it found it (as long as the crates were not
+installed beforehand), which matters because ``run_examples.py`` sweeps every
+example over the same shared hosts.
 
 The two crates show both presence rules. ``xsv=0.13.0`` is reemote's one
 user-facing pin spelling -- shared with apt, dnf, apk, npm and go -- and rides
@@ -61,8 +69,8 @@ musl host -- ``ripgrep``'s allocator and ``cargo-edit``'s TLS bindings both want
 native libraries Alpine's default image does not carry -- while these two build
 and uninstall in a minute on a two-core machine.
 
-Both install requests pass ``locked=True`` (``cargo install --locked``), which is
-unrelated to the pin/unpin demonstration but needed to build across the whole
+Every install request passes ``locked=True`` (``cargo install --locked``), which
+is unrelated to the pin/unpin demonstration but needed to build across the whole
 demo fleet: the pre-noble Ubuntu route in ``provision_cargo.py`` installs the
 plain ``cargo`` deb, and jammy's backport ships a 1.75 ``rustc``, so an unpinned
 ``cargo install cargo-arch`` resolves the newest crate against crates.io's
@@ -92,31 +100,29 @@ root must be writable by the connecting user. The cycle below leaves ``root``
 unset so it restores the user's own install tree. ``latest=True`` is
 fact-gated and idempotent for registry installs: an installed unpinned request
 reads ``CargoAvailableVersion`` and upgrades only when the published version is
-not already installed. A current crate yields no command and no change; pinned
-requests are never upgraded, and a missing registry answer raises
+not already installed. A current crate yields no command and no change -- the
+live ``latest`` request above exercises that convergence -- while pinned
+requests are never upgraded and a missing registry answer raises
 ``OperationError``. Git installs remain unconditional because their installed
-source revision is not available as a fact. The pytest suite exercises those
-upgrade and convergence paths rather than this self-restoring script.
+source revision is not available as a fact. The pytest suite exercises the
+actual upgrade, git, feature, scoped-home/root and error paths.
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
--- because ``cargo install`` writes the *connecting user's* ``~/.cargo`` tree the
+No request carries a ``when`` guard: the deploy runs on every host the supplied
+inventory holds -- the Alpine hosts, both RedHat hosts and the Ubuntu hosts --
+because ``cargo install`` writes the *connecting user's* ``~/.cargo`` tree the
 same way on every distribution, so neither the commands nor the fact behind them
 are per-family work. Plan and log therefore show a line per host instead of a
-``[skipped: when guard ...]`` one. That is safe only because of the
-provisioning step below: the install and removal shells are not self-guarding, so
-on an unprovisioned host they fail with ``CommandNotFoundError``, and cargo is
-*not* installed by default on any demo host -- so this example provisions the
-tooling itself before deploying: ``main`` first awaits ``provision_cargo`` from
-the sibling ``provision_cargo.py``, which installs that family's own package
-(``rustup`` via ``apt.packages``, ``cargo`` via ``dnf.packages``, ``cargo`` via
-``apk.packages``) plus the C compiler ``cargo install`` needs to link, each
-idempotently, so the run is cheap on a host that already has it. The example
-therefore runs even on a host where cargo was never installed.
+``[skipped: when guard ...]`` one. The install and removal shells are not
+self-guarding, so on an unprovisioned host they fail with
+``CommandNotFoundError``. This example assumes cargo is already provisioned on
+every host: run the standalone
+``provision_cargo.py --inventory inventory.json --present True`` first. It does
+not provision cargo itself -- it only imports the shared ``inventory_parser``
+utility from the helper -- and it leaves the supporting software installed.
 
 Run it with::
 
-    uv run python examples/modules/cargo/cargo_packages.py
+    uv run python examples/modules/cargo/cargo_packages.py --inventory inventory.json
 """
 
 import asyncio
@@ -146,7 +152,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_cargo import provision_cargo
+from provision_cargo import inventory_parser
 
 # The crates to install and remove again -- one ``<pkg>=<version>`` pin and one
 # bare crate name, so the run shows both of the fact's presence rules. Both are
@@ -154,18 +160,32 @@ from provision_cargo import provision_cargo
 # musl host (see the module docstring). A module-level tuple, so the request
 # kwargs stay hashable and identical in the prepare and apply phases.
 PACKAGES = ("xsv=0.13.0", "cargo-arch")
+# A wildcard pin is present once any installed version matches the glob, so
+# ``xsv=0.13.*`` converges against the 0.13.0 the first request installed; the
+# prepare plan still renders cargo's ``xsv@0.13.*`` token while xsv is absent.
+WILDCARD = ("xsv=0.13.*",)
+# The unpinned ``latest=True`` request against the crate installed above: prepare
+# plans an install, apply reads CargoAvailableVersion and converges on the
+# current newest version (the registry comparison) instead of rebuilding it.
+LATEST = ("cargo-arch",)
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install the crates -- twice, to show idempotence -- then remove them.
+    """Install the crates, exercise the pin/registry rules, then remove them.
 
     Branch-free, so the request sequence is identical in the prepare and apply
     phases (a branch on a mutable fact would raise DeterminismError). The first
-    request installs whatever the ``cargo install --list`` reading does not
-    carry yet; the second carries the same arguments and is a no-op in the apply
-    phase once the first install landed. The third removes the crates again
-    (``present=False``) and the fourth is its no-op repeat, leaving the host's
-    ``~/.cargo`` tree as found so the shared-host example sweep is not polluted.
+    request installs ``PACKAGES`` (a literal pin beside an unpinned crate) and
+    the second repeats it as an apply-phase no-op. The third checks the wildcard
+    pin -- it plans ``xsv@0.13.*`` in prepare and no-ops in apply because
+    ``xsv`` 0.13.0 satisfies the glob. The fourth asks for the unpinned
+    ``cargo-arch`` with ``latest=True``: prepare plans an install, while apply's
+    fresh fact cache sees it installed, reads ``CargoAvailableVersion`` and
+    converges on the newest version already present. The fifth removes
+    ``PACKAGES`` with ``present=False`` and the sixth is its no-op repeat.
+    ``cleanup`` removes the crates once more if the run fails partway, leaving
+    the host's ``~/.cargo`` tree as found so the shared-host example sweep is
+    not polluted.
 
     No request is elevated: both commands work on the connecting user's cargo
     tree, and ``sudo`` would install into root's ``~/.cargo`` instead.
@@ -184,6 +204,19 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         cargo.packages,
+        name="Check the wildcard pin xsv=0.13.*",
+        packages=WILDCARD,
+        locked=True,
+    )
+    yield op(
+        cargo.packages,
+        name="Check latest for cargo-arch (registry compare)",
+        packages=LATEST,
+        latest=True,
+        locked=True,
+    )
+    yield op(
+        cargo.packages,
         name="Remove them again",
         packages=PACKAGES,
         present=False,
@@ -196,18 +229,30 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the example crates again -- the ``present=False`` direction.
 
-        # Install the cargo toolchain on every host, by its family's own route,
-        # before anything below reads or mutates cargo state, so the example runs
-        # even on a host where cargo was never installed (see provision_cargo.py).
-        print("\n== Provisioning cargo (provision_cargo.py) ==")
-        await provision_cargo(inventory)
+    A fact-gated removal, so it is idempotent when the deploy already removed
+    them and cleans up a partial failure that left either crate installed.
+    """
+    yield op(
+        cargo.packages,
+        name="Remove the example crates",
+        packages=PACKAGES,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # crate listing is read-only) so the plan reflects each host's real
@@ -217,11 +262,29 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove any crate the deploy left behind -- a partial failure must
+            # not pollute the shared hosts. A cleanup failure must not replace
+            # the deploy's own error: print it and exit non-zero only when the
+            # deploy itself succeeded.
+            print("\n== Cleaning up the example crates ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)

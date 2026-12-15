@@ -1,31 +1,32 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Empty the cargo registry/git caches (or a project's target dir).
+"""Empty the cargo registry/git caches or a staged project's target dir.
 
 This is a *usage* example, not part of the library. It shows how an application
 drives reemote's two-phase execution model end to end over a **real SSH
 transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working
-   directory -- an inventory is just a list of dictionaries, each holding a
-   host's name plus its SSH ``connection`` information (address, username and
-   client key), which is exactly what JSON expresses -- and validate it up front
-   with ``validate_inventory``, so a malformed file fails with an
-   ``InventoryError`` naming the offending entry before any host is materialized
-   or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each
+   holding a host's name plus its SSH ``connection`` information (address,
+   username and client key), which is exactly what JSON expresses -- and
+   validate it up front with ``validate_inventory``, so a malformed file fails
+   with an ``InventoryError`` naming the offending entry before any host is
+   materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
    none of them guarded by a ``when`` predicate, so every host in the inventory
-   runs the same three requests.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+   runs the same eleven requests.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory`` and never touches the network -- this example uses
 the *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens
 an asyncssh connection from its ``connection`` data, gathers facts and runs
 commands for real, and ``run`` closes those connections when it finishes. The
-inventory is read from ``inventory.json`` in the current working directory; edit
-it there to target your machines.
+inventory is read from the file named by ``--inventory``; edit it there to
+target your machines.
 
 ``cargo.cache_clean`` empties the caches cargo keeps under the user's
 ``$CARGO_HOME`` -- ``registry`` (downloaded crate sources and archives) and
@@ -37,40 +38,50 @@ direction is selected, exactly like ``dnf.clean`` and ``go.cache_clean``, so any
 size or schedule gate belongs in the deploy, not the operation. The plan shows
 every selected request as changed; the run log shows the shells actually sent.
 
-The three requests cover the whole option set. The first cleans *both* caches
-(``clean_registry``/``clean_git`` are on by default), so the log shows one
-guarded ``rm -rf`` chain; the second selects only the registry
-(``clean_git=False``), narrowing that chain; the third selects *neither* cache and
-gives no ``path`` -- the one honest no-op the operation has, which the plan and
-the log both report as ``[no change: no caches or project selected]``. Clearing a
-cache is the disruptive half: the next ``cargo install``/``cargo build`` on that
-host re-downloads whatever it needs, which costs a shared demo host some time but
-breaks nothing, since cargo refills the cache on demand. Each removal sits behind
-an ``if [ -d ]`` test, so the compound exits 0 even when a cache was never
+The script covers both descriptors and the whole option set. It first stages a
+tiny Cargo project under ``/tmp/reemote-cargo-example-project`` (``Cargo.toml``,
+``src/main.rs`` and a stale ``target/release/stale-artifact``) and a fake cargo
+home under ``/tmp/reemote-cargo-example-home`` with marker files in ``registry/``
+and ``git/``. The ``path`` request then runs ``cargo clean --manifest-path
+/tmp/reemote-cargo-example-project/Cargo.toml``, removing the staged target tree
+-- the project-clean descriptor that does invoke the ``cargo`` binary. The next
+four requests exercise the cache-removal descriptor: *both* real caches (the
+defaults), registry only (``clean_git=False``), git only
+(``clean_registry=False``), and the staged fake home through ``cargo_home=``
+(verifying the quoted ``CARGO_HOME`` prefix without touching the user's real
+cache). The last request selects *neither* cache and gives no ``path`` -- the one
+honest no-op the operation has, which the plan and the log both report as
+``[no change: no caches or project selected]``. Each removal sits behind an
+``if [ -d ]`` test, so the compound exits 0 even when a cache was never
 populated, and it never touches the config file or the ``bin/`` tree.
 
-No request flags ``sudo``: both cache trees belong to the *connecting user*, and
-elevating would empty root's instead. The ``path`` project-clean form (which
-*does* invoke ``cargo clean``) is demonstrated by the pytest suite rather than
-here; this run only exercises the cache-removal descriptor, whose shell never
-calls the ``cargo`` binary at all.
+Clearing the real caches is the disruptive half: the next
+``cargo install``/``cargo build`` on that host re-downloads whatever it needs,
+which costs a shared demo host some time but breaks nothing, since cargo refills
+the cache on demand. The cache contents are not restored -- they are regenerable
+-- but the example's own staged project and fake cargo home are removed by a
+``cleanup`` deploy in a ``finally`` (skipped under ``--check``), so the host is
+left clean whether the main run succeeded or failed.
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
--- because ``cargo.cache_clean`` empties the *connecting user's* ``$CARGO_HOME``
-caches the same way on every distribution, and its shell is an ``if [ -d ]``-guarded
-``rm -rf`` chain: a host with no cargo home simply answers 0, so neither the
-commands nor the plan are per-family work. Plan and log therefore show a line per
-host instead of a ``[skipped: when guard ...]`` one. Provisioning is
-requested anyway -- ``main`` first awaits ``provision_cargo`` from the sibling
-``provision_cargo.py``, which installs that family's own cargo package (``rustup``
-via ``apt.packages``, ``cargo`` via ``dnf.packages``, ``cargo`` via
-``apk.packages``) idempotently -- so the caches the run clears are real ones
-rather than a directory that never existed.
+No request flags ``sudo``: both cache trees belong to the *connecting user*, and
+elevating would empty root's instead. The staged project and fake home live under
+the user's own ``/tmp``, and ``cargo clean`` on that project is equally
+unprivileged.
+
+No request carries a ``when`` guard: the deploy runs on every host the supplied
+inventory holds -- the Alpine hosts, both RedHat hosts and the Ubuntu hosts --
+because ``cargo.cache_clean`` acts on the *connecting user's* ``$CARGO_HOME``
+the same way on every distribution. The cache-removal shell is an
+``if [ -d ]``-guarded ``rm -rf`` chain, so it works on every host; the ``path``
+request does invoke ``cargo clean``, so this example assumes cargo is already
+provisioned on every host: run the standalone
+``provision_cargo.py --inventory inventory.json --present True`` first. It does
+not provision cargo itself -- it only imports the shared ``inventory_parser``
+utility from the helper.
 
 Run it with::
 
-    uv run python examples/modules/cargo/cargo_cache_clean.py
+    uv run python examples/modules/cargo/cargo_cache_clean.py --inventory inventory.json
 """
 
 import asyncio
@@ -87,6 +98,7 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     cargo,
+    files,
     format_log,
     format_plan,
     op,
@@ -100,23 +112,76 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_cargo import provision_cargo
+from provision_cargo import inventory_parser
+
+# The throwaway project and fake cargo home the deploy stages under /tmp, so the
+# path-clean and cargo_home dimensions are exercised without touching a real
+# project or mutating outside the connecting user's own home. Module-level
+# strings are hashable and identical in both phases.
+PROJECT_DIR = "/tmp/reemote-cargo-example-project"
+FAKE_CARGO_HOME = "/tmp/reemote-cargo-example-home"
+PROJECT_MANIFEST = (
+    "[package]\n"
+    'name = "reemote-cargo-example"\n'
+    'version = "0.1.0"\n'
+    'edition = "2021"\n'
+)
+PROJECT_MAIN = "fn main() {}\n"
+STALE_ARTIFACT = "stale build artifact\n"
+FAKE_REGISTRY_MARKER = "fake cached crate\n"
+FAKE_GIT_MARKER = "fake cached git checkout\n"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Clean both caches, then the registry alone, then nothing.
+    """Stage the demo trees, then exercise both cache-clean descriptors.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases (a branch on a mutable fact would raise DeterminismError). The first
-    two requests each select at least one cache and -- because the operation is
-    stateless -- report changed on *every* run, dry or applied; that is the whole
-    point of the port, so the caller owns any gating. The third selects neither
-    cache and no project path and is the deploy-visible no-op that names itself
-    in the reason.
+    phases (a branch on a mutable fact would raise DeterminismError). The five
+    ``files.install`` requests stage a tiny project and a fake cargo home; the
+    apply phase re-materializes each with a fresh fact cache, so the later
+    ``cargo clean`` sees the project it just created. Every selected
+    ``cargo.cache_clean`` request -- like the operation itself -- is stateless
+    and reports changed on every run; the final request selects neither cache
+    and no path and is the deploy-visible no-op naming itself in the reason.
 
-    No request is elevated: both caches belong to the connecting user, and a
-    ``sudo`` clean would empty root's caches instead.
+    No request is elevated: the cache trees and staged ``/tmp`` paths belong to
+    the connecting user, and a ``sudo`` clean would target root's trees instead.
     """
+    yield op(
+        files.install,
+        name="Stage the demo Cargo.toml",
+        content=PROJECT_MANIFEST,
+        dest=f"{PROJECT_DIR}/Cargo.toml",
+    )
+    yield op(
+        files.install,
+        name="Stage the demo main.rs",
+        content=PROJECT_MAIN,
+        dest=f"{PROJECT_DIR}/src/main.rs",
+    )
+    yield op(
+        files.install,
+        name="Stage a stale build artifact",
+        content=STALE_ARTIFACT,
+        dest=f"{PROJECT_DIR}/target/release/stale-artifact",
+    )
+    yield op(
+        files.install,
+        name="Stage a fake registry cache",
+        content=FAKE_REGISTRY_MARKER,
+        dest=f"{FAKE_CARGO_HOME}/registry/cache/marker",
+    )
+    yield op(
+        files.install,
+        name="Stage a fake git cache",
+        content=FAKE_GIT_MARKER,
+        dest=f"{FAKE_CARGO_HOME}/git/checkouts/marker",
+    )
+    yield op(
+        cargo.cache_clean,
+        name="Clean the staged project's build artifacts",
+        path=PROJECT_DIR,
+    )
     yield op(
         cargo.cache_clean,
         name="Clean the registry and git caches",
@@ -128,40 +193,84 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         cargo.cache_clean,
+        name="Clean the git cache only",
+        clean_registry=False,
+    )
+    yield op(
+        cargo.cache_clean,
+        name="Clean the staged fake cargo home",
+        cargo_home=FAKE_CARGO_HOME,
+    )
+    yield op(
+        cargo.cache_clean,
         name="Select nothing (no-op)",
         clean_registry=False,
         clean_git=False,
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the staged project and fake cargo home trees.
+
+    ``files.directory(present=False)`` recursively removes each tree and is
+    idempotent on an absent path, so a host is left clean even if staging never
+    happened or a partial run failed mid-way.
+    """
+    yield op(
+        files.directory,
+        name="Remove the demo cargo project",
+        path=PROJECT_DIR,
+        present=False,
+    )
+    yield op(
+        files.directory,
+        name="Remove the fake cargo home",
+        path=FAKE_CARGO_HOME,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the cargo toolchain on every host, by its family's own route,
-        # before anything below runs, so the example operates on a real cargo
-        # home (see provision_cargo.py).
-        print("\n== Provisioning cargo (provision_cargo.py) ==")
-        await provision_cargo(inventory)
-
-        # --dry: prepare phase only. The stateless operation consults no fact,
-        # so the plan is pure request reading: both selected-cache requests show
-        # as changes and nothing is sent. No request carries a ``when`` guard, so
-        # every inventory host is planned.
+        # --dry: prepare phase only. The staging probes and cache checks gather
+        # facts over SSH; no staging install or cache clean is sent. No request
+        # carries a ``when`` guard, so every inventory host is planned.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH. The
-        # two cache cleans send their shells; the nothing-selected request logs
-        # as a no-op.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove the staged project and fake cargo home whatever happened
+            # above -- the shared hosts must come back clean (see cleanup()). A
+            # cleanup failure must not replace the deploy's own error: print it
+            # and exit non-zero only when the deploy itself succeeded.
+            print("\n== Cleaning up the example trees ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
