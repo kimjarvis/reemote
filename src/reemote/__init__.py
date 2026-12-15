@@ -425,6 +425,7 @@ from .modules.fluent_bit.fluent_bit import (
     FluentBitVersion,
 )
 from .modules.gem.gem import (
+    GemHome,
     GemInstallCommand,
     GemPackageInfo,
     GemPackages,
@@ -1467,6 +1468,7 @@ __all__ = [
     "FstabEntry",
     "FstabInstallCommand",
     "FstabUploadCommand",
+    "GemHome",
     "GemInstallCommand",
     "GemPackageInfo",
     "GemPackages",

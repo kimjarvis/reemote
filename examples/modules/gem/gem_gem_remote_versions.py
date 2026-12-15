@@ -1,30 +1,32 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``gem.GemRemoteVersions`` fact on real servers.
+"""Example: gather the ``gem.GemRemoteVersions`` fact on real hosts.
 
 This is a *usage* example, not part of the library. Like
 ``gem_gem_packages.py``, it reads a single **fact** directly over the *real SSH
 transport* (asyncssh) instead of driving the two-phase execution model. The
-target hosts come from ``inventory.json`` in the current working directory:
+target hosts come from the file named by ``--inventory``:
 
-1. Read and parse the inventory JSON, then validate it up front with
-   ``validate_inventory`` so a malformed entry fails before any host is
-   materialized or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON, then validate it up front with ``validate_inventory``
+   so a malformed entry fails before any host is materialized or connected.
 2. Materialize every entry as a plain ``Host`` with ``Host.from_inventory``.
    Each host lazily opens its asyncssh connection when the fact is gathered.
-3. Await ``provision_gem`` so every family has a real gem executable before the
-   remote query runs.
-4. Gather ``GemRemoteVersions`` for ``rainbow`` across every host with
-   ``gather_fact`` and print each host's answer as JSON.
+3. Gather ``GemRemoteVersions`` for ``rainbow`` across every host with
+   ``gather_fact`` -- once with the default RubyGems source and once with an
+   explicit ``repository``, ``pre_release=True`` and ``norc=False`` to exercise
+   the optional query flags -- and print each host's answers as JSON.
 
 ``GemRemoteVersions`` runs ``gem list --remote --all --exact <name> --norc``
 and parses the same rows as the installed-package fact. The result is a list of
 ``GemPackageInfo`` entries in RubyGems' newest-first order, with duplicate
-name/version pairs removed and platform tags stripped. The example uses the
-default RubyGems source and leaves prereleases out; pass ``repository`` and
-``pre_release=True`` to query another source or include prereleases. Repository
-and prerelease choices do not alter the exact-name query.
+name/version pairs removed and platform tags stripped. The default query leaves
+prereleases out; the second query passes ``repository``,
+``pre_release=True`` and ``norc=False``, which render ``--source``,
+``--prerelease`` and omit ``--norc``. Repository and prerelease choices do not
+alter the exact-name query. ``gem_home``, ``gem_path`` and ``gem_bin`` relocate
+the store or name a non-default ``gem`` executable when a host needs them.
 
 A successful empty answer is ``[]``. A failed remote command raises
 ``CommandError`` rather than masquerading as an empty repository, which is what
@@ -33,13 +35,18 @@ The simulated test host shares one seeded catalog across repository and
 prerelease variants; this real-host example queries each host's configured
 source independently.
 
+This example assumes RubyGems is already provisioned on every host: run the
+standalone ``provision_gem.py --inventory inventory.json --present True``
+first. It does not provision RubyGems itself, is read-only and supports no
+``--check`` switch.
+
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
 by ``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/gem/gem_gem_remote_versions.py
+    uv run python examples/modules/gem/gem_gem_remote_versions.py --inventory inventory.json
 """
 
 import asyncio
@@ -64,32 +71,43 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_gem import provision_gem
+from provision_gem import inventory_parser
 
 PACKAGE = "rainbow"
 
+# The explicit query controls exercised by the second gather.
+REPOSITORY = "https://rubygems.org"
 
-async def main() -> None:
+
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # The remote command invokes gem directly, so install the family's
-        # RubyGems package before gathering rather than answering exit 127.
-        print("\n== Provisioning gem (provision_gem.py) ==")
-        await provision_gem(inventory)
-
-        # No family guard: after provisioning, every host runs the same exact
-        # remote query against its own configured RubyGems source.
+        # No family guard: every host runs the same exact remote query against
+        # its own configured RubyGems source.
         hosts = [Host.from_inventory(entry) for entry in inventory]
         # gather_fact fans GemRemoteVersions.process out concurrently and
         # returns a host-name-keyed mapping. The required package argument is
         # forwarded to every host; each answer preserves remote newest-first
         # order as a list of GemPackageInfo entries.
         remote_versions = await gather_fact(hosts, GemRemoteVersions, PACKAGE)
+        # The same query with every optional control set: an explicit source
+        # (``--source``), prereleases included (``--prerelease``) and the
+        # host's ``.gemrc`` honoured (``--norc`` omitted).
+        prerelease_versions = await gather_fact(
+            hosts,
+            GemRemoteVersions,
+            PACKAGE,
+            repository=REPOSITORY,
+            pre_release=True,
+            norc=False,
+        )
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
@@ -112,6 +130,11 @@ async def main() -> None:
     for host in hosts:
         print(f"== {host.name}: gem.GemRemoteVersions({PACKAGE}) ==")
         print(json.dumps(remote_versions[host.name], indent=2))
+        print(
+            f"== {host.name}: gem.GemRemoteVersions({PACKAGE}, "
+            f"repository={REPOSITORY}, pre_release=True, norc=False) =="
+        )
+        print(json.dumps(prerelease_versions[host.name], indent=2))
 
 
 if __name__ == "__main__":

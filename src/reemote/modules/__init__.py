@@ -61,9 +61,9 @@ descriptors they yield,
 ``FluentBitConfigCheck``, ``FluentBitPlugins`` and ``FluentBitBufferStats`` facts
 beside the ``install``, ``configure``, ``pipeline_include`` and ``service``
 operations and the ``FluentBitPackageCommand`` descriptor,
-``modules/gem/gem.py`` holds the ``GemPackages``, ``GemRemoteVersions`` and
-``GemUserInstallDir`` facts (the package facts share their
-``GemPackageInfo`` entry type) beside the ``packages`` operation and the
+``modules/gem/gem.py`` holds the ``GemHome``, ``GemPackages``,
+``GemRemoteVersions`` and ``GemUserInstallDir`` facts (the package facts
+share their ``GemPackageInfo`` entry type) beside the ``packages`` operation and the
 ``GemInstallCommand``/``GemUpdateCommand``/``GemRemoveCommand``
 descriptors it yields,
 ``modules/git/git.py`` holds the ``GitBranch``, ``GitConfig``,

@@ -355,11 +355,11 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_gem.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/deprovision_gem.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**gem_gem_home.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_gem_home.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**gem_gem_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_gem_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**gem_gem_remote_versions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_gem_remote_versions.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**gem_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_packages.py) |  |  |  |  |  |  | ⚠️ |
-| [**provision_gem.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/provision_gem.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**gem_gem_user_install_dir.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_gem_user_install_dir.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**gem_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/git`
 

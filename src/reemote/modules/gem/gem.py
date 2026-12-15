@@ -601,7 +601,7 @@ class GemUserInstallDir:
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/gem/gem_gem_remote_versions.py``.
+        Examples can be found in ``examples/modules/gem/gem_gem_user_install_dir.py``.
     """
 
     @classmethod
@@ -647,8 +647,8 @@ class GemHome:
     ```
 
     Examples:
-        The removal gate of ``gem.packages`` is this fact's consumer; see
-        ``examples/modules/gem/gem_packages.py``.
+        Examples can be found in ``examples/modules/gem/gem_gem_home.py``; the
+        removal gate of ``gem.packages`` is this fact's consumer.
     """
 
     # A plain ``gem list --local`` reads gem's whole GEM_PATH -- every tree gem

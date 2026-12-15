@@ -185,8 +185,19 @@ sub-directory. Pick a page from the navigation, or start from this table:
     EPEL and the snap's `/usr/sbin` wrappers first — runs `lxd init --auto` and
     adds the login user to the `lxd` group, so the `alpine` host is skipped), the
     `gem` examples carry no family guard at
-    all (their provisioning helper installs the family's own RubyGems package
-    on every host, so the deploy and the gather run on all three families),
+    all (their standalone `provision_gem.py --inventory inventory.json
+    --present True` installs the family's own RubyGems package on every host —
+    `ruby-rubygems` through `apt.packages` on Ubuntu, `rubygems` through
+    `dnf.packages` on RedHat, and `ruby` through `apk.packages` on Alpine, which
+    folds RubyGems into the interpreter package — each with that family's
+    escalator, `sudo` on Ubuntu and RedHat and passwordless `doas` on Alpine,
+    and `--present False` reverses it; the examples assume RubyGems is present,
+    only import utility functions from the helper and undo their own changes:
+    the read-only fact scripts gather `GemPackages`, `GemRemoteVersions`,
+    `GemUserInstallDir` and `GemHome` — the last both unprivileged and as root —
+    and `gem_packages.py` installs, upgrades and removes gems across the system,
+    user and relocated scopes with a `finally` cleanup deploy and a `--check`
+    switch, so the deploy and the gather run on all three families),
     the `go` examples carry no family guard at
     all (their provisioning helper installs the family's own Go toolchain
     package — `golang-go`, `golang` or `go` — on every host, so the deploy and
