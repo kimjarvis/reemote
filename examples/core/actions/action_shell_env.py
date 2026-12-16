@@ -23,16 +23,20 @@ sets the variables for the elevated command.
 Actions bypass ``op()`` and the plan layer's hashing, so a plain ``dict`` is
 legal here -- no ``UnhashableArgumentError`` concern.
 
-The script runs ``printenv`` on every host in the inventory -- Alpine, Ubuntu
-and RedHat alike -- with ``DD_SERVICE`` and ``DD_ENV`` set, then reads the
-captured stdout from the ``Result``. The hosts come from ``inventory.json`` in
-the current working directory. The command is plain POSIX and the ``env``
-prefix is family-invariant, so there is no host-list filter and no skipped
-family -- the de-guard-by-deletion case.
+The script runs ``printenv`` on every host of the inventory file named by
+``--inventory`` (e.g. ``inventory.json``, validated with ``validate_inventory``)
+-- Alpine, Ubuntu and RedHat alike -- with ``DD_SERVICE`` and ``DD_ENV`` set,
+then reads the captured stdout from the ``Result``. The command is plain POSIX
+and the ``env`` prefix is family-invariant, so there is no host-list filter and
+no skipped family -- the de-guard-by-deletion case.
+
+The example mutates nothing, so it has no cleanup pass and no ``--check``; it
+needs no supporting software either -- the directory's ``provision_actions.py``
+is a documented no-op.
 
 Run it with::
 
-    uv run python examples/core/actions/action_shell_env.py
+    uv run python examples/core/actions/action_shell_env.py --inventory inventory.json
 """
 
 import asyncio
@@ -50,8 +54,14 @@ from reemote import (
     validate_inventory,
 )
 
-# The shared inventory in the current working directory -- the same inventory.json the
-# library's other examples read.
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_actions`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_actions import inventory_parser
+
 # The environment variables this demo sets. In a real migration these would be
 # the DataDog APM instrumentation knobs; here we use two simple ones to prove
 # the mechanism.
@@ -72,9 +82,11 @@ def report(label: str, results: dict) -> None:
             print(f"  stderr: {result['stderr'].strip()}")
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file itself is missing or not valid JSON.
@@ -85,7 +97,7 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     # No family guard: printenv and the env prefix are POSIX and
     # family-invariant, so the fan-out runs on every host in the inventory.
     hosts = [Host.from_inventory(entry) for entry in inventory]

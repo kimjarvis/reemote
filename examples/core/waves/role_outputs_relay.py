@@ -1,144 +1,219 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: capture a child role's outputs and relay them to a sibling.
+"""Example: role outputs relayed across a ``scoped`` barrier.
 
-A role's **return value** is the only channel from a child deploy to its
-parent: ``out = yield from scoped("child", role(v))(host)`` both sequences the
-child's stages *and* binds what the child returned, because ``scoped`` forwards
-``send()`` inward and the child's ``return`` outward (§10.4, §16.8). There is
-no registry, no outputs bus — the parent consumes the dataclass and drives its
-own next steps from it. This is how ``php_xdebug`` reads ``php``'s resolved
-version and conf paths instead of copying the version table (§18.7).
+This is a *usage* example, not part of the library. A ``scoped`` barrier
+groups one role's requests under a label and, when the role's generator
+``return``s a value, hands that value to the *caller* -- the wave loop sends
+it back through ``gen.send``, so the composing deploy can use a child role's
+result as input for its own later requests. That is the relay: the child
+reads a fact and returns a frozen dataclass; the parent installs what the
+child discovered.
 
-Two traps, both named in the design and both cheap to hit:
+The stream, run over SSH against the inventory hosts:
 
-- the child **must return its outputs on every path**, including the family
-  guard's early return — a bare ``return`` hands the parent ``None`` and the
-  first attribute access explodes far from the guard;
-- the capture variable must not be shadowed by a later local assignment in the
-  same function — ``out = yield from ...`` followed by an ``out = ...`` in a
-  branch is fine, but *using* ``out`` before its only assignment on some path
-  is the classic ``UnboundLocalError``. The body below assigns once, at the top.
+1. the ``child`` role reads ``LinuxDistribution`` (a ``fact`` barrier inside
+   the scope) and returns ``ChildOutputs(family, extra_packages=("jq",))`` --
+   the *fact's* family answer, which is ``"Debian"`` on the inventory's
+   ``Ubuntu`` entries, not ``"Ubuntu"``;
+2. the parent receives those outputs across the scope boundary, installs the
+   child's extra packages with the host family's own manager and escalation
+   tool (``apt``/``dnf`` + ``sudo``, ``apk`` + passwordless ``doas``), and
+   writes a marker file named after the relayed family --
+   ``/etc/deployed-relay-debian`` on an Ubuntu host -- so the relayed value
+   is visible on the real filesystem.
 
-Runs **entirely in memory** like the other wave demonstrations; the project
-root is added to ``sys.path`` to import the test framework's ``SimulatedHost``.
+The relay is load-bearing, not decorative: the parent cannot know ``out``
+before the child's barrier resolves, and ``run_waves``'s one-request-per-step
+ordering is what carries the return value through.
+
+The example undoes itself: a cleanup deploy in a ``finally`` removes the
+relay markers (all three, whichever the host wrote) and uninstalls jq again.
 
 Run it with::
 
-    uv run python examples/core/waves/role_outputs_relay.py
+    uv run python examples/core/waves/role_outputs_relay.py --inventory inventory.json
 """
 
 import asyncio
+import json
 import sys
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
 
-from reemote import Host, dnf, files, op, run_waves
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    apk,
+    apt,
+    dnf,
+    files,
+    op,
+    run,
+    run_waves,
+    validate_inventory,
+)
 from reemote.modules.server import LinuxDistribution
-from reemote.stages import Deploy, StageItem, fact, scoped
+from reemote.stages import StageItem, fact, scoped
 
-# examples/core/waves/role_outputs_relay.py -> the project root, so
-# ``tests`` is importable (running a script by path puts its own folder, not
-# the root, on sys.path).
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_waves`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_waves import inventory_parser
 
-from tests.simulated_host import SimulatedHost
+# The package manager and the escalation tool per OS family, selected from
+# the host's static ``family``: a host is never addressed by a manager it
+# does not have, and a stock Alpine image ships no ``sudo`` at all -- only a
+# passwordless ``doas``.
+PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
-INVENTORY = [
-    {"host": "rh1", "family": "RedHat", "connection": {"host": "rh1.example"}},
-    {"host": "ub1", "family": "Ubuntu", "connection": {"host": "ub1.example"}},
-]
+# Every marker path the relay can write, one per fact family, so the cleanup
+# can sweep them without re-deriving the fact it was named after.
+RELAY_MARKERS = (
+    "/etc/deployed-relay-debian",
+    "/etc/deployed-relay-redhat",
+    "/etc/deployed-relay-alpine",
+)
 
 
 @dataclass(frozen=True)
 class ChildOutputs:
-    """What the child role publishes: one frozen record per host.
+    """What the child role returns across the scope boundary.
 
-    A dataclass, not a dict — the parent accesses fields by name, so a typo is
-    an ``AttributeError`` at the use site rather than a ``KeyError`` miles away
-    (the ``<Role>Outputs`` convention of the shipped roles).
+    A frozen dataclass with tuple fields, so the value is hashable and
+    immutable once relayed -- the same discipline an ``op(...)`` argument
+    follows.
     """
 
     family: str
     extra_packages: tuple[str, ...]
 
 
-def child() -> Deploy:
-    """The child role factory: reads the family, publishes what it implies.
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
-    A factory returning a per-host generator, exactly like a library role —
-    the demonstration is the *channel*, so the body stays small.
+
+def child(host: Host) -> Generator[StageItem]:
+    """The child role: read the distribution, return what it discovered.
+
+    The ``return`` is the relay: ``scoped`` hands it back to the caller when
+    the scope's wave resolves. Every path through the role returns outputs,
+    so the parent can rely on the value after the barrier.
     """
-
-    def deploy(host: Host) -> Generator[StageItem, None, ChildOutputs]:
-        distro = yield fact(LinuxDistribution, name="Which family")
-        family = distro["family"]
-        # Every path returns an Outputs — the RedHat branch, the fallback
-        # branch, and (not shown) any eligibility guard's early return. A
-        # bare ``return`` here would poison the parent's next line.
-        if family == "RedHat":
-            return ChildOutputs(family=family, extra_packages=("epel-release",))
-        return ChildOutputs(family=family, extra_packages=("software-properties-common",))
-
-    return deploy
+    distro = yield fact(LinuxDistribution, name="Which distribution")
+    return ChildOutputs(family=distro["family"], extra_packages=("jq",))
 
 
 def parent(host: Host) -> Generator[StageItem]:
-    """Consume the child's outputs to drive the parent's own next request.
+    """The composing role: relay the child's outputs into its own requests.
 
-    ``yield from`` is the composition (``compose``/``sub_deploy`` would raise
-    ``DeployRequestError`` on the child's barrier — rule 6), and ``scoped``
-    labels the child's report block; the expression *value* is the child's
-    return, bound once at the top so no path can read it unassigned.
+    ``out`` does not exist until the child's barrier has resolved, so the
+    install below is downstream of a real host answer -- on an Ubuntu
+    inventory entry the relayed family is ``"Debian"``, and the marker file
+    is named after *that*.
     """
-    out: ChildOutputs = yield from scoped("child", child())(host)
+    out: ChildOutputs = yield from scoped("child", child)(host)
+    print(f"{host.name}: child relayed family={out.family} packages={out.extra_packages}")
 
-    # The relay: a sibling stage built purely from the captured data. The
-    # parent never re-reads the fact the child read — that is the point of the
-    # return-value channel.
     yield op(
-        dnf.packages,
-        name="Install relay packages",
+        PACKAGE_MODULES[host.family],
+        name="Install the relayed packages",
         packages=out.extra_packages,
-        sudo=(out.family == "RedHat"),
+        **privilege_kwargs(host.family),
     )
     yield op(
         files.install,
-        name="Record relay family",
-        dest=f"/etc/deployed-{out.family.lower()}",
-        content=f"{out.family}\n",
+        name="Record the relayed family",
+        dest=f"/etc/deployed-relay-{out.family.lower()}",
+        content=f"{host.name}: relayed from the child scope: {out.family}\n",
         mode="0644",
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 
-def factory(entry: dict) -> SimulatedHost:
-    """``host_factory`` seeding two distributions, so the relay differs."""
-    host = SimulatedHost.from_inventory(entry)
-    if host.name == "rh1":
-        host.linux_distribution = {"name": "CentOS", "family": "RedHat", "major": "9"}
-    else:
-        host.linux_distribution = {"name": "Ubuntu", "family": "Debian", "major": "24.04"}
-    return host
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the example: remove every relay marker, uninstall jq."""
+    for path in RELAY_MARKERS:
+        yield op(
+            files.file,
+            name="Remove the relay marker",
+            path=path,
+            present=False,
+            **privilege_kwargs(host.family),
+        )
+    yield op(
+        PACKAGE_MODULES[host.family],
+        name="Uninstall jq",
+        packages=("jq",),
+        present=False,
+        **privilege_kwargs(host.family),
+    )
 
 
-async def main() -> None:
-    # One stream per host; the child's barrier closes its wave, the relay
-    # stage lands in the next one — per-host asymmetry included (rule 7's
-    # shape: the guard is data the child returns, not a skipped request).
-    report, _hosts = await run_waves(INVENTORY, parent, host_factory=factory)
-    assert report is not None
-    print("== Wave tree: scoped child block, then the relay stage ==")
-    print(report.tree())
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+    except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        # The document parsed but did not match the inventory schema. The
+        # message names the offending entry by its list index.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    print(f"== Inventory loaded from {inventory_path} ==")
+    print(", ".join(entry["host"] for entry in inventory))
+    if not inventory:
+        print("\nEmpty inventory; nothing to do.")
+        return
 
-    relayed = {e.host: e for e in report.merged().log if e.name == "Install relay packages"}
-    assert set(relayed) == {"rh1", "ub1"}, relayed
-    print("\nrelayed targets: epel-release on the RedHat host, "
-          "software-properties-common on the Debian one")
+    ok = False
+    try:
+        report, _hosts = await run_waves(inventory, parent)
+        print("\n== Wave tree: child scope returns, parent consumes ==")
+        print(report.tree())
+
+        # Every host recorded *a* relay marker -- the file name says which
+        # family the fact reported, Debian on the Ubuntu entries.
+        recorded = [
+            entry.host
+            for entry in report.merged().log
+            if entry.name == "Record the relayed family" and entry.changed
+        ]
+        assert {entry["host"] for entry in inventory} == set(recorded), recorded
+        ok = True
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library already reports every host-level failure as a typed
+        # error naming the host and the failing command. Print it -- no
+        # traceback -- and exit non-zero.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    finally:
+        # Undo whatever landed, on every host, whatever happened above. A
+        # cleanup failure must not replace the run's own error; a cleanup
+        # failure after a successful run still exits non-zero.
+        print("\n== Cleaning up: remove the relay markers, uninstall jq ==")
+        try:
+            await run(inventory, cleanup)
+        except Exception as exc:
+            print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+            if ok:
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

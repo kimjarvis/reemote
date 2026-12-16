@@ -55,12 +55,22 @@ The deploy is guarded with ``sub_deploy(..., when=is_ubuntu)``, since the
 ``apt`` work only makes sense on the Ubuntu host; any RedHat or Alpine host in
 the roster skips it without a fact read. The host list is then narrowed to one
 host per family (``one_per_family``), so the log the assertions below pin stays
-one Ubuntu host's worth of commands however many servers ``inventory.json``
-happens to list.
+one Ubuntu host's worth of commands however many servers the inventory file
+named by ``--inventory`` happens to list.
+
+Like every directory here, the examples assume no supporting software:
+``provision_environment.py`` (imported below for its ``inventory_parser``) is
+an explicit no-op bookend, run before and after a directory sweep with
+``--present True``/``--present False``. This script is the in-memory
+counterpart of ``environment_family_env.py``, which drives the same
+meta-parameter through apt, dnf and apk over SSH; the offline one stays
+runnable anywhere because its point is the rendered command text.
 
 Run it with::
 
-    uv run python examples/core/environment/environment_apt_proxy.py
+    uv run python examples/core/environment/environment_apt_proxy.py --inventory inventory.json
+
+``--check`` stops after the plan.
 """
 
 import asyncio
@@ -90,6 +100,16 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from tests.simulated_host import SimulatedHost
+
+# The environment provisioning helper sits beside this script; add its directory
+# to sys.path so ``import provision_environment`` resolves whether the example
+# is run by path or imported by the offline example harness. The helper is
+# imported for its ``inventory_parser`` alone -- the provisioning action is a
+# no-op bookend the example never calls.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_environment import inventory_parser
 
 # The proxy the demo host has to reach every archive through. Written as a
 # tuple of pairs rather than a dict: it is a module-level constant that ends up
@@ -175,9 +195,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 deploy = sub_deploy(deploy, when=is_ubuntu)
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Nothing
@@ -190,7 +214,7 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(f"{entry['host']} ({entry['family']})" for entry in inventory))
 
     # One host per family, so nothing below depends on the roster's size: the
@@ -223,6 +247,9 @@ async def main() -> None:
     print("\n== Plan (prepare phase, --dry) ==")
     print(format_plan(plans))
 
+    if args.check:
+        return
+
     # Apply phase: each command goes through the same ``command_shell``
     # rendering the asyncssh transport would send, so the log below *is* the
     # wire text -- proxy variables included.
@@ -239,7 +266,7 @@ async def main() -> None:
     # sources upload that precedes them and the unproxied curl install. The
     # RedHat and Alpine hosts skip the deploy, so they contribute none -- and
     # since the roster was reduced to one host per family, neither count moves
-    # when a reader adds servers to inventory.json.
+    # when a reader adds servers to the inventory file named by --inventory.
     assert log.count("\n    $ ") == 5
     # Values are command text, so they are logged -- and they sit *inside* the
     # escalation, which is where sudo would not reset them.

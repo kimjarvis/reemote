@@ -1,10 +1,10 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: install a package and remove its configuration using ``doas``.
+"""Example: install a package and manage a root-owned file using ``doas``.
 
 This is a *usage* example, not part of the library. It is the ``doas`` counterpart
-of ``privilege_sudo_pw.py`` -- the same two operations, the same two-phase ``run``
+of ``privilege_sudo_pw.py`` -- the same vehicle, the same two-phase ``run``
 flow over the real asyncssh transport -- but the operations ask to elevate with
 ``doas=True`` instead of ``sudo=True``.
 
@@ -30,32 +30,42 @@ Combining escalations. An operation may be flagged ``doas=True`` together with
 ``sudo=True`` and/or ``su=True``; they are then applied in a fixed order --
 ``doas`` then ``sudo`` then ``su`` -- so ``doas`` is the *outermost* escalation
 and ``su`` the innermost (``doas -n ... sudo ... su <user> -c ...``). This
-example uses ``doas`` alone.
+example uses ``doas`` alone; ``privilege_combined.py`` demonstrates the chain.
 
-The vehicle is the same one the sudo demo uses -- install ``nano``, then remove
-the root-owned ``/etc/nanorc`` the package owns -- chosen because all three
-families ship it, it owns a file that needs elevation to delete, and it starts no
-service. The eligibility boundary is where the two demos differ. doas is native to
-Alpine, sits in Ubuntu's universe, and exists in **no** Enterprise Linux
+The vehicle is the same one the sudo demo uses -- install ``nano``, then
+create and remove the root-owned ``/etc/reemote-privilege-demo`` marker the
+deploy itself installs -- chosen because all three families ship the package,
+the marker needs elevation to exist in ``/etc``, and neither starts a service.
+The run is self-restoring: the deploy removes the marker it created and
+uninstalls ``nano`` again where the image does not ship it, and a ``finally``
+cleanup repeats those removals idempotently so even a failed run leaves no
+residue. The eligibility boundary is where the two demos differ. doas is native
+to Alpine, sits in Ubuntu's universe, and exists in **no** Enterprise Linux
 repository -- neither the EL 10 base set nor AppStream, CRB or EPEL carries it
-under any name or provides ``*/bin/doas`` -- so this demo composes the named guard
-:func:`supports_doas` (``host.family in ("Alpine", "Ubuntu")``) onto its deploy
-instead of running everywhere. That is the one place in the directory where a
-family is skipped, and it is skipped for a reason provisioning cannot fix: building
-the tool from source is not a step an example may take. On Ubuntu
-:func:`provision_privilege.provision_doas`, which ``main`` awaits first, installs
-the package and writes the ``permit nopass`` line the deb does not ship; Alpine
-needs neither step, and RedHat is never contacted by the requests below.
+under any name or provides ``*/bin/doas`` -- so this demo composes the named
+guard :func:`supports_doas` (``host.family in ("Alpine", "Ubuntu")``) onto its
+deploy *and* its cleanup instead of running everywhere. That is the one place
+in the directory where a family is skipped, and it is skipped for a reason
+provisioning cannot fix: building the tool from source is not a step an example
+may take. On Ubuntu the standalone ``provision_privilege.py --inventory
+inventory.json --present True`` installs the package and writes the ``permit
+nopass`` line the deb does not ship; Alpine needs neither step, and RedHat is
+never contacted by the requests below.
 
-The hosts come from ``inventory.json`` in the current working directory, parsed as
-JSON and validated with ``validate_inventory``. The ``privilege`` section this demo
-needs is not in the shared file, so ``main`` attaches it to the loaded entries whose
-family :data:`DOAS_FAMILIES` covers: privilege stays an *inventory* parameter,
-never a deploy-script one.
+This example assumes the supporting software is already provisioned on every
+host and does not provision it itself. The hosts come from the inventory file
+named by ``--inventory`` (e.g. ``inventory.json``), parsed as JSON and
+validated with ``validate_inventory``. The ``privilege`` section this demo
+needs is not in the shared file, so ``main`` attaches it to the loaded entries
+whose family :data:`DOAS_FAMILIES` covers: privilege stays an *inventory*
+parameter, never a deploy-script one.
 
-The rendered log shows the credential-free ``$ doas -n apt install -y nano``:
-``format_log`` renders command descriptors through ``command_shell``, which never
-carries a credential -- and for doas there is none to carry anyway.
+The rendered log shows the credential-free ``$ doas -n apk add nano`` on
+Alpine (the Ubuntu images already ship ``nano``, so their install is a
+no-change and logs no command) and the ``$ doas -n sh -c '...'`` marker
+install and ``$ doas -n rm -f ...`` removal on every host: ``format_log``
+renders command descriptors through ``command_shell``, which never carries a
+credential -- and for doas there is none to carry anyway.
 
 A denial is reported once, plainly. ``Host.run_shell_doas`` recognises doas's
 *own* authorization/authentication rejection (``doas: Operation not permitted``,
@@ -69,7 +79,9 @@ same way -- one line, no traceback.
 
 Run it with::
 
-    uv run python examples/core/privilege/privilege_doas.py
+    uv run python examples/core/privilege/privilege_doas.py --inventory inventory.json
+
+``--check`` stops after the dry plan and makes no host changes.
 """
 
 import asyncio
@@ -94,21 +106,25 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_privilege`` resolves whether the example is
+# run by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_privilege import (
+    DEMO_CONTENT,
+    DEMO_FILE,
     NANO_PACKAGES,
-    NANORC,
     PACKAGE_MODULES,
-    provision_doas,
+    inventory_parser,
 )
 
 # The privilege section this demo attaches to the loaded inventory entries of the
 # two families that can use it (the shared file carries none). ``doas_user`` is the
 # ``doas`` target -- ``root`` here, because installing a package needs superuser.
 # ``root`` is ``doas``'s own default target, so the command sent is a bare
-# ``doas -n apt install ...`` with no explicit user. There is NO password: doas is
+# ``doas -n ...`` with no explicit user. There is NO password: doas is
 # passwordless in reemote, so the host must grant the login user a
 # ``permit nopass`` rule in ``/etc/doas.conf`` -- e.g. ``permit nopass kim``, which
 # is exactly what the provisioning step writes on Ubuntu. The deploy script
@@ -117,8 +133,8 @@ PRIVILEGE = {"doas_user": "root"}
 
 # The families with a doas to elevate with: Alpine ships it in its base image and
 # Ubuntu's repository carries it; Enterprise Linux has no package for it at all.
-# :func:`provision_privilege.provision_doas` covers the Ubuntu half of that list,
-# and needs no Alpine step.
+# The provisioning bracket covers the Ubuntu half of that list, and needs no
+# Alpine step.
 DOAS_FAMILIES = ("Alpine", "Ubuntu")
 
 
@@ -134,15 +150,20 @@ def supports_doas(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install nano, then remove the configuration file that package owns.
+    """Install the vehicle, then remove the demo's own artifacts again.
 
-    Branch-free, so the request sequence is identical in the prepare and apply
-    phases, and both operations are flagged ``doas=True``. Neither names a target
-    user -- the inventory's ``privilege`` section does. Neither carries a
-    ``when``: the :func:`supports_doas` family guard is composed onto the whole
-    deploy below, so it need not be repeated on the inner operations. The package
-    manager comes from the host's static ``family``, so the two eligible families
-    are addressed by their own tool.
+    Branch-free except for the static ``family`` choice of package manager and
+    the ``nano`` uninstall every family except Ubuntu needs, so the request
+    sequence is identical in the prepare and apply phases, and every operation
+    is flagged ``doas=True``. None names a target user -- the inventory's
+    ``privilege`` section does -- and none carries a ``when``: the
+    :func:`supports_doas` family guard is composed onto the whole deploy below,
+    so it need not be repeated on the inner operations. The package manager
+    comes from the host's static ``family``, so the two eligible families are
+    addressed by their own tool. The removals read as no-change in the dry plan
+    (the creation they undo has not applied yet) and genuinely fire in the
+    apply phase, which re-reads each request against the state the one before
+    it left.
     """
     yield op(
         PACKAGE_MODULES[host.family],
@@ -151,79 +172,129 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         doas=True,
     )
     yield op(
+        files.install,
+        name="Install the demo marker",
+        content=DEMO_CONTENT,
+        dest=DEMO_FILE,
+        mode="0644",
+        doas=True,
+    )
+    yield op(
         files.file,
-        name="Remove the nano configuration",
-        path=NANORC,
+        name="Remove the demo marker",
+        path=DEMO_FILE,
         present=False,
         doas=True,
     )
+    if host.family != "Ubuntu":
+        # The Ubuntu images ship nano; uninstalling it there would delete state
+        # the demo did not create. Alpine does not, so the install above is a
+        # real transaction and the package goes home with the demo.
+        yield op(
+            PACKAGE_MODULES[host.family],
+            name="Remove nano again",
+            packages=NANO_PACKAGES,
+            present=False,
+            doas=True,
+        )
 
 
-# The family guard, composed once at the outermost level: every request above runs
-# only where a doas exists, and a skipped request is never materialized, so its
-# facts (the family's installed-packages fact, ``NANORC``'s ``FilesInfo``) are
-# never read on the RedHat hosts either.
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the demo's own artifacts -- the crash-residue direction.
+
+    Idempotent repeats of the deploy's removals, elevated with the demo's own
+    escalator: a host the deploy never reached (or one whose run died midway)
+    is left exactly as found. Skipped entirely under ``--check``, which never
+    mutates a host.
+    """
+    yield op(
+        files.file,
+        name="Remove the demo marker",
+        path=DEMO_FILE,
+        present=False,
+        doas=True,
+    )
+    if host.family != "Ubuntu":
+        yield op(
+            PACKAGE_MODULES[host.family],
+            name="Remove nano",
+            packages=NANO_PACKAGES,
+            present=False,
+            doas=True,
+        )
+
+
+# The family guard, composed once at the outermost level of both deploys: every
+# request above runs only where a doas exists, and a skipped request is never
+# materialized, so its facts (the family's installed-packages fact, the marker's
+# ``FilesInfo``) are never read on the RedHat hosts either.
 deploy = sub_deploy(deploy, when=supports_doas)
+cleanup = sub_deploy(cleanup, when=supports_doas)
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-    except (OSError, json.JSONDecodeError) as exc:
-        # The inventory file itself is missing or not valid JSON.
-        print(f"\nERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
-    except InventoryError as exc:
-        # The file parsed, but an entry violates the inventory schema.
-        print(f"\nERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
-    print("== Inventory loaded from inventory.json ==")
-    # Provision first, on the inventory as the shared file has it: install doas and
-    # write its grant file on Ubuntu, where the repository carries the package but
-    # the deb ships no ``/etc/doas.conf``. Alpine needs no step at all, so the
-    # helper sends nothing there and the two RedHat hosts are never contacted.
-    await provision_doas(inventory)
+        # The shared inventory carries no privilege section; attach this demo's
+        # to the entries whose family the guard above admits, so elevation
+        # stays an inventory parameter and the grant is scoped to the hosts
+        # that can use it.
+        for entry in inventory:
+            if entry.get("family") in DOAS_FAMILIES:
+                entry["privilege"] = dict(PRIVILEGE)
 
-    # The shared inventory carries no privilege section; attach this demo's to the
-    # entries whose family the guard above admits, so elevation stays an inventory
-    # parameter and the grant is scoped to the hosts that can use it.
-    for entry in inventory:
-        if entry.get("family") in DOAS_FAMILIES:
-            entry["privilege"] = dict(PRIVILEGE)
-
-    try:
         # --dry: prepare phase only. Facts are still gathered over SSH
         # (read-only) so the plan reflects the host's real pre-deployment state;
         # no command that mutates the host is sent.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
-        print("== Plan (prepare phase, --dry) ==")
+        print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply over SSH, running each ``doas=True``
-        # command as the inventory's doas target via passwordless ``doas -n``.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
-    except HostConnectionError as exc:
-        # The host could not be reached over SSH at all. Report it plainly --
-        # naming every unreachable host -- instead of dumping an asyncssh
-        # traceback, and exit non-zero so the failure is script-visible.
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply over SSH, running each ``doas=True``
+            # command as the inventory's doas target via passwordless
+            # ``doas -n``.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Undo the demo's own artifacts whatever happened above -- the
+            # shared hosts must come back exactly as the sweep found them (see
+            # cleanup()). A cleanup failure must not replace the run's own
+            # error: print it and exit non-zero only when the run succeeded.
+            print("\n== Cleaning up the demo's own artifacts ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
+    except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except PrivilegeError as exc:
-        # The host was reached but doas denied the escalation -- no matching
-        # ``permit nopass`` rule for the login user, or a forbidden run-as
-        # target. One line naming the host; the exit status and doas's stderr
-        # stay on ``exc.__cause__``.
+    except InventoryError as exc:
+        # The document parsed but did not match the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except CommandError as exc:
-        # doas authorized, but the command it ran exited non-zero. The typed
-        # message already names the host, the credential-free command and its
-        # stderr, so print just that one report -- no traceback.
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports every host-level failure as a typed error whose
+        # message names the host and the failing command. Print that message
+        # -- no traceback -- and exit non-zero so the failure stays visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 

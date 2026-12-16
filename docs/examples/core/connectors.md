@@ -1,7 +1,7 @@
 # Connector demonstrations
 
-Scripts under `examples/core/connectors/` — scenarios that swap
-the transport instead of the deploy. See the
+The docker connector demonstration lives in `scripts/docker_files.py` — a
+scenario that swaps the transport instead of the deploy. See the
 [Examples overview](../../examples.md) for the shared "connects for real"
 warning (and this page's carve-out) and the error-reporting contract every
 script follows.
@@ -17,6 +17,6 @@ container into a new image whose ID the script prints. Needs a local
 [docker connector reference](../../connectors/docker.md) for the lifecycle
 and connection options.
 
-::: docker_files
+::: scripts.docker_files
     options:
       members: []

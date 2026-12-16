@@ -8,9 +8,9 @@ This is a *usage* example, not part of the library. It demonstrates
 about -- driven through ``gather_action``, the action counterpart of
 ``gather_fact``:
 
-1. Load the target hosts from ``inventory.json`` in the current working directory
-   (validated with ``validate_inventory``) and materialize each entry into a plain
-   ``Host`` with the default ``Host.from_inventory`` factory.
+1. Load the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``, validated with ``validate_inventory``) and materialize each
+   entry into a plain ``Host`` with the default ``Host.from_inventory`` factory.
 2. ``gather_action(hosts, Shell, command=...)`` fans ``Shell.process`` out
    across the inventory with ``asyncio.gather`` and returns a host-name-keyed
    mapping of ``Result`` objects -- one per host -- in input order. The awaited
@@ -39,9 +39,13 @@ rejected elevation (see ``action_shell_sudo.py``). Each ``gather_action`` call
 re-connects and closes the hosts when it finishes, so no manual ``aclose`` is
 needed here.
 
+The example mutates nothing, so it has no cleanup pass and no ``--check``; it
+needs no supporting software either -- the directory's ``provision_actions.py``
+is a documented no-op.
+
 Run it with::
 
-    uv run python examples/core/actions/action_shell.py
+    uv run python examples/core/actions/action_shell.py --inventory inventory.json
 """
 
 import asyncio
@@ -59,6 +63,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_actions`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_actions import inventory_parser
+
 
 def report(label: str, results: dict) -> None:
     """Print each host's Result for one action command, in inventory order."""
@@ -71,9 +83,11 @@ def report(label: str, results: dict) -> None:
             print(f"  stderr: {result['stderr'].strip()}")
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file itself is missing or not valid JSON.
@@ -84,7 +98,7 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     # No family guard: the commands are POSIX, so the fan-out runs on every
     # host in the inventory -- Alpine, Ubuntu and RedHat alike.
     hosts = [Host.from_inventory(entry) for entry in inventory]

@@ -38,8 +38,8 @@ operation and raises ``OperationError`` for anything else.
 
 This script needs NO real host: the guard fires during prepare, before any fact is
 gathered or any connection opened, so it runs offline -- and it runs the same
-whatever the inventory holds. The inventory is still read from ``inventory.json``
-in the current working directory and validated with ``validate_inventory``, but the
+whatever the inventory holds. The inventory is read from the file named by
+``--inventory`` (e.g. ``inventory.json``) and validated with ``validate_inventory``, but the
 deploy carries no family guard: the in-deploy check aborts while the generator is
 drained, before any ``when`` skip would even be considered, so a guard would be
 pure decoration here and the demonstration is identical on every family. An empty
@@ -51,7 +51,7 @@ calling ``gather_action`` before, between or after deploys -- is shown in
 
 Run it with::
 
-    uv run python examples/core/actions/action_in_deploy_guard.py
+    uv run python examples/core/actions/action_in_deploy_guard.py --inventory inventory.json
 """
 
 import asyncio
@@ -73,10 +73,17 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_actions`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_actions import inventory_parser
 
-# The shared inventory in the current working directory. No connection is ever
-# opened: the guard fires in the prepare phase before any fact read, so this
-# example runs offline.
+
+# No connection is ever opened: the guard fires in the prepare phase before
+# any fact read, so this example runs offline.
 def illegal_deploy(host: Host) -> Generator[OperationRequest]:
     """A deploy that misuses an action -- the call below raises immediately.
 
@@ -97,9 +104,11 @@ def illegal_deploy(host: Host) -> Generator[OperationRequest]:
 STAND_IN_INVENTORY = [{"host": "guard-demo", "family": "RedHat", "connection": {}}]
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file itself is missing or not valid JSON.
@@ -113,6 +122,7 @@ async def main() -> None:
     if not inventory:
         inventory = STAND_IN_INVENTORY
 
+    print(f"== Inventory loaded from {inventory_path} ==")
     try:
         # dry=True stops after prepare -- but the guard fires during prepare
         # itself, before anything is sent or even connected.

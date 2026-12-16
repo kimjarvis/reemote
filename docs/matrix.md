@@ -36,7 +36,6 @@
 | [**action_shell_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/actions/action_shell_sudo.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**action_wait_for_connection.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/actions/action_wait_for_connection.py) |  |  |  |  |  |  |  |
 | [**deploy_action_deploy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/actions/deploy_action_deploy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**deprovision_actions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/actions/deprovision_actions.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/core/composition`
 
@@ -65,30 +64,30 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**environment_apt_proxy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/environment/environment_apt_proxy.py) |  | ✅ |  | ✅ |  |  | ✅ |
+| [**environment_family_env.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/environment/environment_family_env.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/core/privilege`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_privilege.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/privilege/deprovision_privilege.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**privilege_combined.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/privilege/privilege_combined.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**privilege_doas.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/privilege/privilege_doas.py) |  |  | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**privilege_su.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/privilege/privilege_su.py) | ❌ | ❌ |  |  |  |  |  |
+| [**privilege_su.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/privilege/privilege_su.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**privilege_sudo_pw.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/privilege/privilege_sudo_pw.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_privilege.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/privilege/provision_privilege.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/core/waves`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**barrier_act.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/barrier_act.py) |  |  |  |  |  |  |  |
-| [**barrier_fact.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/barrier_fact.py) |  |  |  |  |  |  |  |
-| [**checkpoint_handler.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/checkpoint_handler.py) |  |  |  |  |  |  |  |
-| [**control_fetch.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/control_fetch.py) |  |  |  |  |  |  |  |
-| [**dry_one_wave.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/dry_one_wave.py) |  |  |  |  |  |  |  |
-| [**role_outputs_relay.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/role_outputs_relay.py) |  |  |  |  |  |  |  |
-| [**run_waves_report.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/run_waves_report.py) |  |  |  |  |  |  |  |
-| [**scope_two_instances.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/scope_two_instances.py) |  |  |  |  |  |  |  |
-| [**vars_typed.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/vars_typed.py) |  |  |  |  |  |  |  |
+| [**barrier_act.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/barrier_act.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**barrier_fact.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/barrier_fact.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**checkpoint_handler.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/checkpoint_handler.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**control_fetch.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/control_fetch.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**dry_one_wave.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/dry_one_wave.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**role_outputs_relay.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/role_outputs_relay.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**run_waves_report.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/run_waves_report.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**scope_two_instances.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/scope_two_instances.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**vars_typed.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/waves/vars_typed.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/apk`
 

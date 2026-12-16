@@ -95,8 +95,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     [`git`](examples/modules/git.md),
     [`pip`](examples/modules/pip.md),
     [`systemd`](examples/modules/systemd.md),
-    [`systemd_journald`](examples/modules/systemd_journald.md) and
-    [`sysctl_d`](examples/modules/sysctl_d.md) examples) take
+    [`systemd_journald`](examples/modules/systemd_journald.md),
+    [`sysctl_d`](examples/modules/sysctl_d.md) and the
+    [action](examples/core/actions.md) demonstrations) take
     the inventory file named by `--inventory` (e.g. `inventory.json`) instead.
     The default guard for the shared-inventory scripts
     is `is_redhat` (`host.family == "RedHat"`), keeping every
@@ -975,15 +976,22 @@ sub-directory. Pick a page from the navigation, or start from this table:
     scenario and the guard that remains is a stable `is_supported` predicate
     over those families), the
     [`privilege` demonstrations](examples/core/privilege.md)
-    (the sudo one running on every family, after its `provision_privilege.py`
-    installs sudo on the Alpine hosts whose image omits the binary — the
-    passwordless rule it elevates under is cloud-init's own, present on all three
-    families — the doas one guarded on `supports_doas`
-    because no Enterprise Linux repository carries the package, and the su one
-    still RedHat-only because `su` authenticates the target account's own
-    password — each attaching its `privilege` section, a plain-text password for
-    sudo and su and only a run-as user for doas, to the loaded entries it
-    elevates on) and
+    (built on the standalone `provision_privilege.py --inventory inventory.json
+    --present True` bracket, which installs sudo on the Alpine hosts whose image
+    omits the binary — the login-user passwordless rule every single-flag demo
+    elevates under is cloud-init's own, present on all three families, while
+    the chained demo's middle `sudo` runs as root and gets the stock root
+    grant back from a `sudoers.d` drop-in on Alpine — doas and its grant on
+    Ubuntu, and the password-carrying `reemote_su_demo` account everywhere, with
+    `--present False` removing exactly that again — the sudo one running on
+    every family, the doas one guarded on `supports_doas`
+    because no Enterprise Linux repository carries the package, the su one
+    elevating to that account on every family and contrasting `su` with
+    `sudo -u` under a non-root `sudo_user`, and `privilege_combined.py`
+    chaining `sudo` around `su` and adding `doas` as the outermost link where a
+    doas exists — each attaching its `privilege` section, a plain-text password
+    for sudo, su and the combined chain and only a run-as user for doas, to the
+    loaded entries it elevates on) and
     the [`action` examples](examples/core/actions.md) (which run on every family:
     the POSIX ones carry no guard at all, and the family-specific ones pick the
     tool each host has — sudo or doas, dnf, apt or apk — instead of filtering
@@ -1000,11 +1008,19 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `SimulatedHost`, so it opens no connection and needs no real hosts. The
     [`environment_apt_proxy`](examples/core/environment.md#installing-a-package-through-a-proxy)
     demonstration does too, for the same reason: its point is the rendered
-    command text, which the in-memory path produces unchanged. Every
-    [`wave` demonstration](examples/core/waves.md) runs entirely in
-    memory as well — each injects `SimulatedHost` via `run_waves`'s
-    `host_factory`, so its barriers are parked and answered without a
-    connection.
+    command text, which the in-memory path produces unchanged. Its directory
+    also holds
+    [`environment_family_env`](examples/core/environment.md#setting-one-environment-for-every-familys-package-manager),
+    a real-transport demonstration that hands one environment to every
+    family's package manager over SSH. Every
+    [`wave` demonstration](examples/core/waves.md) used to run in
+    memory the same way; they now drive the real inventory hosts over SSH
+    like the rest of the corpus — each installs its own demo packages
+    (`nginx` or `jq`) with the family's own manager, escalator and init
+    system, a cleanup deploy in a `finally` undoes every change it made, and
+    the directory's `provision_waves.py` brackets the sweep as a read-only
+    preflight and residue check (`--present True` before the examples,
+    `--present False` after; the examples need no supporting software).
 
     The [`action_in_deploy_guard`](examples/core/actions.md#the-in-deploy-guard)
     example also opens no connection, though it uses the default factory and a

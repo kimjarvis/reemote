@@ -5,15 +5,22 @@ Scripts under `examples/core/actions/` — runnable demonstrations of
 [`Script`][reemote.actions.Script] (also reachable as `server.script`),
 [`WaitForConnection`][reemote.actions.WaitForConnection] and
 `gather_action`, the escape hatch for acting
-on servers outside the deploy model. They run on **every** family in the shared
-`inventory.json` — Alpine, Ubuntu and RedHat alike. `action_shell`,
+on servers outside the deploy model. Every script that reads the shared
+inventory takes a required `--inventory` path (e.g.
+`--inventory inventory.json`, validated up front with `validate_inventory`)
+and runs on **every** family in it — Alpine, Ubuntu and RedHat alike. The
+directory needs no supporting software, so `provision_actions.py` — the
+standalone prerequisite/teardown program the examples import their
+`--inventory` parser from — is a documented no-op: it loads and validates the
+inventory and installs and removes nothing, because the examples undo their
+own changes instead (see the capstone below). `action_shell`,
 `action_shell_env` and `action_script` carry no guard at all: the commands are
 POSIX and `files.put` rides the connection's scp channel, so there is nothing
 to branch on (the de-guard-by-deletion case). Where a tool really is
 family-specific the example picks it per family rather than skipping hosts —
 `action_shell_sudo` sends `sudo` to Ubuntu/RedHat and passwordless `doas` to
-Alpine, and `deploy_action_deploy` with `deprovision_actions` install and tear
-down through `dnf`/`apt`/`apk`. A static `when` guard does that for a deploy;
+Alpine, and `deploy_action_deploy` installs and hands back through
+`dnf`/`apt`/`apk`. A static `when` guard does that for a deploy;
 an action fan-out has no `when`, so those two scripts either group the host
 list or carry one request per family. Two scripts contact
 **no real host** — see [The in-deploy guard](#the-in-deploy-guard) and
@@ -47,11 +54,15 @@ call only asks to elevate. The escalator follows the host's family instead of
 filtering the host list: `sudo=True` on the Ubuntu and RedHat hosts, the
 passwordless `doas=True` the demo Alpine hosts ship on Alpine, since stock
 Alpine has no `sudo` binary. Because one fan-out forwards one escalation flag,
-`main` groups the hosts by escalator and gathers the elevated pass twice. It
+`main` groups the hosts by escalator and gathers each elevated pass twice. It
 runs `id` unprivileged (the login user) and elevated
 (root), showing that the elevated path rides the raw-result privileged seam —
 the command's own exit is data, but a *rejected credential* raises
-[`PrivilegeError`][reemote.hosts.PrivilegeError].
+[`PrivilegeError`][reemote.hosts.PrivilegeError]. A third pass runs
+`printenv REEMOTE_ELEVATED` with an `env` mapping per group, proving the
+prefix rides *inside* the elevation — `sudo env K=V cmd` and
+`doas -n env K=V cmd` — where it is read back from the elevated process's
+own environment.
 
 ::: action_shell_sudo
     options:
@@ -64,13 +75,17 @@ the command's own exit is data, but a *rejected credential* raises
 script with `files.put` (the action never transfers anything itself), then
 `gather_action` runs it. The staged file has no executable bit, so the first
 run falls back to `sh <path> <args>`; a `Shell` action adds `chmod +x` and the
-same call then executes the file directly via its shebang. A final call
+same call then executes the file directly via its shebang. An explicit
+`interpreter="sh"` with an `env` mapping overrides both branches — the
+wrapper runs `<interpreter> <path> <args>` regardless of the bit, and the
+staged script reads `SCRIPT_GREETING` from its environment. A final call
 against an absent path shows that a missing file is an **error Result**
 (exit 127 with a `server.script: no such file` message on stderr), not an
 exception. Nothing here is family-specific — `files.put` rides the
 connection's scp channel and `server.script`/`chmod` are plain POSIX — so
 the deploy carries no `when` and the fan-out runs against the whole host
-list, Alpine, Ubuntu and RedHat alike.
+list, Alpine, Ubuntu and RedHat alike. A cleanup deploy in a `finally`
+removes the staged script again, so the run leaves no residue.
 
 ::: action_script
     options:
@@ -100,8 +115,9 @@ deploy** recipe is in the script's docstring.
 
 `action_in_deploy_guard` demonstrates the rule that an
 action cannot run inside a deploy: a generator that calls `gather_action` raises
-`ActionInDeployError` at the call site. It reads the shared `inventory.json`
-but carries no family guard — the in-deploy check fires while the generator is
+`ActionInDeployError` at the call site. It reads the inventory named by
+`--inventory` but carries no family guard — the in-deploy check fires while the
+generator is
 drained, before any `when` skip is considered, so a guard would only be
 decoration and the outcome is the same on every family.
 This script needs **no real host** — the guard fires during prepare, before any
@@ -136,7 +152,12 @@ being skipped. The probe then fans out over the WHOLE host list (an action has n
 probe found nginx on. The second deploy
 is built by a factory closing over the frozen `Result` dict, so its branch is a
 pure function of static input and the determinism guard holds — the action
-analogue of the two-deploy fact split.
+analogue of the two-deploy fact split. `--check` stops after a dry plan of the
+install; without it the run is unchanged. A cleanup deploy in a `finally`
+hands nginx back — unit stopped and disabled through
+`systemd.service`/`openrc.service`, the staged config removed with
+`files.file`, the package transaction reversed with `present=False` through
+the same per-family guards — so the run leaves no residue.
 
 On the barrier path the whole deploy/action/deploy sequence collapses to one
 stream: the `nginx -v` probe becomes `result = yield act(Shell, command="nginx

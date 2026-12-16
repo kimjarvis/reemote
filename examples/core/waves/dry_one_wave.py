@@ -1,110 +1,216 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: what ``dry=True`` can and cannot preview once a barrier is present.
+"""Example: ``dry=True`` on the wave path -- an honest one-wave preview.
 
-A barrier-free ``run(dry=True)`` previews the whole deploy, because prepare
-materialises every request without applying it. ``run_waves`` has no second
-pass to plan against: it pulls each body until it *parks*, applies the wave,
-executes the barrier — so a dry run stops at the first barrier and marks the
-barrier itself, and everything downstream of it, as unknown (§6.3). §16.6
-decided deliberately *against* a read-only dry mode that would execute
-barriers optimistically, so this limit is a choice, not a bug — and an
-unpreviewed plan *looks* like a bug unless somebody runs it and sees the
-``unknown until run`` line. This file is that somebody.
+This is a *usage* example, not part of the library. A ``run_waves(dry=True)``
+preview is one wave deep by construction: no barrier ever runs, because a
+barrier's outcome may depend on requests that were planned but never applied
+(§6.3 / §16.6). The first parked barrier is recorded ``unknown until run``
+and the loop stops there. That is the honest answer -- the deploy below
+*reads* the package fact after installing jq, and no preview can know what a
+mutating step it refused to apply would have made the fact say.
 
-The comparison is the lesson:
+The stream, run over SSH against the inventory hosts:
 
-- ``dry=True``: wave 0 planned for real (facts gathered, nothing mutated),
-  then the barrier and everything after it marked unknown;
-- the full run: the same wave 0, the barrier answered, and the stages the
-  dry run could never have shown.
+1. install ``jq`` with the family's own manager (``apt``/``dnf``/``apk`` and
+   that family's escalation tool -- a stock Alpine image ships no ``sudo``,
+   only passwordless ``doas``);
+2. ``yield fact(PACKAGE_FACTS[host.family], ...)`` -- the barrier: the
+   package-presence fact of whichever manager the host owns (apk's entries
+   carry a scalar ``version``, the others a ``versions`` list, but all name
+   the package under ``entry["name"]``);
+3. only when the host reports jq present, write a note file recording that
+   the dry preview could not have promised it.
 
-Runs **entirely in memory**; the project root is added to ``sys.path`` to
-import the test framework's ``SimulatedHost``.
+The script runs the preview first -- which *does* gather facts over SSH and
+print plan lines, but never mutates -- then the real run, and prints both
+trees so the difference is the lesson: the preview's install is a plan line,
+its barrier reads ``unknown until run``, and nothing after the barrier exists
+at all; the real run carries the barrier's answer and the gated write.
+``--check`` stops after the preview.
+
+The example undoes itself: a cleanup deploy in a ``finally`` removes the
+note and uninstalls jq again, on every family; ``--check`` runs neither the
+real deploy nor that cleanup, so it changes nothing.
 
 Run it with::
 
-    uv run python examples/core/waves/dry_one_wave.py
+    uv run python examples/core/waves/dry_one_wave.py --inventory inventory.json
 """
 
 import asyncio
+import json
 import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, dnf, files, op, run_waves
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    apk,
+    apt,
+    dnf,
+    files,
+    op,
+    run,
+    run_waves,
+    validate_inventory,
+)
 from reemote.stages import StageItem, fact
 
-# examples/core/waves/dry_one_wave.py -> the project root, so
-# ``tests`` is importable (running a script by path puts its own folder, not
-# the root, on sys.path).
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_waves`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_waves import inventory_parser
 
-from tests.simulated_host import SimulatedHost
+# The package manager, the escalation tool and the package-presence fact per
+# OS family, selected from the host's static ``family``: a host is never
+# addressed by a manager it does not have, and a stock Alpine image ships no
+# ``sudo`` at all -- only a passwordless ``doas``.
+PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+PACKAGE_FACTS = {
+    "Ubuntu": apt.AptPackages,
+    "RedHat": dnf.DnfPackages,
+    "Alpine": apk.ApkInstalledPackages,
+}
 
-INVENTORY = [
-    {"host": "web1", "family": "RedHat", "connection": {"host": "web1.example"}},
-]
-
-CONF = "/etc/motd"
-TEXT = "written by the stage the dry run could not preview\n"
+NOTE = "/etc/deployed-dry-note"
+CONTENT = "written only after the dry preview refused to guess\n"
+JQ_PACKAGES = ("jq",)
 
 
-def factory(entry: dict) -> SimulatedHost:
-    """``host_factory``: a bare simulated host (nothing pre-converged)."""
-    return SimulatedHost.from_inventory(entry)
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def deploy(host: Host) -> Generator[StageItem]:
-    """One stage, a fact barrier, a second stage — the minimal wave shape.
+    """Install jq, read the fact back, then write the note only if present.
 
-    The second stage is what no dry run can promise: its *existence* depends
-    on the fact the barrier has not read yet. A preview that invented it would
-    be forecasting; §16.6 would rather print the truth.
+    The gated write is the point of the preview limit: a dry run cannot know
+    whether the install it refused to apply will make the fact report jq, so
+    everything after the barrier is simply unknown to it.
     """
     yield op(
-        dnf.packages,
-        name="Install cronie",
-        packages=("cronie",),
-        sudo=True,
+        PACKAGE_MODULES[host.family],
+        name="Install jq",
+        packages=JQ_PACKAGES,
+        **privilege_kwargs(host.family),
     )
 
-    installed = yield fact(dnf.DnfPackages, name="Check cronie")
-    names = {entry["name"] for entry in installed}
+    # The barrier: park until every host is here, run the family's
+    # package-presence fact on the real host, resume with the result.
+    present = yield fact(PACKAGE_FACTS[host.family], name="Is jq installed?")
+    installed = any(entry["name"] == "jq" for entry in present)
+    print(f"{host.name}: fact says jq installed={installed}")
 
-    # Downstream of the barrier: built from the read, invisible to a preview.
-    if "cronie" in names:
+    if installed:
         yield op(
             files.install,
-            name="Write motd",
-            dest=CONF,
-            content=TEXT,
+            name="Write the post-run note",
+            dest=NOTE,
+            content=CONTENT,
             mode="0644",
-            sudo=True,
+            **privilege_kwargs(host.family),
         )
 
 
-async def main() -> None:
-    # The one-wave preview: wave 0 is planned honestly, the barrier is marked.
-    dry, _ = await run_waves(INVENTORY, deploy, host_factory=factory, dry=True)
-    assert dry is not None
-    print("== dry=True: wave 0 previewed, then unknown until run ==")
-    print(dry.tree())
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the example: remove the note, uninstall jq."""
+    yield op(
+        files.file,
+        name="Remove the post-run note",
+        path=NOTE,
+        present=False,
+        **privilege_kwargs(host.family),
+    )
+    yield op(
+        PACKAGE_MODULES[host.family],
+        name="Uninstall jq",
+        packages=JQ_PACKAGES,
+        present=False,
+        **privilege_kwargs(host.family),
+    )
 
-    # The same body for real: the barrier answers, and a wave the preview
-    # never showed now appears.
-    report, _hosts = await run_waves(INVENTORY, deploy, host_factory=factory)
-    assert report is not None
-    print("\n== the full run: the unpreviewable wave, executed ==")
-    print(report.tree())
 
-    previewed = "unknown until run" in dry.tree()
-    wrote = any(e.name == "Write motd" and e.changed for e in report.merged().log)
-    assert previewed and wrote, (dry.tree(), report.tree())
-    print("\nthe dry tree said 'unknown until run'; the apply produced the wave anyway — §16.6's choice, visible")
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+    except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        # The document parsed but did not match the inventory schema. The
+        # message names the offending entry by its list index.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    print(f"== Inventory loaded from {inventory_path} ==")
+    print(", ".join(entry["host"] for entry in inventory))
+    if not inventory:
+        print("\nEmpty inventory; nothing to do.")
+        return
+
+    ok = False
+    try:
+        # The preview: real SSH, real fact reads in the *plan*, no mutation.
+        # One wave deep -- the barrier stops it, marked unknown.
+        dry, _hosts = await run_waves(inventory, deploy, dry=True)
+        dry_tree = dry.tree()
+        print("\n== Dry preview (one wave deep, no barrier runs) ==")
+        print(dry_tree)
+        assert "unknown until run" in dry_tree, dry_tree
+
+        if args.check:
+            return
+
+        # The real run: the install applies, the barrier returns the fact's
+        # answer, and the gated write lands.
+        report, _hosts = await run_waves(inventory, deploy)
+        print("\n== Real run ==")
+        print(report.tree())
+        written = [
+            entry.host
+            for entry in report.merged().log
+            if entry.name == "Write the post-run note" and entry.changed
+        ]
+        assert {entry["host"] for entry in inventory} == set(written), written
+        print("the note the preview could not promise is now on every host")
+        ok = True
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library already reports every host-level failure as a typed
+        # error naming the host and the failing command. Print it -- no
+        # traceback -- and exit non-zero.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    finally:
+        # Undo whatever landed, on every host, whatever happened above. A
+        # cleanup failure must not replace the run's own error; a cleanup
+        # failure after a successful run still exits non-zero. Check mode
+        # applied nothing and must not touch a host either, so its cleanup
+        # is skipped.
+        if not args.check:
+            print("\n== Cleaning up: remove the note, uninstall jq ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

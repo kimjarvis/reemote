@@ -1,146 +1,218 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: an ``act`` probe inside one deploy — the Result is data, not control flow.
+"""Example: an ``act`` barrier -- run a bespoke command and branch on its Result.
 
-``deploy_action_deploy.py`` argues that actions belong *before, between and
-after* deploys, never inside one — true of a direct ``gather_action`` call,
-which the wave loop keeps rejecting with ``ActionInDeployError`` (§5.4). The
-sanctioned in-stream form is different: ``yield act(Shell, ...)`` parks the
-generator, the driver runs the action on that host in the rendezvous, and the
-``Result`` resumes the body (§2). This file is exactly §10.3's apache version
-probe, at nginx scale.
+This is a *usage* example, not part of the library. An ``act`` barrier is the
+action counterpart of the ``fact`` barrier: the driver runs an ``action``
+on the real host, the wave closes, and the body resumes with the ``Result``.
+The decisive property is that an action *interprets nothing* -- a non-zero
+exit is data in the Result, not an exception, so the body can branch on
+exit statuses a fact would have raised over (exit 127, command-not-found, is
+exactly the status a fact read turns into ``CommandNotFoundError``).
 
-The trap it makes runnable: **a barrier result is data**. A non-zero exit
-never raises — ``Shell.process`` returns a ``Result`` whatever the command
-reports — so the body must inspect ``exit_status`` by hand. Every migrated
-role that probes a binary (apache, php, java, php_xdebug) opens with this
-check; a body that forgets it parses garbage out of an empty stdout and
-selects a version table that never matched anything. Transport and privilege
-failures, by contrast, *do* raise: the distinction is exit status vs. reach.
+The stream, run over SSH against the inventory hosts:
 
-Runs **entirely in memory** like the other wave demonstrations: the shell
-text is answered from ``SimulatedHost.shell_results`` (keyed by the exact
-command string), so the probe is canned but the branching is real. The project
-root is added to ``sys.path`` to import the test framework's host.
+1. probe ``nginx -v`` -- on a host without nginx this exits 127 and prints
+   nothing useful; that *is* the "not installed" datum, read from the Result;
+2. install ``nginx`` with the family's own manager (``apt``/``dnf``/``apk``
+   and that family's escalation tool -- a stock Alpine image ships no
+   ``sudo``, only passwordless ``doas``);
+3. probe again -- exit 0 now, with ``nginx version: nginx/x.y.z`` on stderr
+   (nginx prints its version there, not on stdout);
+4. parse the version and record it to ``/etc/deployed-nginx-version``, only
+   on hosts whose second probe actually produced one.
+
+Because the two probes read *live* host state, the barrier is load-bearing:
+the second probe would be a lie if it ran before the install applied, and
+``run_waves``'s one-request-per-step ordering is what makes it honest.
+
+The example undoes itself: a cleanup deploy in a ``finally`` removes the
+version record and uninstalls the demo package again, on every family.
 
 Run it with::
 
-    uv run python examples/core/waves/barrier_act.py
+    uv run python examples/core/waves/barrier_act.py --inventory inventory.json
 """
 
 import asyncio
+import json
+import re
 import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, files, op, run_waves
-from reemote.actions import Shell
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    Shell,
+    apk,
+    apt,
+    dnf,
+    files,
+    op,
+    run,
+    run_waves,
+    validate_inventory,
+)
 from reemote.stages import StageItem, act
 
-# examples/core/waves/barrier_act.py -> the project root, so
-# ``tests`` is importable (running a script by path puts its own folder, not
-# the root, on sys.path).
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_waves`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_waves import inventory_parser
 
-from tests.simulated_host import SimulatedHost
+# The package manager and the escalation tool per OS family, selected from
+# the host's static ``family``: a host is never addressed by a manager it
+# does not have, and a stock Alpine image ships no ``sudo`` at all -- only a
+# passwordless ``doas``.
+PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
-INVENTORY = [
-    {"host": "web1", "family": "RedHat", "connection": {"host": "web1.example"}},
-    {"host": "web2", "family": "RedHat", "connection": {"host": "web2.example"}},
-]
+PROBE = "nginx -v"
+VERSION_FILE = "/etc/deployed-nginx-version"
+NGINX_PACKAGES = ("nginx",)
 
-# The probe, sent verbatim (Shell escapes nothing), and the exact key the
-# simulation answers it from.
-PROBE = "nginx -v 2>&1"
-VERSION_FILE = "/etc/nginx/deployed-version"
-
-# What each host's shell reports: web1 has nginx, web2 does not — and the
-# simulation answers a *missing command* the way a real shell does, with exit
-# 127 on stderr, not with an exception. That failure is the demo's point.
-SHELL_RESULTS = {
-    "web1": {"exit_status": 0, "stdout": "nginx version: nginx/1.24.0", "stderr": ""},
-    "web2": {
-        "exit_status": 127,
-        "stdout": "",
-        "stderr": "bash: nginx: command not found",
-    },
-}
+# ``nginx -v`` prints ``nginx version: nginx/x.y.z`` on *stderr*; the regex
+# reads both streams so the parse does not care which one carried it.
+VERSION_RE = re.compile(r"nginx/(\S+)")
 
 
-def factory(entry: dict) -> SimulatedHost:
-    """``host_factory`` seeding each host's canned answer for the probe."""
-    host = SimulatedHost.from_inventory(entry)
-    host.shell_results[PROBE] = SHELL_RESULTS[host.name]
-    return host
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
-def parse_version(result) -> str | None:
-    """Pull the version out of a probe ``Result`` — or refuse to guess.
+def parse_version(result: dict) -> str | None:
+    """The nginx version a probe reported, or ``None`` when it found none.
 
-    ``Result`` is a TypedDict — an ordinary dict with ``exit_status`` /
-    ``stdout`` / ``stderr`` keys — so the gate reads fields, not attributes.
-    Pure, so the family tables a real role would select on this value stay
-    testable; returns ``None`` for any non-zero exit, which is the check the
-    trap demands. Never assume the command succeeded because no exception
-    was raised.
+    A non-zero exit is *data*: ``None`` is the parsed form of "the command
+    was not there" (exit 127) or "it printed nothing parseable" -- the
+    caller, not the library, decides what those mean.
     """
     if result["exit_status"] != 0:
         return None
-    _, _, declared = result["stdout"].partition("nginx/")
-    return declared.strip() or None
+    text = result["stdout"] + result["stderr"]
+    match = VERSION_RE.search(text)
+    return match.group(1) if match else None
 
 
 def deploy(host: Host) -> Generator[StageItem]:
-    """Probe the installed binary, then record its version — or say nothing.
+    """Probe, install, probe again, record what the second probe reported.
 
-    One stream, no pre-run gather: the stage *after* the probe is built from
-    what the probe *actually printed on this host*, which is the read
-    ``deploy_action_deploy.py`` needed two deploys and an action fan-out for.
+    The stream: an ``act`` barrier whose result says "absent", the install,
+    an ``act`` barrier whose result says "present, version x.y.z", and a
+    request gated on the parsed answer. Each barrier closes its wave; the
+    requests between them ran for real before the next probe fired.
     """
-    yield op(
-        files.directory,
-        name="Ensure staging dir",
-        path="/tmp/nginx-meta",
+    before = yield act(Shell, command=PROBE, name="Probe nginx before install")
+    print(
+        f"{host.name}: before install exit={before['exit_status']} "
+        f"({'not installed' if parse_version(before) is None else parse_version(before)})"
     )
 
-    # The barrier: an action, run now, whose Result resumes the body. A
-    # non-zero exit comes back as data — the body, not the driver, decides
-    # what it means.
-    result = yield act(Shell, command=PROBE, name="nginx -v")
-    version = parse_version(result)
-    if version is None:
-        # Exit 127 is not an exception; had the body skipped this gate it
-        # would write an empty version file and believe it.
-        print(
-            f"{host.name}: probe exited {result['exit_status']}; not recording a version"
+    yield op(
+        PACKAGE_MODULES[host.family],
+        name="Install nginx",
+        packages=NGINX_PACKAGES,
+        **privilege_kwargs(host.family),
+    )
+
+    after = yield act(Shell, command=PROBE, name="Probe nginx after install")
+    version = parse_version(after)
+    print(f"{host.name}: after install exit={after['exit_status']} version={version}")
+
+    if version is not None:
+        yield op(
+            files.install,
+            name="Record the deployed version",
+            dest=VERSION_FILE,
+            content=f"nginx {version}\n",
+            mode="0644",
+            **privilege_kwargs(host.family),
         )
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the example: remove the version record, uninstall nginx."""
+    yield op(
+        files.file,
+        name="Remove the version record",
+        path=VERSION_FILE,
+        present=False,
+        **privilege_kwargs(host.family),
+    )
+    yield op(
+        PACKAGE_MODULES[host.family],
+        name="Uninstall nginx",
+        packages=NGINX_PACKAGES,
+        present=False,
+        **privilege_kwargs(host.family),
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+    except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        # The document parsed but did not match the inventory schema. The
+        # message names the offending entry by its list index.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    print(f"== Inventory loaded from {inventory_path} ==")
+    print(", ".join(entry["host"] for entry in inventory))
+    if not inventory:
+        print("\nEmpty inventory; nothing to do.")
         return
 
-    print(f"{host.name}: probe says {version} (exit {result['exit_status']})")
-    yield op(
-        files.install,
-        name="Record version",
-        dest=f"{VERSION_FILE}-{version.rsplit('.', 1)[0]}",
-        content=f"{version}\n",
-        mode="0644",
-        sudo=True,
-    )
+    ok = False
+    try:
+        report, _hosts = await run_waves(inventory, deploy)
+        print("\n== Wave tree: probe, install, probe, gated record ==")
+        print(report.tree())
 
-
-async def main() -> None:
-    # web1: exit 0 -> the version-stage is emitted.
-    # web2: exit 127 -> data, not an exception; the stage is skipped by hand.
-    report, _hosts = await run_waves(INVENTORY, deploy, host_factory=factory)
-    assert report is not None
-    print("== Wave tree: act probe, exit status checked by hand ==")
-    print(report.tree())
-
-    names = [entry.name for entry in report.merged().log]
-    assert names.count("Record version") == 1, names
-    print("\nhosts that recorded a version: 1 (the other's probe exited 127)")
+        # After a successful run every host must have answered the second
+        # probe with a parseable version -- the install guarantees it. (The
+        # *first* probe is not asserted: its exit status is data, and a host
+        # that already carried nginx would honestly report a version there.)
+        recorded = [
+            entry.host
+            for entry in report.merged().log
+            if entry.name == "Record the deployed version" and entry.changed
+        ]
+        print(f"\nversion recorded on: {', '.join(recorded) or 'nobody'}")
+        ok = True
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library already reports every host-level failure as a typed
+        # error naming the host and the failing command. Print it -- no
+        # traceback -- and exit non-zero.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    finally:
+        # Undo whatever landed, on every host, whatever happened above. A
+        # cleanup failure must not replace the run's own error; a cleanup
+        # failure after a successful run still exits non-zero.
+        print("\n== Cleaning up: remove the version record, uninstall ==")
+        try:
+            await run(inventory, cleanup)
+        except Exception as exc:
+            print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+            if ok:
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

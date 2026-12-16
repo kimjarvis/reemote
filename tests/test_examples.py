@@ -35,11 +35,15 @@ One documentation gate covers the whole corpus: every run command an example or
 a docs page states goes through ``uv``, so a reader never follows an instruction
 that runs the script against an arbitrary interpreter.
 
-A dozen deliberately network-free scripts -- the in-memory role demonstration,
+Four deliberately network-free scripts -- the in-memory role demonstration,
 the in-memory proxied apt demonstration, the in-deploy action guard, and the
-nine in-memory wave demonstrations under ``examples/core/waves/`` --
-are additionally run end to end as subprocesses, because they can be executed
-without touching the demo hosts at all.
+connection-wait stand-in -- are additionally run end to end as subprocesses,
+because they can be executed without touching the demo hosts at all. The wave
+demonstrations under ``examples/core/waves/`` used to be on that list as
+in-memory SimulatedHost runs; they now drive the real inventory hosts over
+``run_waves`` (each undoes its own changes), so they are covered by the
+static and dynamic checks here, and their live evidence lands in the test
+matrix after a sweep.
 """
 
 import ast
@@ -54,7 +58,15 @@ import types
 
 import pytest
 
-from reemote import ApplyReport, Host, Result, VarsSet
+from reemote import (
+    ApplyReport,
+    Host,
+    Result,
+    VarsSet,
+    apk,
+    apt,
+    dnf,
+)
 from reemote.core import OperationRequest
 from reemote.roles import FirewallVars
 from reemote.stages import Barrier, CheckpointRequest
@@ -543,8 +555,8 @@ DRIVER_ONLY_ENTRYPOINTS = {
     ("examples/core/actions/action_in_deploy_guard.py", "illegal_deploy"),
     # Every parent request in the outputs-relay demo is built *after* the
     # scoped child's fact barrier, so a break-at-barrier drain reaches none of
-    # them; the op literals are covered by the static scan and the full body by
-    # the end-to-end offline run further down.
+    # them; the op literals are covered by the static scan and the full body
+    # by the live sweep run of the script over the real inventory hosts.
     ("examples/core/waves/role_outputs_relay.py", "parent"),
     # The php_pecl example's toolchain pre-task guards on ``host.family`` (the
     # Ubuntu/RedHat build-package table), and the harness's fallback host
@@ -658,10 +670,11 @@ DRIVER_ONLY_ENTRYPOINTS = {
 APT_PROXY_EXAMPLE = "examples/core/environment/environment_apt_proxy.py"
 
 # Scripts that run without a connection: in-memory hosts, or a guard that fires
-# during prepare before any transport is opened. The nine wave demonstrations
-# under ``examples/core/waves/`` inject ``SimulatedHost`` through
-# ``run_waves``'s ``host_factory``, so their whole barrier path is exercised in
-# memory (§19).
+# during prepare before any transport is opened. The wave demonstrations under
+# ``examples/core/waves/`` used to be here as in-memory SimulatedHost runs;
+# they now drive the real inventory hosts (each example undoes its own
+# changes), so their harness coverage is the static and dynamic checks above
+# and their outcome evidence is the test matrix's, from the live sweep.
 OFFLINE_EXAMPLES = (
     "examples/core/composition/composed_family_tag_roles.py",
     APT_PROXY_EXAMPLE,
@@ -670,22 +683,19 @@ OFFLINE_EXAMPLES = (
     # rebooting a demo machine, so both the retry-to-success and the fatal
     # timeout paths run in memory, one family at a time.
     "examples/core/actions/action_wait_for_connection.py",
-    "examples/core/waves/barrier_fact.py",
-    "examples/core/waves/checkpoint_handler.py",
-    "examples/core/waves/barrier_act.py",
-    "examples/core/waves/control_fetch.py",
-    "examples/core/waves/scope_two_instances.py",
-    "examples/core/waves/role_outputs_relay.py",
-    "examples/core/waves/vars_typed.py",
-    "examples/core/waves/dry_one_wave.py",
-    "examples/core/waves/run_waves_report.py",
 )
 
-# Extra CLI arguments an offline example requires. The composition demonstration
-# reads the inventory file named by a required ``--inventory``, so the harness
-# passes the repository root's ``inventory.json`` the way a reader would.
+
+# Extra CLI arguments an offline example requires. Every inventory-reading
+# example takes a required ``--inventory`` path; the ones run end to end here
+# get the repository root's ``inventory.json``, which is what a reader passes.
 OFFLINE_EXAMPLE_ARGS: dict[str, list[str]] = {
     "examples/core/composition/composed_family_tag_roles.py": [
+        "--inventory",
+        "inventory.json",
+    ],
+    APT_PROXY_EXAMPLE: ["--inventory", "inventory.json"],
+    "examples/core/actions/action_in_deploy_guard.py": [
         "--inventory",
         "inventory.json",
     ],
@@ -1489,9 +1499,9 @@ def test_offline_example_runs_end_to_end(script: str):
     framework's ``SimulatedHost`` via ``run``'s ``host_factory``,
     ``action_in_deploy_guard`` aborts during prepare before any transport
     opens and ``action_wait_for_connection`` overrides ``connect`` on stand-in
-    hosts, so none contacts a host. The first two still read ``inventory.json``
-    for their host list, which is why the apt-proxy demo's counts are pinned to
-    its own selection below.
+    hosts, so none contacts a host. The first two still read the inventory file
+    named by ``--inventory`` for their host list, which is why the apt-proxy
+    demo's counts are pinned to its own selection below.
     """
     completed = subprocess.run(
         [sys.executable, script, *OFFLINE_EXAMPLE_ARGS.get(script, [])],
@@ -1512,7 +1522,7 @@ def test_offline_example_runs_end_to_end(script: str):
 
 # --- the apt-proxy demo's own roster ----------------------------------------
 
-# The demo reads ``inventory.json`` from its working directory like every other
+# The demo reads the inventory file named by ``--inventory`` like every other
 # example, so these two shapes are what a reader's file could hold: the same
 # first host of each family, with extra servers of every family appended.
 APT_PROXY_ROSTERS: dict[str, list[dict]] = {
@@ -1542,17 +1552,17 @@ RUN_MARKER = "== Plan (prepare phase, --dry) =="
 def run_with_roster(
     script: str, roster: list[dict], directory: pathlib.Path
 ) -> dict[str, str]:
-    """Run *script* with *roster* as its ``inventory.json``.
+    """Run *script* with *roster* as the inventory file named by ``--inventory``.
 
-    The working directory is the only thing the example is pointed at, so the
-    project root it derives from ``__file__`` keeps ``SimulatedHost`` importable
+    The working directory holds the file the flag points at, so the project root
+    the example derives from ``__file__`` keeps ``SimulatedHost`` importable
     while no demo host is read or contacted. Returns the loaded-roster text and
     the run text separately.
     """
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "inventory.json").write_text(json.dumps(roster), encoding="utf-8")
     completed = subprocess.run(
-        [sys.executable, str(REPO_ROOT / script)],
+        [sys.executable, str(REPO_ROOT / script), "--inventory", "inventory.json"],
         cwd=directory,
         capture_output=True,
         text=True,
@@ -1597,6 +1607,46 @@ def test_the_apt_proxy_demo_runs_one_host_per_family(tmp_path: pathlib.Path):
     # The five commands one Ubuntu host contributes: the sources upload, its
     # elevated install, the index refresh, the agent install, the curl install.
     assert narrow["run"].count("\n    $ ") == 5
+
+
+# --- the family-env demo's per-family dispatch -------------------------------
+
+
+def test_the_family_env_demo_dispatches_per_family():
+    """The install/remove pair is the family's own operation, env on install only.
+
+    The deploy branches on static inventory data, so a drain with a family
+    stand-in pins the whole stream: two requests per family -- the install
+    carrying ``INSTALL_ENV`` under the family's escalator, the removal carrying
+    none -- and an empty stream for a family no branch covers.
+    """
+    module = import_example(
+        EXAMPLES_ROOT / "core" / "environment" / "environment_family_env.py"
+    )
+    escalators = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+    operations = {
+        "Ubuntu": apt.packages,
+        "RedHat": dnf.packages,
+        "Alpine": apk.packages,
+    }
+    for family, func in operations.items():
+        requests = requests_in(list(module.deploy(Host(name="h1", family=family))))
+        escalator = escalators[family]
+        assert [request.name for request in requests] == [
+            "Install tree with the demo environment",
+            "Remove tree again (no environment)",
+        ]
+        assert all(request.func is func for request in requests)
+        assert requests[0].kwargs == {"packages": ("tree",)}
+        assert requests[1].kwargs == {"packages": ("tree",), "present": False}
+        # The install carries the demo environment; the removal carries none.
+        assert requests[0].env == module.INSTALL_ENV
+        assert requests[1].env == ()
+        assert getattr(requests[0], escalator).elevates()
+        assert getattr(requests[1], escalator).elevates()
+
+    # A family no branch covers plans nothing.
+    assert list(module.deploy(Host(name="h1", family="Debian"))) == []
 
 
 # --- the when-guard demo's cleanup guard -------------------------------------

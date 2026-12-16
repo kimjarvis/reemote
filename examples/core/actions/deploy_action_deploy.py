@@ -44,8 +44,9 @@ between deploys, branching on it is determinism-safe. Branching on a LIVE
 action inside a deploy is both illegal (the in-deploy guard raises
 ``ActionInDeployError``) and impossible (a sync generator cannot await).
 
-The hosts come from ``inventory.json`` in the current working directory, parsed
-as JSON and validated with ``validate_inventory``, so every family runs the
+The hosts come from the inventory file named by ``--inventory`` (e.g.
+``inventory.json``), parsed as JSON and validated with ``validate_inventory``,
+so every family runs the
 installs, the probe and the configure pass. The deploy is widened rather than
 filtered: each request picks the tool its family actually has (dnf/apt/apk,
 sudo/doas) instead of skipping hosts on a single-family guard.
@@ -59,6 +60,20 @@ Connection lifecycle: ``run`` closes the hosts it owns, and ``gather_action``
 re-connects them for the probe then closes them again (each action call
 re-connects). Run 2 builds fresh hosts from the same inventory via the default
 factory, so no manual ``aclose`` is needed anywhere in this script.
+
+``--check`` stops after a dry plan of deploy 1: prepare consults only each
+host's static family, so the plan is honest and nothing is sent. Without
+``--check`` the run is unchanged.
+
+The example undoes its own change: a cleanup deploy in a ``finally`` hands
+nginx back -- ``systemd.service``/``openrc.service`` stop and disable the unit
+(apt's postinst starts nginx on the Debian half, so the teardown must not race
+a running daemon), then the staged config is removed with ``files.file``, then
+the package transaction is reversed with ``present=False`` through the same
+per-family guards as the install. The requests are fact-gated, so a host the
+example never touched sends nothing and a re-run converges clean. A cleanup
+failure is printed on its own and never replaces the original failure, while
+a cleanup failure after a successful run still exits non-zero.
 
 On the barrier path (``run_waves``) this is one stream: the ``nginx -v`` probe
 becomes ``result = yield act(Shell, command="nginx -v")`` inside the body and
@@ -74,7 +89,7 @@ stays fully previewable.
 
 Run it with::
 
-    uv run python examples/core/actions/deploy_action_deploy.py
+    uv run python examples/core/actions/deploy_action_deploy.py --inventory inventory.json
 """
 
 import asyncio
@@ -101,9 +116,19 @@ from reemote import (
     format_plan,
     gather_action,
     op,
+    openrc,
     run,
+    systemd,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_actions`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_actions import inventory_parser
 
 # The config payload, created once on the control machine: a stream, never a
 # local path. The same object is passed to put in every phase, so the prepare
@@ -116,6 +141,22 @@ NGINX_CONF = io.StringIO(
 # Staging destination under /tmp: the unprivileged scp transfer can write it
 # as the login user. Moving it into /etc/nginx would need an elevated op.
 STAGED_CONF = "/tmp/nginx.conf"
+
+# The unit the install makes possible, taken down before the package removal:
+# apt's postinst starts nginx on the Debian half, so the cleanup must not race
+# a running daemon.
+WEB_UNIT = "nginx"
+
+# The families managed with systemd(1) on the demo hosts; the rest (Alpine) run
+# OpenRC, so the cleanup reaches for ``openrc.service`` there instead.
+SYSTEMD_FAMILIES = ("RedHat", "Ubuntu")
+
+# The packages each family's install transaction put on the box: the metapackage
+# drags the daemon packages in, so the reversal names the whole union. A name
+# the host never had is a fact-gated no-op, so the union needs no variant probe.
+REDHAT_PACKAGES = ("nginx", "nginx-core", "nginx-filesystem")
+UBUNTU_PACKAGES = ("nginx", "nginx-core", "nginx-common")
+ALPINE_PACKAGES = ("nginx",)
 
 
 def is_redhat(host: Host) -> bool:
@@ -131,6 +172,11 @@ def is_ubuntu(host: Host) -> bool:
 def is_alpine(host: Host) -> bool:
     """``when`` guard: the host is on the ``"Alpine"`` family (apk, doas-only)."""
     return host.family == "Alpine"
+
+
+def uses_systemd(host: Host) -> bool:
+    """``when`` guard: the host's family is managed with systemd, not OpenRC."""
+    return host.family in SYSTEMD_FAMILIES
 
 
 def install_nginx(host: Host) -> Generator[OperationRequest]:
@@ -193,12 +239,76 @@ def build_configure_nginx(
     return configure_nginx
 
 
-async def main() -> None:
-    # The shared inventory in the current working directory -- the same
-    # inventory.json the library's other examples read; the default host_factory
-    # materializes each entry into a plain Host connecting over asyncssh.
+def cleanup_nginx(host: Host) -> Generator[OperationRequest]:
+    """The cleanup deploy: hand back everything the example put on the host.
+
+    The mirror of ``install_nginx`` in reverse dependency order, with the same
+    static family guards, so a host the example never touched sends nothing
+    and a re-run converges clean. The unit goes down first (apt's postinst
+    starts nginx on the Debian half, and the package removal must not race a
+    running daemon), then the staged config -- the login user's own, no
+    escalation -- then the package transaction with the family's own manager.
+    """
+    yield op(
+        systemd.service,
+        name="Stop and disable nginx",
+        service=WEB_UNIT,
+        running=False,
+        enabled=False,
+        sudo=True,
+        when=uses_systemd,
+    )
+    yield op(
+        openrc.service,
+        name="Stop and disable nginx",
+        service=WEB_UNIT,
+        running=False,
+        enabled=False,
+        doas=True,
+        when=is_alpine,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {STAGED_CONF}",
+        path=STAGED_CONF,
+        present=False,
+    )
+    yield op(
+        dnf.packages,
+        name="Remove nginx",
+        packages=REDHAT_PACKAGES,
+        present=False,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        apt.packages,
+        name="Remove nginx",
+        packages=UBUNTU_PACKAGES,
+        present=False,
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        apk.packages,
+        name="Remove nginx",
+        packages=ALPINE_PACKAGES,
+        present=False,
+        doas=True,
+        when=is_alpine,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    # The inventory file named by --inventory -- the same inventory.json the
+    # library's other examples read; the default host_factory materializes
+    # each entry into a plain Host connecting over asyncssh.
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file itself is missing or not valid JSON.
@@ -209,8 +319,18 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
+    ok = False
     try:
+        if args.check:
+            # --check: plan deploy 1 -- the install -- and stop before any
+            # host changes. The plan is honest: prepare consults only each
+            # host's static family, so no request depends on host state.
+            plans, _, _hosts = await run(inventory, install_nginx, dry=True)
+            print("== Deploy 1 plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+            return
+
         # Run 1: prepare + apply the install. Its apply-phase join is the
         # barrier guaranteeing every host finished before the probe below.
         plans, report, hosts = await run(inventory, install_nginx)
@@ -248,6 +368,7 @@ async def main() -> None:
         print("\n== Deploy 2 run log (apply phase) ==")
         assert report is not None
         print(format_log(report))
+        ok = True
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -257,6 +378,23 @@ async def main() -> None:
         # commands raise CommandError here.)
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        if not args.check:
+            # Self-undo: hand back everything the runs above put on the
+            # hosts -- unit down, staged config gone, package removed -- in
+            # the order the host depends on them (apt's postinst starts
+            # nginx, so the daemon must not race its own removal). A cleanup
+            # failure must not replace the run's own error: print it and
+            # exit non-zero only when the run itself succeeded.
+            print(
+                "\n== Cleanup: stop nginx, remove staged config and package =="
+            )
+            try:
+                await run(inventory, cleanup_nginx)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

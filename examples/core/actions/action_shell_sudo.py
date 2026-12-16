@@ -33,8 +33,9 @@ raises ``PrivilegeError`` (the privilege counterpart of ``HostConnectionError``)
 rather than travelling back as an exit status. ``main`` catches it and prints
 one line naming the host, keeping the exit status and stderr as ``__cause__``.
 
-The hosts come from ``inventory.json`` in the current working directory, parsed
-as JSON and validated with ``validate_inventory``. The escalator is chosen from
+The hosts come from the inventory file named by ``--inventory`` (e.g.
+``inventory.json``), parsed as JSON and validated with ``validate_inventory``.
+The escalator is chosen from
 each host's ``family`` rather than filtering the host list: ``sudo=True`` is
 sent to the Ubuntu and RedHat hosts (which ship sudo and carry the fleet-wide
 password), and passwordless ``doas=True`` to the Alpine hosts (stock Alpine
@@ -53,9 +54,20 @@ reaches the ``Result`` or any log: it lives only in the execution string
 sent over the encrypted channel. Each ``gather_action`` call re-connects and
 closes the host (removing the askpass helper) when it finishes.
 
+To prove that an ``env`` prefix rides *inside* the elevation -- ``sudo env
+K=V cmd`` and ``doas -n env K=V cmd``, the combination the unprivileged
+``printenv`` pass cannot show -- a third pass runs ``printenv
+REEMOTE_ELEVATED`` with ``REEMOTE_ELEVATED`` set, once per escalator group.
+The variable is read back from the elevated process's own environment, so the
+pass only reports it where the prefix survived the wrap.
+
+The example mutates nothing, so it has no cleanup pass and no ``--check``; it
+needs no supporting software either -- the directory's ``provision_actions.py``
+is a documented no-op.
+
 Run it with::
 
-    uv run python examples/core/actions/action_shell_sudo.py
+    uv run python examples/core/actions/action_shell_sudo.py --inventory inventory.json
 """
 
 import asyncio
@@ -73,6 +85,14 @@ from reemote import (
     gather_action,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_actions`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_actions import inventory_parser
 
 # The escalation each family uses. Ubuntu and RedHat ship ``sudo`` and take the
 # password credential this demo attaches; the demo Alpine hosts are ``doas``-only
@@ -97,15 +117,24 @@ SUDO_PASSWORD = os.environ.get(SUDO_PASSWORD_ENV, "<login user's password>")
 SUDO_PRIVILEGE = {"sudo_user": "root", "sudo_password": SUDO_PASSWORD}
 DOAS_PRIVILEGE = {"doas_user": "root"}
 
+# The env mapping for the elevated env pass. It rides INSIDE the elevation --
+# ``sudo env REEMOTE_ELEVATED=... printenv ...`` and ``doas -n env ...`` --
+# proving the prefix combines with the escalator instead of being applied only
+# to the unprivileged shell. Actions bypass ``op()`` and the plan layer's
+# hashing, so a plain ``dict`` is legal here.
+ELEVATED_ENV = {"REEMOTE_ELEVATED": "set under root"}
+
 
 def is_doas(host: Host) -> bool:
     """Whether the host's family escalates with doas rather than sudo."""
     return BECOME_METHODS.get(host.family) == "doas"
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file itself is missing or not valid JSON.
@@ -126,7 +155,7 @@ async def main() -> None:
         else:
             entry["privilege"] = dict(SUDO_PRIVILEGE)
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
         # Unprivileged: id reports the login user, on every host.
@@ -149,6 +178,34 @@ async def main() -> None:
                 await gather_action(doas_hosts, Shell, command="id", doas=True)
             )
         elevated = {host.name: elevated_by_name[host.name] for host in hosts}
+
+        # Elevated env pass: the same per-escalator grouping, but the command
+        # now carries an env prefix. The prefix renders INSIDE the elevation
+        # -- ``sudo env K=V ...`` / ``doas -n env K=V ...`` -- so the variable
+        # is visible to the elevated process itself; where the prefix were
+        # lost, printenv's exit 1 would come back as plain data in the Result.
+        env_by_name: dict = {}
+        if sudo_hosts:
+            env_by_name.update(
+                await gather_action(
+                    sudo_hosts,
+                    Shell,
+                    command="printenv REEMOTE_ELEVATED",
+                    env=ELEVATED_ENV,
+                    sudo=True,
+                )
+            )
+        if doas_hosts:
+            env_by_name.update(
+                await gather_action(
+                    doas_hosts,
+                    Shell,
+                    command="printenv REEMOTE_ELEVATED",
+                    env=ELEVATED_ENV,
+                    doas=True,
+                )
+            )
+        elevated_env = {host.name: env_by_name[host.name] for host in hosts}
     except HostConnectionError as exc:
         # The host could not be reached over SSH at all.
         print(f"\nERROR: {exc}", file=sys.stderr)
@@ -160,7 +217,11 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    for label, results in (("id (unprivileged)", plain), ("id (elevated)", elevated)):
+    for label, results in (
+        ("id (unprivileged)", plain),
+        ("id (elevated)", elevated),
+        ("printenv REEMOTE_ELEVATED (elevated, env prefix)", elevated_env),
+    ):
         print(f"== {label} ==")
         for name, result in results.items():
             print(

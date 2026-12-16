@@ -100,6 +100,10 @@ plugins:
             - examples/core/environment
             - examples/core/privilege
             - examples/core/waves
+            # The connector demonstration lives under scripts/ (a namespace
+            # package with no __init__.py); the repo root lets mkdocstrings
+            # resolve it as scripts.docker_files.
+            - .
           options:
             docstring_style: google
             show_root_heading: true

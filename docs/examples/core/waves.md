@@ -7,14 +7,36 @@ the constructors documented in [Stages](../../stages.md)) plus typed variables
 [`run_waves`][reemote.drivers.run_waves] driver, the
 [`format_waves`][reemote.drivers.format_waves] tree and a narrower `dry` — the
 material the [guide](../../guide.md#roles-are-resumable-deploys) introduces but
-a 400-line role teaches badly. Each file runs **entirely in memory**: like
-[`composed_family_tag_roles`](composition.md), it injects the test framework's
-`SimulatedHost` through `run_waves`'s `host_factory`, so no SSH connection is
-opened and the shared `inventory.json` is never read — every script carries its
-own inline `family`-bearing inventory and asserts its own outcome, printing the
-wave tree it built. They are offline-runnable (`python
-examples/core/waves/<name>.py`) and swept by the pytest suite both as
-a barrier-aware request build and as an end-to-end subprocess run.
+a 400-line role teaches badly. Each file runs over SSH against the inventory
+file named by `--inventory` (e.g. `inventory.json`, validated up front with
+`validate_inventory`) through `run_waves` with the default host factory, and
+picks each family's own vocabulary from the entry's static `family`:
+`apt`/`dnf`/`apk` for packages, `sudo`/`sudo`/`doas` for escalation and
+`systemd`/`openrc` for services. Every script is **self-undoing**: a cleanup
+deploy in a `finally` stops what it started, removes what it wrote and
+uninstalls what it installed, so a run leaves the fleet as the sweep found it.
+
+There is no supporting software to provision: the examples install their own
+demo packages (`nginx` on the act, fact, handler and report scripts, `jq` on
+the scoped, relay, typed-variables and dry-preview ones; `control_fetch`
+installs nothing) and remove them again. The directory's
+`provision_waves.py` is the standalone provisioner the sweep brackets the run
+with -- required `--inventory`/`-i` and `--present`/`-p`, both directions
+read-only. `--present True` preflights the fleet (validates the inventory,
+reads `LinuxDistribution` on every host) and fails if demo artifact residue
+from an earlier run survived; `--present False` is the teardown check after a
+sweep, failing if anything survived:
+
+```bash
+uv run python examples/core/waves/provision_waves.py --inventory inventory.json --present True
+```
+
+Each example runs the same way, from the repository root, with the inventory
+file named by `--inventory` (e.g. `inventory.json`):
+
+```bash
+uv run python examples/core/waves/barrier_fact.py --inventory inventory.json
+```
 
 ## Branching on a `fact` barrier, in one stream
 

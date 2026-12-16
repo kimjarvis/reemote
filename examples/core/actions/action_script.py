@@ -21,10 +21,13 @@ an action's job, and the two meet outside the deploy model:
 3. A ``Shell`` action adds the executable bit (``chmod +x``), and the same
    ``server.script`` call now executes the file DIRECTLY: the kernel
    honours its ``#!/bin/sh`` shebang. The caller does not choose the mode
-   -- the wrapper tests ``-x`` per run. An explicit ``interpreter=``
-   keyword (e.g. ``interpreter="python3 -u"``) would override both branches
-   and run ``<interpreter> <path> <args>`` regardless of the bit.
-4. A call against a path that does NOT exist returns an error RESULT --
+   -- the wrapper tests ``-x`` per run.
+4. An explicit ``interpreter="sh"`` with an ``env`` mapping overrides both
+   branches: the wrapper runs ``<interpreter> <path> <args>`` regardless of
+   the executable bit, and the env prefix rides on the interpreter
+   invocation -- the staged script reads ``SCRIPT_GREETING`` from its
+   environment and echoes it back (runs 1 and 2 echo an empty one).
+5. A call against a path that does NOT exist returns an error RESULT --
    ``exit_status`` 127 with a ``server.script: no such file`` message on
    stderr -- not an exception. A missing file is the script's own outcome,
    and the caller decides what it means, exactly as for ``Shell``.
@@ -42,9 +45,17 @@ an unreachable host, ``PrivilegeError`` for a rejected elevation. Each
 ``gather_action`` call re-connects and closes the hosts when it finishes,
 so no manual ``aclose`` is needed here.
 
+The example undoes its own change: a cleanup deploy in a ``finally`` removes
+the staged script again (``files.file`` with ``present=False``), so a run
+leaves no host residue whether the demonstration succeeded or failed. A
+cleanup failure is printed on its own and never replaces the original
+failure, while a cleanup failure after a successful run still exits
+non-zero. There is no ``--check`` here: the stage deploy and the action
+runs are one demonstration, not a dry plan followed by an apply.
+
 Run it with::
 
-    uv run python examples/core/actions/action_script.py
+    uv run python examples/core/actions/action_script.py --inventory inventory.json
 """
 
 import asyncio
@@ -71,6 +82,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_actions`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_actions import inventory_parser
+
 # The script payload, created once on the control machine: a stream, never a
 # local path. The same object is passed to put in every phase, so the prepare
 # and apply request sequences compare equal.
@@ -78,7 +97,13 @@ SCRIPT_BODY = io.StringIO(
     "#!/bin/sh\n"
     "# Staged by reemote -- the server.script action example.\n"
     'echo "hello $1"\n'
+    'echo "greeting=$SCRIPT_GREETING"\n'
 )
+
+# The environment for the explicit-interpreter run: the staged script reads
+# SCRIPT_GREETING from its environment. Actions bypass ``op()`` and the plan
+# layer's hashing, so a plain ``dict`` is legal here.
+SCRIPT_ENV = {"SCRIPT_GREETING": "hi there"}
 
 # Staging destination under /tmp: the unprivileged scp transfer can write it
 # as the login user, and the action can run it from there.
@@ -95,6 +120,20 @@ def stage_script(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def cleanup_script(host: Host) -> Generator[OperationRequest]:
+    """The cleanup deploy: remove the script this example staged with files.put.
+
+    ``files.file`` with ``present=False`` is idempotent on an absent path, so
+    the cleanup converges even if the stage deploy never ran.
+    """
+    yield op(
+        files.file,
+        name="Remove the staged demo script",
+        path=STAGED_SCRIPT,
+        present=False,
+    )
+
+
 def report(label: str, results: dict) -> None:
     """Print each host's Result for one action call, in inventory order."""
     print(f"== {label} ==")
@@ -106,9 +145,11 @@ def report(label: str, results: dict) -> None:
             print(f"  stderr: {result['stderr'].strip()}")
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file itself is missing or not valid JSON.
@@ -119,7 +160,8 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
+    ok = False
     try:
         # The deploy: files.put stages the script on every host, no `when`.
         # Its apply-phase join is the barrier -- every host has the file
@@ -142,24 +184,53 @@ async def main() -> None:
             hosts, server.script, path=STAGED_SCRIPT, args=("world",)
         )
 
-        # A missing file is an error RESULT, not an exception: exit 127
-        # with a "server.script: no such file" message on stderr.
+        # Run 3: an explicit interpreter with an env mapping. interpreter=
+        # overrides the -x test -- the wrapper runs `sh <path> <args>`
+        # whether or not the file is executable -- and the env prefix rides
+        # on the interpreter invocation, so the script reads SCRIPT_GREETING
+        # from its environment (runs 1 and 2 echo an empty greeting).
+        via_interpreter = await gather_action(
+            hosts,
+            server.script,
+            path=STAGED_SCRIPT,
+            args=("world",),
+            interpreter="sh",
+            env=SCRIPT_ENV,
+        )
+
+        # Run 4: a missing file is an error RESULT, not an exception: exit
+        # 127 with a "server.script: no such file" message on stderr.
         missing = await gather_action(
             hosts,
             server.script,
             path="/tmp/reemote-script-does-not-exist.sh",
         )
+        ok = True
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # A library-level failure is a typed error naming the host. Print
         # it -- no traceback -- and exit non-zero. The script's own non-zero
         # exit (including the missing-file 127) is NOT this path.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # Self-undo: remove the staged script whatever happened above -- the
+        # shared hosts must come back exactly as the sweep found them. A
+        # cleanup failure must not replace the run's own error: print it and
+        # exit non-zero only when the run itself succeeded.
+        print("\n== Cleanup: remove the staged demo script ==")
+        try:
+            await run(inventory, cleanup_script)
+        except Exception as exc:
+            print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+            if ok:
+                raise SystemExit(1) from exc
 
     print()
     report("server.script, not executable (runs via sh)", via_sh)
     print()
     report("server.script, executable (runs directly via shebang)", direct)
+    print()
+    report("server.script, explicit interpreter=sh with env", via_interpreter)
     print()
     report("server.script, missing file (exit 127, reported as data)", missing)
 

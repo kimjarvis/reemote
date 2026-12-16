@@ -12,73 +12,101 @@ controller and resumes the body with its return value. ``repo_epel`` fetches
 its GPG key exactly this way (§18.1).
 
 Two traps this makes visible. First, the *mis*split: hoisting this fetch into
-a factory would pin one URL for every host — the RedHat host and the Ubuntu
-host would share a key that fits neither. Second, a ``control`` barrier
-returns **str, not a stream** (§16.10): the body wraps the text in its own
-``io.BytesIO`` — built inside, once, because the wave loop has a single pass
-and a module-level stream would be handed out consumed to every host after
-the first.
+a factory would pin one URL for every host — the RedHat, Debian-family and
+Alpine hosts would share a key that fits none of them. Second, a ``control``
+barrier returns **str, not a stream** (§16.10): the body wraps the text in
+its own ``io.BytesIO`` — built inside, once, because the wave loop has a
+single pass and a module-level stream would be handed out consumed to every
+host after the first.
 
-Runs **entirely in memory** like the other wave demonstrations. The fetch is
-a local stub with ``files.fetch_url``'s shape (it returns the armored text) so
-the sweep never touches the network; swapping in the real function changes
-nothing about the stream. ``SimulatedHost`` is test-framework scaffolding, so
-the project root is added to ``sys.path`` to import it.
+The stream runs over SSH against the inventory hosts. The ``fact`` barrier
+reads the real ``LinuxDistribution`` from each host, whose ``family`` is the
+*fact's* answer — ``"Debian"`` on the Ubuntu inventory entries, not
+``"Ubuntu"`` — so the branch is a three-way split on the reported family,
+each with its own key destination: the rpm-gpg tree on RedHat, the keyrings
+directory on Debian-family hosts, the apk keys directory on Alpine. The
+fetch itself is a local stub with ``files.fetch_url``'s shape (it returns
+the armored text, embedding the URL it was asked for) so the sweep never
+touches the network; swapping in the real function changes nothing about the
+stream. The spool lands in the connecting user's ``/tmp`` (no elevation) and
+the destination install takes the family's escalation tool.
+
+The example undoes itself: a cleanup deploy in a ``finally`` removes the
+spool directory and the installed key again, per family.
 
 Run it with::
 
-    uv run python examples/core/waves/control_fetch.py
+    uv run python examples/core/waves/control_fetch.py --inventory inventory.json
 """
 
 import asyncio
 import io
+import json
 import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, files, op, run_waves
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    files,
+    op,
+    run,
+    run_waves,
+    validate_inventory,
+)
 from reemote.modules.server import LinuxDistribution
 from reemote.stages import StageItem, control, fact
 
-# examples/core/waves/control_fetch.py -> the project root, so
-# ``tests`` is importable (running a script by path puts its own folder, not
-# the root, on sys.path).
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_waves`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_waves import inventory_parser
 
-from tests.simulated_host import SimulatedHost
+# The escalation tool per OS family (inventory family): a stock Alpine image
+# ships no ``sudo`` at all -- only a passwordless ``doas``.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
-# One RedHat and one Ubuntu host: the whole point is that the *same* body
-# fetches a *different* URL per host because the fact differs per host.
-INVENTORY = [
-    {"host": "rh1", "family": "RedHat", "connection": {"host": "rh1.example"}},
-    {"host": "ub1", "family": "Ubuntu", "connection": {"host": "ub1.example"}},
-]
+# The key destination per *fact* family -- what LinuxDistribution reports,
+# not what the inventory declares: Ubuntu hosts report ``"Debian"``.
+KEY_DESTS = {
+    "RedHat": "/etc/pki/rpm-gpg/RPM-GPG-KEY-waves-demo",
+    "Debian": "/usr/share/keyrings/waves-demo-archive-keyring.gpg",
+    "Alpine": "/etc/apk/keys/waves-demo@example.com.key",
+}
 
-KEYRING = "/etc/pki/rpm-gpg/RPM-GPG-KEY-demo"
-APT_KEY = "/usr/share/keyrings/demo-archive-keyring.gpg"
+# Inventory family -> the family the fact reports, so the cleanup (which
+# only has the inventory entry) removes the destination the deploy chose.
+FACT_FAMILY = {"Ubuntu": "Debian", "RedHat": "RedHat", "Alpine": "Alpine"}
+
+SPOOL_DIR = "/tmp/waves-demo-keys"
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 async def fetch_key(url: str) -> str:
     """Control-side fetch, shaped exactly like ``files.fetch_url``.
 
-    Returns the fetched *text*, never a stream — the same contract §16.10
+    Returns the fetched *text*, never a stream -- the same contract §16.10
     pins, so the body's wrapping is identical whether the bytes came from a
     stub or the network. The URL differs per host, so the returned text does
-    too, which the assert in main() checks.
+    too.
     """
-    return f"-----BEGIN PGP PUBLIC KEY BLOCK-----\n# fetched from {url}\n-----END-----\n"
-
-
-def factory(entry: dict) -> SimulatedHost:
-    """``host_factory`` seeding each host's simulated distribution."""
-    host = SimulatedHost.from_inventory(entry)
-    if host.name == "rh1":
-        host.linux_distribution = {"name": "CentOS", "family": "RedHat", "major": "9"}
-    else:
-        host.linux_distribution = {"name": "Ubuntu", "family": "Debian", "major": "24.04"}
-    return host
+    return (
+        "-----BEGIN PGP PUBLIC KEY BLOCK-----\n"
+        f"# fetched from {url}\n"
+        "-----END PGP PUBLIC KEY BLOCK-----\n"
+    )
 
 
 def deploy(host: Host) -> Generator[StageItem]:
@@ -90,22 +118,24 @@ def deploy(host: Host) -> Generator[StageItem]:
     """
     yield op(
         files.directory,
-        name="Ensure keyring dir",
-        path="/tmp/demo-keys",
+        name="Ensure the key spool directory",
+        path=SPOOL_DIR,
     )
 
     # Wave-closing read: what is this machine, really? The declared family is
     # a hint; the fact is the answer the URL is built from.
     distro = yield fact(LinuxDistribution, name="Which distribution")
-    if distro["family"] == "RedHat":
-        url = "https://example.invalid/keys/redhat.asc"
-        dest = KEYRING
-    else:
-        url = "https://example.invalid/keys/ubuntu.asc"
-        dest = APT_KEY
+    family = distro["family"]
+    if family not in KEY_DESTS:
+        raise ValueError(
+            f"{host.name}: unexpected fact family {family!r}; expected one of "
+            f"{', '.join(sorted(KEY_DESTS))}"
+        )
+    dest = KEY_DESTS[family]
+    url = f"https://example.invalid/keys/{family.lower()}.asc"
 
     # The control barrier: an await *on the controller* whose input is this
-    # host's fact result — the shape that cannot move into an async factory
+    # host's fact result -- the shape that cannot move into an async factory
     # without pinning one URL for every host. It returns str, not a stream.
     key_text = yield control(fetch_key, url, name="Fetch archive key")
 
@@ -116,7 +146,7 @@ def deploy(host: Host) -> Generator[StageItem]:
         files.put,
         name="Stage key file",
         src=stream,
-        dest=f"/tmp/demo-keys/{host.name}.asc",
+        dest=f"{SPOOL_DIR}/{host.name}.asc",
     )
     yield op(
         files.install,
@@ -124,29 +154,86 @@ def deploy(host: Host) -> Generator[StageItem]:
         dest=dest,
         content=key_text,
         mode="0644",
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 
-async def main() -> None:
-    # The two hosts' control barriers receive *different* arguments — proof
-    # the split is load-bearing, not decorative.
-    report, hosts = await run_waves(INVENTORY, deploy, host_factory=factory)
-    assert report is not None
-    print("== Wave tree: fact feeds a per-host control fetch feeds a request ==")
-    print(report.tree())
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the example: remove the spool directory and the installed key."""
+    yield op(
+        files.directory,
+        name="Remove the key spool directory",
+        path=SPOOL_DIR,
+        present=False,
+    )
+    yield op(
+        files.file,
+        name="Remove the installed key",
+        path=KEY_DESTS[FACT_FAMILY[host.family]],
+        present=False,
+        **privilege_kwargs(host.family),
+    )
 
-    staged = [
-        entry
-        for entry in report.merged().log
-        if entry.name == "Stage key file" and entry.changed
-    ]
-    assert len(staged) == 2, staged
-    by_name = {h.name: h for h in hosts}
-    rh_bytes = by_name["rh1"].remote_files["/tmp/demo-keys/rh1.asc"]
-    ub_bytes = by_name["ub1"].remote_files["/tmp/demo-keys/ub1.asc"]
-    assert b"redhat" in rh_bytes and b"ubuntu" in ub_bytes, (rh_bytes, ub_bytes)
-    print("\nper-host URLs fetched control-side: redhat.asc and ubuntu.asc (not one shared key)")
+
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+    except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        # The document parsed but did not match the inventory schema. The
+        # message names the offending entry by its list index.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    print(f"== Inventory loaded from {inventory_path} ==")
+    print(", ".join(entry["host"] for entry in inventory))
+    if not inventory:
+        print("\nEmpty inventory; nothing to do.")
+        return
+
+    ok = False
+    try:
+        report, _hosts = await run_waves(inventory, deploy)
+        print("\n== Wave tree: fact feeds a per-host control fetch feeds a request ==")
+        print(report.tree())
+
+        # Every host staged and installed its key -- proof the per-host
+        # branch resolved everywhere, on three different fact families.
+        staged = [
+            entry
+            for entry in report.merged().log
+            if entry.name == "Stage key file" and entry.changed
+        ]
+        assert {entry.host for entry in staged} == {
+            entry["host"] for entry in inventory
+        }, staged
+        print(
+            "\nper-family destinations: "
+            + "; ".join(f"{family} -> {dest}" for family, dest in sorted(KEY_DESTS.items()))
+        )
+        ok = True
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library already reports every host-level failure as a typed
+        # error naming the host and the failing command. Print it -- no
+        # traceback -- and exit non-zero.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    finally:
+        # Undo whatever landed, on every host, whatever happened above. A
+        # cleanup failure must not replace the run's own error; a cleanup
+        # failure after a successful run still exits non-zero.
+        print("\n== Cleaning up: remove the spool and the installed key ==")
+        try:
+            await run(inventory, cleanup)
+        except Exception as exc:
+            print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+            if ok:
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

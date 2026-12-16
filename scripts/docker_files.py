@@ -40,7 +40,7 @@ container always commits, so a dry run leaves an *unchanged* image behind.
 
 Run it with::
 
-    uv run python examples/core/connectors/docker_files.py
+    uv run python scripts/docker_files.py
 """
 
 import asyncio
