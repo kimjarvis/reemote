@@ -3,20 +3,22 @@
 
 """Gather the installed Ruff version from every inventory host.
 
-The script reads and validates ``inventory.json``, materializes one ``Host`` per
-entry, and uses the read-only ``gather_fact`` driver helper to run
-``RuffVersion`` concurrently. ``ruff --version`` is guarded by ``command -v``, so
-a host without Ruff reports ``None`` instead of failing. Connections are closed
-in ``finally`` and answers are printed in inventory order as JSON.
+The script reads the inventory file named by ``--inventory`` (e.g.
+``inventory.json``), validates it up front with ``validate_inventory``,
+materializes one ``Host`` per entry, and uses the read-only ``gather_fact``
+driver helper to run ``RuffVersion`` concurrently. ``ruff --version`` is guarded
+by ``command -v``, so a host without Ruff reports ``None`` instead of failing.
+Connections are closed in ``finally`` and answers are printed in inventory order
+as JSON.
 
-**Host prerequisite.** The demo hosts ship no Ruff in apt, dnf or apk, so the
-script first awaits ``provision_ruff`` from the sibling ``provision_ruff.py`` --
-which makes ``uv`` available and installs Ruff through it -- before gathering, so
-the version fact resolves to a real ``0.17.2`` rather than ``None`` on every host.
+This example assumes Ruff is already provisioned on every host: run the
+standalone ``provision_ruff.py --inventory inventory.json --present True``
+first. It does not provision Ruff itself and covers all three supported
+families. It is read-only, so it leaves no artifacts and needs no cleanup.
 
 Run it with::
 
-    uv run python examples/modules/ruff/ruff_version.py
+    uv run python examples/modules/ruff/ruff_version.py --inventory inventory.json
 """
 
 import asyncio
@@ -35,24 +37,24 @@ from reemote import (
     validate_inventory,
 )
 
-# The Ruff provisioning helper sits beside this script; add its directory to
+# The provisioning helper sits beside this script; add its directory to
 # sys.path so ``import provision_ruff`` resolves whether the example is run by
 # path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_ruff import provision_ruff
+from provision_ruff import inventory_parser
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        # Install uv and Ruff on every host first, so ``ruff --version`` resolves
-        # to a real binary instead of returning None (see provision_ruff.py).
-        print("\n== Provisioning ruff (provision_ruff.py) ==")
-        await provision_ruff(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
         hosts = [Host.from_inventory(entry) for entry in inventory]
         versions = await gather_fact(hosts, RuffVersion)
     except (OSError, json.JSONDecodeError) as exc:

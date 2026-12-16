@@ -1,84 +1,137 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Gather known Docker Compose projects from real hosts.
+"""Example: gather known Docker Compose projects from real hosts.
 
-The inventory is read from ``inventory.json`` in the current working directory
-and validated, then filtered to the ``Ubuntu`` and ``RedHat`` (Docker) hosts
-this suite supports; with no such host the example prints a notice and exits 0
-rather than failing. ``gather_fact`` reads ``docker compose ls --all --format json`` and
-prints the raw project rows,
-including stopped projects. This example is read-only and closes its hosts.
+This is a *usage* example, not part of the library. It reads the target hosts
+from the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and
+validates it up front with ``validate_inventory``. Only hosts in the ``Ubuntu``,
+``RedHat`` and ``Alpine`` families are driven, with the family's own escalation
+tool (``sudo`` on Ubuntu and RedHat, passwordless ``doas`` on Alpine); entries
+of any other family are named in a skip line and left alone. With no supported
+host the script prints a notice and exits 0 rather than failing.
 
-The demo hosts may ship no Docker at all, so the script first awaits
-``provision_docker_compose_v2`` from the sibling
-``provision_docker_compose_v2.py`` -- which installs the family's Docker
-engine and Compose plugin (the Ubuntu archive pair, or the vendor CE set over
-its own dnf channel on RedHat) and seeds the demo ``/srv/app`` project --
-before running its own example. A host whose kernel fails the provisioner's
-capability probe is named with a skip line and then left alone.
+``ComposeProjects`` reads ``docker compose ls --all --format json`` and returns
+the raw project rows, including stopped projects. The script gathers it twice
+per host -- once with the default prefix and once with a custom
+``compose_command`` prefix (``docker compose --ansi never``) -- and prints each
+host's rows as JSON.
+
+The gather is read-only and makes no host changes, and every opened connection
+is closed in ``finally``.
+
+This example assumes Docker and Compose v2 are already provisioned on the hosts:
+run the standalone ``provision_docker_compose_v2.py --inventory inventory.json
+--present True`` first. This example does not provision them; it only imports
+utility functions such as ``inventory_parser`` and ``privilege_kwargs`` from
+that script.
+
+Edit the inventory file named by ``--inventory`` to target your own machines
+before running the example.
 
 Run it with::
 
-    uv run python examples/modules/docker_compose_v2/docker_compose_v2_projects.py
+    uv run python examples/modules/docker_compose_v2/docker_compose_v2_projects.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 from reemote import (
+    CommandError,
     ComposeProjects,
     Host,
+    HostConnectionError,
     InventoryError,
+    PrivilegeError,
     gather_fact,
     validate_inventory,
 )
 
-# The provisioning helper sits in this directory; make sure it is on
+# The provisioning helper sits beside this script; add its directory to
 # sys.path so ``import provision_docker_compose_v2`` resolves whether the
 # example is run by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_docker_compose_v2 import drop_blocked, provision_docker_compose_v2
+from provision_docker_compose_v2 import (
+    SUPPORTED_FAMILIES,
+    inventory_parser,
+    privilege_kwargs,
+)
 
-SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+
+async def _gather_by_family(
+    entries: list[dict[str, Any]], fact: Any, **kwargs: Any
+) -> dict[str, Any]:
+    """Gather one elevated fact per family with that family's escalator."""
+    values: dict[str, Any] = {}
+    for family in SUPPORTED_FAMILIES:
+        family_entries = [entry for entry in entries if entry.get("family") == family]
+        if not family_entries:
+            continue
+        hosts = [Host.from_inventory(entry) for entry in family_entries]
+        try:
+            gathered = await gather_fact(
+                hosts, fact, **kwargs, **privilege_kwargs(family)
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        values.update(gathered)
+    return values
 
 
-async def main() -> None:
-    hosts: list[Host] = []
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        inventory = [e for e in inventory if e.get("family") in SUPPORTED_FAMILIES]
-        if not inventory:
-            print("== No Ubuntu/RedHat host in the inventory; nothing to gather ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
+
+        supported = [
+            entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES
+        ]
+        unsupported = [
+            entry["host"]
+            for entry in inventory
+            if entry.get("family") not in SUPPORTED_FAMILIES
+        ]
+        if unsupported:
+            print(
+                "\n== Skipped (unsupported family): " + ", ".join(unsupported) + " =="
+            )
+        if not supported:
+            print(
+                "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
+                "nothing to gather =="
+            )
             return
-        # Install Docker and seed the demo project on every supported host
-        # first, so the example runs against a real daemon instead of
-        # exiting 127 (see provision_docker_compose_v2.py).
-        print("\n== Provisioning docker_compose_v2 (provision_docker_compose_v2.py) ==")
-        blocked = await provision_docker_compose_v2(inventory)
-        inventory = drop_blocked(inventory, blocked)
-        if not inventory:
-            print("== No host left after the capability skips; nothing to gather ==")
-            return
-        hosts = [Host.from_inventory(entry) for entry in inventory]
-        projects = await gather_fact(hosts, ComposeProjects)
-        for host in hosts:
-            print(host.name)
-            print(json.dumps(projects[host.name], indent=2))
+
+        projects = await _gather_by_family(supported, ComposeProjects)
+        custom_projects = await _gather_by_family(
+            supported, ComposeProjects, compose_command="docker compose --ansi never"
+        )
+        for entry in supported:
+            name = entry["host"]
+            print(f"== {name}: docker_compose_v2.ComposeProjects ==")
+            print("default docker compose:")
+            print(json.dumps(projects[name], indent=2))
+            print("custom docker compose --ansi never:")
+            print(json.dumps(custom_projects[name], indent=2))
     except (OSError, json.JSONDecodeError) as exc:
-        print(f"Could not read inventory.json: {exc}")
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
-        print(f"Invalid inventory: {exc}")
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    finally:
-        for host in hosts:
-            await host.aclose()
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

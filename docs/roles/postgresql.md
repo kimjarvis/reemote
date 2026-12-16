@@ -1,6 +1,6 @@
 # postgresql — PostgreSQL server + data-plane role
 
-Installs PostgreSQL and manages databases, users, and configuration.
+Installs PostgreSQL and manages databases, users, privileges, and configuration.
 
 Adapted from Ansible role: [`geerlingguy.postgresql`](https://github.com/geerlingguy/ansible-role-postgresql)
 
@@ -252,6 +252,10 @@ From the repository root:
 uv run python examples/roles/postgresql.py
 ```
 
+The example ends in a `finally` undo deploy (see below) that hands the server
+back — it stops and disables the unit, removes the profile and removes the package
+set — while deliberately leaving the cluster directories and the catalog objects.
+
 The second inventory is a copy of the first with one added key per entry —
 `privilege.sudo_user` naming that host's resolved `user` (`postgres` by
 default) — so pass B talks to exactly the same machines as pass A but runs the
@@ -284,12 +288,13 @@ passes.
 
 > **Shared demo host.** The shipped `inventory.json`'s `web1` / `web2` (`RedHat`)
 > and `ubuntu` (`Ubuntu`) entries are the ones this role acts on; the `alpine`
-> entry emits nothing at all, in either pass. To stop and disable the service again
-> after a real run:
->
-> ```bash
-> ssh <user>@<target-host> 'sudo systemctl disable --now postgresql'
-> ```
+> entry emits nothing at all, in either pass. The example's `finally` undo pass
+> runs after the demo whether it converged or failed: it stops and disables
+> `postgresql`, removes `/etc/profile.d/postgres.sh`, and removes the family's
+> package set (`apt.packages(purge=True)` on Ubuntu, `dnf.packages` on RedHat),
+> leaving the cluster directories under `/var/lib/pgsql/data` or
+> `/var/lib/postgresql/<major>/main` and pass B's catalog objects in place as
+> operator data.
 
 ## 6. What it does
 

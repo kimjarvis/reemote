@@ -1,56 +1,76 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Authenticate Tailscale nodes using an auth key from the controller environment.
+"""Authenticate Tailscale nodes using an optional auth key from the environment.
 
-Set ``TAILSCALE_AUTH_KEY`` before running. The deploy reads the normalized status
-and no-ops for already-running nodes. Otherwise it uploads the key to a private
-temporary file, authenticates, and removes that file without exposing the secret
-in plans or logs. The harness first awaits ``provision_tailscale`` from the
-sibling ``provision_tailscale.py``, which installs the client for each host's
-family and starts ``tailscaled``; authentication itself stays this example's
-job. The elevation is family-aware, with no ``when`` guard: a stock Alpine
-image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so the
-request spreads ``privilege_kwargs(host.family)`` from the table below, the
-spelling ``files_download_url.py`` establishes.
+Set ``TAILSCALE_AUTH_KEY`` to enroll nodes that are not running. Optional
+``TAILSCALE_HOSTNAME``, ``TAILSCALE_LOGIN_SERVER`` and comma-separated
+``TAILSCALE_ADVERTISE_TAGS`` are forwarded as initial-authentication options.
+The deploy reads the normalized status and no-ops for already-running nodes.
+For any other node a missing key raises the operation's typed ``OperationError``
+during the dry plan rather than waiting for an interactive login; a supplied key
+is uploaded to a private temporary file, authenticates, and is removed without
+exposing the secret in plans or logs. The elevation is family-aware, with no
+``when`` guard: a stock Alpine image ships no ``sudo`` at all -- only a
+passwordless ``doas`` -- so the request spreads ``privilege_kwargs(host.family)``
+from the sibling ``provision_tailscale.py``.
+
+Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+``inventory.json``) and validate it up front with ``validate_inventory``. The
+script runs a dry plan and then applies it; ``--check`` stops after the plan and
+makes no host changes.
+
+This example assumes Tailscale is already provisioned on the hosts: run the
+standalone ``provision_tailscale.py --inventory inventory.json --present True``
+first. This example does not provision it; it only imports utility functions
+from that script. Enrollment changes the node's membership in the tailnet and is
+not undone by this example -- there is no inverse for authentication here.
+``provision_tailscale.py --present False`` removes the daemon's local state.
 
 Run it with::
 
-    TAILSCALE_AUTH_KEY=... uv run python examples/modules/tailscale/tailscale_ensure_authenticated.py
+    TAILSCALE_AUTH_KEY=... uv run python examples/modules/tailscale/tailscale_ensure_authenticated.py --inventory inventory.json
 """
 
 import asyncio
+import json
 import os
 import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, OperationRequest, op, tailscale
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationError,
+    OperationRequest,
+    PrivilegeError,
+    format_log,
+    format_plan,
+    op,
+    run,
+    tailscale,
+    validate_inventory,
+)
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_tailscale`` resolves whether the example is run
+# by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_tailscale import provision_tailscale
-from tailscale_example_common import run_example
+from provision_tailscale import inventory_parser, privilege_kwargs
 
-# The escalation tool per OS family: ``tailscale up`` needs root, but a stock
-# Alpine image ships no sudo at all, only a passwordless doas, so the sudo-only
-# spelling that works on Ubuntu and RedHat cannot elevate there.
-BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
-
-
-def privilege_kwargs(family: str) -> dict[str, bool]:
-    """The escalation meta-parameters for this family's tool.
-
-    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
-    order doas then sudo then su, so exactly one is ever set here. An unknown
-    family falls back to ``sudo``; the run-as user and any password stay in the
-    inventory ``privilege`` section, never in the request.
-    """
-    return {BECOME_METHODS.get(family, "sudo"): True}
-
-
-AUTH_KEY = os.environ.get("TAILSCALE_AUTH_KEY")
+AUTH_KEY: str | None = os.environ.get("TAILSCALE_AUTH_KEY") or None
+HOSTNAME: str | None = os.environ.get("TAILSCALE_HOSTNAME") or None
+LOGIN_SERVER: str | None = os.environ.get("TAILSCALE_LOGIN_SERVER") or None
+ADVERTISE_TAGS: tuple[str, ...] = tuple(
+    tag.strip()
+    for tag in os.environ.get("TAILSCALE_ADVERTISE_TAGS", "").split(",")
+    if tag.strip()
+)
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -59,11 +79,54 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         tailscale.ensure_authenticated,
         name="Authenticate Tailscale node",
         auth_key=AUTH_KEY,
+        hostname=HOSTNAME,
+        login_server=LOGIN_SERVER,
+        advertise_tags=ADVERTISE_TAGS,
         **privilege_kwargs(host.family),
     )
 
 
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
+
+        # --dry: prepare phase only. Facts are gathered over SSH (read-only)
+        # so the plan reflects each host's real pre-deployment state; no
+        # mutating command is sent.
+        plans, _, _hosts = await run(inventory, deploy, dry=True)
+        print("\n== Plan (prepare phase, --dry) ==")
+        print(format_plan(plans))
+
+        if args.check:
+            return
+
+        # Real run: prepare, then apply in lockstep across hosts over SSH.
+        plans, report, _hosts = await run(inventory, deploy)
+        print("\n== Run log (apply phase) ==")
+        assert report is not None
+        print(format_log(report))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except (
+        CommandError,
+        HostConnectionError,
+        OperationError,
+        PrivilegeError,
+    ) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
 if __name__ == "__main__":
-    if not AUTH_KEY:
-        raise SystemExit("TAILSCALE_AUTH_KEY must be set")
-    asyncio.run(run_example(deploy, provision=provision_tailscale))
+    asyncio.run(main())

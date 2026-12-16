@@ -28,7 +28,8 @@ Two properties shape the script:
   so a real execution leaves the marker exactly as it found it (not
   permanently immutable). It first creates the marker with ``files.file``
   because an absent path reads no flags, and a ``chattr`` on a missing file
-  would fail at apply.
+  would fail at apply. A cleanup pass then removes ``/tmp/reemote-flags.txt``
+  so the example leaves no residue on the shared host.
 
 The marker lives in ``/tmp``, writable by any login user, so the create is
 unprivileged; only the two ``chattr`` steps are elevated. ``files.file`` here is
@@ -41,13 +42,19 @@ request instead spreads ``privilege_kwargs(host.family)`` from the table below,
 the spelling ``files_ini_option.py`` establishes. The requests' own commands
 are family-neutral shell text, so the same deploy runs on every host in the
 inventory, and plan and log show a real command (or "no change") in each host's
-lockstep slot instead of a ``[skipped: when guard ...]`` line. The inventory is
-read from ``inventory.json`` in the current working directory; edit it there to
-target your machines.
+lockstep slot instead of a ``[skipped: when guard ...]`` line.
+
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses only ``files.file`` and ``files.flags`` and does not provision
+anything itself. The inventory path is given by ``--inventory`` (e.g.
+``inventory.json``); edit that file to target your machines. The prepare phase
+prints a plan and ``--check`` stops after it without touching any host; a real
+run applies the deploy and then removes the marker in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_flags.py
+    uv run python examples/modules/files/files_flags.py --inventory inventory.json
 """
 
 import asyncio
@@ -70,6 +77,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The marker file the attribute is toggled on. Its /tmp location keeps the
 # create unprivileged whatever account the inventory logs in as; chattr is
@@ -131,11 +146,25 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the marker so the host is left exactly as found."""
+    yield op(
+        files.file,
+        name="Remove marker (cleanup)",
+        path=MARKER,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry plan first: the whole sequence computed against the current
@@ -144,15 +173,29 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Then the real apply: create, chattr +i, chattr -i. Each step's
-        # fresh fact cache sees the previous step's effect, so the clear
-        # really does find the flag set (in prepare it reads the not-yet-
-        # created file and is planned as a no-op -- the documented
-        # prepare-versus-apply difference).
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Then the real apply: create, chattr +i, chattr -i. Each step's
+            # fresh fact cache sees the previous step's effect, so the clear
+            # really does find the flag set (in prepare it reads the not-yet-
+            # created file and is planned as a no-op -- the documented
+            # prepare-versus-apply difference).
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the example marker ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

@@ -269,7 +269,7 @@ class PipPackages:
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/pip/pip_packages.py``.
+        Examples can be found in ``examples/modules/pip/pip_pip_packages.py``.
     """
 
     # The reemote shape of pyinfra's ``pip.PipPackages`` fact. The ``pip``

@@ -1,20 +1,27 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision CrowdSec on the Ubuntu and RedHat hosts for the crowdsec examples.
+"""Provision or deprovision CrowdSec on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for every script under ``examples/modules/crowdsec/``: the
-``crowdsec`` module drives the ``cscli`` client and deliberately drops the
-baseline's ``requires_command`` gate, so a host without it answers
-``CommandNotFoundError`` rather than an invented empty inventory, and no demo
-host is handed over with the engine installed. Enterprise Linux ships no
-``crowdsec`` package in its base repositories at all -- the AlmaLinux 10 demo
-host reports ``Error: No matching Packages to list`` for it -- so every fact
-read and every operation the examples send would fail before doing anything.
-This module makes both example families runnable.
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``crowdsec`` module drives ``cscli`` and the Local API and
+deliberately does not install the engine. The module drops the baseline's
+``requires_command`` gate, so a bare host raises ``CommandNotFoundError`` (or
+fails to reach the Local API) rather than answering an invented empty
+inventory. No demo host is handed over with CrowdSec installed: Ubuntu's
+archive carries an older package and Enterprise Linux ships none in its base
+repositories at all -- the AlmaLinux 10 demo host reports ``Error: No matching
+Packages to list`` for it.
 
-Provisioning is the reemote equivalent of three shell commands per family::
+The other example scripts in this directory assume CrowdSec is already present
+on their hosts and do not call this script to install it; they only import
+utility functions such as :func:`inventory_parser`, :func:`privilege_kwargs` and
+:data:`SUPPORTED_FAMILIES` from here. Run this script separately to provision
+the hosts before the examples, or deprovision them afterwards.
+
+Provisioning is the reemote equivalent of the vendor's install commands per
+family::
 
     # Ubuntu
     curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey   # fetched control-side
@@ -54,10 +61,10 @@ fact, so a host that already has the engine plans no change and sends nothing,
 and both are elevated because the transaction writes a root-owned package
 database.
 
-The last step rides its own deploy rather than the install one. Installing the
-package normally starts the engine from its maintainer scripts, but every
-example below needs more than a binary: the decision, bouncer, machine and
-collection commands and five of the six facts talk to the Local API, and
+The last provisioning step rides its own deploy rather than the install one.
+Installing the package normally starts the engine from its maintainer scripts,
+but every example below needs more than a binary: the decision, bouncer, machine
+and collection commands and five of the six facts talk to the Local API, and
 ``crowdsec.acquis_config`` finishes with ``systemctl reload crowdsec``. So
 :func:`start_crowdsec` asks for ``enabled=True, running=True`` through
 ``systemd.service``, which is itself idempotent on the unit facts -- a host
@@ -84,24 +91,48 @@ example in the directory. ``sudo nft -a list table ip nat`` shows the rule and
 its handle; deleting it hands the port back, the unit starts, and
 ``sudo dpkg --configure crowdsec`` completes.
 
-The ``"Alpine"`` family is deliberately absent from :data:`PROVISIONERS`.
-CrowdSec publishes no Alpine package and the distro carries one only in its
-``testing`` repository, so the examples guard every request with
-``is_ubuntu_or_redhat`` instead of installing a non-default repo: an Alpine
-entry is never provisioned, never contacted and never sent a ``cscli`` command.
+The ``"Alpine"`` family is deliberately absent from :data:`SUPPORTED_FAMILIES`
+and :data:`PROVISIONERS`. CrowdSec publishes packages for deb and rpm systems
+through packagecloud and documents no Alpine repository; the Alpine 3.22 and
+3.25 demo branches carry no ``crowdsec`` or ``crowdsec-openrc`` package in their
+``main``/``community`` repositories (only the standalone
+``cs-firewall-bouncer``), and their stable ``testing`` repository URL does not
+exist. CrowdSec exists in Alpine ``edge/testing`` only, and that build requires
+newer ``abseil``/``re2`` sonames that Alpine 3.22 cannot resolve while mixing
+edge repositories into a stable branch is unsupported. Installing a non-default
+edge repository is therefore not something this helper does: an Alpine entry is
+never provisioned, never contacted and never sent a ``cscli`` command, and every
+example guards its requests with ``is_supported``.
 
-The module is importable (``from provision_crowdsec import provision_crowdsec``)
-and also runnable on its own to provision the hosts without running an example::
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions
+CrowdSec on every host of the supported families, idempotently.
+``--present False`` (``-p False``, also accepted as ``-p=False``) reverses the
+same steps in the order the dependencies force: stop and disable the
+``crowdsec`` unit through ``systemd.service``, purge the Ubuntu deb through
+``apt.packages`` and remove its deb822 sources file and ``signed_by`` keyring,
+or remove the Enterprise Linux RPM through ``dnf.packages`` and delete the
+``.repo`` file with ``dnf.repo(present=False)``. Each removal request is
+fact-gated, so a host that never provisioned plans no change. This script is
+responsible only for installing and uninstalling supporting software, not for
+undoing changes made by the example scripts; each example undoes its own
+runtime changes.
 
-    uv run python examples/modules/crowdsec/provision_crowdsec.py
+The module is both importable (``from provision_crowdsec import
+provision_crowdsec``) and a standalone program. Pass the inventory file with
+``--inventory`` (``-i``) and the desired state with ``--present`` (``-p``), for
+example::
 
-The basename is deliberately ``provision_crowdsec.py`` rather than ``install.py``
-or ``provision.py``: the flatpak and server example directories already own those
-module names, and the offline example harness imports every example in one
-process, where a reused basename would resolve ``from ... import`` against the
-wrong directory's cached helper.
+    uv run python examples/modules/crowdsec/provision_crowdsec.py --inventory inventory.json --present True
+    uv run python examples/modules/crowdsec/provision_crowdsec.py --inventory inventory.json --present False
+
+Use ``--present False`` to deprovision. The basename is deliberately
+``provision_crowdsec.py`` rather than ``install.py`` or ``provision.py``: other
+example directories already own those module names, and the offline example
+harness imports every example in one process, where a reused basename would
+resolve ``from ... import`` against the wrong directory's cached helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -118,11 +149,20 @@ from reemote import (
     PrivilegeError,
     apt,
     dnf,
+    files,
     op,
     run,
     systemd,
     validate_inventory,
 )
+
+# Families the crowdsec examples cover; an inventory entry of any other family
+# is left alone entirely. See the module docstring for why Alpine is excluded.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+
+# The escalation tool per OS family: both supported families ship passwordless
+# sudo. The map still names each tool explicitly for the shared helper pattern.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo"}
 
 # The Security Engine package, named identically in both vendors' repositories;
 # a module-level tuple so the request kwargs stay hashable and identical in the
@@ -153,6 +193,12 @@ APT_REPO_URI = "https://packagecloud.io/crowdsec/crowdsec/any"
 APT_REPO_SUITE = "any"
 APT_REPO_COMPONENTS = ("main",)
 
+# Where apt.sources_file's relative ``signed_by`` name landed: a bare keyring
+# name resolves under /etc/apt/keyrings (see the operation's dest handling),
+# so the URL key became <filename>.asc there. Not sources-file payload, so the
+# teardown removes it as its own files.file request.
+APT_KEYRING_PATH = f"/etc/apt/keyrings/{APT_REPO_FILENAME}.asc"
+
 # The same repository in dnf's grammar. ``rpm_any`` is the distribution-agnostic
 # tree; ``$basearch`` is expanded by dnf itself, so the value stays one constant
 # string across architectures. ``dnf.repo`` writes its ``gpgkey`` as one line and
@@ -165,6 +211,46 @@ DNF_REPO_GPGKEY = " ".join((REPO_KEY_URL, *PACKAGE_KEY_URLS))
 # The unit the package installs. Both the Local API and the log processor run in
 # one ``crowdsec`` process, so this is the only service the examples need.
 SERVICE_NAME = "crowdsec"
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the crowdsec examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def install_crowdsec_apt(host: Host) -> Generator[OperationRequest]:
@@ -251,32 +337,98 @@ def start_crowdsec(host: Host) -> Generator[OperationRequest]:
     )
 
 
-# Each supported inventory family's provisioning deploy -- its package manager,
-# its vendor repository spelling and its escalator, frozen into two requests
-# each. A family with no entry here is left alone entirely.
+def stop_crowdsec(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the unit the bring-up enabled (fact-gated)."""
+    yield op(
+        systemd.service,
+        name="Stop and disable CrowdSec",
+        service=SERVICE_NAME,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+
+
+def remove_crowdsec_apt(host: Host) -> Generator[OperationRequest]:
+    """Ubuntu: purge the deb, then drop the repo file and its keyring.
+
+    Three ordered requests in one deploy: package removal first (the unit is
+    already down from the previous barrier), then the deb822 sources file via
+    ``apt.sources_file`` with ``present=False`` -- idempotent on the same
+    content fact the writer rode -- then the keyring ``signed_by`` installed.
+    All elevated; each is a no-op on a host that never provisioned.
+    """
+    yield op(
+        apt.packages,
+        name="Remove crowdsec",
+        packages=CROWDSEC_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+    yield op(
+        apt.sources_file,
+        name="Remove the CrowdSec repository",
+        filename=APT_REPO_FILENAME,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the CrowdSec keyring",
+        path=APT_KEYRING_PATH,
+        present=False,
+        sudo=True,
+    )
+
+
+def remove_crowdsec_dnf(host: Host) -> Generator[OperationRequest]:
+    """RedHat: remove the RPM, then the repo file ``dnf.repo`` wrote."""
+    yield op(
+        dnf.packages,
+        name="Remove crowdsec",
+        packages=CROWDSEC_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        dnf.repo,
+        name="Remove the CrowdSec repository",
+        src=DNF_REPO_ID,
+        present=False,
+        sudo=True,
+    )
+
+
+# Each supported inventory family's provisioning and removal deploy. A family
+# with no entry here is left alone entirely.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": install_crowdsec_apt,
     "RedHat": install_crowdsec_dnf,
 }
 
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": remove_crowdsec_apt,
+    "RedHat": remove_crowdsec_dnf,
+}
+
 
 async def provision_crowdsec(inventory: list[dict[str, Any]]) -> None:
-    """Install and start CrowdSec on every Ubuntu and RedHat inventory host.
+    """Install and start CrowdSec on every supported inventory host.
 
-    The shared prerequisite every crowdsec example awaits before its own gather
-    or deploy. Per family listed in :data:`PROVISIONERS` the matching entries are
-    grouped from the static ``family`` key and driven through two ``run`` calls --
-    the repository-plus-package deploy, then :func:`start_crowdsec` -- so no host
-    is contacted by a package manager it does not have and an Alpine entry is
+    Per family listed in :data:`PROVISIONERS` the matching entries are grouped
+    from the static ``family`` key and driven through two ``run`` calls -- the
+    repository-plus-package deploy, then :func:`start_crowdsec` -- so no host is
+    contacted by a package manager it does not have and an unsupported entry is
     never connected. Each ``run`` owns the hosts it builds and closes them, which
-    is also why the service step is a second deploy rather than a step inside the
-    first: its facts have to be read after the install commands have run.
+    is also why the service step is a second deploy rather than a step inside
+    the first: its facts have to be read after the install commands have run.
 
     Returns nothing and prints nothing -- it is a pure helper; the caller (an
     example's ``main`` or this module's) owns the output. An unreachable host or
     a rejected escalation raises ``HostConnectionError`` / ``PrivilegeError``; a
-    failed repository write, install or ``systemctl`` step raises ``CommandError``
-    naming the host and the command.
+    failed repository write, install or ``systemctl`` step raises
+    ``CommandError`` naming the host and the command.
     """
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
@@ -286,9 +438,43 @@ async def provision_crowdsec(inventory: list[dict[str, Any]]) -> None:
         await run(entries, start_crowdsec)
 
 
-async def main() -> None:
+async def deprovision_crowdsec(inventory: list[dict[str, Any]]) -> None:
+    """Tear CrowdSec down on every supported inventory host.
+
+    The mirror of :func:`provision_crowdsec`: take the unit down first (its facts
+    describe the installed unit, so it runs as its own pass), then each
+    family's package-and-repository deploy; unsupported families are never
+    contacted. Same error contract: ``HostConnectionError`` /
+    ``PrivilegeError`` for transport and escalation failures, ``CommandError``
+    naming the host for a failing transaction or file write.
+    """
+    supported = [
+        entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    if not supported:
+        return
+
+    await run(supported, stop_crowdsec)
+
+    for family, deploy in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether crowdsec should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -299,26 +485,31 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        if not hosts:
-            continue
-        provisioned = True
-        print(f"== Provisioning CrowdSec on the {family} hosts: {', '.join(hosts)} ==")
-    if not provisioned:
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
-            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision =="
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; "
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} crowdsec on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_crowdsec(inventory)
+        if args.present:
+            await provision_crowdsec(inventory)
+        else:
+            await deprovision_crowdsec(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -326,7 +517,10 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== crowdsec ready (sudo cscli version runs on the host) ==")
+    if args.present:
+        print("== crowdsec ready (cscli version runs on the host) ==")
+    else:
+        print("== crowdsec removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

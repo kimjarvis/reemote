@@ -1,16 +1,21 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``netplan.NetplanRenderer`` fact on real Ubuntu and RedHat hosts.
+"""Example: gather the ``netplan.NetplanRenderer`` fact on real Ubuntu hosts.
 
-The script reads and validates ``inventory.json``, materializes its entries
-with ``Host.from_inventory``, filters to the ``"Ubuntu"`` and ``"RedHat"``
-families, awaits ``provision_netplan`` so the ``netplan`` CLI is present on the
-RedHat hosts, and gathers the active renderer concurrently with ``gather_fact``. The fact is read-only and
-raises nothing on a refusal: like ``NetplanConfig`` it probes
-``netplan get network.renderer || sudo -n netplan get network.renderer`` and
-re-reads through the inventory-selected escalation tool when the ``0600`` config
-files leave the login user with a denial.
+Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+``inventory.json``) and validate it up front with ``validate_inventory``. The
+script materializes its entries with ``Host.from_inventory``, filters to the
+``"Ubuntu"`` family (from ``SUPPORTED_FAMILIES`` in ``provision_netplan.py``;
+netplan is Ubuntu's own network configuration generator, and Reemote previously
+ran it on RedHat through EPEL but dropped that support), and gathers the active
+renderer concurrently with ``gather_fact``. Every other family is skipped and
+never contacted.
+
+The fact is read-only and raises nothing on a refusal: like ``NetplanConfig`` it
+probes ``netplan get network.renderer || sudo -n netplan get network.renderer``
+and re-reads through the inventory-selected escalation tool when the ``0600``
+config files leave the login user with a denial.
 
 The renderer is the one netplan scalar worth reading before touching a host: a
 ``networkd`` box (server Ubuntu) and a ``NetworkManager`` box (desktop Ubuntu)
@@ -19,12 +24,17 @@ behave very differently once a configuration is applied, so the companion
 sets no renderer answers ``None`` -- netplan then defaults to ``networkd`` on
 its own, and the fact reports configuration, not guesses.
 
-Edit ``inventory.json`` to target your own machines before running this example.
+This example assumes netplan is already provisioned -- run
+``provision_netplan.py --inventory inventory.json --present True`` first (an
+idempotent ``apt.packages`` request that installs ``netplan.io`` on a minimal
+image and plans no change on a stock Ubuntu host); the script does not provision
+it and only imports utility functions from that helper.
+
 Every opened connection is closed in ``finally``.
 
 Run it with::
 
-    uv run python examples/modules/netplan/netplan_netplan_renderer.py
+    uv run python examples/modules/netplan/netplan_netplan_renderer.py --inventory inventory.json
 """
 
 import asyncio
@@ -49,32 +59,29 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_netplan import provision_netplan
+from provision_netplan import SUPPORTED_FAMILIES, inventory_parser
 
 
 def is_netplan_host(host: Host) -> bool:
-    """``when`` guard: the host runs netplan (the ``Ubuntu`` or ``RedHat`` family)."""
-    return host.family in ("Ubuntu", "RedHat")
+    """``when`` guard: the host is in ``SUPPORTED_FAMILIES`` (Ubuntu only)."""
+    return host.family in SUPPORTED_FAMILIES
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         hosts = [host for host in all_hosts if is_netplan_host(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print(
-                "\n== Skipped (when guard is_netplan_host): " + ", ".join(skipped) + " =="
-            )
-
-        # Ensure the generator is installed so `netplan get` resolves on RedHat.
-        await provision_netplan(inventory)
+            print("== Skipping non-Ubuntu hosts: " + ", ".join(skipped) + " ==")
 
         renderers = await gather_fact(hosts, NetplanRenderer)
     except (OSError, json.JSONDecodeError) as exc:

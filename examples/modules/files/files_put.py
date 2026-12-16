@@ -21,13 +21,12 @@ both phases -- hence the module-level constant rather than a fresh
 determinism guard).
 
 The idempotence check is content-based, mirroring the baseline's ``files.put``:
-the source's sha1 (``LocalSha1``, read here on the control machine) is
-compared against the remote file's (``RemoteFileSha1``, gathered with
-``sha1sum`` over SSH), and the transfer only happens when the two differ.
-The deploy puts the same stream twice to prove it: the second put is a
-guaranteed no-op because the *first* put's upload is visible to it through
-the fresh per-step fact cache -- exactly the "act, then read" property the
-lockstep apply phase provides.
+the source's sha1 (computed here on the control machine) is compared against
+the remote file's (``RemoteFileSha1``, gathered with ``sha1sum`` over SSH), and
+the transfer only happens when the two differ. The deploy puts the same stream
+twice to prove it: the second put is a guaranteed no-op because the *first*
+put's upload is visible to it through the fresh per-step fact cache -- exactly
+the "act, then read" property the lockstep apply phase provides.
 
 The transfer rides the connection as the login user, so the destination
 must be writable by that user (``sudo``/``su`` do not apply to transfers);
@@ -46,13 +45,19 @@ the unprivileged scp transfer of a module-level stream into world-writable
 ``/tmp``. The same deploy therefore runs on hosts in every family in the
 inventory (``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"``), and plan and log show
 a real command (or "no change") in each host's lockstep slot instead of a
-``[skipped: when guard ...]`` line. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target
-your machines.
+``[skipped: when guard ...]`` line.
+
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses only ``files.put`` and ``files.file`` and does not provision
+anything itself. The inventory path is given by ``--inventory`` (e.g.
+``inventory.json``); edit that file to target your machines. ``--check`` stops
+after the dry plan; a real run applies the puts and then removes the uploaded
+file in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_put.py
+    uv run python examples/modules/files/files_put.py --inventory inventory.json
 """
 
 import asyncio
@@ -76,6 +81,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The IO-like source, created once on the control machine: the same object
 # is passed to every put in every phase, so the prepare and apply request
@@ -108,11 +121,25 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the uploaded file so the shared host is left as found."""
+    yield op(
+        files.file,
+        name="Remove uploaded file (cleanup)",
+        path=REMOTE_DEST,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The remote sha1 is still gathered over SSH
@@ -122,13 +149,27 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. The first put
-        # transfers over scp; the second sees the uploaded hash and reports no
-        # change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. The first put
+            # transfers over scp; the second sees the uploaded hash and reports no
+            # change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the uploaded file ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

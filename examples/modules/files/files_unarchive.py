@@ -81,7 +81,9 @@ fetch). A third deploy shows the issue #58 addition -- the same extraction
 with Ansible's ``mode: 0755``, which the geerlingguy.helm role asks for. A
 fourth stages the archive itself with ``files.install`` and previews the pair
 ``--dry`` (issue #73), then runs it for real behind an install-only staging
-pass.
+pass. A cleanup pass then removes the three dedicated extraction directories
+so the shared host is left as found; the shared ``/usr/local/src`` workspace
+itself is left alone.
 
 No ``when`` guard is carried here, and the elevation is family-aware: a stock
 Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
@@ -92,12 +94,21 @@ are family-neutral shell text, so the same deploy runs on every host in the
 inventory, and plan and log show a real command (or "no change") in each host's
 lockstep slot instead of a ``[skipped: when guard ...]`` line.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first, which installs ``curl`` on the Ubuntu and Alpine hosts (RedHat ships it
+with ``rpm``; the target needs ``tar``, or ``unzip`` for a ``.zip``, and
+``tar`` ships in every supported family's base image). It uses
+``files.unarchive``, ``files.install`` and
+``files.directory`` and does not provision anything itself. The inventory path
+is given by ``--inventory`` (e.g. ``inventory.json``); edit that file to target
+your machines. ``--check`` stops
+after the initial dry plan; a real run executes all four deploys and then
+removes the dedicated extraction directories in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_unarchive.py
+    uv run python examples/modules/files/files_unarchive.py --inventory inventory.json
 """
 
 import asyncio
@@ -122,6 +133,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The php-xdebug source tarball: the role's build-from-source first step. The
 # URL, workspace and creates path are plain hashable strs, equal across phases.
@@ -278,11 +297,41 @@ def stage_archive(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the dedicated extraction directories, not the shared workspace."""
+    become = privilege_kwargs(host.family)
+    yield op(
+        files.directory,
+        name="Remove Xdebug source dir (cleanup)",
+        path=SRC_DIR,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.directory,
+        name="Remove helm dir (cleanup)",
+        path=HELM_DIR,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.directory,
+        name="Remove staged payload dir (cleanup)",
+        path=STAGE_DIR,
+        present=False,
+        **become,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Dry run: the plan materializes against pre-deployment state. The
@@ -291,56 +340,70 @@ async def main() -> None:
         print("== Plan: untar Xdebug (--dry) ==")
         print(format_plan(plans))
 
-        # First real run: fetch control-side, spool + extract on every host
-        # whose creates path is absent.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: untar Xdebug (first run) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Second run of the SAME deploy: the creates directory now exists, so
-        # the FileExists gate short-circuits -- no fetch, no commands, every
-        # request reports no change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: untar Xdebug (second run, no-op) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # First real run: fetch control-side, spool + extract on every host
+            # whose creates path is absent.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: untar Xdebug (first run) ==")
+            assert report is not None
+            print(format_log(report))
 
-        # Third deploy: the issue #58 form. --dry shows the trailing
-        # ``chmod -R 755`` in the plan, then the real run applies it to the
-        # whole extracted tree.
-        plans, _, _hosts = await run(inventory, extract_with_mode, dry=True)
-        print("\n== Plan: extract with mode 0755 (--dry) ==")
-        print(format_plan(plans))
+            # Second run of the SAME deploy: the creates directory now exists, so
+            # the FileExists gate short-circuits -- no fetch, no commands, every
+            # request reports no change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: untar Xdebug (second run, no-op) ==")
+            assert report is not None
+            print(format_log(report))
 
-        plans, report, _hosts = await run(inventory, extract_with_mode)
-        print("\n== Log: extract with mode 0755 ==")
-        assert report is not None
-        print(format_log(report))
+            # Third deploy: the issue #58 form. --dry shows the trailing
+            # ``chmod -R 755`` in the plan, then the real run applies it to the
+            # whole extracted tree.
+            plans, _, _hosts = await run(inventory, extract_with_mode, dry=True)
+            print("\n== Plan: extract with mode 0755 (--dry) ==")
+            print(format_plan(plans))
 
-        # Fourth deploy (issue #73): the archive is staged by the request before
-        # it. --dry reads host state the apply has not created yet, so the
-        # extraction plans itself ("absent at plan time; extraction planned once
-        # it is staged") instead of aborting the preview.
-        plans, _, _hosts = await run(inventory, spool_then_extract, dry=True)
-        print("\n== Plan: spool then extract (--dry) ==")
-        print(format_plan(plans))
+            plans, report, _hosts = await run(inventory, extract_with_mode)
+            print("\n== Log: extract with mode 0755 ==")
+            assert report is not None
+            print(format_log(report))
 
-        # A real run prepares before it applies, so the pair's extraction
-        # reads host state the same run's install half has not staged yet --
-        # the plan line only covers a preview that sends nothing. Stage the
-        # archive with an install-only run first.
-        plans, report, _hosts = await run(inventory, stage_archive)
-        print("\n== Log: stage the payload archive (install-only run) ==")
-        assert report is not None
-        print(format_log(report))
+            # Fourth deploy (issue #73): the archive is staged by the request before
+            # it. --dry reads host state the apply has not created yet, so the
+            # extraction plans itself ("absent at plan time; extraction planned once
+            # it is staged") instead of aborting the preview.
+            plans, _, _hosts = await run(inventory, spool_then_extract, dry=True)
+            print("\n== Plan: spool then extract (--dry) ==")
+            print(format_plan(plans))
 
-        # The pair for real: the install is the no-op it converges to, and
-        # the extraction applies against an archive prepare could already see.
-        plans, report, _hosts = await run(inventory, spool_then_extract)
-        print("\n== Log: spool then extract ==")
-        assert report is not None
-        print(format_log(report))
+            # A real run prepares before it applies, so the pair's extraction
+            # reads host state the same run's install half has not staged yet --
+            # the plan line only covers a preview that sends nothing. Stage the
+            # archive with an install-only run first.
+            plans, report, _hosts = await run(inventory, stage_archive)
+            print("\n== Log: stage the payload archive (install-only run) ==")
+            assert report is not None
+            print(format_log(report))
+
+            # The pair for real: the install is the no-op it converges to, and
+            # the extraction applies against an archive prepare could already see.
+            plans, report, _hosts = await run(inventory, spool_then_extract)
+            print("\n== Log: spool then extract ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the extraction directories ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing/unreadable/not valid JSON, or the
         # control-side fetch failed (an unreachable URL or a non-2xx response

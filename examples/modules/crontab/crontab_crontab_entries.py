@@ -8,11 +8,12 @@ This is a *usage* example, not part of the library. Like
 directly over the *real SSH transport* (asyncssh) instead of driving the
 two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``), parse it as JSON -- an inventory is just a list of
+   dictionaries, which is exactly what JSON expresses -- and validate it up front
+   with ``validate_inventory`` so a malformed file fails with an
+   ``InventoryError`` naming the offending entry, *before* any host is
+   materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -38,8 +39,12 @@ transport. Which user's table is read follows the connection's login, not a
 fact parameter (pyinfra's ``user=`` is deliberately dropped, as in the
 operation).
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+**Host prerequisite.** The example assumes cron is already provisioned on every
+host: run the standalone ``provision_crontab.py --inventory inventory.json
+--present True`` first. The helper installs the family's cron package and starts
+the daemon (``cron`` on Ubuntu, ``cronie``/``crond`` on RedHat, ``busybox-suid``
+plus OpenRC ``crond`` on Alpine); this example does not provision it. There are
+no host changes, so the script is read-only and has no ``--check`` switch.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -47,7 +52,7 @@ by ``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/crontab/crontab_crontab_entries.py
+    uv run python examples/modules/crontab/crontab_crontab_entries.py --inventory inventory.json
 """
 
 import asyncio
@@ -65,13 +70,23 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_crontab`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_crontab import inventory_parser
 
-async def main() -> None:
+
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Materialize every inventory entry up front; the read is unguarded

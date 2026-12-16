@@ -43,17 +43,20 @@ back as ``running=False``; ``main`` catches it and prints one line naming
 the host. A host without ``firewall-cmd`` installed raises
 ``CommandNotFoundError`` instead.
 
-The hosts come from ``inventory.json`` in the current working directory,
-parsed as JSON and validated with ``validate_inventory``; ``is_redhat``
-(``host.family == "RedHat"``) filters the host list before the
-``gather_fact`` fan-out, and the ``privilege`` section is attached only to
-those entries so the credential is scoped to the group that actually
-elevates. Edit the shared file there to target your machines and export
-``REEMOTE_SUDO_PASSWORD`` with the login user's real password.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``), parsed as JSON and validated with
+``validate_inventory``; ``is_redhat`` (``host.family in SUPPORTED_FAMILIES``)
+filters the host list before the ``gather_fact`` fan-out, and the
+``privilege`` section is attached only to those entries so the credential is
+scoped to the group that actually elevates. Edit that file to target your
+machines and export ``REEMOTE_SUDO_PASSWORD`` with the login user's real
+password. The example assumes firewalld is already installed and running;
+run ``provision_firewalld.py --inventory inventory.json --present True``
+first if the host lacks it.
 
 Run it with::
 
-    uv run python examples/modules/firewalld/firewalld_firewalld_status_password_sudo.py
+    uv run python examples/modules/firewalld/firewalld_firewalld_status_password_sudo.py --inventory inventory.json
 """
 
 import asyncio
@@ -72,6 +75,11 @@ from reemote import (
     gather_fact,
     validate_inventory,
 )
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_firewalld import SUPPORTED_FAMILIES, inventory_parser
 
 # The privilege section this demo attaches to the loaded RedHat inventory
 # entries (the shared file carries none). The login user's ``sudo_password``
@@ -98,13 +106,15 @@ def is_redhat(host: Host) -> bool:
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision.
     """
-    return host.family == "RedHat"
+    return host.family in SUPPORTED_FAMILIES
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
 
         # The shared inventory carries no privilege section; attach this
@@ -112,10 +122,10 @@ async def main() -> None:
         # fact's elevated tier has a credential to re-read with. Privilege
         # stays an inventory parameter, scoped to the elevating group.
         for entry in inventory:
-            if entry.get("family") == "RedHat":
+            if entry.get("family") in SUPPORTED_FAMILIES:
                 entry["privilege"] = dict(PRIVILEGE)
 
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Materialize every inventory entry up front, then guard the gather

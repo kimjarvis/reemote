@@ -597,7 +597,7 @@ def make_redhat_hosts(
 
 
 async def test_redhat_installs_netplan_through_epel():
-    """The ``provision_netplan`` ordering: epel-release first, update on second."""
+    """The role's RedHat ordering: epel-release first, update on second."""
     inventory = make_redhat_inventory(renderer="NetworkManager")
     hosts = make_redhat_hosts(inventory)
     report = await run_role(inventory, hosts)

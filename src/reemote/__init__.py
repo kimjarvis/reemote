@@ -141,7 +141,6 @@ from .modules import (
     ufw,
     uv,
     wireguard,
-    zabbix,
     zfs,
 )
 from .modules.apk.apk import (
@@ -1053,6 +1052,7 @@ from .modules.systemd.systemd import (
     SystemdFileInstallCommand,
     SystemdFileRemoveCommand,
     SystemdFileUploadCommand,
+    SystemdNeedDaemonReload,
     SystemdServiceEnabled,
     SystemdServiceState,
     SystemdStatus,
@@ -2068,6 +2068,7 @@ __all__ = [
     "SystemdFileInstallCommand",
     "SystemdFileRemoveCommand",
     "SystemdFileUploadCommand",
+    "SystemdNeedDaemonReload",
     "SystemdServiceEnabled",
     "SystemdServiceState",
     "SystemdStatus",
@@ -2237,6 +2238,5 @@ __all__ = [
     "uv",
     "validate_inventory",
     "wireguard",
-    "zabbix",
     "zfs",
 ]

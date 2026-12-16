@@ -7,23 +7,27 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory -- an
-   inventory is just a list of dictionaries, each holding a host's name plus its SSH
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each holding a
+   host's name plus its SSH
    ``connection`` information (address, username and client key), which is exactly what
    JSON expresses -- and validate it up front with ``validate_inventory``, so a
    malformed file fails with an ``InventoryError`` naming the offending entry before any
    host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
 asyncssh connection from its ``connection`` data, gathers facts and runs commands for
 real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+the file named by ``--inventory`` (e.g. ``inventory.json``); edit that file to target
+your machines. The example assumes the module's supporting software is already
+provisioned with ``provision_apt.py --inventory inventory.json --present True``; it
+does not provision it itself.
 
 ``apt.dist_upgrade`` mirrors the baseline's ``apt.dist_upgrade``: the
 ``SimulateOperationWillChange`` fact first runs ``dist-upgrade --dry-run``
@@ -49,7 +53,9 @@ cleaned up without also performing an upgrade. This operation never passes
 
 Upgrading writes to the root-owned dpkg database, so the requests are
 flagged ``sudo=True`` and the driver elevates their commands. The dry-run
-simulation itself needs no root.
+simulation itself needs no root. Upgrading packages is irreversible -- the
+example creates no files of its own to clean up, but the prior package versions
+are not restored.
 
 Like the other apt examples, every request carries ``when=is_ubuntu``: the
 predicate reads only static inventory data (``host.family``) and is a stable
@@ -57,13 +63,13 @@ module-level function, so both phases reach the same skip decision. The
 driver skips a rejected request without materializing it -- neither the
 ``dist-upgrade`` command nor the ``SimulateOperationWillChange`` dry-run
 behind it runs on a non-Ubuntu host -- and plan and log render
-``[skipped: when guard is_ubuntu]``. The shared ``inventory.json`` holds one
-host in the ``"Ubuntu"`` family alongside hosts in other families, so each run
-upgrades the Ubuntu host and skips every other one.
+``[skipped: when guard is_ubuntu]``. The shared inventory file holds hosts in
+the ``"Ubuntu"`` family alongside hosts in other families, so each run upgrades
+the Ubuntu hosts and skips every other one.
 
 Run it with::
 
-    uv run python examples/modules/apt/apt_dist_upgrade.py
+    uv run python examples/modules/apt/apt_dist_upgrade.py --inventory inventory.json
 """
 
 import asyncio
@@ -86,6 +92,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The apt provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_apt`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_apt import inventory_parser
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -128,11 +142,15 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
@@ -144,6 +162,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)

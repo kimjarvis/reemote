@@ -89,8 +89,26 @@ read-only and need no elevation.
 
 The scripts under
 [`examples/modules/systemd_journald/`](../examples/modules/systemd_journald.md)
-cover all four facts and all five operations. They use an inline real-host
-inventory, connect for real, and are never executed against those hosts by the
-offline pytest suite.
+cover all four facts and all five operations. They read the inventory file named
+by `--inventory` (e.g. `inventory.json`), assume systemd-journald is already
+present on Ubuntu and RedHat (the standalone `provision_systemd_journald.py
+--inventory inventory.json --present True` is an explicit no-op), guard on
+`is_supported` to skip the Alpine host, and connect for real; the offline pytest
+suite never executes them against those hosts. The operation examples stop after
+the dry plan with `--check` (the read-only facts script makes no changes and has
+no such switch). The `config` example writes the default `99-reemote.conf`
+drop-in twice and a custom-named `98-reemote-no-restart.conf` drop-in with
+`restarted=False`; the `config` and `persistent` enable examples snapshot
+pre-existing drop-ins, the drop-in directory, journald's running state (and, for
+`persistent`, `/var/log/journal`) before applying, failing closed on non-regular
+or unreadable paths and on any service state other than `active`/`inactive`, and
+restore that captured state in a cleanup pass -- restoring pre-existing content
+and metadata, removing only files or directories the example itself created,
+restoring the journald configuration before touching `/var/log/journal`, stopping
+journald before directory restoration when something actually changed, and
+restoring journald's captured running state last without a spurious restart when
+nothing changed. The `vacuum` example exercises size, time and file-count limits,
+while the `persistent_disable` (`enabled=False`, which removes `/var/log/journal`),
+`vacuum`, `rotate` and `flush` examples are irreversible maintenance actions.
 
 -->

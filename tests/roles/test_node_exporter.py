@@ -9,9 +9,9 @@ driver: ``run_waves(inventory, node_exporter(v), host_factory=...)``. The
 factory is plain (non-``async``): the control-side fetches -- the GitHub
 releases lookup behind ``version: "latest"`` and the tarball fetch inside
 ``files.unarchive`` -- ride the same ``files._fetch_url_bytes`` seam the
-zabbix/datadog tests stub, so the whole stream answers offline.
+datadog tests stub, so the whole stream answers offline.
 
-Two simulation seams are bridged explicitly, both through the zabbix
+Two simulation seams are bridged explicitly, both through the
 ``settle`` precedent of re-deriving an answer from the simulated filesystem
 before every pass:
 
@@ -118,7 +118,7 @@ def canned_fetch(monkeypatch):
 def refresh_probe(host: SimulatedHost, version: str = VERSION) -> None:
     """Re-derive the ``--version`` probe answer from the simulated filesystem.
 
-    The bridge the zabbix ``settle`` performs for ``find``: while the binary
+    The bridge the ``settle`` convention performs for ``find``: while the binary
     is absent the probe answers the real missing-command record (exit 127,
     empty stdout -- data, not an error, per the role's ``failed_when:
     false``); once installed it answers with the version banner, which is

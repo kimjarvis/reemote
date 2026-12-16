@@ -6,14 +6,14 @@
 This is a *usage* example, not part of the library. Like
 ``examples/modules/apk/apk_apk_repositories.py``, it reads a single **fact** directly
 over the *real SSH transport* (asyncssh) instead of driving the two-phase execution
-model -- but the target host is not hard-coded: the inventory comes from
-``inventory.json`` in the current working directory:
+model -- but the target host is not hard-coded: the inventory comes from the file
+named by ``--inventory`` (e.g. ``inventory.json``):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -23,15 +23,19 @@ model -- but the target host is not hard-coded: the inventory comes from
    data -- ``host.family`` -- and the fact is gathered on the hosts that pass
    it. ``gather_fact`` itself takes no ``when`` parameter, so the predicate
    filters the host list before the fan-out -- the direct equivalent of a
-   driver-side skip. The shared ``inventory.json`` holds one host in the
-   ``"Alpine"`` family alongside hosts in other families, so the run prints its
-   Alpine result plus a ``== Skipped (when guard is_alpine): ... ==`` line
-   naming every other one.
+   driver-side skip. The shared ``inventory.json`` holds hosts in the
+   ``"Alpine"`` family alongside hosts in other families, so the run prints
+   their Alpine results plus a ``== Skipped (when guard is_alpine): ... ==``
+   line naming every other one.
 4. Gather ``OpenrcVersion`` on the guarded hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a host-name-keyed
    mapping -- then print each host's release string (or ``null``) with
    ``json.dumps(..., indent=2)``.
+5. Gather ``OpenrcVersion`` a second time across **every** inventory host
+   *without* the guard, to exercise the None-on-absent branch: the fact's shell
+   ends in ``|| true`` so a host without OpenRC reads ``null`` instead of
+   failing, which is what makes it a safe capability probe.
 
 ``OpenrcVersion`` is a reemote original: the baseline's ``openrc`` namespace
 ships no version fact, so nothing can adapt to the OpenRC release present.
@@ -46,9 +50,12 @@ so unlike the ``rc-status``/``rc-update`` facts, this gather never raises
 That makes the fact a safe capability probe: gather it *without* a guard
 to discover which hosts run OpenRC at all. The fact takes no arguments.
 
-The inventory is read from ``inventory.json`` in the current working directory (edit it
-there to target your machines); hosts outside the ``"Alpine"`` family are skipped by
-the ``when`` guard.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``; point it at your own file to target your machines); hosts
+outside the ``"Alpine"`` family are skipped by the ``when`` guard. OpenRC ships
+with Alpine, so the standalone ``provision_openrc.py --inventory inventory.json
+--present True`` prerequisite is an explicit no-op and this fact makes no host
+changes; the fact script only imports ``inventory_parser`` from it.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -56,7 +63,7 @@ by ``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/openrc/openrc_openrc_version.py
+    uv run python examples/modules/openrc/openrc_openrc_version.py --inventory inventory.json
 """
 
 import asyncio
@@ -74,6 +81,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The OpenRC provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_openrc`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_openrc import inventory_parser
+
 
 def is_alpine(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"Alpine"`` OS family.
@@ -86,16 +101,18 @@ def is_alpine(host: Host) -> bool:
     return host.family == "Alpine"
 
 
-async def main() -> None:
-    hosts: list[Host] = []
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
+    all_hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
+        # below -- a skipped host never reaches the guarded fan-out at all.
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         # Apply the ``when`` guard before the fan-out: gather_fact has no
         # ``when`` parameter of its own, so filtering the host list with the
@@ -111,6 +128,9 @@ async def main() -> None:
         # host-name-keyed mapping. process runs the guarded ``openrc --version``
         # over SSH and parses the banner into a release string, or None.
         openrc_version = await gather_fact(hosts, OpenrcVersion)
+        # The capability-probe gather: no guard, every host, so a host without
+        # OpenRC exercises the None-on-absent branch instead of failing.
+        openrc_version_all = await gather_fact(all_hosts, OpenrcVersion)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -134,11 +154,16 @@ async def main() -> None:
         raise SystemExit(1) from exc
     finally:
         # Close every connection gather_fact may have opened, concurrently.
-        await asyncio.gather(*(host.aclose() for host in hosts))
+        # The capability-probe gather contacted every inventory host, so close
+        # them all rather than only the guarded subset.
+        await asyncio.gather(*(host.aclose() for host in all_hosts))
     # Print in inventory order (gather_fact keys the results by host name).
     for host in hosts:
         print(f"== {host.name}: openrc.OpenrcVersion ==")
         print(json.dumps(openrc_version[host.name], indent=2))
+    for host in all_hosts:
+        print(f"== {host.name}: openrc.OpenrcVersion (capability probe) ==")
+        print(json.dumps(openrc_version_all[host.name], indent=2))
 
 
 if __name__ == "__main__":

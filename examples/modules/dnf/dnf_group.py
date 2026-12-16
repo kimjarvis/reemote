@@ -7,21 +7,22 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and
+   parse it as JSON -- an inventory is just a list of dictionaries, which is exactly
+   what JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan (``--check`` stops after the plan), and the
+   apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
 asyncssh connection from its ``connection`` data, gathers facts and runs commands for
 real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
+the file named by ``--inventory`` (e.g. ``inventory.json``); edit it to target your
 machines.
 
 ``run`` is a coroutine (both phases are async), so ``main`` is async and
@@ -49,7 +50,8 @@ be the one ``dnf group list`` prints -- dnf also accepts a group *id*
 be re-installed on every run. ``groups`` widens which members the install pulls
 in (``mandatory``, ``default``, ``optional`` or ``all``, as one value or a tuple
 joined into dnf's comma-separated ``group_package_types``); this example keeps
-the default, since the role asks for the group's mandatory members too.
+to the mandatory members -- the parameter's default -- since the role asks for
+them too.
 
 The script yields the *same* install request twice to show that idempotence
 across the two phases: the prepare phase plans both as changes (the group is not
@@ -57,14 +59,23 @@ installed yet, so both compare against the same pre-deployment state), while the
 apply phase installs on the first and reports the second as a no-op, because the
 fresh per-step fact cache now sees the group the first step installed.
 
-Installing or removing a group writes the rpm database, so the request is
-flagged ``sudo=True`` and the driver elevates its ``dnf group`` command. Note the
-residue this leaves on the shared hosts, unlike the self-restoring ``dnf.rpm``
-example: the group stays installed after the run, which is the point of an
-ensured group. Nothing in this script removes one, and the two removal verbs
-matter when it does -- only ``dnf group mark remove`` keeps the compiler set
-this install pulls in, and dnf 4 accepts no ``--remove-packages`` flag at all
-(issue #85).
+Installing or removing a group writes the rpm database, so every request is
+flagged ``sudo=True`` and the driver elevates its ``dnf group`` command. Both
+install requests request the default mandatory members with the tuple spelling
+``groups=("mandatory",)`` explicitly, exercising the tuple form of the
+validated ``groups`` parameter (dnf renders it as
+``--setopt=group_package_types=mandatory``). A cleanup pass in a
+``finally`` removes the group again with ``present=False`` and the default
+``remove_packages=True``, so the shared hosts are restored; the record-only
+``remove_packages=False`` direction renders ``dnf group mark remove`` and is
+documented here but not used, since it intentionally leaves the packages
+behind. dnf 4 accepts no ``--remove-packages`` flag at all (issue #85).
+
+The example assumes ``dnf`` is already present on the RedHat hosts (run the
+standalone ``provision_dnf.py --inventory inventory.json --present True``
+first -- an explicit no-op on RedHat); it does not provision the software
+itself. ``--check`` stops after the dry plan, making no host changes and
+running no cleanup.
 
 Every request also carries ``when=is_redhat``, the declarative eligibility
 guard (see ``examples/demonstrations/composition/composed_when_guard.py``).
@@ -75,13 +86,12 @@ driver skips a rejected request without materializing it, so on the Alpine
 and Ubuntu hosts neither the commands nor the ``DnfGroups`` fact behind them
 run, and plan and log render the step as
 ``[skipped: when guard is_redhat]`` in its lockstep slot. The shared
-``inventory.json`` holds two hosts in the ``"RedHat"`` family alongside hosts
-in other families, so the run visibly installs the group on the RedHat hosts
-and skips every other one.
+inventory holds RedHat-family hosts alongside hosts in other families, so the
+run visibly installs the group on the RedHat hosts and skips every other one.
 
 Run it with::
 
-    uv run python examples/modules/dnf/dnf_group.py
+    uv run python examples/modules/dnf/dnf_group.py --inventory inventory.json
 """
 
 import asyncio
@@ -104,6 +114,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The dnf provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_dnf`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_dnf import inventory_parser
 
 # The group to install, shared by both requests below so they carry identical
 # operation kwargs (only the log ``name`` differs), which is what makes the
@@ -143,6 +161,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         dnf.group,
         name="Install the Development Tools group",
         group=DEVELOPMENT_TOOLS,
+        groups=("mandatory",),
         sudo=True,
         when=is_redhat,
     )
@@ -150,16 +169,38 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         dnf.group,
         name="Re-install the Development Tools group (no-op)",
         group=DEVELOPMENT_TOOLS,
+        groups=("mandatory",),
         sudo=True,
         when=is_redhat,
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the Development Tools group again, with its packages.
+
+    ``present=False`` with the default ``remove_packages=True`` renders
+    ``dnf group remove -y 'Development Tools'`` and is idempotent: an absent
+    group yields no command.
+    """
+    yield op(
+        dnf.group,
+        name="Remove the Development Tools group",
+        group=DEVELOPMENT_TOOLS,
+        present=False,
+        sudo=True,
+        when=is_redhat,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
@@ -171,11 +212,29 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove the group whatever happened above -- the shared hosts must
+            # come back as the sweep found them (see cleanup()). A cleanup
+            # failure must not replace the run's own error: print it and exit
+            # non-zero only when the run itself succeeded.
+            print("\n== Cleaning up the Development Tools group ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

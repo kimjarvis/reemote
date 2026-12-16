@@ -31,7 +31,7 @@ The template-rendering roles (``apache``, ``caddy``, ``datadog``, ``elasticsearc
 ``firewall``, ``fluentd``, ``haproxy``, ``kibana``, ``kubernetes``, ``logrotate``,
 ``memcached``, ``munin_node``, ``netplan``, ``nginx``, ``ntp``, ``passenger``,
 ``postgresql``,
-``redis``, ``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) import
+``redis``, ``supervisor``, ``systemd``, ``varnish``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
 site for them, which needs the ``reemote[templates]`` extra (§17.4). Nothing in
 this package pulls that module in at import time, so ``import reemote.roles``
@@ -138,7 +138,6 @@ from .tailscale import TailscaleOutputs, TailscaleVars, tailscale
 from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
 from .wireguard import WireguardOutputs, WireguardVars, wireguard
-from .zabbix_agent import ZabbixAgentVars, zabbix_agent
 from .zfs import ZfsOutputs, ZfsVars, zfs
 
 __all__: list[str] = [
@@ -248,7 +247,6 @@ __all__: list[str] = [
     "VarnishVars",
     "WireguardOutputs",
     "WireguardVars",
-    "ZabbixAgentVars",
     "ZfsOutputs",
     "ZfsVars",
     "apache",
@@ -327,6 +325,5 @@ __all__: list[str] = [
     "users",
     "varnish",
     "wireguard",
-    "zabbix_agent",
     "zfs",
 ]

@@ -26,7 +26,7 @@ host's init system, its escalation tool, its drop-in path and its package names.
 The barriers stay in reverse dependency order and each one is fact-gated, so a host
 the directory never wrote to sends nothing and a re-run converges clean. The unit
 goes down and off boot first -- while its package and drop-in are still in place,
-the way ``deprovision_systemd`` orders its own stop pass -- and ahead of it on the
+the way the module teardown examples order their own stop pass -- and ahead of it on the
 OpenRC hosts goes one guarded ``Shell`` action, because the runtime half of that
 first barrier is unreachable there (:func:`stop_ad_hoc_daemon` says why, and it is
 the one place in the directory where an operation has to be replaced by an action).
@@ -44,11 +44,12 @@ that is a documented gap rather than an oversight. ``composed_sudo_policy``'s
 redis (``redis-server``/``redis``/``valkey`` plus ``redis-openrc``) and the boot
 symlink it links stay: the ``redis`` role in ``examples/roles`` owns that service
 on these hosts, and removing a package another tree re-creates is the same
-"leaves the package installed" reasoning as ``deprovision_systemd``. So does the
+"leaves the package installed" reasoning as the module teardown examples. So does the
 ``epel-release`` ``composed_repo_ordering`` installs -- repository metadata the
 ``examples/modules`` tree both adds and drops for reasons of its own, since
-``provision_caddy`` opens with it and ``deprovision_ruff`` closes with it, and this
-script has no business racing another tree over a shared repo file. The tool
+``provision_caddy`` opens with it and ``provision_ruff --present False`` closes
+with it, and this script has no business racing another tree over a shared repo
+file. The tool
 packages -- ``htop``/``wget``, the ``strace``/``tcpdump``/``telnet`` sets the
 per-host, environment and family-tag demos install -- come from the base
 repositories and cost nothing to keep. ``conf_d_cleanup`` leaves its four

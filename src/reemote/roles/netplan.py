@@ -20,7 +20,7 @@
 # Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families. Ubuntu gets
 # the role's own ``netplan.io`` apt install; RedHat gets the ``netplan`` RPM
 # through its EPEL carrier -- the ``epel-release`` transaction first, then the
-# install with ``update=True`` -- exactly as ``provision_netplan`` does.
+# install with ``update=True``.
 #
 # The stream (design doc section 5.7). With the default recovery path a host
 # runs:
@@ -133,7 +133,7 @@ ROLLBACK_WAIT_SECONDS = 120
 
 #: ``netplan_packages`` (defaults), Ubuntu's only source. The RedHat default
 #: is the ``netplan`` RPM behind its ``epel-release`` carrier (D2 of the
-#: RedHat extension, per the ``provision_netplan`` precedent);
+#: RedHat extension);
 #: :attr:`NetplanVars.packages` overrides either family.
 UBUNTU_NETPLAN_PACKAGES = ("netplan.io",)
 REDHAT_NETPLAN_PACKAGES = ("netplan",)
@@ -301,10 +301,10 @@ def install(hv: NetplanVars, family: str) -> Deploy:
     """``tasks/install.yml``, per family.
 
     Ubuntu is the role's own apt branch (``netplan.io`` plus, when the
-    renderer asks for it, ``network-manager``). RedHat runs the
-    ``provision_netplan`` ordering: an ``epel-release`` transaction first --
-    netplan is not in the base repositories -- then the ``netplan`` install
-    with ``update=True`` so dnf sees the new repo's metadata. The role's
+    renderer asks for it, ``network-manager``). RedHat runs an
+    ``epel-release`` transaction first -- netplan is not in the base
+    repositories -- then installs the ``netplan`` package with ``update=True``
+    so dnf sees the new repo's metadata. The role's
     ``until: result is successful`` retries are dropped (D6); a failed
     transaction aborts the run.
     """

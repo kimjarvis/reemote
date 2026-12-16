@@ -4,7 +4,7 @@ This is a large but minor release.  Existing applications using the library requ
 
 ## New modules
 
-Thirty-two of the fifty-two namespaces under `reemote.modules` are new since release 0.1.4.
+Thirty-one of the fifty-two namespaces under `reemote.modules` are new since release 0.1.4.
 
 | Module | What it manages |
 | --- | --- |
@@ -38,12 +38,11 @@ Thirty-two of the fifty-two namespaces under `reemote.modules` are new since rel
 | [tailscale](https://reemote.org/modules/tailscale/) | Tailscale daemon and node state — addresses, peer count, preferences, status — then node configuration, authentication from a supplied key, connection state and IP forwarding. |
 | [uv](https://reemote.org/modules/uv/) | Python tooling through `uv`: environments, install layout and version, `uv tool` projects, present and downloadable interpreters, then package reconciles, tool management and Python downloads. |
 | [wireguard](https://reemote.org/modules/wireguard/) | WireGuard interfaces and peers as live facts, key-pair generation that preserves existing keys, root-owned `0600` wg-quick configuration, peer-only sync without a tunnel restart, and the service. |
-| [zabbix](https://reemote.org/modules/zabbix/) | A Zabbix server over JSON-RPC from the **control node** rather than the target: host groups, monitored hosts and interfaces, and host macros. |
 | [zfs](https://reemote.org/modules/zfs/) | ZFS pools, datasets, filesystems, snapshots and volumes read as facts, then managed datasets, snapshots, volumes, clones and their properties; pool layout stays out of scope. |
 
 ## Roles
 
-Each of the sixty-six roles is a library module under `reemote.roles`.  Each row names the Ansible role the port migrated.
+Each of the sixty-five roles is a library module under `reemote.roles`.  Each row names the Ansible role the port migrated.
 
 | Role | What it does | Adapted from Ansible role |
 | --- | --- | --- |
@@ -112,7 +111,6 @@ Each of the sixty-six roles is a library module under `reemote.roles`.  Each row
 | [systemd](https://reemote.org/roles/systemd/) | Manages systemd units and drop-ins and their runtime state. | [`0x0I/systemd`](https://github.com/0x0I/ansible-role-systemd) |
 | [users](https://reemote.org/roles/users/) | Manages accounts, groups, SSH keys and profile entries. | [`singleplatform-eng/ansible-users`](https://github.com/singleplatform-eng/ansible-users) |
 | [varnish](https://reemote.org/roles/varnish/) | Installs and configures Varnish Cache from the vendor repository. | [`geerlingguy.varnish`](https://github.com/geerlingguy/ansible-role-varnish) |
-| [zabbix_agent](https://reemote.org/roles/zabbix_agent/) | Installs and configures the Zabbix monitoring agent. | [`dj-wasabi/ansible-zabbix-agent`](https://github.com/dj-wasabi/ansible-zabbix-agent) |
 
 The [roles catalogue](https://reemote.org/roles/) carries the rest of the detail each page records: the target OS family, the wave count on a fresh and a converged host, what the role hands back to a composing deploy, and whether it needs the `reemote[templates]` extra.
 

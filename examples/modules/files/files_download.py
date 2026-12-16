@@ -46,7 +46,9 @@ This example deliberately pins no digest: a hardcoded value for a live vendor
 URL rots, and a stale one would fail the run rather than demonstrate it.
 
 The script downloads both artifacts, then runs the very same deploy a second
-time: the first run writes, the second reports no change on every host.
+time: the first run creates the demo directory and writes both files, the
+second reports no change on every host. A cleanup pass then removes both files
+and the demo directory so the shared host is left as found.
 
 No ``when`` guard is carried here, and the elevation is family-aware: a stock
 Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
@@ -54,13 +56,20 @@ hard-coded ``sudo=True`` would render on the wire and fail there. Each elevated
 request instead spreads ``privilege_kwargs(host.family)`` from the table below,
 the spelling ``files_download_url.py`` establishes.
 
-The inventory is read from ``inventory.json`` in the current working directory;
-edit it there to target your machines. The hosts need outbound HTTPS, and
-``curl`` or ``wget`` installed.
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first, which installs ``curl`` on the Ubuntu and Alpine hosts (RedHat ships
+it with ``rpm``). It uses
+``files.directory``, ``files.download`` and ``files.file`` and does not
+provision anything itself.
+The inventory path is given by ``--inventory`` (e.g. ``inventory.json``); edit
+that file to target your machines. The hosts also need outbound HTTPS.
+``--check`` stops after the dry plan; a real run applies both passes and then
+removes the downloaded artifacts in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_download.py
+    uv run python examples/modules/files/files_download.py --inventory inventory.json
 """
 
 import asyncio
@@ -84,13 +93,22 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
+
 # The two Docker CE artifacts, fetched by the *hosts*. The destinations are a
 # neutral demo directory -- not the RedHat-only /etc/yum.repos.d and
 # /etc/pki/rpm-gpg -- so the same deploy runs on every family.
+DEMO_DIR = "/etc/reemote-download-demo"
 REPO_URL = "https://download.docker.com/linux/centos/docker-ce.repo"
-REPO_DEST = "/etc/reemote-download-demo/docker-ce.repo"
+REPO_DEST = f"{DEMO_DIR}/docker-ce.repo"
 KEY_URL = "https://download.docker.com/linux/centos/gpg"
-KEY_DEST = "/etc/reemote-download-demo/RPM-GPG-KEY-DOCKER"
+KEY_DEST = f"{DEMO_DIR}/RPM-GPG-KEY-DOCKER"
 
 
 # The escalation tool per OS family: writing under /etc needs root, but a stock
@@ -117,9 +135,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     shell text, so one flag covers them (unlike ``files.download_url``, whose
     scp spool transfer never elevates). ``cache_time`` re-fetches a copy older
     than a day, which is how a second run stays a no-op without pinning a
-    digest for a live vendor file.
+    digest for a live vendor file. ``files.download`` requires the
+    destination's parent directory to exist, so the deploy first ensures the
+    demo directory with ``files.directory``.
     """
     become = privilege_kwargs(host.family)
+    yield op(
+        files.directory,
+        name="Ensure demo download dir",
+        path=DEMO_DIR,
+        mode="0755",
+        **become,
+    )
     yield op(
         files.download,
         name="Download Docker CE repo",
@@ -140,11 +167,41 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the downloaded artifacts and the demo directory."""
+    become = privilege_kwargs(host.family)
+    yield op(
+        files.file,
+        name="Remove Docker CE repo (cleanup)",
+        path=REPO_DEST,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.file,
+        name="Remove Docker CE GPG key (cleanup)",
+        path=KEY_DEST,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.directory,
+        name="Remove demo download dir (cleanup)",
+        path=DEMO_DIR,
+        present=False,
+        **become,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Dry run: the plan materializes against pre-deployment state. Nothing
@@ -153,18 +210,32 @@ async def main() -> None:
         print("== Plan: download Docker CE repo + key (--dry) ==")
         print(format_plan(plans))
 
-        # First real run: each host fetches, verifies and installs its copy.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: download Docker CE repo + key (first run) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Second run of the SAME deploy: both files are younger than their
-        # cache_time, so every request reports no change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: download Docker CE repo + key (second run, no-op) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # First real run: each host fetches, verifies and installs its copy.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: download Docker CE repo + key (first run) ==")
+            assert report is not None
+            print(format_log(report))
+
+            # Second run of the SAME deploy: both files are younger than their
+            # cache_time, so every request reports no change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: download Docker CE repo + key (second run, no-op) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up downloaded artifacts ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing/unreadable/not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)

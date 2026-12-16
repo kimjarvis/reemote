@@ -7,23 +7,37 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory -- an
-   inventory is just a list of dictionaries, each holding a host's name plus its SSH
-   ``connection`` information (address, username and client key), which is exactly what
-   JSON expresses -- and validate it up front with ``validate_inventory``, so a
-   malformed file fails with an ``InventoryError`` naming the offending entry before any
-   host is materialized or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each holding a
+   host's name plus its SSH ``connection`` information (address, username and client
+   key), which is exactly what JSON expresses -- and validate it up front with
+   ``validate_inventory``, so a malformed file fails with an ``InventoryError`` naming
+   the offending entry before any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan without touching any host).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
 asyncssh connection from its ``connection`` data, gathers facts and runs commands for
 real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+the file named by ``--inventory`` (e.g. ``inventory.json``); edit that file to target
+your machines.
+
+The example assumes the module's supporting software is already provisioned with
+``provision_apt.py --inventory inventory.json --present True``; it does not
+provision it itself. ``--check`` (``-c``) stops after the dry plan without
+touching any host.
+
+After the apply run a cleanup deploy inside a ``finally`` removes any staged
+``.deb`` and uninstalls ``bat`` again (``apt.deb`` with ``present=False`` and
+the same ``package`` hint) -- but only when a pre-run ``AptPackages`` snapshot
+shows ``bat`` was not installed before the example ran. A host that already
+carried ``bat`` keeps it (the install may still have upgraded an older
+pre-existing version to the staged one), and the cleanup is skipped under
+``--check``.
 
 ``run`` is a coroutine (both phases are async), so ``main`` is async and
 driven by ``asyncio.run``.
@@ -105,22 +119,24 @@ module-level function, so both phases reach the same skip decision. The
 driver skips a rejected request without materializing it -- neither the
 ``dpkg``/``apt-get`` install passes nor the ``DebPackage`` and
 ``AptPackages`` facts behind them run on a non-Ubuntu host -- and plan and
-log render ``[skipped: when guard is_ubuntu]``. The shared ``inventory.json``
-holds one host in the ``"Ubuntu"`` family alongside hosts in other families,
-so each run installs on the Ubuntu host and skips every other one.
+log render ``[skipped: when guard is_ubuntu]``. The inventory file holds hosts
+in the ``"Ubuntu"`` family alongside hosts in other families, so each run
+installs on the Ubuntu hosts and skips every other one.
 
 Run it with::
 
-    uv run python examples/modules/apt/apt_deb.py
+    uv run python examples/modules/apt/apt_deb.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
+    AptPackages,
     Command,
     CommandError,
     Host,
@@ -133,10 +149,19 @@ from reemote import (
     apt,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     validate_inventory,
 )
+
+# The apt provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_apt`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_apt import inventory_parser
 
 # The ``.deb`` file to install, as a path on the *target host*, and the URL
 # the demo-side download step stages it from. A ``.deb`` is binary, so it is
@@ -151,7 +176,6 @@ BAT_PACKAGE = "bat"
 BAT_URL = (
     "https://github.com/sharkdp/bat/releases/download/v0.24.0/bat_0.24.0_amd64.deb"
 )
-
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -268,12 +292,88 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def _read_snapshot(inventory: list[dict[str, Any]]) -> dict[str, bool]:
+    """One unprivileged ``AptPackages`` pass over the Ubuntu hosts only.
+
+    Maps each Ubuntu host name to whether ``bat`` was installed before the run,
+    so the cleanup uninstalls only a package the example itself installed.
+    ``gather_fact`` has no ``when`` parameter, so the predicate filters the
+    materialized hosts before the fan-out -- a skipped host is never connected,
+    exactly as a skipped request is never materialized. Every connection opened
+    here is closed again, whatever the gather raises.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        ubuntu_hosts = [host for host in hosts if is_ubuntu(host)]
+        installed = await gather_fact(ubuntu_hosts, AptPackages)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    return {
+        host.name: any(
+            entry["name"] == BAT_PACKAGE for entry in installed[host.name]
+        )
+        for host in ubuntu_hosts
+    }
+
+
+def build_cleanup(
+    snapshot: dict[str, bool],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Cleanup factory: uninstall ``bat`` only when it was absent before the run.
+
+    *snapshot* maps each Ubuntu host name to whether ``bat`` was already
+    installed before the run. The removal uses the same ``package`` identity
+    hint the install requests carry, so it works whether the staged file is
+    still present or already gone. A pre-existing ``bat`` is left in place; the
+    stateless ``rm -f`` step then makes sure nothing is left in ``/tmp``.
+    """
+
+    def cleanup_deb(host: Host) -> Generator[OperationRequest]:
+        if not snapshot.get(host.name, False):
+            yield op(
+                apt.deb,
+                name="Uninstall bat deb",
+                src=BAT_DEB,
+                package=BAT_PACKAGE,
+                present=False,
+                sudo=True,
+                when=is_ubuntu,
+            )
+        yield op(
+            remove_staged_deb,
+            name="Remove any staged bat deb",
+            when=is_ubuntu,
+        )
+
+    return cleanup_deb
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # The snapshot, taken before anything is written: whether ``bat`` was
+        # already installed decides whether the cleanup uninstalls it again.
+        snapshot = await _read_snapshot(inventory)
+        skipped = sorted(
+            entry["host"] for entry in inventory if entry["host"] not in snapshot
+        )
+        if skipped:
+            print("== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
+        if not snapshot:
+            print("\n== No host in the 'Ubuntu' family; nothing to do ==")
+            return
+
+        # Build the cleanup ONCE before either run so it closes over the frozen
+        # pre-run snapshot.
+        cleanup = build_cleanup(snapshot)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -284,11 +384,29 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Uninstall bat (when this example installed it) and remove the
+            # staged .deb whatever happened above -- a pre-existing bat stays in
+            # place. A cleanup failure must not replace the deploy's own error:
+            # print it and exit non-zero only when the deploy itself succeeded.
+            print("\n== Cleaning up ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

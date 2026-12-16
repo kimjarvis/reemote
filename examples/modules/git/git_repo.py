@@ -1,20 +1,23 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: clone a git repository on real hosts of all three families.
+"""Example: clone, switch, reconcile and update a git repository on real hosts of all three families.
 
 This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which
+   is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, with no ``when`` guard so every inventory host runs them.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
+4. Remove the temporary repositories in a ``finally`` cleanup deploy, so the
+   hosts come back as the sweep found them.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory`` and never touches the network -- this example
@@ -23,62 +26,57 @@ lazily opens an asyncssh connection from its ``connection`` data, gathers
 facts and runs commands for real, and ``run`` closes those connections when
 it finishes.
 
-``git.repo`` mirrors the baseline's ``git.repo``: it clones a fresh repository or
-reconciles an existing one. This script ensures a ``/tmp/reemote-deploy``
-repository cloned from the public
-``https://github.com/octocat/Hello-World.git`` demo repository on the
-``master`` branch -- a real, anonymously cloneable HTTPS source, so no
-deploy key is needed on the target hosts. The operation
-branches on whether ``dest/.git`` is a directory (read through the git-local
-``_DirectoryExists`` fact), so a missing repository yields one
-``git clone --branch master <src> <dest>`` command, while an existing one walks
-the reconcile path -- comparing ``origin`` against ``src`` via ``GitConfig``,
-the current branch against the requested one via ``GitBranch`` and, when the
-two match, the local commit against the remote tip via ``GitLocalCommit``/
-``GitRemoteBranchCommit`` -- and issues no commands at all.
+``git.repo`` mirrors the baseline's ``git.repo``: it clones a fresh repository
+or reconciles an existing one. This script exercises every reconcile branch
+against the public, anonymously cloneable
+``https://github.com/octocat/Hello-World.git`` demo repository:
 
-The deploy yields the *same* request twice, with ``pull=False`` so the
-idempotence is purely the clone/existence comparison. In the prepare phase
-(where nothing is sent) both plan as the clone, while in the apply phase the
-first clone is visible to the second through the fresh per-step fact cache:
-``dest/.git`` now exists, ``origin`` matches ``src`` and the branch is already
-``master``, so the second reports no commands -- a guaranteed no-op. (Left at
-the default ``pull=True``, the second request would additionally compare the
-local and remote commits for the effective branch and only short-circuit when
-they already match.)
+* Clone a full checkout into ``/tmp/reemote-deploy`` on ``master`` with
+  ``pull=False``, then repeat the request with the default ``pull=True`` so
+  the apply phase compares the local and remote tips and reports an
+  up-to-date no-op.
+* Switch to the ``test`` branch with ``fetch_tags=True`` and ``force=True``,
+  yielding one ``git fetch --tags --force`` and one ``git checkout test
+  --force``; its pull comparison also converges as a no-op.
+* Re-point ``origin`` to ``https://github.com/octocat/Hello-World`` (without
+  ``.git``) and pull with ``depth=1``, ``rebase=True`` and ``force=True`` --
+  the changed remote URL yields ``git remote set-url origin <src>`` and
+  always pulls (``git pull --depth 1 --rebase --force``) because the cached
+  remote tip was gathered against the old origin; repeating the same
+  request then converges as a no-op.
+* Run submodule updates with ``recursive_submodules=True`` and then with the
+  default non-recursive form (``update_submodules=True``, ``pull=False``),
+  yielding the stateless ``git submodule update --init [--recursive]``
+  commands.
+* Clone a second checkout into ``/tmp/reemote-deploy-shallow`` with
+  ``depth=1`` and no ``branch`` (the remote default branch), then repeat it
+  with default ``pull=True`` to show the shallow clone's skip-pull no-op.
 
-A demo host may ship without ``git``, so ``main`` first drives a tiny
-*install deploy* (idempotent, and each host's own package manager:
-``apt.packages`` on Ubuntu, ``dnf.packages`` on RedHat, ``apk.packages`` on
-the sudo-less Alpine host through ``doas``) to put the binary on every host
-before the clone deploy runs -- the reconcile
-path's ``GitConfig``/``GitBranch`` fact reads need it too.
-
-Cloning writes under ``dest``, which is often owned by another user; flag the
-request ``sudo=True`` when the login user cannot write there -- the run-as
-user and its password come from the inventory ``privilege``, never the
+Every command writes under ``dest``, which is often owned by another user;
+flag the request ``sudo=True`` when the login user cannot write there -- the
+run-as user and its password come from the inventory ``privilege``, never the
 operation. The baseline's ``user``/``group`` options, its ``ssh_keyscan``
 preflight and its leading ``files.directory`` ensure-directory step are
 deliberately dropped: reemote has no ``chown`` primitive or ``ssh``
-namespace, and there is no ``files.directory`` operation to reach across
-namespaces, so the clone names ``dest`` itself instead of cloning into ``.``
+namespace, so the clone names ``dest`` itself instead of cloning into ``.``
 from inside a pre-created directory.
 
 ``run`` is a coroutine (both phases are async), so ``main`` is async and
 driven by ``asyncio.run``.
 
-No request carries a ``when`` guard: both deploys run on every host of the
-inventory -- Alpine, Ubuntu and RedHat alike. The one family-dependent choice
-is the install deploy's package manager, read from the host's static
-``family`` (set by the ``"family"`` key of the inventory entry) in the deploy
-body; it is never a mutable fact, so the prepare and apply phases reach the
-same decision and the determinism guard holds. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target
-your machines.
+No request carries a ``when`` guard: the deploy and cleanup run on every host
+of the inventory -- Alpine, Ubuntu and RedHat alike.
+
+This example assumes git is already provisioned on every host: run the
+standalone ``provision_git.py --inventory inventory.json --present True``
+first. This example does not provision git itself; it only imports the
+``inventory_parser`` utility from the provisioning helper. The inventory is
+read from the file named by ``--inventory`` (e.g. ``inventory.json``); edit
+that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/git/git_repo.py
+    uv run python examples/modules/git/git_repo.py --inventory inventory.json
 """
 
 import asyncio
@@ -94,9 +92,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    apk,
-    apt,
-    dnf,
+    files,
     format_log,
     format_plan,
     git,
@@ -105,94 +101,168 @@ from reemote import (
     validate_inventory,
 )
 
+# The git provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_git`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_git import inventory_parser
 
-def install(host: Host) -> Generator[OperationRequest]:
-    """Install the ``git`` binary the clone deploy needs.
-
-    The package name is ``git`` on all three families; only the manager and
-    the escalator differ, read from the host's static ``family``: ``apt`` and
-    ``dnf`` elevate through ``sudo``, while the Alpine demo host ships no
-    ``sudo`` binary at all, so its ``apk`` request elevates through the
-    driver's passwordless ``doas -n``. Branch-free over facts and
-    idempotent: an already-installed package plans and applies as no change.
-    """
-    if host.family == "Alpine":
-        yield op(
-            apk.packages,
-            name="Install git",
-            packages=("git",),
-            doas=True,
-        )
-    elif host.family == "Ubuntu":
-        yield op(
-            apt.packages,
-            name="Install git",
-            packages=("git",),
-            sudo=True,
-        )
-    else:
-        yield op(
-            dnf.packages,
-            name="Install git",
-            packages=("git",),
-            sudo=True,
-        )
+SOURCE = "https://github.com/octocat/Hello-World.git"
+ALT_SOURCE = "https://github.com/octocat/Hello-World"
+DEST = "/tmp/reemote-deploy"
+SHALLOW_DEST = "/tmp/reemote-deploy-shallow"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure the ``deploy`` repository is cloned into a /tmp path.
-
-    The destination is writable by whatever account the inventory logs in
-    as, so the clone needs no particular home directory to exist.
+    """Clone, switch, reconcile, pull and sync submodules in a /tmp checkout.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    The same request is yielded twice: the apply phase's fresh per-step fact
-    cache sees the first clone, so with ``pull=False`` the second converges
-    to a no-op -- ``dest/.git`` present, ``origin`` reconciled and ``master``
-    already checked out.
+    The full clone gives the remote a wildcard fetch refspec so the branch
+    switch to ``test`` can fetch it; the shallow clone exercises ``depth``
+    with the default branch. The repeated requests converge to no-ops in the
+    apply phase against the fresh per-step fact cache.
     """
     yield op(
         git.repo,
         name="Clone the deploy repository",
-        src="https://github.com/octocat/Hello-World.git",
-        dest="/tmp/reemote-deploy",
+        src=SOURCE,
+        dest=DEST,
         branch="master",
         pull=False,
     )
     yield op(
         git.repo,
-        name="Clone the deploy repository",
-        src="https://github.com/octocat/Hello-World.git",
-        dest="/tmp/reemote-deploy",
+        name="Re-run clone (up-to-date no-op)",
+        src=SOURCE,
+        dest=DEST,
         branch="master",
+    )
+    yield op(
+        git.repo,
+        name="Switch to the test branch",
+        src=SOURCE,
+        dest=DEST,
+        branch="test",
+        fetch_tags=True,
+        force=True,
+    )
+    yield op(
+        git.repo,
+        name="Reconcile origin and pull with depth, rebase and force",
+        src=ALT_SOURCE,
+        dest=DEST,
+        branch="test",
+        depth=1,
+        rebase=True,
+        fetch_tags=True,
+        force=True,
+    )
+    yield op(
+        git.repo,
+        name="Re-run reconciled update (no-op)",
+        src=ALT_SOURCE,
+        dest=DEST,
+        branch="test",
+        depth=1,
+        rebase=True,
+        fetch_tags=True,
+        force=True,
+    )
+    yield op(
+        git.repo,
+        name="Update submodules recursively",
+        src=ALT_SOURCE,
+        dest=DEST,
+        branch="test",
+        update_submodules=True,
+        recursive_submodules=True,
         pull=False,
+    )
+    yield op(
+        git.repo,
+        name="Update submodules",
+        src=ALT_SOURCE,
+        dest=DEST,
+        branch="test",
+        update_submodules=True,
+        pull=False,
+    )
+    yield op(
+        git.repo,
+        name="Clone a shallow checkout without a branch",
+        src=SOURCE,
+        dest=SHALLOW_DEST,
+        depth=1,
+        pull=False,
+    )
+    yield op(
+        git.repo,
+        name="Re-run shallow checkout (no-op)",
+        src=SOURCE,
+        dest=SHALLOW_DEST,
+        depth=1,
     )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove both temporary checkouts."""
+    yield op(
+        files.directory,
+        name="Remove the deploy repository",
+        path=DEST,
+        present=False,
+    )
+    yield op(
+        files.directory,
+        name="Remove the shallow checkout",
+        path=SHALLOW_DEST,
+        present=False,
+    )
 
-        # Prerequisite run: put git on every host before the clone deploy
-        # reads git-local facts or shells out to the binary.
-        await run(inventory, install)
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
         # that mutates a host is sent.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
-        print("== Plan (prepare phase, --dry) ==")
+        print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove both temporary checkouts whatever happened above. A
+            # cleanup failure must not replace the deploy's own error: print
+            # it and exit non-zero only when the deploy itself succeeded.
+            print("\n== Cleaning up the example repositories ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

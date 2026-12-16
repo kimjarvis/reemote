@@ -6,18 +6,25 @@
 This is a *usage* example, not part of the library. It drives reemote's two-phase
 execution model end to end over a **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory and
-   validate it up front with ``validate_inventory``, so a malformed file fails with an
-   ``InventoryError`` before any host is connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) and validate it up front with ``validate_inventory``, so a
+   malformed file fails with an ``InventoryError`` before any host is connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and -- unless ``--check`` stops after it --
+   the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``), opening real asyncssh connections that
-``run`` closes when it finishes. The inventory is read from ``inventory.json`` in the
-current working directory.
+``run`` closes when it finishes.
+
+``networkctl`` ships in Ubuntu's ``systemd`` package, so the standalone
+``provision_systemd_networkd.py --inventory inventory.json --present True``
+prerequisite is an explicit no-op on this Ubuntu-only module (``SUPPORTED_FAMILIES =
+("Ubuntu",)``): there is no supporting software to install, and the example assumes
+it is already present. The example imports only utility functions from that helper
+and never provisions.
 
 ``systemd_networkd.reconfigure_links`` names the interfaces to act on as a
 **tuple** (``op()`` rejects an unhashable argument, so a list fails at the deploy
@@ -48,6 +55,11 @@ members, then renew the DHCP client's lease. Convergence lives in
 changed; call this operation as an explicit remediation step, or guard it with a
 ``when`` predicate, rather than putting it on every run.
 
+Because both actions apply the running daemon's existing configuration (or ask the
+DHCP server for the lease the link already holds) and write no persistent state,
+the example has **no cleanup pass to add**: there is no file, package or service
+change to undo. Its host effect is the runtime reapply/renew itself.
+
 Note the upstream distinction between the three actions, which is easy to conflate:
 ``reload`` re-reads the unit files, ``reconfigure`` re-applies the units it already
 has to the named links *without* re-reading them, and a ``.link`` file is applied by
@@ -64,12 +76,17 @@ for the address the link already holds instead of re-applying its unit. Each
 request needs root, hence ``sudo=True``; the
 ``when=(runs_networkd, ...)`` guards keep the script on hosts whose links a
 running networkd owns and that have a candidate to name, instead of failing on
-the OpenRC host's missing ``networkctl`` or on Enterprise Linux, where
-NetworkManager does.
+the OpenRC ``alpine`` host's missing ``networkctl`` or on Enterprise Linux, where
+NetworkManager does -- the module is supported on host OS families ``Ubuntu``
+only (``SUPPORTED_FAMILIES = ("Ubuntu",)``).
 
 Run it with::
 
-    uv run python examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py
+    uv run python examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py \\
+        --inventory inventory.json
+
+``--check`` (also ``-c``) runs the dry plan and stops before the apply phase, so no
+link is reconfigured or renewed.
 """
 
 import asyncio
@@ -95,6 +112,14 @@ from reemote import (
     systemd_networkd,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_systemd_networkd`` resolves whether the example
+# is run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_systemd_networkd import SUPPORTED_FAMILIES, inventory_parser
 
 # The bridge and its member ports: the documented pair, virtual links whose
 # configuration the deploy just changed and which never carry the SSH session.
@@ -128,9 +153,9 @@ LEASE: dict[str, str] = {}
 
 
 #: The families this deploy can act on: those whose links a running
-#: ``systemd-networkd`` actually manages. Widen it if your fleet renders its
-#: networking with networkd on another family.
-NETWORKD_FAMILIES = ("Ubuntu",)
+#: ``systemd-networkd`` actually manages, read from the provisioning helper's
+#: ``SUPPORTED_FAMILIES`` (Ubuntu only).
+NETWORKD_FAMILIES = SUPPORTED_FAMILIES
 
 
 def runs_networkd(host: Host) -> bool:
@@ -140,13 +165,13 @@ def runs_networkd(host: Host) -> bool:
     and stays a stable module-level function so both deploy phases reach the
     same eligibility decision and the determinism guard holds.
 
-    ``"Alpine"`` runs OpenRC and has no ``networkctl`` at all. ``"RedHat"`` is
-    skipped for a subtler reason: its separate ``systemd-networkd`` RPM does put
-    the client on ``PATH`` (see ``provision_systemd_networkd.py``), but
-    Enterprise Linux renders networking with NetworkManager, so the daemon sits
-    stopped and every link reads ``unmanaged`` -- there is no networkd to ask for
-    a reapply or a renew, and starting it would hand the interface carrying this
-    session to a second network manager.
+    Only ``"Ubuntu"`` is in ``SUPPORTED_FAMILIES``: Ubuntu ships ``networkctl``
+    in its ``systemd`` package and owns its links with networkd. ``"Alpine"``
+    runs OpenRC and has no ``networkctl`` at all. ``"RedHat"`` is excluded for
+    the same connectivity reason: Enterprise Linux renders networking with
+    NetworkManager, so the daemon sits stopped and every link reads ``unmanaged``
+    -- there is no networkd to ask for a reapply or a renew, and starting it
+    would hand the interface carrying this session to a second network manager.
     """
     return host.family in NETWORKD_FAMILIES
 
@@ -237,12 +262,17 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        parser = inventory_parser()
+        parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+        args = parser.parse_args(argv)
+        inventory_path = args.inventory
+
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Derive the targets first, through the inventory's own connections
@@ -276,6 +306,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH. Both
         # steps report a change every time -- this operation is stateless.

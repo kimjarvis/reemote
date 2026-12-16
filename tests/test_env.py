@@ -354,8 +354,8 @@ async def test_env_is_inert_on_the_simulated_path():
     def deploy(host: Host):
         yield op(
             apt.packages,
-            name="Install zabbix-agent",
-            packages=("zabbix-agent",),
+            name="Install nginx",
+            packages=("nginx",),
             present=True,
             env=PROXY,
             sudo=True,
@@ -372,7 +372,7 @@ async def test_env_is_inert_on_the_simulated_path():
     # prefix the real transport would have run.
     assert report.log[0].env == PROXY
     assert "env http_proxy=" in format_log(report)
-    assert "zabbix-agent" in host.apt_packages
+    assert "nginx" in host.apt_packages
 
     # Re-running the identical deploy accounts for the env in both phases, so
     # the determinism guard holds and the second pass reports no change.

@@ -31,12 +31,14 @@ Two properties shape the script:
 Run 1 stages the payload with ``files.put`` (an unprivileged scp transfer of
 a module-level stream -- one stable identity across both phases) into
 ``/tmp``. Run 2 moves it to a *renamed* file under ``/var/tmp`` with mode
-``0644``. Both directories exist on every host and are writable by any login
-user, so the example depends on no account's home directory existing and
-nothing here is elevated; for a root-owned destination such as ``/etc`` the
-move request would carry ``sudo=True`` (and ``user``/``group`` would name
-the owning account); for whole-content root-owned writes ``files.install``
-covers the same ground in one deploy (see ``files_install.py``).
+``0644``. A cleanup pass then removes any remaining staging file and the moved
+target so the host is left as found. Both directories exist on every host and
+are writable by any login user, so the example depends on no account's home
+directory existing and nothing here is elevated; for a root-owned destination
+such as ``/etc`` the move request would carry ``sudo=True`` (and
+``user``/``group`` would name the owning account); for whole-content root-owned
+writes ``files.install`` covers the same ground in one deploy (see
+``files_install.py``).
 
 No ``when`` guard is carried here: the deploy needs no OS-family eligibility
 check, because every step is family-neutral -- an unprivileged scp staging
@@ -46,12 +48,17 @@ the inventory (``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"``), and plan and log
 show a real command (or "no change") in each host's lockstep slot instead of a
 ``[skipped: when guard ...]`` line.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses only ``files.put``, ``files.move`` and ``files.file`` and does
+not provision anything itself. The inventory path is given by ``--inventory``
+(e.g. ``inventory.json``); edit that file to target your machines. ``--check``
+stops after the first dry plan; a real run applies both runs and then removes
+the staged and moved files in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_move.py
+    uv run python examples/modules/files/files_move.py --inventory inventory.json
 """
 
 import asyncio
@@ -75,6 +82,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The payload, created once on the control machine: a stream, never a local
 # path. The same object is passed to put in every phase, so the prepare and
@@ -111,11 +126,31 @@ def install(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove any remaining staging file and the moved target."""
+    yield op(
+        files.file,
+        name="Remove staged payload (cleanup)",
+        path=STAGED,
+        present=False,
+    )
+    yield op(
+        files.file,
+        name="Remove moved target (cleanup)",
+        path=DEST,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Run 1: --dry plan, then the real staging transfer.
@@ -123,21 +158,35 @@ async def main() -> None:
         print("== Run 1 plan: stage payload (--dry) ==")
         print(format_plan(plans))
 
-        plans, report, _hosts = await run(inventory, stage)
-        print("\n== Run 1 log: stage payload ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Run 2: the source now really exists, so the move's validation
-        # passes in the prepare phase too. --dry first, then the real move.
-        plans, _, _hosts = await run(inventory, install, dry=True)
-        print("\n== Run 2 plan: move payload (--dry) ==")
-        print(format_plan(plans))
+        ok = False
+        try:
+            plans, report, _hosts = await run(inventory, stage)
+            print("\n== Run 1 log: stage payload ==")
+            assert report is not None
+            print(format_log(report))
 
-        plans, report, _hosts = await run(inventory, install)
-        print("\n== Run 2 log: move payload ==")
-        assert report is not None
-        print(format_log(report))
+            # Run 2: the source now really exists, so the move's validation
+            # passes in the prepare phase too. --dry first, then the real move.
+            plans, _, _hosts = await run(inventory, install, dry=True)
+            print("\n== Run 2 plan: move payload (--dry) ==")
+            print(format_plan(plans))
+
+            plans, report, _hosts = await run(inventory, install)
+            print("\n== Run 2 log: move payload ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the example files ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

@@ -6,11 +6,11 @@
 This is a *usage* example, not part of the library. It drives the
 ``files.file`` operation through reemote's two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which
+   is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Write a *deploy generator* that yields ``op(...)`` requests -- the
    ``www`` account and directory prerequisites, then the ``files.file``
    ones. The generator is plain sync code -- it only describes work, it
@@ -55,8 +55,8 @@ are ensured ``755`` ``www:www`` by ``files.directory`` requests: the
 ``File`` fact reads *unprivileged*, so every parent must stay traversable
 by the login user -- a ``750`` web root would hide the file from the fact
 and every run would plan a re-create. The marker lives in ``/tmp``,
-writable by any login user, so its removal needs no elevation.
-the baseline also offers ``force``/``force_backup`` here; reemote keeps ``force`` (a
+writable by any login user, so its removal needs no elevation. The baseline
+also offers ``force``/``force_backup`` here; reemote keeps ``force`` (a
 non-file is removed with ``rm -rf`` and recreated; without it such a path
 raises ``ValueError``) but deliberately drops the timestamped backup ``mv``,
 whose ``datetime.now()`` would differ between the phases. The ``touch``
@@ -81,13 +81,21 @@ host -- which ships that binary beside Debian's ``addgroup`` -- still gets the
 shadow ``groupadd`` it wants (issue #89). Every other request is
 family-neutral shell text, so the same deploy runs on every host in the
 inventory, and plan and log show a real command (or "no change") in each host's
-lockstep slot instead of a ``[skipped: when guard ...]`` line. The inventory is
-read from ``inventory.json`` in the current working directory; edit it there to
-target your machines.
+lockstep slot instead of a ``[skipped: when guard ...]`` line. A cleanup pass
+removes the config file, its directories and the ``www`` account so the shared
+host is left as found.
+
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses ``server.group``, ``server.user``, ``files.directory`` and
+``files.file`` and does not provision anything itself. The inventory path is
+given by ``--inventory`` (e.g. ``inventory.json``); edit that file to target
+your machines. ``--check`` stops after the dry plan; a real run applies the
+deploy and then removes the demo artifacts in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_op_file.py
+    uv run python examples/modules/files/files_op_file.py --inventory inventory.json
 """
 
 import asyncio
@@ -111,6 +119,14 @@ from reemote import (
     server,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The configuration file to ensure: a root-owned path and ownership, so the
 # requests are elevated. The ``www`` owner is provisioned by the deploy's
@@ -220,11 +236,61 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the demo config, its directories and the www account."""
+    become = privilege_kwargs(host.family)
+    yield op(
+        files.file,
+        name="Remove app config (cleanup)",
+        path=CONFIG_PATH,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.directory,
+        name="Remove conf.d dir (cleanup)",
+        path=CONF_DIR,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.directory,
+        name="Remove web root (cleanup)",
+        path=WEB_DIR,
+        present=False,
+        **become,
+    )
+    yield op(
+        server.user,
+        name="Remove www user (cleanup)",
+        user="www",
+        present=False,
+        **become,
+    )
+    yield op(
+        server.group,
+        name="Remove www group (cleanup)",
+        group="www",
+        present=False,
+        **become,
+    )
+    yield op(
+        files.file,
+        name="Remove stale marker (cleanup)",
+        path=MARKER_PATH,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The file is still stat'ed over SSH
@@ -234,16 +300,30 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. The account
-        # steps create www when missing and the directory steps keep the
-        # chain traversable; the first file request runs touch/chmod/chown
-        # as needed; the second sees the file in the desired state and
-        # reports no change; the last removes the marker only when it is
-        # there.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. The account
+            # steps create www when missing and the directory steps keep the
+            # chain traversable; the first file request runs touch/chmod/chown
+            # as needed; the second sees the file in the desired state and
+            # reports no change; the last removes the marker only when it is
+            # there.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the web root and account ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

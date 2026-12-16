@@ -26,7 +26,6 @@ operations, and compose other namespaces for services and software.
         - FindLinks
         - FoundFile
         - Link
-        - LocalSha1
         - Md5File
         - RemoteFileSha1
         - SameFile
@@ -61,7 +60,7 @@ operations, and compose other namespaces for services and software.
 
 `reemote.modules.files.files` combines the file facts and the file operations
 in a single source, so the read side (`FileLink`, `FileExists`,
-`LocalSha1`, `RemoteFileSha1`, `Sha256File`, `Sha384File`, `Md5File`,
+`RemoteFileSha1`, `Sha256File`, `Sha384File`, `Md5File`,
 `SameFile`, `FileContents`, `File`,
 `Directory`, `Link`, `Socket`,
 `FileFlags`, `FindFiles`, `FindDirectories`, `FindLinks`, `FindInFile`,
@@ -79,10 +78,10 @@ A fact is an asynchronous, queryable resource — never yielded by a generator �
 implemented as a `process` coroutine returning the raw value (over asyncssh in
 the real implementation). Read facts through
 [`FactCache.get`][reemote.core.FactCache.get], which is itself a coroutine,
-so results are awaited and cached within a phase step. `LocalSha1` is the
-one fact whose input is not the host: it hashes an IO-like stream on the
-*control* machine — the source `files.put` uploads or the destination
-`files.get` downloads into — which both compare against the remote file's hash.
+so results are awaited and cached within a phase step. There is no
+control-side hash *fact*: `files.put` and `files.get` hash their IO-like
+stream directly on the *control* machine (`hashlib.sha1` in a worker thread)
+and compare it against the remote file's `RemoteFileSha1`.
 
 `File` mirrors the baseline's `files.File`: it guards the path with
 `test -e`/`test -L`, then describes it with GNU `stat -c`, falling back to
@@ -255,7 +254,8 @@ Operations live in namespace modules so a deploy reads `files.link`,
 `files.file`, `files.put`, `files.get`, `files.edit`, `files.install`,
 `files.transform`, `files.ini_option`, `files.htpasswd`,
 `files.move`,
-`files.copy`, `files.directory`, `files.unarchive` and `files.flags`,
+`files.copy`, `files.directory`, `files.unarchive`, `files.download`,
+`files.download_url` and `files.flags`,
 mirroring the baseline's
 API. Every
 operation is an async generator taking an [`OpContext`][reemote.core.OpContext],
@@ -275,10 +275,12 @@ local filename too, a path string is deliberately not supported): put rewinds
 its source before every read, get rewinds and truncates its destination before
 writing and rewinds it again after, and the same object must be passed in both
 phases (request equality compares it by identity). Idempotence is content-based
-in both directions: `files.put` compares the source's `LocalSha1` against the
-remote file's `RemoteFileSha1` and uploads only on a mismatch, while
+in both directions: `files.put` compares the source's sha1 (computed on the
+control machine) against the remote file's `RemoteFileSha1` and uploads only on
+a mismatch, while
 `files.get` compares the remote file's `RemoteFileSha1` against the
-destination's current `LocalSha1` and downloads only on a mismatch. The baseline's
+destination stream's current content sha1 (computed on the control machine) and
+downloads only on a mismatch. The baseline's
 `files.get` options `add_deploy_dir`, `create_local_dir` and `force` are
 dropped — there is no local path to place, create or force.
 

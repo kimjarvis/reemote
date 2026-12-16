@@ -1,15 +1,38 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision Incus on the demo hosts before the incus examples run.
+"""Provision or deprovision Incus on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for every script under ``examples/modules/incus/``: Incus is
-*not* installed out of the box -- the AlmaLinux 10 demo host answers
-``incus: command not found`` -- and the ``incus`` module deliberately reports a
-missing client as ``CommandNotFoundError`` rather than inventing an empty
-instance list, so each example awaits ``provision_incus`` from this module
-before it reads or mutates any Incus state.
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``incus`` module drives the ``incus`` CLI and deliberately does not
+install it, and a host without the client fails its fact read with
+``CommandNotFoundError``. The module also assumes an initialized daemon and an
+inventory user allowed to reach the admin socket.
+
+The other example scripts in this directory assume Incus is already present on
+their hosts and do not call this script to install it; they only import utility
+functions such as :func:`inventory_parser`, :func:`bridge_blocked` and
+:func:`drop_blocked` from here. Run this script separately to provision the
+hosts before the examples, or to deprovision them afterwards.
+
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions Incus;
+``--present False`` (``-p False``, also accepted as ``-p=False``) uninstalls Incus
+and removes the state this helper created; shared host packages such as
+``epel-release`` are left in place. This script is responsible only
+for installing and uninstalling supporting software, not for undoing changes
+made by the example scripts: each example deletes its own storage pool, network,
+profile or instances when it finishes (the module has no delete operations, so
+those restore passes use an elevated ``Shell`` action).
+
+``--reboot-if-needed`` (valid only with ``--present True``) adds one
+capability-gated recovery step for Alpine: when a host's kernel refuses the
+bridge probe while another installed kernel module tree carries the bridge
+module, the helper regenerates that installed kernel's initramfs (``mkinitfs
+<release>``, because bare ``mkinitfs`` targets the running kernel), reboots the
+host, waits for SSH and a changed boot ID, and loads ``modprobe bridge``. A
+host with a working bridge, or one that cannot gain it by a reboot, is left
+untouched; the flag is off by default.
 
 Provisioning is the reemote equivalent of these shell commands::
 
@@ -22,8 +45,12 @@ Provisioning is the reemote equivalent of these shell commands::
     sudo systemctl enable --now incus                   # Ubuntu and RedHat
     sudo apk add incus incus-client incus-openrc        # Alpine only
     sudo rc-update add incusd default; rc-service incusd start
+    doas mkinitfs <installed-kernel-release>            # Alpine, --reboot-if-needed
+    doas reboot                                        # only if bridge is still missing
+    # wait for SSH and a new boot ID, then:
+    doas modprobe bridge                               # Alpine, after that reboot
     incus storage list --format json                    # both: initialized?
-    ip link add reemote-br-probe type bridge            # when not: bridge-capable?
+    ip link add reemote-brprobe type bridge             # when not: bridge-capable?
     sudo incus admin init --minimal                     # only when it is
     sudo incus storage create default dir               # only when it is not
     incus profile device add default root ...           # only where the profile stayed empty
@@ -31,6 +58,22 @@ Provisioning is the reemote equivalent of these shell commands::
     grep -q '^root:' /etc/subuid || echo 'root:100000:65536' >> /etc/subuid
     grep -q '^root:' /etc/subgid || echo 'root:100000:65536' >> /etc/subgid
     sudo systemctl restart incus                        # only when a line was added
+
+Deprovisioning removes the installation in the opposite order (leaving shared
+packages such as ``epel-release`` in place)::
+
+    sudo/doas sh -c 'gpasswd -d <login user> <socket group>'  # the grant
+    sudo systemctl disable --now incus            # Ubuntu and RedHat units
+    doas rc-service incusd stop && doas rc-update del incusd    # Alpine
+    sudo dnf -y remove incus incus-client                       # RedHat; keeps epel-release
+    sudo rm /etc/yum.repos.d/neelc_incus.repo     # the Copr repo file
+    doas apk delete incus incus-client incus-openrc             # Alpine
+    sudo apt-get purge -y incus incus-client      # Ubuntu
+    sudo rm -f /etc/apt/sources.list.d/zabbly-incus-stable.sources  # pre-noble Ubuntu
+    sudo rm -f /etc/apt/keyrings/zabbly-incus-stable.asc  # its keyring
+    sudo sh -c "sed -i '/^root:100000:65536$/d' /etc/subuid /etc/subgid"
+    sudo rm -rf /var/lib/incus        # after killing stray monitors and unmounting
+    sudo ip link delete incusbr0      # any leftover incusbr* kernel bridge link
 
 Every family ships the same two package names -- the daemon (``incus``) and the
 CLI (``incus-client``) -- so one :data:`INCUS_PACKAGES` tuple drives ``apt``,
@@ -124,16 +167,50 @@ host whether its kernel can create a bridge device at all, and
 lines plus a surviving inventory, so the incapable demo guest skips cleanly
 instead of failing rows that are nothing but the host's limitation.
 
-The steps are scoped to the three families in :data:`INCUS_FAMILIES`, and
+Teardown walks the same steps back in reverse: the group grant is revoked
+first (the user comes from the inventory exactly as the grant did, the group is
+read off the surviving socket exactly as the grant read it, and a membership
+guard keeps a host that was never granted a no-op), then the daemon is stopped
+and disabled -- ``systemd.service`` on the two sudo families,
+``openrc.service`` with the ``incusd`` name on Alpine -- then the family's
+packages and any vendor repository the deploy wrote are removed -- the
+``neelc_incus`` Copr file on RedHat (with ``dnf.repo(present=False)``; the shared
+``epel-release`` package is left in place) or, on a pre-noble Ubuntu host,
+the Zabbly sources file and its managed keyring (with
+``apt.sources_file(present=False)``). The exact ``root:100000:65536`` lines the
+idmap step appended, recorded in :data:`IDMAP_MARKER`, are dropped from
+``/etc/subuid`` and ``/etc/subgid``; a pre-existing ``root`` range is left
+alone. The
+``/var/lib/incus`` tree is what the ``--minimal`` init created and no package
+transaction is guaranteed to take it back, so one guarded elevated action
+removes it last -- first killing any container monitor still attached to the
+tree (the bracket in the pattern keeps ``pkill -f`` from matching this very
+shell), then lazily unmounting every mount under it (``guestapi``,
+``shmounts`` and the per-instance ``devices`` bind mounts) before the recursive
+delete. Leftover ``incusbr*`` kernel bridge links are deleted in the same
+action: the init creates the bridge netdev, and removing the state tree does
+not take it down, so a stale ``incusbr0`` would make the next init allocate
+``incusbr1`` instead. Every removal is fact-gated, so a host that was never
+provisioned is left unchanged. The profile root-device repair needs no undoing of
+its own: the device lives in the state tree the last action removes. Deleting
+instances is not part of teardown -- instances are example residue, so each
+example's own restore pass deletes the resources it created.
+
+The steps are scoped to the three families in :data:`SUPPORTED_FAMILIES`, and
 :data:`PROVISIONERS` is the only route to a connection: an inventory entry whose
 ``family`` has no table entry is never materialized, never contacted and never
 sent an ``incus`` command. Because all three are covered, an example may deploy
 to every host of a demo inventory without a ``when`` guard of its own.
 
-The module is importable (``from provision_incus import provision_incus``) and
-also runnable on its own to provision the hosts without running an example::
+The module is importable (``from provision_incus import provision_incus``) and a
+standalone program. Pass the inventory file with ``--inventory`` (``-i``) and
+the desired state with ``--present`` (``-p``), for example::
 
-    uv run python examples/modules/incus/provision_incus.py
+    uv run python examples/modules/incus/provision_incus.py --inventory inventory.json --present True
+
+Use ``--present False`` to deprovision Incus again. Add ``--reboot-if-needed``
+to the provisioning command to allow the capability-gated Alpine kernel reboot
+described above.
 
 The basename is deliberately ``provision_incus.py`` rather than ``install.py``
 or ``provision.py``: the flatpak and server example directories already own those
@@ -142,6 +219,7 @@ process, where a reused basename would resolve ``from ... import`` against the
 wrong directory's cached helper.
 """
 
+import argparse
 import asyncio
 import json
 import shlex
@@ -152,6 +230,7 @@ from typing import Any
 
 from reemote import (
     CommandError,
+    ConnectionTimeoutError,
     Host,
     HostConnectionError,
     InventoryError,
@@ -159,6 +238,7 @@ from reemote import (
     PrivilegeError,
     Shell,
     StageItem,
+    WaitForConnection,
     apk,
     apt,
     dnf,
@@ -176,7 +256,7 @@ from reemote import (
 
 # The families Incus reaches on the demo inventory: the archive/repository
 # packages named above exist in all three. Any other family is left alone.
-INCUS_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 # The daemon and the client, spelled identically in the Ubuntu archive, the
 # Copr repository Enterprise Linux uses and Alpine's community repository.
@@ -313,6 +393,12 @@ PROFILE_ROOT_ADD_COMMAND = (
 IDMAP_USER = "root"
 IDMAP_RANGE = "100000:65536"
 
+# Records which shadow files ``_idmap_command`` appended a root range to, so
+# teardown removes only the helper's own lines and preserves a range that was
+# already present before provisioning. The marker is removed by the matching
+# teardown command.
+IDMAP_MARKER = "/var/lib/reemote-incus-idmap"
+
 # The command that restarts the daemon so it re-reads the two shadow files after
 # a range is appended -- systemd on Ubuntu and RedHat, OpenRC on Alpine. Kept per
 # family just like :data:`STARTERS`, using the same unit/service names.
@@ -366,7 +452,7 @@ def is_systemd_host(host: Host) -> bool:
 
 
 def is_supported(host: Host) -> bool:
-    """``when`` guard: the host runs a family :data:`INCUS_FAMILIES` covers.
+    """``when`` guard: the host runs a family :data:`SUPPORTED_FAMILIES` covers.
 
     Composes the three single-family guards, so it still reads only static
     inventory data inside a stable module-level function. It matches
@@ -622,6 +708,35 @@ ESCALATORS: dict[str, dict[str, bool]] = {
 }
 
 
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the incus examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
+
+
 def _login_user(entry: dict[str, Any]) -> str:
     """The SSH user an inventory entry connects as -- the one to grant."""
     return str(entry["connection"]["username"])
@@ -765,18 +880,22 @@ def _idmap_command(family: str) -> str:
     Each shadow file gets a ``root:`` line only where it has none, and the daemon
     is restarted only when a line was actually written -- so a converged host
     runs the two ``grep`` reads, changes nothing and never bounces a running
-    daemon. The body is a compound script, so it is wrapped in ``sh -c`` exactly
+    daemon. Each file changed this way is recorded in :data:`IDMAP_MARKER`, so
+    teardown can distinguish a range this helper added from one that predated
+    it. The body is a compound script, so it is wrapped in ``sh -c`` exactly
     as :class:`reemote.Script` wraps its own before the :class:`reemote.Shell`
     action elevates the whole thing with a single ``sudo``/``doas``.
     """
     pattern = shlex.quote(f"^{IDMAP_USER}:")
     line = shlex.quote(f"{IDMAP_USER}:{IDMAP_RANGE}")
+    marker = shlex.quote(IDMAP_MARKER)
     restart = IDMAP_RESTARTERS[family]
     body = (
         "changed=0; "
         "for f in /etc/subuid /etc/subgid; do "
         f"if ! grep -q {pattern} \"$f\"; then "
-        f"echo {line} >> \"$f\"; changed=1; fi; "
+        f"echo {line} >> \"$f\"; changed=1; "
+        f"grep -qxF \"$f\" {marker} 2>/dev/null || echo \"$f\" >> {marker}; fi; "
         "done; "
         f"if [ \"$changed\" = 1 ]; then {restart}; fi"
     )
@@ -798,6 +917,43 @@ async def _ensure_idmap(entries: list[dict[str, Any]], family: str) -> None:
     so a host that already has the range is left running untouched.
     """
     await _run_shell(entries, _idmap_command(family), ESCALATORS[family])
+
+
+def _unmap_command() -> str:
+    """One elevated ``sh -c`` body that drops the root subid lines again.
+
+    Only files recorded in :data:`IDMAP_MARKER` by :func:`_idmap_command` are
+    considered, and only the exact ``root:100000:65536`` line is removed from a
+    file that still carries it, so a host that never carried it -- or whose
+    ``root:`` range predated provisioning -- is left untouched. The marker is
+    removed after processing. The filtered text is written back through the
+    original file (``cat``) rather than moved over it, so the file keeps its
+    inode, mode and ownership.
+    """
+    line = shlex.quote(f"{IDMAP_USER}:{IDMAP_RANGE}")
+    marker = shlex.quote(IDMAP_MARKER)
+    body = (
+        f"if [ -f {marker} ]; then "
+        "for f in /etc/subuid /etc/subgid; do "
+        f"if grep -qxF \"$f\" {marker} && [ -f \"$f\" ] && grep -qxF {line} \"$f\"; then "
+        f"grep -vxF {line} \"$f\" > \"$f.reemote-tmp\"; "
+        "cat \"$f.reemote-tmp\" > \"$f\"; rm -f \"$f.reemote-tmp\"; fi; "
+        "done; "
+        f"rm -f {marker}; "
+        "fi"
+    )
+    return f"sh -c {shlex.quote(body)}"
+
+
+async def _remove_idmap(entries: list[dict[str, Any]], family: str) -> None:
+    """Take back the ``root`` subordinate-ID lines the provisioner appended.
+
+    The teardown mirror of :func:`_ensure_idmap`. The daemon is already stopped
+    and the packages removed by the time this runs, so no restart is needed;
+    only the exact lines the provisioning half recorded in :data:`IDMAP_MARKER`
+    are dropped.
+    """
+    await _run_shell(entries, _unmap_command(), ESCALATORS[family])
 
 
 async def _split_ubuntu_by_major(
@@ -865,11 +1021,13 @@ async def _split_redhat_by_major(
     return el10, el9
 
 
-async def provision_incus(inventory: list[dict[str, Any]]) -> None:
+async def provision_incus(
+    inventory: list[dict[str, Any]], *, reboot_if_needed: bool = False
+) -> None:
     """Install, start and initialize Incus on every supported inventory host.
 
-    The shared prerequisite every incus example awaits before its own gather or
-    deploy. Scoped to :data:`INCUS_FAMILIES`: the inventory is split by family
+    The shared prerequisite every incus example assumes has already run. Scoped
+    to :data:`SUPPORTED_FAMILIES`: the inventory is split by family
     before anything is contacted, so a host of another family is never
     materialized. Per supported family the barriers, in order, are:
 
@@ -880,19 +1038,27 @@ async def provision_incus(inventory: list[dict[str, Any]]) -> None:
        and an EL10 host the ``rhel+epel-10`` one;
     2. the service deploy (:data:`STARTERS`), a separate ``run`` because a
        deploy's facts are read before any of its commands execute;
-    3. the probe-gated ``incus admin init --minimal`` shell step -- or, on a
+    3. with ``reboot_if_needed=True``, an Alpine host whose running kernel
+       cannot create bridge devices while another installed kernel module tree
+       carries the bridge module is recovered before initialization: the
+       initramfs for that installed kernel is regenerated with ``mkinitfs
+       <release>``, the host is rebooted, and the helper waits for SSH and a
+       changed boot ID before loading ``modprobe bridge``. The gate is the
+       bridge probe plus the module-tree check, so a capable host or a kernel
+       that cannot gain bridge support by rebooting is left alone;
+    4. the probe-gated ``incus admin init --minimal`` shell step -- or, on a
        host whose kernel refuses bridge devices, its pool-only stand-in
        (neither runs where the pool probe already sees a configured daemon);
-    4. the half-init repair: the ``default`` profile's root device, added only
+    5. the half-init repair: the ``default`` profile's root device, added only
        where the init seeded a pool but never reached the profile;
-    5. the ``usermod -aG`` grant of the admin socket's group that the examples'
+    6. the ``usermod -aG`` grant of the admin socket's group that the examples'
        unprivileged fact reads need for socket access;
-    6. the ``root`` subordinate-ID range (with a guarded daemon restart) that
+    7. the ``root`` subordinate-ID range (with a guarded daemon restart) that
        ``incus launch`` needs to build a container's user namespace.
 
-    Returns nothing and prints nothing -- it is a pure helper; the caller (an
-    example's ``main`` or this module's) owns the output. With no supported host
-    in the inventory this is a no-op. A non-zero shell exit or a failed
+    Returns nothing and prints nothing -- it is a pure helper; the caller (this
+    module's ``main`` or the article harness) owns the output. With no supported
+    host in the inventory this is a no-op. A non-zero shell exit or a failed
     transaction raises ``CommandError`` naming the host; an unreachable host or
     a rejected credential raises ``HostConnectionError`` / ``PrivilegeError``.
     """
@@ -921,20 +1087,251 @@ async def provision_incus(inventory: list[dict[str, Any]]) -> None:
         else:
             await run(entries, deploy)
         await run(entries, STARTERS[family])
+        if reboot_if_needed and family == "Alpine":
+            await _reboot_alpine_if_needed(entries)
         await _init_daemon(entries, family)
         await _ensure_default_profile(entries, family)
         await _grant_group(entries, family)
         await _ensure_idmap(entries, family)
 
 
+# The daemon's initialized state: created by the provisioner's ``incus admin
+# init --minimal``, owned by no package guarantee. Guarded on existence. A
+# container that outlived the daemon keeps the tree busy from inside it and
+# squats on the instance's cgroup path, so its monitor is killed unconditionally
+# first -- an already-purged host has no tree left to guard on but still holds the
+# orphan, which is what poisons the next launch; the ``[l]xc`` bracket stops the
+# pattern from matching this very shell, whose command line also names the path.
+# Then every mount under the tree (``guestapi``, ``shmounts`` and the per-instance
+# ``devices`` bind mounts) is detached deepest-first (the ``sort -r``) before the
+# delete; dropping umount's stderr keeps a host that never launched an instance a
+# pure no-op delete. The daemon's bridge netdevs (``incusbr*``) live in the
+# kernel rather than under the tree, so each one that is still a bridge link is
+# deleted after the tree; the sysfs guard keeps the glob a no-op when none is
+# left and prevents deleting a non-bridge interface that happens to match. A
+# failed delete is recorded and exits non-zero so it surfaces as a CommandError
+# instead of reporting the host clean with the link still there.
+MONITOR_KILL_COMMAND = 'pkill -f "[l]xc monitor.*/var/lib/incus" || true'
+DATA_CLEANUP_COMMAND = (
+    "sh -c '"
+    f"{MONITOR_KILL_COMMAND}; "
+    "if [ -d /var/lib/incus ]; then "
+    'findmnt -rno TARGET | grep "^/var/lib/incus" | sort -r '
+    "| xargs -r -n1 umount -l 2>/dev/null; "
+    "rm -rf /var/lib/incus; fi; "
+    "rc=0; "
+    "for b in /sys/class/net/incusbr*; do "
+    '[ -d "$b/bridge" ] || continue; '
+    'if ! ip link delete "${b##*/}"; then rc=1; fi; '
+    "done; exit \"$rc\"'"
+)
+
+
+def unstart_systemd(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the ``incus`` unit the starter pass enabled."""
+    yield op(
+        systemd.service,
+        name="Stop and disable Incus",
+        service=SERVICE_NAME,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+
+
+def unstart_openrc(host: Host) -> Generator[OperationRequest]:
+    """Alpine's mirror: stop and del the ``incusd`` OpenRC service."""
+    yield op(
+        openrc.service,
+        name="Stop and disable Incus",
+        service=OPENRC_SERVICE_NAME,
+        running=False,
+        enabled=False,
+        doas=True,
+    )
+
+
+def remove_incus_apt(host: Host) -> Generator[OperationRequest]:
+    """Ubuntu: purge the daemon and client debs, then the Zabbly repo file.
+
+    The archive hosts never wrote a vendor repository, so the
+    ``apt.sources_file`` removal is a no-op there; on a pre-noble host it takes
+    back the deb822 sources file and the keyring URL ``signed_by`` installed,
+    both gated on existence and without fetching. The purge runs first so apt
+    still has the repository configured if package removal needs it.
+    """
+    yield op(
+        apt.packages,
+        name="Remove Incus",
+        packages=INCUS_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+    yield op(
+        apt.sources_file,
+        name="Remove the Incus repository",
+        filename=ZABBLY_FILENAME,
+        signed_by=ZABBLY_KEY_URL,
+        present=False,
+        update_cache=True,
+        sudo=True,
+    )
+
+
+def remove_incus_dnf(host: Host) -> Generator[OperationRequest]:
+    """RedHat: remove the RPMs, then the Copr file.
+
+    One ``dnf.packages`` request for the daemon and client, then ``dnf.repo``
+    with ``present=False`` takes back ``/etc/yum.repos.d/neelc_incus.repo`` --
+    the residue item issue #107 lists. Both fact-gated, both elevated. The
+    shared ``epel-release`` package is deliberately left in place: it is a
+    distribution repository package other tools rely on, and the deploy installs
+    it only when absent.
+    """
+    yield op(
+        dnf.packages,
+        name="Remove Incus",
+        packages=INCUS_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        dnf.repo,
+        name="Remove the Incus Copr repository",
+        src=COPR_REPO_ID,
+        present=False,
+        sudo=True,
+    )
+
+
+def remove_incus_apk(host: Host) -> Generator[OperationRequest]:
+    """Alpine: delete all three apks, the OpenRC scripts included."""
+    yield op(
+        apk.packages,
+        name="Remove Incus",
+        packages=ALPINE_PACKAGES,
+        present=False,
+        doas=True,
+    )
+
+
+# Per family: package teardown and the service-units deploy that must precede
+# it, keyed exactly like the provisioner's tables.
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": remove_incus_apt,
+    "RedHat": remove_incus_dnf,
+    "Alpine": remove_incus_apk,
+}
+
+STOPPERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": unstart_systemd,
+    "RedHat": unstart_systemd,
+    "Alpine": unstart_openrc,
+}
+
+
+async def _revoke_group(entries: list[dict[str, Any]], family: str) -> None:
+    """Drop each host's SSH login user out of the admin group again.
+
+    The mirror of ``_grant_group``: grouped by login user so one revoke serves
+    every host sharing it, escalated the family's own way. The group is read
+    off the surviving admin socket exactly as the grant read it -- Alpine's is
+    ``incus``, not ``incus-admin`` -- falling back to :data:`ADMIN_GROUP` where
+    no socket is left to stat (a teardown after an already-removed package is a
+    no-op there, because the fallback name has no membership to undo either).
+    The command is ``gpasswd -d`` rather than ``usermod -rG``, the form
+    ``examples/roles/docker.py`` already uses, because shadow-utils only grew
+    ``-r`` after 4.8.1 -- Ubuntu 22.04's ``usermod`` answers ``invalid option
+    -- 'r'`` and exits 2, the same usage failure that is indistinguishable from
+    "not a member". The guard therefore tests *membership* (``id -nG``) instead
+    of the group's existence, so a host whose user was never granted sends
+    nothing and a host that was gets a real removal.
+    """
+    escalate = ESCALATORS[family]
+    by_user: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        by_user.setdefault(_login_user(entry), []).append(entry)
+    for username, owned in by_user.items():
+        quoted = shlex.quote(username)
+        body = (
+            'grp=""; '
+            f"for s in {' '.join(ADMIN_SOCKETS)}; do "
+            'if [ -S "$s" ]; then grp=$(stat -c %G "$s"); break; fi; '
+            "done; "
+            f"grp=${{grp:-{ADMIN_GROUP}}}; "
+            f"if id -nG {quoted} 2>/dev/null | grep -qw \"$grp\"; then "
+            f'gpasswd -d {quoted} "$grp"; fi'
+        )
+        command = f"sh -c {shlex.quote(body)}"
+        await _run_shell(owned, command, escalate)
+
+
+async def deprovision_incus(inventory: list[dict[str, Any]]) -> None:
+    """Tear the Incus stack back down on every supported inventory host.
+
+    The mirror of ``provision_incus`` in reverse: revoke the group grant, stop
+    and disable the service, remove the family's packages and vendor repo file,
+    drop the root subid lines it recorded, then the guarded daemon-data cleanup
+    including any leftover ``incusbr*`` kernel bridge links. Unknown families are
+    never contacted.
+    Instances are example residue and are deleted by each example's own restore
+    pass, never here. Same error contract as the provisioner: typed
+    transport/escalation/transaction errors naming the host.
+    """
+    for family, stop_deploy in STOPPERS.items():  # same family keys as DEPROVISIONERS
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if not entries:
+            continue
+        await _revoke_group(entries, family)
+        await run(entries, stop_deploy)
+        await run(entries, DEPROVISIONERS[family])
+
+    for family, flags in ESCALATORS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if not entries:
+            continue
+        await _remove_idmap(entries, family)
+        await _run_shell(entries, DATA_CLEANUP_COMMAND, flags)
+
+
 # Asked the way Incus will ask it later: can this kernel create a bridge
 # netdev at all? The probe makes one and deletes it again, so a capable host
 # ends exactly where it began and an incapable one never gets past the
 # refusal -- which, on the bridge-less demo guest, arrives as ``Operation not
-# permitted`` even for root, with no ``bridge`` module to load.
+# permitted`` even for root, with no ``bridge`` module to load. The interface
+# name stays within Linux's 15-character IFNAMSIZ limit (16 with NUL); a longer
+# name is itself rejected by the kernel as an invalid attribute, which would
+# make every capable host look bridge-blocked.
 BRIDGE_PROBE_COMMAND = (
-    "sh -c 'ip link add reemote-br-probe type bridge"
-    " && ip link delete reemote-br-probe'"
+    "sh -c 'ip link add reemote-brprobe type bridge"
+    " && ip link delete reemote-brprobe'"
+)
+
+# Reboot sequencing for the optional Alpine kernel recovery. ``mkinitfs`` with
+# no kernel argument builds an initramfs for ``uname -r`` -- the old running
+# kernel after an in-place ``linux-virt`` upgrade -- so the helper first reads
+# the installed kernel release whose module tree carries ``bridge.ko*`` and
+# passes that release explicitly. ``BRIDGE_REBOOT_KERNEL_COMMAND`` prints that
+# release, or nothing when the running module tree already carries bridge (or
+# no other tree does), which is the capability gate.
+BOOT_ID_COMMAND = "cat /proc/sys/kernel/random/boot_id"
+REBOOT_COMMAND = "reboot"
+REBOOT_TIMEOUT = 300.0
+REBOOT_RETRY = 5.0
+BRIDGE_REBOOT_KERNEL_COMMAND = (
+    "sh -c 'running=$(uname -r); "
+    "has_running=no; "
+    'for m in /lib/modules/"$running"/kernel/net/bridge/bridge.ko*; do '
+    '[ -e "$m" ] && has_running=yes; done; '
+    "target=; "
+    'if [ "$has_running" = no ]; then '
+    "for m in /lib/modules/*/kernel/net/bridge/bridge.ko*; do "
+    '[ -e "$m" ] || continue; '
+    'd=$(dirname "$m"); k=${d#/lib/modules/}; '
+    "k=${k%/kernel/net/bridge}; "
+    'if [ "$k" != "$running" ]; then target=$k; break; fi; done; fi; '
+    "printf %s \"$target\"'"
 )
 
 
@@ -954,9 +1351,12 @@ async def bridge_blocked(inventory: list[dict[str, Any]]) -> dict[str, str]:
         if not entries:
             continue
         hosts = [Host.from_inventory(entry) for entry in entries]
-        results = await gather_action(
-            hosts, Shell, command=BRIDGE_PROBE_COMMAND, **ESCALATORS[family]
-        )
+        try:
+            results = await gather_action(
+                hosts, Shell, command=BRIDGE_PROBE_COMMAND, **ESCALATORS[family]
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
         for entry in entries:
             result = results[entry["host"]]
             if result["exit_status"] != 0:
@@ -964,6 +1364,113 @@ async def bridge_blocked(inventory: list[dict[str, Any]]) -> dict[str, str]:
                 detail = first[0] if first else f"exit {result['exit_status']}"
                 blocked[entry["host"]] = f"no bridge support in the kernel ({detail})"
     return blocked
+
+
+async def _wait_for_new_boot(
+    entries: list[dict[str, Any]], old_boot_ids: dict[str, str]
+) -> None:
+    """Wait until every rebooted host reports a different boot ID."""
+    remaining = set(old_boot_ids)
+    async with asyncio.timeout(REBOOT_TIMEOUT):
+        while remaining:
+            pending = [entry for entry in entries if entry["host"] in remaining]
+            hosts = [Host.from_inventory(entry) for entry in pending]
+            try:
+                results = await gather_action(hosts, Shell, command=BOOT_ID_COMMAND)
+            except HostConnectionError:
+                await asyncio.sleep(REBOOT_RETRY)
+                continue
+            finally:
+                await asyncio.gather(*(host.aclose() for host in hosts))
+            for entry in pending:
+                name = entry["host"]
+                result = results.get(name)
+                if (
+                    result is not None
+                    and result["exit_status"] == 0
+                    and result["stdout"].strip() != old_boot_ids[name]
+                ):
+                    remaining.discard(name)
+            if remaining:
+                await asyncio.sleep(REBOOT_RETRY)
+
+
+async def _reboot_alpine_if_needed(entries: list[dict[str, Any]]) -> None:
+    """Reboot Alpine hosts whose running kernel lacks a bridge module it has installed.
+
+    Capability-gated at two points: the host must already have failed the
+    bridge probe, and a different installed ``/lib/modules`` tree must carry
+    ``bridge.ko*`` while the running tree does not (see
+    :data:`BRIDGE_REBOOT_KERNEL_COMMAND`). Only then is the installed kernel's
+    initramfs regenerated explicitly -- bare ``mkinitfs`` would target the old
+    running kernel -- before the reboot, after which the helper waits for SSH
+    and a changed boot ID and loads ``modprobe bridge``. A host that simply has
+    no bridge module anywhere is left for the bridge-less provisioning lane.
+    """
+    if not entries:
+        return
+    blocked = await bridge_blocked(entries)
+    candidates = [entry for entry in entries if entry["host"] in blocked]
+    if not candidates:
+        return
+    escalate = ESCALATORS["Alpine"]
+    hosts = [Host.from_inventory(entry) for entry in candidates]
+    try:
+        probes = await gather_action(
+            hosts, Shell, command=BRIDGE_REBOOT_KERNEL_COMMAND, **escalate
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    kernels: dict[str, str] = {}
+    for entry in candidates:
+        result = probes[entry["host"]]
+        kernel = result["stdout"].strip()
+        if result["exit_status"] == 0 and kernel:
+            kernels[entry["host"]] = kernel
+    reboot_entries = [entry for entry in candidates if entry["host"] in kernels]
+    if not reboot_entries:
+        return
+    by_kernel: dict[str, list[dict[str, Any]]] = {}
+    for entry in reboot_entries:
+        by_kernel.setdefault(kernels[entry["host"]], []).append(entry)
+    for kernel, group in by_kernel.items():
+        await _run_shell(group, f"mkinitfs {shlex.quote(kernel)}", escalate)
+    boot_hosts = [Host.from_inventory(entry) for entry in reboot_entries]
+    try:
+        ids = await gather_action(boot_hosts, Shell, command=BOOT_ID_COMMAND)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in boot_hosts))
+    old_boot_ids = {
+        entry["host"]: ids[entry["host"]]["stdout"].strip()
+        for entry in reboot_entries
+    }
+    reboot_hosts = [Host.from_inventory(entry) for entry in reboot_entries]
+    try:
+        try:
+            results = await gather_action(
+                reboot_hosts, Shell, command=REBOOT_COMMAND, **escalate
+            )
+        except HostConnectionError:
+            results = {}
+        for name, result in results.items():
+            if result["exit_status"] not in (0, None):
+                raise CommandError(
+                    name, REBOOT_COMMAND, result["exit_status"], result["stderr"]
+                )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in reboot_hosts))
+    wait_hosts = [Host.from_inventory(entry) for entry in reboot_entries]
+    try:
+        await gather_action(
+            wait_hosts,
+            WaitForConnection,
+            timeout=REBOOT_TIMEOUT,
+            retry=REBOOT_RETRY,
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in wait_hosts))
+    await _wait_for_new_boot(reboot_entries, old_boot_ids)
+    await _run_shell(reboot_entries, "modprobe bridge", escalate)
 
 
 def drop_blocked(
@@ -984,9 +1491,29 @@ def drop_blocked(
     return survivors
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether incus should be present (True) or absent (False)",
+    )
+    parser.add_argument(
+        "--reboot-if-needed",
+        action="store_true",
+        help=(
+            "reboot Alpine hosts whose running kernel lacks a bridge module"
+            " present in another installed kernel module tree"
+        ),
+    )
+    args = parser.parse_args(argv)
+    if args.reboot_if_needed and not args.present:
+        parser.error("--reboot-if-needed requires --present True")
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -997,35 +1524,48 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        if not hosts:
-            continue
-        provisioned = True
-        print(f"== Provisioning Incus on the {family} hosts: {', '.join(hosts)} ==")
-    if not provisioned:
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
-            "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family;"
-            " nothing to provision =="
+            "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} incus on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_incus(inventory)
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        if args.present:
+            await provision_incus(inventory, reboot_if_needed=args.reboot_if_needed)
+        else:
+            await deprovision_incus(inventory)
+    except (
+        CommandError,
+        ConnectionTimeoutError,
+        HostConnectionError,
+        PrivilegeError,
+        TimeoutError,
+    ) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
         # -- no traceback -- and exit non-zero so the failure stays visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Incus ready (the daemon is up, initialized and socket-accessible) ==")
+    if args.present:
+        print("== Incus ready (the daemon is up, initialized and socket-accessible) ==")
+    else:
+        print("== incus removed (Incus packages, configuration and state cleaned) ==")
 
 
 if __name__ == "__main__":

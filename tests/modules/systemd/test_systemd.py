@@ -18,9 +18,9 @@ originals -- ``SystemdUnitProperties``, ``SystemdUnitStatus``, ``SystemdFailedUn
 ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``,
 ``SystemdSystemState`` and ``SystemdDependencies`` (command rendering, pure
 parse over canned realistic output, copy-on-read seam reads and
-``gather_fact`` argument forwarding); and the six original operations --
-``mask``, ``reset_failed``, ``dropin``, ``tmpfiles``, ``sysusers`` and
-``preset`` (descriptor rendering + elevation, idempotence against the seams,
+``gather_fact`` argument forwarding); and the seven original operations --
+``mask``, ``reset_failed``, ``dropin``, ``tmpfiles``, ``sysusers``, ``preset``
+and ``timer`` (descriptor rendering + elevation, idempotence against the seams,
 option branches, seam mutation and the end-to-end plan/apply/dry/lockstep and
 determinism guards), with the private ``_SystemdConfFile`` content fact the
 file operations read. The per-unit/``service`` tests were
@@ -71,6 +71,7 @@ from reemote.modules.systemd.systemd import (
     _load_root_scan,
     _spool_path,
     _SystemdConfFile,
+    _timer_unit_name,
     unit_name,
 )
 from tests.simulated_host import SimulatedHost
@@ -2209,8 +2210,8 @@ def test_systemd_file_install_command_renders_the_elevated_sequence():
 
 def test_spool_path_is_dest_derived_and_lives_in_a_subdir():
     # Same dest -> same spool across both phases; a different dest -> a
-    # different spool, so the three file operations never clobber one
-    # another's upload. The content lands INSIDE a sha1-derived /tmp
+    # different spool, so the file operations never clobber one another's
+    # upload. The content lands INSIDE a sha1-derived /tmp
     # directory, never at the top level of /tmp.
     assert _spool_path(_DROPIN_PATH) == _DROPIN_SPOOL
     assert _spool_path(_DROPIN_PATH) == _spool_path(_DROPIN_PATH)
@@ -2380,6 +2381,7 @@ async def test_reset_failed_mutates_the_services_seam():
 
 
 # --- dropin / tmpfiles / sysusers --------------------------------------------
+# (``timer`` has its own section below.)
 
 _DROPIN_CONTENT = "[Service]\nEnvironment=FOO=bar\n"
 _DROPIN_PATH = "/etc/systemd/system/httpd.service.d/override.conf"
@@ -2387,7 +2389,7 @@ _TMPFILES_CONTENT = "d /run/myapp 0755 root root -\n"
 _TMPFILES_PATH = "/etc/tmpfiles.d/myapp.conf"
 _SYSUSERS_CONTENT = 'u myapp - "My App" /nonexistent /sbin/nologin\n'
 _SYSUSERS_PATH = "/etc/sysusers.d/myapp.conf"
-# The dest-derived spools (and their sha1-derived parent directories) the three
+# The dest-derived spools (and their sha1-derived parent directories) the
 # file operations upload to -- one per managed path, and always inside a /tmp
 # subdirectory rather than at the top level of /tmp.
 _DROPIN_SPOOL = _spool_path(_DROPIN_PATH)
@@ -2671,6 +2673,326 @@ async def test_system_scope_file_operations_reject_global_scope(
         )
 
 
+# --- timer -------------------------------------------------------------------
+
+_TIMER_CONTENT = (
+    "[Unit]\n"
+    "Description=Nightly backup\n"
+    "\n"
+    "[Timer]\n"
+    "OnCalendar=*-*-* 02:00:00\n"
+    "Persistent=true\n"
+    "\n"
+    "[Install]\n"
+    "WantedBy=timers.target\n"
+)
+_TIMER_PATH = "/etc/systemd/system/backup.timer"
+_TIMER_SPOOL = _spool_path(_TIMER_PATH)
+_TIMER_MULTI_CONTENT = (
+    "[Timer]\n"
+    "OnCalendar=Mon..Fri *-*-* 06:00:00\n"
+    "OnCalendar=Sat,Sun *-*-* 12:00:00\n"
+    "Persistent=false\n"
+    "\n"
+    "[Install]\n"
+    "WantedBy=timers.target\n"
+)
+_TIMER_DAILY_CONTENT = (
+    "[Timer]\n"
+    "OnCalendar=daily\n"
+    "Persistent=false\n"
+    "\n"
+    "[Install]\n"
+    "WantedBy=timers.target\n"
+)
+_TIMER_DAILY_PERSISTENT_CONTENT = (
+    "[Timer]\n"
+    "OnCalendar=daily\n"
+    "Persistent=true\n"
+    "\n"
+    "[Install]\n"
+    "WantedBy=timers.target\n"
+)
+
+
+def test_timer_unit_name_normalizes_and_validates():
+    assert _timer_unit_name("backup") == "backup.timer"
+    assert _timer_unit_name("backup.timer") == "backup.timer"
+    assert _timer_unit_name("backup@daily.timer") == "backup@daily.timer"
+    for bad in (
+        "",
+        "backup.service",
+        "dir/backup.timer",
+        "bad name.timer",
+        ".timer",
+    ):
+        with pytest.raises(ValueError):
+            _timer_unit_name(bad)
+
+
+async def test_timer_writes_rendered_unit_then_reloads():
+    host = SimulatedHost(name="h")
+    ctx, commands = await materialize(
+        host,
+        op(
+            systemd.timer,
+            unit="backup",
+            on_calendar="*-*-* 02:00:00",
+            persistent=True,
+            description="Nightly backup",
+        ),
+    )
+    assert ctx.changed
+    assert commands == [
+        SystemdFileUploadCommand(content=_TIMER_CONTENT, dest=_TIMER_SPOOL),
+        SystemdFileInstallCommand(spool=_TIMER_SPOOL, dest=_TIMER_PATH),
+        SystemctlCommand(action="daemon-reload"),
+    ]
+
+
+async def test_timer_tuple_on_calendar_lines_and_persistent_false():
+    host = SimulatedHost(name="h")
+    path = "/etc/systemd/system/cache.timer"
+    spool = _spool_path(path)
+    ctx, commands = await materialize(
+        host,
+        op(
+            systemd.timer,
+            unit="cache.timer",
+            on_calendar=("Mon..Fri *-*-* 06:00:00", "Sat,Sun *-*-* 12:00:00"),
+            persistent=False,
+        ),
+    )
+    assert ctx.changed
+    assert commands == [
+        SystemdFileUploadCommand(content=_TIMER_MULTI_CONTENT, dest=spool),
+        SystemdFileInstallCommand(spool=spool, dest=path),
+        SystemctlCommand(action="daemon-reload"),
+    ]
+
+
+async def test_timer_no_change_when_content_matches():
+    host = SimulatedHost(name="h", remote_files={_TIMER_PATH: _TIMER_CONTENT.encode()})
+    ctx, commands = await materialize(
+        host,
+        op(
+            systemd.timer,
+            unit="backup",
+            on_calendar="*-*-* 02:00:00",
+            persistent=True,
+            description="Nightly backup",
+        ),
+    )
+    assert not ctx.changed
+    assert ctx.reason == f"timer already up to date ({_TIMER_PATH})"
+    assert commands == []
+
+
+async def test_timer_daemon_reload_and_no_block_force_options():
+    host = SimulatedHost(name="h")
+    _ctx, commands = await materialize(
+        host,
+        op(
+            systemd.timer,
+            unit="backup",
+            on_calendar="daily",
+            daemon_reload=False,
+            no_block=True,
+            force=True,
+        ),
+    )
+    assert commands == [
+        SystemdFileUploadCommand(content=_TIMER_DAILY_CONTENT, dest=_TIMER_SPOOL),
+        SystemdFileInstallCommand(spool=_TIMER_SPOOL, dest=_TIMER_PATH),
+    ]
+
+    _ctx, commands = await materialize(
+        host,
+        op(
+            systemd.timer,
+            unit="backup",
+            on_calendar="daily",
+            no_block=True,
+            force=True,
+        ),
+    )
+    assert commands[-1] == SystemctlCommand(
+        action="daemon-reload", no_block=True, force=True
+    )
+    assert command_shell(commands[-1]) == "systemctl --no-block --force daemon-reload"
+
+
+async def test_timer_removes_when_absent_requested():
+    host = SimulatedHost(name="h", remote_files={_TIMER_PATH: _TIMER_CONTENT.encode()})
+    ctx, commands = await materialize(
+        host, op(systemd.timer, unit="backup", present=False)
+    )
+    assert ctx.changed
+    assert ctx.reason == f"timer {_TIMER_PATH} present, will remove"
+    assert commands == [
+        SystemdFileRemoveCommand(path=_TIMER_PATH),
+        SystemctlCommand(action="daemon-reload"),
+    ]
+
+    _ctx, commands = await materialize(
+        host,
+        op(systemd.timer, unit="backup", present=False, daemon_reload=False),
+    )
+    assert commands == [SystemdFileRemoveCommand(path=_TIMER_PATH)]
+
+
+async def test_timer_absent_no_change_when_already_missing():
+    host = SimulatedHost(name="h")
+    ctx, commands = await materialize(
+        host, op(systemd.timer, unit="backup", present=False)
+    )
+    assert not ctx.changed
+    assert ctx.reason == f"timer already absent ({_TIMER_PATH})"
+    assert commands == []
+
+
+async def test_timer_mutates_remote_files_and_is_idempotent():
+    host = SimulatedHost(name="h")
+    request = op(
+        systemd.timer,
+        unit="backup",
+        on_calendar="*-*-* 02:00:00",
+        persistent=True,
+        description="Nightly backup",
+    )
+    _ctx, commands = await materialize(host, request)
+    for command in commands:
+        host.execute_command(command)
+    assert host.remote_files[_TIMER_PATH] == _TIMER_CONTENT.encode()
+    assert _TIMER_SPOOL not in host.remote_files
+    assert _TIMER_PATH in host.existing_files
+
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+    _ctx, commands = await materialize(
+        host, op(systemd.timer, unit="backup", present=False)
+    )
+    for command in commands:
+        host.execute_command(command)
+    assert _TIMER_PATH not in host.remote_files
+
+
+async def test_timer_global_scope_uses_user_unit_tree_without_manager_commands():
+    host = SimulatedHost(name="h")
+    path = "/etc/systemd/user/backup.timer"
+    spool = _spool_path(path)
+    request = op(
+        systemd.timer,
+        unit="backup",
+        on_calendar="daily",
+        global_scope=True,
+    )
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed
+    assert commands == [
+        SystemdFileUploadCommand(content=_TIMER_DAILY_CONTENT, dest=spool),
+        SystemdFileInstallCommand(spool=spool, dest=path),
+    ]
+
+    for command in commands:
+        host.execute_command(command)
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+    ctx, commands = await materialize(
+        host,
+        op(systemd.timer, unit="backup", present=False, global_scope=True),
+    )
+    assert ctx.changed
+    assert commands == [SystemdFileRemoveCommand(path=path)]
+
+
+async def test_timer_global_scope_rejects_daemon_reload():
+    host = SimulatedHost(name="h")
+    with pytest.raises(ValueError, match="global_scope timers cannot chain"):
+        await materialize(
+            host,
+            op(
+                systemd.timer,
+                unit="backup",
+                on_calendar="daily",
+                global_scope=True,
+                daemon_reload=True,
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "manager_scope",
+    [
+        {"user_mode": True},
+        {"machine": "vm"},
+        {"user_name": "alice"},
+    ],
+)
+async def test_timer_global_scope_rejects_manager_scope(manager_scope):
+    host = SimulatedHost(name="h")
+    with pytest.raises(ValueError, match="global_scope cannot be combined"):
+        await materialize(
+            host,
+            op(
+                systemd.timer,
+                unit="backup",
+                on_calendar="daily",
+                global_scope=True,
+                **manager_scope,
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"on_calendar": None},
+        {"on_calendar": ""},
+        {"on_calendar": ("daily", "")},
+        {"on_calendar": "daily\nPersistent=true"},
+        {"on_calendar": "daily\r"},
+        {"on_calendar": "daily\x00"},
+        {"on_calendar": "daily\\"},
+        {"on_calendar": ()},
+        {"on_calendar": "daily", "description": ""},
+        {"on_calendar": "daily", "description": "line\nbreak"},
+        {"on_calendar": "daily", "description": "desc\\"},
+        {"on_calendar": "daily", "unit": "backup.service"},
+        {"on_calendar": "daily", "unit": ""},
+        {"on_calendar": "daily", "unit": "bad/name"},
+    ],
+)
+async def test_timer_rejects_invalid_field_values(options):
+    host = SimulatedHost(name="h")
+    kwargs = {"unit": "backup", **options}
+    with pytest.raises(ValueError):
+        await materialize(host, op(systemd.timer, **kwargs))
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"on_calendar": (1,)},
+        {"on_calendar": 123},
+        {"on_calendar": "daily", "persistent": "yes"},
+        {"on_calendar": "daily", "description": 123},
+        {"on_calendar": "daily", "present": "yes"},
+        {"on_calendar": "daily", "daemon_reload": "yes"},
+        {"on_calendar": "daily", "unit": 123},
+    ],
+)
+async def test_timer_rejects_invalid_field_types(options):
+    host = SimulatedHost(name="h")
+    kwargs = {"unit": "backup", **options}
+    with pytest.raises(TypeError):
+        await materialize(host, op(systemd.timer, **kwargs))
+
+
 # --- preset ------------------------------------------------------------------
 
 
@@ -2831,6 +3153,41 @@ async def test_dropin_branching_on_live_state_raises_determinism_error():
         await run_apply(runtimes, plans=plans)
 
 
+def install_timer(host: Host) -> Generator[OperationRequest]:
+    """The timer deploy: write a daily backup timer, elevated."""
+    yield op(
+        systemd.timer,
+        name="Install backup timer",
+        unit="backup",
+        on_calendar="daily",
+        persistent=True,
+        sudo=True,
+    )
+
+
+async def test_timer_runs_across_hosts_in_lockstep():
+    plans, report, hosts = await run(INVENTORY, install_timer, host_factory=empty_factory)
+    assert [p.changed for p in plans["web1"]] == [True]
+    assert [p.changed for p in plans["web2"]] == [True]
+    assert report is not None
+    assert [e.name for e in report.log] == [
+        "Install backup timer",
+        "Install backup timer",
+    ]
+    log = format_log(report)
+    assert log.count(f"scp <systemd conf> -> {_TIMER_SPOOL}") == 2
+    assert log.count("$ sudo sh -c 'mkdir -p /etc/systemd/system") == 2
+    assert log.count("$ sudo systemctl daemon-reload") == 2
+    for host in hosts:
+        assert host.remote_files[_TIMER_PATH] == (
+            _TIMER_DAILY_PERSISTENT_CONTENT.encode()
+        )
+        assert _TIMER_SPOOL not in host.remote_files
+    for host in hosts:
+        _runtimes, plans2 = await run_prepare([host], install_timer)
+        assert [p.changed for p in plans2[host.name]] == [False]
+
+
 def mask_httpd(host: Host) -> Generator[OperationRequest]:
     """The example deploy: mask httpd, elevated."""
     yield op(systemd.mask, name="Mask httpd", unit="httpd", sudo=True)
@@ -2864,7 +3221,9 @@ def test_phase_d_descriptors_and_operations_exports():
         assert getattr(systemd, descriptor.__name__) is descriptor
         assert getattr(reemote, descriptor.__name__) is descriptor
     # Operations stay namespace-only (never re-exported at the top level).
-    for operation in ("mask", "reset_failed", "dropin", "tmpfiles", "sysusers", "preset"):
+    for operation in (
+        "mask", "reset_failed", "dropin", "tmpfiles", "sysusers", "preset", "timer"
+    ):
         assert operation in systemd.__all__
         assert hasattr(systemd, operation)
         assert operation not in reemote.__all__

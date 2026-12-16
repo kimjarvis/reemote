@@ -36,15 +36,16 @@
 # the ``SystemctlCommand`` descriptor, reading
 # ``SystemdServiceState``/``SystemdServiceEnabled`` for idempotence, and
 # ``daemon_reload`` reloads the daemon -- stateless with no unit (the
-# baseline's contract), gated on ``SystemdNeedDaemonReload`` for one. Six
+# baseline's contract), gated on ``SystemdNeedDaemonReload`` for one. Seven
 # reemote originals widen the control surface: ``mask``/``reset_failed``/
 # ``preset`` (systemctl
-# verbs through ``SystemctlCommand``) and ``dropin``/``tmpfiles``/``sysusers``
-# (root-owned ``/etc`` config writes through the spool-transfer +
+# verbs through ``SystemctlCommand``) and ``dropin``/``tmpfiles``/``sysusers``/
+# ``timer`` (root-owned ``/etc`` config writes through the spool-transfer +
 # elevated-install ``SystemdFileUploadCommand``/``SystemdFileInstallCommand``/
 # ``SystemdFileRemoveCommand`` descriptors plus the ``SystemdTmpfilesCommand``/
 # ``SystemdSysusersCommand`` apply steps, made idempotent by the private
-# in-namespace ``_SystemdConfFile`` content fact). Operations are async
+# in-namespace ``_SystemdConfFile`` content fact; ``timer`` renders its unit
+# file from typed ``on_calendar``/``persistent`` fields). Operations are async
 # generators that receive an ``OpContext``, await facts, set
 # ``ctx.changed``/``ctx.reason`` and yield command descriptors; they never touch
 # the host directly.
@@ -282,7 +283,7 @@ class SystemdServiceState:
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/server/wait_for_httpd.py``.
+        Examples can be found in ``examples/modules/systemd/systemd_service.py``.
     """
 
     # ``None`` means systemd reported nothing for the unit (``systemctl`` is
@@ -357,7 +358,7 @@ class SystemdServiceEnabled:
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/server/wait_for_httpd.py``.
+        Examples can be found in ``examples/modules/systemd/systemd_service.py``.
     """
 
     # The unit's ``UnitFileState`` is read and ``enabled`` or ``static`` count
@@ -2264,12 +2265,14 @@ async def reset_failed(
 
 # --- systemd file operations -------------------------------------------------
 #
-# ``dropin``/``tmpfiles``/``sysusers`` write root-owned config under ``/etc``.
-# They share the spool-transfer + elevated-install pattern (``dnf.repo``):
-# an unprivileged scp spools the content to a dest-derived ``/tmp`` path, then
-# elevated ``sh -c`` installs it ``0644`` and removes the spool. These are
-# ``dropin`` also supports ``global_scope`` (the all-users unit-file tree);
-# ``tmpfiles``/``sysusers`` have no global systemctl scope. None accepts
+# ``dropin``/``tmpfiles``/``sysusers``/``timer`` write root-owned config under
+# ``/etc``. They share the spool-transfer + elevated-install pattern
+# (``dnf.repo``): an unprivileged scp spools the content to a dest-derived
+# ``/tmp`` path, then elevated ``sh -c`` installs it ``0644`` and removes the
+# spool. ``dropin`` and ``timer`` also support ``global_scope`` (the
+# all-users unit-file tree; ``timer`` manages only the file there, since no
+# manager reload can be chained); ``tmpfiles``/``sysusers`` have no global
+# systemctl scope. None accepts
 # ``user_mode``/``machine``/``user_name``, because these paths are the local
 # manager's; per-user config is a ``files.edit`` recipe (documented deviation,
 # avoiding the tilde-expansion seam pitfall). The config file's base name is the
@@ -2282,8 +2285,8 @@ async def reset_failed(
 def _spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool path the systemd file ops upload to.
 
-    ``dropin``, ``tmpfiles`` and ``sysusers`` all spool through the same
-    ``SystemdFileUploadCommand``/``SystemdFileInstallCommand`` pair, so they
+    ``dropin``, ``tmpfiles``, ``sysusers`` and ``timer`` all spool through the
+    same ``SystemdFileUploadCommand``/``SystemdFileInstallCommand`` pair, so they
     share this helper -- one spool per managed file, never two requests
     clobbering one another's upload. The name is derived from the managed
     path (``sha1(dest)[:16]``) rather than fixed, so it stays identical
@@ -2314,8 +2317,8 @@ class _SystemdConfFile:
     seam ``files.FileContents`` does (so a simulated write reads back here),
     and on the real transport runs the same marker-then-``cat`` probe, so an
     existing-but-empty file stays distinguishable from a missing one (None).
-    Not exported: it is an idempotence helper for the three file operations,
-    not part of the public fact surface.
+    Not exported: it is an idempotence helper for the file operations, not part
+    of the public fact surface.
     """
 
     #: Marker printed before the ``cat``'d content, only when ``test -e``
@@ -2388,7 +2391,8 @@ class SystemdFileInstallCommand(Command):
     ``sudo`` prefix would elevate only the first command of the ``&&`` chain
     and leave the cleanup running as the login user, whereas ``sudo sh -c
     '...'`` runs every step as root. The sequence creates the destination
-    directory (``mkdir -p`` -- a drop-in's ``<unit>.d`` may not exist yet),
+    directory (``mkdir -p`` -- a drop-in's ``<unit>.d`` or the all-users user
+    unit tree may not exist yet),
     copies the spooled content over the target file, chmods it ``0644`` and
     removes the whole sha1-derived ``/tmp`` spool directory -- the
     ``DnfRepoInstallCommand`` pattern. All paths are shell-quoted.
@@ -2416,7 +2420,7 @@ class SystemdFileInstallCommand(Command):
 class SystemdFileRemoveCommand(Command):
     """``rm -f <path>``: delete a systemd config file.
 
-    The removal mutation ``dropin``/``tmpfiles``/``sysusers`` yield for
+    The removal mutation ``dropin``/``tmpfiles``/``sysusers``/``timer`` yield for
     ``present=False``, only when the ``_SystemdConfFile`` fact reports the file
     present. ``rm -f`` tolerates an absent path, and deleting under ``/etc``
     needs root, so flag the request ``sudo=True`` (or ``su=True``). The path is
@@ -2816,6 +2820,231 @@ async def sysusers(
     yield SystemdSysusersCommand(path=path)
 
 
+# --- systemd.timer -----------------------------------------------------------
+
+
+def _timer_unit_name(unit: str) -> str:
+    """Normalize a timer name to a validated ``.timer`` unit name."""
+    if not isinstance(unit, str):
+        raise TypeError("unit must be a string")
+    if not unit:
+        raise ValueError("unit must be a non-empty systemd timer unit name")
+    if unit.endswith(".timer"):
+        name = unit
+    elif unit.endswith(_UNIT_SUFFIXES):
+        raise ValueError(f"unit must name a .timer unit, got {unit!r}")
+    else:
+        name = f"{unit}.timer"
+    if not _UNIT_NAME_RE.fullmatch(name):
+        raise ValueError(f"invalid systemd timer unit name: {unit!r}")
+    return name
+
+
+def _single_line(value: str, field: str) -> str:
+    """Validate one rendered unit-file field value without line breaks."""
+    if not isinstance(value, str):
+        raise TypeError(f"{field} must be a string")
+    if any(char in value for char in "\r\n\x00"):
+        raise ValueError(f"{field} must be a single line without NUL bytes")
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError(f"{field} must not be empty")
+    if stripped.endswith("\\"):
+        raise ValueError(f"{field} must not end with a backslash")
+    return stripped
+
+
+def _render_timer(
+    on_calendar: str | tuple[str, ...],
+    persistent: bool,
+    description: str | None,
+) -> str:
+    """Render a [Timer] unit file from its typed fields."""
+    if not isinstance(persistent, bool):
+        raise TypeError("persistent must be a bool")
+    if isinstance(on_calendar, str):
+        calendars = (on_calendar,)
+    elif isinstance(on_calendar, tuple):
+        if not on_calendar:
+            raise ValueError("on_calendar must contain at least one schedule")
+        calendars = on_calendar
+    else:
+        raise TypeError("on_calendar must be a string or a tuple of strings")
+    lines: list[str] = []
+    if description is not None:
+        lines.extend(
+            ["[Unit]", f"Description={_single_line(description, 'description')}", ""]
+        )
+    lines.append("[Timer]")
+    for entry in calendars:
+        if not isinstance(entry, str):
+            raise TypeError("on_calendar entries must be strings")
+        lines.append(f"OnCalendar={_single_line(entry, 'on_calendar')}")
+    lines.append(f"Persistent={'true' if persistent else 'false'}")
+    lines.extend(["", "[Install]", "WantedBy=timers.target", ""])
+    return "\n".join(lines)
+
+
+async def timer(
+    ctx: OpContext,
+    unit: str,
+    on_calendar: str | tuple[str, ...] | None = None,
+    persistent: bool = False,
+    description: str | None = None,
+    present: bool = True,
+    daemon_reload: bool | None = None,
+    no_block: bool = False,
+    force: bool = False,
+    global_scope: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Add/remove/update a systemd ``.timer`` unit file.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        unit (str): The timer unit name (``backup`` gets ``.timer`` appended;
+            an explicit ``.timer`` suffix is kept, any other systemd suffix is
+            rejected).
+        on_calendar (str | tuple[str, ...] | None, optional): The systemd
+            calendar expression, or a tuple of expressions rendered as one
+            ``OnCalendar=`` line each. Required when ``present=True``; ignored
+            when ``present=False``. Defaults to None.
+        persistent (bool, optional): Whether missed runs are caught up after
+            downtime (``Persistent=true`` or ``Persistent=false``). Defaults
+            to False.
+        description (str | None, optional): Optional single-line ``[Unit]``
+            ``Description=`` value. Defaults to None (no ``[Unit]`` section).
+        present (bool, optional): Whether the timer unit file should exist.
+            Defaults to True.
+        daemon_reload (bool | None, optional): Reload the systemd daemon after
+            a write/removal so the change takes effect. ``None`` defaults to
+            True for system scope and False for global scope. Global scope
+            cannot reload a manager, so an explicit True is rejected.
+        no_block (bool, optional): Add ``--no-block`` to the chained
+            systemctl command. Defaults to False.
+        force (bool, optional): Add ``--force`` to the chained systemctl
+            command. Defaults to False.
+        global_scope (bool, optional): Manage only the all-users unit-file tree
+            under ``/etc/systemd/user``. No manager reload is emitted; the
+            change takes effect on a subsequent user-manager reload/login.
+            Cannot be combined with ``user_mode``, ``machine`` or
+            ``user_name``. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The spool transfer + elevated install (and, outside global
+            scope, daemon-reload) when the rendered unit file differs, or a
+            removal (+ daemon-reload outside global scope) when
+            ``present=False`` and the file exists.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, TypeError, ValueError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, systemd
+
+        # Write /etc/systemd/system/backup.timer 0644 from typed fields, then
+        # daemon-reload (daemon_reload defaults to True), so the request needs sudo
+        yield op(
+            systemd.timer,
+            name="Schedule the nightly backup",
+            unit="backup",
+            on_calendar="*-*-* 02:00:00",
+            persistent=True,
+            description="Nightly backup",
+            sudo=True,
+        )
+
+        # A tuple renders one OnCalendar= line per schedule
+        yield op(
+            systemd.timer,
+            name="Refresh the cache on weekdays and at the weekend",
+            unit="cache-refresh.timer",
+            on_calendar=("Mon..Fri *-*-* 06:00:00", "Sat,Sun *-*-* 12:00:00"),
+            persistent=True,
+            sudo=True,
+        )
+
+        # Remove the timer unit file again -- rm -f plus a daemon-reload
+        yield op(
+            systemd.timer,
+            name="Drop the backup timer",
+            unit="backup",
+            present=False,
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/systemd/systemd_timer.py``.
+    """
+
+    # A reemote original. The unit file is rendered from typed ``on_calendar``
+    # and ``persistent`` fields and made idempotent through ``_SystemdConfFile``
+    # (the same in-namespace content fact the drop-in/tmpfiles/sysusers writers
+    # use). A changed write yields the spool-transfer + elevated-install pair and
+    # chains daemon-reload so systemd re-reads the timer; removal deletes the
+    # file and reloads. ``global_scope`` manages the all-users tree under
+    # ``/etc/systemd/user`` and cannot chain a manager reload because
+    # ``systemctl --global`` supports unit-file operations only. Flag the
+    # request ``sudo=True`` for the root-owned install/removal.
+    if not isinstance(present, bool):
+        raise TypeError("present must be a bool")
+    if not isinstance(persistent, bool):
+        raise TypeError("persistent must be a bool")
+    if daemon_reload is not None and not isinstance(daemon_reload, bool):
+        raise TypeError("daemon_reload must be a bool or None")
+    if global_scope:
+        _validate_global_scope(
+            global_scope,
+            user_mode=kwargs.get("user_mode", False),
+            machine=kwargs.get("machine"),
+            user_name=kwargs.get("user_name"),
+        )
+    if global_scope and daemon_reload is True:
+        raise ValueError("global_scope timers cannot chain daemon-reload")
+    reload_manager = not global_scope if daemon_reload is None else daemon_reload
+    unit = _timer_unit_name(unit)
+    config_root = "/etc/systemd/user" if global_scope else "/etc/systemd/system"
+    path = f"{config_root}/{unit}"
+    command_scope = {"no_block": no_block, "force": force}
+
+    if present:
+        if on_calendar is None:
+            raise ValueError("systemd.timer requires on_calendar unless present=False")
+        content = _render_timer(on_calendar, persistent, description)
+    else:
+        content = ""
+
+    current = await ctx.facts.get(_SystemdConfFile, path)
+
+    if not present:
+        if current is None:
+            ctx.reason = f"timer already absent ({path})"
+            return
+        ctx.changed = True
+        ctx.reason = f"timer {path} present, will remove"
+        yield SystemdFileRemoveCommand(path=path)
+        if reload_manager:
+            yield SystemctlCommand(action="daemon-reload", **command_scope)
+        return
+
+    if current == content:
+        ctx.reason = f"timer already up to date ({path})"
+        return
+
+    ctx.changed = True
+    ctx.reason = f"timer {path} missing or differs from the desired content"
+    spool = _spool_path(path)
+    yield SystemdFileUploadCommand(content=content, dest=spool)
+    yield SystemdFileInstallCommand(spool=spool, dest=path)
+    if reload_manager:
+        yield SystemctlCommand(action="daemon-reload", **command_scope)
+
+
 # --- systemd.preset ----------------------------------------------------------
 
 
@@ -2964,6 +3193,7 @@ __all__ = [
     "reset_failed",
     "service",
     "sysusers",
+    "timer",
     "tmpfiles",
     "unit_name",
 ]

@@ -207,12 +207,25 @@ a trusted subnet with one multiport rule (`port=(80, 443)` — a tuple,
 because request arguments must stay hashable), restricts DNS replies with
 `from_port=1024`, and forwards HTTP with `route=True` plus explicit
 `interface_in`/`interface_out` bindings. The loopback pair keeps that routed
-demo runnable on hosts without a second Ethernet interface. One add covers
-both address families (ufw maintains the `(v6)` twin); `present=False`
-deletes by specification (`ufw delete <action> <spec>`, never the shifting
-rule number), including the source-port and routed-interface fields. A
+demo runnable on hosts without a second Ethernet interface. The same
+deploy then covers the rest of the operation surface: an application
+profile (`app="OpenSSH"` on Ubuntu, from the `openssh-server` package,
+and `app="SSH"` on Alpine, from the `ufw` package), a rate-limited and
+logged rule
+(`action="limit"`, `log=True`), an inserted TCP port range
+(`port="8000:8010"`, `insert=1`), an outbound rule with an explicit
+destination (`direction="out"`, `to_ip=...`), an IPv6-source rule
+(`from_ip="2001:db8::/32"`), and explicit `deny` and `reject` verdicts.
+One add covers both address families (ufw maintains the `(v6)` twin);
+`present=False` deletes by specification (`ufw delete <action> <spec>`,
+never the shifting rule number), including the action, source-port,
+destination-address, profile, logging and routed-interface fields. A
 `UfwRules` snapshot feeds a restore pass that deletes each demo rule the
-host did not already carry. **Compile-checked by the test suite, not
+host did not already carry. The snapshot keys omit the comment (matching
+ufw's comment-less delete) while adds match on it, so a host that already
+carried the same specification under a different comment can keep a demo
+duplicate the restore leaves in place; the demo hosts start clean.
+**Compile-checked by the test suite, not
 executed against the shared demo hosts**; it is self-undoing, so a real run
 hands the original ruleset back. Every request carries `when=is_supported`
 and elevates with the family's tool (`sudo` on Ubuntu, passwordless `doas`

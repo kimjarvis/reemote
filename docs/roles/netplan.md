@@ -16,7 +16,7 @@ Supported OSs: Ubuntu, RedHat
 
 `netplan` installs and configures netplan on Ubuntu and RHEL-family hosts: the
 `netplan.io` deb (or, on RedHat, `epel-release` and then the `netplan` RPM with
-`update=True`, the `provision_netplan` ordering), the optional
+`update=True`), the optional
 NetworkManager package when the renderer asks for it,
 `/etc/netplan/ansible-config.yaml` rendered from a typed mapping, the tunnel
 `net.ipv4.ip_forward` sysctl, and the `netplan generate` → `netplan apply`
@@ -56,7 +56,7 @@ deliberate porting choice).
 | --- | --- | --- |
 | `apt: name={{ netplan_packages }}` | `apt.packages(packages=("netplan.io",), sudo=True)` | covered |
 | `apt/dnf: name={{ netplan_networkmanager_pkt }}` (`when: renderer == NetworkManager`) | the family's package op, `("network-manager",)` / `("NetworkManager",)` | covered |
-| RedHat install (via `provision_netplan`, not the role) | `dnf.packages(("epel-release",))` then `dnf.packages(("netplan",), update=True)` | deviation (D2) |
+| RedHat install (the role's own `dnf` branch) | `dnf.packages(("epel-release",))` then `dnf.packages(("netplan",), update=True)` | deviation (D2) |
 | `assert: netplan_configuration.keys() == ['network']` | `field_validator` on `NetplanVars.configuration` | deviation (D5) |
 | `copy: content={{ netplan_configuration \| combine(...) \| to_nice_yaml }}` + `notify: netplan generate config` | `netplan.config(content=render_configuration(hv), validate=…)` named `Configure netplan` | recipe (D7) |
 | `copy: backup: true` | dropped — recovery keeps its own explicit cloud-init backup | deviation (D6) |

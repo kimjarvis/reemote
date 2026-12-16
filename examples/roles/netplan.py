@@ -59,8 +59,8 @@ drop-in, so the demo host ends with its original single cloud-init file again.
 It sits in a ``finally`` around the apply, so it also runs when the demo is
 interrupted or fails part-way -- and it is ordinary convergent Python, so a
 drop-in that was never written reports no change. The packages stay: Ubuntu's
-``netplan.io`` is base-image-owned, and the RedHat ``netplan`` RPM is exactly
-what ``examples/modules/netplan/provision_netplan.py`` installs fleet-wide.
+``netplan.io`` is base-image-owned, and the RedHat ``netplan`` RPM is installed
+by the role's own EPEL-first install wave.
 
 What convergence means here
 ---------------------------

@@ -6,11 +6,11 @@
 This is a *usage* example, not part of the library. It drives the
 ``files.link`` operation through reemote's two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which
+   is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Write a *deploy generator* that yields ``op(files.link, ...)`` requests.
    The generator is plain sync code -- it only describes work, it never
    touches a host.
@@ -62,13 +62,18 @@ text over a world-writable ``/tmp`` link path pointing at ``/etc/os-release``,
 which every family ships. The same deploy therefore runs on hosts in every
 family in the inventory (``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"``), and plan
 and log show a real command (or "no change") in each host's lockstep slot
-instead of a ``[skipped: when guard ...]`` line. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target
-your machines.
+instead of a ``[skipped: when guard ...]`` line.
+
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses only ``files.link`` and does not provision anything itself. The
+inventory path is given by ``--inventory`` (e.g. ``inventory.json``); edit that
+file to target your machines. ``--check`` stops after the dry plan; a real run
+applies the link requests and then removes the link in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_op_link.py
+    uv run python examples/modules/files/files_op_link.py --inventory inventory.json
 """
 
 import asyncio
@@ -91,6 +96,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The link to manage: a /tmp path, writable by whatever account the inventory
 # logs in as, so the unprivileged shell can create it, pointing at the
@@ -120,11 +133,25 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the example link so the shared host is left as found."""
+    yield op(
+        files.link,
+        name="Remove link (cleanup)",
+        path=LINK_PATH,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The current link target is still read
@@ -134,14 +161,28 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. The first
-        # request runs ln -s -- or the rm -f + ln -s relink pair -- when
-        # the link is missing or wrong; the second sees the corrected link
-        # and reports no change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. The first
+            # request runs ln -s -- or the rm -f + ln -s relink pair -- when
+            # the link is missing or wrong; the second sees the corrected link
+            # and reports no change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the example link ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

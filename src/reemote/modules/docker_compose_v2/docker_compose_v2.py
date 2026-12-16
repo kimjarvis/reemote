@@ -511,8 +511,6 @@ class ComposeServiceExecCommand(Command):
     user: str | None = None
     workdir: str | None = None
     env_vars: tuple[tuple[str, str], ...] = ()
-    privileged: bool = False
-    tty: bool = False
     no_deps: bool = True
     compose_command: str = "docker compose"
 
@@ -522,10 +520,6 @@ class ComposeServiceExecCommand(Command):
         parts.extend(["run", "--rm"])
         if self.no_deps:
             parts.append("--no-deps")
-        if self.privileged:
-            parts.append("--privileged")
-        if self.tty:
-            parts.append("--tty")
         if self.user is not None:
             parts.extend(["--user", shlex.quote(self.user)])
         if self.workdir is not None:
@@ -822,8 +816,6 @@ async def service_exec(
     user: str | None = None,
     workdir: str | None = None,
     env_vars: tuple[tuple[str, str], ...] = (),
-    privileged: bool = False,
-    tty: bool = False,
     no_deps: bool = True,
     compose_command: str = "docker compose",
     **kwargs: Any,
@@ -846,9 +838,6 @@ async def service_exec(
         env_vars (tuple[tuple[str, str], ...], optional): Container environment
             pairs (``--env``). Defaults to (). This is distinct from the
             request's ``env`` meta-parameter, which configures the Compose CLI.
-        privileged (bool, optional): Run with extended privileges. Defaults to
-            False.
-        tty (bool, optional): Allocate a pseudo-TTY. Defaults to False.
         no_deps (bool, optional): Do not start linked services. Defaults to True.
         compose_command (str, optional): Compose CLI prefix. Defaults to
             ``"docker compose"``.
@@ -871,11 +860,20 @@ async def service_exec(
     # selection. ``compose run --rm`` creates a one-off container; ``--no-deps``
     # is the safe migration-command default. String commands use ``sh -c``;
     # tuples are passed as argv. ``env_vars`` avoids colliding with ``op()``'s
-    # request-level ``env`` meta-parameter. ``**kwargs`` absorbs global arguments.
+    # request-level ``env`` meta-parameter. ``docker compose run`` has no
+    # ``--privileged`` or ``--tty`` flags (it only offers ``--no-tty`` and
+    # capability flags), so the operation exposes neither and rejects either
+    # option with ``OperationError``. ``**kwargs`` absorbs global arguments.
     if not service:
         raise OperationError("service_exec requires a service")
     if not command:
         raise OperationError("service_exec requires a command")
+    if "privileged" in kwargs or "tty" in kwargs:
+        raise OperationError(
+            "service_exec does not support the privileged or tty options: "
+            "docker compose run has no matching flags; configure them in the "
+            "Compose service definition instead"
+        )
     file_list = _file_tuple(files)
     _project_args(project_directory, file_list, project_name)
     _compose_command(compose_command)
@@ -890,8 +888,6 @@ async def service_exec(
         user=user,
         workdir=workdir,
         env_vars=tuple(env_vars),
-        privileged=privileged,
-        tty=tty,
         no_deps=no_deps,
         compose_command=compose_command,
     )

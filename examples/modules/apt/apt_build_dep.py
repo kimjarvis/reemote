@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
 """Install a source package's build dependencies over a real SSH transport.
@@ -40,19 +41,24 @@ operation's fallback when the dry run cannot produce package counts, while the
 apply phase -- after the source index has been written and fetched -- reports
 real counts on the first request and the no-op on the second. A host that has
 run the example before still has the packages installed (the script removes
-only the source file it added, never the dependencies), so there both
+only the source file it added, never the dependencies -- installing them is
+irreversible and left behind), so there both
 apply-phase build-dependency lines read
 ``no change: build dependencies already present``.
 
-The inventory is loaded from ``inventory.json`` in the current working
-directory. Edit that file to target your machines. The Ubuntu ``when`` guard
-skips hosts where apt is unavailable without materializing the requests -- the
-prerequisite and the build-dep ride the same guard, since a source index is
-only worth writing where apt will read it.
+The example reads the inventory file named by ``--inventory`` (e.g.
+``inventory.json``) and assumes the module's supporting software is already
+provisioned with ``provision_apt.py --inventory inventory.json --present True``;
+it does not provision it itself. ``--check`` (``-c``) stops after the dry plan
+without touching any host. The Ubuntu ``when`` guard skips hosts where apt is
+unavailable without materializing the requests -- the prerequisite and the
+build-dep ride the same guard, since a source index is only worth writing where
+apt will read it. The example removes only the source file it added: installed
+build dependencies are irreversible artifacts and are left behind.
 
 Run it with::
 
-    uv run python examples/modules/apt/apt_build_dep.py
+    uv run python examples/modules/apt/apt_build_dep.py --inventory inventory.json
 """
 
 import asyncio
@@ -75,6 +81,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The apt provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_apt`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_apt import inventory_parser
 
 # The prerequisite for ``apt.build_dep``: the Ubuntu archive's source index as
 # a deb822 file, declaring the ``deb-src`` type only (the ``deb`` half already
@@ -149,17 +163,24 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Facts are gathered in a dry run, but no package mutation is sent.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         plans, report, _hosts = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")

@@ -10,8 +10,16 @@ probes the candidate generator paths and reports the first executable one, or
 ``None`` when the host has no Quadlet support, so the fleet read tells you which
 machines can run ``quadlet.validate``/``quadlet.unit`` before you target them.
 
-The inventory is read from ``inventory.json`` in the current working directory;
-every connection is closed with ``aclose`` once the facts are gathered.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); every connection is closed with ``aclose`` once the facts are
+gathered.
+
+**Host prerequisite.** The supporting software is installed separately: run
+``provision_quadlet.py --inventory inventory.json --present True`` first. This
+script assumes Podman (which carries the Quadlet generator) is already present,
+does not provision it, and only imports utility functions from that script. On a
+distribution whose Podman predates the 4.4 vendoring (Ubuntu 22.04 ships 3.4.4)
+the fact honestly answers ``None``.
 
 Quadlet is a systemd generator and the suite is scoped to the families that boot
 it: ``gather_fact`` takes no ``when`` guard, so the ``Alpine`` hosts -- which boot
@@ -19,18 +27,9 @@ OpenRC, where the located generator would never be invoked -- are filtered out
 through ``is_systemd_host`` and reported as skipped, the same way the deploy
 examples guard their requests.
 
-**Host prerequisite.** The generator is not part of systemd: it is delivered by the
-``podman`` package, and a demo host is not handed over with it, so the fact answers
-``None`` everywhere and the fleet read proves nothing. The script therefore awaits
-``provision_generator`` from the sibling ``provision_quadlet.py`` before gathering,
-which installs Podman on each systemd-family host through that family's package
-manager (idempotent, so a host that already has it sends nothing). It installs only
-the runtime -- the ``admin`` rootless user belongs to ``provision_quadlet``, which
-the two rootless examples await.
-
 Run it with::
 
-    uv run python examples/modules/quadlet/quadlet_quadlet_generator_path.py
+    uv run python examples/modules/quadlet/quadlet_quadlet_generator_path.py --inventory inventory.json
 """
 
 import asyncio
@@ -55,7 +54,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_quadlet import provision_generator
+from provision_quadlet import inventory_parser
 
 
 def is_systemd_host(host: Host) -> bool:
@@ -67,25 +66,26 @@ def is_systemd_host(host: Host) -> bool:
     return host.family in {"Ubuntu", "RedHat"}
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     all_hosts: list[Host] = []
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Podman carries the Quadlet generator this fact locates, so install it first
-        # and the fleet read answers with a real path (see provision_quadlet.py).
-        print("== Provisioning the podman Quadlet generator (provision_quadlet.py) ==")
-        await provision_generator(inventory)
 
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         hosts = [host for host in all_hosts if is_systemd_host(host)]
         skipped = [host.name for host in all_hosts if not is_systemd_host(host)]
         if skipped:
-            print("\n== Skipped (when guard is_systemd_host): " + ", ".join(skipped) + " ==")
+            print(
+                "\n== Skipped (when guard is_systemd_host): "
+                + ", ".join(skipped)
+                + " =="
+            )
 
         generators = await gather_fact(hosts, QuadletGeneratorPath)
     except (OSError, json.JSONDecodeError) as exc:

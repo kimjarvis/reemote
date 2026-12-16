@@ -69,9 +69,8 @@
 #   ``apt_repository`` module's unconditional refresh.
 # * D3: the templates' ``is version(...)`` gate is Ansible's ``version`` test,
 #   which plain Jinja2 does not ship. It is registered on the render environment
-#   as a numeric-tuple comparison (:data:`VERSION_COMPARATORS`), the
-#   :mod:`reemote.roles.zabbix_agent` precedent -- a template detail, not a
-#   library gap.
+#   as a numeric-tuple comparison (:data:`VERSION_COMPARATORS`) -- a template
+#   detail, not a library gap.
 # * D4: the role's two handlers collapse into **one** request. Upstream notifies
 #   ``reload systemd`` from the unit template task alone and ``restart varnish``
 #   from all four, so a host that reloads is always a host that restarts: the

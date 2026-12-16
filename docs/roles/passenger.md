@@ -335,7 +335,7 @@ The RedHat host appears in neither tree: no barrier record, no request line.
 
 Both pinned trees carry the fetched PGP block's bytes verbatim, which is what
 `report.tree()` does with a `control` barrier whose result is a multi-line
-`string` — the `repo_epel`/`zabbix_agent` precedent, a reporting question rather
+`string` — the `repo_epel` precedent, a reporting question rather
 than a role one.
 
 The suite also pins the two renders themselves: `UBUNTU_CONF`, `DEBIAN_CONF` and

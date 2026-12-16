@@ -27,11 +27,12 @@ stable identity *and* per-host isolation.
 
 The idempotence check is content-based, mirroring ``files.put``: the remote
 file's sha1 (``RemoteFileSha1``, gathered with ``sha1sum`` over SSH) is
-compared against the destination's current content sha1 (``LocalSha1``), and the
-transfer only happens when they differ. The deploy gets the same file twice to
-prove it: the second get is a guaranteed no-op because the *first* get's
-download is visible to it through the fresh per-step fact cache -- exactly the
-"act, then read" property the lockstep apply phase provides.
+compared against the destination stream's current content sha1 computed on the
+control machine, and the transfer only happens when they differ. The deploy
+gets the same file twice to prove it: the second get is a guaranteed no-op
+because the *first* get's download is visible to it through the fresh per-step
+fact cache -- exactly the "act, then read" property the lockstep apply phase
+provides.
 
 The transfer rides the connection as the login user, so the source must be
 readable by that user (``sudo``/``su`` do not apply to transfers); here it is
@@ -49,13 +50,19 @@ unprivileged scp download of world-readable ``/etc/hostname`` into a
 control-side stream. The same deploy therefore runs on hosts in every family in
 the inventory (``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"``), and plan and log
 show a real command (or "no change") in each host's lockstep slot instead of a
-``[skipped: when guard ...]`` line. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target
-your machines.
+``[skipped: when guard ...]`` line.
+
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses only ``files.get`` and does not provision anything itself. The
+inventory path is given by ``--inventory`` (e.g. ``inventory.json``); edit that
+file to target your machines. It makes no host changes -- the download only
+reads ``/etc/hostname`` -- and ``--check`` stops after the plan, so it has no
+cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_get.py
+    uv run python examples/modules/files/files_get.py --inventory inventory.json
 """
 
 import asyncio
@@ -79,6 +86,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The remote source: present and readable by the login user on every host.
 REMOTE_SRC = "/etc/hostname"
@@ -116,11 +131,15 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The remote sha1 is still gathered over SSH
@@ -129,6 +148,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts. The first get
         # transfers over scp into each host's sink; the second sees the downloaded

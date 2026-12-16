@@ -38,17 +38,23 @@ running and the boot state. Like the `systemd` namespace, the facts read
 unprivileged (a generator binary and its source listing are world-readable and
 `systemctl show` reports state to any user), so `sudo`/`su`/`doas` select the
 write identity only, never the read -- except that `QuadletLint` accepts those
-flags and dry-runs the generator as root when they are set: the generator also
+flags and dry-runs the generator as root when they are set (the generator also
 walks the `/run/containers/systemd` runtime root, whose parent
 `/run/containers` is root-only on the RedHat family, so an unprivileged read
-reports traversal denials as lint diagnostics (issue #117).
+reports traversal denials as lint diagnostics, issue #117), and the private
+directory-state probe `_QuadletDirectory` also rides the request's escalation
+flags so `directory` reads the tree as the same identity it writes as (an
+unprivileged probe cannot traverse a private home such as `/home/admin`); the
+unprivileged probe stays a plain compound command while the elevated path wraps
+it in `sh -c` so the transport's escalator receives one token.
 
 `unit` writes through the spool-and-install family (the `systemd.dropin`
 pattern): an unprivileged `QuadletFileUploadCommand` scps the rendered INI into a
 sha1-derived `/tmp` spool, then an elevated `QuadletFileInstallCommand` copies it
 over the target `0644` and clears the spool; a change chains a
 `QuadletSystemctlCommand` daemon-reload so the generator re-runs. `directory`
-creates/adjusts the source directory, `validate` dry-runs the generator (raising
+creates/adjusts the source directory (reading its existence, mode and owner
+through the same escalated identity it writes with), `validate` dry-runs the generator (raising
 `OperationError` when none is installed and failing the command on any
 diagnostic under `strict=True`; the request carries `sudo=True`, because the same
 root-only runtime root makes an unprivileged strict gate fail a clean tree),

@@ -36,6 +36,7 @@ from reemote.modules.quadlet.quadlet import (
     QuadletUnits,
     QuadletValidateCommand,
     UserLingerEnabled,
+    _QuadletDirectory,
     _render_quadlet_ini,
 )
 from tests.simulated_host import SimulatedHost
@@ -63,8 +64,15 @@ class CannedTransportHost(Host):
     against its own 127/privilege classification, not a stub's guess at either.
     """
 
-    def __init__(self, stdout: str = "", *, exit_status: int = 0, stderr: str = ""):
-        super().__init__(name="canned")
+    def __init__(
+        self,
+        stdout: str = "",
+        *,
+        exit_status: int = 0,
+        stderr: str = "",
+        privilege: dict | None = None,
+    ):
+        super().__init__(name="canned", privilege=privilege or {})
         self._stdout = stdout
         self._exit_status = exit_status
         self._stderr = stderr
@@ -573,6 +581,137 @@ async def test_directory_remove_when_present_false():
     )
     assert ctx.changed
     assert commands == [QuadletRemoveTreeCommand(path="/x")]
+
+
+def test_quadlet_directory_probe_wraps_only_when_elevated():
+    """Unprivileged keeps the bare compound command; the elevated path wraps in
+    ``sh -c`` so it reaches the transport's escalator as one token."""
+    path = "/home/admin/.config/containers/systemd"
+    bare = _QuadletDirectory.command(path)
+    assert bare.startswith(f"if [ -d {path} ]; then ")
+    assert not bare.startswith("sh -c ")
+    elevated = _QuadletDirectory.command(path, elevated=True)
+    assert elevated.startswith("sh -c ")
+    argv = shlex.split(elevated)
+    assert argv[:2] == ["sh", "-c"]
+    assert argv[2] == bare
+
+
+async def test_directory_elevated_read_uses_write_identity():
+    """A flagged request probes the directory as ``sudo -u admin`` so the
+    private home parent is traversable and the repeat converges."""
+    path = "/home/admin/.config/containers/systemd"
+    host = CannedTransportHost(
+        "exists\n755 admin admin\n", privilege={"sudo_user": "admin"}
+    )
+    ctx = OpContext(
+        host=host,
+        facts=FactCache(host, phase="prepare"),
+        sudo=True,
+    )
+    commands = [
+        command
+        async for command in quadlet.directory(
+            ctx,
+            path=path,
+            mode="0755",
+            owner="admin",
+            group="admin",
+            sudo=True,
+        )
+    ]
+    assert commands == []
+    assert not ctx.changed
+    assert "already up to date" in ctx.reason
+    elevated = _QuadletDirectory.command(path, elevated=True)
+    assert host.shells == [f"sudo -u admin {elevated}"]
+    assert host.shells[0].startswith("sudo -u admin sh -c ")
+
+
+@pytest.mark.parametrize(
+    ("flag", "privilege", "render"),
+    (
+        (
+            "su",
+            {"su_user": "admin"},
+            lambda command: f"su admin -c {shlex.quote(command)}",
+        ),
+        (
+            "doas",
+            {"doas_user": "admin"},
+            lambda command: f"doas -n -u admin {command}",
+        ),
+    ),
+)
+async def test_directory_elevated_read_forwards_su_doas_run_as(
+    flag, privilege, render
+):
+    """The ``su`` and ``doas`` paths carry the run-as identity too."""
+    path = "/home/admin/.config/containers/systemd"
+    host = CannedTransportHost("exists\n755 admin admin\n", privilege=privilege)
+    assert await _QuadletDirectory.process(host, path, **{flag: True}) == {
+        "mode": "755",
+        "owner": "admin",
+        "group": "admin",
+    }
+    elevated = _QuadletDirectory.command(path, elevated=True)
+    assert host.shells == [render(elevated)]
+
+
+@pytest.mark.parametrize(
+    ("flag", "privilege", "render"),
+    (
+        (
+            "su",
+            {"su_user": "admin"},
+            lambda command: f"su admin -c {shlex.quote(command)}",
+        ),
+        (
+            "doas",
+            {"doas_user": "admin"},
+            lambda command: f"doas -n -u admin {command}",
+        ),
+    ),
+)
+async def test_directory_operation_forwards_su_doas_into_read(
+    flag, privilege, render
+):
+    """``quadlet.directory`` forwards its escalation flags into the probe."""
+    path = "/home/admin/.config/containers/systemd"
+    host = CannedTransportHost("exists\n755 admin admin\n", privilege=privilege)
+    ctx = OpContext(
+        host=host,
+        facts=FactCache(host, phase="prepare"),
+        **{flag: True},
+    )
+    commands = [
+        command
+        async for command in quadlet.directory(
+            ctx,
+            path=path,
+            mode="0755",
+            owner="admin",
+            group="admin",
+            **{flag: True},
+        )
+    ]
+    assert commands == []
+    assert not ctx.changed
+    assert "already up to date" in ctx.reason
+    elevated = _QuadletDirectory.command(path, elevated=True)
+    assert host.shells == [render(elevated)]
+
+
+async def test_directory_unflagged_read_stays_unprivileged():
+    host = CannedTransportHost("exists\n755 admin admin\n")
+    assert await _QuadletDirectory.process(host, "/x") == {
+        "mode": "755",
+        "owner": "admin",
+        "group": "admin",
+    }
+    assert host.shells == [_QuadletDirectory.command("/x")]
+    assert host.shells[0].startswith("if [ -d /x ]; then ")
+    assert not host.shells[0].startswith("sh -c ")
 
 
 # --- validate operation ---------------------------------------------------------

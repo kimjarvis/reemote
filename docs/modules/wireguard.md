@@ -3,8 +3,13 @@
 The `wireguard` module manages WireGuard VPN interfaces through the standard
 `wg`, `wg-quick` and systemd tooling, with read-only facts and idempotent
 operations for installation, keys, configuration, peers and service state. It
-targets WireGuard only; service reconciliation uses systemd, so OpenRC hosts must
-manage their init system separately.
+targets WireGuard only; installation, key, configuration and peer-sync
+operations cover Ubuntu, RedHat and Alpine, while service facts and service
+reconciliation use systemd.
+OpenRC hosts manage their init system separately — the Alpine examples layer
+reemote's `openrc` and `files` operations (a `/etc/init.d/wg-quick.wg0` symlink
+to the init script supplied by `wireguard-tools-openrc`, plus `openrc.service`)
+alongside the module's systemd `manage_service` on Ubuntu and RedHat.
 
 Interface configuration uses the base64 private key required by `wg-quick`,
 not a filename. `configure_interface` uploads a secret-free template, validates
@@ -94,8 +99,8 @@ while still detecting endpoint and other peer changes.
 
 `install_wireguard` selects apt-get, dnf or apk on the target and optionally
 enables IPv4 forwarding in the running kernel. Service facts and operations use
-systemd; OpenRC users can still use the installation, key and configuration
-operations but must manage their init system separately.
+systemd; OpenRC users can still use the installation, key, configuration and
+peer-sync operations but must manage their init system separately.
 
 --->
 

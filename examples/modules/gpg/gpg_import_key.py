@@ -7,15 +7,17 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, none of them guarded by a ``when`` predicate, so every host in
-   the inventory runs the same four requests.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+   the inventory runs the same requests.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan), then remove the example's own artifacts
+   in a ``cleanup`` deploy from a ``finally``.
 
 ``gpg.import_key`` imports key content into the *executing user's*
 keychain (unlike ``gpg.key``, which installs a standalone keyring file).
@@ -24,16 +26,19 @@ control machine, never a filename or URL. One request yields two
 commands: a ``GpgImportUploadCommand`` transfer spools the stream into a
 sha1-derived ``/tmp`` directory over scp as the login user, then a
 ``GpgImportCommand`` runs one ``sh -c`` that imports the spool with
-``gpg --batch --yes --import`` and removes the spool directory. The request is flagged
-``sudo=True`` here so the key lands in root's keychain; the transfer
-stays unprivileged regardless.
+``gpg --batch --yes --import`` and removes the spool directory.
+
+Every request here stays unprivileged, so the key lands in the *login
+user's* keychain -- the same keychain the ``GpgKeys`` and ``GpgSecretKeys``
+fact probes read (the fact reads do not carry the request's escalation).
 
 Without a ``keyid`` the import is deliberately non-idempotent: the
 fingerprint of a raw key stream is unknowable controller-side, so the
-operation always imports and always reports a change -- the two keychain
-requests below stay changed even in the apply log. Pass ``keyid=...`` to
-compare against the ``GpgKeys`` fact instead and skip an already-imported
-key.
+operation always imports and always reports a change -- the two no-keyid
+keychain requests below stay changed even in the apply log. Pass
+``keyid=...`` to compare against the ``GpgKeys`` fact instead and skip an
+already-imported key; the first two keychain requests below show that
+pair (import, then the idempotent no-op repeat).
 
 ``dest=...`` imports into an explicit keyring *file* instead of the
 keychain (``gpg --no-default-keyring --keyring <dest> --import``): the
@@ -50,6 +55,13 @@ distribution-specific keyring directory; a real deployment would point
 ``dest`` at ``/etc/apt/keyrings/...`` (or ``/usr/share/keyrings/...``) on
 a host that ships one. ``dest`` cannot combine with ``secret``.
 
+The final keychain request passes ``secret=True``: it checks the
+``GpgSecretKeys`` fact instead of ``GpgKeys``. The embedded key is a public
+key, so no secret half appears in ``GpgSecretKeys`` and the request still
+runs (gpg merges the public material it already holds, harmlessly); the
+branch exercises the secret-key fact selection without needing a private
+key stream.
+
 **The stream below carries a real public key** -- the Docker CE release
 signing key for CentOS/rpm (fingerprint
 ``060A61C51B558A7F742B77AAC52FEB6B621E9F35``, published at
@@ -62,24 +74,25 @@ phases, so it is defined once at module level below -- building a fresh
 stream inside the deploy generator would diverge between the phases and
 raise ``DeterminismError``.
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
-one -- so plan and log show a line per host instead of a
-``[skipped: when guard ...]`` one. What differs per family is the escalator:
-the Alpine demo host ships no ``sudo`` binary at all, so its elevated import
-commands need the driver's passwordless ``doas -n``, while the Ubuntu and
-RedHat hosts elevate through ``sudo``; the deploy reads the choice from the
-host's static ``family``. The unprivileged scp spool to ``/tmp`` is the same
-on every host. gpg is not part of the Alpine base image, so ``main`` first
-awaits ``provision_gpg`` from the sibling ``provision_gpg.py``, which
-installs the family's own package (``gnupg`` via ``apt.packages``,
-``gnupg2`` via ``dnf.packages``, ``gnupg`` via ``apk.packages``)
-idempotently. The inventory is read from ``inventory.json`` in the current
-working directory; edit it there to target your machines.
+No request carries a ``when`` guard: the deploy runs on every host the
+inventory holds -- the Alpine hosts, both RedHat hosts and the Ubuntu hosts --
+so plan and log show a line per host instead of a
+``[skipped: when guard ...]`` one. The upload spool to ``/tmp`` and every
+gpg invocation stay unprivileged, so no family needs an escalator.
+
+This example assumes gpg is already provisioned on every host: run the
+standalone ``provision_gpg.py --inventory inventory.json --present True``
+first. It does not provision gpg itself -- it only imports the shared
+``inventory_parser`` utility from the helper.
+
+The ``cleanup`` deploy deletes the imported public key from the login
+user's keychain (``gpg.delete_key`` by full fingerprint, idempotent) and
+removes the ``/tmp`` keyring file, so the host is left clean even after a
+partial failure.
 
 Run it with::
 
-    uv run python examples/modules/gpg/gpg_import_key.py
+    uv run python examples/modules/gpg/gpg_import_key.py --inventory inventory.json
 """
 
 import asyncio
@@ -96,6 +109,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
     gpg,
@@ -110,12 +124,12 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_gpg import provision_gpg
+from provision_gpg import inventory_parser
 
 # The key content, as ONE module-level stream: OperationRequest compares the
 # IO object by identity, so both phases must pass the same object (a stream
 # built inside the generator would trip the determinism guard). Real armored
-# bytes: the Docker CE release signing key for CentOS.
+# bytes: the Docker CE release signing key for CentOS/rpm.
 GPG_KEY = io.BytesIO(
     b"-----BEGIN PGP PUBLIC KEY BLOCK-----\n"
     b"\n"
@@ -147,7 +161,8 @@ GPG_KEY = io.BytesIO(
     b"-----END PGP PUBLIC KEY BLOCK-----\n"
 )
 
-# The key's published fingerprint, for the idempotent dest imports below.
+# The key's full fingerprint, for the keyid-keyed idempotence probes and the
+# cleanup delete.
 GPG_KEY_FINGERPRINT = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"
 
 # An explicit keyring file to import into with dest=. /tmp keeps the example
@@ -156,51 +171,46 @@ GPG_KEY_FINGERPRINT = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"
 # /etc/apt/keyrings or /usr/share/keyrings.
 KEYRING_DEST = "/tmp/docker-archive-keyring.gpg"
 
-def is_alpine(host: Host) -> bool:
-    """Whether the host escalates with ``doas`` rather than ``sudo``.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, so both deploy phases
-    reach the same decision and the determinism guard holds. It is *not* a
-    ``when`` guard -- no request is skipped on any host -- but the escalator
-    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
-    elevated gpg commands need the driver's passwordless ``doas -n``, while
-    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
-    ``gpg`` there in the first place is picked the same way, per family, in
-    ``provision_gpg.py``.
-    """
-    return host.family == "Alpine"
-
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Import the key stream into root's keychain and into a keyring file.
+    """Import the key stream into the login keychain and into a keyring file.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
-    The two keychain requests carry no ``keyid``, so both import -- gpg
-    deduplicates the key material itself, but reemote cannot know that
-    controller-side, so both stay changed in the apply log too. The two
-    ``dest`` requests carry the key's fingerprint: the first imports into
-    the keyring file, the second sees it in ``GpgKeyrings`` and is a no-op.
-    Every request is elevated -- with ``doas`` on Alpine and ``sudo`` on
-    the other two families, read from the host's static ``family`` above;
-    the spool transfer stays unprivileged regardless.
+    Every request is unprivileged, so the keychain import targets the login
+    user's keychain -- the one the ``GpgKeys`` and ``GpgSecretKeys`` fact
+    probes read -- and the spool transfer is the same unprivileged scp on
+    every host.
+
+    The first keychain request carries the fingerprint (imports when absent,
+    changed) and its repeat is a no-op; the two requests after that carry no
+    ``keyid``, so both import and stay changed. The two ``dest`` requests
+    carry the fingerprint: the first imports into the keyring file, the
+    second sees it in ``GpgKeyrings`` and is a no-op. The last request sets
+    ``secret=True`` to select the ``GpgSecretKeys`` branch.
     """
-    doas = is_alpine(host)
     yield op(
         gpg.import_key,
-        name="Import demo GPG key",
+        name="Import demo GPG key with keyid",
         src=GPG_KEY,
-        sudo=not doas,
-        doas=doas,
+        keyid=GPG_KEY_FINGERPRINT,
     )
     yield op(
         gpg.import_key,
-        name="Import demo GPG key (again)",
+        name="Import demo GPG key with keyid (again)",
         src=GPG_KEY,
-        sudo=not doas,
-        doas=doas,
+        keyid=GPG_KEY_FINGERPRINT,
+    )
+    yield op(
+        gpg.import_key,
+        name="Import demo GPG key without keyid",
+        src=GPG_KEY,
+    )
+    yield op(
+        gpg.import_key,
+        name="Import demo GPG key without keyid (again)",
+        src=GPG_KEY,
     )
     yield op(
         gpg.import_key,
@@ -208,8 +218,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         src=GPG_KEY,
         keyid=GPG_KEY_FINGERPRINT,
         dest=KEYRING_DEST,
-        sudo=not doas,
-        doas=doas,
     )
     yield op(
         gpg.import_key,
@@ -217,23 +225,45 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         src=GPG_KEY,
         keyid=GPG_KEY_FINGERPRINT,
         dest=KEYRING_DEST,
-        sudo=not doas,
-        doas=doas,
+    )
+    yield op(
+        gpg.import_key,
+        name="Import demo GPG key checking the secret-key listing",
+        src=GPG_KEY,
+        keyid=GPG_KEY_FINGERPRINT,
+        secret=True,
     )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Delete the imported key and remove the /tmp keyring file.
 
-        # Install gpg on every host of the three families before anything
-        # below reads or mutates gpg state, so the example runs even on the
-        # Alpine host, whose base image ships no gpg (see provision_gpg.py).
-        print("\n== Provisioning gpg (provision_gpg.py) ==")
-        await provision_gpg(inventory)
+    Both requests are idempotent, so the shared host is left as found even if
+    the main run failed before importing anything.
+    """
+    yield op(
+        gpg.delete_key,
+        name="Delete the imported demo key",
+        keyid=GPG_KEY_FINGERPRINT,
+    )
+    yield op(
+        files.file,
+        name="Remove the demo keyring file",
+        path=KEYRING_DEST,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -242,11 +272,25 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the imported key and keyring file ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

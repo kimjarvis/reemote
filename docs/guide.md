@@ -402,12 +402,12 @@ A `when` guard is a predicate `host -> bool` (or a tuple of them, combined with 
 ```python
 yield op(
     dnf.packages,
-    name="Install zabbix-agent",
-    packages=("zabbix-agent",),
+    name="Install nginx",
+    packages=("nginx",),
     sudo=True,
     env={"http_proxy": "http://proxy.example:3128"},
 )
-# $ sudo env http_proxy=http://proxy.example:3128 dnf install -y zabbix-agent
+# $ sudo env http_proxy=http://proxy.example:3128 dnf install -y nginx
 ```
 
 A command that is not a shell ignores it: a transfer rides the scp channel and a fact poll runs no command, so `TransferCommand` and `WaitCommand` descriptors carry no environment (see [Command descriptors](commands.md)). Unlike a password, an environment value *is* command text, so it appears in the [run log](#running-a-deploy) exactly as it was sent.

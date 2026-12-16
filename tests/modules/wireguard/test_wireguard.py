@@ -815,7 +815,7 @@ async def test_raw_config_example_does_not_print_secrets(tmp_path, monkeypatch, 
         return {"node": CONFIG}
 
     monkeypatch.setitem(program["main"].__globals__, "gather_fact", gather)
-    await program["main"]()
+    await program["main"](["--inventory", str(tmp_path / "inventory.json")])
     output = capsys.readouterr().out
     assert PRIVATE_KEY not in output
     assert '"present": true' in output

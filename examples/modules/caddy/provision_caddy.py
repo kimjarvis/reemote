@@ -1,25 +1,33 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the Caddy binary on the demo hosts before the caddy examples run.
+"""Provision or deprovision the Caddy binary on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for the scripts under ``examples/modules/caddy/`` that drive
-the ``caddy`` command line directly: ``caddy.config`` stages a Caddyfile and runs
-``caddy validate`` against the spooled bytes before installing it, ``caddy.validate``
-runs the validator on the live file, and ``caddy.service`` reconciles a unit the
-package owns. None of these install Caddy themselves -- the reemote ``caddy``
-namespace drives an executable that has to be present -- so on a host that ships
-no ``caddy`` the validate step exits 127 and the operation raises
-``CommandNotFoundError`` (issue #107's ``caddy: command not found`` on a bare EL10
-where the config example ran before the package example). This helper makes the
-binary available, so those examples demonstrate the real validate-and-install
-flow rather than a missing-tool error.
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``caddy`` namespace drives the ``caddy`` executable that has to be
+present -- ``caddy.config`` stages a Caddyfile and runs ``caddy validate``
+against the spooled bytes before installing it, ``caddy.validate`` runs the
+validator on the live file, and ``caddy.service`` reconciles a unit the package
+owns. None of these install Caddy themselves, so on a host that ships no
+``caddy`` the validate step exits 127 and the operation raises
+``CommandNotFoundError`` (issue #107's ``caddy: command not found`` on a bare
+EL10 where the config example ran before the package example).
 
-Provisioning is the reemote equivalent of these shell commands::
+The other example scripts in this directory assume Caddy is already present on
+their hosts and do not call this script to install it; they only import utility
+functions such as :func:`inventory_parser` and :func:`privilege_kwargs` from
+here. Run this script separately to provision the hosts before the examples, or
+deprovision them afterwards. It owns only that supporting software: the example
+scripts undo the artifacts they create themselves.
+
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions Caddy
+on the hosts of the three supported families -- Ubuntu, RedHat and Alpine. It
+is the reemote equivalent of the vendors' documented install steps::
 
     sudo dnf -y install epel-release    # RedHat: the repo that carries caddy
     sudo dnf -y install caddy           # RedHat (via caddy.packages)
+    sudo systemctl enable --now caddy   # RedHat: the package does not start it
     sudo apt-get update && sudo apt-get install -y caddy   # Ubuntu 24.04+
     curl <dl.cloudsmith.io>/public/caddy/stable/gpg.key ... # Ubuntu < 24.04:
     printf 'deb [signed-by=...] ...' ...             #  the jammy archive carries
@@ -29,24 +37,40 @@ Provisioning is the reemote equivalent of these shell commands::
     doas apk add caddy                  # Alpine (apk has no sudo)
 
 ``caddy.packages`` selects apt or dnf from the host's Linux family and is
-idempotent on that manager's installed-packages fact, so a converged host sends
-nothing; it raises ``ValueError`` on any other family, so Alpine is provisioned
-with ``apk.packages`` directly rather than through it. On Enterprise Linux the
-package lives in EPEL, not the base repositories, so the RedHat deploy installs
-``epel-release`` as a leading request in the same generator before the Caddy
-install -- one ``dnf`` transaction cannot see the repository file another
-transaction of that same run writes, hence the two ordered requests rather than
-one. Ubuntu is split by release: the issue #121 sweep recorded ``E: Unable to
-locate package caddy`` on the 22.04 (jammy) host because caddy only entered the
-Ubuntu archive in 24.04 (noble carries ``2.6.2-6ubuntu0.24.04.3`` in universe,
-resolute ``2.6.2-14``), so the helper gathers ``LinuxDistribution`` over the
-Ubuntu entries first and drives two deploys: releases from 24 up install
-straight from the archive, older ones get Caddy's official Cloudsmith APT
-repository -- the ``apt.key`` stream + ``apt.repo`` pair ``deploy_caddy.py``
-writes -- as leading requests in their deploy. The Cloudsmith tree is
-``any-version``, so no per-codename repository text is needed, and a host
-whose major cannot be read falls into the vendor group because that repository
-serves every Ubuntu release.
+idempotent on that manager's installed-packages fact; the library's
+``update=True`` index refresh is intentionally non-idempotent, so this helper
+passes it only when its package-fact preflight found Caddy absent, and a
+converged host plans no change. It raises ``ValueError`` on any other family,
+so Alpine is provisioned with ``apk.packages`` directly rather than through it.
+On Enterprise Linux the package lives in EPEL, not the base repositories, so
+the RedHat deploy installs ``epel-release`` as a leading request in the same
+generator before the Caddy install -- one ``dnf`` transaction cannot see the
+repository file another transaction of that same run writes, hence the two
+ordered requests rather than one -- and records in a host marker when that
+preflight found EPEL absent. Ubuntu is split by release: the issue #121 sweep
+recorded ``E: Unable to locate package caddy`` on the 22.04 (jammy) host because
+caddy only entered the Ubuntu archive in 24.04 (noble carries
+``2.6.2-6ubuntu0.24.04.3`` in universe, resolute ``2.6.2-14``), so the helper
+gathers ``LinuxDistribution`` over the Ubuntu entries first and drives two
+deploys: releases from 24 up install straight from the archive, older ones get
+Caddy's official Cloudsmith APT repository -- the ``apt.key`` stream +
+``apt.repo`` pair ``deploy_caddy.py`` writes -- as leading requests in their
+deploy. The Cloudsmith tree is ``any-version``, so no per-codename repository
+text is needed, and a host whose major cannot be read falls into the vendor
+group because that repository serves every Ubuntu release.
+
+``--present False`` (``-p False``, also accepted as ``-p=False``) reverses that
+installation and returns the hosts to their previous state, leaving unrelated
+state alone. It stops and disables the systemd ``caddy`` unit on Ubuntu and
+RedHat, removes the ``caddy`` package through each family's own packager
+(``caddy.packages(present=False)`` on Ubuntu and RedHat, ``apk.packages`` on
+Alpine), removes ``epel-release`` and the provisioning marker on RedHat only
+when that marker records that provisioning installed EPEL (a pre-existing EPEL
+is left alone), and on Ubuntu drops the Cloudsmith repository line and signing
+keyring with fact-gated ``apt.repo``/``files.file`` removal requests. Every
+step is fact-gated, so a converged host or a second run plans no change, and the
+archive-install Ubuntu hosts without the vendor repository are a clean no-op
+for those two requests.
 
 The install writes the root-owned package database and, on Ubuntu, the APT state,
 so every request is flagged for the family's escalator (``sudo`` on Ubuntu and
@@ -55,10 +79,16 @@ the inventory by ``family`` -- the Ubuntu group additionally by its gathered
 release -- and runs one ``run`` per deploy, so no host is contacted by a package
 manager it does not have; an entry of an unknown family is left alone entirely.
 
-The module is importable (``from provision_caddy import provision_caddy``) and
-also runnable on its own to provision the hosts without running an example::
+``SUPPORTED_FAMILIES`` lists all three families. ``BECOME_METHODS`` and
+:func:`privilege_kwargs` map each family to its escalation meta-parameter, the
+utility the operations examples import for the family-aware requests.
 
-    uv run python examples/modules/caddy/provision_caddy.py
+The module is importable (``from provision_caddy import provision_caddy``) and
+also a standalone program. Pass the inventory file with ``--inventory`` (``-i``)
+and the desired state with ``--present`` (``-p``), for example::
+
+    uv run python examples/modules/caddy/provision_caddy.py --inventory inventory.json --present True
+    uv run python examples/modules/caddy/provision_caddy.py --inventory inventory.json --present False
 
 The basename is deliberately ``provision_caddy.py`` rather than ``provision.py``:
 the server example directory owns that module name, and the offline example
@@ -69,6 +99,7 @@ helper, since the harness re-imports each example with only its own directory on
 ``sys.path``.
 """
 
+import argparse
 import asyncio
 import io
 import json
@@ -78,7 +109,10 @@ from pathlib import Path
 from typing import Any
 
 from reemote import (
+    AptPackages,
     CommandError,
+    DnfPackages,
+    File,
     Host,
     HostConnectionError,
     InventoryError,
@@ -89,16 +123,42 @@ from reemote import (
     apt,
     caddy,
     dnf,
+    files,
     gather_fact,
     op,
     run,
+    systemd,
     validate_inventory,
 )
+
+# Families the caddy examples cover. All three reemote families are supported:
+# Ubuntu and RedHat carry Caddy through their package managers (the archive and
+# Cloudsmith on Ubuntu, EPEL on Enterprise Linux), and Alpine ships it in its
+# community repository. Any other family is left alone entirely.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
+
+# The escalation tool per OS family: Ubuntu and RedHat ship passwordless sudo,
+# while a stock Alpine image ships only passwordless doas and no sudo at all.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
 # The EPEL repository-release package, enabled on Enterprise Linux before Caddy so
 # the binary resolves there on a bare EL9/EL10 host. A module-level tuple so the
 # request kwargs stay hashable and identical across the prepare and apply phases.
 EPEL_PACKAGES = ("epel-release",)
+
+# The host-side record left by a provisioning run that installed ``epel-release``
+# itself. Teardown removes EPEL only when this marker exists, so a repository
+# that pre-dated provisioning is preserved; the marker is removed with it.
+EPEL_STATE_PATH = "/var/lib/reemote-caddy-epel"
+EPEL_STATE_CONTENT = "epel-release was installed by provision_caddy\n"
+
+# Per-host preflight state gathered by :func:`provision_caddy` before either
+# phase, and the teardown marker state gathered by :func:`deprovision_caddy`.
+# Offline the mappings are empty: a host with no recorded state needs the index
+# refresh, owns no provisioning marker, and its EPEL is treated as pre-existing.
+CADDY_WAS_INSTALLED: dict[str, bool] = {}
+EPEL_WAS_MISSING: dict[str, bool] = {}
+EPEL_MARKER_PRESENT: dict[str, bool] = {}
 
 # The Alpine community apk that owns the ``caddy`` executable. ``caddy.packages``
 # does not support Alpine, so this is the apk name ``apk.packages`` installs.
@@ -233,15 +293,56 @@ CADDY_KEY = io.BytesIO(_CADDY_KEY_ARMOR.encode("ascii"))
 CADDY_KEYID = "155B6D79CA56EA34"
 
 # The vendor repository artifacts, repeated character-for-character by
-# ``deploy_caddy.py`` (which imports these constants) and by the directory's
-# teardown (``apt.repo`` identifies a repository by its parsed ``src``, and
-# ``deprovision_caddy.py`` keeps its own copy of the same values).
+# ``deploy_caddy.py`` (which imports these constants) and by this file's
+# deprovision deploy (``apt.repo`` identifies a repository by its parsed
+# ``src``, so the teardown line must match the install one exactly).
 CADDY_KEY_DEST = "caddy-stable.gpg"
+CADDY_KEYRING_PATH = f"/etc/apt/keyrings/{CADDY_KEY_DEST}"
 CADDY_REPO_SRC = (
     "deb [signed-by=/etc/apt/keyrings/caddy-stable.gpg] "
     "https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
 )
 CADDY_REPO_FILENAME = "caddy-stable"
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the caddy examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def _ubuntu_major(info: dict[str, Any]) -> int:
@@ -256,13 +357,17 @@ def _ubuntu_major(info: dict[str, Any]) -> int:
 
 
 def install_caddy_redhat(host: Host) -> Generator[OperationRequest]:
-    """Enable EPEL, then install Caddy with ``caddy.packages`` (RedHat/dnf).
+    """Enable EPEL, install Caddy, then start and enable its unit (RedHat).
 
-    Two ordered requests in one branch-free deploy, so the prepare and apply
-    sequences match: the ``epel-release`` transaction first, then
-    ``caddy.packages(update=True)`` which reads the now-enabled repository. Both
-    write the root-owned rpm database, hence ``sudo=True``; each is idempotent on
-    the installed-packages fact, so a converged host plans no change.
+    The ordered requests in one deploy, so the prepare and apply sequences
+    match: the ``epel-release`` transaction first, a host marker immediately
+    after it when the package-fact preflight found EPEL absent (so teardown can
+    remove only an EPEL this helper added), then ``caddy.packages`` which reads
+    the now-enabled repository, then ``systemd.service`` because the Enterprise
+    Linux package installs the unit without starting or enabling it. The Caddy
+    install passes ``update=True`` only when the preflight found Caddy absent,
+    so the library's intentionally non-idempotent index refresh never fires on
+    a converged host. All write root-owned state, hence ``sudo=True``.
     """
     yield op(
         dnf.packages,
@@ -270,10 +375,28 @@ def install_caddy_redhat(host: Host) -> Generator[OperationRequest]:
         packages=EPEL_PACKAGES,
         sudo=True,
     )
+    if EPEL_WAS_MISSING.get(host.name, False):
+        yield op(
+            files.install,
+            name="Record the provisioning-installed EPEL repository",
+            content=EPEL_STATE_CONTENT,
+            dest=EPEL_STATE_PATH,
+            mode="0644",
+            sudo=True,
+        )
+    refresh_caddy_index = not CADDY_WAS_INSTALLED.get(host.name, False)
     yield op(
         caddy.packages,
         name="Install Caddy",
-        update=True,
+        update=refresh_caddy_index,
+        sudo=True,
+    )
+    yield op(
+        systemd.service,
+        name="Start and enable Caddy",
+        service="caddy",
+        running=True,
+        enabled=True,
         sudo=True,
     )
 
@@ -282,14 +405,16 @@ def install_caddy_ubuntu(host: Host) -> Generator[OperationRequest]:
     """Install Caddy from the Ubuntu archive with ``caddy.packages``.
 
     The deploy for releases from :data:`UBUNTU_ARCHIVE_MAJOR` up, whose universe
-    component carries ``caddy``. A single ``apt-get install caddy`` request,
-    refreshing indexes so the archive package resolves; idempotent once
-    installed, hence no-op on a converged host.
+    component carries ``caddy``. The single ``apt-get install caddy`` request
+    passes ``update=True`` only when the ``AptPackages`` preflight found Caddy
+    absent, refreshing the archive index before the install while letting an
+    already-provisioned host plan no change.
     """
+    refresh_caddy_index = not CADDY_WAS_INSTALLED.get(host.name, False)
     yield op(
         caddy.packages,
         name="Install Caddy",
-        update=True,
+        update=refresh_caddy_index,
         sudo=True,
     )
 
@@ -303,10 +428,10 @@ def install_caddy_ubuntu_vendor(host: Host) -> Generator[OperationRequest]:
     :data:`CADDY_KEY` stream + :data:`CADDY_REPO_SRC` pair that
     ``deploy_caddy.py`` writes with the constants shared here. Each request is
     fact-gated (``apt.key`` on ``CADDY_KEYID`` through ``AptKeys``, ``apt.repo``
-    on the parsed line through ``AptSources``, the install on the package fact
-    with ``update=True`` refreshing the index the new repository joined), so a
-    converged host plans nothing. Every one writes root-owned APT state, hence
-    ``sudo=True``.
+    on the parsed line through ``AptSources``, and the install on the package
+    fact). ``update=True`` refreshes the index the new repository joined only
+    when the preflight found Caddy absent, so a converged host plans nothing.
+    Every one writes root-owned APT state, hence ``sudo=True``.
     """
     yield op(
         apt.key,
@@ -323,10 +448,11 @@ def install_caddy_ubuntu_vendor(host: Host) -> Generator[OperationRequest]:
         filename=CADDY_REPO_FILENAME,
         sudo=True,
     )
+    refresh_caddy_index = not CADDY_WAS_INSTALLED.get(host.name, False)
     yield op(
         caddy.packages,
         name="Install Caddy",
-        update=True,
+        update=refresh_caddy_index,
         sudo=True,
     )
 
@@ -346,30 +472,137 @@ def install_caddy_alpine(host: Host) -> Generator[OperationRequest]:
     )
 
 
-# The fact-free provisioning deploys -- package manager and escalator per
-# inventory family. ``caddy.packages`` serves Ubuntu and RedHat (it picks apt or
-# dnf itself) and only Alpine bypasses it for the apk; RedHat leads with EPEL.
-# Ubuntu is absent: its deploy depends on the gathered release, so
-# :func:`provision_caddy` splits that family by :data:`UBUNTU_ARCHIVE_MAJOR`.
+# The provisioning deploys -- package manager and escalator per inventory
+# family. ``caddy.packages`` serves Ubuntu and RedHat (it picks apt or dnf
+# itself) and only Alpine bypasses it for the apk; RedHat leads with EPEL. The
+# per-host preflight maps above gate the index refresh and EPEL marker. Ubuntu is
+# absent: its deploy depends on the gathered release, so :func:`provision_caddy`
+# splits that family by :data:`UBUNTU_ARCHIVE_MAJOR`.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "RedHat": install_caddy_redhat,
     "Alpine": install_caddy_alpine,
 }
 
 
+def deprovision_ubuntu(host: Host) -> Generator[OperationRequest]:
+    """Ubuntu: stop/disable the unit, remove caddy, then the Cloudsmith repo.
+
+    Four ordered, fact-gated requests: ``systemd.service`` down-and-disables
+    ``caddy.service`` while the package still owns the unit file;
+    ``caddy.packages(present=False)`` removes the package through apt (which
+    also takes the owned ``/etc/caddy/Caddyfile``); ``apt.repo(present=False)``
+    drops the repository line from ``caddy-stable.list``; and
+    ``files.file(present=False)`` deletes the keyring the ``apt.key`` request
+    wrote. On an archive-install host the last two plan no change because the
+    repository line and keyring file are absent.
+    """
+    yield op(
+        systemd.service,
+        name="Stop and disable caddy",
+        service="caddy",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        caddy.packages,
+        name="Remove Caddy",
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        apt.repo,
+        name="Remove the Caddy APT repository",
+        src=CADDY_REPO_SRC,
+        filename=CADDY_REPO_FILENAME,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the Caddy signing keyring",
+        path=CADDY_KEYRING_PATH,
+        present=False,
+        sudo=True,
+    )
+
+
+def deprovision_redhat(host: Host) -> Generator[OperationRequest]:
+    """RedHat: stop/disable the unit, remove caddy, then added EPEL.
+
+    The ``epel-release`` removal and its marker-file cleanup are yielded only
+    when the marker preflight found the record this helper wrote at provision
+    time, so an EPEL that pre-dated provisioning is never removed.
+    """
+    yield op(
+        systemd.service,
+        name="Stop and disable caddy",
+        service="caddy",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        caddy.packages,
+        name="Remove Caddy",
+        present=False,
+        sudo=True,
+    )
+    if EPEL_MARKER_PRESENT.get(host.name, False):
+        yield op(
+            dnf.packages,
+            name="Remove the provisioning-installed EPEL repository",
+            packages=EPEL_PACKAGES,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            files.file,
+            name="Remove the EPEL provisioning marker",
+            path=EPEL_STATE_PATH,
+            present=False,
+            sudo=True,
+        )
+
+
+def deprovision_alpine(host: Host) -> Generator[OperationRequest]:
+    """Alpine: remove caddy through apk (``caddy.packages`` rejects Alpine)."""
+    yield op(
+        apk.packages,
+        name="Remove Caddy",
+        packages=CADDY_PACKAGES,
+        present=False,
+        doas=True,
+    )
+
+
+# The deprovisioning deploys -- one per supported family, each ordered so the
+# unit is stopped while the package still owns its unit file and package
+# removal precedes the Ubuntu repository cleanup and the RedHat EPEL marker
+# check.
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": deprovision_ubuntu,
+    "RedHat": deprovision_redhat,
+    "Alpine": deprovision_alpine,
+}
+
+
 async def provision_caddy(inventory: list[dict[str, Any]]) -> None:
     """Install the ``caddy`` binary on every host of the three supported families.
 
-    The shared prerequisite the config/validate/service examples await before
-    their own logic. The Ubuntu entries are gathered through
-    ``LinuxDistribution`` first and driven by the archive or the
-    vendor-repository deploy according to their release major; the remaining
-    families run their own deploy from :data:`PROVISIONERS`, so no host is
-    contacted by a package manager it does not have and an entry of an unknown
-    family is skipped entirely. Each ``run`` owns and closes its hosts; the
-    fact gather closes its own in a ``finally``. Returns nothing and prints
-    nothing -- it is a pure helper; the caller (an example's ``main`` or this
-    module's) owns the output.
+    The standalone prerequisite the directory's examples assume is already in
+    place -- they do not call this helper themselves. Package-fact preflights
+    record which hosts lack Caddy (gating ``update=True`` so converged hosts
+    plan no change) and, on RedHat, which lack ``epel-release`` (so teardown
+    knows whether provisioning installed EPEL itself). The Ubuntu entries are
+    gathered through ``LinuxDistribution`` first and driven by the archive or
+    the vendor-repository deploy according to their release major; the
+    remaining families run their own deploy from :data:`PROVISIONERS`, so no
+    host is contacted by a package manager it does not have and an entry of an
+    unknown family is skipped entirely. Each ``run`` owns and closes its hosts;
+    each preflight fact gather closes its own in a ``finally``. Returns nothing
+    and prints nothing -- it is a pure helper; the caller (this module's
+    ``main``) owns the output.
 
     An unreachable host or a rejected escalation raises ``HostConnectionError``
     / ``PrivilegeError``; a failing package transaction, key install or
@@ -380,8 +613,14 @@ async def provision_caddy(inventory: list[dict[str, Any]]) -> None:
         hosts = [Host.from_inventory(entry) for entry in ubuntu_entries]
         try:
             distributions = await gather_fact(hosts, LinuxDistribution)
+            packages = await gather_fact(hosts, AptPackages)
         finally:
             await asyncio.gather(*(host.aclose() for host in hosts))
+        for entry in ubuntu_entries:
+            installed = {
+                package["name"] for package in packages.get(entry["host"], [])
+            }
+            CADDY_WAS_INSTALLED[entry["host"]] = "caddy" in installed
         archive = [
             entry
             for entry in ubuntu_entries
@@ -397,49 +636,119 @@ async def provision_caddy(inventory: list[dict[str, Any]]) -> None:
         if vendor:
             await run(vendor, install_caddy_ubuntu_vendor)
 
+    redhat_entries = [
+        entry for entry in inventory if entry.get("family") == "RedHat"
+    ]
+    if redhat_entries:
+        hosts = [Host.from_inventory(entry) for entry in redhat_entries]
+        try:
+            packages = await gather_fact(hosts, DnfPackages)
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for entry in redhat_entries:
+            installed = {
+                package["name"] for package in packages.get(entry["host"], [])
+            }
+            CADDY_WAS_INSTALLED[entry["host"]] = "caddy" in installed
+            EPEL_WAS_MISSING[entry["host"]] = not any(
+                package in installed for package in EPEL_PACKAGES
+            )
+
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
         if entries:
             await run(entries, deploy)
 
 
-async def main() -> None:
+async def deprovision_caddy(inventory: list[dict[str, Any]]) -> None:
+    """Remove the ``caddy`` binary on every host of the three supported families.
+
+    The mirror of :func:`provision_caddy`: unknown families are left alone
+    entirely, and each supported family runs its own ordered deploy from
+    :data:`DEPROVISIONERS`. A marker-file preflight on RedHat tells its deploy
+    whether this helper installed EPEL, so pre-existing EPEL is preserved. Every
+    request is fact-gated, so a host that never had Caddy (or a second run)
+    plans no change. Same error contract as provisioning:
+    ``HostConnectionError`` / ``PrivilegeError`` for transport and escalation
+    failures, ``CommandError`` naming the host for a failing systemctl, package
+    transaction or sources rewrite.
+    """
+    redhat_entries = [
+        entry for entry in inventory if entry.get("family") == "RedHat"
+    ]
+    if redhat_entries:
+        hosts = [Host.from_inventory(entry) for entry in redhat_entries]
+        try:
+            markers = await gather_fact(hosts, File, EPEL_STATE_PATH)
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for entry in redhat_entries:
+            EPEL_MARKER_PRESENT[entry["host"]] = isinstance(
+                markers.get(entry["host"]), dict
+            )
+
+    for family, deploy in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether caddy should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
+        # The file parsed, but an entry violates the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in ("Ubuntu", *PROVISIONERS):
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        if not hosts:
-            continue
-        provisioned = True
-        print(f"== Provisioning caddy on the {family} hosts: {', '.join(hosts)} ==")
-    if not provisioned:
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
             "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
-            "nothing to provision =="
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} caddy on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_caddy(inventory)
+        if args.present:
+            await provision_caddy(inventory)
+        else:
+            await deprovision_caddy(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== caddy ready (sudo caddy version runs on the host) ==")
+    if args.present:
+        print("== caddy ready (caddy version runs on the host) ==")
+    else:
+        print("== caddy removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

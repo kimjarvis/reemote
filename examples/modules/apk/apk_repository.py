@@ -7,23 +7,28 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory -- an
-   inventory is just a list of dictionaries, each holding a host's name plus its SSH
-   ``connection`` information (address, username and client key), which is exactly what
-   JSON expresses -- and validate it up front with ``validate_inventory``, so a
-   malformed file fails with an ``InventoryError`` naming the offending entry before any
-   host is materialized or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each holding a
+   host's name plus its SSH ``connection`` information (address, username and client
+   key), which is exactly what JSON expresses -- and validate it up front with
+   ``validate_inventory``, so a malformed file fails with an ``InventoryError`` naming
+   the offending entry before any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan without touching any host).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
 asyncssh connection from its ``connection`` data, gathers facts and runs commands for
 real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+the file named by ``--inventory`` (e.g. ``inventory.json``); edit that file to target
+your machines.
+
+The example assumes the module's supporting software is already provisioned with
+``provision_apk.py --inventory inventory.json --present True``; it does not provision
+it itself. ``apk`` ships with Alpine, so that prerequisite is an explicit no-op.
 
 ``run`` is a coroutine (both phases are async), so ``main`` is async and
 driven by ``asyncio.run``.
@@ -91,8 +96,10 @@ it, since refreshing the index is out of the operation's scope and an index
 still naming a removed repository is residue of its own. A final fact read
 proves the hand-back: the URL is gone from every host that got it, and the
 configured list is entry-for-entry what the first snapshot read on every host
-that was left alone. What this script cannot undo -- an interrupted run -- is
-what ``deprovision_apk.py`` exists for at the directory boundary.
+that was left alone. The reversal runs in a ``finally``, so a deploy that fails
+partway still hands back any line it added, and the post-reversal proof runs
+once both passes completed. ``--check`` (``-c``) stops after the dry plan: it
+neither applies the line nor reverses it.
 
 Writing ``/etc/apk/repositories`` needs root, so the requests are flagged
 ``doas=True`` and the driver elevates the install command. ``doas`` rather
@@ -120,17 +127,18 @@ make it deterministic: the predicate reads only **static** inventory data --
 mutable fact, and it is a stable module-level function, so the prepare and
 apply phases reach the same skip decision. ``when`` is a meta-parameter like
 ``doas``: captured on the request, never forwarded to the operation, and
-skipped by the *driver*, so every host keeps the identical two-request
-schedule (no ``if`` in the deploy body) and each request still consumes its
-lockstep slot. On a host the guard rejects, the plan and the run log render
-the step as ``[skipped: when guard is_alpine]`` and none of its commands
--- nor the ``ApkRepositories`` and ``ApkRepositoriesFile`` facts behind
-them -- is materialized at all: the systemd hosts the shared inventory also
-holds have no apk repositories file to manage.
+skipped by the *driver*, so every host keeps the identical request schedule
+(no ``if`` in the deploy body) and each request still consumes its lockstep
+slot. On a host the guard rejects, the plan and the run log render the step
+as ``[skipped: when guard is_alpine]`` and none of its commands -- nor the
+``ApkRepositories`` and ``ApkRepositoriesFile`` facts behind them -- is
+materialized at all: the non-Alpine hosts the shared inventory also holds
+have no apk repositories file to manage, while the Alpine hosts each get their
+own release-pinned line added and taken back.
 
 Run it with::
 
-    uv run python examples/modules/apk/apk_repository.py
+    uv run python examples/modules/apk/apk_repository.py --inventory inventory.json
 """
 
 import asyncio
@@ -158,6 +166,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The apk provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_apk`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_apk import inventory_parser
 
 # The canonical CDN base the pinned line is built on. Only the release
 # segment is decided per host, from that host's own configured sources, so no
@@ -317,11 +333,15 @@ async def _read_repositories(
         await asyncio.gather(*(host.aclose() for host in hosts))
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # The snapshot, taken before anything is written: both the release to pin
@@ -364,18 +384,33 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, ensure, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+        if args.check:
+            return
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, ensure)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
-
-        # The reversal: present=False on the same src, then one index refresh.
-        _plans, report, _hosts = await run(inventory, restore)
-        print("\n== Run log (reversal) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, ensure)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # The reversal: present=False on the same src, then one index
+            # refresh -- whatever happened above, so a partial apply still hands
+            # the file back. A reversal failure must not replace the deploy's
+            # own error: print it and exit non-zero only when the deploy itself
+            # succeeded.
+            print("\n== Reversing the repository change ==")
+            try:
+                _plans, report, _hosts = await run(inventory, restore)
+                print("\n== Run log (reversal) ==")
+                assert report is not None
+                print(format_log(report))
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
 
         # The proof, read the same way as the snapshot: the line is gone where it
         # was added, and the configured list is untouched everywhere else.

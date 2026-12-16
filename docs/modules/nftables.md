@@ -67,10 +67,12 @@ syntax and compared after normalizing equality operators and comment placement.
 uses the rule handle rather than textual matching.
 
 `ruleset` is deliberately non-idempotent. With `validate=True` it yields a
-check-only `nft -c -f -` command followed by the atomic `nft -f -` load. `src`
-accepts a host-side path; controller-side content should first be uploaded with
-`files.put`. `flush=True` explicitly prepends `flush ruleset` and is the only
-operation in this module that replaces the whole ruleset.
+check-only `nft -c -f -` command followed by the atomic `nft -f -` load
+(`nft -c -f <src>` and `nft -f <src>` when `src` is used). `src` accepts a
+host-side path; controller-side content should first be uploaded with
+`files.put` or installed with `files.install`. `flush=True` explicitly prepends
+`flush ruleset` and is the only operation in this module that replaces the whole
+ruleset.
 
 The proposal's `name` parameter for `table`, `chain`, and `set` is deliberately
 renamed to `table_name`, `chain_name`, and `set_name`: `op()` reserves `name` for
@@ -83,12 +85,15 @@ or the inventory's selected privilege mechanism.
 ## Examples
 
 The scripts under [`examples/modules/nftables/`](../examples/modules/nftables.md)
-cover all five facts and all six operations. They read the project-root
-`inventory.json`, await a shared provisioner that installs the `nftables`
-package where it is missing, and connect for real; they never run as part of the
-offline pytest suite. Each mutation selects `sudo` on Ubuntu/RedHat or `doas` on
-stock Alpine, and the `is_nftables_host` guard skips the demo Alpine host because
-its kernel carries no `nf_tables` module. The other three hosts read or elevate
-to read and reconcile firewall state.
+cover all five facts and all six operations. They take the inventory file named
+by `--inventory` (e.g. `inventory.json`), validated up front with
+`validate_inventory`, assume the `nftables` package is already present (run the
+standalone `provision_nftables.py --inventory inventory.json --present True` /
+`--present False` first), and connect for real; they never run as part of the
+offline pytest suite. All three families are supported, so every inventory host
+is managed without a family guard. Each mutation selects `sudo` on Ubuntu and
+RedHat or passwordless `doas` on stock Alpine, the facts elevate internally, and
+the mutating examples take `--check` and undo their own changes in a cleanup
+pass.
 
 -->

@@ -194,9 +194,10 @@ both permanent-only (firewall-cmd has no runtime form for either). The eight mem
 `forward_port` — share one comparison helper over the zone record's
 member lists, per scope, permanent first. `interface` renders
 `--change-interface` for the present direction (an interface lives in
-exactly one zone, so binding moves it); `forward_port` builds the canonical
-`port=…:proto=…:toport=…:toaddr=…` spelling itself so the comparison never
-depends on how the rule was typed. The three zone-boolean operations —
+exactly one zone, so binding moves it); `forward_port` builds the
+canonical `port=…:proto=…:toport=…:toaddr=…` spelling from its typed
+arguments and compares it exactly against the fact's listing. The three
+zone-boolean operations —
 `forward`, `icmp_block_inversion` and `masquerade` — compare their respective
 `FirewalldZones` fields per scope. `forward` controls intra-zone routing
 between interfaces, not port redirection; `icmp_block_inversion` turns the
@@ -216,17 +217,23 @@ the scopes.
 
 The read-only fact-gathering scripts under
 [`examples/modules/firewalld/`](../examples/modules/firewalld.md) gather
-one fact each over `gather_fact` on the shared `inventory.json`'s RedHat
-hosts (the `is_redhat` guard filters the host list before the fan-out):
+one fact each over `gather_fact` on the RedHat hosts from the inventory
+file named by `--inventory` (e.g. `inventory.json`), validated with
+`validate_inventory`, filtered by the `is_redhat` guard before the fan-out:
 `firewalld_firewalld_status.py`, `firewalld_firewalld_default_zone.py`,
 `firewalld_firewalld_zones.py` (both scopes side by side),
 `firewalld_firewalld_services.py`, `firewalld_firewalld_ipsets.py`
 (permanent) and `firewalld_firewalld_policies.py` (permanent).
 
-The operation scripts beside them demonstrate `firewalld.zone`
+The operation scripts beside them assume the daemon was provisioned with
+`provision_firewalld.py --inventory inventory.json --present True`, accept
+`--inventory` and a `--check` dry run, and stateful ones restore their own
+artifacts (lockdown and panic ensure the safe off state without reverting
+it, and reload is stateless). They demonstrate `firewalld.zone`
 (`firewalld_zone.py`, the webapp zone twice then a reload),
 `firewalld.zone_service` (`firewalld_zone_service.py`, http in public),
-`firewalld.port` (`firewalld_port.py`, 8080/tcp), `firewalld.interface`
+`firewalld.port` (`firewalld_port.py`, 8080/tcp and a 5000-5100/udp
+range), `firewalld.interface`
 (`firewalld_interface.py`, the eth1 rebind), `firewalld.source`
 (`firewalld_source.py`, the management subnet to trusted),
 `firewalld.rich_rule` (`firewalld_rich_rule.py`, the exact-string SSH
@@ -235,10 +242,13 @@ rule), `firewalld.protocol` (`firewalld_protocol.py`, gre),
 `firewalld.icmp_block_inversion`
 (`firewalld_icmp_block_inversion.py`, inversion on the unbound drop zone),
 `firewalld.forward` (`firewalld_forward.py`, intra-zone forwarding),
-`firewalld.forward_port` (`firewalld_forward_port.py`, 80 to 8080),
-`firewalld.masquerade` (`firewalld_masquerade.py`), `firewalld.service`
-(`firewalld_service.py`, the webapp bundle), `firewalld.ipset`
-(`firewalld_ipset.py`, the blocked set), `firewalld.default_zone`
+`firewalld.forward_port` (`firewalld_forward_port.py`, 80 to 8080 and
+5432 to 10.0.0.5:5432), `firewalld.masquerade`
+(`firewalld_masquerade.py`), `firewalld.service`
+(`firewalld_service.py`, the webapp bundle with destination ports, a
+source-port range, a protocol and a helper module), `firewalld.ipset`
+(`firewalld_ipset.py`, the blocked set with the `family=inet` option),
+`firewalld.default_zone`
 (`firewalld_default_zone.py`, ensuring the public baseline),
 `firewalld.lockdown` (`firewalld_lockdown.py`, ensuring off),
 `firewalld.panic` (`firewalld_panic.py`, ensuring off — panic-on would

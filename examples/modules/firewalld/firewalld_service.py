@@ -7,14 +7,16 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and
+   parse it as JSON -- an inventory is just a list of dictionaries, which is exactly
+   what JSON expresses --
    then validate it up front with ``validate_inventory`` so a malformed file fails with
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan and makes no host changes).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory`` and never touches the network -- this example
@@ -26,9 +28,11 @@ it finishes. ``run`` is a coroutine, so ``main`` is async and driven by
 
 ``firewalld.service`` is a reemote original (the baseline ships no firewalld
 module): it manages the service *definition* -- a named port/protocol
-bundle, here ``webapp`` with 8080/tcp and 8443/tcp -- so zones can open
-the app by name (``firewalld.zone_service``) instead of scattering raw
-port rules. Definitions live in the **permanent** configuration only
+bundle, here ``webapp`` with destination ports 8080/tcp and 8443/tcp, a
+source-port range 6000-6010/tcp, the ``gre`` protocol and the
+``nf_conntrack_ftp`` helper module -- so zones can open the app by name
+(``firewalld.zone_service``) instead of scattering raw port rules.
+Definitions live in the **permanent** configuration only
 (firewalld has no runtime definition store), so this operation has no
 ``permanent`` argument; the runtime picks a new definition up on the
 next reload. The listed members are additive -- the operation ensures
@@ -52,19 +56,13 @@ a no-op through the fresh per-step fact cache.
 ``firewall-cmd`` writes daemon state, so both requests are flagged
 ``sudo=True`` and the driver elevates their commands over SSH.
 
-The demo hosts ship without firewalld, so ``main`` first drives a small
-idempotent *install deploy* (``dnf.packages`` + ``systemd.service`` +
-``firewalld.reload`` under ``sudo=True``) to install firewalld, start and
-enable the daemon, and sync its runtime state, then runs the deploy below.
-firewalld's daemon performs the privileged kernel work, so ``firewall-cmd``
-mutations succeed even when sudo lands in a confined SELinux domain.
-
-The trailing ``firewalld.reload`` is the second half of that prerequisite:
-definitions are permanent-only, so the zone and runtime views a later pass
-reads only include ``webapp`` once the permanent configuration has been
-applied to the runtime. Re-running the script on a host it never cleaned up
-is therefore a genuine convergence demo rather than a
-``NAME_CONFLICT: new_service(): 'webapp'`` failure.
+The example assumes firewalld is already installed and running on the
+supported hosts: run ``provision_firewalld.py --inventory inventory.json
+--present True`` first if it is not. The example does not provision the
+daemon itself -- it only imports the shared inventory parser from that
+script. firewalld's daemon performs the privileged kernel work, so
+``firewall-cmd`` mutations succeed even when sudo lands in a confined
+SELinux domain.
 
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
@@ -73,26 +71,24 @@ the prepare and apply phases reach the same skip decision. The driver skips a re
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
 ``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+the file named by ``--inventory`` (e.g. ``inventory.json``); edit that file to
+target your machines.
 
-The script does not leave the definition (or the daemon) behind: ``main``
-probes each RedHat host's firewalld daemon state *before* the install run,
-re-reads the permanent service table through the ``FirewalldServices``
-fact after it, and a restore pass driven from a ``finally`` acts on those
-captured snapshots -- deleting the whole definition when the permanent
-table did not list it (``present=False``, followed by a reload to drop
-the runtime copy), and returning the daemon to its original
-running/enabled state. Members the demo added to a definition that
+The script does not leave the definition behind: ``main`` re-reads the
+permanent service table through the ``FirewalldServices`` fact before the
+demo ensures the definition, and a restore pass driven from a ``finally``
+acts on that captured snapshot -- deleting the whole definition when the
+permanent table did not list it (``present=False``, followed by a reload
+to drop the runtime copy). Members the demo added to a definition that
 already existed are left in place: the operation is additive, so
-``firewall-cmd`` offers no per-member removal for it. The firewalld
-package itself stays installed: like every other in-example package
-install it is a prerequisite, not a demo mutation. Even an interrupted
-demo therefore hands the host back its original firewall configuration.
+``firewall-cmd`` offers no per-member removal for it. ``--check`` stops
+after the dry plan and skips the restore, and the firewalld package
+installed by the provisioner stays installed. Even an interrupted demo
+therefore hands the host back its original firewall configuration.
 
 Run it with::
 
-    uv run python examples/modules/firewalld/firewalld_service.py
+    uv run python examples/modules/firewalld/firewalld_service.py --inventory inventory.json
 """
 
 import asyncio
@@ -109,18 +105,19 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    Shell,
-    dnf,
     firewalld,
     format_log,
     format_plan,
-    gather_action,
     gather_fact,
     op,
     run,
-    systemd,
     validate_inventory,
 )
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_firewalld import SUPPORTED_FAMILIES, inventory_parser
 
 # The service definition to ensure. Shared by both requests below so they
 # carry identical operation kwargs (only the log ``name`` differs), which
@@ -128,16 +125,16 @@ from reemote import (
 # lists: op() arguments must be hashable.
 SERVICE = "webapp"
 PORTS = ("8080/tcp", "8443/tcp")
+SOURCE_PORTS = ("6000-6010/tcp",)
+PROTOCOLS = ("gre",)
+MODULES = ("nf_conntrack_ftp",)
 SHORT = "WebApp"
 DESCRIPTION = "Application tier HTTP and HTTPS ports"
 
-# Each host's firewalld daemon state (running, enabled) probed *before*
-# the install run started it, and the permanent service table re-read
-# after the install (and its reload) and before the demo ensured the
-# definition. Both are filled by ``main``; ``restore_deploy`` reads only
-# these static snapshots, so its two phases agree, and offline they are
-# empty -- the restore builds nothing.
-ORIGINAL_DAEMON: dict[str, tuple[bool, bool]] = {}
+# The permanent service table re-read before the demo ensured the
+# definition. Filled by ``main``; ``restore_deploy`` reads only this
+# static snapshot, so its two phases agree, and offline it is empty --
+# the restore builds nothing.
 ORIGINAL_SERVICES: dict[str, dict] = {}
 
 
@@ -149,66 +146,7 @@ def is_redhat(host: Host) -> bool:
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision.
     """
-    return host.family == "RedHat"
-
-
-async def probe_daemon(hosts: list[Host]) -> None:
-    """Measure the firewalld daemon state before the install run touches it.
-
-    Two ``systemctl`` questions, no root needed to ask them; the trailing
-    ``true`` keeps the shell green so a host with no firewalld unit at all
-    still answers (``inactive``/``unknown`` lines). ``Shell`` reports the
-    exit status as data, so the parse just looks for the exact report
-    words on their own lines -- ``inactive`` must not read as active.
-    """
-    results = await gather_action(
-        hosts,
-        Shell,
-        command=(
-            "systemctl is-active firewalld 2>/dev/null; "
-            "systemctl is-enabled firewalld 2>/dev/null; true"
-        ),
-    )
-    for name, result in results.items():
-        lines = result["stdout"].splitlines()
-        ORIGINAL_DAEMON[name] = ("active" in lines, "enabled" in lines)
-
-
-def install(host: Host) -> Generator[OperationRequest]:
-    """Install firewalld, start/enable the daemon and sync its runtime state.
-
-    The package and the unit are branch-free and idempotent: an
-    already-installed package and an already-running, enabled service plan
-    and apply as no change. The reload is stateless -- it always reports a
-    change, always costs one ``firewall-cmd --reload`` -- because it is not
-    managing host state but bringing the permanent-only definitions into the
-    runtime the deploy's later reads and zone attachments see.
-    """
-    yield op(
-        dnf.packages,
-        name="Install firewalld",
-        packages=("firewalld",),
-        sudo=True,
-        when=is_redhat,
-    )
-    yield op(
-        systemd.service,
-        name="Start and enable firewalld",
-        service="firewalld",
-        running=True,
-        enabled=True,
-        sudo=True,
-        when=is_redhat,
-    )
-    # Carry the permanent-only definitions (this script's ``webapp`` included,
-    # whatever an earlier run left behind) into the runtime, so the deploy
-    # below never re-creates a definition the daemon already knows.
-    yield op(
-        firewalld.reload,
-        name="Apply the permanent configuration to the runtime",
-        sudo=True,
-        when=is_redhat,
-    )
+    return host.family in SUPPORTED_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -229,6 +167,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Define webapp service",
         service=SERVICE,
         ports=PORTS,
+        source_ports=SOURCE_PORTS,
+        protocols=PROTOCOLS,
+        modules=MODULES,
         short=SHORT,
         description=DESCRIPTION,
         sudo=True,
@@ -239,6 +180,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Re-ensure webapp service (no-op)",
         service=SERVICE,
         ports=PORTS,
+        source_ports=SOURCE_PORTS,
+        protocols=PROTOCOLS,
+        modules=MODULES,
         short=SHORT,
         description=DESCRIPTION,
         sudo=True,
@@ -249,21 +193,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 def restore_deploy(host: Host) -> Generator[OperationRequest]:
     """Hand each host back the firewall state the capture found.
 
-    Branches only on ``ORIGINAL_SERVICES``/``ORIGINAL_DAEMON`` -- the
-    pre-deployment snapshots -- so the restore pass stays deterministic
-    across its phases. A definition the permanent table did not list
-    before the demo is deleted whole (``present=False``, permanent-only)
-    and a reload drops its lingering runtime copy; members the demo
-    added to a pre-existing definition cannot be removed (the operation
-    is additive, so firewall-cmd has no per-member removal), and the
-    original display text of such a definition is left as the demo set
-    it. A daemon the host was not already running/enabled is returned to
-    its original state. An already-defined service (or an already-running
-    daemon) planned no change in the demo and needs none in the restore
-    either; a host never captured (or a non-RedHat host, via ``when``)
-    builds nothing. Restoring is itself fact-gated, so a delete of an
-    already-absent definition plans a no-op rather than a failing
-    ``--delete-service``.
+    Branches only on ``ORIGINAL_SERVICES`` -- the pre-deployment snapshot --
+    so the restore pass stays deterministic across its phases. A definition
+    the permanent table did not list before the demo is deleted whole
+    (``present=False``, permanent-only) and a reload drops its lingering
+    runtime copy; members the demo added to a pre-existing definition
+    cannot be removed (the operation is additive, so firewall-cmd has no
+    per-member removal), and the original display text of such a definition
+    is left as the demo set it. An already-defined service planned no
+    change in the demo and needs none in the restore either; a host never
+    captured (or a non-RedHat host, via ``when``) builds nothing.
+    Restoring is itself fact-gated, so a delete of an already-absent
+    definition plans a no-op rather than a failing ``--delete-service``.
     """
     services = ORIGINAL_SERVICES.get(host.name)
     if services is not None and SERVICE not in services:
@@ -281,62 +222,32 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
             sudo=True,
             when=is_redhat,
         )
-    daemon = ORIGINAL_DAEMON.get(host.name)
-    if daemon is not None and daemon != (True, True):
-        running, enabled = daemon
-        yield op(
-            systemd.service,
-            name="Restore the firewalld daemon state",
-            service="firewalld",
-            running=running,
-            enabled=enabled,
-            sudo=True,
-            when=is_redhat,
-        )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Capture first, through the inventory's own connections (closed
-        # below): the daemon state *before* the install run starts and
-        # enables it, so an install the host did not already have is
-        # undone too.
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         hosts = [host for host in all_hosts if is_redhat(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        await probe_daemon(hosts)
-        restore_needed = bool(ORIGINAL_DAEMON)
-        print("\n== Original daemon state (captured for the restore pass) ==")
-        print(json.dumps({name: list(state) for name, state in ORIGINAL_DAEMON.items()}))
 
-        # Prerequisite run: the demo hosts ship without firewalld, and every
-        # firewall-cmd command (and the FirewalldZones fact) needs the daemon
-        # running. Install firewalld, start/enable it and reload it into the
-        # runtime configuration (idempotent, sudo=True) so the deploy below
-        # reads real zones, its mutations reach a live daemon and the
-        # permanent-only definition it manages is already in the runtime. The
-        # reload is what makes this run safe to repeat on a shared host: it
-        # converges the runtime state instead of assuming a pristine one.
-        # firewalld's daemon does the privileged kernel work, so these succeed
-        # even under a confined sudo domain.
-        await run(inventory, install)
-
-        # Capture the permanent service table after the install's reload
-        # synchronized the scopes -- before the demo ensures the
+        # Capture the permanent service table before the demo ensures the
         # definition. The restore pass deletes exactly the definitions
         # absent from here.
-        ORIGINAL_SERVICES.update(
-            await gather_fact(hosts, FirewalldServices)
-        )
+        ORIGINAL_SERVICES.update(await gather_fact(hosts, FirewalldServices))
+        restore_needed = bool(ORIGINAL_SERVICES)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -344,6 +255,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -373,10 +287,10 @@ async def main() -> None:
         # Close the capture connections the demo's ``run`` never owned.
         await asyncio.gather(*(host.aclose() for host in hosts))
         # The undo pass runs even when the demo failed midway -- a
-        # definition the first request created is still deleted again, as
-        # is a daemon the install run started on a host that did not have
-        # it running.
-        if restore_needed:
+        # definition the first request created is still deleted again --
+        # but not on a ``--check`` dry run, which made no host changes to
+        # undo.
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

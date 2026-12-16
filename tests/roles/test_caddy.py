@@ -6,13 +6,13 @@
 The role is library code now, so it is imported (``from reemote.roles import
 caddy``) and replayed against ``SimulatedHost`` through the real wave driver:
 ``run_waves(inventory, caddy(v), host_factory=...)``. Three control-side
-fetches ride the zabbix ``_fetch_url_bytes`` seam -- the GitHub releases API
+fetches ride the ``_fetch_url_bytes`` seam -- the GitHub releases API
 behind an empty ``caddy_version``, the ``caddy_<version>_checksums.txt`` the
 sha512 pin is parsed from, and the tarball ``files.unarchive`` fetches -- so the
 whole stream answers offline.
 
 Three ``act(Shell)`` barriers and a ``fact(FileExists)`` are re-derived from the
-simulated filesystem before every pass (the zabbix ``settle`` precedent):
+simulated filesystem before every pass (the ``settle`` precedent):
 
 * ``systemctl --version`` answers a fixed banner (it selects the unit-template
   branch);

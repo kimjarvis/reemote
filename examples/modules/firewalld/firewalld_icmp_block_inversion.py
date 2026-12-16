@@ -4,9 +4,10 @@
 """Invert a zone's ICMP block list with ``firewalld.icmp_block_inversion``.
 
 This is a *usage* example, not part of the library. It drives reemote's
-prepare/apply model over a **real SSH transport** (asyncssh), reading and
-validating ``inventory.json`` from the current working directory. Unlike the
-pytest suite, it uses ``Host.from_inventory`` rather than ``SimulatedHost``.
+prepare/apply model over a **real SSH transport** (asyncssh), reading the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``) and
+validating it with ``validate_inventory``. Unlike the pytest suite, it uses
+``Host.from_inventory`` rather than ``SimulatedHost``.
 
 Normally firewalld's ICMP block list names types to block. With
 ``icmp_block_inversion`` enabled, the same list becomes an **allow list**:
@@ -17,22 +18,25 @@ Idempotence reads ``FirewalldZones.icmp_block_inversion`` in each configuration
 scope. The default ``permanent=True`` dual-applies, permanent first;
 ``enabled=False`` restores the normal block-list interpretation. The script
 yields the same request twice so the apply phase shows a change followed by a
-no-op through its fresh fact cache.
+no-op through its fresh fact cache; ``--check`` stops after the dry plan
+without changing the host.
 
 Every request carries the static ``when=is_redhat`` guard and the mutating
-requests use ``sudo=True``. The demo hosts ship without firewalld, so an
-idempotent prerequisite deploy installs the package and starts/enables the
-daemon first.
+requests use ``sudo=True``. The example assumes firewalld is already installed
+and running on the supported hosts: run ``provision_firewalld.py --inventory
+inventory.json --present True`` first if it is not. The example does not
+provision the daemon itself -- it only imports the shared inventory parser
+from that script.
 
-The script restores the captured inversion state in both scopes and returns
-the daemon to its original running/enabled state from a ``finally`` block.
-The firewalld package stays installed as a prerequisite. **Do not bind traffic
+The script captures the inversion state in both scopes before the demo and
+restores it from a ``finally`` block; ``--check`` skips the restore. The
+firewalld package installed by the provisioner stays installed. **Do not bind traffic
 you need to the ``drop`` zone while inversion is enabled**: its normally empty
 list then blocks all ICMP types for that traffic.
 
 Run it with::
 
-    uv run python examples/modules/firewalld/firewalld_icmp_block_inversion.py
+    uv run python examples/modules/firewalld/firewalld_icmp_block_inversion.py --inventory inventory.json
 """
 
 import asyncio
@@ -49,65 +53,30 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    Shell,
-    dnf,
     firewalld,
     format_log,
     format_plan,
-    gather_action,
     gather_fact,
     op,
     run,
-    systemd,
     validate_inventory,
 )
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_firewalld import SUPPORTED_FAMILIES, inventory_parser
 
 ZONE = "drop"
 ENABLED = True
 
 # Static snapshots make the restore generator deterministic across phases.
-ORIGINAL_DAEMON: dict[str, tuple[bool, bool]] = {}
 ORIGINAL_INVERSION: dict[str, dict[bool, bool]] = {}
 
 
 def is_redhat(host: Host) -> bool:
     """Eligibility reads only static inventory data, never mutable facts."""
-    return host.family == "RedHat"
-
-
-async def probe_daemon(hosts: list[Host]) -> None:
-    """Capture the daemon state before the prerequisite install starts it."""
-    results = await gather_action(
-        hosts,
-        Shell,
-        command=(
-            "systemctl is-active firewalld 2>/dev/null; "
-            "systemctl is-enabled firewalld 2>/dev/null; true"
-        ),
-    )
-    for name, result in results.items():
-        lines = result["stdout"].splitlines()
-        ORIGINAL_DAEMON[name] = ("active" in lines, "enabled" in lines)
-
-
-def install(host: Host) -> Generator[OperationRequest]:
-    """Install firewalld and start/enable the daemon the deploy needs."""
-    yield op(
-        dnf.packages,
-        name="Install firewalld",
-        packages=("firewalld",),
-        sudo=True,
-        when=is_redhat,
-    )
-    yield op(
-        systemd.service,
-        name="Start and enable firewalld",
-        service="firewalld",
-        running=True,
-        enabled=True,
-        sudo=True,
-        when=is_redhat,
-    )
+    return host.family in SUPPORTED_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -145,26 +114,19 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
                 sudo=True,
                 when=is_redhat,
             )
-    daemon = ORIGINAL_DAEMON.get(host.name)
-    if daemon is not None and daemon != (True, True):
-        running, enabled = daemon
-        yield op(
-            systemd.service,
-            name="Restore the firewalld daemon state",
-            service="firewalld",
-            running=running,
-            enabled=enabled,
-            sudo=True,
-            when=is_redhat,
-        )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
+    restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
@@ -172,13 +134,8 @@ async def main() -> None:
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        await probe_daemon(hosts)
-        print("\n== Original daemon state ==")
-        print(json.dumps({name: list(state) for name, state in ORIGINAL_DAEMON.items()}))
 
-        await run(inventory, install)
-
-        # Capture both scopes after the daemon is available, before the demo.
+        # Capture both scopes before the demo changes them.
         for permanent in (True, False):
             captured = await gather_fact(hosts, FirewalldZones, permanent=permanent)
             for name, records in captured.items():
@@ -187,12 +144,16 @@ async def main() -> None:
                     ORIGINAL_INVERSION.setdefault(name, {})[permanent] = record[
                         "icmp_block_inversion"
                     ]
+        restore_needed = bool(ORIGINAL_INVERSION)
         print("\n== Original ICMP inversion state ==")
         print(json.dumps(ORIGINAL_INVERSION))
 
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         plans, report, _hosts = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")
@@ -209,7 +170,7 @@ async def main() -> None:
         raise SystemExit(1) from exc
     finally:
         await asyncio.gather(*(host.aclose() for host in hosts))
-        if ORIGINAL_DAEMON:
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

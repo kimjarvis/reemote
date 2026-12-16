@@ -246,14 +246,30 @@ def _format_addresses(value: Any) -> list[str]:
     return addresses
 
 
-def _link_is_up(item: dict[str, Any]) -> bool:
+def _sysfs_flags(value: str) -> int | None:
+    """Parse a ``/sys/class/net/<iface>/flags`` value such as ``0x83``."""
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        return int(text, 0)
+    except ValueError:
+        try:
+            return int(text, 16)
+        except ValueError:
+            return None
+
+
+def _link_is_up(item: dict[str, Any], sysfs_flags: int | None = None) -> bool:
     """Whether the kernel has ``IFF_UP`` set on the interface.
 
     ``networkctl up``/``down`` toggle exactly that flag (upstream
     ``link_up_or_down_now`` sets ``IFF_UP`` in a ``RTM_SETLINK``), so it is the
     observable state ``link_state`` reconciles against. The numeric ``Flags``
     bitmask is authoritative; ``FlagsString`` (``"up,broadcast,running"``) is
-    the fallback for a release that omits the number.
+    the fallback for a release that omits the number. A release that omits both
+    (systemd 249 on Ubuntu 22.04) falls back to the ``/sys/class/net`` flags
+    value read in the same round-trip, which exposes the same kernel bit.
     """
     flags = _opt_int(item.get("Flags"))
     if flags is not None:
@@ -261,6 +277,8 @@ def _link_is_up(item: dict[str, Any]) -> bool:
     names = item.get("FlagsString")
     if isinstance(names, str):
         return "up" in {token.strip() for token in names.split(",")}
+    if sysfs_flags is not None:
+        return bool(sysfs_flags & _IFF_UP)
     return False
 
 
@@ -522,7 +540,7 @@ class NetworkdLinks:
     **Commands:**
 
     ```bash
-    networkctl list --json=short
+    networkctl list --json=short && for d in /sys/class/net/*; do printf '#reemote-systemd-networkd-link-flags %s %s\n' "${d##*/}" "$(cat "$d/flags" 2>/dev/null)"; done
     ```
 
     **Returns:**
@@ -550,26 +568,51 @@ class NetworkdLinks:
     # ``CommandNotFoundError``. The document's ``RoutingPolicyRules`` array is
     # out of scope. Malformed or empty output reads as ``{}`` -- an interface
     # missing from the dict is "unknown to networkctl", which is what
-    # ``link_state`` needs to know. The one JSON document is handed to ``parse``
-    # as a single item instead of being split into lines, which would be
-    # pointless here and (unlike a line-oriented fact) could corrupt text
-    # inside a string value.
+    # ``link_state`` needs to know. Systemd 249 (Ubuntu 22.04) omits both
+    # ``Flags`` and ``FlagsString`` from its JSON, so the same shell appends a
+    # ``/sys/class/net/<name>/flags`` marker per interface (``&&`` keeps a
+    # missing networkctl's exit 127 as the command's status); ``parse`` feeds
+    # the marker values into ``_link_is_up`` as the last-resort fallback.
 
     #: Seam attribute holding a ``NetworkdLinkInfo``-shaped table per name.
     SEAM = "networkd_links"
 
+    #: Marker prefix for the per-interface sysfs flags rows appended after the
+    #: JSON document, followed by the interface name and its flags value.
+    FLAGS_MARKER = "#reemote-systemd-networkd-link-flags"
+
     #: Shell used to read the link table over SSH.
-    COMMAND = "networkctl list --json=short"
+    COMMAND = (
+        "networkctl list --json=short && "
+        "for d in /sys/class/net/*; do "
+        "printf '#reemote-systemd-networkd-link-flags %s %s\\n' "
+        '"${d##*/}" "$(cat "$d/flags" 2>/dev/null)"; '
+        "done"
+    )
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, NetworkdLinkInfo]:
         """Project the ``Interfaces`` array onto the public per-link records.
 
-        An entry without a usable ``Name`` is skipped; every other field
-        degrades to its documented empty value rather than raising, so one
-        unexpected release cannot lose the whole table. Pure and testable.
+        Marker rows appended by ``COMMAND`` carry each interface's kernel flags
+        from sysfs, the ``IFF_UP`` fallback for a release whose JSON omits both
+        ``Flags`` and ``FlagsString`` (systemd 249). An entry without a usable
+        ``Name`` is skipped; every other field degrades to its documented empty
+        value rather than raising, so one unexpected release cannot lose the
+        whole table. Pure and testable.
         """
-        interfaces = _json_object(output).get("Interfaces")
+        json_lines: list[str] = []
+        sysfs_flags: dict[str, int] = {}
+        prefix = f"{cls.FLAGS_MARKER} "
+        for line in output:
+            if line.startswith(prefix):
+                name, _, raw = line[len(prefix) :].rpartition(" ")
+                parsed = _sysfs_flags(raw)
+                if name and parsed is not None:
+                    sysfs_flags[name] = parsed
+            else:
+                json_lines.append(line)
+        interfaces = _json_object(json_lines).get("Interfaces")
         if not isinstance(interfaces, list):
             return {}
         links: dict[str, NetworkdLinkInfo] = {}
@@ -585,7 +628,7 @@ class NetworkdLinks:
                 "administrative_state": _opt_str(item.get("AdministrativeState"))
                 or "",
                 "operational_state": _opt_str(item.get("OperationalState")) or "",
-                "up": _link_is_up(item),
+                "up": _link_is_up(item, sysfs_flags.get(name)),
                 "mac": _format_hardware_address(item.get("HardwareAddress")),
                 "addresses": _format_addresses(item.get("Addresses")),
                 "network_file": _opt_str(item.get("NetworkFile")),
@@ -598,9 +641,10 @@ class NetworkdLinks:
         if links is not None:
             # SimulatedHost seam: callers receive a copy, never mutable state.
             return deepcopy(links)
-        # Real transport: one JSON document over asyncssh.
+        # Real transport: the JSON document plus the sysfs flag markers over
+        # asyncssh in one round-trip.
         stdout = await host.run_shell(cls.COMMAND)
-        return cls.parse([stdout])
+        return cls.parse(stdout.splitlines())
 
 
 class NetworkdConfig:

@@ -54,7 +54,7 @@ import types
 
 import pytest
 
-from reemote import Host, Result, VarsSet
+from reemote import ApplyReport, Host, Result, VarsSet
 from reemote.core import OperationRequest
 from reemote.roles import FirewallVars
 from reemote.stages import Barrier, CheckpointRequest
@@ -128,6 +128,64 @@ SNAPSHOT_ARGS = {
         "examples/modules/apk/apk_repository.py",
         "build_restore_deploy",
     ): lambda name: {name: "https://dl-cdn.alpinelinux.org/alpine/v3.22/community"},
+    # The apk packages deploy and cleanup close over the pre-deploy
+    # ApkInstalledPackages snapshot; an empty preinstalled set and one
+    # busybox version make both factories build every request.
+    (
+        "examples/modules/apk/apk_packages.py",
+        "make_deploy",
+    ): lambda name: {name: (frozenset(), "1.36.1-r0")},
+    (
+        "examples/modules/apk/apk_packages.py",
+        "build_cleanup",
+    ): lambda name: {name: (frozenset(), "1.36.1-r0")},
+    # The apk hold deploy and cleanup close over the pre-deploy installed-name
+    # set and prior held constraints snapshot; no preinstalled packages and no
+    # prior holds make both factories build every request.
+    (
+        "examples/modules/apk/apk_hold.py",
+        "make_deploy",
+    ): lambda name: {name: (frozenset(), ())},
+    (
+        "examples/modules/apk/apk_hold.py",
+        "build_cleanup",
+    ): lambda name: {name: (frozenset(), ())},
+    # The apk virtual deploy and cleanup close over the pre-deploy
+    # ApkExplicitPackages snapshot of managed tags already present; an empty
+    # pre-existing set makes both factories build every request.
+    (
+        "examples/modules/apk/apk_virtual.py",
+        "make_deploy",
+    ): lambda name: {name: frozenset()},
+    (
+        "examples/modules/apk/apk_virtual.py",
+        "build_cleanup",
+    ): lambda name: {name: frozenset()},
+    # The apt package deploy and cleanup close over the pre-run AptPackages
+    # snapshot of baseline names already installed; an empty pre-existing set
+    # makes both factories build every request.
+    (
+        "examples/modules/apt/apt_packages.py",
+        "make_deploy",
+    ): lambda name: {name: frozenset()},
+    (
+        "examples/modules/apt/apt_packages.py",
+        "build_cleanup",
+    ): lambda name: {name: frozenset()},
+    # The apt mark deploy closes over the pre-run AptHeldPackages snapshot of
+    # critical names already held; an empty pre-existing set makes it hold and
+    # release every critical package.
+    (
+        "examples/modules/apt/apt_mark.py",
+        "make_deploy",
+    ): lambda name: {name: frozenset()},
+    # The apt deb cleanup closes over whether bat was installed before the run;
+    # False (absent) makes it build the uninstall request and the staged file
+    # removal.
+    (
+        "examples/modules/apt/apt_deb.py",
+        "build_cleanup",
+    ): lambda name: {name: False},
     # The SELinux kernel example snapshots one consistent Boolean per host; True
     # makes both its flip-and-no-op demo and its restore pass build requests.
     (
@@ -138,6 +196,116 @@ SNAPSHOT_ARGS = {
         "examples/modules/selinux/selinux_op_kernel_enabled.py",
         "build_restore_deploy",
     ): lambda name: {name: True},
+    # The journald config cleanup closes over the pre-deploy drop-in states,
+    # parent directory and service-state snapshot; one existing
+    # content/mode/owner tuple per managed drop-in, a pre-existing directory and
+    # a running service make it build the restore requests instead of the
+    # absent-drop-in removal request.
+    (
+        "examples/modules/systemd_journald/systemd_journald_config.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: (
+            (
+                ("[Journal]\nSystemMaxUse=2G\n", "644", "root", "root"),
+                ("[Journal]\nSyncIntervalSec=5m\n", "644", "root", "root"),
+            ),
+            True,
+            True,
+        )
+    },
+    # The preset cleanup closes over the pre-deploy global enablement snapshot
+    # (host -> (unit, prior_enabled) pairs); one recorded unit makes it build
+    # both the httpd restore and the global restore request.
+    (
+        "examples/modules/systemd/systemd_preset.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: (("systemd-tmpfiles-setup.service", True),)
+    },
+    # The journald persistent cleanup closes over the pre-deploy drop-in,
+    # parent directory, /var/log/journal and service-state snapshot; a
+    # pre-existing drop-in and directory plus a running service make it build
+    # the restore requests without removing pre-existing journals.
+    (
+        "examples/modules/systemd_journald/systemd_journald_persistent.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: (
+            ("[Journal]\nStorage=volatile\n", "644", "root", "root"),
+            True,
+            ("2755", "root", "root"),
+            True,
+        )
+    },
+    # The sysctl_d write/reload cleanups close over the pre-deploy drop-in
+    # snapshot (content/mode/owner or None) and the captured live kernel values
+    # for the managed keys; one existing drop-in and two live values make them
+    # build the restore requests instead of the absent-file removal request.
+    (
+        "examples/modules/sysctl_d/sysctl_d_file.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: (
+            ("vm.swappiness = 60\n", "644", "root", "root"),
+            (("vm.swappiness", "60"), ("net.ipv4.ip_forward", "0")),
+        )
+    },
+    (
+        "examples/modules/sysctl_d/sysctl_d_setting.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: (
+            ("vm.swappiness = 60\n", "644", "root", "root"),
+            (("vm.swappiness", "60"), ("net.ipv4.ip_forward", "0")),
+        )
+    },
+    (
+        "examples/modules/sysctl_d/sysctl_d_reload.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: (
+            ("vm.swappiness = 60\n", "644", "root", "root"),
+            (("vm.swappiness", "60"), ("net.ipv4.ip_forward", "0")),
+        )
+    },
+    # The tailscale preference restore closes over the TailscalePrefs snapshot
+    # captured before planning; one non-default preferences record makes it build
+    # the restore request instead of skipping an uncaptured host.
+    (
+        "examples/modules/tailscale/tailscale_configure_node.py",
+        "build_restore_deploy",
+    ): lambda name: {
+        name: {
+            "advertise_routes": ["192.0.2.0/24"],
+            "advertise_exit_node": False,
+            "accept_routes": True,
+            "accept_dns": True,
+            "shields_up": False,
+            "ssh_enabled": False,
+        }
+    },
+    # The tailscale connection-state restore closes over the backend state the
+    # preflight gate read; a running node makes it build the reconnect request.
+    (
+        "examples/modules/tailscale/tailscale_ensure_connection_state.py",
+        "build_restore_deploy",
+    ): lambda name: {name: "Running"},
+    # The tailscale forwarding restore closes over the runtime sysctls and prior
+    # drop-in content; live values other than 1 and an absent drop-in make it
+    # build both the runtime restore and the drop-in removal requests.
+    (
+        "examples/modules/tailscale/tailscale_configure_ip_forwarding.py",
+        "build_restore_deploy",
+    ): lambda name: (
+        {
+            name: {
+                "net.ipv4.ip_forward": 0,
+                "net.ipv6.conf.all.forwarding": 0,
+            }
+        },
+        {name: None},
+    ),
     # The fetch_url example freezes the Composer installer signature main()
     # fetches control-side into the download's checksum; a 96-char hex str is
     # the sha384 shape main() reads.
@@ -145,18 +313,6 @@ SNAPSHOT_ARGS = {
         "examples/modules/files/files_fetch_url.py",
         "build_installer",
     ): lambda name: "0" * 96,
-    # The tailscale provisioner's install deploys close over the release
-    # segment gathered from the host: one Ubuntu codename and one enterprise
-    # Linux major let the offline drain build both repository and package
-    # requests exactly as the live grouping would.
-    (
-        "examples/modules/tailscale/provision_tailscale.py",
-        "_ubuntu_deploy",
-    ): lambda name: "noble",
-    (
-        "examples/modules/tailscale/provision_tailscale.py",
-        "_redhat_deploy",
-    ): lambda name: "10",
     # The pnpm example carries the per-host PATH it reads control-side into each
     # request's ``env`` meta-parameter, so the drain only needs some PATH; the
     # requests are identical apart from that text.
@@ -166,7 +322,7 @@ SNAPSHOT_ARGS = {
     ): lambda name: {name: "/usr/local/bin"},
     # The go example maps each host to the two package tokens its toolchain
     # builds; one modern pair stands in for the ``GoVersion`` read main()
-    # performs, so the drain builds the same four requests the live run sends.
+    # performs, so the drain builds the same eight requests the live run sends.
     (
         "examples/modules/go/go_packages.py",
         "make_deploy",
@@ -176,12 +332,17 @@ SNAPSHOT_ARGS = {
             "mvdan.cc/gofumpt",
         )
     },
-    # The two quadlet deploys act only on hosts whose podman ships a Quadlet
-    # generator, the mapping ``provision_generator`` reads back after installing
-    # it; one located path makes every systemd host eligible offline.
+    # The quadlet generator-gated deploys and service cleanup act only on hosts
+    # whose podman ships a Quadlet generator, the mapping
+    # ``gather_generator_paths`` reads back without provisioning; one located
+    # path makes every systemd host eligible offline.
     (
         "examples/modules/quadlet/quadlet_service.py",
         "make_deploy",
+    ): lambda name: {name: "/usr/libexec/podman/quadlet"},
+    (
+        "examples/modules/quadlet/quadlet_service.py",
+        "make_cleanup",
     ): lambda name: {name: "/usr/libexec/podman/quadlet"},
     (
         "examples/modules/quadlet/quadlet_validate.py",
@@ -201,6 +362,52 @@ SNAPSHOT_ARGS = {
         "examples/modules/uv/uv_tools_op.py",
         "make_deploy",
     ): lambda name: frozenset({name}),
+    # The openrc service cleanup closes over crond's captured runtime and
+    # runlevel state; stopped and disabled in both runlevels makes it build
+    # all three restore requests.
+    (
+        "examples/modules/openrc/openrc_service.py",
+        "build_cleanup",
+    ): lambda name: {name: (False, False, False)},
+    # The openrc ensure cleanup closes over whether nginx was installed and its
+    # service state; absent (not installed) makes it build the stop/disable
+    # restore and the uninstall request.
+    (
+        "examples/modules/openrc/openrc_ensure.py",
+        "build_cleanup",
+    ): lambda name: {name: (False, False, False)},
+    # The openrc runlevel cleanup closes over crond's captured membership in the
+    # default and boot runlevels; both absent makes it build both restores.
+    (
+        "examples/modules/openrc/openrc_runlevel.py",
+        "build_cleanup",
+    ): lambda name: {name: (False, False)},
+    # Both openrc custom-runlevel factories close over the managed runlevel
+    # names that already existed; an empty pre-existing set makes the deploy
+    # build every create, repeat, remove and absent-removal request and the
+    # cleanup build both removals.
+    (
+        "examples/modules/openrc/openrc_custom_runlevel.py",
+        "make_deploy",
+    ): lambda name: {name: frozenset()},
+    (
+        "examples/modules/openrc/openrc_custom_runlevel.py",
+        "build_cleanup",
+    ): lambda name: {name: frozenset()},
+    # The openrc config cleanup closes over the pre-deploy content/mode/owner
+    # snapshot of every managed path; one existing rc.conf and two absent
+    # paths make it build both the files.install restore and files.file
+    # removals.
+    (
+        "examples/modules/openrc/openrc_config.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: (
+            ("/etc/rc.conf old\n", "644", "root", "root"),
+            None,
+            None,
+        )
+    },
     # The firewall undo deletes the nat redirects the demo inserted, so it
     # resolves the same variables the demo's overrides build: one TCP and one
     # UDP forward make both protocol loops build their twin chain deletes.
@@ -234,12 +441,6 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # Cleanup reads bindings before yielding any mutation. Its complete wave
     # path and request construction run in test_firewalld_article_examples.py.
     ("examples/articles/firewalld/firewalld_cleanup.py", "build_deploy"),
-    # The apk boundary teardown leads with the ApkRepositories barrier, because
-    # which alias lines may go is decided per host from the file's own content; a
-    # break-at-barrier drain therefore reaches no request. Its op literals are
-    # covered by the static hashability scan above, and the whole wave path by the
-    # live sweep of examples/modules/apk/.
-    ("examples/modules/apk/deprovision_apk.py", "strip_alias_repositories"),
     # The CrowdSec teardown only speaks for hosts tagged into the fleet, and the
     # harness's stand-in host carries no tags, so a drain plans nothing at all.
     # Both families' waves -- and the zero-delta rerun -- are exercised by the
@@ -384,9 +585,6 @@ OFFLINE_EXAMPLES = (
     "examples/demonstrations/waves/vars_typed.py",
     "examples/demonstrations/waves/dry_one_wave.py",
     "examples/demonstrations/waves/run_waves_report.py",
-    # The zabbix API example drives the control-side JSON-RPC seam against an
-    # in-memory fake server, so it runs end to end with no network (§16.4).
-    "examples/modules/zabbix/zabbix_api.py",
 )
 
 
@@ -822,6 +1020,165 @@ def test_example_builds_hashable_requests_offline(path: pathlib.Path):
     assert built or all(
         (rel, name) in DRIVER_ONLY_ENTRYPOINTS for name, _how in entrypoints
     ), f"{rel}: no request built by {entrypoints}"
+
+
+@pytest.mark.parametrize(
+    ("family", "uses_sudo", "uses_doas"),
+    [
+        ("Ubuntu", True, False),
+        ("RedHat", True, False),
+        ("Alpine", False, True),
+    ],
+)
+def test_crontab_cron_file_cleanup_drains_verified_empty_directory(
+    monkeypatch, family: str, uses_sudo: bool, uses_doas: bool
+):
+    """The directory-removal branch builds one escalated removal request.
+
+    ``main`` enables the branch only after a fresh ``CronFiles`` read finds no
+    cron files left in an example-created ``/etc/cron.d``; the gate is empty at
+    import time, so the branch is drained here with the gate populated. The
+    entry cleanup deploy itself never removes the directory, and the removal
+    request uses the family's escalation tool and hashes like every other
+    example request.
+    """
+    module = import_example(
+        EXAMPLES_ROOT / "modules" / "crontab" / "crontab_cron_file.py"
+    )
+    host = Host(name="cron-host", family=family)
+
+    cleanup_requests = requests_in(drain(module.cleanup(host)))
+    assert cleanup_requests
+    assert all(
+        request.func is not module.files.directory for request in cleanup_requests
+    )
+    assert requests_in(drain(module.cleanup_directory(host))) == []
+
+    monkeypatch.setattr(module, "CRON_D_TO_REMOVE", frozenset({host.name}))
+    requests = requests_in(drain(module.cleanup_directory(host)))
+
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.func is module.files.directory
+    assert request.kwargs == {
+        "path": module.CRON_D_DIR,
+        "present": False,
+    }
+    assert request.name == "Remove the example-created /etc/cron.d directory"
+    assert request.sudo.elevates() is uses_sudo
+    assert request.doas.elevates() is uses_doas
+    assert request.su.elevates() is False
+    hash(request)
+
+
+async def test_crontab_cron_file_empty_check_selects_only_empty_hosts(monkeypatch):
+    """Only absent hosts whose fresh ``CronFiles`` read is empty are removable.
+
+    The check skips hosts that pre-existed ``/etc/cron.d`` and hosts that still
+    have a cron file, and it gathers each family with that family's escalation
+    tool.
+    """
+    module = import_example(
+        EXAMPLES_ROOT / "modules" / "crontab" / "crontab_cron_file.py"
+    )
+    inventory = [
+        {"host": "u1", "family": "Ubuntu", "connection": {}},
+        {"host": "r1", "family": "RedHat", "connection": {}},
+        {"host": "a1", "family": "Alpine", "connection": {}},
+    ]
+    calls = []
+
+    async def fake_gather_fact(hosts, fact, **kwargs):
+        calls.append((fact, [host.name for host in hosts], kwargs))
+        return {
+            "u1": {},
+            "a1": {"/etc/cron.d/leftover": []},
+        }
+
+    monkeypatch.setattr(module, "gather_fact", fake_gather_fact)
+    selected = await module._snapshot_empty_cron_d(
+        inventory, frozenset({"u1", "a1"})
+    )
+
+    assert selected == frozenset({"u1"})
+    assert calls == [
+        (module.CronFiles, ["u1"], {"sudo": True}),
+        (module.CronFiles, ["a1"], {"doas": True}),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("empty_check_result", "directory_removal_expected"),
+    [
+        (frozenset({"a1"}), True),
+        (frozenset(), False),
+    ],
+)
+async def test_crontab_cron_file_main_cleans_entries_before_empty_check(
+    monkeypatch,
+    tmp_path: pathlib.Path,
+    empty_check_result: frozenset[str],
+    directory_removal_expected: bool,
+):
+    """``main`` runs cleanup, re-checks emptiness, then removes verified directories.
+
+    The entry cleanup deploy must finish before the fresh ``CronFiles`` check
+    runs, the check must receive only the hosts that started without
+    ``/etc/cron.d``, and the directory-removal deploy runs only when that check
+    selects at least one host. Stale gate values from an earlier call are
+    cleared at the start of ``main``.
+    """
+    module = import_example(
+        EXAMPLES_ROOT / "modules" / "crontab" / "crontab_cron_file.py"
+    )
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(
+        json.dumps(
+            [
+                {"host": "u1", "family": "Ubuntu", "connection": {}},
+                {"host": "a1", "family": "Alpine", "connection": {}},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    events: list[tuple] = []
+
+    async def fake_snapshot_absent(inventory):
+        assert module.CRON_D_ABSENT == frozenset()
+        assert module.CRON_D_TO_REMOVE == frozenset()
+        events.append(("snapshot_absent",))
+        return frozenset({"a1"})
+
+    async def fake_run(inventory, deploy, *, dry=False):
+        events.append(("run", deploy.__name__, dry))
+        if deploy is module.cleanup_directory:
+            assert module.CRON_D_TO_REMOVE == empty_check_result
+        if deploy is module.deploy and not dry:
+            return {}, ApplyReport(), []
+        return {}, None, []
+
+    async def fake_snapshot_empty(inventory, absent):
+        events.append(("snapshot_empty", absent))
+        return empty_check_result
+
+    monkeypatch.setattr(module, "_snapshot_cron_d_absent", fake_snapshot_absent)
+    monkeypatch.setattr(module, "_snapshot_empty_cron_d", fake_snapshot_empty)
+    monkeypatch.setattr(module, "run", fake_run)
+    monkeypatch.setattr(module, "CRON_D_ABSENT", frozenset({"stale"}))
+    monkeypatch.setattr(module, "CRON_D_TO_REMOVE", frozenset({"stale"}))
+
+    await module.main(["-i", str(inventory_path)])
+
+    expected = [
+        ("snapshot_absent",),
+        ("run", "deploy", True),
+        ("run", "deploy", False),
+        ("run", "cleanup", False),
+        ("snapshot_empty", frozenset({"a1"})),
+    ]
+    if directory_removal_expected:
+        expected.append(("run", "cleanup_directory", False))
+    assert events == expected
 
 
 # --- imports: a sibling helper must resolve from the importing script --------

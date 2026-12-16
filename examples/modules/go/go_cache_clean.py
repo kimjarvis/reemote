@@ -7,25 +7,26 @@ This is a *usage* example, not part of the library. It shows how an application
 drives reemote's two-phase execution model end to end over a **real SSH
 transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working
-   directory -- an inventory is just a list of dictionaries, each holding a
-   host's name plus its SSH ``connection`` information (address, username and
-   client key), which is exactly what JSON expresses -- and validate it up front
-   with ``validate_inventory``, so a malformed file fails with an
-   ``InventoryError`` naming the offending entry before any host is materialized
-   or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each
+   holding a host's name plus its SSH ``connection`` information (address,
+   username and client key), which is exactly what JSON expresses -- and
+   validate it up front with ``validate_inventory``, so a malformed file fails
+   with an ``InventoryError`` naming the offending entry before any host is
+   materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
    none of them guarded by a ``when`` predicate, so every host in the inventory
    runs the same three requests.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory`` and never touches the network -- this example uses
 the *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens
 an asyncssh connection from its ``connection`` data, gathers facts and runs
 commands for real, and ``run`` closes those connections when it finishes. The
-inventory is read from ``inventory.json`` in the current working directory; edit
-it there to target your machines.
+inventory is read from the file named by ``--inventory``; edit it there to
+target your machines.
 
 ``go.cache_clean`` empties the caches ``go`` keeps under the user's
 ``$GOCACHE`` (compiled packages) and ``$GOMODCACHE`` (downloaded modules). The
@@ -40,32 +41,28 @@ The three requests cover the whole option set. The first cleans the build cache
 cache (``clear_build_cache=False, clear_mod_cache=True``), so the log shows the
 distinct ``go clean -modcache`` shell; the third selects *neither* and is the
 one honest no-op the operation has -- the plan and the log both report
-``[no change: no caches selected]``. Clearing the module cache is the disruptive
-half: the next ``go install`` or ``go build`` on that host re-downloads every
-dependency, which costs a shared demo host some time but breaks nothing, since
-go refills the cache on demand.
+``[no change: no caches selected]``. Clearing the caches is irreversible (cache
+contents are not restored), but they are regenerable: the next ``go install`` or
+``go build`` on that host re-downloads and recompiles what it needs, which costs
+a shared demo host some time but breaks nothing.
 
 No request flags ``sudo``: ``go clean`` empties the *connecting user's* caches,
 and elevating it would empty root's instead.
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
-one -- because ``go clean`` empties the *connecting user's* caches the same way
+No request carries a ``when`` guard: the deploy runs on every host the supplied
+inventory holds -- both Alpine hosts, both RedHat hosts and all three Ubuntu
+hosts -- because ``go clean`` empties the *connecting user's* caches the same way
 on every distribution. Plan and log therefore show a line per host instead of a
-``[skipped: when guard ...]`` one. That is safe only because of the provisioning
-step below: the ``go clean`` shells are not self-guarding, so on an
-unprovisioned host they would fail with ``CommandNotFoundError``. go is *not*
-installed by default on any demo host -- Ubuntu ships no ``go`` until the
-``golang-go`` deb is asked for, Enterprise Linux until the ``golang`` RPM is, and
-Alpine until the ``go`` apk is -- so ``main`` first awaits ``provision_go`` from
-the sibling ``provision_go.py``, which installs that family's own package
-(``golang-go`` via ``apt.packages``, ``golang`` via ``dnf.packages``, ``go`` via
-``apk.packages``) idempotently, so the run is cheap on a host that already has
-it.
+``[skipped: when guard ...]`` one. The ``go clean`` shells are not self-guarding,
+so this example assumes go is already provisioned on every host: run the
+standalone ``provision_go.py --inventory inventory.json --present True`` first.
+It does not provision go itself -- it only imports the shared
+``inventory_parser`` utility from the helper -- and it leaves the supporting
+software installed.
 
 Run it with::
 
-    uv run python examples/modules/go/go_cache_clean.py
+    uv run python examples/modules/go/go_cache_clean.py --inventory inventory.json
 """
 
 import asyncio
@@ -95,7 +92,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_go import provision_go
+from provision_go import inventory_parser
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -129,18 +126,16 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install the go toolchain on every host, each family's own package
-        # manager, before anything below shells out to go, so the example runs
-        # even on a host where go was never installed (see provision_go.py).
-        print("\n== Provisioning the go toolchain (provision_go.py) ==")
-        await provision_go(inventory)
 
         # --dry: prepare phase only. The stateless operation consults no fact,
         # so the plan is pure request reading: both selected-cache requests show
@@ -149,6 +144,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH. The
         # two cleans send their shells; the neither-caches request logs as a

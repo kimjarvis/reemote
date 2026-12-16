@@ -9,15 +9,20 @@ schedule, command, environment assignment, and attached comments.
 
 The elevation is family-aware, with no ``when`` guard: a stock Alpine image
 ships no ``sudo`` at all -- only a passwordless ``doas`` -- so the hosts are
-gathered family by family, each group with its own escalator from the table
-below, the spelling ``files_download_url.py`` establishes.
+gathered family by family, each group with its own escalator from
+``privilege_kwargs`` imported from the sibling provisioning helper.
 
-The inventory is read from ``inventory.json`` in the current working directory.
+**Host prerequisite.** The example assumes cron is already provisioned on every
+host: run the standalone ``provision_crontab.py --inventory inventory.json
+--present True`` first. The helper installs the family's cron package and starts
+the daemon (``cron`` on Ubuntu, ``cronie``/``crond`` on RedHat, ``busybox-suid``
+plus OpenRC ``crond`` on Alpine); this example does not provision it. There are
+no host changes, so the script is read-only and has no ``--check`` switch.
 Every opened connection is closed after the gather.
 
 Run it with::
 
-    uv run python examples/modules/crontab/crontab_cron_files.py
+    uv run python examples/modules/crontab/crontab_cron_files.py --inventory inventory.json
 """
 
 import asyncio
@@ -36,29 +41,23 @@ from reemote import (
     validate_inventory,
 )
 
-# The escalation tool per OS family: the read needs root, but a stock Alpine
-# image ships no sudo at all, only a passwordless doas, so the sudo-only
-# spelling that works on Ubuntu and RedHat cannot elevate there.
-BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_crontab`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_crontab import inventory_parser, privilege_kwargs
 
 
-def privilege_kwargs(family: str) -> dict[str, bool]:
-    """The escalation meta-parameters for this family's tool.
-
-    ``gather_fact`` forwards its keyword arguments to every host it fans out
-    to, so exactly one of ``sudo``/``doas``/``su`` is set per family here. An
-    unknown family falls back to ``sudo``; the run-as user and any password
-    stay in the inventory ``privilege`` section, never in the request.
-    """
-    return {BECOME_METHODS.get(family, "sudo"): True}
-
-
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
         hosts = [Host.from_inventory(entry) for entry in inventory]
         # Gather family by family: the escalator comes from the static family,

@@ -2,8 +2,8 @@
 
 The `tailscale` module inspects the local Tailscale daemon and reconciles node
 connection state and runtime preferences. It does not install `tailscale` or
-manage `tailscaled`; compose package-manager and `systemd.service` operations for
-those tasks first.
+manage `tailscaled`; compose package-manager and `systemd.service` (or
+`openrc.service` on Alpine) operations for those tasks first.
 
 ## Facts
 
@@ -80,9 +80,24 @@ management path.
 ## Examples
 
 The scripts under [`examples/modules/tailscale/`](../examples/modules/tailscale.md)
-cover all four facts and four operations. They read the project-root
-`inventory.json`, connect for real, and are never run by the offline pytest
-suite. The authentication example reads `TAILSCALE_AUTH_KEY` from the controller
-environment and refuses to proceed without it.
+cover all four facts and four operations. Each reads the inventory file named by
+`--inventory` (for example `inventory.json`), validates it up front with
+`validate_inventory`, connects for real, and is never run by the offline pytest
+suite. They assume Tailscale is already provisioned: run the standalone
+`provision_tailscale.py --inventory inventory.json --present True` prerequisite
+first (and `--present False` to remove it afterwards). The examples do not
+provision it themselves and only import utility functions from the helper; each
+operation example undoes its own changes, except the authentication example
+whose enrollment is irreversible, and the dry-then-apply examples take `--check`
+to stop after the plan. The fact examples gather unprivileged and again with the
+family's escalator (`sudo` on Ubuntu/RedHat, `doas` on Alpine), with an opt-in
+`--su` path that needs inventory privilege credentials. The preference example
+exercises all six flags including implicit exit-node routes and route clearing;
+the connection-state example connects and disconnects; and the forwarding
+example covers the no-op, IPv4-only exit-node and IPv4+IPv6 route cases. The
+authentication example reads `TAILSCALE_AUTH_KEY` (plus optional hostname, login
+server and tag variables) from the controller environment; an unset key no-ops
+on already-running nodes and raises the operation's `OperationError` on
+non-running nodes.
 
 -->

@@ -1,21 +1,24 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Gather ``pnpm.PnpmVersion`` on the Ubuntu and RedHat demo hosts.
+"""Gather ``pnpm.PnpmVersion`` on the demo hosts.
 
-The inventory comes from ``inventory.json`` in the current working directory.
-This read-only example provisions pnpm first, runs ``pnpm --version`` on each
-eligible host through ``gather_fact``, and prints the version strings as JSON.
-The answer is the active client version reported by pnpm in the host's current
-working directory; this fact does not take a project directory.
+This is a *usage* example, not part of the library. It reads the target hosts
+from the inventory file named by ``--inventory`` (e.g. ``inventory.json``),
+validates it up front with ``validate_inventory``, runs ``pnpm --version`` on
+each host through ``gather_fact``, and prints the version strings as JSON. The
+answer is the active client version reported by pnpm in the host's current
+working directory; this fact does not take a project directory. The read-only
+example makes no host changes.
 
-Ubuntu 22.04 never reaches the gather: its archive Node cannot install pnpm, so
-the shared provisioner gates that release out and the example drops the host with
-a ``== Skipped`` line first.
+This example assumes pnpm is already provisioned on every host: run the
+standalone ``provision_pnpm.py --inventory inventory.json --present True``
+first. It does not provision pnpm itself; a host without pnpm exits 127 and
+raises ``CommandNotFoundError`` rather than returning an empty version.
 
 Run it with::
 
-    uv run python examples/modules/pnpm/pnpm_version.py
+    uv run python examples/modules/pnpm/pnpm_version.py --inventory inventory.json
 """
 
 import asyncio
@@ -34,35 +37,34 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_pnpm`` resolves whether the example is run by
+# path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import drop_blocked, provision_pnpm
+from provision_pnpm import inventory_parser
 
 
-def is_ubuntu_or_redhat(host: Host) -> bool:
-    """Keep the gather on the families where the example provisions pnpm."""
-    return host.family in ("Ubuntu", "RedHat")
-
-
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        blocked = await provision_pnpm(inventory)
-        inventory = drop_blocked(inventory, blocked)
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_ubuntu_or_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("== Skipped: " + ", ".join(skipped) + " ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
+        hosts = [Host.from_inventory(entry) for entry in inventory]
         versions = await gather_fact(hosts, PnpmVersion)
-    except (OSError, json.JSONDecodeError, InventoryError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:
         await asyncio.gather(*(host.aclose() for host in hosts))

@@ -283,20 +283,40 @@ class _QuadletDirectory:
     simulated ``mkdir`` lands here) or the real transport. The seam row is the
     ``{"mode": int, "user": str, "group": str}`` dict ``files.directory`` writes,
     so the same mode/owner comparison the ``Directory`` fact feeds works here.
-    Not exported.
+
+    Pass ``sudo``/``su``/``doas`` to read as the identity a flagged request will
+    write as. That matters when the directory lives beneath a private home (a
+    rootless ``/home/<user>/.config/containers/systemd`` under a 0700/0750 home):
+    an unprivileged login probe cannot traverse the parent, sees the directory
+    as absent on every pass, and never converges. The probe is a plain compound
+    command when unprivileged, and only the elevated path wraps it in ``sh -c``
+    for the transport's escalators. Not exported.
     """
 
     @classmethod
-    def command(cls, path: str) -> str:
+    def command(cls, path: str, *, elevated: bool = False) -> str:
         quoted = shlex.quote(path)
-        return (
+        inner = (
             f"if [ -d {quoted} ]; then "
             f"printf 'exists\\n'; stat -c '%a %U %G' {quoted} 2>/dev/null || true; "
             f"fi"
         )
+        if not elevated:
+            return inner
+        # The transport's ``_build_sudo_command``/``_build_su_command``/
+        # ``_build_doas_command`` append the payload as one bare token, so the
+        # elevated compound probe self-wraps in ``sh -c`` and arrives intact.
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
-    async def process(cls, host: Host, path: str) -> dict[str, Any] | None:
+    async def process(
+        cls,
+        host: Host,
+        path: str,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> dict[str, Any] | None:
         directory_stats = getattr(host, "directory_stats", None)
         if directory_stats is not None:
             row = directory_stats.get(path)
@@ -312,7 +332,12 @@ class _QuadletDirectory:
                 "owner": str(row.get("user") or ""),
                 "group": str(row.get("group") or ""),
             }
-        stdout = await host.run_shell(cls.command(path))
+        if sudo or su or doas:
+            stdout = await host.run_shell_privileged(
+                cls.command(path, elevated=True), sudo=sudo, su=su, doas=doas
+            )
+        else:
+            stdout = await host.run_shell(cls.command(path))
         lines = stdout.splitlines()
         if not lines or lines[0].strip() != "exists":
             return None
@@ -988,8 +1013,8 @@ async def unit(
     # ``QuadletFileInstallCommand`` (the ``systemd.dropin`` pattern), then a
     # ``QuadletSystemctlCommand`` daemon-reload so the generator re-runs -- the
     # whole point of a Quadlet change. The content fact reads unprivileged; the
-    # request ``sudo=True`` selects the write identity only (``QuadletLint`` is
-    # the one fact in this namespace that takes the flags on the read side).
+    # request ``sudo=True`` selects the write identity only (``QuadletLint`` and
+    # ``_QuadletDirectory`` take the flags on the read side).
     target = _quadlet_target(path, filename)
     reload_scope = {"user_mode": user_mode}
     current = await ctx.facts.get(_QuadletConfFile, target)
@@ -1032,6 +1057,11 @@ async def directory(
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Ensure a Quadlet generator source directory exists with the given mode.
+
+    The existence/mode/owner probe rides the request's escalation flags, so a
+    flagged request reads the directory as the same identity it will write as;
+    an unprivileged probe cannot traverse a private home parent (a rootless
+    ``/home/<user>/.config/containers/systemd``) and would never converge.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -1089,9 +1119,13 @@ async def directory(
     # when the path is absent, re-apply only when the mode/owner it reports
     # differs from the request. Ownership is confirmed from ``stat``'s names, so a
     # host that cannot report a name (empty) is left alone rather than churned.
-    # Creating/chowning under /etc needs root (flag the request ``sudo=True``);
-    # a per-user home directory does not.
-    info = await ctx.facts.get(_QuadletDirectory, path)
+    # The read takes the request's escalation flags so it probes as the same
+    # identity the write will use: a rootless tree under a private home is
+    # untraversable to the login user, and an unprivileged probe would report
+    # it absent on every pass (creating/chowning under /etc needs root too).
+    info = await ctx.facts.get(
+        _QuadletDirectory, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
 
     if not present:
         if info is None:

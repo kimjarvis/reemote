@@ -3,8 +3,8 @@
 The `fail2ban` module inspects active jails, banned IP addresses and jail status,
 and applies targeted runtime ban/unban or reload commands through
 `fail2ban-client`. It does not install fail2ban, manage its service, or edit its
-configuration files; compose package-manager, `files` and `systemd.service`
-operations for those tasks first.
+configuration files; compose package-manager, `files`, `systemd.service` and
+`openrc.service` operations for those tasks first.
 
 ## Facts
 
@@ -53,13 +53,26 @@ belongs in configuration managed by `files`.
 ## Examples
 
 The scripts under [`examples/modules/fail2ban/`](../examples/modules/fail2ban.md)
-cover all three facts and three operations. They read and validate the
-project-root `inventory.json`, connect for real, and await a sibling
-`provision_fail2ban.py` before anything shells out to `fail2ban-client`: that
-helper installs fail2ban with the family's package manager, writes a `jail.d`
-fragment enabling the `sshd` jail, and starts and enables the service -- exactly
-the package, `files` and `systemd.service` operations this module leaves to the
-user. Only the `Ubuntu` and `RedHat` hosts are driven; an Alpine entry is
-skipped. The offline pytest suite never connects to those hosts.
+cover all three facts and three operations. They parse and validate the
+inventory file named by `--inventory` (e.g. `inventory.json`), connect for real,
+and assume fail2ban is already provisioned: run the standalone
+`provision_fail2ban.py --inventory inventory.json --present True` first. That
+helper installs fail2ban with the family's package manager (the `fail2ban` deb
+through `apt.packages` on Ubuntu, the `fail2ban` and `fail2ban-firewalld` RPMs
+through `dnf.packages` after enabling `epel-release` on RedHat, and the
+`fail2ban` apk through `apk.packages` on Alpine), writes a `jail.d` fragment
+enabling the `sshd` jail with `files.install`, and starts and enables the
+service through `systemd.service` on Ubuntu and RedHat or `openrc.service` on
+Alpine -- exactly the package, `files` and service operations this module leaves
+to the user. Every request elevates with the family's own tool (`sudo` on
+Ubuntu and RedHat, passwordless `doas` on Alpine). `--present False` removes
+the service state, the jail fragment and the fail2ban packages (including the
+Enterprise Linux subpackages; the shared `epel-release` repository package
+stays). The examples only import utility functions (`inventory_parser`,
+`privilege_kwargs`) from the helper; they never call its provisioning action,
+and each operation example undoes its own runtime changes (the reload example
+is stateless and needs no undo). All three families (`Ubuntu`, `RedHat` and
+`Alpine`) are driven; `--check` stops after the dry plan. The offline pytest
+suite never connects to those hosts.
 
 -->

@@ -12,7 +12,8 @@ originals ``SystemdUnitProperties``, ``SystemdUnitStatus``, ``SystemdFailedUnits
 ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState`` and
 ``SystemdDependencies``, with their entry TypedDicts), the ``systemd.service``
 and ``systemd.daemon_reload`` operations plus the originals ``mask``,
-``reset_failed``, ``dropin``, ``tmpfiles``, ``sysusers`` and ``preset``, the
+``reset_failed``, ``dropin``, ``tmpfiles``, ``sysusers``, ``preset`` and
+``timer``, the
 typed command descriptors (``systemd.SystemctlCommand`` and the file/apply
 ``SystemdFileUploadCommand``/``SystemdFileInstallCommand``/
 ``SystemdFileRemoveCommand``/``SystemdTmpfilesCommand``/``SystemdSysusersCommand``)
@@ -52,6 +53,7 @@ from .systemd import (
     reset_failed,
     service,
     sysusers,
+    timer,
     tmpfiles,
     unit_name,
 )
@@ -88,6 +90,7 @@ __all__ = [
     "service",
     "systemd",
     "sysusers",
+    "timer",
     "tmpfiles",
     "unit_name",
 ]

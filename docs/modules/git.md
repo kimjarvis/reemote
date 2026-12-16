@@ -315,34 +315,58 @@ The read-only fact-gathering scripts `git_git_branch.py`,
 [`examples/modules/git/`](../examples/modules/git.md) gather `GitBranch`,
 `GitConfig`, `GitHeadDetached`, `GitIsRepo`, `GitLocalCommit`,
 `GitRemoteBranchCommit`, `GitRemoteUrl`, `GitSshKeyConfigured`, `GitStatus`,
-`GitSubmodule`, `GitTag` and `GitTrackingBranch` respectively across an
-inventory with [`gather_fact`][reemote.drivers.gather_fact] and print each
-host's result as JSON.
+`GitSubmodule`, `GitTag` and `GitTrackingBranch` respectively across the hosts
+named by `--inventory` with [`gather_fact`][reemote.drivers.gather_fact] and
+print each host's result as JSON. `git_git_config.py` reads global,
+`system=True` and repository `--local` scopes; `git_git_local_commit.py` reads
+`HEAD` and an explicit ref; `git_git_remote_branch_commit.py` reads the remote
+`HEAD` and an explicit branch; `git_git_remote_url.py` reads the fetch and push
+URLs; and `git_git_ssh_key_configured.py` probes with defaults and explicit
+`user`/`timeout` arguments.
+
+All example scripts assume git is already provisioned by the standalone
+`provision_git.py --inventory inventory.json --present True` helper (and its
+`--present False` teardown). They read their targets from `--inventory`,
+only import the `inventory_parser` utility from the helper, and the operation
+examples support `--check` to stop after the dry plan and restore their own
+host changes in a `finally` cleanup deploy.
 
 The `git_config.py` operation script under
-[`examples/modules/git/`](../examples/modules/git.md) drives `git.config`
-through the two-phase [`run`][reemote.drivers.run] — a dry-run plan then a
-real apply — over an inventory, yielding the same request twice so the second
-is a guaranteed apply-phase no-op.
-
-The `git_repo_local_update.py` operation script under
-[`examples/modules/git/`](../examples/modules/git.md) bootstraps a checkout and
-then drives `git.repo` with `clone=False, update=False`, yielding the guarded
-request twice so the apply phase proves both that the existing checkout is
-accepted and that no remote update commands are sent.
+[`examples/modules/git/`](../examples/modules/git.md) clones a temporary
+repository and drives `git.config` through the two-phase
+[`run`][reemote.drivers.run] at repository-local scope: it sets a
+single-valued key twice (second is an apply-phase no-op), rewrites it to a
+differing value, and adds a `multi_value` key twice (second is a no-op), then
+removes the temporary repository in cleanup.
 
 The `git_repo.py` operation script under
 [`examples/modules/git/`](../examples/modules/git.md) drives `git.repo`
-through the same two-phase [`run`][reemote.drivers.run], cloning a
-repository into a fresh directory and yielding the request twice so the
-second pass sees `dest/.git` present, `origin` reconciled and the branch
-already checked out, and is a guaranteed apply-phase no-op.
+through the same two-phase [`run`][reemote.drivers.run] against the public
+`Hello-World` repository: it clones a full `master` checkout and repeats it as
+an up-to-date no-op, switches to `test` with `fetch_tags=True` and `force=True`,
+re-points `origin` to the URL without `.git` and pulls with `depth=1`,
+`rebase=True` and `force=True` (then repeats as a no-op), runs recursive and
+non-recursive submodule updates, and clones a shallow default-branch checkout
+into a second directory whose repeat also converges — removing both checkouts
+in cleanup.
+
+The `git_repo_local_update.py` operation script under
+[`examples/modules/git/`](../examples/modules/git.md) bootstraps a full checkout
+and then drives `git.repo` with `clone=False, update=False`: the same `master`
+request twice (no-ops), a switch to the already-fetched local `test` branch and
+its repeat, a switch back to `master`, and a recursive submodule update that
+remains independent of the remote-update flags. Its `--check` probes the
+bootstrap read-only and skips the guarded plan when the checkout is absent;
+cleanup removes the checkout.
 
 The `git_worktree.py` operation script under
 [`examples/modules/git/`](../examples/modules/git.md) drives `git.worktree`
-through the same two-phase [`run`][reemote.drivers.run], ensuring a linked
-working tree checked out on a new branch from a repository and yielding the
-request twice so the second, seeing the tree already present, is a guaranteed
-apply-phase no-op.
+through the same two-phase [`run`][reemote.drivers.run]: it clones a temporary
+main repository, adds a `hotfix` worktree on a new branch and repeats it as a
+`pull is disabled` no-op, requires it with default pull (no tracking branch,
+so not linked), pulls it from `("origin", "test")` with `rebase=True` and
+repeats as an up-to-date no-op, adds a detached worktree pinned to `master`
+with `force=True` and repeats it, then removes both worktrees and the main
+repository in cleanup.
 
 --->

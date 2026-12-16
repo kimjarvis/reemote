@@ -65,6 +65,9 @@ either action independently disabled. `service_exec` is also stateless and runs
 `compose run --rm`; a string command is passed through `sh -c`, while a tuple is
 passed as explicit argv. Container environment values use `env_vars`, leaving
 the request-level `env` meta-parameter available for Compose interpolation.
+`docker compose run` has no `--privileged` or `--tty` flags, so `service_exec`
+exposes neither and raises `OperationError` when either option is passed;
+privileged mode and TTY settings belong in the service definition.
 
 `up_check` always yields a wait. During apply it polls service rows until all
 selected services are running and, when requested, healthy. It reads no

@@ -36,17 +36,29 @@ deploy. The role also marks its step ``failed_when: false``; reemote
 keeps its fail-fast convention -- a failing clean raises ``CommandError``
 at apply, which ``main`` reports without a traceback.
 
-Both requests carry ``when=is_redhat`` (static inventory data only) and
-``sudo=True``: writing the repo file and removing cached data from the
-shared cache need root. The script reads the shared project-root
-``inventory.json`` and validates it up front, runs the prepare phase
-(``dry=True``) to print the plan, then the real run -- the same two-phase
-shape as ``dnf_repo.py``, whose plain Docker CE arguments it reuses so the
-shared RedHat hosts converge on one repo-file content.
+The deploy exercises every accepted ``what`` kind and both scoping forms:
+scoped ``metadata``, ``expire-cache``, ``packages`` and ``dbcache`` requests
+against ``DockerCE``, then an unscoped ``clean`` with ``what`` left at its
+``all`` default. A cleanup pass in a ``finally`` removes the repo file again,
+restoring ``/etc/yum.repos.d``.
+
+The requests carry ``when=is_redhat`` (static inventory data only) and
+``sudo=True``: writing the repo file and removing cached data from the shared
+cache need root. The script reads the inventory file named by ``--inventory``
+(e.g. ``inventory.json``) and validates it up front, runs the prepare phase
+(``dry=True``) to print the plan, then the real run -- the same two-phase shape
+as ``dnf_repo.py``, whose plain Docker CE arguments it reuses so both agree on
+one repo-file content. ``--check`` stops after the dry plan, making no host
+changes and running no cleanup.
+
+The example assumes ``dnf`` is already present on the RedHat hosts (run the
+standalone ``provision_dnf.py --inventory inventory.json --present True``
+first -- an explicit no-op on RedHat); it does not provision the software
+itself.
 
 Run it with::
 
-    uv run python examples/modules/dnf/dnf_clean.py
+    uv run python examples/modules/dnf/dnf_clean.py --inventory inventory.json
 """
 
 import asyncio
@@ -70,6 +82,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The dnf provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_dnf`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_dnf import inventory_parser
+
 # The Docker CE repository -- identical arguments to dnf_repo.py's, so every
 # dnf example converges on the same /etc/yum.repos.d/DockerCE.repo content.
 DOCKER_REPO = {
@@ -78,6 +98,7 @@ DOCKER_REPO = {
     "baseurl": "https://download.docker.com/linux/centos/$releasever/$basearch/stable",
     "gpgkey": "https://download.docker.com/linux/centos/gpg",
 }
+
 
 def is_redhat(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
@@ -91,15 +112,17 @@ def is_redhat(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure the repo file, then drop only that repo's cached metadata.
+    """Ensure the repo file, then drop every cache kind it scopes to.
 
     Branch-free: the request sequence is identical in both phases and on
     every host; eligibility rides the ``when=is_redhat`` guard. The repo
-    write is content-idempotent (a no-op once the file matches), while the
-    scoped clean is stateless and runs on every deploy -- the
-    unconditional-refresh design, since gating on the same-deploy write
-    would not be determinism-safe. ``repos`` is a tuple because
-    ``OperationRequest`` kwargs must stay hashable.
+    write is content-idempotent (a no-op once the file matches), while every
+    clean is stateless and runs on every deploy -- the unconditional-refresh
+    design, since gating on the same-deploy write would not be
+    determinism-safe. ``repos`` is a tuple because ``OperationRequest``
+    kwargs must stay hashable. The final clean leaves both ``what`` and
+    ``repos`` at their defaults to exercise the unscoped ``dnf clean all``
+    form.
     """
     yield op(
         dnf.repo,
@@ -116,13 +139,64 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sudo=True,
         when=is_redhat,
     )
+    yield op(
+        dnf.clean,
+        name="Expire the Docker CE metadata cache",
+        what="expire-cache",
+        repos=("DockerCE",),
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        dnf.clean,
+        name="Drop cached Docker CE packages",
+        what="packages",
+        repos=("DockerCE",),
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        dnf.clean,
+        name="Drop the Docker CE dnf database cache",
+        what="dbcache",
+        repos=("DockerCE",),
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        dnf.clean,
+        name="Drop all cached metadata and packages (unscoped)",
+        sudo=True,
+        when=is_redhat,
+    )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the Docker CE repo file this example writes.
+
+    ``dnf.repo(present=False)`` is idempotent -- an absent file yields no
+    command -- so the cleanup restores ``/etc/yum.repos.d`` whether or not the
+    deploy ran.
+    """
+    yield op(
+        dnf.repo,
+        name="Remove Docker CE repo",
+        src="DockerCE",
+        present=False,
+        sudo=True,
+        when=is_redhat,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are gathered over SSH (read-only)
@@ -133,11 +207,29 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove the repo file whatever happened above -- the shared hosts
+            # must come back as the sweep found them (see cleanup()). A cleanup
+            # failure must not replace the run's own error: print it and exit
+            # non-zero only when the run itself succeeded.
+            print("\n== Cleaning up the example repo ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)

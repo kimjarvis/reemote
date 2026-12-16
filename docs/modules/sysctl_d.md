@@ -4,7 +4,9 @@ The `sysctl_d` module manages Linux `sysctl.d` drop-in configuration and exposes
 read-only facts for comparing persisted settings with the live kernel. It is a
 separate namespace from [`sysctl`](sysctl.md): use `sysctl` for its combined
 runtime-and-persistence `setting` operation, and `sysctl_d` when the drop-in
-files themselves are the resource being managed.
+files themselves are the resource being managed. The module and its examples
+are supported on the `"Ubuntu"` and `"RedHat"` host OS families only; Alpine is
+outside the supported set.
 
 The facts list direct `*.conf` children of one directory, parse one file, or read
 all available runtime parameters. The operations reconcile a whole file, edit
@@ -30,34 +32,44 @@ only the file from the highest-priority directory is loaded. This module's
 directory-scoped facts and `prune` operation inspect only the directory
 requested, defaulting to `/etc/sysctl.d`.
 
-Two `sysctl` implementations expose that order. A `procps`/`procps-ng` host runs
-`sysctl --system`, which applies the precedence itself. A BusyBox host — where the
-`sysctl` applet has `-p` but no `--system` — gets the same order as a shell loop over
-the directories above, lowest precedence first, then `/etc/sysctl.conf`. The module
-picks the rendering by resolving `sysctl` and `busybox` to their real binaries (the
-same applet probe the `server` account operations use), so a `procps` host that merely
-has BusyBox installed keeps `sysctl --system`; pass `busybox=True` or `busybox=False`
-to `file`, `reload` or `prune` to override the probe on a host that changes backend
-between the phases.
+On the supported Ubuntu and RedHat families, `sysctl` comes from
+`procps`/`procps-ng` and `sysctl --system` applies that precedence itself. The
+module still accepts a `busybox` override on `file`, `reload` or `prune` for
+unusual hosts outside the supported set, rendering the same order as a shell
+loop over the directories above, lowest precedence first, then
+`/etc/sysctl.conf`.
 
 ## Writes and privileges
 
 Whole-file and keyed edits use spool-and-install: content is transferred without
 privilege to a deterministic path under `/tmp`, then an elevated shell installs
-it and removes the spool. Flag mutating requests with the host family's escalator
-(`sudo=not doas, doas=doas` — `sudo` on Ubuntu and RedHat, `doas` on a sudo-less
-Alpine image). The transfer itself remains unprivileged.
+it and removes the spool. Flag mutating requests `sudo=True` — both supported
+families (Ubuntu and RedHat) escalate with `sudo`. The transfer itself remains
+unprivileged.
 
 `settings` and `keep` are tuples rather than lists or dictionaries because
 operation arguments must be hashable. A changed write or edit is followed by a
-scoped `sysctl -p <file>` reload by default — the same command on every family.
-Removal uses the whole-system reload, since a deleted file cannot be reloaded to
-unset its assignments and live kernel parameters cannot be reset by deleting
-persistence. That reload is strict: a `sysctl --system` that fails on an unreadable
-drop-in exits non-zero and raises, on every backend.
+scoped `sysctl -p <file>` reload by default. Removal uses the whole-system
+reload, since a deleted file cannot be reloaded to unset its assignments and
+live kernel parameters cannot be reset by deleting persistence. That reload is
+strict: a `sysctl --system` that fails on an unreadable drop-in exits non-zero
+and raises.
 
-The examples connect to real hosts and can change both root-owned configuration
-and live kernel state. Review the plan and use throwaway hosts first. See the
+The examples connect to real hosts on Ubuntu and RedHat and can change both
+root-owned configuration and live kernel state. They read the inventory file
+named by `--inventory` (e.g. `inventory.json`), guard on `is_supported` to skip
+other families such as Alpine, assume `sysctl` is already present (the
+standalone `provision_sysctl_d.py --inventory inventory.json --present True` is
+an explicit no-op), support `--check` to stop after the dry plan on the
+operation examples, and restore their own host changes in a cleanup pass. Across
+the set they exercise every fact and operation plus the main variants: a
+non-default `SysctlDropInFiles` directory, an absent config path, a non-default
+file `mode`, `setting(present=False)` and `apply=False`, scoped and whole-system
+`reload` (including the procps backend probe and an explicit `busybox=False`),
+`file(present=False)` removal, and `prune(apply=True)` with a converged repeat.
+The whole-system reload cases are stateless and strict: they may reapply
+unrelated host configuration and fail on a broken drop-in outside the example.
+Review the plan and use throwaway hosts first. See the
 [`sysctl_d` examples](../examples/modules/sysctl_d.md) for the complete set.
 
 ## Facts

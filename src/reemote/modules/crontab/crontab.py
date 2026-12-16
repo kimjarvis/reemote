@@ -289,7 +289,14 @@ def _edit_crontab(
         idx, comment_idx, _parsed = found
         for i in sorted({idx, comment_idx} - {None}, reverse=True):
             del lines[i]
-        return _join(lines), True, f"crontab entry {command} present, will remove"
+        new_text = _join(lines)
+        # Blank separator lines left behind when the last entry is removed are
+        # not table content: an otherwise empty table serializes to "".
+        return (
+            new_text if new_text.strip() else "",
+            True,
+            f"crontab entry {command} present, will remove",
+        )
 
     line_text = _render(desired, command)
     if found is None:
@@ -340,7 +347,7 @@ class Crontab:
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/crontab/crontab_crontab.py``.
+        Examples can be found in ``examples/modules/crontab/crontab_crontab_raw.py``.
     """
 
     # The single read of the namespace, mirroring ``sysctl.SysctlFile``'s
@@ -1143,8 +1150,13 @@ def _edit_cron_file(
         new_text = _join(lines)
         # Ansible removes an otherwise empty cron_file after its last entry is
         # removed. Comments/env lines still keep the file, so they are never
-        # discarded merely because no active jobs remain.
-        return new_text or None, True, f"cron file entry {identity} present, will remove"
+        # discarded merely because no active jobs remain; blank separator lines
+        # alone are not content and do not keep an otherwise empty file.
+        return (
+            new_text if new_text.strip() else None,
+            True,
+            f"cron file entry {identity} present, will remove",
+        )
 
     line_text = _render_cron_file(desired, user, command)
     if found is None:
@@ -1272,7 +1284,8 @@ async def cron_file(
 
     Yields:
         Command: A spool transfer plus elevated install when the file changes,
-            or a removal when its last line is removed; nothing when in state.
+            or a removal when its last active entry is removed; nothing when in
+            state.
 
     **Raises:**
 

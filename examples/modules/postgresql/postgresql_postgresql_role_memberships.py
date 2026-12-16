@@ -1,17 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``postgresql.PostgresqlRoleMemberships`` fact on real Ubuntu and RedHat hosts.
+"""Example: gather the ``postgresql.PostgresqlRoleMemberships`` fact on real Ubuntu, RedHat and Alpine hosts.
 
 This is a *usage* example, not part of the library. It reads a single
 **fact** directly over the *real SSH transport* (asyncssh) instead of
 driving the two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by the required ``-i``/``--inventory`` argument (e.g.
+   ``inventory.json``) and parse it as JSON -- an inventory is just a list of
+   dictionaries, which is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError`` naming
+   the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -19,9 +19,10 @@ driving the two-phase execution model:
    only **static** inventory data -- ``host.family`` -- and the fact is gathered
    on the hosts that pass it. ``gather_fact`` itself takes no ``when``
    parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts in the
-   ``"Alpine"`` family are named on a
-   ``== Skipped (when guard is_postgresql_host): ... ==`` line and never connected.
+   the direct equivalent of a driver-side skip. Hosts outside
+   ``SUPPORTED_FAMILIES`` (Ubuntu, RedHat and Alpine) are named on a
+   ``== Skipped (when guard is_postgresql_host): ... ==`` line and never
+   connected.
 4. Gather ``PostgresqlRoleMemberships`` on the guarded hosts at once with the
    driver's ``gather_fact`` helper -- it fans the fact's ``process``
    coroutine out across the inventory with ``asyncio.gather`` and returns
@@ -30,42 +31,48 @@ driving the two-phase execution model:
    ``admin_option``) with ``json.dumps(..., indent=2)``.
 
 The fact is a reemote-original visibility fact (the baseline has no membership
-fact): it selects ``pg_auth_members`` joined to ``pg_roles`` for both
-names, one entry per ``GRANT role TO member``, so ``postgresql.membership``
-can reconcile memberships idempotently. It runs ``psql -Ac '<select>'`` as the
-login user first and, when the server refuses that login, again as ``sudo -u
-postgres`` (the ``FileContents`` elevated-fallback precedent). The gather below
-therefore passes ``psql_user="postgres"``: the unprivileged attempt fails with
-``Peer authentication failed for user postgres`` -- a refusal the fact
-recognizes -- and the elevated retry reaches the role peer authentication does
-admit.
+fact): it selects ``pg_auth_members`` joined to ``pg_roles`` for both names,
+one entry per ``GRANT role TO member``, so ``postgresql.membership`` can
+reconcile memberships idempotently. It runs ``psql -Ac '<select>'`` as the
+login user first and, when the server refuses that login, retries elevated as
+``postgres`` -- ``sudo -u postgres`` on Ubuntu/RedHat or ``doas -n -u
+postgres`` on Alpine, the ``FileContents`` elevated-fallback precedent. The
+gather below therefore passes ``psql_user="postgres"``: the unprivileged
+attempt fails with ``Peer authentication failed for user postgres`` -- a
+refusal the fact recognizes -- and the elevated retry reaches the role peer
+authentication does admit.
 
 Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
 async and driven by ``asyncio.run``.
 
-**Host prerequisite.** This example needs a running PostgreSQL server, and the script
-provisions one: before its own logic it awaits ``provision_postgresql`` from the sibling
-``provision_postgresql.py``, which installs the server (the ``postgresql`` deb on
-Ubuntu, the ``postgresql-server`` RPM on RedHat -- from the ``postgresql`` module on EL9, the base package on EL10),
-initializes the Enterprise Linux cluster with ``postgresql-setup --initdb`` where it has
-none, and brings ``postgresql.service`` up on both families. Every step is idempotent,
-so a converged host plans no change and sends nothing. Both installs create the
-``postgres`` OS user, and a stock ``pg_hba.conf`` admits the ``postgres`` role over the
-local socket by peer authentication only -- that is, for that OS user only -- so the
-example attaches ``privilege = {"sudo_user": "postgres"}`` to its Ubuntu and RedHat
-inventory entries: every ``sudo=True`` request then rides ``sudo -u postgres``, and a
-fact read the login user cannot answer is re-run the same way (the ``FileContents``
-elevated-fallback precedent). No password is involved anywhere. Replace
-``inventory.json`` in the current working directory with your own file of PostgreSQL
-machines to run live.
-
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+**Host prerequisite.** This example assumes a running PostgreSQL server and
+does not provision it: run the standalone sibling ``provision_postgresql.py``
+first with ``--inventory inventory.json --present True`` (the same script with
+``--present False`` removes the server again). On Ubuntu it installs the
+``postgresql`` and ``postgresql-contrib`` debs and starts
+``postgresql.service``; on RedHat it installs ``postgresql-server`` and
+``postgresql-contrib`` (from the ``postgresql`` module stream on EL9, the base
+packages on EL10), initializes the cluster with ``postgresql-setup --initdb``
+where it has none, and starts ``postgresql.service``; on Alpine it installs
+``postgresql17`` and ``postgresql17-contrib`` via ``apk`` and starts the OpenRC
+``postgresql`` service. Every install creates the ``postgres`` OS user, and a
+stock ``pg_hba.conf`` admits the ``postgres`` role over the local socket by
+peer authentication only -- that is, for that OS user only -- so ``main`` calls
+``attach_postgresql_privilege`` to attach ``privilege = {"sudo_user":
+"postgres"}`` on Ubuntu/RedHat and ``privilege = {"doas_user": "postgres"}`` on
+Alpine to the supported inventory entries. The fact read retries elevated as
+``postgres`` through its own fallback when the login user is refused, and the
+script passes ``psql_user="postgres"`` so it reaches the role peer
+authentication admits; this example is read-only and leaves no host artifacts
+behind, so it needs no cleanup pass. No password is involved anywhere. The
+inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); replace it with your own file of PostgreSQL machines to
+run live.
 
 Run it with::
 
-    uv run python examples/modules/postgresql/postgresql_postgresql_role_memberships.py
+    uv run python examples/modules/postgresql/postgresql_postgresql_role_memberships.py --inventory inventory.json
 """
 
 import asyncio
@@ -90,53 +97,44 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_postgresql import provision_postgresql
-
-# The privilege section this example attaches to its Ubuntu and RedHat inventory
-# entries (the shared inventory.json carries none): ``sudo_user`` is the run-AS
-# target, so every ``sudo=True`` request becomes ``sudo -u postgres`` and the
-# stock peer-authentication rule admits the ``postgres`` role over the local
-# socket without a password.
-PRIVILEGE = {"sudo_user": "postgres"}
+from provision_postgresql import (
+    SUPPORTED_FAMILIES,
+    attach_postgresql_privilege,
+    inventory_parser,
+)
 
 
 def is_postgresql_host(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
+    """``when`` guard: the host belongs to a supported PostgreSQL OS family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The Ubuntu and
-    RedHat demo hosts are the ones ``provision_postgresql.py`` installs and
-    initializes a server on before this example runs (see the module
-    docstring); on the Alpine host outside them every ``psql`` command would
-    fail before doing anything, so the driver skips it instead.
+    so both deploy phases reach the same eligibility decision. The Ubuntu,
+    RedHat and Alpine demo hosts are the ones the standalone
+    ``provision_postgresql.py --present True`` run installs and starts a server
+    on before this example runs (see the module docstring); ``host.family`` must
+    be in ``SUPPORTED_FAMILIES``, so any other family is skipped instead.
     """
-    return host.family in ("Ubuntu", "RedHat")
+    return host.family in SUPPORTED_FAMILIES
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install, initialize and start the PostgreSQL server every request
-        # below talks to, so the example runs on a host that never had one
-        # (see provision_postgresql.py). Root's job throughout -- which is why
-        # it happens before the privilege section is attached.
-        print("\n== Provisioning postgresql (provision_postgresql.py) ==")
-        await provision_postgresql(inventory)
-
         # The shared inventory.json carries no privilege section; attach this
-        # example's to the entries the guard admits, before any Host is
-        # materialized, so each ``sudo=True`` request runs as
-        # ``sudo -u postgres`` and the stock peer rule admits the role.
-        for entry in inventory:
-            if entry.get("family") in ("Ubuntu", "RedHat"):
-                entry["privilege"] = dict(PRIVILEGE)
+        # example's to the supported entries, before any Host is materialized,
+        # so each request escalates to the ``postgres`` OS user (``sudo -u
+        # postgres`` on Ubuntu and RedHat, ``doas -n -u postgres`` on Alpine)
+        # and the stock peer rule admits the role.
+        attach_postgresql_privilege(inventory)
 
         # Materialize every inventory entry up front, then guard the gather
         # below -- a skipped host never reaches the fan-out at all.
@@ -178,7 +176,7 @@ async def main() -> None:
         # The library reports an unreachable host, a failed fact command or a
         # rejected sudo credential as a typed error whose message already names
         # the host -- a CommandError here means the server refused the read, or
-        # that provisioning's install, initdb or service step failed. Print
+        # that the PostgreSQL server is not running or refused the read. Print
         # that message -- no traceback -- and exit non-zero so the failure
         # stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)

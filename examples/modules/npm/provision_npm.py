@@ -1,24 +1,35 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision Node.js and npm on the Ubuntu and RedHat demo hosts before the npm examples run.
+"""Provision or deprovision Node.js and npm on the Ubuntu and RedHat demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for ``npm_packages.py`` and ``npm_npm_packages.py``: the
-reemote ``npm`` module drives the ``npm`` client and deliberately does not
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``npm`` module drives the ``npm`` client and deliberately does not
 install it (the baseline's ``requires_command`` gating is dropped, so a missing
 npm surfaces as ``CommandNotFoundError`` rather than a silently empty fact), and
 no demo host of either family is handed over with a usable ``npm``: the
 Enterprise Linux base image ships neither ``node`` nor ``npm``, and Ubuntu
 splits the client out of the runtime unless the Node.js build says otherwise.
-Every fact read and every command the npm examples send would
-therefore fail before doing anything, so this module installs the tooling first
--- on both families the sibling examples run on, because a host without npm
-cannot answer either.
+Every fact read and every command the npm examples send would therefore fail
+before doing anything, so this script installs (or removes) the tooling first.
 
-Provisioning is the reemote equivalent of one shell command per family::
+The other example scripts in this directory assume npm is already present on
+their hosts and do not call this script to install it; they only import utility
+functions such as :func:`inventory_parser` from here. Run this script separately
+to provision the hosts before the examples, or deprovision them afterwards.
 
-    sudo apt-get install -y nodejs        # Ubuntu
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions npm;
+``--present False`` (``-p False``, also accepted as ``-p=False``) uninstalls it
+and returns the hosts to their previous state. This script is responsible only
+for installing and uninstalling supporting software, not for undoing the
+changes made by the example scripts; each example undoes its own artifacts.
+
+Provisioning is the reemote equivalent of the family's package-manager install
+command (one request on RedHat; on Ubuntu the runtime request plus the client
+follow-up described below)::
+
+    sudo apt-get install -y nodejs        # Ubuntu runtime
     sudo dnf -y install nodejs npm        # RedHat
 
 Each is a real operation: the deploy yields its family's ``*.packages`` request
@@ -57,30 +68,47 @@ and the npm operations in the sibling examples are unchanged by whichever build
 is installed.
 
 Both families are selected *before* a deploy runs, so no deploy carries a
-``when`` guard: ``provision_npm`` groups the inventory by ``family`` and drives
-only the matching deploy, so a host is contacted exactly once and by the manager
-that exists on it (the client follow-up is a third pass over the subset that
-lacks ``npm``). Elevation is the same on both -- ``apt``/``dnf`` write a
-root-owned package database that ``sudo`` reaches, and unlike the Alpine host
-both demo families ship it.
+``when`` guard: :func:`provision_npm` groups the inventory by ``family`` and
+drives only the matching deploy, so a host is handled only by the package
+manager that exists on it (on Ubuntu the ``npm`` probe adds a second pass over
+all Ubuntu hosts and the client follow-up a third over the subset that lacks
+``npm``). Elevation is the same on both -- ``apt``/``dnf`` write a root-owned
+package database that ``sudo`` reaches, and unlike the Alpine hosts both demo
+families ship it.
 
-The ``"Alpine"`` family is deliberately absent from :data:`PROVISIONERS`. The
-npm examples guard themselves to Ubuntu and RedHat, so an Alpine entry is never
-asked to run an npm command and needs no npm installed; the helper contacts no
-host of a family it does not know.
+Deprovisioning removes the supporting packages the installation step installs::
 
-The module is importable (``from provision_npm import provision_npm``) and also
-runnable on its own to provision the hosts without running an example::
+    sudo apt-get purge -y nodejs npm   # Ubuntu
+    sudo dnf -y remove nodejs npm      # RedHat
 
-    uv run python examples/modules/npm/provision_npm.py
+The teardown needs no mirror of the provisioning probe: the removal set is the
+*union* of both Ubuntu install sets and the RedHat RPM pair, and asking to
+remove a name the host never had is a fact-gated no-op on the installed-packages
+fact. One request per family, ``present=False`` (``purge=True`` on apt);
+:func:`deprovision_npm` groups the inventory the same way and leaves unknown
+families alone.
 
-The basename is deliberately ``provision_npm.py`` rather than ``install.py`` or
-``provision.py``: the flatpak and server example directories already own those
-module names, and the offline example harness imports every example in one
-process, where a reused basename would resolve ``from ... import`` against the
-wrong directory's cached helper.
+The ``"Alpine"`` family is deliberately absent from :data:`SUPPORTED_FAMILIES`
+and from :data:`PROVISIONERS`/:data:`DEPROVISIONERS`. The npm examples guard
+themselves to Ubuntu and RedHat, so an Alpine entry is never asked to run an npm
+command and needs no npm installed; the helper contacts no host of a family it
+does not know.
+
+The module is both importable (``from provision_npm import provision_npm``) and
+a standalone program. Pass the inventory file with ``--inventory`` (``-i``) and
+the desired state with ``--present`` (``-p``), for example::
+
+    uv run python examples/modules/npm/provision_npm.py --inventory inventory.json --present True
+
+Use ``--present False`` to deprovision. The basename is deliberately
+``provision_npm.py`` rather than ``install.py`` or ``provision.py``: the
+flatpak and server example directories already own those module names, and the
+offline example harness imports every example in one process, where a reused
+basename would resolve ``from ... import`` against the wrong directory's cached
+helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -104,6 +132,10 @@ from reemote import (
     validate_inventory,
 )
 
+# Families the npm examples cover; an inventory entry of any other family is
+# left alone entirely, matching the examples' when-guarded scope.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+
 # The Ubuntu package that puts ``node`` on the PATH. Whether that is enough for
 # ``npm`` depends on which build the host resolves, so the client is not asked
 # for here: the probe below decides. A module-level tuple, so the request kwargs
@@ -121,11 +153,45 @@ UBUNTU_NPM_CLIENT_PACKAGES = ("npm",)
 # both names are asked for at once and no probe is needed.
 REDHAT_NPM_PACKAGES = ("nodejs", "npm")
 
+# Union of everything the Ubuntu branches can install: the runtime always, the
+# separate client deb only on builds that lack it -- removing a name the host
+# never had is a fact-gated no-op, so no probe is needed on teardown.
+UBUNTU_REMOVED_PACKAGES = UBUNTU_NPM_PACKAGES + UBUNTU_NPM_CLIENT_PACKAGES
+
 # Ask the host whether it already has an ``npm``. Run unprivileged through
 # ``gather_action`` as an action (not a fact), and ``|| true`` so the probe
 # reports "absent" as exit 0 with empty stdout rather than raising: a missing
 # client is the condition being tested for, not a failure.
 NPM_PROBE_COMMAND = "sh -c 'command -v npm || true'"
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the npm examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 
 def install_nodejs_and_npm_apt(host: Host) -> Generator[OperationRequest]:
@@ -186,6 +252,29 @@ def install_nodejs_and_npm_dnf(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def remove_npm_apt(host: Host) -> Generator[OperationRequest]:
+    """Purge the nodejs (and any npm) debs (one fact-gated request)."""
+    yield op(
+        apt.packages,
+        name="Remove nodejs and npm",
+        packages=UBUNTU_REMOVED_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+def remove_npm_dnf(host: Host) -> Generator[OperationRequest]:
+    """Remove the nodejs/npm RPMs (one fact-gated request)."""
+    yield op(
+        dnf.packages,
+        name="Remove nodejs and npm",
+        packages=REDHAT_NPM_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+
+
 # Each inventory family's provisioning deploy -- its package manager and its
 # ``nodejs`` packages, frozen into one request. ``"Alpine"`` has no entry: the npm
 # examples skip that family, so nothing is installed on it.
@@ -200,6 +289,13 @@ PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
 # transaction, so nothing is left to check there.
 CLIENT_FOLLOWUPS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": install_npm_client_apt,
+}
+
+# Each family's teardown deploy, keyed exactly like PROVISIONERS: no Alpine
+# entry, because the provisioner has none either.
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": remove_npm_apt,
+    "RedHat": remove_npm_dnf,
 }
 
 
@@ -225,17 +321,17 @@ async def _entries_missing_npm(entries: list[dict[str, Any]]) -> list[dict[str, 
 async def provision_npm(inventory: list[dict[str, Any]]) -> None:
     """Install Node.js and npm on every host of the Ubuntu and RedHat families.
 
-    The shared prerequisite both npm examples await before their own logic. One
+    The shared prerequisite the npm examples assume before their own logic. One
     ``run`` per family, driven by that family's deploy from :data:`PROVISIONERS`:
     the inventory is grouped by ``family`` first, so no host is contacted by a
-    package manager it does not have, and an entry of an unknown family -- the
-    Alpine host -- is left alone entirely. For each family listed in
+    package manager it does not have, and entries of an unknown family -- the
+    Alpine hosts -- are left alone entirely. For each family listed in
     :data:`CLIENT_FOLLOWUPS` the installed hosts are then probed for ``npm`` and
     only the ones without it get the follow-up deploy, which is what lets the same
     helper serve a NodeSource build (probe hits, nothing sent) and Ubuntu's own
     build (probe misses, client deb installed). Returns nothing and prints
-    nothing -- it is a pure helper; the caller (an example's ``main`` or this
-    module's) owns the output.
+    nothing -- it is a pure helper; the caller (``main`` here or the pnpm
+    provisioner that reuses it) owns the output.
 
     Each ``run`` drives its deploy to completion over the real SSH transport and
     closes the hosts it opened. An unreachable host or a rejected sudo
@@ -256,9 +352,33 @@ async def provision_npm(inventory: list[dict[str, Any]]) -> None:
             await run(missing, followup)
 
 
-async def main() -> None:
+async def deprovision_npm(inventory: list[dict[str, Any]]) -> None:
+    """Remove Node.js and npm on every supported inventory host.
+
+    The mirror of :func:`provision_npm`: group by ``family``, ``run`` that
+    family's removal deploy, leave unknown families alone. Same error contract:
+    ``HostConnectionError`` / ``PrivilegeError`` for transport and escalation
+    failures, ``CommandError`` naming the host for a failing transaction.
+    """
+    for family, deploy in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether npm should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -269,24 +389,31 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [entry["host"] for entry in inventory if entry.get("family") == family]
-        if not hosts:
-            continue
-        provisioned = True
-        print(f"== Provisioning npm on the {family} hosts: {', '.join(hosts)} ==")
-    if not provisioned:
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
-            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision =="
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; "
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} npm on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_npm(inventory)
+        if args.present:
+            await provision_npm(inventory)
+        else:
+            await deprovision_npm(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -294,7 +421,10 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== npm ready (npm -v runs on the host) ==")
+    if args.present:
+        print("== npm ready (npm -v runs on the host) ==")
+    else:
+        print("== npm removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

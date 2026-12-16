@@ -1,21 +1,23 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install a GPG keyring file from a controller-side key stream.
+"""Install and remove GPG keyring files from controller-side key streams.
 
 This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, none of them guarded by a ``when`` predicate, so every host in
-   the inventory runs the same two requests.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+   the inventory runs the same requests.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan), then remove the example's own artifacts
+   in a ``cleanup`` deploy from a ``finally``.
 
 ``gpg.key`` installs a GPG key as a keyring file at an explicit ``dest``
 path on the target host. The ``src`` is the key *content* as a seekable
@@ -31,12 +33,29 @@ spool directory. The request is flagged ``sudo=True`` for the install; the
 transfer stays unprivileged regardless, so the log shows a plain ``scp``
 line followed by ``sudo sh -c``.
 
-Without a ``keyid`` the operation is idempotent on the destination's
-*existence* (the baseline's no-keyid semantics): an existing file is left
-untouched, whatever keys it holds. Pass ``keyid=...`` to compare the
-actual keys held in the keyring instead, or ``present=False`` to remove
-the file. For the APT repository-keyring use case with its ``/etc/apt/
-keyrings/`` defaults, ``apt.key`` is the specialized operation.
+The example covers every install and removal path of the operation:
+
+* Two installs of the same armored stream to ``/etc/apt/keyrings/reemote-demo.gpg``
+  without a ``keyid``: the first installs (dearmoring the stream), the second
+  is a no-op in the apply phase through the fresh per-step existence probe.
+* A third install request carries the key's full fingerprint: it exercises the
+  ``keyid`` idempotence branch against the destination's ``GpgKeyrings`` entry
+  and is a no-op once the key is present.
+* A keyring installed with ``keyid`` under
+  ``/tmp/reemote-gpg-demo-keyrings/vendor.gpg``: the first request exercises the
+  ``keyid`` install path from an absent keyring (dearmoring the armored
+  stream), and the second is a no-op.
+* Selective removal with ``present=False`` plus ``dest`` and ``keyid`` runs
+  against a second staged ``/tmp`` keyring installed with the same ``keyid``:
+  it deletes the Docker key by fingerprint, prunes the now-empty file, and
+  repeats as a no-op.
+* Selective removal with ``present=False`` plus ``keyid`` and ``working_dirs``
+  scans the staged ``/tmp`` directory and prunes the keyring there; its repeat
+  is a no-op.
+* An armored stream installed with ``dearmor=False`` to
+  ``/tmp/reemote-demo-armored.asc`` exercises the verbatim install path, and a
+  whole-file ``present=False`` removal (with its no-op repeat) removes that
+  file.
 
 **The stream below carries a real public key** -- the Docker CE release
 signing key for CentOS/rpm (fingerprint
@@ -50,7 +69,7 @@ One deployment note: ``/etc/apt/keyrings/`` is the APT-flavored keyring
 directory, but the install's ``sh -c`` creates the destination's parent
 itself, so the request applies on any family once elevated -- with ``sudo``
 on the Ubuntu and RedHat demo hosts and the Alpine host's passwordless
-``doas``. On the demo Ubuntu host docker's own keyring already sits in that
+``doas``. On the demo Ubuntu host docker's own keyring may already sit in that
 directory (the ``apt.key`` example places it); the demo here writes a
 distinct ``reemote-demo.gpg`` next to it.
 
@@ -59,29 +78,28 @@ phases, so it is defined once at module level below -- building a fresh
 stream inside the deploy generator would diverge between the phases and
 raise ``DeterminismError``.
 
-The deploy yields the same install request twice: in the prepare phase
-(where nothing is sent) both plan as changes, but in the apply phase the
-second request's fresh per-step fact probe sees the file the first
-install created and reports it already exists.
+The ``cleanup`` deploy removes the demo keyring under ``/etc/apt/keyrings/``
+(elevated), the verbatim ``/tmp`` file, and the staged keyring directory
+recursively; every request is idempotent, so the host is left clean even after
+a partial failure.
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
-one -- so plan and log show a line per host instead of a
-``[skipped: when guard ...]`` one. What differs per family is the escalator:
-the Alpine demo host ships no ``sudo`` binary at all, so its elevated install
-command needs the driver's passwordless ``doas -n``, while the Ubuntu and
-RedHat hosts elevate through ``sudo``; the deploy reads the choice from the
-host's static ``family``. The unprivileged scp spool to ``/tmp`` is the same
-on every host. gpg is not part of the Alpine base image, so ``main`` first
-awaits ``provision_gpg`` from the sibling ``provision_gpg.py``, which
-installs the family's own package (``gnupg`` via ``apt.packages``,
-``gnupg2`` via ``dnf.packages``, ``gnupg`` via ``apk.packages``)
-idempotently. The inventory is read from ``inventory.json`` in the current
-working directory; edit it there to target your machines.
+No request carries a ``when`` guard: the deploy runs on every host the
+inventory holds -- the Alpine host, both RedHat hosts and the Ubuntu hosts --
+so plan and log show a line per host instead of a ``[skipped: when guard ...]``
+one. What differs per family is the escalator: the Alpine demo host ships no
+``sudo`` binary at all, so its elevated install/removal commands need the
+driver's passwordless ``doas -n``, while the Ubuntu and RedHat hosts elevate
+through ``sudo``; the deploy reads the choice from the host's static
+``family``. The unprivileged scp spool to ``/tmp`` is the same on every host.
+
+This example assumes gpg is already provisioned on every host: run the
+standalone ``provision_gpg.py --inventory inventory.json --present True``
+first. It does not provision gpg itself -- it only imports the shared
+``inventory_parser`` utility from the helper.
 
 Run it with::
 
-    uv run python examples/modules/gpg/gpg_key.py
+    uv run python examples/modules/gpg/gpg_key.py --inventory inventory.json
 """
 
 import asyncio
@@ -98,6 +116,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
     gpg,
@@ -112,12 +131,12 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_gpg import provision_gpg
+from provision_gpg import inventory_parser
 
 # The key content, as ONE module-level stream: OperationRequest compares the
 # IO object by identity, so both phases must pass the same object (a stream
 # built inside the generator would trip the determinism guard). Real armored
-# bytes: the Docker CE release signing key for CentOS.
+# bytes: the Docker CE release signing key for CentOS/rpm.
 GPG_KEY = io.BytesIO(
     b"-----BEGIN PGP PUBLIC KEY BLOCK-----\n"
     b"\n"
@@ -149,6 +168,19 @@ GPG_KEY = io.BytesIO(
     b"-----END PGP PUBLIC KEY BLOCK-----\n"
 )
 
+# The key's full fingerprint, used for the keyid-keyed install idempotence and
+# selective-removal requests.
+GPG_KEY_FINGERPRINT = "060A61C51B558A7F742B77AAC52FEB6B621E9F35"
+
+# Destinations: the elevated binary keyring under /etc, the verbatim armored
+# copy under /tmp and the staged keyring directory scanned by working_dirs.
+DEST = "/etc/apt/keyrings/reemote-demo.gpg"
+ARMORED_DEST = "/tmp/reemote-demo-armored.asc"
+KEYRING_DIR = "/tmp/reemote-gpg-demo-keyrings"
+KEYRING_DEST = f"{KEYRING_DIR}/vendor.gpg"
+SELECTIVE_DEST = f"{KEYRING_DIR}/selective.gpg"
+
+
 def is_alpine(host: Host) -> bool:
     """Whether the host escalates with ``doas`` rather than ``sudo``.
 
@@ -158,31 +190,29 @@ def is_alpine(host: Host) -> bool:
     ``when`` guard -- no request is skipped on any host -- but the escalator
     choice: the Alpine demo host ships no ``sudo`` binary at all, so its
     elevated gpg commands need the driver's passwordless ``doas -n``, while
-    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
-    ``gpg`` there in the first place is picked the same way, per family, in
-    ``provision_gpg.py``.
+    the Ubuntu and RedHat hosts elevate through ``sudo``.
     """
     return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install the key stream as ``/etc/apt/keyrings/reemote-demo.gpg``, twice.
+    """Exercise every install and removal path of ``gpg.key``.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
-    Writing under ``/etc/apt/keyrings/`` needs root, so every request is
+    Writing under ``/etc/apt/keyrings/`` needs root, so those requests are
     elevated -- with ``doas`` on Alpine and ``sudo`` on the other two
     families, read from the host's static ``family`` above; the driver
     elevates the install shell while the spool transfer rides scp as the
-    login user.
+    login user. The ``/tmp`` keyrings are login-owned and stay unprivileged.
     """
     doas = is_alpine(host)
     yield op(
         gpg.key,
         name="Install demo GPG keyring",
         src=GPG_KEY,
-        dest="/etc/apt/keyrings/reemote-demo.gpg",
+        dest=DEST,
         sudo=not doas,
         doas=doas,
     )
@@ -190,24 +220,135 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         gpg.key,
         name="Install demo GPG keyring (again)",
         src=GPG_KEY,
-        dest="/etc/apt/keyrings/reemote-demo.gpg",
+        dest=DEST,
         sudo=not doas,
         doas=doas,
     )
+    yield op(
+        gpg.key,
+        name="Ensure the demo key is in the keyring (keyid idempotence)",
+        src=GPG_KEY,
+        dest=DEST,
+        keyid=GPG_KEY_FINGERPRINT,
+        sudo=not doas,
+        doas=doas,
+    )
+    yield op(
+        gpg.key,
+        name="Install the key into a staged keyring with keyid",
+        src=GPG_KEY,
+        dest=KEYRING_DEST,
+        keyid=GPG_KEY_FINGERPRINT,
+    )
+    yield op(
+        gpg.key,
+        name="Install the key into a staged keyring with keyid (again)",
+        src=GPG_KEY,
+        dest=KEYRING_DEST,
+        keyid=GPG_KEY_FINGERPRINT,
+    )
+    yield op(
+        gpg.key,
+        name="Install the key into the selective-removal keyring",
+        src=GPG_KEY,
+        dest=SELECTIVE_DEST,
+        keyid=GPG_KEY_FINGERPRINT,
+    )
+    yield op(
+        gpg.key,
+        name="Selectively remove the demo key by dest",
+        dest=SELECTIVE_DEST,
+        keyid=GPG_KEY_FINGERPRINT,
+        present=False,
+    )
+    yield op(
+        gpg.key,
+        name="Selectively remove the demo key by dest (again)",
+        dest=SELECTIVE_DEST,
+        keyid=GPG_KEY_FINGERPRINT,
+        present=False,
+    )
+    yield op(
+        gpg.key,
+        name="Selectively remove the demo key via working_dirs",
+        keyid=GPG_KEY_FINGERPRINT,
+        working_dirs=(KEYRING_DIR,),
+        present=False,
+    )
+    yield op(
+        gpg.key,
+        name="Selectively remove the demo key via working_dirs (again)",
+        keyid=GPG_KEY_FINGERPRINT,
+        working_dirs=(KEYRING_DIR,),
+        present=False,
+    )
+    yield op(
+        gpg.key,
+        name="Install the armored key verbatim",
+        src=GPG_KEY,
+        dest=ARMORED_DEST,
+        dearmor=False,
+    )
+    yield op(
+        gpg.key,
+        name="Install the armored key verbatim (again)",
+        src=GPG_KEY,
+        dest=ARMORED_DEST,
+        dearmor=False,
+    )
+    yield op(
+        gpg.key,
+        name="Remove the verbatim armored key file",
+        dest=ARMORED_DEST,
+        present=False,
+    )
+    yield op(
+        gpg.key,
+        name="Remove the verbatim armored key file (again)",
+        dest=ARMORED_DEST,
+        present=False,
+    )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the example keyrings and staged directory.
+
+    Every request is idempotent, so the shared host is left exactly as found
+    even if the main run failed before removing its own artifacts.
+    """
+    doas = is_alpine(host)
+    yield op(
+        files.file,
+        name="Remove the demo /etc keyring",
+        path=DEST,
+        present=False,
+        sudo=not doas,
+        doas=doas,
+    )
+    yield op(
+        files.file,
+        name="Remove the verbatim armored key",
+        path=ARMORED_DEST,
+        present=False,
+    )
+    yield op(
+        files.directory,
+        name="Remove the staged keyring directory",
+        path=KEYRING_DIR,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install gpg on every host of the three families before anything
-        # below reads or mutates gpg state, so the example runs even on the
-        # Alpine host, whose base image ships no gpg (see provision_gpg.py).
-        print("\n== Provisioning gpg (provision_gpg.py) ==")
-        await provision_gpg(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -216,11 +357,25 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the demo keyrings ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

@@ -1,11 +1,14 @@
 # postgresql module
 
-The `postgresql` module inspects a running PostgreSQL cluster — databases, roles
-and memberships, privileges, extensions, indexes, publications, replication and
-connections — and reconciles databases, roles, memberships, privileges,
-extensions, schemas, tablespaces, indexes, publications, subscriptions and
-settings through `psql`. It does not install the server or manage its service;
-compose package-manager and [`systemd`](systemd.md) operations for those tasks.
+The `postgresql` module inspects a running PostgreSQL cluster — roles and
+memberships, databases, privileges and default privileges, schemas, tables,
+indexes, extensions, settings, tablespaces, publications, subscriptions,
+replication and connections — and reconciles databases, roles, memberships,
+privileges, schemas, extensions, indexes, settings, tablespaces, publications
+and subscriptions through `psql`; the stateless `sql`, `dump` and `load`
+operations run arbitrary SQL and move dumps through `psql`/`pg_dump`. It does
+not install the server or manage its service; compose package-manager and
+[`systemd`](systemd.md) or [`openrc`](openrc.md) operations for those tasks.
 
 ::: reemote.modules.postgresql.postgresql
     options:
@@ -67,8 +70,9 @@ operations in a single source, extending the baseline's two-fact/five-operation
 cluster. Every fact and operation runs through the `psql` client on the
 target host (`psql [-d db] [-U user] [-h host] [-p port] -Ac '<sql>'`), so
 the connecting role comes from the OS user the request rides under — flag
-requests `sudo=True` with the inventory `privilege.sudo_user = "postgres"`
-for peer authentication, or point `psql_host`/`psql_user` at a TCP login
+requests with `sudo=True` and the inventory `privilege.sudo_user = "postgres"`
+on Ubuntu/RedHat, or `doas=True` and `privilege.doas_user = "postgres"` on
+Alpine, for peer authentication; or point `psql_host`/`psql_user` at a TCP login
 backed by a host-side `.pgpass`. The baseline's `psql_password` option (and the
 `PGPASSWORD=` prefix it renders) is deliberately dropped namespace-wide,
 as is `postgresql.role`'s `password` parameter and its `VALID UNTIL`
@@ -79,7 +83,7 @@ never travel through operation arguments, plans or logs.
 Fact reads ride the login user first; a read the server denies
 (`Peer authentication failed` / `no pg_hba.conf entry` — a peer-auth
 `pg_hba.conf` admits only the matching OS user) is re-read elevated
-(the `_MysqlFact._run` fallback precedent), so the facts stay
+(the `FileContents` elevated-fallback precedent), so the facts stay
 idempotent under the same peer authentication the operations use. With
 `privilege.sudo_user = "postgres"` in the inventory this reproduces
 Ansible's `become_user: postgres` for reads. The tool, the run-as user and
@@ -164,15 +168,16 @@ creation-only options (TEMPLATE/ENCODING/LC_*) as skipped rather than
 pretending to change them; the role operation renders every flag
 explicitly as X/NOX pairs on CREATE (so `INHERIT` appears where the baseline
 omitted it) and reconciles an existing role's attributes through
-`ALTER ROLE`. Every attribute option is tri-state (`bool | None`), matching
-the Ansible `community.postgresql.postgresql_user` `role_attr_flags` partial
-semantics: on an existing role only the flags the caller lists are compared
-and altered, an unlisted attribute is never touched, and omitting every flag
-is a presence-only no-op. The six boolean flags (`login`, `superuser`,
-`inherit`, `createdb`, `createrole`, `replication`) fall back to their
-`CREATE ROLE` defaults only on the create path, so CREATE rendering is
-byte-identical to an all-flags-explicit request; `bypassrls` (#31) and
-`connection_limit` are tri-state on both paths. Beyond the baseline's flag
+`ALTER ROLE`. Every boolean attribute option is tri-state (`bool | None`) and
+`connection_limit` is `int | None`, matching the Ansible
+`community.postgresql.postgresql_user` `role_attr_flags` partial semantics:
+on an existing role only the flags the caller lists are compared and altered,
+an unlisted attribute is never touched, and omitting every flag is a
+presence-only no-op. The six boolean flags (`login`, `superuser`, `inherit`,
+`createdb`, `createrole`, `replication`) fall back to their `CREATE ROLE`
+defaults only on the create path, so those six always render explicitly as
+X/NOX pairs; `bypassrls` (#31) and `connection_limit` are rendered only when
+set and are tri-state on both paths. Beyond the baseline's flag
 set, `bypassrls` covers the Ansible `role_attr_flags`
 `BYPASSRLS`/`NOBYPASSRLS` keywords (reconciled against `rolbypassrls` when
 set, left alone when unset), while `VALID UNTIL` stays deliberately excluded
@@ -238,21 +243,31 @@ The operation scripts (`postgresql_database.py`, `postgresql_role.py`,
 `postgresql_publication.py`, `postgresql_subscription.py`) under the same
 directory drive each operation through the two-phase
 [`run`][reemote.drivers.run] — a dry-run plan then a real apply — over an
-inventory, yielding the same request twice so the second is a guaranteed
-apply-phase no-op.
+inventory, yielding each fact-comparing operation's request twice (some scripts
+also yield setup requests or run a separate bootstrap deploy first) so the
+repeated request is a guaranteed apply-phase no-op; the stateless
+`postgresql_sql.py`, `postgresql_dump.py` and `postgresql_load.py` examples run
+their statements and file transfers unconditionally instead.
 
-Every script in that directory also provisions the server it talks to:
-before its own logic it awaits `provision_postgresql` from the sibling
-`provision_postgresql.py`, which installs the server (the `postgresql` deb
-on Ubuntu, the `postgresql-server` RPM on RedHat — from the `postgresql`
-module stream on EL9, which the helper probes for, and the plain base
-package on EL10, where DNF5 has retired modularity), runs
-`postgresql-setup --initdb` where the Enterprise Linux
-cluster has no data directory, and brings the `postgresql` unit up —
-running and enabled. Hosts in the `"Alpine"` family are never contacted by
-it and are skipped by each request's `is_postgresql_host` guard; on the
-two supported families the scripts attach `{"sudo_user": "postgres"}` to
-the `privilege` of the inventory entries, so every elevated request rides
-`sudo -u postgres` through the stock peer-authenticated local socket.
+The standalone sibling `provision_postgresql.py` is not rendered as an example: it is
+the prerequisite and teardown program run separately with a required `--inventory`
+(`-i`, help "inventory file", no default) and a boolean `--present` (`-p`). With
+`--present True` it installs the PostgreSQL server on Ubuntu (`postgresql` and
+`postgresql-contrib` debs, `postgresql.service`), RedHat (`postgresql-server` and
+`postgresql-contrib` from the `postgresql` module stream on EL9 or the base packages
+on EL10, `postgresql-setup --initdb` where the cluster is uninitialized,
+`postgresql.service`) and Alpine (`postgresql17` and `postgresql17-contrib`, OpenRC
+`postgresql` service); with `--present False` it removes it again. The operation
+scripts listed above assume the server is present and do not provision it
+themselves: they read the inventory file named by `--inventory` (e.g.
+`inventory.json`) and accept `--check` to stop after the dry plan; the read-only
+fact scripts also take `--inventory` and have no `--check` flag. Every request is
+guarded by `is_postgresql_host` (the three supported families) and the operation
+scripts run a self-restoring `cleanup` deploy in a `finally`, while the read-only
+fact scripts need no cleanup.
+`attach_postgresql_privilege` attaches `{"sudo_user": "postgres"}` on Ubuntu/RedHat
+and `{"doas_user": "postgres"}` on Alpine, so operations use `**escalation(host)`
+(`sudo -u postgres` or `doas -n -u postgres`) and fact reads retry elevated through
+their own fallback, all over the stock peer-authenticated local socket.
 
 --->

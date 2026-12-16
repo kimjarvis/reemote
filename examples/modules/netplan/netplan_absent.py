@@ -3,12 +3,13 @@
 
 """Example: remove a netplan drop-in with ``netplan.absent``.
 
-The script reads and validates ``inventory.json``, builds a branch-free deploy
-that stages ``/etc/netplan/99-reemote-absent-demo.yaml``, deletes it and then
-asks for the deletion again, and runs reemote's two-phase model over real SSH.
-Every request carries ``when=is_netplan_host`` (the ``Ubuntu`` and ``RedHat``
-families) and ``sudo=True`` -- deleting under
-``/etc`` needs root.
+Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+``inventory.json``), validate it up front with ``validate_inventory``, then build
+a branch-free deploy that stages ``/etc/netplan/99-reemote-absent-demo.yaml``,
+deletes it and asks for the deletion again, and runs reemote's two-phase model
+over real SSH. Every request carries ``when=is_netplan_host`` -- the ``Ubuntu``
+family only, from ``SUPPORTED_FAMILIES`` in ``provision_netplan.py`` -- and
+``sudo=True``, since deleting under ``/etc`` needs root.
 
 ``netplan.absent`` is gated by the same ``NetplanFile`` fact ``config`` writes
 against, and it is that fact's elevated tier which makes the gate honest: a
@@ -19,16 +20,25 @@ whole-file removal is the operation's only job, there is no ``present`` flag on
 ``config``.
 
 The example is *self-restoring*: the file it deletes is the one it just staged,
-so the shared demo hosts keep the netplan configuration they had. Staging uses
+and a ``finally`` cleanup deploy runs ``netplan.absent`` again so a failure
+partway through the apply phase cannot leave the drop-in behind -- the shared
+demo hosts keep the netplan configuration they had. Staging uses
 ``validate=False``, so the drop-in is never rendered into ``/run`` and the
 deletion leaves nothing stale behind. Note what removal does **not** do: it
 withdraws the file, not the file's effect on the running stack, so a deploy that
 retires a real interface config follows it with its own ``netplan.apply``
 request.
 
+Run the prepare phase to get a plan, and the apply phase to execute it
+(``--check`` stops after the plan). This example assumes netplan is already
+provisioned -- run
+``provision_netplan.py --inventory inventory.json --present True`` first; the
+script does not provision it and only imports utility functions from that
+helper.
+
 Run it with::
 
-    uv run python examples/modules/netplan/netplan_absent.py
+    uv run python examples/modules/netplan/netplan_absent.py --inventory inventory.json
 """
 
 import asyncio
@@ -64,12 +74,12 @@ CONTENT = "network:\n  version: 2\n"
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_netplan import provision_netplan
+from provision_netplan import SUPPORTED_FAMILIES, inventory_parser
 
 
 def is_netplan_host(host: Host) -> bool:
-    """``when`` guard: the host runs netplan (the ``Ubuntu`` or ``RedHat`` family)."""
-    return host.family in ("Ubuntu", "RedHat")
+    """``when`` guard: the host is in ``SUPPORTED_FAMILIES`` (Ubuntu only)."""
+    return host.family in SUPPORTED_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -103,24 +113,66 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the staged drop-in again if the apply phase failed partway."""
+    yield op(
+        netplan.absent,
+        name="Clean up the staged drop-in",
+        path=PATH,
+        sudo=True,
+        when=is_netplan_host,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
+        skipped = [
+            entry["host"]
+            for entry in inventory
+            if entry.get("family") not in SUPPORTED_FAMILIES
+        ]
+        if skipped:
+            print("== Skipping non-Ubuntu hosts: " + ", ".join(skipped) + " ==")
 
-        # Ensure the generator and /etc/netplan exist before the write/remove.
-        await provision_netplan(inventory)
-
+        # --dry: prepare phase only. Facts are gathered over SSH (read-only) so
+        # the plan reflects each host's real state; no mutating command is sent.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove the staged drop-in whatever happened above -- the shared
+            # host must come back as the sweep found it. A cleanup failure must
+            # not replace the apply error: print it and exit non-zero only when
+            # the apply succeeded.
+            print(f"\n== Cleaning up {PATH} ==")
+            try:
+                _, cleanup_report, _hosts = await run(inventory, cleanup)
+                assert cleanup_report is not None
+                print(format_log(cleanup_report))
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

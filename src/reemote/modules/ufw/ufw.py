@@ -1399,7 +1399,9 @@ class UfwRuleCommand(Command):
     ``ufw delete <action> <spec>`` -- ufw's delete grammar is the add
     form with the verb (there is no ``--force`` for delete, and no
     ``comment`` clause: the spec matches on every other field and
-    removes the stored comment with the rule; a ``route`` rule renders
+    removes the stored comment with the rule; ``log`` stays in the spec
+    because ufw keys logged rules separately, so a delete without it
+    never matches a logged rule; a ``route`` rule renders
     ``ufw route delete <action> <spec>``); ``present=True`` renders the
     add form, with ``insert N`` when a position is requested. Every
     field is a normalized hashable string the operation built: ``port``
@@ -1443,9 +1445,11 @@ class UfwRuleCommand(Command):
             parts.append(self.direction)
             if self.interface:
                 parts.extend(("on", shlex.quote(self.interface)))
-            # The delete grammar takes no log or comment clause -- the
-            # spec matches the stored rule on everything else.
-            if self.log and self.present:
+            # The delete grammar takes no comment clause (only the add
+            # form quotes one), but log stays in both forms: ufw keys
+            # logged rules separately, so a delete without it does not
+            # match a logged rule.
+            if self.log:
                 parts.append("log")
         if self.app:
             parts.extend(

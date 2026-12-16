@@ -1,25 +1,39 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run a Podman container from the built image.
+"""Example: select a Docker Buildx builder on real Ubuntu, RedHat and Alpine hosts.
 
-The Docker Buildx ``use`` selection this suite drove has no Podman equivalent --
-there is no builder to select. Its place here is what you actually do with the
-image once it exists: run it. ``provision_podman`` installs Podman first.
+This is a *usage* example, not part of the library. It drives reemote's
+two-phase execution model end to end over a real SSH transport:
 
-The inventory is read from ``inventory.json`` in the current working directory and
-validated, then filtered to the ``Ubuntu`` and ``RedHat`` families this suite
-supports; with no host of either family the example prints a notice and exits 0.
-``podman.container`` reads ``PodmanPs``, creates the named container when absent and
-starts it when stopped, so a second apply is a no-op once it runs. No host port is
-published, so the example cannot collide with a service already bound on the host.
-Rootful Podman normally needs ``sudo=True``; remove that flag for rootless Podman.
-The example prints a dry-run plan and then applies one branch-free request; ``run``
-closes the connections it opens.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) and validate it up front with ``validate_inventory``.
+2. Snapshot each host's currently active builder before anything changes.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan and makes no host changes).
+
+The deploy creates a dedicated temporary builder with ``use=False`` so the
+create step leaves the host's selection alone, then calls ``buildx.use`` twice
+for the same builder: the first request selects it and the second reports it is
+already selected, exercising both the changing and idempotent branches of the
+operation. Every request escalates with the family's own tool -- ``sudo`` on
+Ubuntu and RedHat, passwordless ``doas`` on Alpine. The script is self-restoring:
+its ``finally`` pass removes the temporary builder, removes the temporary
+BuildKit driver image when the example pulled it, and selects the originally
+active builder again when one was captured and is not the temporary builder. The
+restore pass runs only after a real apply, never under ``--check``.
+
+This example assumes Docker and Buildx are already provisioned on the hosts: run
+the standalone ``provision_buildx.py --inventory inventory.json --present True``
+first. This example does not provision them; it only imports utility functions
+such as ``inventory_parser`` and ``privilege_kwargs`` from that script.
+
+Edit the inventory file named by ``--inventory`` (e.g. ``inventory.json``) to
+target your own machines before running the example.
 
 Run it with::
 
-    uv run python examples/modules/buildx/buildx_use.py
+    uv run python examples/modules/buildx/buildx_use.py --inventory inventory.json
 """
 
 import asyncio
@@ -27,70 +41,263 @@ import json
 import sys
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
+    BuildxActiveBuilder,
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
+    buildx,
     format_log,
     format_plan,
+    gather_action,
+    gather_fact,
     op,
-    podman,
     run,
     validate_inventory,
 )
 
-# The podman provisioning helper sits beside this script; add its directory to
-# sys.path so ``import provision_podman`` resolves whether the example is run
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_buildx`` resolves whether the example is run
 # by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_podman import provision_podman
+from provision_buildx import SUPPORTED_FAMILIES, inventory_parser, privilege_kwargs
 
-SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+USE_BUILDER = "reemote-buildx-use-example"
+DRIVER_OPTS = (("network", "host"),)
+BUILDKIT_IMAGE = "moby/buildkit:buildx-stable-1"
+IMAGE_SNAPSHOT_COMMAND = f"docker image inspect {BUILDKIT_IMAGE} >/dev/null 2>&1"
+REMOVE_IMAGE_COMMAND = (
+    "sh -c 'command -v docker >/dev/null 2>&1 || exit 1; "
+    "if docker image inspect "
+    + BUILDKIT_IMAGE
+    + " >/dev/null 2>&1; then docker image rm -f "
+    + BUILDKIT_IMAGE
+    + " >/dev/null 2>&1 || exit 1; fi'"
+)
+
+# Each host's pre-demo active builder, captured before the dry plan. The restore
+# deploy reads only this static snapshot so its phases agree; offline it is
+# empty and only unconditional requests are built.
+ORIGINAL_ACTIVE: dict[str, str | None] = {}
+
+# Each host's BuildKit driver image presence before the example runs. The
+# restore deploy removes the shared image again only when the example pulled it.
+ORIGINAL_BUILDKIT_IMAGE: dict[str, bool] = {}
+
+
+async def _gather_active_by_family(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Gather ``BuildxActiveBuilder`` with each family's escalator."""
+    results: dict[str, Any] = {}
+    for family in SUPPORTED_FAMILIES:
+        family_entries = [entry for entry in entries if entry.get("family") == family]
+        if not family_entries:
+            continue
+        hosts = [Host.from_inventory(entry) for entry in family_entries]
+        try:
+            results.update(
+                await gather_fact(
+                    hosts, BuildxActiveBuilder, **privilege_kwargs(family)
+                )
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+    return results
+
+
+async def _gather_buildkit_image_by_family(
+    entries: list[dict[str, Any]],
+) -> dict[str, bool]:
+    """Record whether the BuildKit driver image already exists per host."""
+    results: dict[str, bool] = {}
+    for family in SUPPORTED_FAMILIES:
+        family_entries = [entry for entry in entries if entry.get("family") == family]
+        if not family_entries:
+            continue
+        hosts = [Host.from_inventory(entry) for entry in family_entries]
+        try:
+            action_results = await gather_action(
+                hosts,
+                Shell,
+                command=IMAGE_SNAPSHOT_COMMAND,
+                **privilege_kwargs(family),
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for name, result in action_results.items():
+            results[name] = result["exit_status"] == 0
+    return results
+
+
+async def _remove_pulled_buildkit_image(entries: list[dict[str, Any]]) -> None:
+    """Remove the BuildKit driver image on hosts where it was absent before."""
+    for family in SUPPORTED_FAMILIES:
+        family_entries = [
+            entry
+            for entry in entries
+            if entry.get("family") == family
+            and ORIGINAL_BUILDKIT_IMAGE.get(entry["host"]) is False
+        ]
+        if not family_entries:
+            continue
+        hosts = [Host.from_inventory(entry) for entry in family_entries]
+        try:
+            action_results = await gather_action(
+                hosts,
+                Shell,
+                command=REMOVE_IMAGE_COMMAND,
+                **privilege_kwargs(family),
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for name, result in action_results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name,
+                    REMOVE_IMAGE_COMMAND,
+                    result["exit_status"],
+                    result["stderr"],
+                )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure the demo container exists and is running."""
+    """Create an unselected builder, then select it twice to show convergence."""
+    privilege = privilege_kwargs(host.family)
     yield op(
-        podman.container,
-        name="Run demo container",
-        container="reemote-buildx-demo",
-        image="localhost/reemote-demo:1.0",
-        restart_policy="unless-stopped",
-        sudo=True,
+        buildx.builder,
+        name="Create unselected example builder",
+        builder=USE_BUILDER,
+        driver_opts=DRIVER_OPTS,
+        bootstrap=True,
+        use=False,
+        **privilege,
+    )
+    yield op(
+        buildx.use,
+        name="Select the example builder",
+        builder=USE_BUILDER,
+        **privilege,
+    )
+    yield op(
+        buildx.use,
+        name="Re-select the example builder (no-op)",
+        builder=USE_BUILDER,
+        **privilege,
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the example builder, then restore the original active builder."""
+    privilege = privilege_kwargs(host.family)
+    yield op(
+        buildx.builder,
+        name="Remove the example builder",
+        builder=USE_BUILDER,
+        present=False,
+        **privilege,
+    )
+    original = ORIGINAL_ACTIVE.get(host.name)
+    if original and original != USE_BUILDER:
+        yield op(
+            buildx.use,
+            name="Restore the original active builder",
+            builder=original,
+            **privilege,
+        )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    supported: list[dict[str, Any]] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        inventory = [e for e in inventory if e.get("family") in SUPPORTED_FAMILIES]
-        if not inventory:
-            print("== No Ubuntu/RedHat host in the inventory; nothing to do ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
+
+        supported = [
+            entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES
+        ]
+        unsupported = [
+            entry["host"]
+            for entry in inventory
+            if entry.get("family") not in SUPPORTED_FAMILIES
+        ]
+        if unsupported:
+            print(
+                "\n== Skipped (unsupported family): " + ", ".join(unsupported) + " =="
+            )
+        if not supported:
+            print(
+                "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
+                "nothing to manage =="
+            )
             return
-        await provision_podman(inventory)
-        plans, report, _hosts = await run(inventory, deploy, dry=True)
-        print("== Plan (dry run) ==")
+
+        active = await _gather_active_by_family(supported)
+        for entry in supported:
+            ORIGINAL_ACTIVE[entry["host"]] = active.get(entry["host"])
+        print(
+            "\n== Original active builder (captured for the restore pass) =="
+        )
+        print(json.dumps(dict(ORIGINAL_ACTIVE), indent=2))
+
+        image_present = await _gather_buildkit_image_by_family(supported)
+        for entry in supported:
+            ORIGINAL_BUILDKIT_IMAGE[entry["host"]] = image_present[entry["host"]]
+        print(
+            "\n== Original BuildKit image presence (captured for the restore pass) =="
+        )
+        print(json.dumps(dict(ORIGINAL_BUILDKIT_IMAGE), indent=2))
+
+        plans, _, _hosts = await run(supported, deploy, dry=True)
+        print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
-        assert report is None
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Apply log ==")
-        assert report is not None
-        print(format_log(report))
+
+        if args.check:
+            return
+
+        ok = False
+        try:
+            plans, report, _hosts = await run(supported, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Restore pass (undo the example) ==")
+            restore_error: Exception | None = None
+            try:
+                await run(supported, cleanup)
+            except Exception as exc:  # noqa: BLE001 - attempt every restore stage
+                restore_error = exc
+            try:
+                await _remove_pulled_buildkit_image(supported)
+            except Exception as exc:  # noqa: BLE001 - attempt every restore stage
+                if restore_error is None:
+                    restore_error = exc
+            if restore_error is not None:
+                print(f"\nERROR: restore pass failed: {restore_error}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from restore_error
     except (OSError, json.JSONDecodeError) as exc:
-        print(f"Could not read inventory.json: {exc}")
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
-        print(f"Invalid inventory: {exc}")
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        print(f"Podman deployment failed: {exc}")
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
 

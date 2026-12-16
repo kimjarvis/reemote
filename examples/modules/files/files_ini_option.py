@@ -48,15 +48,21 @@ metadata).
 
 The script sets ``enabled=1`` in the ``[demo]`` section of a demo INI file
 under ``/etc`` twice with the very same deploy: the first run writes, the
-second reads the content back and reports no change on every host. Unlike the
+second reads the content back and reports no change on every host. A cleanup
+pass then removes the demo INI file so the host is left as found. Unlike the
 pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses
 the *default* factory (``Host.from_inventory``): each plain ``Host`` lazily
 opens an asyncssh connection, ``cat``s the file for real, and spools +
 installs the edited content when it differs.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses only ``files.ini_option`` and ``files.file`` and does not
+provision anything itself. The inventory path is given by ``--inventory``
+(e.g. ``inventory.json``); edit that file to target your machines. ``--check``
+stops after the dry plan; a real run applies both requests and then removes
+the demo file in a cleanup pass.
 
 Which escalation tool each request asks for is decided by the host's ``family``:
 ``sudo`` on Ubuntu and RedHat, ``doas`` on Alpine. A stock Alpine image ships
@@ -68,7 +74,7 @@ host must grant the login user a ``permit nopass`` rule in ``/etc/doas.conf``
 
 Run it with::
 
-    uv run python examples/modules/files/files_ini_option.py
+    uv run python examples/modules/files/files_ini_option.py --inventory inventory.json
 """
 
 import asyncio
@@ -91,6 +97,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The root-owned file to edit: a demo INI under /etc, which the login user
 # cannot write directly -- only the elevated install half can. Point this at
@@ -150,11 +164,27 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the demo INI file so the shared host is left as found."""
+    become = privilege_kwargs(host.family)
+    yield op(
+        files.file,
+        name="Remove demo INI file (cleanup)",
+        path=REMOTE_PATH,
+        present=False,
+        **become,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The file is still ``cat``'d over SSH
@@ -164,19 +194,33 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # First real run: spool + install on every host whose content differs.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: set INI option (first run) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Second run of the SAME deploy: FileContents now reads back what the
-        # first run installed, so the edit is a fixpoint and every request
-        # reports no change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: set INI option (second run, no-op) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # First real run: spool + install on every host whose content differs.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: set INI option (first run) ==")
+            assert report is not None
+            print(format_log(report))
+
+            # Second run of the SAME deploy: FileContents now reads back what the
+            # first run installed, so the edit is a fixpoint and every request
+            # reports no change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: set INI option (second run, no-op) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the demo INI file ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

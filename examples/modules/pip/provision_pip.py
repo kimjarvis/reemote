@@ -1,81 +1,106 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the example pip virtualenv on the demo hosts before the pip examples run.
+"""Provision or deprovision pip's virtualenv tooling on the demo hosts.
 
 This is a *usage* example, not part of the library. It is the shared
-prerequisite step for ``pip_packages.py`` (and, for its first half only,
-``pip_venv.py``): reemote's ``pip`` module deliberately dropped the baseline's
-``virtualenv`` option (venv creation belongs to the sibling
-``pip.virtualenv``/``pip.venv`` operations, which a deploy expresses as its own
-request), so a virtualenv is targeted by passing its interpreter as
-``pip=<venv>/bin/pip`` instead -- and this module creates that virtualenv up
-front. It is also the documented way to install on modern Ubuntu at all: the
-system interpreter is *externally managed* (PEP 668), so a bare ``pip install``
-there is refused, while a venv is always installable.
+prerequisite step for every script under ``examples/modules/pip/``: the reemote
+``pip`` module manages Python packages and virtualenvs, but it deliberately does
+not install the interpreter or the tools those operations drive. The examples
+need two pieces of supporting software on their hosts:
 
-Provisioning is the reemote equivalent of one package command per family, plus
-the same venv creation on every host::
+* the stock ``ensurepip`` wheel so ``python3 -m venv`` bootstraps pip into a new
+  environment -- Ubuntu ships it in the separate ``python3-venv`` deb and
+  Enterprise Linux in the ``python3-pip-wheel`` RPM;
+* the standalone ``virtualenv`` tool (``python3-virtualenv`` on both supported
+  families) that the ``pip.virtualenv`` example drives.
 
-    sudo apt-get install -y python3-venv     # Ubuntu
-    sudo dnf -y install python3-pip-wheel    # RedHat
-    doas apk add python3                     # Alpine
-    python3 -m venv --clear /tmp/reemote-pip-example-venv
+The other example scripts in this directory assume the supporting software is
+already present on their hosts and do not call this script to install it; they
+only import utility functions such as :func:`inventory_parser` and
+:data:`SUPPORTED_FAMILIES` from here. Run this script separately to provision
+the hosts before the examples, or deprovision them afterwards. Each example
+undoes its own artifacts -- the disposable ``/tmp`` venv and staged files it
+creates are removed again -- while this script is responsible only for the
+supporting software, not for undoing every change made by the example scripts.
 
-The first three are real operations -- ``install_python3_venv_apt``,
-``install_python3_venv_dnf`` and ``install_python3_venv_apk`` each yield one
-elevated ``*.packages`` request, driven by ``run`` over the default
-``Host.from_inventory`` factory, so they install over the real SSH transport and
-are idempotent on that manager's installed-packages fact -- a host that already
-has the package plans no change and sends nothing. What each family needs is the
-stock ``ensurepip`` wheel that ``python3 -m venv`` bootstraps into the new
-environment, and where that wheel lives differs: Ubuntu splits it out of the
-interpreter into the ``python3-venv`` deb (which pulls the ``python3-pip-whl``
-package owning ``/usr/share/python-wheels``), Enterprise Linux patches
-``ensurepip`` to read ``/usr/share/python3-wheels`` from the ``python3-pip-wheel``
-RPM, and Alpine folds the wheel into the ``python3`` apk itself
-(``ensurepip/_bundled``) -- so on Alpine the request simply names the interpreter
-and converges as a no-op on a host that has it. Without the wheel,
-``python3 -m venv`` produces a pip-less venv (or fails outright).
+The recommended installation method per supported family is:
 
-The fourth step deliberately stays a ``Shell`` *action* instead of a sibling
-``pip.venv`` request -- the operation creates only when the path is absent,
-while this helper needs ``--clear``'s always-fresh recreation -- and it rides
-through ``gather_action``. Actions act immediately and cannot run inside a deploy
-(prepare must never send, and the generator is re-invoked per phase), so
-``provision_pip_venv`` awaits the package deploys to completion first and only
-then fans the ``venv`` command out. ``--clear`` makes the creation idempotent
-too: the path is replaced with a fresh environment on every run, which also
-resets any package state a previous example left behind. The command runs
-*unprivileged* on every family (a /tmp venv belongs to the SSH user, and the
-``pip`` commands the examples later send must run as that same user), and its
-exit status is data, so a non-zero result is raised as a ``CommandError`` naming
-the host, while an unreachable host or a rejected sudo/doas credential still
-raises ``HostConnectionError`` / ``PrivilegeError``.
+* **Ubuntu** -- install the stdlib venv wheel package and the virtualenv tool
+  from Ubuntu's repositories::
 
-No request anywhere here carries a ``when`` guard. The family is selected
-*before* each deploy runs, because each half needs its own package manager and
-its own escalator: ``install_venv_packages`` groups the inventory by ``family``
-and drives only the matching deploy, so a host is contacted exactly once and by
-the manager that exists on it, and an entry of an unknown family is left alone
-entirely. Elevation differs the same way -- ``apt``/``dnf`` write a root-owned
-package database that ``sudo`` reaches, while the Alpine host has no ``sudo``
-installed at all (``sudo apk add`` would die with ``sh: sudo: not found`` before
-reaching ``apk``), so its request is flagged ``doas=True`` and the driver runs
-the passwordless ``doas -n`` its ``/etc/doas.conf`` allows.
+      sudo apt update
+      sudo apt-get install -y python3-venv python3-virtualenv
 
-The module is importable (``from provision_pip import provision_pip_venv``) and
-also runnable on its own to provision the hosts without running an example::
+  Optionally install the system pip itself with
+  ``sudo apt-get install -y python3-pip``. Modern Ubuntu marks the system
+  interpreter as externally managed (PEP 668): a bare ``pip install`` against it
+  is refused with an ``externally-managed-environment`` error, so creating a
+  virtualenv with ``python3 -m venv`` (whose pip comes from ``python3-venv``) is
+  the recommended way to install Python packages. Verify the tooling with
+  ``python3 -m venv --help`` and ``virtualenv --version``.
 
-    uv run python examples/modules/pip/provision_pip.py
+* **RedHat** -- install the wheel package from the base repositories, enable
+  EPEL only when no ``epel-release*`` package is installed yet, then install
+  the virtualenv tool from EPEL with the ``crb`` repository enabled because its
+  build needs ``python3-wheel-wheel`` from there::
 
-The basename is deliberately not ``install.py`` or ``provision.py``: the
-flatpak and server example directories already own those module names, and
-the offline example harness imports every example in one process, where a
-reused basename would resolve ``from ... import`` against the wrong
-directory's cached helper.
+      sudo dnf install -y python3-pip-wheel
+      sudo dnf install -y epel-release  # only if no epel-release* is installed
+      sudo dnf install -y --enablerepo=crb python3-virtualenv
+
+  Optionally install the system pip itself with
+  ``sudo dnf install -y python3-pip``. ``dnf install epel-release`` resolves the
+  distribution's matching EPEL release package; on AlmaLinux 10 altarch EPEL is
+  preinstalled as ``epel-release-almalinux-altarch`` and no ``epel-release``
+  candidate exists, so the ``epel-release`` install is only attempted when the
+  preflight finds no installed package whose name starts with
+  ``epel-release``. Verify the tooling with ``python3 -m venv --help`` and
+  ``virtualenv --version``.
+
+The ``"Alpine"`` family is deliberately absent from :data:`SUPPORTED_FAMILIES`
+and :data:`PROVISIONERS`: this provisioner and the module examples support only
+``Ubuntu`` and ``RedHat``. An Alpine entry is never provisioned, never contacted
+and never sent a package command, and the examples guard their requests with
+``is_ubuntu_or_redhat`` (or filter their fact host list through the same
+predicate).
+
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions the
+supporting software on every host of the supported families, idempotently. On
+Ubuntu it installs ``python3-venv`` and ``python3-virtualenv`` through
+``apt.packages``. On RedHat a ``DnfPackages`` preflight checks whether any
+installed package name starts with ``epel-release``; only when none is found
+does the deploy install ``epel-release`` and drop the marker file
+``/var/lib/reemote-pip-epel``, then it installs ``python3-pip-wheel`` and
+``python3-virtualenv`` with ``enable_repos=("crb",)``. ``--present False``
+(``-p False``, also accepted as ``-p=False``) removes the virtualenv tooling
+it manages: Ubuntu purges ``python3-venv`` and ``python3-virtualenv`` with
+``apt.packages(present=False, purge=True)`` (named packages only -- no bare
+``apt-get autoremove``, which would also drop pre-existing orphans -- so
+automatically installed dependencies may remain; a host already carrying
+either named package loses it even if this helper did not install it);
+RedHat removes ``python3-virtualenv`` and removes EPEL plus the marker only
+when the marker preflight found the record this helper wrote.
+``python3-pip-wheel`` is left installed at teardown even when this helper
+installed it, because it is the base interpreter's wheel package, and any
+pre-existing EPEL is left untouched. Every removal request is fact-gated (and
+EPEL teardown marker-gated), so a second deprovision run plans no change.
+
+The module is both importable (``from provision_pip import inventory_parser``)
+and a standalone program. Pass the inventory file with ``--inventory`` (``-i``)
+and the desired state with ``--present`` (``-p``), for example::
+
+    uv run python examples/modules/pip/provision_pip.py --inventory inventory.json --present True
+    uv run python examples/modules/pip/provision_pip.py --inventory inventory.json --present False
+
+The basename is deliberately ``provision_pip.py`` rather than ``install.py`` or
+``provision.py``: other example directories already own those module names, and
+the offline example harness imports every example in one process, where a reused
+basename would resolve ``from ... import`` against the wrong directory's cached
+helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -85,187 +110,296 @@ from typing import Any
 
 from reemote import (
     CommandError,
+    DnfPackages,
+    File,
     Host,
     HostConnectionError,
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    Shell,
-    apk,
     apt,
     dnf,
-    gather_action,
+    files,
+    gather_fact,
     op,
     run,
     validate_inventory,
 )
 
-# The Ubuntu deb that supplies the stock ``ensurepip`` wheel (through the
-# ``python3-pip-whl`` package it pulls). A module-level tuple, so the request
-# kwargs stay hashable and identical in the prepare and apply phases.
-UBUNTU_VENV_PACKAGES = ("python3-venv",)
+# Families the pip examples cover; an inventory entry of any other family is
+# left alone entirely. See the module docstring for why Alpine is excluded.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
-# The Enterprise Linux RPM behind EL's patched ``ensurepip``, which reads its
-# wheel out of ``/usr/share/python3-wheels`` rather than a bundled directory.
-REDHAT_VENV_PACKAGES = ("python3-pip-wheel",)
+# The Ubuntu packages: the stdlib ensurepip wheel and the standalone virtualenv
+# tool. Module-level tuples so the request kwargs stay hashable and identical
+# in the prepare and apply phases.
+UBUNTU_PACKAGES = ("python3-venv", "python3-virtualenv")
 
-# Alpine asks for nothing extra: the ``python3`` apk itself owns
-# ``ensurepip/_bundled/pip-*.whl``. Naming the interpreter keeps the deploy
-# uniform and is a no-op on a host that already has it.
-ALPINE_VENV_PACKAGES = ("python3",)
+# The RedHat packages: the base-repository ensurepip wheel and the EPEL
+# virtualenv tool, whose build needs python3-wheel-wheel from the disabled crb
+# repo, enabled additively through ``enable_repos``.
+REDHAT_PACKAGES = ("python3-pip-wheel", "python3-virtualenv")
+REDHAT_REPOS = ("crb",)
 
-# The example virtualenv: a fixed /tmp path, so every SSH user can create it
-# without root and the examples can agree on the interpreter location without
-# reading any host fact. ``--clear`` recreates it from scratch on every run.
-VENV_PATH = "/tmp/reemote-pip-example-venv"
-VENV_CREATE_COMMAND = f"python3 -m venv --clear {VENV_PATH}"
+# The RedHat package this helper removes again on teardown. python3-pip-wheel
+# is deliberately kept installed even when this helper installed it, because it
+# is the base interpreter's wheel package.
+REDHAT_REMOVE_PACKAGES = ("python3-virtualenv",)
+
+# On RedHat the virtualenv tool lives in EPEL, enabled via epel-release.
+EPEL_PACKAGES = ("epel-release",)
+
+# Marker dropped when this helper installed EPEL itself, so deprovisioning can
+# remove EPEL again while preserving an EPEL that pre-dated provisioning.
+EPEL_STATE_PATH = "/var/lib/reemote-pip-epel"
+EPEL_STATE_CONTENT = "epel-release was installed by provision_pip\n"
+
+# Per-host preflight maps filled by :func:`provision_pip` and
+# :func:`deprovision_pip`; the deploys read only these static snapshots so
+# their prepare and apply phases agree. Offline they are empty.
+EPEL_WAS_MISSING: dict[str, bool] = {}
+EPEL_MARKER_PRESENT: dict[str, bool] = {}
 
 
-def install_python3_venv_apt(host: Host) -> Generator[OperationRequest]:
-    """Install the Ubuntu wheel package with ``apt.packages`` -- the first prerequisite.
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the pip examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
+
+
+def install_ubuntu(host: Host) -> Generator[OperationRequest]:
+    """Install the Ubuntu wheel package and virtualenv tool with ``apt.packages``.
 
     A branch-free deploy yielding one request, so the sequence is identical in
     the prepare and apply phases. ``apt.packages`` is idempotent on the
-    ``AptPackages`` fact: a host that already has ``python3-venv`` plans no
-    change. Installing writes system state, so the request is flagged
-    ``sudo=True`` and the driver elevates the rendered
-    ``apt-get -y ... install python3-venv``.
+    ``AptPackages`` fact: a host that already has both packages plans no change.
+    Installing writes system state, so the request is flagged ``sudo=True``.
     """
     yield op(
         apt.packages,
-        name="Install python3-venv",
-        packages=UBUNTU_VENV_PACKAGES,
+        name="Install python3-venv and python3-virtualenv",
+        packages=UBUNTU_PACKAGES,
         sudo=True,
     )
 
 
-def install_python3_venv_dnf(host: Host) -> Generator[OperationRequest]:
-    """Install the Enterprise Linux wheel package with ``dnf.packages``.
+def install_redhat(host: Host) -> Generator[OperationRequest]:
+    """Enable EPEL when missing, record it if added, then install the RedHat tools.
 
-    The RedHat half of the same step. EL splits the wheel ``ensurepip`` installs
-    into the ``python3-pip-wheel`` RPM (from BaseOS), so naming it is what makes
-    ``python3 -m venv`` produce a pip-bearing environment here; the request is
-    idempotent on dnf's installed-packages fact. The transaction writes the
-    root-owned rpm database, hence ``sudo=True``.
+    ``dnf.packages`` is idempotent on the installed-packages fact. The
+    ``epel-release`` request and the marker are yielded only when the
+    ``DnfPackages`` preflight found no installed package whose name starts with
+    ``epel-release`` (AlmaLinux 10 altarch preinstalls
+    ``epel-release-almalinux-altarch`` and has no ``epel-release`` candidate),
+    so deprovisioning knows whether this helper added EPEL itself and the EPEL
+    step plans no change on a host that already carries EPEL. ``files.install``
+    writes the marker under ``/var/lib``, hence ``sudo=True`` on every request.
+    """
+    if EPEL_WAS_MISSING.get(host.name, False):
+        yield op(
+            dnf.packages,
+            name="Install EPEL repository",
+            packages=EPEL_PACKAGES,
+            sudo=True,
+        )
+        yield op(
+            files.install,
+            name="Record the provisioning-installed EPEL repository",
+            content=EPEL_STATE_CONTENT,
+            dest=EPEL_STATE_PATH,
+            mode="0644",
+            sudo=True,
+        )
+    yield op(
+        dnf.packages,
+        name="Install python3-pip-wheel and python3-virtualenv",
+        packages=REDHAT_PACKAGES,
+        enable_repos=REDHAT_REPOS,
+        sudo=True,
+    )
+
+
+def remove_ubuntu(host: Host) -> Generator[OperationRequest]:
+    """Purge the Ubuntu wheel package and virtualenv tool through ``apt.packages``.
+
+    Named packages only, following the repository's provisioner convention: a
+    bare ``apt-get autoremove`` would also drop orphans that predate the run.
+    The request is fact-gated on the installed packages: a host with neither
+    package plans no change, while either named package is purged whether or
+    not this helper installed it.
+    """
+    yield op(
+        apt.packages,
+        name="Remove python3-venv and python3-virtualenv",
+        packages=UBUNTU_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+def remove_redhat(host: Host) -> Generator[OperationRequest]:
+    """Remove the RedHat virtualenv tool and any EPEL this helper installed.
+
+    The ``python3-virtualenv`` removal is fact-gated on the installed-packages
+    fact (a host without it plans no change) and removes the package whether
+    or not this helper installed it. ``python3-pip-wheel`` is deliberately left
+    installed even when this helper installed it, because it is the base
+    interpreter's wheel package. The ``epel-release`` removal and marker
+    cleanup are yielded only when the marker preflight found the record this
+    helper wrote at provision time, so an EPEL that pre-dated provisioning is
+    never removed.
     """
     yield op(
         dnf.packages,
-        name="Install python3-pip-wheel",
-        packages=REDHAT_VENV_PACKAGES,
+        name="Remove python3-virtualenv",
+        packages=REDHAT_REMOVE_PACKAGES,
+        present=False,
         sudo=True,
     )
+    if EPEL_MARKER_PRESENT.get(host.name, False):
+        yield op(
+            dnf.packages,
+            name="Remove the provisioning-installed EPEL repository",
+            packages=EPEL_PACKAGES,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            files.file,
+            name="Remove the EPEL provisioning marker",
+            path=EPEL_STATE_PATH,
+            present=False,
+            sudo=True,
+        )
 
 
-def install_python3_venv_apk(host: Host) -> Generator[OperationRequest]:
-    """Ask for the interpreter that owns the Alpine wheel with ``apk.packages``.
-
-    Alpine's half of the step needs no separate wheel package: ``python3``
-    itself ships ``ensurepip/_bundled/pip-*.whl``, so this request only pins the
-    prerequisite in code and converges as a no-op on a host that has the
-    interpreter. ``apk.packages`` is idempotent on ``ApkInstalledPackages``. The
-    request is flagged ``doas=True`` rather than ``sudo=True``: the Alpine host
-    has no ``sudo``, and the driver runs the passwordless ``doas -n apk add
-    python3`` that its ``/etc/doas.conf`` allows.
-    """
-    yield op(
-        apk.packages,
-        name="Install python3",
-        packages=ALPINE_VENV_PACKAGES,
-        doas=True,
-    )
-
-
-# Each inventory family's prerequisite deploy -- its package manager, the package
-# that puts its ``ensurepip`` wheel where ``venv`` looks, and its escalator,
-# frozen into one request each.
+# Each supported inventory family's provisioning and removal deploy. A family
+# with no entry here is left alone entirely.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
-    "Ubuntu": install_python3_venv_apt,
-    "RedHat": install_python3_venv_dnf,
-    "Alpine": install_python3_venv_apk,
+    "Ubuntu": install_ubuntu,
+    "RedHat": install_redhat,
+}
+
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": remove_ubuntu,
+    "RedHat": remove_redhat,
 }
 
 
-def supported_entries(inventory: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Every inventory entry whose family this helper knows how to provision.
+async def provision_pip(inventory: list[dict[str, Any]]) -> None:
+    """Install pip's supporting virtualenv tooling on every supported host.
 
-    Reads only the static ``family`` key of each entry, so an inventory holding
-    a fourth family is left untouched rather than contacted by a package manager
-    it does not have.
+    A ``DnfPackages`` preflight on the RedHat hosts records which of them have
+    no installed package whose name starts with ``epel-release`` (AlmaLinux 10
+    altarch carries ``epel-release-almalinux-altarch``), so the deploy installs
+    EPEL and drops the marker only on a host that lacks it. Each preflight
+    gather closes its own hosts in a ``finally``; then each family's deploy runs
+    from :data:`PROVISIONERS`, so no host is contacted by a package manager it
+    does not have and an unsupported entry is never connected. Returns nothing
+    and prints nothing -- it is a pure helper; the caller owns the output.
+
+    An unreachable host or a rejected escalation raises ``HostConnectionError``
+    / ``PrivilegeError``; a failing package transaction or marker write raises
+    ``CommandError`` naming the host and the command.
     """
-    return [entry for entry in inventory if entry.get("family") in PROVISIONERS]
+    redhat_entries = [
+        entry for entry in inventory if entry.get("family") == "RedHat"
+    ]
+    if redhat_entries:
+        hosts = [Host.from_inventory(entry) for entry in redhat_entries]
+        try:
+            packages = await gather_fact(hosts, DnfPackages)
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for entry in redhat_entries:
+            installed = {
+                package["name"] for package in packages.get(entry["host"], [])
+            }
+            EPEL_WAS_MISSING[entry["host"]] = not any(
+                name.startswith("epel-release") for name in installed
+            )
 
-
-async def install_venv_packages(inventory: list[dict[str, Any]]) -> None:
-    """Install the family's ``ensurepip`` wheel package on every supported host.
-
-    One ``run`` per family, driven by that family's deploy from
-    :data:`PROVISIONERS`: the inventory is grouped by ``family`` first, so no
-    host is contacted by a package manager it does not have and no request needs
-    a ``when`` guard. Each ``run`` closes the hosts it opened. An unreachable
-    host or a rejected escalation raises ``HostConnectionError`` /
-    ``PrivilegeError``; a failed install raises ``CommandError`` naming the host
-    and the package command. With no host of a family in the inventory that
-    family's step is skipped. Prints nothing -- it is a pure helper; the caller
-    owns the output.
-    """
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
         if entries:
             await run(entries, deploy)
 
 
-async def provision_pip_venv(inventory: list[dict[str, Any]]) -> None:
-    """Provision the example virtualenv on every supported host, in order.
+async def deprovision_pip(inventory: list[dict[str, Any]]) -> None:
+    """Remove pip's supporting virtualenv tooling on every supported host.
 
-    The shared prerequisite ``pip_packages.py`` awaits before its own logic, and
-    the shape ``pip_venv.py`` reduces to its first step. Scoped to the three
-    families in :data:`PROVISIONERS`: the inventory is filtered first, so no
-    other demo host is materialized or contacted. Returns nothing and prints
-    nothing -- it is a pure helper; the caller (an example's ``main`` or this
-    module's) owns the output.
-
-    Two barriers, in order:
-
-    1. :func:`install_venv_packages` drives each family's ``*.packages`` deploy
-       to completion over the real SSH transport, closing its own hosts.
-    2. ``gather_action`` fans the unprivileged ``Shell`` venv creation out
-       across freshly built hosts and closes them when it finishes. It runs
-       only after the deploy barrier, because an action cannot run inside a
-       deploy.
-
-    A non-zero venv-creation exit is raised as a ``CommandError`` naming the
-    host (the action's exit status is otherwise data); an unreachable host or
-    a rejected sudo/doas credential raises ``HostConnectionError`` /
-    ``PrivilegeError`` from either step. With no supported family in the
-    inventory this is a no-op.
+    The mirror of :func:`provision_pip`: unsupported families are left alone
+    entirely, and each supported family runs its ordered deploy from
+    :data:`DEPROVISIONERS`. A marker-file preflight on RedHat tells its deploy
+    whether this helper installed EPEL, so pre-existing EPEL is preserved, and
+    ``python3-pip-wheel`` is left in place even when this helper installed it.
+    Every removal request is fact-gated (EPEL teardown also marker-gated), so
+    a second run plans no change; a host that never provisioned still has
+    installed virtualenv packages removed but keeps any pre-existing EPEL and
+    ``python3-pip-wheel``. Same error contract: ``HostConnectionError`` /
+    ``PrivilegeError`` for transport and escalation failures, ``CommandError``
+    naming the host for a failing package transaction or marker removal.
     """
-    entries = supported_entries(inventory)
-    if not entries:
-        return
-
-    # 1. Install the wheel package. ``run`` owns and closes the hosts it
-    #    materializes.
-    await install_venv_packages(entries)
-
-    # 2. Create the venv. ``gather_action`` re-connects (the deploy closed its
-    #    hosts) and closes them again when it finishes, so build fresh ones.
-    #    Unprivileged on every family: the venv belongs to the SSH user, whose
-    #    own ``pip`` commands the examples later send must run as the same user.
-    hosts = [Host.from_inventory(entry) for entry in entries]
-    results = await gather_action(hosts, Shell, command=VENV_CREATE_COMMAND)
-    for name, result in results.items():
-        if result["exit_status"] != 0:
-            raise CommandError(
-                name,
-                VENV_CREATE_COMMAND,
-                result["exit_status"],
-                result["stderr"],
+    redhat_entries = [
+        entry for entry in inventory if entry.get("family") == "RedHat"
+    ]
+    if redhat_entries:
+        hosts = [Host.from_inventory(entry) for entry in redhat_entries]
+        try:
+            markers = await gather_fact(hosts, File, EPEL_STATE_PATH)
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for entry in redhat_entries:
+            EPEL_MARKER_PRESENT[entry["host"]] = isinstance(
+                markers.get(entry["host"]), dict
             )
 
+    for family, deploy in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
 
-async def main() -> None:
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help=(
+            "whether pip's virtualenv tooling should be present (True) "
+            "or absent (False)"
+        ),
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -276,28 +410,31 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [entry["host"] for entry in inventory if entry.get("family") == family]
-        if not hosts:
-            continue
-        provisioned = True
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
-            f"== Provisioning the pip example venv on the {family} hosts: "
-            f"{', '.join(hosts)} =="
-        )
-    if not provisioned:
-        print(
-            "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
-            "nothing to provision =="
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; "
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} pip's "
+        f"virtualenv tooling on: {', '.join(hosts)} =="
+    )
     try:
-        await provision_pip_venv(inventory)
+        if args.present:
+            await provision_pip(inventory)
+        else:
+            await deprovision_pip(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -305,7 +442,17 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print(f"== venv ready at {VENV_PATH} ==")
+    if args.present:
+        print(
+            "== pip virtualenv tooling ready "
+            "(python3 -m venv and virtualenv run on the host) =="
+        )
+    else:
+        print(
+            "== pip virtualenv tooling removed "
+            "(virtualenv packages and helper-installed EPEL removed; "
+            "python3-pip-wheel kept) =="
+        )
 
 
 if __name__ == "__main__":

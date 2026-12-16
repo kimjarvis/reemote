@@ -191,7 +191,7 @@ The [Docker quickstart](https://docs.docker.com/compose/gettingstarted/) uses a 
 
 Ownership is the organising principle. Reemote holds the validated inventory and the family predicate that selects hosts; `apt` and `systemd` operations own the package and service state; frozen asset text goes to `files.install`; `docker_compose_v2.compose` carries explicit project identity; a host-local `server.wait_url` operation performs readiness; `service_exec` creates a temporary container for one-off commands; and each inventory entry gets one awaited deployment.
 
-The [module reference](https://reemote.org/modules/docker_compose_v2/) groups the API into project facts, lifecycle/image operations, one-off commands and readiness polling. It does not install Docker. The available arguments are the documented Python ones — options such as `state="restarted"`, `profiles` or `env_files` do not exist here, and extra keyword arguments are not a guarantee of support.
+The [module reference](https://reemote.org/modules/docker_compose_v2/) groups the API into project facts, lifecycle/image operations, one-off commands and readiness polling. It does not install Docker. The available arguments are the documented Python ones — options such as `state="restarted"`, `profiles`, `env_files`, or `privileged` and `tty` on `service_exec` do not exist here, and extra keyword arguments are not a guarantee of support.
 
 Keep the identity constant across staging, deployment, inspection and removal: directory `/opt/reemote-compose-article`, project name `reemote-compose-article`, and the ordered base/production Compose files. The scripts pass absolute target filenames so their behavior does not depend on an SSH login directory. Sequence arguments are tuples because operation requests must be hashable.
 
@@ -494,7 +494,7 @@ uv run python examples/articles/docker_compose_v2/one_off.py
 uv run python examples/articles/docker_compose_v2/one_off.py --apply
 ```
 
-Despite its name, `service_exec` uses `docker compose run --rm`, **not** `docker compose exec`. It creates a new container with the service configuration and removes it after completion. The tuple is explicit argv; a string command instead runs through `sh -c`. `no_deps=True` assumes the earlier deployment has already started Redis. A failed command fails the deployment, and even this read-only check reports changed because a one-off container was created.
+Despite its name, `service_exec` uses `docker compose run --rm`, **not** `docker compose exec`. It creates a new container with the service configuration and removes it after completion. The tuple is explicit argv; a string command instead runs through `sh -c`. `no_deps=True` assumes the earlier deployment has already started Redis. The operation exposes only supported `docker compose run` options (`--user`, `--workdir`, `--env` and `--no-deps`); it does not expose `privileged` or `tty` because `docker compose run` has no matching flags (it offers `--no-tty` and capability flags); passing either raises `OperationError`. Configure privileged mode and TTY settings in the Compose service definition instead. A failed command fails the deployment, and even this read-only check reports changed because a one-off container was created.
 
 For a real database migration, add an application-owned migration command with its own idempotence and compatibility guarantees. Take and restore-test backups before risky upgrades. A successful container start is not proof that a schema migration is safe to reverse.
 

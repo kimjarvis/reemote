@@ -1,46 +1,72 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Ensure Tailscale nodes are connected, twice.
+"""Ensure Tailscale nodes connect and disconnect, twice each.
 
-The first request runs ``tailscale up`` only for nodes that are not running; the
-second is a no-op after the first request applies. This manages connection state
-only: the harness first awaits ``provision_tailscale`` from the sibling
-``provision_tailscale.py``, which installs the client for each host's family and
+The first pair of requests runs ``tailscale up`` only for nodes that are not
+running; the second request in the pair is a no-op after the first applies. The
+second pair then runs ``tailscale down`` for running nodes and repeats it as a
+no-op, so both ``present=True`` and ``present=False`` are demonstrated. This
+manages connection state only. Read the target hosts from the inventory file
+named by ``--inventory`` (e.g. ``inventory.json``) and validate it up front with
+``validate_inventory``; ``--check`` stops after the dry plan and makes no host
+changes.
+
+This example assumes Tailscale is already provisioned on the hosts: run the
+standalone ``provision_tailscale.py --inventory inventory.json --present True``
+first. This example does not provision it; it only imports utility functions
+from that script. Provisioning installs the client for each host's family and
 starts the daemon but does not authenticate -- on a logged-out node ``tailscale
 up`` prints a login URL and waits, so run ``tailscale_ensure_authenticated.py``
-with a key for unattended first-time setup. That wait is why the harness also
+with a key for unattended first-time setup. That wait is why the script also
 awaits ``refuse_interactive_login`` below: it reads ``TailscaleStatus`` once and
-exits naming the nodes that have never enrolled, rather than sending an
-``up`` that sits until the caller's budget expires. The
-elevation is family-aware, with no ``when`` guard: a stock Alpine image ships no
-``sudo`` at all -- only a passwordless ``doas`` -- so both requests spread
-``privilege_kwargs(host.family)`` from the table below, the spelling
-``files_download_url.py`` establishes.
+exits naming the nodes that have never enrolled, rather than sending an ``up``
+that sits until the caller's budget expires. The same status read records each
+host's starting backend state, so the restore pass after a real apply puts every
+node back in its original connected state: ``present=True`` for a node that was
+originally ``Running`` and ``present=False`` for any other state. A restore
+failure never replaces the deploy's own error, and a restore failure after a
+successful run exits non-zero. The elevation is family-aware, with no ``when``
+guard: a stock Alpine image ships no ``sudo`` at all -- only a passwordless
+``doas`` -- so every request spreads ``privilege_kwargs(host.family)`` from the
+sibling ``provision_tailscale.py``.
 
 Run it with::
 
-    uv run python examples/modules/tailscale/tailscale_ensure_connection_state.py
+    uv run python examples/modules/tailscale/tailscale_ensure_connection_state.py --inventory inventory.json
 """
 
 import asyncio
+import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
-from reemote import Host, OperationRequest, gather_fact, op, tailscale
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationError,
+    OperationRequest,
+    PrivilegeError,
+    format_log,
+    format_plan,
+    gather_fact,
+    op,
+    run,
+    tailscale,
+    validate_inventory,
+)
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_tailscale`` resolves whether the example is run
+# by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_tailscale import provision_tailscale
-from tailscale_example_common import run_example
-
-# The escalation tool per OS family: ``tailscale up`` needs root, but a stock
-# Alpine image ships no sudo at all, only a passwordless doas, so the sudo-only
-# spelling that works on Ubuntu and RedHat cannot elevate there.
-BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+from provision_tailscale import inventory_parser, privilege_kwargs
 
 # The one backend state whose ``up`` cannot complete on its own. A node that has
 # never joined a tailnet has nothing to bring up: the CLI prints a login URL and
@@ -50,25 +76,16 @@ BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 # in here: ``tailscale up`` reconnects that node by itself.
 INTERACTIVE_LOGIN_STATE = "NeedsLogin"
 
-
-def privilege_kwargs(family: str) -> dict[str, bool]:
-    """The escalation meta-parameters for this family's tool.
-
-    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
-    order doas then sudo then su, so exactly one is ever set here. An unknown
-    family falls back to ``sudo``; the run-as user and any password stay in the
-    inventory ``privilege`` section, never in the request.
-    """
-    return {BECOME_METHODS.get(family, "sudo"): True}
-
-
-async def refuse_interactive_login(inventory: list[dict[str, Any]]) -> None:
+async def refuse_interactive_login(
+    inventory: list[dict[str, Any]],
+) -> dict[str, str]:
     """Stop before the deploy on a node that has never enrolled in a tailnet.
 
-    The gate the harness awaits between provisioning and the first deploy phase.
-    It reads ``TailscaleStatus`` unprivileged -- the same read the sibling
+    The gate runs after the inventory is loaded and before the dry plan. It
+    reads ``TailscaleStatus`` unprivileged -- the same read the sibling
     ``tailscale_tailscale_status.py`` example makes, which answers with the
-    logged-out backend state on every supported family -- and refuses when a
+    logged-out backend state on every supported family -- returns each host's
+    backend state so ``main`` can build the restore pass, and refuses when a
     host reports the ``INTERACTIVE_LOGIN_STATE`` backend state above, naming
     those hosts and the example that enrolls them. Without it the request below
     is planned, sent, and blocks in ``tailscale up`` for as long as the caller's
@@ -82,6 +99,10 @@ async def refuse_interactive_login(inventory: list[dict[str, Any]]) -> None:
         statuses = await gather_fact(hosts, tailscale.TailscaleStatus)
     finally:
         await asyncio.gather(*(host.aclose() for host in hosts))
+    states = {
+        name: str(status.get("backend_state", "Unknown"))
+        for name, status in statuses.items()
+    }
     logged_out = sorted(
         name
         for name, status in statuses.items()
@@ -94,31 +115,113 @@ async def refuse_interactive_login(inventory: list[dict[str, Any]]) -> None:
             "login. Set TAILSCALE_AUTH_KEY and run "
             "tailscale_ensure_authenticated.py first, or enroll the node by hand."
         )
+    return states
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure the connected state twice to demonstrate apply idempotence."""
+    """Connect and then disconnect twice to show both present values converge."""
     become = privilege_kwargs(host.family)
-    yield op(
-        tailscale.ensure_connection_state,
-        name="Connect Tailscale node",
-        present=True,
-        **become,
-    )
-    yield op(
-        tailscale.ensure_connection_state,
-        name="Connect Tailscale node again",
-        present=True,
-        **become,
-    )
+    for name in ("Connect Tailscale node", "Connect Tailscale node again"):
+        yield op(
+            tailscale.ensure_connection_state,
+            name=name,
+            present=True,
+            **become,
+        )
+    for name in ("Disconnect Tailscale node", "Disconnect Tailscale node again"):
+        yield op(
+            tailscale.ensure_connection_state,
+            name=name,
+            present=False,
+            **become,
+        )
 
 
-async def main() -> None:
-    await run_example(
-        deploy,
-        provision=provision_tailscale,
-        preflight=refuse_interactive_login,
-    )
+def build_restore_deploy(
+    states: dict[str, str],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Build the restore deploy from the backend states read by the gate.
+
+    Both phases close over the same frozen mapping, so the requests agree by
+    construction; a host the gate did not read yields nothing.
+    """
+
+    def restore_deploy(host: Host) -> Generator[OperationRequest]:
+        state = states.get(host.name)
+        if state is None:
+            return
+        yield op(
+            tailscale.ensure_connection_state,
+            name="Restore Tailscale connection state",
+            present=state == "Running",
+            **privilege_kwargs(host.family),
+        )
+
+    return restore_deploy
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
+
+        original_states = await refuse_interactive_login(inventory)
+        restore = build_restore_deploy(original_states)
+
+        # --dry: prepare phase only. Facts are gathered over SSH (read-only) so
+        # the plan reflects each host's real pre-deployment state; no mutating
+        # command is sent.
+        plans, _, _hosts = await run(inventory, deploy, dry=True)
+        print("\n== Plan (prepare phase, --dry) ==")
+        print(format_plan(plans))
+
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Disconnect the nodes this example connected, whatever happened
+            # above. A restore failure must not replace the deploy's own error:
+            # print it and exit non-zero only when the deploy itself succeeded.
+            print("\n== Restore pass (undo the example) ==")
+            try:
+                await run(inventory, restore)
+            except Exception as exc:
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
+    except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        # The document parsed but did not match the inventory schema.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except (
+        CommandError,
+        HostConnectionError,
+        OperationError,
+        PrivilegeError,
+    ) as exc:
+        # The library reports every host-level failure as a typed error whose
+        # message names the host and the failing command. Print it and exit
+        # non-zero -- no traceback.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

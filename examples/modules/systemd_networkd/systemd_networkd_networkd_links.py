@@ -1,21 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``systemd_networkd.NetworkdLinks`` fact on systemd hosts.
+"""Example: gather the ``systemd_networkd.NetworkdLinks`` fact on Ubuntu hosts.
 
 This is a *usage* example, not part of the library. It reads a single **fact**
 directly over the *real SSH transport* (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory
-   and validate it up front with ``validate_inventory``.
-2. Await ``provision_systemd_networkd`` from the sibling
-   ``provision_systemd_networkd.py``, which installs the client on the family
-   that keeps it out of the ``systemd`` package (Enterprise Linux) and contacts
-   nothing on the family that already ships it (Ubuntu).
-3. Materialize each entry into a plain ``Host`` and keep only the systemd hosts,
-   because a host without ``networkctl`` exits 127 and raises
-   ``CommandNotFoundError`` rather than reading as an empty table.
-4. Gather ``NetworkdLinks`` on the remaining hosts at once and print each host's
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) and validate it up front with ``validate_inventory``.
+2. Materialize each entry into a plain ``Host`` and keep only the Ubuntu hosts,
+   because the module is supported on the ``"Ubuntu"`` family only: Alpine runs
+   OpenRC and has no ``networkctl``, and Enterprise Linux splits networkd into
+   a separate RPM and renders networking with NetworkManager. Every other
+   family is skipped and never contacted.
+3. Gather ``NetworkdLinks`` on the remaining hosts at once and print each host's
    interface table as JSON.
 
 ``NetworkdLinks`` runs ``networkctl list --json=short`` and maps each interface
@@ -32,14 +30,11 @@ differences between the two reads are what a migration has to reconcile.
 The ``up`` flag is what ``link_state`` reconciles against, so this is also the
 fact to inspect before taking a link down over the session's own interface.
 
-On Enterprise Linux the provisioning step turns an error into a run that
-completes, but not into a populated table: ``networkctl`` declines to emit its
-JSON document while ``systemd-networkd.service`` is stopped, the read is an
-empty stdout, and the fact is ``{}`` -- which means "networkd owns no links on
-this host", not "this host has no interfaces". The daemon is deliberately not
-enabled or started -- see the helper's docstring for why a second network
-manager beside NetworkManager is a connectivity risk, and why the examples that
-*change* links or write unit files skip that family instead of provisioning it.
+This example assumes the supporting software is already present: on Ubuntu
+``networkctl`` ships in the ``systemd`` package, and the standalone
+``provision_systemd_networkd.py --inventory inventory.json --present True`` is
+an explicit no-op. The example does not provision it and only imports utility
+functions from that script.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``networkctl list`` is readable unprivileged, so the gather needs no elevation
@@ -47,7 +42,7 @@ Every host's connection is closed with ``aclose`` once the facts are gathered.
 
 Run it with::
 
-    uv run python examples/modules/systemd_networkd/systemd_networkd_networkd_links.py
+    uv run python examples/modules/systemd_networkd/systemd_networkd_networkd_links.py --inventory inventory.json
 """
 
 import asyncio
@@ -72,40 +67,35 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_systemd_networkd import provision_systemd_networkd
+from provision_systemd_networkd import SUPPORTED_FAMILIES, inventory_parser
 
 
-def is_systemd(host: Host) -> bool:
-    """Host-list filter: the host runs systemd rather than OpenRC.
+def is_supported(host: Host) -> bool:
+    """Host-list filter: the host belongs to a family in ``SUPPORTED_FAMILIES``.
 
-    Reads only static inventory data (``host.family``); the ``"Alpine"`` family
-    has no ``networkctl`` at all. The ``"RedHat"`` family ships the client in a
-    separate package, which the provisioning run above has just placed.
+    Reads only static inventory data (``host.family``), never a mutable fact.
+    The module is supported on Ubuntu only: Alpine runs OpenRC with no
+    ``networkctl``, and Enterprise Linux splits networkd into a separate RPM
+    and renders networking with NetworkManager.
     """
-    return host.family != "Alpine"
+    return host.family in SUPPORTED_FAMILIES
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Prerequisite run: NetworkdLinks shells out to `networkctl list`, an
-        # unmasked read that exits 127 wherever the client is not installed.
-        # Provision it first (idempotent, RedHat only, client only -- the daemon
-        # stays stopped) so the gather below reads a real table on every host
-        # the filter keeps.
-        print("\n== Provisioning networkctl (provision_systemd_networkd.py) ==")
-        await provision_systemd_networkd(inventory)
-
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_systemd(host)]
+        hosts = [host for host in all_hosts if is_supported(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print(f"== Skipping non-systemd hosts: {', '.join(skipped)} ==")
+            print(f"== Skipping non-Ubuntu hosts: {', '.join(skipped)} ==")
 
         links = await gather_fact(hosts, NetworkdLinks)
     except (OSError, json.JSONDecodeError) as exc:

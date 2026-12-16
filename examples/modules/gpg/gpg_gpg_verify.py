@@ -8,27 +8,28 @@ This is a *usage* example, not part of the library. Like
 directly over the *real SSH transport* (asyncssh) instead of driving the
 two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
 3. Gather on every one of them, with no ``when`` predicate filtering the host
    list: the three families the shared ``inventory.json`` holds --
    ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` -- all run the same ``gpg``
-   client once ``main`` has provisioned it (see below). A family-only guard
+   client once gpg is provisioned (see below). A family-only guard
    would be the wrong shape for this module: the fact command is the same
    ``gpg --verify`` everywhere, so the read is not per-family work but one
    fan-out over the whole inventory, and every host is connected and
    printed.
-4. Gather ``GpgVerify`` for one signature/file pair on those hosts at once
-   with the driver's ``gather_fact`` helper -- it fans the fact's
-   ``process`` coroutine out across the inventory with ``asyncio.gather``,
-   forwarding both paths, and returns a host-name-keyed mapping -- then
-   print each host's verification dict as JSON.
+4. Gather ``GpgVerify`` twice on those hosts with the driver's
+   ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
+   across the inventory with ``asyncio.gather`` and returns a
+   host-name-keyed mapping -- first for a detached signature/file pair, then
+   for the signature alone (the attached/cleartext branch), and print each
+   host's verification dict as JSON.
 
 ``GpgVerify`` is a reemote original with no baseline counterpart:
 verification is modeled as a read-only fact (``gpg --verify`` changes no
@@ -46,27 +47,30 @@ signature from an untrusted key is still valid; trust is the separate
 user's* keychain, so the signing key must be imported there for anything
 other than ``no_pubkey`` to come back.
 
-gpg is *not* part of the Alpine base image, so this script provisions the
-tooling first, awaiting ``provision_gpg`` from the sibling
-``provision_gpg.py`` (an idempotent install of the family's own package --
-``gnupg`` through ``apt.packages``, ``gnupg2`` through ``dnf.packages``,
-``gnupg`` through ``apk.packages``) before the gather; the Ubuntu and
-RedHat demo hosts already carry gpg and answer the install with no change.
-Without it the gather would raise ``CommandNotFoundError`` on the Alpine
-host before anything could be read -- the ``|| true`` guard tolerates
-missing signature or file paths (they read as an ``error`` dict), but not
-a missing gpg binary.
+The example gathers both command shapes: ``SIGNATURE`` with ``FILE`` (a
+detached signature over the named file) and ``SIGNATURE`` alone (the
+attached/cleartext branch with no file argument). Neither path exists on the
+demo hosts, so both reads answer the ``{"valid": False, "status":
+"error"}`` dict -- the ``|| true`` guard tolerates missing signature or file
+paths, and the command shape and fan-out are still exercised on every host.
+
+This example assumes gpg is already provisioned on every host: run the
+standalone ``provision_gpg.py --inventory inventory.json --present True``
+first. It does not provision gpg itself -- it only imports the shared
+``inventory_parser`` utility from the helper. The ``|| true`` guard
+tolerates a missing gpg binary as well as missing paths, both reading as
+the error dict.
 
 Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
 async and driven by ``asyncio.run``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); edit it there to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/gpg/gpg_gpg_verify.py
+    uv run python examples/modules/gpg/gpg_gpg_verify.py --inventory inventory.json
 """
 
 import asyncio
@@ -91,7 +95,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_gpg import provision_gpg
+from provision_gpg import inventory_parser
 
 # The detached signature and the file it signs, both already present on
 # the target hosts (transfer them with files.put before verifying).
@@ -99,29 +103,26 @@ SIGNATURE = "/tmp/report.txt.sig"
 FILE = "/tmp/report.txt"
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install gpg on every host of the three families before the fact is
-        # gathered, so the example reads even on the Alpine host, whose base
-        # image ships no gpg (see provision_gpg.py).
-        print("\n== Provisioning gpg (provision_gpg.py) ==")
-        await provision_gpg(inventory)
 
         # Materialize every inventory entry up front: nothing is filtered out,
         # so each family's host is connected and gets its own answer.
         hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Gather the fact across the hosts concurrently:
-        # gather_fact fans GpgVerify.process out with asyncio.gather,
-        # forwarding SIGNATURE and FILE to every host, and returns a
-        # host-name-keyed mapping, so both SSH round-trips overlap instead
-        # of running one host at a time.
+        # Gather the fact across the hosts concurrently: gather_fact fans
+        # GpgVerify.process out with asyncio.gather and returns a
+        # host-name-keyed mapping, so the SSH round-trips overlap instead of
+        # running one host at a time. First the detached signature over FILE,
+        # then the signature alone (attached/cleartext branch).
         verifications = await gather_fact(hosts, GpgVerify, SIGNATURE, FILE)
+        attached_verifications = await gather_fact(hosts, GpgVerify, SIGNATURE)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -136,11 +137,10 @@ async def main() -> None:
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports an unreachable host, a failed fact command or a
-        # rejected escalation during provisioning as a typed error whose
-        # message already names the host. Print that message -- no traceback
-        # -- and exit non-zero so the failure stays script-visible. A failed
-        # *verification* is not an exception: it reads as a dict with
-        # valid=False.
+        # rejected escalation as a typed error whose message already names the
+        # host. Print that message -- no traceback -- and exit non-zero so the
+        # failure stays script-visible. A failed *verification* is not an
+        # exception: it reads as a dict with valid=False.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:
@@ -150,6 +150,8 @@ async def main() -> None:
     for host in hosts:
         print(f"== {host.name}: gpg.GpgVerify({SIGNATURE!r}, {FILE!r}) ==")
         print(json.dumps(verifications[host.name], indent=2))
+        print(f"== {host.name}: gpg.GpgVerify({SIGNATURE!r}) ==")
+        print(json.dumps(attached_verifications[host.name], indent=2))
 
 
 if __name__ == "__main__":

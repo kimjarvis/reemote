@@ -1,62 +1,73 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the netplan generator on the demo hosts before the netplan examples run.
+"""Provision or deprovision netplan on the Ubuntu demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared prerequisite
-step for the scripts under ``examples/modules/netplan/`` that drive the ``netplan``
-command line and manage ``/etc/netplan``: the config-reading facts
-(``NetplanConfig``, ``NetplanRenderer``) shell out to ``netplan get``, the
-write/apply operations run ``netplan generate``/``netplan apply`` when they
-validate, and every managed file lives under ``/etc/netplan``. The reemote
-``netplan`` namespace deliberately does not install the tool -- the module owns
-drop-ins and CLI calls, nothing else -- so on a host that ships no netplan a
-``netplan get`` exits 127 and the fact or operation raises ``CommandNotFoundError``
-rather than answering. This helper makes the generator (and its configuration
-directory) available, so the examples demonstrate the real read/write flow instead
-of a missing-tool error.
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``netplan`` module drives the ``netplan`` command line and manages
+``/etc/netplan``, and it deliberately does not install the tool. The facts
+(``NetplanConfig``, ``NetplanRenderer``, ``NetplanFiles`` and ``NetplanFile``)
+shell out to ``netplan get``/``find``, the write operation runs ``netplan
+generate`` when it validates, and only ``apply`` runs ``netplan apply`` or
+``netplan try``. A host without the generator answers with exit 127 or a
+missing directory rather than the real read/write flow.
 
-Provisioning is the reemote equivalent of one shell command per family::
+The other example scripts in this directory assume netplan is already present
+on their Ubuntu hosts and do not call this script to install it; they only
+import utility functions such as :func:`inventory_parser` from here. Run this
+script separately to provision the hosts before the examples, or deprovision
+them afterwards.
 
-    sudo apt-get install -y netplan.io   # Ubuntu: the deb is already the default
-    sudo dnf -y install epel-release     # RedHat: the repo that carries netplan
-    sudo dnf -y install netplan          # RedHat (via dnf.packages)
+``--present True`` (``-p True``, also accepted as ``-p=True``) ensures the
+generator; ``--present False`` (``-p False``, also accepted as ``-p=False``) is
+the teardown direction. ``netplan.io`` is Ubuntu's own network configuration
+generator and a base-image package on every Ubuntu host, so the provision
+request is an idempotent ``apt.packages`` fact-gated request that plans no
+change on a stock host and installs the deb on a minimal image that lacks it.
+Removing it would strip a core distribution package that the running network
+depends on rather than restore the pre-sweep state, so the shipped deprovision
+is an explicit no-op with a clear message;
+:data:`REMOVE_BASE_PACKAGE` encodes that decision and can be lifted only on a
+host where netplan was genuinely added by this program.
 
-Ubuntu ships netplan as its own network configuration generator, so the
-``netplan.io`` deb is normally already installed and this request is idempotent on
-the ``AptPackages`` fact -- a converged host plans no change and sends nothing.
-Enterprise Linux uses NetworkManager and carries no netplan in its base
-repositories, so the RedHat deploy installs ``epel-release`` as a leading request
-in the same generator before the ``netplan`` RPM -- one ``dnf`` transaction cannot
-see the repository file another transaction of that same run writes, hence two
-ordered requests rather than one, and the install passes ``update=True`` so the
-newly enabled EPEL metadata is refreshed before ``netplan`` is resolved.
+Provisioning is the reemote equivalent of one shell command on Ubuntu::
 
-The ``"Alpine"`` family is deliberately absent from :data:`PROVISIONERS`. netplan
-is not an Alpine tool: the apk indexes answer ``No matching packages found`` for
-``netplan`` (verified on the 3.22 and 3.25 demo hosts), so there is nothing there
-to install, and the directory's examples guard themselves to Ubuntu and RedHat
-(``is_netplan_host``) -- an Alpine entry is never asked to run a ``netplan``
-command and the helper contacts no host of a family it does not know.
+    sudo apt-get install -y netplan.io
 
-Every request writes the root-owned package database, so all are flagged
-``sudo=True``; both target families ship ``sudo`` (unlike the sudo-less Alpine
-image). ``provision_netplan`` groups the inventory by ``family`` and drives only
-the matching deploy, so no host is contacted by a package manager it does not have.
+Deprovisioning (when :data:`REMOVE_BASE_PACKAGE` is lifted) is the mirror::
 
-The module is importable (``from provision_netplan import provision_netplan``) and
-also runnable on its own to provision the hosts without running an example::
+    sudo apt-get purge -y netplan.io
 
-    uv run python examples/modules/netplan/provision_netplan.py
+Only the ``"Ubuntu"`` family is supported and listed in :data:`SUPPORTED_FAMILIES`.
+The ``"RedHat"`` family is deliberately absent: Reemote previously ran netplan
+there through EPEL, but that support was dropped. ``"Alpine"`` has no netplan
+package at all. The module's examples guard themselves to Ubuntu
+(``is_netplan_host``), so a host of another family is skipped by the guard and
+is never contacted by this helper.
 
-The basename is deliberately ``provision_netplan.py`` rather than ``provision.py``:
-the server example directory owns that module name, and the offline example harness
-imports every example in one process, where a reused basename would resolve
-``from ... import`` against the wrong directory's cached helper. It is
-self-contained for the same reason -- it does not import another directory's helper,
-since the harness re-imports each example with only its own directory on ``sys.path``.
+Every package request writes the root-owned package database, so it is flagged
+``sudo=True``. ``provision_netplan`` groups the inventory by ``family`` and
+drives only the matching deploy, so no host is contacted by a package manager
+it does not have; ``main`` opens no session when no Ubuntu host is in the
+inventory.
+
+The module is both importable (``from provision_netplan import provision_netplan``)
+and a standalone program. Pass the inventory file with ``--inventory`` (``-i``)
+and the desired state with ``--present`` (``-p``), for example::
+
+    uv run python examples/modules/netplan/provision_netplan.py --inventory inventory.json --present True
+    uv run python examples/modules/netplan/provision_netplan.py --inventory inventory.json --present False
+
+The basename is deliberately
+``provision_netplan.py`` rather than ``provision.py``: the server example
+directory owns that module name, and the offline example harness imports every
+example in one process, where a reused basename would resolve ``from ... import``
+against the wrong directory's cached helper. It is self-contained for the same
+reason -- it does not import another directory's helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -72,25 +83,52 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     apt,
-    dnf,
     op,
     run,
     validate_inventory,
 )
 
+# The only family whose hosts carry the netplan generator in this suite.
+SUPPORTED_FAMILIES = ("Ubuntu",)
+
 # The Ubuntu deb that owns the ``netplan`` executable and the ``/etc/netplan``
-# directory. Ubuntu's default generator, so on a stock server host this request is
-# already satisfied and plans no change. A module-level tuple keeps the request
-# kwargs hashable and identical across the prepare and apply phases.
+# directory. Ubuntu's default generator, so on a stock server host this request
+# is already satisfied and plans no change. A module-level tuple keeps the
+# request kwargs hashable and identical across the prepare and apply phases.
 UBUNTU_NETPLAN_PACKAGES = ("netplan.io",)
 
-# The EPEL repository-release package, enabled on Enterprise Linux before netplan so
-# the RPM resolves there on a bare EL9/EL10 host.
-EPEL_PACKAGES = ("epel-release",)
+# netplan.io is a base-image package on Ubuntu; removing it would strip distro
+# tooling rather than restore pre-sweep state. Keep by default.
+REMOVE_BASE_PACKAGE = False
 
-# The Enterprise Linux RPM for the same step, which lives in EPEL rather than the
-# base repositories -- hence the leading ``epel-release`` request below.
-REDHAT_NETPLAN_PACKAGES = ("netplan",)
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the netplan examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 
 def install_netplan_ubuntu(host: Host) -> Generator[OperationRequest]:
@@ -103,106 +141,135 @@ def install_netplan_ubuntu(host: Host) -> Generator[OperationRequest]:
     """
     yield op(
         apt.packages,
-        name="Install netplan",
+        name="Install netplan.io",
         packages=UBUNTU_NETPLAN_PACKAGES,
         sudo=True,
     )
 
 
-def install_netplan_redhat(host: Host) -> Generator[OperationRequest]:
-    """Enable EPEL, then install the netplan RPM with ``dnf.packages``.
-
-    Two ordered requests in one branch-free deploy, so the prepare and apply
-    sequences match: the ``epel-release`` transaction first, then the ``netplan``
-    install, which passes ``update=True`` to refresh the metadata the new
-    repository joined before resolving the package. Both write the root-owned rpm
-    database, hence ``sudo=True``; each is idempotent on the installed-packages
-    fact, so a converged host plans no change.
-    """
-    yield op(
-        dnf.packages,
-        name="Install EPEL repository",
-        packages=EPEL_PACKAGES,
-        sudo=True,
-    )
-    yield op(
-        dnf.packages,
-        name="Install netplan",
-        packages=REDHAT_NETPLAN_PACKAGES,
-        update=True,
-        sudo=True,
-    )
-
-
 # Each inventory family's provisioning deploy -- its package manager and its
-# netplan package. ``"Alpine"`` has no entry: apk carries no netplan on any branch,
-# so there is nothing to install and the examples never ask an Alpine host to run a
-# ``netplan`` command.
+# netplan package. Only Ubuntu carries netplan in this suite.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": install_netplan_ubuntu,
-    "RedHat": install_netplan_redhat,
 }
 
 
+def remove_netplan_ubuntu(host: Host) -> Generator[OperationRequest]:
+    """Purge the ``netplan.io`` deb (one fact-gated request)."""
+    yield op(
+        apt.packages,
+        name="Remove netplan.io",
+        packages=UBUNTU_NETPLAN_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+# Empty unless the base-image exception above is lifted.
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = (
+    {"Ubuntu": remove_netplan_ubuntu} if REMOVE_BASE_PACKAGE else {}
+)
+
+
 async def provision_netplan(inventory: list[dict[str, Any]]) -> None:
-    """Install the netplan generator on every Ubuntu and RedHat host.
+    """Install the netplan generator on every Ubuntu host in ``inventory``.
 
-    The shared prerequisite the netplan examples await before their own logic. The
-    inventory is grouped by ``family`` and each family runs only its own deploy from
-    :data:`PROVISIONERS`, so no host is contacted by a package manager it does not
-    have; an entry of an unknown family -- the Alpine host -- is left alone entirely.
-    Each ``run`` owns and closes its hosts. Returns nothing and prints nothing -- it
-    is a pure helper; the caller (an example's ``main`` or this module's) owns the
-    output.
+    The shared prerequisite for the directory's examples. The inventory is
+    grouped by ``family`` and each family runs only its own deploy from
+    :data:`PROVISIONERS`, so no host is contacted by a package manager it does
+    not have and an entry of another family is left alone entirely. Each
+    ``run`` owns and closes its hosts. Returns nothing and prints nothing -- it
+    is a pure helper; the caller owns the output.
 
-    An unreachable host or a rejected sudo credential raises ``HostConnectionError``
-    / ``PrivilegeError``; a failing package transaction raises ``CommandError``
-    naming the host and the command. With no host of a family in the inventory that
-    family's step is skipped.
+    An unreachable host or a rejected sudo credential raises
+    ``HostConnectionError`` / ``PrivilegeError``; a failing package transaction
+    raises ``CommandError`` naming the host and the command. With no Ubuntu host
+    in the inventory nothing is contacted.
     """
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
-        if not entries:
-            continue
-        await run(entries, deploy)
+        if entries:
+            await run(entries, deploy)
 
 
-async def main() -> None:
+async def deprovision_netplan(inventory: list[dict[str, Any]]) -> None:
+    """Remove netplan from the hosts where the flag allows it.
+
+    The mirror of :func:`provision_netplan`: group by ``family``, ``run`` that
+    family's removal deploy from :data:`DEPROVISIONERS`, and leave unknown
+    families alone. With the default :data:`REMOVE_BASE_PACKAGE` flag no family
+    is listed, so nothing is contacted.
+    """
+    for family, deploy in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether netplan should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
+        # The file parsed, but an entry violates the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [entry["host"] for entry in inventory if entry.get("family") == family]
-        if not hosts:
-            continue
-        provisioned = True
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
+        print(f"\n== No host in the 'Ubuntu' family; nothing to {action} ==")
+        return
+
+    if not args.present and not DEPROVISIONERS:
         print(
-            f"== Provisioning netplan on the {family} hosts: {', '.join(hosts)} =="
-        )
-    if not provisioned:
-        print(
-            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision =="
+            "\n== netplan.io is base-image-owned (REMOVE_BASE_PACKAGE is False); "
+            "nothing to deprovision =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} netplan on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_netplan(inventory)
+        if args.present:
+            await provision_netplan(inventory)
+        else:
+            await deprovision_netplan(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports every host-level failure as a typed error whose
+        # message names the host and the failing command. Print that message
+        # -- no traceback -- and exit non-zero so the failure stays visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== netplan ready (netplan --version runs on the host) ==")
+    if args.present:
+        print("== netplan ready (netplan get runs on the host) ==")
+    else:
+        print("== netplan removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

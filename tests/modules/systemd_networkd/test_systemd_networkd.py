@@ -242,6 +242,7 @@ def test_unit_walks_parse_as_posix_shell():
     for script in (
         NetworkdUnits.COMMAND,
         NetworkdConfig.COMMAND,
+        NetworkdLinks.COMMAND,
         NetworkdUnitFile.command("/etc/systemd/network/20-eth0.network"),
     ):
         completed = subprocess.run(
@@ -404,6 +405,45 @@ def test_links_parse_prefers_numeric_flags():
         [json.dumps({"Interfaces": [{"Name": "eth1", "Flags": 4162, "FlagsString": "up"}]})]
     )
     assert links["eth1"]["up"] is False
+
+
+def test_links_parse_falls_back_to_sysfs_flags():
+    """A release whose JSON omits both ``Flags`` and ``FlagsString`` (systemd
+    249 on Ubuntu 22.04) still gets the kernel ``IFF_UP`` bit from the sysfs
+    marker rows appended in the same round-trip; JSON flags still win when
+    present."""
+    marker = NetworkdLinks.FLAGS_MARKER
+    output = [
+        json.dumps(
+            {
+                "Interfaces": [
+                    {"Name": "lo", "Type": "loopback"},
+                    {"Name": "eth0", "Type": "ether"},
+                    {"Name": "rndummy0", "Type": "dummy"},
+                    {"Name": "eth1", "Flags": 0x82},
+                ]
+            }
+        ),
+        f"{marker} lo 0x9",
+        f"{marker} eth0 0x1003",
+        f"{marker} rndummy0 0x82",
+        f"{marker} eth1 0x83",
+    ]
+    links = NetworkdLinks.parse(output)
+    assert links["lo"]["up"] is True
+    assert links["eth0"]["up"] is True
+    assert links["rndummy0"]["up"] is False
+    assert links["eth1"]["up"] is False
+
+
+def test_links_command_appends_sysfs_flags():
+    """The link read stays one round-trip: the JSON listing is followed by
+    marker rows carrying each interface's sysfs flags, and the ``&&`` keeps a
+    missing ``networkctl``'s exit 127 as the command's status."""
+    command = NetworkdLinks.COMMAND
+    assert command.startswith("networkctl list --json=short && ")
+    assert "/sys/class/net/*" in command
+    assert command.count(NetworkdLinks.FLAGS_MARKER) == 1
 
 
 def test_links_parse_keeps_a_string_hardware_address():

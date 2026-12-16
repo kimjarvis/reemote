@@ -1,115 +1,103 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install and remove global npm packages with ``npm install``/``uninstall``.
+"""Install, upgrade and remove npm packages across global, project and prefix scopes.
 
 This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory -- an
-   inventory is just a list of dictionaries, each holding a host's name plus its SSH
-   ``connection`` information (address, username and client key), which is exactly what
-   JSON expresses -- and validate it up front with ``validate_inventory``, so a
-   malformed file fails with an ``InventoryError`` naming the offending entry before any
-   host is materialized or connected.
-2. Build the deploy script as a generator yielding ``OperationRequest``
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each
+   holding a host's name plus its SSH ``connection`` information -- and validate
+   it up front with ``validate_inventory``, so a malformed file fails with an
+   ``InventoryError`` naming the offending entry before any host is materialized
+   or connected.
+2. Build the deploy scripts as generators yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` probes the example setup read-only and stops after the plan,
+   never bootstrapping or cleaning anything).
 
-Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
-``run``'s ``host_factory`` and never touches the network -- this example uses the
-*default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
-asyncssh connection from its ``connection`` data, gathers facts and runs commands for
-real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
+via ``run``'s ``host_factory`` and never touches the network -- this example
+uses the *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily
+opens an asyncssh connection from its ``connection`` data, gathers facts and
+runs commands for real, and ``run`` closes those connections when it finishes.
 
-``npm.packages`` is reemote's port of the baseline's ``npm.packages``,
-extended to the surface the Ansible ``npm`` module needs: it installs,
-upgrades or removes Node.js packages given as bare names or ``<pkg>=<version>``
-pins, globally (the default, npm's ``-g``) or inside one project directory, and
-can apply a ``package.json`` manifest. The operation is idempotent on the
-``NpmPackages`` fact (``npm ls -g --depth=0 --json``): a pinned request is
-present when an installed version satisfies the pin -- verbatim for a literal
-one, or by ``fnmatch`` for a wildcard such as ``minimist=1.2.*`` (issue #81,
-mirroring ``apt.packages``' #41 and ``dnf.packages``' #80) -- and an unpinned
-one when the name is installed at any version, so re-running is a no-op. With
-``latest=True`` the operation additionally reads ``NpmOutdated`` (``npm outdated
---json``) and updates only installed, unpinned packages whose ``wanted`` version
-differs from ``current``, so an already-current package reports no change. The
-script yields the *same* install request twice and the *same* removal request
-twice to show
-that idempotence across the two phases: the prepare phase plans both halves of
-each pair as changes (nothing is sent yet), while the apply phase runs the
-first and reports the second as a no-op, because the fresh per-step fact cache
-re-reads the listing against the updated state. Installing and then removing the
-same packages makes the example *self-restoring*: it leaves the host's global
-tree as it found it (as long as they were not installed beforehand), which
-matters because ``run_examples.py`` sweeps every example over the same shared
-hosts.
+``npm.packages`` installs, upgrades or removes Node.js packages given as bare
+names or ``<pkg>=<version>`` pins, globally (the default, npm's ``-g``) or
+inside one project directory, applies a ``package.json`` manifest, and rebuilds
+a project from its lockfile with ``ci=True``. The operation is idempotent on
+the ``NpmPackages`` fact: a pinned request is present when an installed version
+satisfies the pin -- verbatim for a literal one, or by ``fnmatch`` for a
+wildcard such as ``minimist=1.2.*`` -- and an unpinned one when the name is
+installed at any version, so re-running is a no-op. With ``latest=True`` the
+operation additionally reads ``NpmOutdated`` and updates only installed,
+unpinned packages whose ``wanted`` version differs from ``current``, so an
+already-current package reports no change. The script yields the *same* install,
+upgrade and removal requests twice where convergence is demonstrated: prepare
+plans against pre-deployment state (where the packages are not yet installed),
+while apply runs the first request and reports the repeat as a no-op through the
+fresh per-step fact cache.
 
-The two packages show both presence rules. ``minimist=1.2.8`` is reemote's one
-user-facing pin spelling -- shared with apt, dnf and apk -- and rides through to
-the install shell translated into npm's own grammar as ``minimist@1.2.8``
-(pyinfra's ``<pkg>@<version>`` input spelling is deliberately not accepted);
-``ms`` is unpinned, so it is installed once and considered present at whatever
-version npm reports afterwards. Removal keeps the pin as the gate only -- matched
-version-aware (verbatim for a literal pin, by ``fnmatch`` for a wildcard one,
-issue #81) -- and feeds npm the bare names, ``npm uninstall -g minimist ms``,
-because npm's ``uninstall`` ignores a versioned argument: ``npm uninstall -g
-minimist@1.2.8`` answers ``up to date`` and leaves the package installed, on npm
-8.19.4 and 10.8.2 alike. Both are pure JavaScript with no lifecycle scripts, so
-the install is a registry fetch and a file write rather than a native build.
+The operation example covers the operation's scopes and options:
 
-Every request flags ``sudo=True``, because a global install writes into npm's
-prefix -- ``/usr/lib/node_modules`` on Ubuntu, where the deb's prefix is
-``/usr``, and ``/usr/local/lib/node_modules`` on Enterprise Linux -- and the
-driver elevates the rendered shell (``sudo npm install -g ...``). Both trees are
-root-owned, on both families. The ``NpmPackages`` read is unprivileged: it only
-lists that tree. Two further
-parameters are *not* set here, and both exist for the cases this demo does not
-have: ``prefix`` renders ``NPM_CONFIG_PREFIX`` to relocate (and so separately
-track) a global tree, which matters when a host keeps more than one, and
-``unsafe_perm`` renders ``NPM_CONFIG_UNSAFE_PERM=true`` to let npm run a
-dependency's lifecycle scripts while elevated -- neither package here ships one.
-``executable`` can select a non-PATH npm binary and ``registry`` passes
-``--registry`` to both fact reads and commands; ``ignore_scripts`` and
-``production`` are available for install, update, manifest and ``ci=True``
-lockfile rebuilds. The project scope (``global_=False`` with ``directory=``),
-the stateless ``package_json=`` manifest direction and ``ci=True`` are exercised
-by the pytest suite and described on the module page instead of here, because
-building a real project tree would leave ``node_modules`` behind on the shared
-host -- exactly what the self-restoring cycle above exists to avoid.
+* **Global install, repeat and remove** -- one pinned package
+  (``minimist=1.2.8``) beside one unpinned one (``ms``), each ``sudo=True``
+  because a global install writes into npm's root-owned prefix. ``minimist`` is
+  reemote's one user-facing pin spelling, translated into npm's own grammar as
+  ``minimist@1.2.8``; removal keeps the pin as the gate alone and feeds npm the
+  bare names, because ``npm uninstall`` ignores a versioned argument.
+* **Upgrade with ``latest=True``** -- installs the older ``minimist=1.2.0``,
+  asks for the unpinned ``minimist`` with ``latest=True`` and
+  ``ignore_scripts=True`` (prepare sees it absent and plans an install, apply
+  sees the installed package and builds ``NpmUpdateCommand`` when
+  ``NpmOutdated`` reports a newer ``wanted`` version), repeats the no-op, then
+  removes it.
+* **Manifest and lockfile** -- stages a ``package.json`` in the project
+  directory and applies it with the stateless ``package_json=`` direction
+  (``NpmPackageJsonCommand`` with ``ignore_scripts=True``, which writes
+  ``package-lock.json`` and ``node_modules``), then rebuilds the project from
+  its lockfile with ``ci=True, global_=False, directory=...`` and
+  ``ignore_scripts=True`` (``NpmCiCommand``).
+* **Project scope** -- installs ``is-number=7.0.0`` with ``global_=False``,
+  ``directory=...``, ``production=True`` and ``ignore_scripts=True`` inside the
+  unprivileged project tree, repeats the no-op, then removes it with
+  ``present=False`` and repeats the removal no-op.
+* **Relocated prefix** -- installs ``left-pad=1.3.0`` into
+  ``/tmp/reemote-npm-example-prefix`` with ``prefix=``, ``unsafe_perm=True``,
+  ``executable="npm"`` and ``registry="https://registry.npmjs.org"`` --
+  unprivileged -- repeats the no-op, then removes it and repeats the removal
+  no-op. This exercises ``NPM_CONFIG_PREFIX``, ``NPM_CONFIG_UNSAFE_PERM``,
+  ``executable`` and ``--registry`` on both the fact reads and the commands.
 
-Like the other examples, every request carries ``when=is_ubuntu_or_redhat``: the
-shared ``inventory.json`` holds one host in the ``"Ubuntu"`` family and two in
-the ``"RedHat"`` family alongside one in ``"Alpine"``, so each run installs and
-removes on the three deb/rpm hosts and skips the Alpine one -- on a host outside
-the group the driver skips each request without materializing it, so neither the
-``npm`` commands nor the ``NpmPackages`` fact behind them runs, and plan and log
-render ``[skipped: when guard is_ubuntu_or_redhat]``. That guard is not
-cosmetic: the fact read is a bare ``npm`` invocation, because the baseline's
-``requires_command`` gating is deliberately dropped, so on a host without npm it
-would exit 127 and raise ``CommandNotFoundError``. The two guarded families are
-exactly the ones ``provision_npm.py`` installs npm on; Alpine is left out of
-scope rather than proven unsupported -- this example neither provisions nor
-exercises it.
+The setup the project and prefix requests need is created by a ``bootstrap``
+deploy before the main run -- ``files.directory`` creates
+``/tmp/reemote-npm-example-project`` and ``/tmp/reemote-npm-example-prefix``,
+and ``files.install`` stages ``package.json`` in the project directory. A
+``cleanup`` deploy in a ``finally`` removes any leftover global ``minimist``/``ms``
+packages and both directories again, so the example is *self-restoring*: even a
+main deploy that fails partway leaves the shared hosts clean and a rerun starts
+pristine. ``--check``
+never bootstraps or cleans: it probes the setup with a dry ``bootstrap`` plan and
+only prints the main dry plan when every host already has it.
 
-npm is *not* installed by default on any guarded demo host -- neither Enterprise
-Linux base image carries it, and Ubuntu ships it as a separate deb beside the
-runtime unless the installed Node.js build owns it -- so this example provisions
-the tooling itself before deploying: ``main``
-first awaits ``provision_npm`` from the sibling ``provision_npm.py``, which
-installs the package or packages that put ``npm`` on the PATH for each family --
-the ``nodejs`` deb through ``apt.packages`` on Ubuntu, the ``nodejs``/``npm`` RPM
-pair through ``dnf.packages`` on RedHat (idempotent, so the run
-is cheap on a host that already has them). The example therefore runs even on a
-host where npm was never installed.
+Both demo families split the client and runtime differently, but once
+``provision_npm.py --inventory inventory.json --present True`` has installed
+them this script assumes npm is already present and does not provision it
+itself. Every request carries ``when=is_ubuntu_or_redhat``: on a host outside
+the ``"Ubuntu"`` and ``"RedHat"`` families -- the Alpine demo hosts -- the driver
+skips each request without materializing it, so neither the ``npm`` commands nor
+the facts behind them run, and plan and log render
+``[skipped: when guard is_ubuntu_or_redhat]``. That guard is not cosmetic: the
+fact reads are bare ``npm`` invocations, because the baseline's
+``requires_command`` gating is deliberately dropped, so on a host without npm
+they exit 127 and raise ``CommandNotFoundError``.
 
 Run it with::
 
-    uv run python examples/modules/npm/npm_packages.py
+    uv run python examples/modules/npm/npm_packages.py --inventory inventory.json
 """
 
 import asyncio
@@ -125,6 +113,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
     npm,
@@ -139,13 +128,50 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_npm import provision_npm
+from provision_npm import inventory_parser
 
 # The packages to install and remove again -- one ``<pkg>=<version>`` pin and
 # one bare name, so the run shows both of the fact's presence rules. A
 # module-level tuple, so the request kwargs stay hashable and identical in the
 # prepare and apply phases.
 PACKAGES = ("minimist=1.2.8", "ms")
+
+# Everything the global half of the example can leave behind, for the cleanup
+# deploy to remove by bare name (removal always sends npm bare names).
+GLOBAL_CLEANUP_PACKAGES = ("minimist", "ms")
+
+# An older release of the first package, installed before the ``latest=True``
+# upgrade request so there is a real pending update for ``NpmOutdated`` to
+# report, and the unpinned name that upgrade and its removal request.
+OUTDATED_PACKAGE = ("minimist=1.2.0",)
+UPGRADE_PACKAGE = ("minimist",)
+
+# The unprivileged project tree the manifest, ``ci=True`` and project-scope
+# requests name. Created by ``bootstrap`` and removed by ``cleanup``.
+PROJECT_DIR = "/tmp/reemote-npm-example-project"
+PROJECT_MANIFEST_PATH = f"{PROJECT_DIR}/package.json"
+PROJECT_MANIFEST = (
+    '{\n'
+    '  "name": "reemote-npm-example",\n'
+    '  "version": "1.0.0",\n'
+    '  "private": true,\n'
+    '  "dependencies": {\n'
+    '    "left-pad": "1.3.0"\n'
+    '  },\n'
+    '  "devDependencies": {\n'
+    '    "ms": "2.1.3"\n'
+    '  }\n'
+    '}\n'
+)
+PROJECT_PACKAGE = ("is-number=7.0.0",)
+
+# The relocated global prefix that exercises ``prefix``/``unsafe_perm``/
+# ``executable``/``registry`` without needing root. Created by ``bootstrap``
+# and removed by ``cleanup``.
+PREFIX_DIR = "/tmp/reemote-npm-example-prefix"
+PREFIX_PACKAGE = ("left-pad=1.3.0",)
+NPM_EXECUTABLE = "npm"
+NPM_REGISTRY = "https://registry.npmjs.org"
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:
@@ -156,28 +182,94 @@ def is_ubuntu_or_redhat(host: Host) -> bool:
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision and the
     determinism guard holds. The Ubuntu and RedHat demo hosts are the ones
-    ``provision_npm.py`` installs npm on before this example deploys (see the
-    module docstring), so the install/removal is guarded to those two families;
-    on the Alpine host outside them the bare ``npm`` fact read would fail
-    before doing anything, so the driver skips them all instead.
+    ``provision_npm.py`` installs npm on (see the module docstring), so every
+    request is guarded to those two families; on the Alpine hosts outside them
+    the bare ``npm`` fact reads would fail before doing anything, so the driver
+    skips every request instead.
     """
     return host.family in ("Ubuntu", "RedHat")
 
 
+def bootstrap(host: Host) -> Generator[OperationRequest]:
+    """Create the example project and relocated-prefix directories.
+
+    The pre-run setup the manifest, ``ci`` and prefix requests need: the
+    project directory must exist before ``files.install`` writes the staged
+    manifest into it, and the relocated prefix must exist before npm installs
+    into it. ``files.directory`` is idempotent on the ``Directory`` fact and
+    ``files.install`` on the file's content, so a sweep that died before
+    cleanup converges without re-creating either. Every request carries the
+    ``when`` guard, so the Alpine hosts are skipped without being touched.
+    """
+    yield op(
+        files.directory,
+        name="Create the example project directory",
+        path=PROJECT_DIR,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        files.install,
+        name="Stage the example package.json",
+        content=PROJECT_MANIFEST,
+        dest=PROJECT_MANIFEST_PATH,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        files.directory,
+        name="Create the relocated npm prefix",
+        path=PREFIX_DIR,
+        when=is_ubuntu_or_redhat,
+    )
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove leftover global packages and both example directories again.
+
+    Runs after the main deploy, in a ``finally``: removing any leftover global
+    ``minimist``/``ms`` (a no-op when the main run removed them) and both
+    ``files.directory`` trees (``rm -rf``, a fact-gated no-op when already
+    absent) leaves the shared host exactly as found even after the main deploy
+    fails partway.
+    """
+    yield op(
+        npm.packages,
+        name="Remove any leftover global packages",
+        packages=GLOBAL_CLEANUP_PACKAGES,
+        present=False,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        files.directory,
+        name="Remove the example project directory",
+        path=PROJECT_DIR,
+        present=False,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        files.directory,
+        name="Remove the relocated npm prefix",
+        path=PREFIX_DIR,
+        present=False,
+        when=is_ubuntu_or_redhat,
+    )
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install the packages -- twice, to show idempotence -- then remove them.
+    """Exercise ``npm.packages`` across global, project, manifest and prefix scopes.
 
-    Branch-free, so the request sequence is identical in the prepare and
-    apply phases (a branch on a mutable fact would raise DeterminismError).
-    The first request installs whatever the ``NpmPackages`` listing does not
-    carry yet; the second carries the same arguments and is a no-op in the
-    apply phase once the first install landed. The third removes the packages
-    again (``present=False``) and the fourth is its no-op repeat, leaving the
-    global tree as found so the shared-host example sweep is not polluted.
+    Branch-free, so the request sequence is identical in the prepare and apply
+    phases (a branch on a mutable fact would raise DeterminismError). Each
+    pair of identical install/upgrade/remove requests shows idempotence across
+    the two phases: prepare plans against the pre-deployment state (the install
+    and upgrade pairs plan changes because the packages are not installed yet,
+    while the removal pairs plan no change), and apply runs the first request
+    against fresh per-step facts and reports the identical repeat as a no-op.
+    See the module docstring for the coverage each group provides.
 
-    A global tree lives under npm's root-owned prefix, so every request is
-    elevated; a project directory owned by the login user would not need
-    ``sudo=True``.
+    A global tree lives under npm's root-owned prefix, so global requests are
+    elevated; the project directory and relocated prefix belong to the
+    connecting user and stay unprivileged.
     """
     yield op(
         npm.packages,
@@ -188,14 +280,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         npm.packages,
-        name="Re-run install (no-op)",
+        name="Re-run global install (no-op)",
         packages=PACKAGES,
         sudo=True,
         when=is_ubuntu_or_redhat,
     )
     yield op(
         npm.packages,
-        name="Remove them again",
+        name="Remove the global packages again",
         packages=PACKAGES,
         present=False,
         sudo=True,
@@ -203,47 +295,231 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         npm.packages,
-        name="Re-run removal (no-op)",
+        name="Re-run global removal (no-op)",
         packages=PACKAGES,
         present=False,
         sudo=True,
         when=is_ubuntu_or_redhat,
     )
+    yield op(
+        npm.packages,
+        name="Install an outdated minimist globally",
+        packages=OUTDATED_PACKAGE,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Upgrade unpinned minimist to latest",
+        packages=UPGRADE_PACKAGE,
+        latest=True,
+        ignore_scripts=True,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Re-run upgrade (no-op)",
+        packages=UPGRADE_PACKAGE,
+        latest=True,
+        ignore_scripts=True,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Remove the upgraded minimist again",
+        packages=UPGRADE_PACKAGE,
+        present=False,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Re-run upgraded removal (no-op)",
+        packages=UPGRADE_PACKAGE,
+        present=False,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Install the staged package.json manifest",
+        package_json=PROJECT_MANIFEST_PATH,
+        ignore_scripts=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Rebuild the project from its lockfile",
+        global_=False,
+        directory=PROJECT_DIR,
+        ci=True,
+        ignore_scripts=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Install a project package with production and ignore-scripts",
+        packages=PROJECT_PACKAGE,
+        global_=False,
+        directory=PROJECT_DIR,
+        production=True,
+        ignore_scripts=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Re-run project install (no-op)",
+        packages=PROJECT_PACKAGE,
+        global_=False,
+        directory=PROJECT_DIR,
+        production=True,
+        ignore_scripts=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Remove the project package",
+        packages=PROJECT_PACKAGE,
+        present=False,
+        global_=False,
+        directory=PROJECT_DIR,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Re-run project removal (no-op)",
+        packages=PROJECT_PACKAGE,
+        present=False,
+        global_=False,
+        directory=PROJECT_DIR,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Install a package into the relocated prefix",
+        packages=PREFIX_PACKAGE,
+        prefix=PREFIX_DIR,
+        unsafe_perm=True,
+        executable=NPM_EXECUTABLE,
+        registry=NPM_REGISTRY,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Re-run relocated prefix install (no-op)",
+        packages=PREFIX_PACKAGE,
+        prefix=PREFIX_DIR,
+        unsafe_perm=True,
+        executable=NPM_EXECUTABLE,
+        registry=NPM_REGISTRY,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Remove the package from the relocated prefix",
+        packages=PREFIX_PACKAGE,
+        present=False,
+        prefix=PREFIX_DIR,
+        unsafe_perm=True,
+        executable=NPM_EXECUTABLE,
+        registry=NPM_REGISTRY,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        npm.packages,
+        name="Re-run relocated prefix removal (no-op)",
+        packages=PREFIX_PACKAGE,
+        present=False,
+        prefix=PREFIX_DIR,
+        unsafe_perm=True,
+        executable=NPM_EXECUTABLE,
+        registry=NPM_REGISTRY,
+        when=is_ubuntu_or_redhat,
+    )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install nodejs and npm on the Ubuntu and RedHat hosts before anything
-        # below reads or mutates npm state, so the example runs even on a host
-        # where npm was never installed (see provision_npm.py).
-        print("\n== Provisioning npm (provision_npm.py) ==")
-        await provision_npm(inventory)
+        if args.check:
+            # Read-only preview: the Directory/File and npm facts gather for
+            # real, but no create, install or removal command is sent. The
+            # scoped deploy needs the project/prefix directories and the staged
+            # manifest to exist already, so report any host missing them
+            # instead of bootstrapping.
+            print("\n== Check (read-only): probing the example setup ==")
+            bootstrap_plans, _, _hosts = await run(inventory, bootstrap, dry=True)
+            print("\n== Bootstrap plan (prepare phase, --dry) ==")
+            print(format_plan(bootstrap_plans))
+            missing = [
+                host_name
+                for host_name, host_plans in bootstrap_plans.items()
+                if any(planned.changed for planned in host_plans)
+            ]
+            if missing:
+                print(
+                    "\nExample setup (project directory, package.json or prefix) "
+                    "is absent on "
+                    + ", ".join(missing)
+                    + "; skipping the deploy plan (run without --check to create it)."
+                )
+                return
 
-        # --dry: prepare phase only. Facts are still gathered over SSH (the
-        # npm ls read is read-only) so the plan reflects each host's real
-        # pre-deployment state; no command that mutates a host is sent. A
-        # request the ``when`` guard rejects is planned as
-        # [skipped: when guard is_ubuntu_or_redhat] without materializing it, so
-        # its fact is not read on that host either.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
-        print("\n== Plan (prepare phase, --dry) ==")
-        print(format_plan(plans))
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+            return
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        # Create the project and prefix directories and stage package.json
+        # before the deploy below can name them (see bootstrap()).
+        print("\n== Bootstrapping the example setup ==")
+        await run(inventory, bootstrap)
+
+        ok = False
+        try:
+            # --dry: prepare phase only. Facts are still gathered over SSH (the
+            # npm ls / npm outdated reads are read-only) so the plan reflects
+            # each host's real pre-deployment state; no command that mutates a
+            # host is sent. A request the ``when`` guard rejects is planned as
+            # [skipped: when guard is_ubuntu_or_redhat] without materializing
+            # it, so its fact is not read on that host either.
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove leftover global packages and both directories whatever
+            # happened above -- the shared host must come back exactly as the
+            # sweep found it (see cleanup()). A cleanup failure must not
+            # replace the deploy's own error: print it and exit non-zero only
+            # when the deploy itself succeeded.
+            print("\n== Cleaning up the example setup ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
-        # The inventory file is missing, unreadable or not valid JSON.
-        # Python's own message already names the file and the reason, so
-        # print just that -- no host was contacted and there is no traceback
-        # worth showing.
+        # The inventory file is missing, unreadable or not valid JSON. Python's
+        # own message already names the file and the reason, so print just that
+        # -- no host was contacted and there is no traceback worth showing.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:

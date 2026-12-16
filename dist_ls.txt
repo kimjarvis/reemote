@@ -359,7 +359,6 @@ g8.txt
 g9.txt
 gap-backfill
 gap-tickets
-gap-zabbix-api.md
 gate1.txt
 gate2.txt
 gate3tail.txt
@@ -996,7 +995,6 @@ probe_rh.py
 probe_rh.txt
 probe_sibling.txt
 probes.txt
-probe_zabbix.py
 prose_report.txt
 prose_summary.txt
 provision.log
@@ -1299,7 +1297,6 @@ smoke_apache.out
 smoke_apache.py
 smoke_security.py
 smoke.txt
-smoke_zabbix.py
 snap3.txt
 split_npm_patch.py
 split_report.txt

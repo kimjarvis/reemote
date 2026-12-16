@@ -11,7 +11,7 @@ Supported OSs: Ubuntu, RedHat
 | Outputs | none — the deploy returns `None` |
 | Extra deps | **`reemote[templates]`** (jinja2 renders `caddy.service`; D11) |
 | Offline test | [`tests/roles/test_caddy.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_caddy.py) |
-| Factory | plain (non-`async`) — the runner calls `caddy(v)`; the control-side fetches ride the `files._fetch_url_bytes` seam the zabbix/node_exporter tests stub |
+| Factory | plain (non-`async`) — the runner calls `caddy(v)`; the control-side fetches ride the `files._fetch_url_bytes` seam the node_exporter tests stub |
 
 `caddy` installs [Caddy](https://caddyserver.com), a Go-based HTTP/2 web server,
 on Ubuntu and RedHat hosts **from the GitHub release archives**: the release

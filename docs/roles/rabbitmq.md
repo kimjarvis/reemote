@@ -194,7 +194,7 @@ published. Raising `RABBITMQ_OVERRIDES` therefore fixes nothing, and the role ha
 no distro-archive path to fall back on: its Debian arm always writes both vendor
 `.sources` files and always installs the hard-pinned `rabbitmq-server=<version>-1`.
 `rabbitmq_capable` is the example's answer — the capability-gate shape the
-`daemonize`, `zabbix_agent` and `php_xdebug` examples use. It probes
+`daemonize` and `php_xdebug` examples use. It probes
 `VERSION_CODENAME` on each Ubuntu host with `Shell` before the deploy runs and
 returns the servable subset, so a host outside `RABBITMQ_VENDOR_CODENAMES`
 (`jammy`, `noble`) is handed back to the skip banner instead of failing mid-wave;

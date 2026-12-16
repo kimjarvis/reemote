@@ -51,18 +51,24 @@ The installer lands at ``/tmp/composer-installer.php`` with mode ``0755`` --
 a login-writable path, so no ``sudo`` is needed (a root-owned destination
 would carry ``sudo=True`` like the ``files_download_url`` sibling example). The
 script runs the same deploy twice: the first run writes, the second reports
-no change on every host. A real role would gate the fetch on a gathered
+no change on every host. A cleanup pass then removes the installer so the
+shared host is left as found. A real role would gate the fetch on a gathered
 "composer already installed" fact (the role's ``when:
 not composer_bin.stat.exists``); this usage example fetches unconditionally
 to demonstrate the helper. On-target HTTP -- a POST, a webhook, anything
 that must run *on the host* -- stays a ``Shell`` action outside the deploy.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses ``files.fetch_url``, ``files.download_url`` and ``files.file``
+and does not provision anything itself. The inventory path is given by
+``--inventory`` (e.g. ``inventory.json``); edit that file to target your
+machines. ``--check`` stops after the dry plan; a real run applies both passes
+and then removes the installer in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_fetch_url.py
+    uv run python examples/modules/files/files_fetch_url.py --inventory inventory.json
 """
 
 import asyncio
@@ -85,6 +91,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The two Composer URLs the role uses: the signature (a small text file whose
 # content IS the sha384 hexdigest of the installer) and the installer itself
@@ -116,11 +130,25 @@ def build_installer(signature: str):
     return deploy
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the downloaded installer so the shared host is left as found."""
+    yield op(
+        files.file,
+        name="Remove Composer installer (cleanup)",
+        path=INSTALLER_DEST,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # The uri return_content half: one control-side GET, awaited here in
@@ -138,19 +166,33 @@ async def main() -> None:
         print("\n== Plan: download the pinned Composer installer (--dry) ==")
         print(format_plan(plans))
 
-        # First real run: the checksum-pinned installer lands at /tmp on
-        # every host whose destination content differs.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: download the pinned Composer installer (first run) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Second run of the SAME deploy: FileContents now reads back what the
-        # first run installed, so every request reports no change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: download the pinned Composer installer (second run, no-op) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # First real run: the checksum-pinned installer lands at /tmp on
+            # every host whose destination content differs.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: download the pinned Composer installer (first run) ==")
+            assert report is not None
+            print(format_log(report))
+
+            # Second run of the SAME deploy: FileContents now reads back what the
+            # first run installed, so every request reports no change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: download the pinned Composer installer (second run, no-op) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the Composer installer ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing/unreadable/not valid JSON, or a
         # control-side fetch failed (an unreachable URL or a non-2xx response

@@ -5,32 +5,60 @@ Scripts under `examples/modules/apt/` — one per fact or operation of the
 [Examples overview](../../examples.md) for the shared "connects for real"
 warning and the error-reporting contract every script follows.
 
-The read-only fact-gathering examples (`apt_apt_autoremovable.py` reading
-`AptAutoremovable`, `apt_apt_held_packages.py` reading `AptHeldPackages`,
+The read-only fact-gathering examples (`apt_apt_autoclean_pending.py` reading
+`AptAutocleanPending`, `apt_apt_autoremovable.py` reading `AptAutoremovable`,
+`apt_apt_broken_dependencies.py` reading `AptBrokenDependencies`,
+`apt_apt_broken_packages.py` reading `AptBrokenPackages`,
+`apt_apt_held_packages.py` reading `AptHeldPackages`,
 `apt_apt_keys.py` reading `AptKeys`,
 `apt_apt_packages.py` reading `AptPackages`, `apt_apt_policy.py` reading
-`AptPolicy` for `nginx`, `apt_apt_sources.py` reading
-`AptSources`, `apt_apt_update_stamp.py` reading `AptUpdateStamp`,
-`apt_apt_upgradable.py` reading `AptUpgradable` and
+`AptPolicy` for `nginx`, `apt_apt_sources.py` reading `AptSources`,
+`apt_apt_sources_file.py` reading `AptSourcesFile` for
+`/etc/apt/sources.list`, `apt_apt_update_stamp.py` reading `AptUpdateStamp`,
+`apt_apt_upgradable.py` reading `AptUpgradable`, `apt_deb_package.py`
+reading `DebPackage` for the installed `bash` package and
 `apt_simulate_operation_will_change.py` reading
 `SimulateOperationWillChange` for `dist-upgrade`,
-all over `gather_fact`, loading the shared `inventory.json` from the project
-root and filtering the host list with the `is_ubuntu` guard before the
-fan-out — `gather_fact` has no `when` parameter, so a skipped host is never
-connected) are not rendered here —
+all over `gather_fact`, reading the inventory file named by `--inventory`
+and filtering the host list with the `is_ubuntu` guard before the fan-out —
+`gather_fact` has no `when` parameter, so a skipped host is never connected)
+are not rendered here —
 each reads a single fact, and the facts themselves are documented on the
 [`apt` module page](../../modules/apt.md).
 
-Every example below loads that same shared `inventory.json` (validated up
-front with `validate_inventory`, so a malformed file fails before any host
-is materialized) and guards each request with `when=is_ubuntu` — a stable
-module-level predicate reading only the static `host.family` inventory data,
-so both deploy phases reach the same skip decision. The driver skips a
-rejected request without materializing it: neither its commands nor the
-facts behind them run on a non-Ubuntu host, and plan and log render
-`[skipped: when guard is_ubuntu]`. The shared file holds one host in the
-`Ubuntu` family alongside hosts in other families, so each run targets the
-Ubuntu host and visibly skips every other one.
+Every example reads its inventory from the required `--inventory` / `-i`
+path — an existing regular file, parsed with `json.loads` and validated up
+front with `validate_inventory`, so a malformed file fails before any host is
+materialized. The examples that run a dry plan and then an apply run also
+accept `--check` (`-c`) to stop after the plan without touching any host.
+Requests carry `when=is_ubuntu` — a stable module-level predicate reading
+only the static `host.family` inventory data, so both deploy phases reach
+the same skip decision. The driver skips a rejected request without
+materializing it: neither its commands nor the facts behind them run on a
+non-Ubuntu host, and plan and log render `[skipped: when guard is_ubuntu]`.
+The inventory file holds hosts in the `Ubuntu` family alongside hosts in
+other families, so each run targets the Ubuntu hosts and visibly skips every
+other one.
+
+The supporting software the module drives but does not install
+(`software-properties-common`, which owns `apt-add-repository` for `apt.ppa`)
+is owned by the standalone, non-rendered `provision_apt.py`. It takes a
+required `--inventory` / `-i` path (help `inventory file`, no default) and a
+required boolean `--present` / `-p` (`True` provisions, `False` uninstalls
+and restores), scoped to `SUPPORTED_FAMILIES = ("Ubuntu",)`. The examples
+assume that software is present — run
+`uv run python examples/modules/apt/provision_apt.py --inventory inventory.json --present True`
+first and `--present False` afterwards — and only import utility functions
+such as `inventory_parser()` from the helper. The reversible examples undo
+their own host changes (a keyring or repository file they wrote, or a package
+they installed) through their deploy or a cleanup run in a `finally`, and
+`apt_packages.py`, `apt_mark.py` and `apt_deb.py` snapshot the pre-run state
+so they never remove a package or release a hold that was already present.
+The exceptions are the state-changing or irreversible runs that make no
+restoring pass: `apt_update.py` (refreshes the package lists),
+`apt_upgrade.py`, `apt_dist_upgrade.py`, `apt_auto_remove.py`, `apt_clean.py`,
+`apt_autoclean.py` and `apt_fix_broken.py`; `apt_build_dep.py` removes its
+temporary `deb-src` source file but leaves the build dependencies it installed.
 
 ## Installing a `.deb` file with version idempotence
 
@@ -56,7 +84,12 @@ reads it. The install rides under `sudo` (installing a package needs root), and
 the script yields the same install request twice — the second is a guaranteed
 no-op in the apply phase, because the first install is visible to it through the
 fresh per-step fact cache (in the prepare phase, where nothing is sent, both plan
-as changes).
+as changes). After the apply run, a cleanup deploy in a `finally` removes any
+staged `.deb` and uninstalls `bat` again (`apt.deb` with `present=False` and
+the same `package` hint) — but only when a pre-run `AptPackages` snapshot
+shows `bat` was not installed before the run, so a host that already carried
+`bat` keeps it (possibly upgraded to the staged version); the cleanup is
+skipped under `--check`.
 
 Every install request also carries `package="bat"` — the optional *identity
 hint* (issue #55) that keeps the request converging after the artifact itself is
@@ -129,7 +162,12 @@ deprecated, the same decision as `apt.deb`. The install rides under `sudo`
 (managing packages needs root), and the script yields the same request
 twice — the second is a guaranteed no-op in the apply phase, because the
 first install is visible to it through the fresh per-step fact cache (in
-the prepare phase, where nothing is sent, both plan as changes).
+the prepare phase, where nothing is sent, both plan as changes). It then
+yields the removal direction (`present=False`) twice as well for the
+packages that were absent from a pre-run `AptPackages` snapshot: the first
+removes them and the second is a no-op against the fresh fact cache, leaving
+pre-existing packages in place; a cleanup run in a `finally` repeats that
+removal as a safety net if the deploy fails partway.
 
 ::: apt_packages
     options:
@@ -149,14 +187,15 @@ touches on success — so a stamp at most `cache_valid_time` seconds old
 (compared against the controller's UTC clock) returns with reason `apt update
 skipped, cache is fresh` and no change is reported, making the operation
 idempotent within that window; `0` (the default) keeps the always-update
-behaviour, and a missing or unreadable stamp counts as stale. The example
-leaves it unset so both the prepare plan and the apply log show the refresh
-as a change. The baseline's `cache_time` keyword is still absorbed by
-`**kwargs` with no effect — the first-class spelling is `cache_valid_time`,
-matching Ansible. The refresh rides under `sudo`
-(writing the root-owned `/var/lib/apt` state needs root), and the script
-yields the request only once — there is no state for a second request to
-converge on when the always-update default is in force.
+behaviour, and a missing or unreadable stamp counts as stale. The script
+therefore yields the always-update request first, then a second request with
+`cache_valid_time=300`: in the apply phase the first update touches
+`/var/lib/apt/periodic/update-success-stamp` and the second sees a fresh
+stamp and skips with no change, while in the prepare phase both requests
+compare against the pre-deployment stamp. The baseline's `cache_time`
+keyword is still absorbed by `**kwargs` with no effect — the first-class
+spelling is `cache_valid_time`, matching Ansible. The refresh rides under
+`sudo` (writing the root-owned `/var/lib/apt` state needs root).
 
 ::: apt_update
     options:
@@ -352,7 +391,11 @@ a fresh stream inside the deploy would raise `DeterminismError`. The embedded
 stream is the real Docker Release (CE deb) signing key (the armored body of
 `https://download.docker.com/linux/ubuntu/gpg`), so the elevated `gpg --dearmor`
 produces a valid keyring rather than failing on placeholder bytes; swap in your
-own vendor key's armor (and its `keyid`) to trust a different repository.
+own vendor key's armor (and its `keyid`) to trust a different repository. A
+cleanup deploy in a `finally` removes
+`/etc/apt/keyrings/reemote-demo.gpg` again with `files.file`
+(`present=False`), so the shared hosts are left as found even when the deploy
+fails partway.
 
 ::: apt_key
     options:
@@ -373,10 +416,13 @@ wanted state is a no-op. The hold rides under `sudo` (marking writes to the
 root-owned dpkg database), and the script yields the same request twice —
 the second is a guaranteed no-op in the apply phase, because the first
 hold is visible to it through the fresh per-step fact cache (in the prepare
-phase, where nothing is sent, both plan as changes). A third request then
-releases the holds again (`held=False`), so the example is *self-restoring*: it
-leaves the host's marks as found, because a lingering hold on `tree` would break
-the later `apt_packages.py` install in the shared-host sweep. Composing `apt.mark`
+phase, where nothing is sent, both plan as changes). A pre-run
+`AptHeldPackages` snapshot tells the script which critical packages were
+already held; a third request then releases only the holds this example added
+(`held=False`) — yielded only when something was newly held — so a
+pre-existing hold stays in place, while a lingering hold on `tree` would
+otherwise break the later `apt_packages.py` install in the shared-host sweep.
+Composing `apt.mark`
 then `apt.upgrade` in one deploy gives the hold-then-patch flow:
 everything except the held packages upgrades.
 
@@ -394,11 +440,15 @@ it publishes a `Release` for every supported Ubuntu codename (`jammy`, `noble`,
 for `present=False`), which requires `software-properties-common` on the
 target host. `apt.ppa` runs that binary and never installs it — it raises
 `CommandNotFoundError` where Ansible's `apt_repository` would have reached for
-the package implicitly — so the script leads with one `apt.packages` request for
+the package implicitly — so the standalone `provision_apt.py
+--inventory inventory.json --present True` helper installs
 `software-properties-common`, the same dependency the
 [`glusterfs`](../../roles/glusterfs.md) role carries as its D4 (issue #123
 measured the binary absent on the Ubuntu 26.04 host, where the add otherwise
-dies as `sudo: 'apt-add-repository': command not found`). The operation is
+dies as `sudo: 'apt-add-repository': command not found`). The example assumes
+that supporting software is already provisioned and does not install or
+uninstall it itself; `provision_apt.py --present False` removes it again after
+the sweep. The operation is
 **idempotent** on
 [`AptSources`][reemote.modules.apt.apt.AptSources]: it resolves `ppa:user/repo`
 to its Launchpad archive and reports a change only when the entry is actually
@@ -410,10 +460,11 @@ pattern an Ansible `apt_repository` migration relies on. The add rides under
 visible to it through the fresh per-step fact cache (both plan as changes in the
 prepare phase, where nothing is sent) — then a `present=False` remove, so the
 example is *self-restoring*: it leaves the host's sources as found. The
-prerequisite package stays installed; it is the distribution's own tooling, not
-this example's payload. Targeting a
+supporting package is owned by `provision_apt.py` and stays installed until
+that helper runs with `--present False`; it is the distribution's own tooling,
+not this example's payload. Targeting a
 PPA that publishes a `Release` for every supported codename is what keeps the
-shared `run_examples.py` sweep safe — the baseline's Bitcoin PPA ships no `noble`
+shared-host example sweep safe — the baseline's Bitcoin PPA ships no `noble`
 Release, so an add stranded mid-run made every later `apt-get update` exit 100 on
 a repository with no Release (issue #123); a deadsnakes entry is always fetchable,
 so even an interrupted add cannot poison a later apt transaction, and the

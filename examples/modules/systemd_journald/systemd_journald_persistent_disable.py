@@ -1,0 +1,145 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Disable persistent journal storage with ``systemd_journald.persistent``.
+
+This is a *usage* example, not part of the library. It drives reemote's
+two-phase execution model end to end over a **real SSH transport**:
+
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) and validate it up front with ``validate_inventory``, so
+   a malformed file fails with an ``InventoryError`` before any host is
+   materialized or connected.
+2. Build the deploy script as a generator yielding ``OperationRequest``
+   objects, each guarded by ``when=is_supported``.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
+
+**Host prerequisite.** systemd-journald ships in the baseline ``systemd``
+package on Ubuntu and RedHat, so there is no supporting software to install:
+the standalone ``provision_systemd_journald.py --inventory inventory.json
+--present True`` is an explicit no-op. This example does not provision it.
+Each request carries ``when=is_supported`` -- the guard admits only the Ubuntu
+and RedHat families ``SUPPORTED_FAMILIES`` lists and skips other hosts, such as
+the OpenRC Alpine host, which has no systemd-journald.
+
+The deploy disables persistence twice to show convergence. The operation writes
+a dedicated ``99-reemote-persistent.conf`` containing ``Storage=volatile``,
+restarts journald when that configuration changes, and removes
+``/var/log/journal`` when it exists. The second request reads the drop-in,
+effective storage mode and directory state back and is a no-op.
+
+This example is **destructive and irreversible**: disabling persistence runs
+``rm -rf -- /var/log/journal``, which deletes every archived journal stored
+there. It therefore runs no cleanup deploy and does not restore pre-existing
+state; enable persistence again with ``systemd_journald_persistent.py`` if the
+directory is needed later. Flag the requests ``sudo=True`` because the drop-in,
+restart and directory removal all require root. Review the dry-run plan
+(``--check`` stops after the plan) before applying. The offline pytest suite
+imports the script and builds its requests but never connects.
+
+Run it with::
+
+    uv run python examples/modules/systemd_journald/systemd_journald_persistent_disable.py --inventory inventory.json
+"""
+
+import asyncio
+import json
+import sys
+from collections.abc import Generator
+from pathlib import Path
+
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    format_log,
+    format_plan,
+    op,
+    run,
+    systemd_journald,
+    validate_inventory,
+)
+
+# The systemd_journald provisioning helper sits beside this script; add its
+# directory to sys.path so ``import provision_systemd_journald`` resolves
+# whether the example is run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_systemd_journald import SUPPORTED_FAMILIES, inventory_parser
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host belongs to a family in ``SUPPORTED_FAMILIES``.
+
+    Reads only static inventory data (``host.family``), never a mutable fact,
+    and stays a stable module-level function so both deploy phases reach the
+    same skip decision. These are the families ``provision_systemd_journald.py``
+    supports; the OpenRC Alpine host has no systemd-journald, so the driver
+    skips the request.
+    """
+    return host.family in SUPPORTED_FAMILIES
+
+
+def deploy(host: Host) -> Generator[OperationRequest]:
+    """Disable persistent storage twice to show convergence."""
+    yield op(
+        systemd_journald.persistent,
+        name="Disable persistent journal storage",
+        enabled=False,
+        sudo=True,
+        when=is_supported,
+    )
+    yield op(
+        systemd_journald.persistent,
+        name="Re-disable persistent journal storage (no-op)",
+        enabled=False,
+        sudo=True,
+        when=is_supported,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
+
+        plans, _, _ = await run(inventory, deploy, dry=True)
+        print("== Plan (prepare phase, --dry) ==")
+        print(format_plan(plans))
+
+        if args.check:
+            return
+
+        _, report, _ = await run(inventory, deploy)
+        print("\n== Run log (apply phase) ==")
+        assert report is not None
+        print(format_log(report))
+    except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        # The document parsed but did not match the inventory schema.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports every host-level failure as a typed error whose
+        # message names the host and the failing command. Print it and exit
+        # non-zero -- no traceback.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

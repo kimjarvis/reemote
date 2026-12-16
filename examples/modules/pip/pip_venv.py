@@ -1,78 +1,95 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create and remove a stdlib ``venv`` virtualenv with ``python3 -m venv``.
+"""Create, reconcile and remove a stdlib ``venv`` virtualenv with ``python3 -m venv``.
 
-This is a *usage* example, not part of the library. It shows how an
-application drives reemote's two-phase execution model end to end over a
-**real SSH transport** (asyncssh):
+This is a *usage* example, not part of the library. It shows how an application
+drives reemote's two-phase execution model end to end over a **real SSH
+transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory -- an
-   inventory is just a list of dictionaries, each holding a host's name plus its SSH
-   ``connection`` information (address, username and client key), which is exactly what
-   JSON expresses -- and validate it up front with ``validate_inventory``, so a
-   malformed file fails with an ``InventoryError`` naming the offending entry before any
-   host is materialized or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each
+   holding a host's name plus its SSH ``connection`` information (address,
+   username and client key), which is exactly what JSON expresses -- and
+   validate it up front with ``validate_inventory``, so a malformed file fails
+   with an ``InventoryError`` naming the offending entry before any host is
+   materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` is read-only: it prints the plan and stops before any command
+   that mutates a host is sent).
 
-Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
-``run``'s ``host_factory`` and never touches the network -- this example uses the
-*default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
-asyncssh connection from its ``connection`` data, gathers facts and runs commands for
-real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
+via ``run``'s ``host_factory`` and never touches the network -- this example
+uses the *default* factory (``Host.from_inventory``). Each plain ``Host``
+lazily opens an asyncssh connection from its ``connection`` data, gathers facts
+and runs commands for real, and ``run`` closes those connections when it
+finishes.
 
 ``pip.venv`` is reemote's port of the baseline's ``pip.venv`` (and of the
 shared ``_virtualenv`` builder behind its ``pip.virtualenv``): it creates,
 reconciles or removes a virtualenv through the *stdlib* ``venv`` module --
 ``python3 -m venv <path>`` here, since ``python="python3"`` names the base
 interpreter. The operation is idempotent on a private guarded probe of the
-virtualenv's *own* interpreter: a missing tree yields the create, an
-existing tree whose interpreter matches the requested one at
+virtualenv's *own* interpreter: a missing tree yields the create, an existing
+tree whose interpreter matches the requested one at
 ``major.minor`` is converged, and a mismatch yields a remove-then-create
 pair -- the deliberate step beyond the baseline, whose existence-only check
 makes a later ``python=`` change a silent no-op (upstream bug #2028). Only
 ``major.minor`` is compared, so a micro/patch bump of the base interpreter
-never recreates the tree.
+never recreates the tree. The script does not exercise the mismatch branch
+live because recreate only appears once a different ``python=`` is present;
+the rendering is covered by the unit tests.
 
-The script yields the *same* create request twice and the *same* removal
-request twice to show that idempotence across the two phases: the prepare
-phase plans both halves of each pair as changes (nothing is sent yet),
-while the apply phase runs the first and reports the second as a no-op,
-because the fresh per-step fact cache re-reads the probe against the
-updated state. Creating and then removing the same path makes the example
-*self-restoring*: it leaves the host as it found it, which matters because
-``run_examples.py`` sweeps every example over the same shared hosts.
+The script exercises every direction of the operation in one branch-free
+sequence, with each changing request repeated so the apply log shows the fresh
+per-step fact cache converging:
 
-Managing the virtualenv is also why no request here needs ``sudo``: the
-path is the SSH user's own writable ``/tmp/reemote-pip-venv-example`` tree on
-every family, so the create, the probe reads and the ``rm -rf`` removal all run
-unprivileged (creating under a root-owned parent such as
-``/usr/local/...`` would be the case for flagging the request
-``sudo=True``, or ``doas=True`` on the sudo-less Alpine host).
+* Create ``/tmp/reemote-pip-venv-example`` with ``python="python3"``, then its
+  no-op repeat.
+* Converge the existing tree with ``python=None``: omitting ``python`` skips
+  the interpreter version check, so the same tree is reported as unchanged.
+  (A *fresh* create always names ``python="python3"`` because the bare
+  ``python`` command is not installed on the demo hosts.)
+* Create ``/tmp/reemote-pip-venv-flags-example`` with ``site_packages=True``
+  and ``always_copy=True`` -- rendering ``python3 -m venv
+  --system-site-packages --copies <path>`` -- then its no-op repeat.
+* Remove each tree with ``present=False`` (the whole-tree ``rm -rf``) and
+  repeat each removal to show its no-op.
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
-one -- because ``python3 -m venv`` is spelled the same way on all three and the
-tree it writes belongs to the SSH user. Plan and log therefore show four lines
-per host instead of a ``[skipped: when guard ...]`` one.
+Creating and then removing both paths makes the example *self-restoring*: it
+leaves each host as it found it, which matters because the shared hosts are
+swept by every example. A cleanup deploy in a ``finally`` repeats the two
+removals as a safety net if the main deploy fails partway; a cleanup failure
+does not mask a main failure and exits non-zero after a successful run.
+
+Managing the virtualenv is also why no request here needs ``sudo``: both paths
+are under the SSH user's own writable ``/tmp``, so the create, the probe reads
+and the ``rm -rf`` removal all run unprivileged (creating under a root-owned
+parent such as ``/usr/local/...`` would be the case for flagging the request
+``sudo=True``).
+
+Every request carries ``when=is_ubuntu_or_redhat`` -- a stable module-level
+predicate reading the static ``host.family`` -- because ``provision_pip.py``
+provisions only the Ubuntu and RedHat hosts. Plan and log show
+``[skipped: when guard is_ubuntu_or_redhat]`` for Alpine hosts, which are never
+contacted.
 
 The stdlib branch has one real prerequisite per family: the stock
 ``ensurepip`` wheel that ``python3 -m venv`` bootstraps into the new
 environment is a separate package on Ubuntu (``python3-venv``) and Enterprise
-Linux (``python3-pip-wheel``) and folded into the interpreter itself on Alpine
-(``python3``), and without it ``venv`` produces a pip-less venv (or fails
-outright). So ``main`` first awaits the sibling ``provision_pip.py``'s
-``install_venv_packages`` -- the same idempotent per-family ``*.packages``
-deploys the package example's helper runs, one ``run`` per family group --
-before its own deploy reads any facts.
+Linux (``python3-pip-wheel``). The example assumes the supporting tooling is
+present: run the standalone ``provision_pip.py --inventory inventory.json
+--present True`` first. That helper installs ``python3-venv`` and
+``python3-virtualenv`` through ``apt.packages`` on Ubuntu and (after EPEL when
+needed) ``python3-pip-wheel`` and ``python3-virtualenv`` through ``dnf.packages``
+with ``enable_repos=("crb",)`` on RedHat. This example does not provision it
+and only imports utility functions from the helper.
 
 Run it with::
 
-    uv run python examples/modules/pip/pip_venv.py
+    uv run python examples/modules/pip/pip_venv.py --inventory inventory.json
 """
 
 import asyncio
@@ -97,116 +114,195 @@ from reemote import (
 )
 
 # The pip provisioning helper sits beside this script; add its directory to
-# sys.path so ``import provision_pip`` resolves whether the example is run
-# by path or imported by the offline example harness.
+# sys.path so ``import provision_pip`` resolves whether the example is run by
+# path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pip import install_venv_packages
+from provision_pip import SUPPORTED_FAMILIES, inventory_parser
 
-# The example virtualenv: its own /tmp path, so it never disturbs the
-# shared venv the sibling ``provision_pip.py`` maintains for the package
-# example. A module-level string, so the request kwargs stay hashable and
-# identical in the prepare and apply phases.
+# The example virtualenvs: their own /tmp paths, so a sweep never collides with
+# the sibling examples' paths. Module-level strings, so the request kwargs stay
+# hashable and identical in the prepare and apply phases.
 VENV_PATH = "/tmp/reemote-pip-venv-example"
+FLAGS_VENV_PATH = "/tmp/reemote-pip-venv-flags-example"
 
-# The base interpreter to reconcile against: naming one is what activates
-# the interpreter check -- the probe's answer for the existing tree is
-# compared with this interpreter's own version at major.minor.
+# The base interpreter to reconcile against: naming one activates the
+# interpreter check -- the probe's answer for the existing tree is compared
+# with this interpreter's own version at major.minor.
 PYTHON = "python3"
 
 
+def is_ubuntu_or_redhat(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
+
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, and stays a stable
+    module-level function so both deploy phases reach the same eligibility
+    decision. The Ubuntu and RedHat demo hosts are the ones ``provision_pip.py``
+    provisions with the stdlib venv ensurepip wheel; Alpine hosts are skipped
+    without being contacted.
+    """
+    return host.family in SUPPORTED_FAMILIES
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove both example virtualenvs again.
+
+    ``pip.venv`` removal is the whole-tree ``rm -rf``; it is idempotent (an
+    absent path plans no change) and stays guarded to the supported families,
+    so the shared host is left exactly as found even if the main deploy never
+    created either tree.
+    """
+    yield op(
+        pip.venv,
+        name="Remove the example venv",
+        path=VENV_PATH,
+        present=False,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        pip.venv,
+        name="Remove the flags example venv",
+        path=FLAGS_VENV_PATH,
+        present=False,
+        when=is_ubuntu_or_redhat,
+    )
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Create the venv -- twice, to show idempotence -- then remove it.
+    """Create, converge and remove both example virtualenvs.
 
     Branch-free, so the request sequence is identical in the prepare and
-    apply phases (a branch on a mutable fact would raise DeterminismError).
-    The first request creates whatever the ``_VirtualenvPython`` probe does
-    not find yet (``python3 -m venv <path>``); the second carries the same
-    arguments and is a no-op in the apply phase once the first tree reports
-    the requested interpreter at major.minor. The third removes the tree
-    again (``present=False``, the whole-tree ``rm -rf`` the baseline
-    delegates to ``files.directory``) and the fourth is its no-op repeat,
-    leaving the host as found so the shared-host example sweep is not
-    polluted.
-
-    The venv lives in the SSH user's own /tmp path on every family, so no
-    request needs elevation; creating under a root-owned parent would flag
-    them ``sudo=True`` (``doas=True`` on Alpine).
+    apply phases (a branch on a mutable fact would raise DeterminismError);
+    every request carries ``when=is_ubuntu_or_redhat``. The first pair creates
+    the default tree with ``python="python3"`` and repeats it to show the apply
+    phase's no-op; the next request converges the existing tree with
+    ``python=None`` (no interpreter check); the flags pair renders
+    ``--system-site-packages`` and ``--copies``; the removal pairs exercise the
+    whole-tree ``rm -rf`` and its no-op. Both paths leave removed, so the
+    shared host is left as found.
     """
     yield op(
         pip.venv,
         name="Create the example venv",
         path=VENV_PATH,
         python=PYTHON,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         pip.venv,
         name="Re-run create (no-op)",
         path=VENV_PATH,
         python=PYTHON,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         pip.venv,
-        name="Remove the example venv again",
+        name="Converge the existing venv without an interpreter check",
+        path=VENV_PATH,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        pip.venv,
+        name="Create the flags venv with site packages and copies",
+        path=FLAGS_VENV_PATH,
+        python=PYTHON,
+        site_packages=True,
+        always_copy=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        pip.venv,
+        name="Re-run flags create (no-op)",
+        path=FLAGS_VENV_PATH,
+        python=PYTHON,
+        site_packages=True,
+        always_copy=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        pip.venv,
+        name="Remove the example venv",
         path=VENV_PATH,
         present=False,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         pip.venv,
         name="Re-run removal (no-op)",
         path=VENV_PATH,
         present=False,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        pip.venv,
+        name="Remove the flags example venv",
+        path=FLAGS_VENV_PATH,
+        present=False,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        pip.venv,
+        name="Re-run flags removal (no-op)",
+        path=FLAGS_VENV_PATH,
+        present=False,
+        when=is_ubuntu_or_redhat,
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install the ensurepip wheel package the stdlib venv bootstrap needs,
-        # per family, before the deploy below creates the tree. Each half is the
-        # sibling helper's own idempotent ``*.packages`` deploy, so a host that
-        # already carries the wheel plans no change -- and the deploy runs on
-        # every family in the inventory rather than being guarded to one.
-        print("\n== Provisioning the venv wheel package (provision_pip.py) ==")
-        await install_venv_packages(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # guarded interpreter probe is read-only) so the plan reflects each
-        # host's real pre-deployment state; no command that mutates a host
-        # is sent. Nothing is guarded here, so every host of the inventory
-        # gets a plan line for every request.
+        # host's real pre-deployment state; no mutating command is sent.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+        if args.check:
+            return
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove both trees whatever happened above -- the shared host must
+            # come back exactly as the sweep found it (see cleanup()). A
+            # cleanup failure must not replace the deploy's own error: print it
+            # and exit non-zero only when the deploy itself succeeded.
+            print("\n== Cleaning up the example setup ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
-        # Python's own message already names the file and the reason, so
-        # print just that -- no host was contacted and there is no traceback
-        # worth showing.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
-        # The document parsed but did not match the inventory schema. The
-        # message names the offending entry by its list index, which is the
-        # whole report -- and it fails before any host is materialized.
+        # The document parsed but did not match the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        # The library already reports every host-level failure as a typed
-        # error whose message names the host and the failing command. Print
-        # that message -- no traceback -- and exit non-zero so the failure
-        # stays script-visible.
+        # The library reports every host-level failure as a typed error whose
+        # message names the host and the failing command. Print it and exit
+        # non-zero -- no traceback.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 

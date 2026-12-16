@@ -7,25 +7,26 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and
+   parse it as JSON -- an inventory is just a list of dictionaries, which is exactly
+   what JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Probe every RedHat-family host, control-side, for the PostgreSQL module
-   streams it actually offers: one read-only ``gather_action`` + ``Shell``
-   listing, elevated and non-interactive, ahead of the deploy (see
+   streams it actually offers: one ``gather_action`` + ``Shell`` listing,
+   elevated and non-interactive, ahead of the deploy (see
    ``examples/actions/deploy_action_deploy.py``).
 3. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-4. Run the prepare phase to get a plan, and the apply phase to execute it.
+4. Run the prepare phase to get a plan (``--check`` stops after the plan), and the
+   apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
 asyncssh connection from its ``connection`` data, gathers facts and runs commands for
 real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
+the file named by ``--inventory`` (e.g. ``inventory.json``); edit it to target your
 machines.
 
 ``run`` is a coroutine (both phases are async), so ``main`` is async and
@@ -50,7 +51,9 @@ imported yet: only root can import it, and an unprivileged listing stalls on
 that very ``Is this ok [y/N]`` prompt over a non-interactive SSH session (a
 CentOS 9 host with the kubernetes repo behaves exactly so). Root plus ``-y``
 imports the key and reaches the table; the listing itself changes no package
-state.
+state. Because ``--check`` returns only after this probe, check mode can still
+import such a missing vendor GPG key -- the probe's only possible host change;
+the dry plan itself sends no mutating command.
 
 ``dnf.module`` manages a dnf *application stream*: with ``enabled=True`` (the
 default) it enables ``module:stream`` (``dnf module enable -y <module>:<stream>``),
@@ -67,7 +70,18 @@ The script yields the *same* enable request twice to show that idempotence acros
 the two phases: the prepare phase plans both as changes (nothing is enabled yet,
 so both compare against the same pre-deployment state), while the apply phase
 enables on the first and reports the second as a no-op, because the fresh
-per-step fact cache now sees the stream the first step enabled.
+per-step fact cache now sees the stream the first step enabled. After the
+enable pair the script yields the disable request twice (``enabled=False``):
+the first disables the module and the second is a no-op because
+``DnfDisabledModules`` now lists it. That leaves the module disabled rather
+than in its original unconfigured state, so a cleanup pass in a ``finally``
+runs ``dnf module reset postgresql`` on the probed hosts -- restoring the
+default -- and is skipped under ``--check``.
+
+The example assumes ``dnf`` is already present on the RedHat hosts (run the
+standalone ``provision_dnf.py --inventory inventory.json --present True``
+first -- an explicit no-op on RedHat); it does not provision the software
+itself.
 
 Enabling a stream writes dnf's module state under ``/etc`` and the rpm
 database, so the request is flagged ``sudo=True`` and the driver elevates its
@@ -79,37 +93,41 @@ the currently-active stream are installed, so remove those packages (or run
 Every request also carries ``when=has_postgresql_stream``, the declarative
 eligibility guard (see ``examples/demonstrations/composition/composed_when_guard.py``).
 The predicate combines two inputs that are stable across the deploy:
-``host.family`` -- static inventory data, set by the ``\"family\"`` key of the
+``host.family`` -- static inventory data, set by the ``"family"`` key of the
 inventory entry, since dnf only exists in the ``"RedHat"`` family -- and the
 per-host probe table, which ``main`` fills once *before* the first phase and
 never touches during either one. The driver skips a rejected request without
 materializing it, so on the skipped hosts neither the commands nor the
 ``DnfEnabledModules`` fact behind them run, and plan and log render the step
 as ``[skipped: when guard has_postgresql_stream]`` in its lockstep slot. The
-shared ``inventory.json`` holds RedHat hosts alongside hosts in other
-families, so the run visibly enables the stream on RedHat hosts that offer
-one, skips an EL10-style host whose listing came back empty, and skips every
-non-RedHat host.
+shared inventory holds RedHat-family hosts alongside hosts in other families,
+so the run visibly enables and then disables the stream on RedHat hosts that
+offer one, skips an EL10-style host whose listing came back empty, and skips
+every non-RedHat host.
 
 Run it with::
 
-    uv run python examples/modules/dnf/dnf_module.py
+    uv run python examples/modules/dnf/dnf_module.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
+    Command,
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OpContext,
     OperationRequest,
     PrivilegeError,
     Shell,
+    StringCommand,
     dnf,
     format_log,
     format_plan,
@@ -118,6 +136,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The dnf provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_dnf`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_dnf import inventory_parser
 
 # The module whose stream is enabled, and the stream the CentOS 9 baseline
 # documented. Shared by both requests below so they carry identical operation
@@ -131,6 +157,10 @@ POSTGRESQL_STREAM = "16"
 #: modular metadata (EL10) exits non-zero with an empty table, which parses
 #: as no streams.
 MODULE_LIST_COMMAND = f"dnf -y module list {POSTGRESQL_MODULE}"
+
+#: Demo-side cleanup command: ``dnf.module`` has no reset direction, so the
+#: cleanup operation below restores the unconfigured default with this command.
+POSTGRESQL_RESET_COMMAND = f"dnf -y module reset {POSTGRESQL_MODULE}"
 
 #: The probe's outcome, frozen by ``main`` before either deploy phase: host
 #: name -> the ``(module, stream)`` pair to enable. Empty at import (the
@@ -191,8 +221,26 @@ def pick_stream(streams: tuple[str, ...]) -> str | None:
     return max(streams, key=_stream_version)
 
 
+async def reset_postgresql_module(
+    ctx: OpContext, **kwargs: Any
+) -> AsyncGenerator[Command]:
+    """Reset the PostgreSQL module to its unconfigured default.
+
+    ``dnf.module`` has no reset direction (it only enables or disables a
+    stream), so the example's cleanup uses this demo-side operation to run
+    ``dnf -y module reset postgresql``. It is guarded by
+    ``when=has_postgresql_stream`` in :func:`cleanup`, so a host without modular
+    metadata (EL10) is skipped.
+    """
+    ctx.changed = True
+    ctx.reason = (
+        f"will reset the {POSTGRESQL_MODULE} module to its unconfigured default"
+    )
+    yield StringCommand(POSTGRESQL_RESET_COMMAND)
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Enable the host's probed PostgreSQL stream -- twice, to show idempotence.
+    """Enable the host's probed stream twice, then disable the module twice.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError),
@@ -203,8 +251,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     skipped still builds the documented default request, which the guard then
     rejects without materializing it.
 
-    Enabling a stream writes dnf's module state, so both requests are
-    flagged ``sudo=True`` and the driver elevates their command over SSH.
+    The enable pair covers both idempotence (the repeat is a no-op once the
+    stream is enabled) and the ``enabled=True`` direction; the disable pair
+    covers the ``enabled=False`` direction and its idempotence. Writing dnf's
+    module state needs root, so all four requests are flagged ``sudo=True`` and
+    the driver elevates their commands over SSH.
     """
     module, stream = STREAMS.get(host.name, (POSTGRESQL_MODULE, POSTGRESQL_STREAM))
     yield op(
@@ -223,21 +274,60 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sudo=True,
         when=has_postgresql_stream,
     )
+    yield op(
+        dnf.module,
+        name=f"Disable {module} module",
+        module=module,
+        enabled=False,
+        sudo=True,
+        when=has_postgresql_stream,
+    )
+    yield op(
+        dnf.module,
+        name=f"Re-disable {module} module (no-op)",
+        module=module,
+        enabled=False,
+        sudo=True,
+        when=has_postgresql_stream,
+    )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Reset the probed PostgreSQL module to its unconfigured default.
+
+    ``dnf.module`` has no reset direction, so this uses the demo-side
+    :func:`reset_postgresql_module` operation. The ``when`` guard restricts it
+    to hosts whose probe found PostgreSQL streams, so an EL10 host without
+    modular metadata is skipped rather than failed.
+    """
+    yield op(
+        reset_postgresql_module,
+        name="Reset the PostgreSQL module",
+        sudo=True,
+        when=has_postgresql_stream,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Control-side probe (step 2): one read-only, elevated shell per
-        # RedHat host, awaited before either deploy phase. The action fan-out
-        # has no ``when``, so the family filter is a host-list filter:
+        # Control-side probe (step 2): one elevated listing shell per RedHat
+        # host, awaited before either deploy phase. The action fan-out has no
+        # ``when``, so the family filter is a host-list filter:
         # non-RedHat hosts are never contacted here, only skipped by the
         # deploy guard. ``gather_action`` closes the connections it opened;
-        # ``run`` below re-connects its own hosts.
+        # ``run`` below re-connects its own hosts. Clear any probe entries
+        # left by an earlier in-process run so a host that no longer offers a
+        # stream cannot keep a stale guard entry.
+        STREAMS.clear()
         redhat_entries = [entry for entry in inventory if entry["family"] == "RedHat"]
         if redhat_entries:
             probe_hosts = [Host.from_inventory(entry) for entry in redhat_entries]
@@ -259,19 +349,38 @@ async def main() -> None:
                 print(f"{entry['host']}: {POSTGRESQL_MODULE}:{stream}")
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
-        # so the plan reflects each host's real pre-deployment state; no command
-        # that mutates a host is sent. A request the ``when`` guard rejects is
+        # so the plan reflects each host's real pre-deployment state; the deploy
+        # sends no command that mutates a host (the probe above has already run).
+        # A request the ``when`` guard rejects is
         # planned as [skipped: when guard has_postgresql_stream] without
         # materializing it, so its fact is not read on that host either.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Reset the module whatever happened above -- the shared hosts must
+            # come back as the sweep found them (see cleanup()). A cleanup
+            # failure must not replace the run's own error: print it and exit
+            # non-zero only when the run itself succeeded.
+            print("\n== Cleaning up the PostgreSQL module state ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

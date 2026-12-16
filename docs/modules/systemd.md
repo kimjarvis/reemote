@@ -2,7 +2,7 @@
 
 The `systemd` module is reemote's canonical home for systemd — `systemctl` unit
 state and enabled facts, manager, target and unit-file facts, and operations for
-services, drop-ins, daemon reloads and unit management. It does not install
+services, timers, drop-ins, daemon reloads and unit management. It does not install
 systemd or drive a non-systemd init system; use [`openrc`](openrc.md) on Alpine
 and package-manager operations for installation.
 
@@ -17,13 +17,16 @@ the relocated `SystemdServiceState`.
 
 Beyond the two the baseline ports (`SystemdStatus`/`SystemdEnabled` facts and the
 `service`/`daemon_reload` operations), the namespace adds eight original facts
-and six original operations. Manager-oriented `systemctl` facts and operations
+and seven original operations. Manager-oriented `systemctl` facts and operations
 accept `user_mode`/`machine`/`user_name` to target the per-user manager, a named
 machine, or a specific user's session. `global_scope=True` is deliberately
 narrower: it is supported only by the `SystemdServiceEnabled` and
 `SystemdUnitFiles` unit-file facts, and by the `enable`, `disable`, `mask`,
-`unmask`, `preset` and `preset-all` unit-file actions. It cannot be combined
-with `user_mode`, `machine` or `user_name`.
+`unmask`, `preset` and `preset-all` unit-file actions. The file-based `dropin`
+and `timer` operations also accept `global_scope=True`, but only to manage
+`/etc/systemd/user/` files without chaining a manager reload; `tmpfiles` and
+`sysusers` reject it. It cannot be combined with `user_mode`, `machine` or
+`user_name`.
 
 `SystemdUnitStatus` is the full companion to `SystemdUnitProperties`: it returns
 every `systemctl show` property as a raw string, preserving multiline `Exec*`
@@ -55,14 +58,18 @@ reconcile exactly the half the operator declared. With `global_scope=True`,
 restart, reload, daemon-reload, reset-failed, `now` and `sleep` options must be
 left unset.
 
-The three file-based operations (`dropin`/`tmpfiles`/`sysusers`) write root-owned
-`/etc/...` paths through an unprivileged spool transfer followed by an elevated
-install (the `dnf.repo` pattern), and need `sudo=True`. `dropin(global_scope=True)`
-manages `/etc/systemd/user/<unit>.d/` as a file-only change: it cannot chain a
-manager reload or restart, or combine global scope with `user_mode`, `machine`
-or `user_name`, so the drop-in takes effect on a later user-manager reload or
-login. `tmpfiles` and `sysusers` are system-scope only and reject
-`global_scope=True`.
+The four file-based operations (`dropin`/`tmpfiles`/`sysusers`/`timer`) write
+root-owned `/etc/...` paths through an unprivileged spool transfer followed by
+an elevated install (the `dnf.repo` pattern), and need `sudo=True`. `timer`
+renders a `.timer` unit file from typed `on_calendar` (one expression or a
+tuple rendered as repeated `OnCalendar=` lines) and `persistent` (`Persistent=true`
+or `false`) fields, with an optional `description`; a bare unit name gains
+`.timer` and other unit suffixes are rejected. `dropin(global_scope=True)` and
+`timer(global_scope=True)` manage `/etc/systemd/user/` as file-only changes:
+they cannot chain a manager reload (or restart, for a drop-in), or combine
+global scope with `user_mode`, `machine` or `user_name`, so the change takes
+effect on a later user-manager reload or login. `tmpfiles` and `sysusers` are
+system-scope only and reject `global_scope=True`.
 Per-user manager config file management is a `files.edit` recipe instead. Their
 file-name parameter is `filename`, not `name`: `name` is a reserved `op`
 meta-parameter consumed by the driver and never forwarded to the operation.
@@ -97,5 +104,6 @@ meta-parameter consumed by the driver and never forwarded to the operation.
         - reset_failed
         - service
         - sysusers
+        - timer
         - tmpfiles
         - unit_name

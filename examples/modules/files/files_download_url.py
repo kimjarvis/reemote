@@ -61,7 +61,9 @@ digest that would rot; add it in production from the vendor's published value.
 
 The script downloads both artifacts, then runs the very same deploy a second
 time: the first run writes, the second reports no change on every host (the
-fetched content now equals what ``FileContents`` reads back).
+fetched content now equals what ``FileContents`` reads back). A cleanup pass
+then removes both files and the demo directory so the shared host is left as
+found.
 
 No ``when`` guard is carried here, and the elevation is family-aware: a stock
 Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
@@ -72,12 +74,17 @@ are family-neutral shell text, so the same deploy runs on every host in the
 inventory, and plan and log show a real command (or "no change") in each host's
 lockstep slot instead of a ``[skipped: when guard ...]`` line.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses ``files.download_url``, ``files.file`` and ``files.directory``
+and does not provision anything itself. The inventory path is given by
+``--inventory`` (e.g. ``inventory.json``); edit that file to target your
+machines. ``--check`` stops after the dry plan; a real run applies both passes
+and then removes the downloaded artifacts in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_download_url.py
+    uv run python examples/modules/files/files_download_url.py --inventory inventory.json
 """
 
 import asyncio
@@ -101,16 +108,25 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
+
 # The two Docker CE artifacts the role pulls from download.docker.com. Both are
 # text -- the .repo stanza and the ASCII-armored GPG key -- so both install
 # through files.download_url. The URLs are plain hashable strs, equal across
 # phases. The destinations are a neutral demo directory -- not the
 # RedHat-only /etc/yum.repos.d and /etc/pki/rpm-gpg -- so the same deploy
 # runs on every family; point them at the real paths on your own hosts.
+DEMO_DIR = "/etc/reemote-download-demo"
 REPO_URL = "https://download.docker.com/linux/centos/docker-ce.repo"
-REPO_DEST = "/etc/reemote-download-demo/docker-ce.repo"
+REPO_DEST = f"{DEMO_DIR}/docker-ce.repo"
 KEY_URL = "https://download.docker.com/linux/centos/gpg"
-KEY_DEST = "/etc/reemote-download-demo/RPM-GPG-KEY-DOCKER"
+KEY_DEST = f"{DEMO_DIR}/RPM-GPG-KEY-DOCKER"
 
 
 # The escalation tool per OS family: the elevated half needs root, but a
@@ -159,11 +175,41 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the downloaded artifacts and the demo directory."""
+    become = privilege_kwargs(host.family)
+    yield op(
+        files.file,
+        name="Remove Docker CE repo (cleanup)",
+        path=REPO_DEST,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.file,
+        name="Remove Docker CE GPG key (cleanup)",
+        path=KEY_DEST,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.directory,
+        name="Remove demo download dir (cleanup)",
+        path=DEMO_DIR,
+        present=False,
+        **become,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Dry run: the plan materializes against pre-deployment state. The
@@ -172,19 +218,33 @@ async def main() -> None:
         print("== Plan: download Docker CE repo + key (--dry) ==")
         print(format_plan(plans))
 
-        # First real run: fetch control-side, spool + install on every host
-        # whose destination content differs.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: download Docker CE repo + key (first run) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Second run of the SAME deploy: FileContents now reads back what the
-        # first run installed, so every request reports no change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: download Docker CE repo + key (second run, no-op) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # First real run: fetch control-side, spool + install on every host
+            # whose destination content differs.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: download Docker CE repo + key (first run) ==")
+            assert report is not None
+            print(format_log(report))
+
+            # Second run of the SAME deploy: FileContents now reads back what the
+            # first run installed, so every request reports no change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: download Docker CE repo + key (second run, no-op) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up downloaded artifacts ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing/unreadable/not valid JSON, or the
         # control-side fetch failed (an unreachable URL or a non-2xx response

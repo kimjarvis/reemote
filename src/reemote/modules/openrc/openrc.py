@@ -112,7 +112,7 @@ class OpenrcConfigFile:
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/openrc/openrc_config.py``.
+        Examples can be found in ``examples/modules/openrc/openrc_openrc_config_file.py``.
     """
 
     # The raw-content fact of this namespace (the ``ApkRepositoriesFile``/

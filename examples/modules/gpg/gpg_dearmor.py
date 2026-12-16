@@ -7,15 +7,17 @@ This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
 (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, none of them guarded by a ``when`` predicate, so every host in
-   the inventory runs the same three requests.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+   the inventory runs the same requests.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan), then remove the example's own artifacts
+   in a ``cleanup`` deploy from a ``finally``.
 
 ``gpg.dearmor`` converts an armored key file to binary keyring form with
 ``gpg --batch --yes --dearmor``. Both ``src`` and ``dest`` are paths on the
@@ -32,41 +34,45 @@ The armored source must already exist on the target, so the deploy opens
 with a ``files.put`` request that uploads a real public key -- the Docker
 CE release signing key for CentOS/rpm, embedded as a module-level stream
 below -- to a ``/tmp`` spool path. Transfers always ride scp as the login
-user (never elevated), so the spool must be login-writable; the dearmor
-request then converts it into ``/etc/apt/keyrings/`` elevated (``sudo`` on
-the Ubuntu and RedHat hosts, ``doas`` on the Alpine one). That makes the
-example self-contained: the dearmor always finds a valid
-armored file to convert. The ``--yes`` overwrites an existing output
-(``--batch`` alone would refuse), so the stateless conversion converges
-on repeated sweeps by itself; a ``files.file`` request with
-``present=False`` still clears any stale ``dest`` first, demonstrating
-the explicit-removal primitive alongside it.
+user (never elevated), so the spool must be login-writable. The example
+exercises both privilege shapes of the operation: an elevated conversion
+into ``/etc/apt/keyrings/reemote-demo.gpg`` (repeated once to show the
+stateless overwrite), and an unprivileged conversion into
+``/tmp/reemote-gpg-dearmor-demo/reemote-demo.gpg`` under the login user's
+own writable tree. The ``--yes`` overwrites an existing output (``--batch``
+alone would refuse), so the stateless conversion converges on repeated
+sweeps by itself; a ``files.file`` request with ``present=False`` still
+clears any stale elevated ``dest`` first, demonstrating the
+explicit-removal primitive alongside it.
 
-Both the stale-``dest`` cleanup (``rm``) and the dearmor's output write target
-``/etc/apt/keyrings/``, a directory only APT-based distros ship out of the box
--- but the dearmor's ``sh -c`` creates the destination's parent first and both
-requests run elevated, so the conversion applies on every family in the demo
-inventory. The dry-run plan and the pytest suite pass regardless, and
-``gpg.import_key`` (root's keychain, not ``/etc``) needs no such directory at
-all.
+Both the stale-``dest`` cleanup (``rm``) and the elevated dearmor output
+target ``/etc/apt/keyrings/``, a directory only APT-based distros ship out of
+the box -- but the dearmor's ``sh -c`` creates the destination's parent first
+and both requests run elevated, so the conversion applies on every family in
+the demo inventory. The unprivileged conversion writes to the login user's
+own ``/tmp`` directory, which every family allows.
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
-one -- so plan and log show a line per host instead of a
+No request carries a ``when`` guard: the deploy runs on every host the
+inventory holds -- the Alpine hosts, both RedHat hosts and the Ubuntu hosts --
+so plan and log show a line per host instead of a
 ``[skipped: when guard ...]`` one. What differs per family is the escalator:
-the Alpine demo host ships no ``sudo`` binary at all, so its elevated gpg
+the Alpine demo hosts ship no ``sudo`` binary at all, so their elevated gpg
 commands need the driver's passwordless ``doas -n``, while the Ubuntu and
 RedHat hosts elevate through ``sudo``; the deploy reads the choice from the
-host's static ``family``. gpg is not part of the Alpine base image, so
-``main`` first awaits ``provision_gpg`` from the sibling ``provision_gpg.py``,
-which installs the family's own package (``gnupg`` via ``apt.packages``,
-``gnupg2`` via ``dnf.packages``, ``gnupg`` via ``apk.packages``)
-idempotently. The inventory is read from ``inventory.json`` in the current
-working directory; edit it there to target your machines.
+host's static ``family``.
+
+This example assumes gpg is already provisioned on every host: run the
+standalone ``provision_gpg.py --inventory inventory.json --present True``
+first. It does not provision gpg itself -- it only imports the shared
+``inventory_parser`` utility from the helper.
+
+The ``cleanup`` deploy removes the uploaded spool, the elevated keyring and
+the unprivileged destination directory; every request is idempotent, so the
+host is left clean even after a partial failure.
 
 Run it with::
 
-    uv run python examples/modules/gpg/gpg_dearmor.py
+    uv run python examples/modules/gpg/gpg_dearmor.py --inventory inventory.json
 """
 
 import asyncio
@@ -98,19 +104,22 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_gpg import provision_gpg
+from provision_gpg import inventory_parser
 
-# The login-writable spool path the armored key is uploaded to, and the
-# binary keyring to write under /etc/apt/keyrings. The files.put transfer
-# rides scp as the login user (never elevated), so src must be writable by
-# that user; the dearmor request itself moves no bytes over the connection.
+# The login-writable spool path the armored key is uploaded to, the elevated
+# binary keyring under /etc/apt/keyrings and the unprivileged destination
+# under /tmp. The files.put transfer rides scp as the login user (never
+# elevated), so src must be writable by that user; the dearmor requests
+# themselves move no bytes over the connection.
 SRC = "/tmp/reemote-demo.asc"
 DEST = "/etc/apt/keyrings/reemote-demo.gpg"
+TMP_DIR = "/tmp/reemote-gpg-dearmor-demo"
+TMP_DEST = f"{TMP_DIR}/reemote-demo.gpg"
 
 # The key content, as ONE module-level stream: OperationRequest compares the
 # IO object by identity, so both phases must pass the same object (a stream
 # built inside the generator would trip the determinism guard). Real armored
-# bytes: the Docker CE release signing key for CentOS.
+# bytes: the Docker CE release signing key for CentOS/rpm.
 GPG_KEY = io.BytesIO(
     b"-----BEGIN PGP PUBLIC KEY BLOCK-----\n"
     b"\n"
@@ -142,6 +151,7 @@ GPG_KEY = io.BytesIO(
     b"-----END PGP PUBLIC KEY BLOCK-----\n"
 )
 
+
 def is_alpine(host: Host) -> bool:
     """Whether the host escalates with ``doas`` rather than ``sudo``.
 
@@ -151,21 +161,21 @@ def is_alpine(host: Host) -> bool:
     ``when`` guard -- no request is skipped on any host -- but the escalator
     choice: the Alpine demo host ships no ``sudo`` binary at all, so its
     elevated gpg commands need the driver's passwordless ``doas -n``, while
-    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
-    ``gpg`` there in the first place is picked the same way, per family, in
-    ``provision_gpg.py``.
+    the Ubuntu and RedHat hosts elevate through ``sudo``.
     """
     return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Upload the armored key, then dearmor it into a binary keyring.
+    """Upload the armored key, then dearmor it into binary keyrings.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases. The upload spools to login-writable ``/tmp`` (transfers
-    are never elevated); the dearmor writes under ``/etc/apt/keyrings/``
-    and runs elevated -- ``doas`` on Alpine, ``sudo`` on the other two
-    families, read from the host's static ``family`` above.
+    are never elevated); the elevated dearmor writes under
+    ``/etc/apt/keyrings/`` and runs through ``doas`` on Alpine or ``sudo`` on
+    the other two families, read from the host's static ``family`` above.
+    The second, unprivileged dearmor writes into the login user's own
+    ``/tmp`` directory and exercises the default (no escalation) request.
     """
     doas = is_alpine(host)
     yield op(
@@ -190,20 +200,61 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sudo=not doas,
         doas=doas,
     )
+    yield op(
+        gpg.dearmor,
+        name="Dearmor demo GPG key (again, overwrite)",
+        src=SRC,
+        dest=DEST,
+        sudo=not doas,
+        doas=doas,
+    )
+    yield op(
+        gpg.dearmor,
+        name="Dearmor demo GPG key into the login user's /tmp tree",
+        src=SRC,
+        dest=TMP_DEST,
+    )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the spool, the elevated keyring and the /tmp destination tree.
+
+    Every request is idempotent, so the shared host is left exactly as found
+    even if the main run failed before removing its own artifacts.
+    """
+    doas = is_alpine(host)
+    yield op(
+        files.file,
+        name="Remove the uploaded armored key",
+        path=SRC,
+        present=False,
+    )
+    yield op(
+        files.file,
+        name="Remove the elevated keyring",
+        path=DEST,
+        present=False,
+        sudo=not doas,
+        doas=doas,
+    )
+    yield op(
+        files.directory,
+        name="Remove the unprivileged dearmor directory",
+        path=TMP_DIR,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install gpg on every host of the three families before anything
-        # below reads or mutates gpg state, so the example runs even on the
-        # Alpine host, whose base image ships no gpg (see provision_gpg.py).
-        print("\n== Provisioning gpg (provision_gpg.py) ==")
-        await provision_gpg(inventory)
 
         # --dry: prepare phase only. The operation reads no fact (it is
         # stateless), so the plan always shows the conversion as a change;
@@ -212,11 +263,25 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the dearmor demo artifacts ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

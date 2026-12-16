@@ -554,7 +554,7 @@ class GitRemoteBranchCommit:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    HostConnectionError
     ```
 
     Examples:
@@ -571,7 +571,8 @@ class GitRemoteBranchCommit:
     # ``branch`` defaults to ``None``, which asks for the remote's ``HEAD``;
     # a falsy branch (``None`` or ``""``) takes that default, exactly like
     # The baseline truthiness check. A missing repository directory (the
-    # ``! test -d`` guard), an unreachable remote or an unknown branch
+    # ``! test -d`` guard), a missing ``git`` (its exit 127 masked by the
+    # pipeline into ``head -n1``), an unreachable remote or an unknown branch
     # (``2>/dev/null``) reads as ``None``, as does a first column that is
     # not a full digest. The repo path, remote name and ref are
     # ``shlex``-quoted -- a deliberate deviation from the baseline, which

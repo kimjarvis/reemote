@@ -7,23 +7,29 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory -- an
-   inventory is just a list of dictionaries, each holding a host's name plus its SSH
-   ``connection`` information (address, username and client key), which is exactly what
-   JSON expresses -- and validate it up front with ``validate_inventory``, so a
-   malformed file fails with an ``InventoryError`` naming the offending entry before any
-   host is materialized or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each holding a
+   host's name plus its SSH ``connection`` information (address, username and client
+   key), which is exactly what JSON expresses -- and validate it up front with
+   ``validate_inventory``, so a malformed file fails with an ``InventoryError`` naming
+   the offending entry before any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan without touching any host).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
 asyncssh connection from its ``connection`` data, gathers facts and runs commands for
-real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+real, and ``run`` closes those connections when it finishes. The inventory is read
+from the file named by ``--inventory`` (e.g. ``inventory.json``); edit that file to
+target your machines.
+
+The example assumes the module's supporting software is already provisioned with
+``provision_apt.py --inventory inventory.json --present True``; it does not
+provision it itself. ``--check`` (``-c``) stops after the dry plan without touching
+any host.
 
 ``run`` is a coroutine (both phases are async), so ``main`` is async and
 driven by ``asyncio.run``.
@@ -55,8 +61,8 @@ installs the line on the first and reports the second as a no-op, because
 the fresh per-step fact cache now sees the file the first step wrote. A
 third request then removes the line again (``present=False``), so the
 example is *self-restoring*: it leaves the host's apt sources as it found
-them. That matters because ``run_examples.py`` sweeps every example over the
-same shared hosts -- the Canonical partner archive is unreachable from the
+them. That matters because the shared-host example sweep runs every example
+over the same hosts -- the Canonical partner archive is unreachable from the
 demo Ubuntu host, so leaving it configured makes every later ``apt-get
 update`` (the ``apt_update.py`` example) stall on connection timeouts and
 emit a warning. The add-then-remove cycle keeps the sweep clean and fast.
@@ -86,13 +92,13 @@ driver skips a rejected request without materializing it -- neither the
 spool-and-install pair nor the ``AptSources`` and ``AptSourcesFile`` facts
 behind it runs on a non-Ubuntu host, whose package manager would never read
 the apt sources -- and plan and log render
-``[skipped: when guard is_ubuntu]``. The shared ``inventory.json`` holds one
-host in the ``"Ubuntu"`` family alongside hosts in other families, so each run
-rewrites the sources on the Ubuntu host and skips every other one.
+``[skipped: when guard is_ubuntu]``. The inventory file holds hosts in the
+``"Ubuntu"`` family alongside hosts in other families, so each run rewrites the
+sources on the Ubuntu hosts and skips every other one.
 
 Run it with::
 
-    uv run python examples/modules/apt/apt_repo.py
+    uv run python examples/modules/apt/apt_repo.py --inventory inventory.json
 """
 
 import asyncio
@@ -116,6 +122,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The apt provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_apt`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_apt import inventory_parser
+
 # The source line to add: the Canonical partner repository for Ubuntu
 # noble, managed in its own /etc/apt/sources.list.d/canonical-partner.list.
 # Shared by the add requests below so they carry identical operation kwargs
@@ -124,7 +138,6 @@ PARTNER_REPO = {
     "src": "deb http://archive.canonical.com/ubuntu noble partner",
     "filename": "canonical-partner",
 }
-
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -191,11 +204,15 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
@@ -206,6 +223,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)

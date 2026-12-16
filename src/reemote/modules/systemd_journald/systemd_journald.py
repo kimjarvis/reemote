@@ -584,7 +584,9 @@ async def persistent(
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/systemd_journald/systemd_journald_persistent.py``.
+        Examples can be found in
+        ``examples/modules/systemd_journald/systemd_journald_persistent.py`` and
+        ``examples/modules/systemd_journald/systemd_journald_persistent_disable.py``.
     """
 
     # A reemote original. Both halves are fact-gated: the directory's exact

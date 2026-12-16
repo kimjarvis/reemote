@@ -6,8 +6,8 @@
 This is a *usage* example, not part of the library. It shows the ``env``
 meta-parameter -- an operation's counterpart of the ``env`` keyword the
 ``Shell``/``Script`` actions take, and the equivalent of Ansible's task-level
-``environment:``. The scenario is the one a proxied host hits immediately: a
-Zabbix agent has to be installed from a third-party repository, and neither the
+``environment:``. The scenario is the one a proxied host hits immediately:
+nginx has to be installed from a third-party repository, and neither the
 repository refresh nor the install can reach the internet directly. Every
 ``apt`` command the deploy runs therefore needs the proxy variables in its own
 environment.
@@ -22,7 +22,7 @@ mapping was built in. A name or value that is not a ``str`` is refused at the
 call site, because the value is spliced into a shell word.
 
 The prefix sits **innermost**, inside ``doas``/``sudo``/``su``:
-``sudo env http_proxy=... apt-get install -y zabbix-agent``. That placement is
+``sudo env http_proxy=... apt-get install -y nginx``. That placement is
 the whole point. `sudo` drops the caller's environment by policy, so a prefix
 applied *outside* the escalation would be reset before apt ran; inside it, the
 variables belong to the command that needs them.
@@ -101,7 +101,7 @@ APT_PROXY = (
     ("no_proxy", "localhost,127.0.0.1"),
 )
 
-ZABBIX_REPO = "deb http://repo.zabbix.com/zabbix/7.0/ubuntu noble main"
+NGINX_REPO = "deb http://nginx.org/packages/ubuntu noble nginx"
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -134,30 +134,30 @@ def one_per_family(entries: list[dict]) -> list[dict]:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Add the Zabbix repository and install the agent, both through the proxy.
+    """Add the nginx repository and install nginx, both through the proxy.
 
     ``apt.repo`` is the spool-and-install write family, so one request yields
     three descriptors: the sources file uploaded to a ``/tmp`` spool (a
     transfer, no environment), the elevated install (a shell, so the prefix
     rides on it), and the index refresh ``update_cache=True`` appends after the
-    write. ``apt.packages`` then installs the agent with the same environment,
+    write. ``apt.packages`` then installs nginx with the same environment,
     and the final request deliberately carries **no** ``env`` -- an unrelated
     package fetched from the already-cached archive needs no proxy, and its log
     line shows the difference.
     """
     yield op(
         apt.repo,
-        name="Add the Zabbix repository",
-        src=ZABBIX_REPO,
-        filename="zabbix",
+        name="Add the nginx repository",
+        src=NGINX_REPO,
+        filename="nginx",
         update_cache=True,
         sudo=True,
         env=APT_PROXY,
     )
     yield op(
         apt.packages,
-        name="Install zabbix-agent",
-        packages=("zabbix-agent",),
+        name="Install nginx",
+        packages=("nginx",),
         sudo=True,
         env=APT_PROXY,
     )
@@ -235,7 +235,7 @@ async def main() -> None:
     # The request stores the pairs sorted, so the prefix follows that order.
     proxy = " ".join(f"{key}={value}" for key, value in sorted(APT_PROXY))
     # Only the Ubuntu host runs anything: its three proxied commands (the
-    # spooled sources install, the index refresh, the agent install), the
+    # spooled sources install, the index refresh, the nginx install), the
     # sources upload that precedes them and the unproxied curl install. The
     # RedHat and Alpine hosts skip the deploy, so they contribute none -- and
     # since the roster was reduced to one host per family, neither count moves

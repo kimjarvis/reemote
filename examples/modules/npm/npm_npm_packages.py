@@ -6,14 +6,13 @@
 This is a *usage* example, not part of the library. Like
 ``examples/modules/apt/apt_apt_packages.py``, it reads a single **fact** directly over
 the *real SSH transport* (asyncssh) instead of driving the two-phase execution model --
-the target hosts are not hard-coded: the inventory comes from ``inventory.json`` in the
-current working directory:
+the target hosts are not hard-coded: read the inventory file named by
+``--inventory`` (for example ``--inventory inventory.json``):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Parse the inventory as JSON -- an inventory is just a list of dictionaries,
+   which is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -23,17 +22,20 @@ current working directory:
    inventory data -- ``host.family`` -- and the fact is gathered on the hosts
    that pass it. ``gather_fact`` itself takes no ``when`` parameter, so the
    predicate filters the host list before the fan-out -- the direct equivalent
-   of a driver-side skip. The shared ``inventory.json`` holds one host in the
-   ``"Ubuntu"`` family and two in the ``"RedHat"`` family alongside one in
-   ``"Alpine"``, so the run prints the three deb/rpm results plus a
+   of a driver-side skip. The shared inventory holds Ubuntu and RedHat hosts
+   alongside ``"Alpine"`` hosts, so the run prints the deb/rpm results plus a
    ``== Skipped (when guard is_ubuntu_or_redhat): ... ==`` line naming the
-   Alpine host.
+   Alpine hosts.
 4. Gather ``NpmPackages`` on the guarded hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a host-name-keyed
    mapping -- then print each host's list of ``NpmPackageInfo`` entries (a
    ``name`` plus the ``version`` npm reports) with ``json.dumps(...,
-   indent=2)``.
+   indent=2)``. The script gathers the fact four times to exercise every scope
+   and command option: the default global tree, an absent project directory, an
+   absent relocated prefix, and an explicit ``executable``/``registry`` pair.
+   All four are read-only: the absent directory and prefix answer ``[]``, and the
+   explicit npm binary and registry are the host's own defaults.
 
 ``NpmPackages`` runs ``npm ls -g --depth=0 --json`` and walks the top-level
 ``dependencies`` map of the answer, so the listing reports exactly the tree
@@ -50,38 +52,33 @@ reported verbatim and compared verbatim: npm's registry names are
 case-sensitive, so there is no normalization step to share (unlike pip's PEP 503
 folding). The entries come back sorted and de-duplicated.
 
-The fact takes two optional arguments that this script leaves at their defaults
-because the demo host keeps one global tree: ``prefix`` relocates that tree
-through ``NPM_CONFIG_PREFIX``, which is how a host with several npm prefixes is
-queried about the one an operation will mutate, and ``directory`` asks for a
-project's own tree instead -- ``! test -d <directory> || (cd <directory> && npm
-ls --depth=0 --json)``, guarded so a directory that does not exist yet answers
-``[]`` rather than failing. Both are the same arguments ``npm.packages`` passes
-when it reads the fact, so an operation and this gather always describe the same
-store. The sibling ``NpmOutdated`` fact uses the same scope arguments to
-report pending updates; ``npm.packages(latest=True)`` updates an entry only when
-its ``wanted`` version differs from ``current``.
-
-The optional ``executable`` and ``registry`` arguments select the npm binary and
-registry for the fact command; ``NpmPackages`` leaves both at their defaults
-because this demo uses the host's default npm installation.
+The fact takes optional scope arguments: ``prefix`` relocates the global tree
+through ``NPM_CONFIG_PREFIX`` and ``directory`` asks for a project's own tree
+instead -- ``! test -d <directory> || (cd <directory> && npm ls --depth=0
+--json)``, guarded so a directory that does not exist yet answers ``[]`` rather
+than failing. Both are the same arguments ``npm.packages`` passes when it reads
+the fact, so an operation and this gather always describe the same store. The
+``executable`` and ``registry`` arguments select the npm binary and registry
+for the fact command, passed through as ``--registry``. The sibling
+``NpmOutdated`` fact uses the same scope arguments to report pending updates;
+``npm.packages(latest=True)`` updates an entry only when its ``wanted`` version
+differs from ``current``.
 
 npm is *not* installed by default on any of the guarded demo hosts, and the
 baseline's ``requires_command`` gating is deliberately dropped here: a bare
 ``npm`` that is missing exits 127 and raises ``CommandNotFoundError`` rather than
-silently answering an empty fact. So this script provisions the tooling first,
-awaiting ``provision_npm`` from the sibling ``provision_npm.py`` (an idempotent
-``apt.packages`` install of the ``nodejs`` deb on Ubuntu, where that build owns
-``npm``, and a ``dnf.packages`` install of the ``nodejs``/``npm`` RPM pair on the
-RedHat hosts) before the gather. Each host
-reports its own default global tree -- ``/usr/lib/node_modules`` on Ubuntu, where
-the deb's prefix is ``/usr``, and ``/usr/local/lib/node_modules`` on Enterprise
-Linux. Run ``npm_packages.py`` first to see a tree that actually holds packages.
+silently answering an empty fact. This script assumes npm is already provisioned
+-- run the standalone ``provision_npm.py --inventory inventory.json --present
+True`` first -- and does not provision it itself. Each host reports its own
+default global tree -- ``/usr/lib/node_modules`` on Ubuntu, where the deb's
+prefix is ``/usr``, and ``/usr/local/lib/node_modules`` on Enterprise Linux. A
+freshly provisioned host has no global packages, so the default tree answers
+``[]``; ``npm_packages.py`` installs its own temporary global packages and
+removes them again during its run.
 
-The inventory is read from ``inventory.json`` in the current working directory
-(edit it there to target your machines); hosts outside the ``"Ubuntu"`` and
-``"RedHat"`` families -- the ``"Alpine"`` one -- are skipped by the ``when``
-guard, so no ``npm`` command runs there and npm is never installed on it.
+Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families -- the ``"Alpine"``
+ones -- are skipped by the ``when`` guard, so no ``npm`` command runs there. The
+script is read-only and therefore needs no undo pass.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -89,7 +86,7 @@ by ``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/npm/npm_npm_packages.py
+    uv run python examples/modules/npm/npm_npm_packages.py --inventory inventory.json
 """
 
 import asyncio
@@ -114,7 +111,16 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_npm import provision_npm
+from provision_npm import inventory_parser
+
+# Read-only scope probes: an absent directory and an absent relocated prefix
+# both answer ``[]`` without touching the host, and an explicit executable and
+# registry exercise the command options against the host's own npm and
+# registry.
+ABSENT_DIRECTORY = "/tmp/reemote-npm-example-absent-project"
+ABSENT_PREFIX = "/tmp/reemote-npm-example-absent-prefix"
+EXPLICIT_EXECUTABLE = "npm"
+EXPLICIT_REGISTRY = "https://registry.npmjs.org"
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:
@@ -124,29 +130,25 @@ def is_ubuntu_or_redhat(host: Host) -> bool:
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision. The Ubuntu and
-    RedHat demo hosts are the ones ``provision_npm.py`` installs npm on before
-    this gather (see the module docstring), so the gather is guarded to those
-    two families; on the Alpine host outside them the bare ``npm`` command
-    would fail before answering anything, so it is filtered out instead.
+    RedHat demo hosts are the ones ``provision_npm.py`` installs npm on (see
+    the module docstring), so the gather is guarded to those two families; on
+    the Alpine hosts outside them the bare ``npm`` command would fail before
+    answering anything, so they are filtered out instead.
     """
     return host.family in ("Ubuntu", "RedHat")
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install nodejs and npm on the Ubuntu and RedHat hosts before the fact
-        # is gathered, so the example reads even on a host where npm was never
-        # installed (see provision_npm.py).
-        print("\n== Provisioning npm (provision_npm.py) ==")
-        await provision_npm(inventory)
-
-        # Materialize every inventory entry up front, then guard the gather
+        # Materialize every inventory entry up front, then guard the gathers
         # below -- a skipped host never reaches the fan-out at all.
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         # Apply the ``when`` guard before the fan-out: gather_fact has no
@@ -166,9 +168,22 @@ async def main() -> None:
         # fans NpmPackages.process out with asyncio.gather and returns a
         # host-name-keyed mapping. process runs npm ls -g --depth=0 --json
         # over SSH and parses its JSON dependency map into a sorted list of
-        # NpmPackageInfo entries; the default gather passes no directory or
-        # prefix, so each host reports its own default global tree.
+        # NpmPackageInfo entries. Each scope probe is read-only: the default
+        # global tree, an absent project directory, an absent relocated prefix,
+        # and an explicit npm executable and registry.
         npm_packages = await gather_fact(hosts, NpmPackages)
+        directory_packages = await gather_fact(
+            hosts, NpmPackages, directory=ABSENT_DIRECTORY
+        )
+        prefix_packages = await gather_fact(
+            hosts, NpmPackages, prefix=ABSENT_PREFIX
+        )
+        selected_packages = await gather_fact(
+            hosts,
+            NpmPackages,
+            executable=EXPLICIT_EXECUTABLE,
+            registry=EXPLICIT_REGISTRY,
+        )
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -197,6 +212,17 @@ async def main() -> None:
     for host in hosts:
         print(f"== {host.name}: npm.NpmPackages ==")
         print(json.dumps(npm_packages[host.name], indent=2))
+        print(
+            f"== {host.name}: npm.NpmPackages (directory={ABSENT_DIRECTORY}) =="
+        )
+        print(json.dumps(directory_packages[host.name], indent=2))
+        print(f"== {host.name}: npm.NpmPackages (prefix={ABSENT_PREFIX}) ==")
+        print(json.dumps(prefix_packages[host.name], indent=2))
+        print(
+            f"== {host.name}: npm.NpmPackages (executable={EXPLICIT_EXECUTABLE}, "
+            f"registry={EXPLICIT_REGISTRY}) =="
+        )
+        print(json.dumps(selected_packages[host.name], indent=2))
 
 
 if __name__ == "__main__":

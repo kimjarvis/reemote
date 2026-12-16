@@ -238,28 +238,40 @@ entered, so a change takes effect at the next boot.
 ## Example
 
 The read-only fact-gathering scripts under
-[`examples/modules/openrc/`](../examples/modules/openrc.md) load the shared
-project-root inventory `inventory.json` — validated with
+[`examples/modules/openrc/`](../examples/modules/openrc.md) read the inventory
+file named by `--inventory` (e.g. `inventory.json`) — validated with
 `validate_inventory` before any host is materialized — and guard the
 gather with an `is_alpine` `when` predicate that filters the host list
 before `gather_fact`'s fan-out, since `gather_fact` takes no `when`
 parameter of its own. They gather `OpenrcStatus`
 (`openrc_openrc_status.py`), `OpenrcEnabled` (`openrc_openrc_enabled.py`),
 `OpenrcServices` (`openrc_openrc_services.py`), `OpenrcRunlevels`
-(`openrc_openrc_runlevels.py`) or `OpenrcVersion`
-(`openrc_openrc_version.py`) on the Alpine hosts only with
+(`openrc_openrc_runlevels.py`), `OpenrcVersion`
+(`openrc_openrc_version.py`) and `OpenrcConfigFile`
+(`openrc_openrc_config_file.py`) on the Alpine hosts only with
 [`gather_fact`][reemote.drivers.gather_fact], printing each result as
-JSON.
+JSON; the runlevel-taking facts gather both `default` and `boot`, the
+version example also runs an unguarded capability probe across every host,
+and the config-file example reads `/etc/rc.conf`, `/etc/conf.d/crond` and an
+absent path.
 
 The operation scripts beside them demonstrate `openrc.service`
-(`openrc_service.py`, start-and-enable twice plus a reload),
-`openrc.runlevel` (`openrc_runlevel.py`, assign twice) and
-`openrc.custom_runlevel` (`openrc_custom_runlevel.py`, a full
-create-stack → no-op → remove cycle) and `openrc.config`
-(`openrc_config.py`, set `rc_parallel="YES"` twice — spool-and-install on
-the first, no-op on the second). `openrc_ensure.py` composes
-`apk.packages` + `openrc.service` in one deploy, answering the proposed
-`openrc.ensure`.
-All are rendered on the [openrc examples page](../examples/modules/openrc.md).
+(`openrc_service.py`, every start/stop/enable/disable branch plus reload and
+restart, restoring the snapshotted service state in a `finally`),
+`openrc.runlevel` (`openrc_runlevel.py`, assign/remove/re-assign in the
+`default` and `boot` runlevels with a snapshot restore),
+`openrc.custom_runlevel` (`openrc_custom_runlevel.py`, stacked create →
+no-op → remove, an unstacked create → no-op → remove and an absent-removal
+no-op) and `openrc.config` (`openrc_config.py`, set/unset in
+`/etc/rc.conf`, create and unset in a service `conf.d` file, and an
+absent-service unset no-op — spool-and-install on the first attempt, no-op on
+the repeat, restoring the snapshotted config files in a `finally`).
+`openrc_ensure.py` composes `apk.packages` + `openrc.service` in one deploy,
+answering the proposed `openrc.ensure`, and uninstalls the example's `nginx`
+in a `finally`. Every script takes `--inventory`, the dry-then-apply scripts
+also take `--check`, and the standalone `provision_openrc.py --inventory
+inventory.json --present True`/`False` is an explicit no-op because OpenRC
+ships with Alpine. The operation scripts are rendered on the
+[openrc examples page](../examples/modules/openrc.md).
 
 --->

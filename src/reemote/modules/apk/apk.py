@@ -25,8 +25,8 @@
 # Operation side: ``apk.packages`` plus the typed command descriptors it
 # yields (``ApkInstallCommand``/``ApkRemoveCommand``/``ApkUpgradeCommand``).
 # ``apk.packages`` adds and removes packages with version pins -- a wildcard
-# pin such as ``nodejs=16.*`` satisfies any installed version matching the
-# pattern, and is emitted in apk's own prefix grammar (``apk add 'nodejs~16.'``,
+# pin such as ``curl=8*`` satisfies any installed version matching the
+# pattern, and is emitted in apk's own prefix grammar (``apk add 'curl~8'``,
 # issue #81) -- and ``latest`` upgrades, reading ``ApkInstalledPackages``, and
 # exposes two apk-native install modifiers -- ``no_cache``
 # (``apk add --no-cache``, bypass the package cache) and ``no_scripts``
@@ -499,7 +499,7 @@ class ApkHeldPackages:
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/apk/apk_hold.py``.
+        Examples can be found in ``examples/modules/apk/apk_apk_held_packages.py``.
     """
 
     # The apk counterpart of ``apt.AptHeldPackages``: a list of
@@ -1087,7 +1087,7 @@ class ApkRepositoriesFile:
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/apk/apk_repository.py``.
+        Examples can be found in ``examples/modules/apk/apk_apk_repositories_file.py``.
     """
 
     # The raw-content fact of this namespace (the ``AptSourcesFile``/
@@ -1365,12 +1365,14 @@ def _apk_package_spec(package: str) -> str:
     literal string ``16.*``: unsatisfiable on a real host, and worse, apk
     persists the constraint in ``/etc/apk/world``, where the bad token
     outlives the run. A wildcard pin is therefore rewritten into apk's own
-    prefix operator -- ``nodejs=16.*`` renders ``nodejs~16.`` and
-    ``nodejs=16.20.?`` renders ``nodejs~16.20.`` -- keeping the ``=`` spelling
+    prefix operator -- ``nodejs=16*`` renders ``nodejs~16`` and
+    ``nodejs=16.20*`` renders ``nodejs~16.20`` -- keeping the ``=`` spelling
     internal (the invariant ``dnf.packages`` established for issue #80). A
     ``*`` alone declares no prefix, so it reduces to the bare name; a pattern
     that is not a plain prefix raises ``ValueError`` instead of emitting a
-    constraint apk can never satisfy.
+    constraint apk can never satisfy. apk-tools 3 rejects a prefix constraint
+    ending in punctuation (``nodejs=16.*`` renders ``nodejs~16.``, an invalid
+    world dependency), so use a prefix-shaped pin such as ``nodejs=16*``.
 
     A ``?``/bracket tail is the one deliberate approximation: it says "exactly
     one character here", which apk's prefix operator cannot, so the emitted
@@ -1397,8 +1399,8 @@ class ApkInstallCommand(Command):
     The ``present=True`` direction of ``apk.packages``. apk never prompts,
     so the shell is a bare ``apk add`` (no ``-y``) plus the shell-quoted
     package names, ``<pkg>=<version>`` pins included. A *wildcard* pin is
-    rendered through ``_apk_package_spec``, so ``nodejs=16.*`` reaches apk as
-    the satisfiable constraint ``nodejs~16.`` rather than a literal ``=16.*``
+    rendered through ``_apk_package_spec``, so ``nodejs=16*`` reaches apk as
+    the satisfiable constraint ``nodejs~16`` rather than a literal ``=16*``
     equality bound (issue #81).
 
     ``no_cache`` adds apk's ``--no-cache`` flag (bypass the package cache
@@ -1492,13 +1494,14 @@ async def packages(
             to ensure. Prefer tuples when building requests via ``op()``, since
             ``OperationRequest`` kwargs must stay hashable. Versions can be
             pinned as ``<pkg>=<version>`` -- and a pinned version may be a glob
-            (``nodejs=16.*``), present when any installed version matches it by
+            (``nodejs=16*``), present when any installed version matches it by
             ``fnmatch``; apk's own CLI has no glob syntax, so such a pin is
-            emitted as apk's ``~`` prefix constraint. Defaults to None.
+            emitted as apk's ``~`` prefix constraint (a prefix ending in
+            punctuation is rejected by apk-tools 3). Defaults to None.
         present (bool, optional): Whether the packages should be installed.
             Defaults to True.
-        latest (bool, optional): Whether to upgrade installed packages without a
-            pinned version. Defaults to False.
+        latest (bool, optional): Whether to upgrade requested installed packages
+            without a pinned version. Defaults to False.
         no_cache (bool, optional): Add ``--no-cache`` to the install/upgrade
             command, bypassing the package cache entirely (neither read from
             nor write to ``/var/cache/apk``). Defaults to False.
@@ -1540,11 +1543,11 @@ async def packages(
         )
 
         # Pin to a version range -- the gate converges on any installed 16.x,
-        # and apk receives a constraint it can satisfy: apk add 'nodejs~16.'
+        # and apk receives a constraint it can satisfy: apk add 'nodejs~16'
         yield op(
             apk.packages,
             name="Stay on Node 16",
-            packages=("nodejs=16.*",),
+            packages=("nodejs=16*",),
             doas=True,
         )
 
@@ -1572,7 +1575,7 @@ async def packages(
     # grammar by ``_apk_package_spec`` -- the internal ``=`` spelling never
     # reaches the shell, and a pattern that is not a plain prefix raises
     # ``ValueError`` when it would have to be. ``latest`` still only
-    # upgrades unpinned names (every installed, unpinned package is upgraded
+    # upgrades requested installed, unpinned names (those names are upgraded
     # with ``apk upgrade`` without checking whether an upgrade actually exists,
     # the same blind behavior as before; a wildcard pin is still a pin, so it is
     # never an upgrade candidate).

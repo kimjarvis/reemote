@@ -64,7 +64,7 @@ facts lives the
 `apk.packages` operation, which installs, upgrades or removes packages by
 name, reading `ApkInstalledPackages` so a pinned `<pkg>=<version>` is present
 only when an installed version satisfies it — verbatim for a literal pin, or by
-`fnmatch` for a wildcard pin such as `nodejs=16.*` (translated to apk's own `~`
+`fnmatch` for a wildcard pin such as `curl=8*` (translated to apk's own `~`
 prefix constraint on the command), and the
 `apk.virtual` operation, a reemote original that manages an apk *virtual
 package* group (`apk add -t <tag>` to create it, `apk del <tag>` to remove
@@ -360,24 +360,28 @@ effect.
 fact supplies the installed versions, so a pin counts as present only when an
 installed version satisfies it — verbatim for a literal pin (the baseline's
 `ensure_packages` version match), or by `fnmatch` for a wildcard pin like
-`nodejs=16.*` (the `apt.packages` fix for #41 and the `dnf.packages` fix for #80
-mirrored here for issue #81): any installed `16.x` satisfies that request, so it
+`curl=8*` (the `apt.packages` fix for #41 and the `dnf.packages` fix for #80
+mirrored here for issue #81): any installed `8.x` satisfies that request, so it
 converges on the second pass instead of reinstalling on every run. Unlike apt and
 dnf, apk has no glob syntax of its own — `apk-world(5)` documents only `=`, `<`,
 `>`, `>=`, `~` (prefix match), `>~`, `<~` and `><` — so a wildcard pin is
-*translated* on the way out: `nodejs=16.*` is emitted as `apk add 'nodejs~16.'`
-rather than an equality bound against the literal string `16.*`, which apk could
-never satisfy and would persist in `/etc/apk/world` past the run. Only the
+*translated* on the way out: `curl=8*` is emitted as `apk add 'curl~8'`
+rather than an equality bound against the literal string `8*`, which apk could
+never satisfy and would persist in `/etc/apk/world` past the run. A wildcard
+whose literal prefix ends in punctuation (such as `curl=8.*` rendering
+`curl~8.`) is rejected by apk-tools 3 as an invalid world dependency, so
+prefix-shaped `=8*` is the spelling to use. Only the
 emitted string is translated; the internal grammar stays `<pkg>=<version>`
 everywhere, as in `dnf.packages`. A pattern that is not a trailing wildcard
-(`nodejs=16.*.1`) has no apk equivalent and raises `ValueError`, and a `?` or
+(`curl=8.*.1`) has no apk equivalent and raises `ValueError`, and a `?` or
 bracket tail keeps only its literal prefix — a looser bound than the gate
 applies, never an unsatisfiable one. A pin with no glob metacharacter keeps the
 exact-match rule (`nodejs=16` installs over a `16.20.2-r0`), and a wildcard pin
 is still a pin — `latest` never upgrades it. `present=True` installs only
-what is missing with `apk add`; `latest=True` additionally upgrades every
-installed, *unpinned* name with `apk upgrade` — the baseline's legacy behavior,
-which upgrades blindly without checking whether a newer version exists.
+what is missing with `apk add`; `latest=True` additionally upgrades each
+requested installed, *unpinned* name with `apk upgrade <names>` — the
+baseline's legacy behavior, which upgrades the requested names blindly without
+checking whether a newer version exists.
 `present=False` removes only what is installed with `apk del`. apk never
 prompts, so the commands carry no `-y` flag (unlike apt's and dnf's).
 Two apk-native install modifiers ride on the add/upgrade verbs:
@@ -525,42 +529,51 @@ line-based over the real content.
 ## Example
 
 The read-only fact-gathering scripts under
-[`examples/modules/apk/`](../examples/modules/apk.md) load the shared
-project-root inventory `inventory.json` — validated with `validate_inventory`
-before any host is materialized — and guard the gather with an `is_alpine`
-`when` predicate that filters the host list before `gather_fact`'s fan-out,
-since `gather_fact` takes no `when` parameter of its own. They gather
-`ApkInstalledPackages` (`apk_apk_packages.py`), `ApkExplicitPackages`
-(`apk_apk_explicit_packages.py`), `ApkAutoremovablePackages`
-(`apk_apk_autoremovable.py`), `ApkUpgradable`
-(`apk_apk_upgradable.py`), `ApkRepositories`
-(`apk_apk_repositories.py`) or `ApkPackage` for one package
-(`apk_apk_package.py`) on the Alpine hosts only with
-[`gather_fact`][reemote.drivers.gather_fact], printing each result as
-JSON.
+[`examples/modules/apk/`](../examples/modules/apk.md) load the inventory file
+named by `--inventory` (e.g. `inventory.json`) — validated with
+`validate_inventory` before any host is materialized — and guard the gather
+with an `is_alpine` `when` predicate that filters the host list before
+`gather_fact`'s fan-out, since `gather_fact` takes no `when` parameter of its
+own. They gather `ApkInstalledPackages` (`apk_apk_packages.py`),
+`ApkExplicitPackages` (`apk_apk_explicit_packages.py`), `ApkHeldPackages`
+(`apk_apk_held_packages.py`), `ApkAutoremovablePackages`
+(`apk_apk_autoremovable.py`), `ApkUpgradable` with default flags and with all
+three flags set (`apk_apk_upgradable.py`), `ApkRepositories`
+(`apk_apk_repositories.py`), `ApkRepositoriesFile` for the real file and an
+absent path (`apk_apk_repositories_file.py`) or `ApkPackage` for a present and
+an absent package (`apk_apk_package.py`) on the Alpine hosts only with
+[`gather_fact`][reemote.drivers.gather_fact], printing each result as JSON.
 
-The `apk_packages.py` script beside them demonstrates the `apk.packages`
-operation: it installs packages by name with version-pin idempotence — verbatim
-for a literal pin, `fnmatch` for a wildcard one — yielding the same request
-twice so the second is a guaranteed no-op in the apply phase. The
-`apk_autoremove.py` script demonstrates `apk.autoremove`
-the same way — it yields the purge request twice so the second is a
-guaranteed no-op once the first cleanup left nothing purgable. The
-`apk_repository.py` script demonstrates `apk.repository`: it ensures the
-community repository line — unprivileged spool transfer plus elevated install
-in one request — yielding the same request twice so the second is a guaranteed
-no-op once the first install landed. The URL is pinned per host, from the
-release that host's own `ApkRepositories` snapshot names rather than the CDN's
-`latest-stable` alias, and the script reverses the write before it exits (with
-one `apk.update` after it), because mixing two Alpine releases in one
-repositories file makes apk resolve packages against a soname nothing
-configured provides. `deprovision_apk.py` clears any leftover alias line at the
-directory boundary. The `apk_update.py` script demonstrates
-the stateless `apk.update` operation: it refreshes repository indexes on every
-run, optionally with `--no-cache`.
-The `apk_upgrade.py` script demonstrates `apk.upgrade`: it yields the same
-simulation-gated upgrade twice, so the second is a no-op in the apply phase once
-the first upgrade converged. All scripts are
-rendered on the [apk examples page](../examples/modules/apk.md).
+The standalone `provision_apk.py` helper keeps
+`SUPPORTED_FAMILIES = ("Alpine",)`; because `apk` ships with Alpine, both its
+`--present True` and `--present False` runs are explicit no-ops, and the
+examples only import its `inventory_parser` utility. Every example takes a
+required `--inventory` file and the dry-then-apply scripts support `--check`
+to stop after the plan without touching a host.
+
+The operation examples are self-restoring where the host allows it: the
+`apk_packages.py` script demonstrates `apk.packages` — installing packages by
+name with version-pin idempotence (verbatim for a literal pin, `fnmatch` for a
+wildcard one), the `packages=None`/string/tuple forms, `latest`,
+`no_cache`/`no_scripts` and `present=False` removals — using a pre-run
+`ApkInstalledPackages` snapshot so its removals and `finally` cleanup take
+back only packages it installed. The `apk_virtual.py` script creates tuple,
+bare-string and `None` virtual groups, removes them, and repeats the removal
+in `finally`, using a pre-run `ApkExplicitPackages` snapshot so a managed
+tag the host already carried is left untouched and cleanup removes only the
+tags the run created; the `apk_hold.py` script holds installed-version pins, pins
+`openssl` explicitly, releases and then restores prior holds and removes only
+an `openssl` it installed; the `apk_repository.py` script ensures the
+community repository line per host from that host's own `ApkRepositories`
+snapshot (never the CDN's `latest-stable` alias, which would mix releases and
+break package resolution) and reverses the write in `finally` with one
+`apk.update` after it. The `apk_update.py` script demonstrates the stateless
+`apk.update` (default, `--no-cache` and repeat); `apk_upgrade.py` yields the
+default simulation-gated upgrade twice plus a flagged reconciliation
+(`available`/`no_cache`/`no_scripts`) — an irreversible whole-system upgrade
+with no cleanup pass, so review it before running; `apk_autoremove.py` yields
+the orphan purge twice — also irreversible for pre-existing orphans and a
+no-op on clean hosts. All scripts are rendered on the
+[apk examples page](../examples/modules/apk.md).
 
 --->

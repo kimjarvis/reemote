@@ -71,7 +71,8 @@ idempotence too -- the owned demo uses the login-readable ``0644``.
 
 The script installs a demo config, an owned demo config and a demo binary,
 then runs the very same deploy a second time: the first run writes, the
-second reports no change on every host.
+second reports no change on every host. A cleanup pass then removes the three
+installed files and the ``www`` account so the shared host is left as found.
 
 No ``when`` guard is carried here, and the elevation is family-aware: a stock
 Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
@@ -84,13 +85,19 @@ host -- which ships that binary beside Debian's ``addgroup`` -- still gets the
 shadow ``groupadd`` it wants (issue #89). Every other request is
 family-neutral shell text, so the same deploy runs on every host in the
 inventory, and plan and log show a real command (or "no change") in each host's
-lockstep slot instead of a ``[skipped: when guard ...]`` line. The inventory is
-read from ``inventory.json`` in the current working directory; edit it there to
-target your machines.
+lockstep slot instead of a ``[skipped: when guard ...]`` line.
+
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses ``server.group``, ``server.user``, ``files.install`` and
+``files.file`` and does not provision anything itself. The inventory path is
+given by ``--inventory`` (e.g. ``inventory.json``); edit that file to target
+your machines. ``--check`` stops after the dry plan; a real run applies both
+passes and then removes the demo artifacts in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_install.py
+    uv run python examples/modules/files/files_install.py --inventory inventory.json
 """
 
 import asyncio
@@ -114,6 +121,14 @@ from reemote import (
     server,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The root-owned destination and the text to install there. A plain str is
 # hashable and equal across phases, so it can be built at module level or
@@ -217,11 +232,55 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the three installed files and the www account the deploy added."""
+    become = privilege_kwargs(host.family)
+    yield op(
+        files.file,
+        name="Remove demo config (cleanup)",
+        path=DEST,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.file,
+        name="Remove owned demo config (cleanup)",
+        path=OWNED_DEST,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.file,
+        name="Remove demo binary (cleanup)",
+        path=BINARY_DEST,
+        present=False,
+        **become,
+    )
+    yield op(
+        server.user,
+        name="Remove www user (cleanup)",
+        user="www",
+        present=False,
+        **become,
+    )
+    yield op(
+        server.group,
+        name="Remove www group (cleanup)",
+        group="www",
+        present=False,
+        **become,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Dry run: the plan materializes against pre-deployment state.
@@ -229,19 +288,33 @@ async def main() -> None:
         print("== Plan: install demo config (--dry) ==")
         print(format_plan(plans))
 
-        # First real run: spool + install on every host whose content differs.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: install demo config (first run) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Second run of the SAME deploy: FileContents (text) and
-        # RemoteFileSha1 (binary) now read back what the first run
-        # installed, so every request reports no change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: install demo config (second run, no-op) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # First real run: spool + install on every host whose content differs.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: install demo config (first run) ==")
+            assert report is not None
+            print(format_log(report))
+
+            # Second run of the SAME deploy: FileContents (text) and
+            # RemoteFileSha1 (binary) now read back what the first run
+            # installed, so every request reports no change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: install demo config (second run, no-op) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up installed files and account ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

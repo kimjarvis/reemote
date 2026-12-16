@@ -900,6 +900,17 @@ def test_rule_command_renders_insert_and_delete():
     ).shell() == "ufw delete allow in proto tcp from any to any port 22"
 
 
+def test_rule_command_keeps_log_in_delete():
+    """A logged rule keeps the ``log`` keyword on delete: ufw keys logged
+    rules separately, so a delete without it never matches a limit/log rule."""
+    assert UfwRuleCommand(
+        action="limit", port="2222", protocol="tcp",
+        log=True, comment="Rate-limit", present=False,
+    ).shell() == (
+        "ufw delete limit in log proto tcp from any to any port 2222"
+    )
+
+
 def test_rule_command_preserves_legacy_positional_signature():
     """The pre-source-port constructor order still maps every argument."""
     command = UfwRuleCommand(
@@ -1564,6 +1575,66 @@ async def test_rule_delete_comment_exact():
     assert commands == [
         UfwRuleCommand(port="22", protocol="tcp", comment="Allow SSH", present=False)
     ]
+
+
+async def test_rule_delete_logged_rule():
+    """A logged rule is matched by log on delete, and the rendered command
+    carries ``log`` so ufw removes the stored logged rule instead of leaving it."""
+    host = SimulatedHost(
+        name="h",
+        ufw_rules=[rule_row(action="LIMIT", port="2222", log=True)],
+    )
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, action="limit", port=2222, protocol="tcp", log=True, present=False
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "ufw rule will be deleted"
+    assert commands == [
+        UfwRuleCommand(
+            action="limit", port="2222", protocol="tcp", log=True, present=False
+        )
+    ]
+    assert commands[0].shell() == (
+        "ufw delete limit in log proto tcp from any to any port 2222"
+    )
+    await send_command(host, commands[0])
+    assert host.ufw_rules == []
+
+
+async def test_rule_logged_add_delete_round_trip():
+    """Adding and then deleting a logged limit rule leaves the simulated
+    ruleset empty, including the (v6) twin ufw maintains."""
+    host = SimulatedHost(name="h")
+    add_ctx = make_ctx(host)
+    add = [
+        c async for c in ufw.rule(
+            add_ctx, action="limit", port=2222, protocol="tcp", log=True
+        )
+    ]
+    assert add_ctx.changed
+    assert len(add) == 1
+    assert add[0].shell() == (
+        "ufw limit in log proto tcp from any to any port 2222"
+    )
+    await send_command(host, add[0])
+    assert len(host.ufw_rules) == 2
+
+    delete_ctx = make_ctx(host)
+    delete = [
+        c async for c in ufw.rule(
+            delete_ctx,
+            action="limit", port=2222, protocol="tcp", log=True, present=False,
+        )
+    ]
+    assert delete_ctx.changed
+    assert delete[0].shell() == (
+        "ufw delete limit in log proto tcp from any to any port 2222"
+    )
+    await send_command(host, delete[0])
+    assert host.ufw_rules == []
 
 
 async def test_rule_delete_duplicates_yield_one_per_match():

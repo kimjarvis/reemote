@@ -8,25 +8,26 @@ This is a *usage* example, not part of the library. Like
 **fact** directly over the *real SSH transport* (asyncssh) instead of
 driving the two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and
+   parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses --
    then validate it up front with ``validate_inventory`` so a malformed file fails with
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Provision the tool, then gather the fact on **every** inventory host -- no
-   ``when`` guard filters the list. ``main`` first awaits ``provision_hardware``
-   from the sibling ``provision_hardware.py``, which installs the family's own
-   packages idempotently (``util-linux`` plus ``procps`` with ``apt.packages``,
-   ``util-linux`` plus ``procps-ng`` with ``dnf.packages``, and the same pair
-   with ``apk.packages`` on Alpine, where BusyBox's ``swapon`` applet has no
-   ``--show``). The gather then runs on every inventory entry: ``gather_fact``
-   takes no ``when`` parameter of its own, and with every host eligible there is
-   nothing to skip, so hosts in the ``\"Alpine\"``, ``\"Ubuntu\"`` and
-   ``\"RedHat\"`` families all answer the read and no host is named on a
-   ``== Skipped ... ==`` line.
+3. Assume the hardware tools are already provisioned, then gather the fact on
+   **every** inventory host -- no ``when`` guard filters the list. Run
+   ``provision_hardware.py --inventory inventory.json --present True`` first:
+   it installs the family's own packages idempotently (``util-linux`` plus
+   ``procps`` with ``apt.packages``, ``util-linux`` plus ``procps-ng`` with
+   ``dnf.packages``, and the same pair with ``apk.packages`` on Alpine, where
+   BusyBox's ``swapon`` applet has no ``--show``). This example does not
+   provision them itself. ``gather_fact`` takes no ``when`` parameter of its
+   own, and with every host eligible there is nothing to skip, so hosts in the
+   ``\"Alpine\"``, ``\"Ubuntu\"`` and ``\"RedHat\"`` families all answer the read
+   and no host is named on a ``== Skipped ... ==`` line.
 4. Gather ``SwapEnabled`` on every inventory host at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a
@@ -41,20 +42,21 @@ at all on a swap-less host, and a header row plus one row per active area
 otherwise; reemote skips the header and blank lines, so an empty or
 header-only listing reads as ``False``. BusyBox carries its own ``swapon``
 applet, but that applet knows no ``--show`` and exits 1, and the Alpine base
-image installs no util-linux, so the run puts the real ``swapon`` on every
-host first: a missing binary exits 127, which the library reports as
-``CommandNotFoundError``.
+image installs no util-linux: the standalone ``provision_hardware.py --inventory
+inventory.json --present True`` prerequisite puts the real ``swapon`` on every
+host, and this example assumes it is present. A missing binary exits 127, which
+the library reports as ``CommandNotFoundError``.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
 by ``asyncio.run``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/hardware/hardware_swap_enabled.py
+    uv run python examples/modules/hardware/hardware_swap_enabled.py --inventory inventory.json
 """
 
 import asyncio
@@ -67,35 +69,29 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
-    PrivilegeError,
     SwapEnabled,
     gather_fact,
     validate_inventory,
 )
 
-# The hardware provisioning helper sits beside this script; add its directory to
+# The provisioning helper sits beside this script; add its directory to
 # sys.path so ``import provision_hardware`` resolves whether the example is run
 # by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_hardware import provision_hardware
+from provision_hardware import inventory_parser
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Put a ``--show``-capable ``swapon`` on every host before the gather, so
-        # the example runs even on an image whose BusyBox applet rejects the flag
-        # (see provision_hardware.py); on the Ubuntu and RedHat demo hosts the
-        # request is a no-op.
-        print("\n== Provisioning hardware tools (provision_hardware.py) ==")
-        await provision_hardware(inventory)
 
         # Gather every inventory entry: the read needs no family guard, so no
         # host is filtered out of the fan-out and none is skipped. Hosts in the
@@ -119,10 +115,9 @@ async def main() -> None:
         # whole report -- and it fails before any host is materialized.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        # The library reports an unreachable host, a failed fact command or a
-        # refused escalation as a typed error whose message already names the
-        # host. Print that message
+    except (CommandError, HostConnectionError) as exc:
+        # The library reports an unreachable host or a failed fact command as a
+        # typed error whose message already names the host. Print that message
         # -- no traceback -- and exit non-zero so the failure stays
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)

@@ -25,9 +25,9 @@ command text rather than a credential. See
 
 ## Installing a package through a proxy
 
-A Zabbix agent that has to come from a third-party repository on a host that
+An nginx package that has to come from a third-party repository on a host that
 reaches the internet only through a proxy: `apt.repo` adds the sources entry
-and refreshes the index, `apt.packages` installs the agent, and each request
+and refreshes the index, `apt.packages` installs nginx, and each request
 carries the proxy variables. The scenario shows all three shapes of the rule at
 once — the request's spool upload takes no prefix (it is a transfer), its
 install and refresh do (they are shells), and the following unguarded request

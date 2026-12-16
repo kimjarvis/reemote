@@ -1,9 +1,11 @@
 # Caddy module
 
-The `caddy` namespace manages Caddy on Debian/Ubuntu and RedHat systemd hosts.
-It provides read-only facts for the installed version, Caddyfile contents and
-validation, and service state, plus fact-gated package, configuration and
-service operations.
+The `caddy` namespace manages Caddy on Ubuntu, RedHat and Alpine hosts. It
+provides read-only facts for the installed version, Caddyfile contents and
+validation, and systemd service state, plus fact-gated package, configuration
+and service operations. `caddy.packages` supports Ubuntu and RedHat (Alpine
+installs Caddy through `apk.packages`), and the service fact and operation
+require a systemd host.
 
 `caddy.packages` dispatches on the distribution family: apt on Debian/Ubuntu,
 dnf on RedHat. Configure Caddy's official signing key and repository with

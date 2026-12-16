@@ -7,7 +7,7 @@ The role is library code now, so it is imported (``from reemote.roles import
 go``) and replayed against ``SimulatedHost`` through the real wave driver:
 ``run_waves(inventory, go(v), host_factory=...)``. The factory is plain
 (non-``async``) and the whole stream answers offline: the only control-side
-fetch is the tarball inside ``files.download_url``, so the zabbix ``canned_fetch``
+fetch is the tarball inside ``files.download_url``, so the ``canned_fetch``
 seam -- patching ``files._fetch_url_bytes`` -- is the one stub the role needs.
 
 Two simulation seams are bridged explicitly, both through the ``settle``
@@ -206,7 +206,7 @@ def set_probe(host: SimulatedHost, version: str | None) -> None:
 def sync_probe(host: SimulatedHost, version: str) -> None:
     """Re-derive the probe answer from the simulated tree before a pass.
 
-    The bridge the zabbix ``settle`` performs for ``find``: while the binary is
+    The bridge the ``settle`` convention performs for ``find``: while the binary is
     absent the probe reports the missing command, and once the extraction has
     landed it reports ``version`` -- the release the role installed, never a
     remembered fact (which is why a rerun converges and a bump does not).

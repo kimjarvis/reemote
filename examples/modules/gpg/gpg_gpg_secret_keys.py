@@ -8,56 +8,58 @@ This is a *usage* example, not part of the library. Like
 directly over the *real SSH transport* (asyncssh) instead of driving the
 two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
 3. Gather on every one of them, with no ``when`` predicate filtering the host
    list: the three families the shared ``inventory.json`` holds --
    ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` -- all run the same ``gpg``
-   client once ``main`` has provisioned it (see below). A family-only guard
+   client once gpg is provisioned (see below). A family-only guard
    would be the wrong shape for this module: the fact command is the same
    ``gpg --list-secret-keys --with-colons`` everywhere, so the read is not
    per-family work but one fan-out over the whole inventory, and every host
    is connected and printed.
-4. Gather ``GpgSecretKeys`` on those hosts at once with the driver's
+4. Gather ``GpgSecretKeys`` twice on those hosts with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a
-   host-name-keyed mapping -- then print each host's key entries as JSON.
+   host-name-keyed mapping -- first for the default keychain and then for an
+   explicit keyring path, and print each host's key entries as JSON.
 
 ``GpgSecretKeys`` mirrors the baseline's ``gpg.GpgSecretKeys``: the secret-key
 twin of ``GpgKeys``, running ``gpg --list-secret-keys --with-colons`` and
 parsing the ``sec``/``ssb`` colon records into the same ``GpgKeyInfo``
 entries. Only key *metadata* is listed -- no secret key material ever
-leaves the host. Without a ``keyring`` argument (as here) it lists the
-*executing user's* default keychain, so the answer reflects the login
-user's ``GNUPGHOME``; a keychain with no secret keys prints nothing and
-reads as ``[]``.
+leaves the host. Without a ``keyring`` argument it lists the *executing
+user's* default keychain, so the answer reflects the login user's
+``GNUPGHOME``; with a keyring path it inspects that one explicit file
+instead (``--keyring <path> --no-default-keyring``). The example gathers
+both forms: the default keychain, then the same fact with
+``KEYRING = "/dev/null"`` so the explicit-keyring command branch is
+exercised without creating or leaving a keyring file on any family. A
+keychain with no secret keys prints nothing and reads as ``[]``.
 
-gpg is *not* part of the Alpine base image, so this script provisions the
-tooling first, awaiting ``provision_gpg`` from the sibling
-``provision_gpg.py`` (an idempotent install of the family's own package --
-``gnupg`` through ``apt.packages``, ``gnupg2`` through ``dnf.packages``,
-``gnupg`` through ``apk.packages``) before the gather; the Ubuntu and
-RedHat demo hosts already carry gpg and answer the install with no change.
-Without it the gather would raise ``CommandNotFoundError`` on the Alpine
-host before anything could be read -- an empty keychain reads as ``[]``,
-but a missing gpg binary does not.
+This example assumes gpg is already provisioned on every host: run the
+standalone ``provision_gpg.py --inventory inventory.json --present True``
+first. It does not provision gpg itself -- it only imports the shared
+``inventory_parser`` utility from the helper. Without gpg the gather would
+raise ``CommandNotFoundError`` on a host before anything could be read --
+an empty keychain reads as ``[]``, but a missing gpg binary does not.
 
 Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
 async and driven by ``asyncio.run``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); edit it there to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/gpg/gpg_gpg_secret_keys.py
+    uv run python examples/modules/gpg/gpg_gpg_secret_keys.py --inventory inventory.json
 """
 
 import asyncio
@@ -82,31 +84,34 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_gpg import provision_gpg
+from provision_gpg import inventory_parser
+
+# An explicit keyring path for the second gather: /dev/null exists on every
+# family and is never created as a keybox, so the explicit-keyring command
+# branch runs without leaving a file behind.
+KEYRING = "/dev/null"
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install gpg on every host of the three families before the fact is
-        # gathered, so the example reads even on the Alpine host, whose base
-        # image ships no gpg (see provision_gpg.py).
-        print("\n== Provisioning gpg (provision_gpg.py) ==")
-        await provision_gpg(inventory)
 
         # Materialize every inventory entry up front: nothing is filtered out,
         # so each family's host is connected and gets its own listing.
         hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Gather the fact across the hosts concurrently:
-        # gather_fact fans GpgSecretKeys.process out with asyncio.gather
-        # and returns a host-name-keyed mapping, so both SSH round-trips
-        # overlap instead of running one host at a time.
+        # Gather the fact across the hosts concurrently: gather_fact fans
+        # GpgSecretKeys.process out with asyncio.gather and returns a
+        # host-name-keyed mapping, so the SSH round-trips overlap instead of
+        # running one host at a time. First the default keychain, then one
+        # explicit keyring file.
         keys = await gather_fact(hosts, GpgSecretKeys)
+        keyring_keys = await gather_fact(hosts, GpgSecretKeys, KEYRING)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -121,9 +126,9 @@ async def main() -> None:
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports an unreachable host, a failed fact command or a
-        # rejected escalation during provisioning as a typed error whose
-        # message already names the host. Print that message -- no traceback
-        # -- and exit non-zero so the failure stays script-visible.
+        # rejected escalation as a typed error whose message already names the
+        # host. Print that message -- no traceback -- and exit non-zero so the
+        # failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:
@@ -133,6 +138,8 @@ async def main() -> None:
     for host in hosts:
         print(f"== {host.name}: gpg.GpgSecretKeys() ==")
         print(json.dumps(keys[host.name], indent=2))
+        print(f"== {host.name}: gpg.GpgSecretKeys(keyring={KEYRING!r}) ==")
+        print(json.dumps(keyring_keys[host.name], indent=2))
 
 
 if __name__ == "__main__":

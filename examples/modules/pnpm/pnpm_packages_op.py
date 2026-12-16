@@ -1,12 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install and remove global pnpm packages with ``pnpm.packages``.
+"""Install, update and remove pnpm packages with ``pnpm.packages``.
 
-The example reads ``inventory.json``, provisions Node.js/npm/pnpm on the Ubuntu
-and RedHat hosts, prints a dry-run plan, and applies a self-restoring install /
-remove cycle. Real ``Host`` objects connect over SSH; the pytest suite never
-runs this script.
+This is a *usage* example, not part of the library. It reads the target hosts
+from the inventory file named by ``--inventory`` (e.g. ``inventory.json``),
+validates it up front with ``validate_inventory``, stages a disposable
+user-owned project under ``/tmp``, prints a dry-run plan and applies a
+self-restoring global and project-scoped package cycle over real SSH.
+``--check`` stops after the read-only plan (and, when the disposable project is
+absent, reports that instead of creating it).
 
 ``pnpm.packages`` reads ``PnpmPackages`` and installs only missing names or
 versions that do not satisfy an exact pin. Reemote's ``<pkg>=<version>`` spelling
@@ -14,29 +17,37 @@ is translated to pnpm's native ``<pkg>@<version>`` token. ``latest=True`` update
 installed, unpinned packages on every run because the fact has no registry
 version to compare. Removal is version-aware but sends bare package names.
 
-Both requests repeat to demonstrate idempotence: prepare plans from the initial
-state, while apply recreates its fact cache per lockstep step. The second install
-and second removal therefore report no change. Removing the packages again leaves
-the shared demo hosts as they were found, unless a package was already installed.
+In the global scope the example installs a pinned package and an unpinned one,
+repeats the install to demonstrate apply-phase idempotence (prepare plans from
+the initial state, while apply recreates its fact cache per lockstep step),
+updates the unpinned package with ``latest=True``, then removes both and repeats
+the removal. In the project scope it stages
+``/tmp/reemote-pnpm-example-packages`` and installs a pinned development
+dependency with ``directory=...`` and ``dev=True``, repeats the install, then
+removes it and repeats the removal -- exercising the directory-scoped
+``PnpmPackages`` fact, the ``--save-dev`` install command and the project
+remove command.
 
-No request is elevated, because pnpm itself refuses an elevated global write
-(``ERR_PNPM_SUDO_NOT_SUPPORTED``): its global tree lives in the invoking user's
-home directory and needs no root, so ``sudo=True`` would abort the transaction
-while the unprivileged ``PnpmPackages`` read addresses exactly the tree the write
-touches. Every request does carry an ``env`` ``PATH``, read from the host by
+No request is elevated: pnpm itself refuses an elevated global write
+(``ERR_PNPM_SUDO_NOT_SUPPORTED``) because its global tree lives in the invoking
+user's home directory, and the project is owned by the connecting user under
+``/tmp``. Every request does carry an ``env`` ``PATH``, read from the host by
 ``pnpm_global_path`` before the deploy: pnpm rechecks, on each ``--global add``,
 that the directory it links executables into is on ``PATH``, and on the Ubuntu
-demo hosts the provisioner's fallback (``~/.local/bin``) is exported only by a
-login shell the transport never starts. The value is resolved control-side, so the
-deploy itself stays branch-free and the plan and apply sequences match. Alpine is
-skipped because the shared npm provisioner has no Alpine implementation; the
-provisioner additionally gates out Ubuntu 22.04, whose archive Node cannot run
-pnpm's installer, and the example drops that host with a ``== Skipped`` line
-before planning anything.
+and Alpine demo hosts the provisioner's ``~/.local/bin`` is exported only by a
+login shell the transport never starts. The value is resolved control-side, so
+the deploy itself stays branch-free and the plan and apply sequences match.
+
+A cleanup deploy removes the disposable project tree in a ``finally``, so the
+shared host is left as found (the global packages were removed by the cycle
+itself). This example assumes pnpm is already provisioned on every host: run the
+standalone ``provision_pnpm.py --inventory inventory.json --present True``
+first. It does not provision pnpm itself and covers all three supported
+families.
 
 Run it with::
 
-    uv run python examples/modules/pnpm/pnpm_packages_op.py
+    uv run python examples/modules/pnpm/pnpm_packages_op.py --inventory inventory.json
 """
 
 import asyncio
@@ -52,6 +63,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
     op,
@@ -60,17 +72,58 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_pnpm`` resolves whether the example is run by
+# path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import drop_blocked, pnpm_global_path, provision_pnpm
+from provision_pnpm import inventory_parser, pnpm_global_path
 
-PACKAGES = ("typescript=5.4.5", "cowsay")
+# Global packages: one exact pin (translated to pnpm's ``is-number@6.0.0``) and
+# one unpinned package that the ``latest=True`` request can update.
+GLOBAL_PACKAGES = ("is-number=6.0.0", "ms")
+LATEST_PACKAGES = ("ms",)
+
+# The disposable project this example stages and removes again. Under the
+# connecting user's /tmp so the whole cycle is unprivileged on every family.
+PROJECT_DIRECTORY = "/tmp/reemote-pnpm-example-packages"
+PROJECT_MANIFEST = f"{PROJECT_DIRECTORY}/package.json"
+PROJECT_PACKAGE_JSON = (
+    "{\n"
+    '  "name": "reemote-pnpm-packages-demo",\n'
+    '  "version": "1.0.0",\n'
+    '  "private": true\n'
+    "}\n"
+)
+PROJECT_PACKAGES = ("left-pad=1.3.0",)
 
 
-def is_ubuntu_or_redhat(host: Host) -> bool:
-    """Limit the deploy to the families the shared provisioner supports."""
-    return host.family in ("Ubuntu", "RedHat")
+def bootstrap(host: Host) -> Generator[OperationRequest]:
+    """Create the disposable project directory and stage its manifest."""
+    yield op(
+        files.directory,
+        name="Create the example project directory",
+        path=PROJECT_DIRECTORY,
+        mode="0755",
+    )
+    yield op(
+        files.install,
+        name="Stage the example project manifest",
+        content=PROJECT_PACKAGE_JSON,
+        dest=PROJECT_MANIFEST,
+        mode="0644",
+    )
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the disposable project tree (``rm -rf``, idempotent)."""
+    yield op(
+        files.directory,
+        name="Remove the example project directory",
+        path=PROJECT_DIRECTORY,
+        present=False,
+    )
 
 
 def make_deploy(
@@ -78,72 +131,154 @@ def make_deploy(
 ) -> Callable[[Host], Generator[OperationRequest]]:
     """Bind the per-host ``PATH`` read to a deploy of the write cycle below.
 
-    ``env`` is a request meta-parameter rather than an operation argument, so the
-    four requests differ only in the text of the ``PATH`` the remote ``env`` prefix
-    carries. Building the deploy from a map resolved before it runs keeps the
-    generator branch-free: every host yields the same four requests in the same
+    ``env`` is a request meta-parameter rather than an operation argument, so
+    the requests differ only in the text of the ``PATH`` the remote ``env``
+    prefix carries. Building the deploy from a map resolved before it runs keeps
+    the generator branch-free: every host yields the same requests in the same
     order, which is what the prepare/apply determinism rule asks for.
     """
 
     def deploy(host: Host) -> Generator[OperationRequest]:
-        """Install twice, then remove twice, without branching on host state."""
+        """Exercise the global and project-scoped package branches in turn."""
         env = {"PATH": paths[host.name]} if host.name in paths else None
         yield op(
             pnpm.packages,
-            name="Install pnpm packages",
-            packages=PACKAGES,
+            name="Install global pnpm packages",
+            packages=GLOBAL_PACKAGES,
             env=env,
-            when=is_ubuntu_or_redhat,
         )
         yield op(
             pnpm.packages,
-            name="Repeat install (no-op)",
-            packages=PACKAGES,
+            name="Repeat global install (no-op)",
+            packages=GLOBAL_PACKAGES,
             env=env,
-            when=is_ubuntu_or_redhat,
         )
         yield op(
             pnpm.packages,
-            name="Remove pnpm packages",
-            packages=PACKAGES,
+            name="Update unpinned global package",
+            packages=LATEST_PACKAGES,
+            latest=True,
+            env=env,
+        )
+        yield op(
+            pnpm.packages,
+            name="Remove global pnpm packages",
+            packages=GLOBAL_PACKAGES,
             present=False,
             env=env,
-            when=is_ubuntu_or_redhat,
         )
         yield op(
             pnpm.packages,
-            name="Repeat removal (no-op)",
-            packages=PACKAGES,
+            name="Repeat global removal (no-op)",
+            packages=GLOBAL_PACKAGES,
             present=False,
             env=env,
-            when=is_ubuntu_or_redhat,
+        )
+        yield op(
+            pnpm.packages,
+            name="Install project dev dependency",
+            packages=PROJECT_PACKAGES,
+            directory=PROJECT_DIRECTORY,
+            dev=True,
+            env=env,
+        )
+        yield op(
+            pnpm.packages,
+            name="Repeat project dev install (no-op)",
+            packages=PROJECT_PACKAGES,
+            directory=PROJECT_DIRECTORY,
+            dev=True,
+            env=env,
+        )
+        yield op(
+            pnpm.packages,
+            name="Remove project dev dependency",
+            packages=PROJECT_PACKAGES,
+            directory=PROJECT_DIRECTORY,
+            present=False,
+            env=env,
+        )
+        yield op(
+            pnpm.packages,
+            name="Repeat project dev removal (no-op)",
+            packages=PROJECT_PACKAGES,
+            directory=PROJECT_DIRECTORY,
+            present=False,
+            env=env,
         )
 
     return deploy
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        blocked = await provision_pnpm(inventory)
-        inventory = drop_blocked(inventory, blocked)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
         paths = await pnpm_global_path(inventory)
-        print("== PATH carried by the global write ==")
+        print("\n== PATH carried by the global writes ==")
         for entry in inventory:
             print(f"{entry['host']}: {paths.get(entry['host'], '<session PATH>')}")
-        plans, _report, _hosts = await run(inventory, make_deploy(paths), dry=True)
-        print("== Plan ==")
-        print(format_plan(plans))
-        _plans, report, _hosts = await run(inventory, make_deploy(paths))
-        assert report is not None
-        print("== Run log ==")
-        print(format_log(report))
-    except (OSError, json.JSONDecodeError, InventoryError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        deploy = make_deploy(paths)
+
+        if args.check:
+            # Read-only preview: probe the disposable project with a dry
+            # bootstrap and never create or remove it in check mode.
+            print("\n== Check (read-only): probing the example setup ==")
+            bootstrap_plans, _, _hosts = await run(inventory, bootstrap, dry=True)
+            print("\n== Bootstrap plan (prepare phase, --dry) ==")
+            print(format_plan(bootstrap_plans))
+            missing = [
+                host_name
+                for host_name, host_plans in bootstrap_plans.items()
+                if any(planned.changed for planned in host_plans)
+            ]
+            if missing:
+                print(
+                    "\nExample project is absent on "
+                    + ", ".join(missing)
+                    + "; skipping the packages plan (run without --check to stage it)."
+                )
+                return
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+            return
+
+        print("\n== Staging the example project ==")
+        await run(inventory, bootstrap)
+        ok = False
+        try:
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the example project ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
 

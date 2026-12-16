@@ -4,10 +4,11 @@
 """Example: gather the ``uv.Packages`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/pip/pip_packages.py``, it reads a single **fact** directly
-over the *real SSH transport* (asyncssh) instead of driving the two-phase
-execution model -- the target hosts are not hard-coded: the inventory comes
-from the file named by ``--inventory``:
+``examples/modules/pip/pip_pip_packages.py``, its subject is a single **fact**
+read directly over the *real SSH transport* (asyncssh) rather than a two-phase
+deploy; unlike that pip example it needs no disposable setup, so it calls no
+``run`` deploy at all -- the target hosts are not hard-coded: the inventory
+comes from the file named by ``--inventory``:
 
 1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
    and parse it as JSON -- an inventory is just a list of dictionaries, which

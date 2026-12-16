@@ -7,12 +7,12 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory -- an
-   inventory is just a list of dictionaries, each holding a host's name plus its SSH
-   ``connection`` information (address, username and client key), which is exactly what
-   JSON expresses -- and validate it up front with ``validate_inventory``, so a
-   malformed file fails with an ``InventoryError`` naming the offending entry before any
-   host is materialized or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each holding a
+   host's name plus its SSH ``connection`` information (address, username and client
+   key), which is exactly what JSON expresses -- and validate it up front with
+   ``validate_inventory``, so a malformed file fails with an ``InventoryError`` naming
+   the offending entry before any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
@@ -21,9 +21,9 @@ Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` 
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
 asyncssh connection from its ``connection`` data, gathers facts and runs commands for
-real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+real, and ``run`` closes those connections when it finishes. The inventory is read
+from the file named by ``--inventory`` (e.g. ``inventory.json``); point it at your
+own file to target your machines.
 
 ``apk.autoremove`` is a reemote original: the baseline ships no apk autoremove,
 and apk itself has no ``autoremove`` verb -- it exposes orphan purge as the
@@ -64,13 +64,21 @@ decision. On a host the guard rejects, the plan and the run log render the step 
 ``[skipped: when guard is_alpine]`` and none of its commands -- nor the
 ``ApkAutoremovablePackages`` fact behind it, the purge simulation -- is materialized at
 all, which is exactly why an apk-native operation must be guarded rather than run blind
-on a host without ``apk``. The shared ``inventory.json`` in the current working
-directory holds one host in the ``"Alpine"`` family alongside hosts in other families,
-so the run visibly purges on the Alpine host and skips every other one.
+on a host without ``apk``. The shared ``inventory.json`` holds Alpine hosts
+alongside hosts in other families, so the run visibly purges on the Alpine
+hosts and skips every other one.
+
+Purging pre-existing orphaned packages is genuinely irreversible -- there is no
+cleanup pass and no way to reinstall an orphan the example did not install
+itself -- and the clean demo hosts normally have no orphans, so each request is
+a no-op. ``apk`` ships with Alpine, so the standalone
+``provision_apk.py --inventory inventory.json --present True`` prerequisite is
+an explicit no-op; only ``inventory_parser`` is imported from it. Pass
+``--check`` to print the dry plan and stop without applying it.
 
 Run it with::
 
-    uv run python examples/modules/apk/apk_autoremove.py
+    uv run python examples/modules/apk/apk_autoremove.py --inventory inventory.json
 """
 
 import asyncio
@@ -93,6 +101,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The apk provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_apk`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_apk import inventory_parser
 
 
 def is_alpine(host: Host) -> bool:
@@ -129,11 +145,20 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(apk.autoremove, name="Re-run autoremove (no-op)", doas=True, when=is_alpine)
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-c",
+        "--check",
+        action="store_true",
+        help="Check, dry run",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
@@ -145,6 +170,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+        # --check: stop after the dry plan; leave every host untouched.
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)

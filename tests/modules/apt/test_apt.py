@@ -645,7 +645,7 @@ PACKAGES_OUTPUT = [
     "docker-ce/jammy,now 5:24.0.7-1~ubuntu.22.04~jammy amd64 [installed]",
     "htop/jammy 3.0.5-7build2 amd64 [installed,automatic]",
     "libc6:i386/jammy,now 2.35-0ubuntu3.4 i386 [installed,automatic]",
-    "zabbix-agent2/jammy,now 1:6.4.7-1+ubuntu22.04 amd64 [installed,automatic]",
+    "nginx/jammy,now 1:1.18.0-6ubuntu14.4 amd64 [installed,automatic]",
 ]
 
 # The fixture's ``fact`` field -- the documented list-of-versions shape.
@@ -654,7 +654,7 @@ UBUNTU_APT_PACKAGES = {
     "docker-ce": ["5:24.0.7-1~ubuntu.22.04~jammy"],
     "htop": ["3.0.5-7build2"],
     "libc6:i386": ["2.35-0ubuntu3.4"],
-    "zabbix-agent2": ["1:6.4.7-1+ubuntu22.04"],
+    "nginx": ["1:1.18.0-6ubuntu14.4"],
 }
 
 

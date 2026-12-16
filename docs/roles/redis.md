@@ -278,8 +278,8 @@ Five rules are load-bearing:
   at all (the memcached precedent). Inside the RedHat arm, though, the target
   depends on the *release*, which `host.family` cannot give and no variable may
   smuggle past the determinism guard — so the major version rides a
-  `fact(LinuxDistribution)` read, exactly as the java and zabbix-agent roles
-  read theirs. It is the only `fact`, it sits ahead of every request, and the
+  `fact(LinuxDistribution)` read, exactly as the java role
+  reads its. It is the only `fact`, it sits ahead of every request, and the
   RedHat host therefore keeps three waves on a changing pass against Ubuntu's
   two (§18.13): the extra wave is the read, not a speculative barrier.
 * **One order on both families, inside the wave.** `tasks/main.yml` configures

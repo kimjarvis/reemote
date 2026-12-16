@@ -128,10 +128,10 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
         return result
 
     async def provision(entries):
-        # The module examples' provisioner adds the vendor repository and installs
-        # from it, which is exactly the network fetch the offline suite must avoid.
-        # What is under test here is that the rows ask for the pass, so the recorder
-        # notes the host names it was handed.
+        # The module examples' provisioner stages and runs Tailscale's official
+        # install script -- a network fetch and package install the offline suite
+        # must avoid. What is under test here is that the rows ask for the pass,
+        # so the recorder notes the host names it was handed.
         provisioned.append([entry["host"] for entry in entries])
 
     common = examples[NAMES[0]]

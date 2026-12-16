@@ -6,23 +6,55 @@ Scripts under `examples/modules/files/` — one per fact or operation of the
 [Examples overview](../../examples.md) for the shared "connects for real"
 warning and the error-reporting contract every script follows.
 
-The read-only fact-gathering examples (`files_file.py`, reading `File` for
-`/etc/hosts` over `gather_fact`, `files_directory.py`, reading `Directory`
-for `/etc` the same way, `files_link.py`, reading `Link` for
-`/etc/os-release` — the release-info file, a symlink into `/usr` on every
-family, whose `link_target` the read resolves — the same way, `files_socket.py`,
-reading `Socket` for `/dev/log` — the system log socket every family runs —
-the same way, and `files_same_file.py`, reading `SameFile` between
-`/etc/os-release` and its own resolved link target (the resolved-inode
-comparison behind `files.link`'s hard-link idempotence) plus an unrelated
-pair) live alongside the operation examples
-in `examples/modules/files/`. The hash family is read the same way:
-`files_sha256.py`, `files_sha384.py` and `files_md5.py` each digest
-`/etc/hostname` with their fact (`Sha256File`, `Sha384File`, `Md5File`).
-The enumeration facts close the directory-listing gap: `files_find_files.py`
-reads `FindFiles` for the `*.conf` files directly under `/etc` (the
-distro-agnostic version of the role cleanup question), `files_find_directories.py`
-reads `FindDirectories` for the immediate subdirectories of `/etc`, `files_find_links.py`
+Every example script takes a required `-i` / `--inventory` path (help
+`"inventory file"`, no default) naming the inventory file — e.g.
+`--inventory inventory.json` — and validates it up front with
+`validate_inventory`. Scripts that run a dry plan and then an apply run also
+take `-c` / `--check` (`"Check, dry run"`), which stops after the plan without
+making any host change. Each example undoes its own host changes in a cleanup
+pass; run commands all go through `uv` (for example
+`uv run python examples/modules/files/files_file.py --inventory inventory.json`).
+
+## Provisioning supporting software
+
+`examples/modules/files/provision_files.py` is the standalone, non-rendered
+prerequisite and teardown program. The examples assume its supporting software
+(here `curl`: `files.download` fetches with `curl`/`wget` on the target;
+`files.unarchive` extracts with the base `tar` every supported family ships,
+or `unzip` for a `.zip`) is already present; they only import its utility
+function `inventory_parser()`, never its provisioning action. Install it with
+`uv run python examples/modules/files/provision_files.py --inventory inventory.json --present True`
+and uninstall it with `--present False`. Both flags are required:
+`-i`/`--inventory` accepts an existing file (no default) and `-p`/`--present`
+takes `True` (provision) or `False` (uninstall and restore the supported hosts).
+The script owns only this supporting software — never example residue — and
+skips hosts outside the supported `Ubuntu`, `RedHat` and `Alpine` families.
+It installs and removes `curl` on the Ubuntu and Alpine hosts; RedHat hosts are
+left as found in both directions because `rpm` itself requires `curl`, so it
+ships in every RedHat base image, and the base `tar` is left alone on all three
+families.
+
+## Read-only fact examples
+
+The read-only fact-gathering examples (`files_file.py`, reading `File`,
+`FileExists` and `FileFlags` for `/etc/hosts` over `gather_fact`;
+`files_directory.py`, reading `Directory` for `/etc` the same way;
+`files_link.py`, reading `Link` and `FileLink` for `/etc/os-release` — the
+release-info file, a symlink into `/usr` on every family, whose `link_target`
+the read resolves — the same way; `files_socket.py`, reading `Socket` for
+`/dev/log` — the system log socket every family runs — the same way; and
+`files_same_file.py`, reading `SameFile` between `/etc/os-release` and its own
+resolved link target (the resolved-inode comparison behind `files.link`'s
+hard-link idempotence) plus an unrelated pair) live alongside the operation
+examples in `examples/modules/files/`. The hash family is read the same way:
+`files_sha256.py` reads `Sha256File` and `RemoteFileSha1`,
+`files_sha384.py` reads `Sha384File` and `files_md5.py` reads `Md5File` on
+`/etc/hostname`. `files_find_in_file.py` also gathers `FileContents` alongside
+`FindInFile` so the matching file's text is shown directly. The enumeration
+facts close the directory-listing gap: `files_find_files.py` reads `FindFiles`
+for the `*.conf` files directly under `/etc` (the distro-agnostic version of
+the role cleanup question), `files_find_directories.py` reads
+`FindDirectories` for the immediate subdirectories of `/etc`, `files_find_links.py`
 reads `FindLinks` for the symlinks under `/etc`, `files_find_in_file.py`
 reads `FindInFile` for the `ID=` line of `/etc/os-release`,
 `files_find_in_files.py` reads the original `FindInFiles` for the paths of
@@ -32,13 +64,13 @@ unmanaged files matching content" cleanup read),
 per-hit size/mode/owner/mtime metadata under `/var/log`, and
 `files_directory_entries.py` reads the original `DirectoryEntries` for the
 shallow name/type listing of `/etc`. None of these reads is gated on a host
-family any more: every fact example gathers on all four inventory hosts, so
-no host appears on a `== Skipped ... ==` line. Two facts stay BusyBox-aware
-in their *answers* rather than their targets — `FindFilesInfo` and
-`DirectoryEntries` render GNU `find -printf`, which BusyBox's `find` does not
-offer, so the Alpine host reports an empty listing there. They are not rendered here — each reads a
-single fact, and the facts themselves are documented on the
-[`files` module page](../../modules/files.md).
+family any more: every fact example gathers on every host in the inventory
+named by `--inventory`, so no host appears on a `== Skipped ... ==` line. Two
+facts stay BusyBox-aware in their *answers* rather than their targets —
+`FindFilesInfo` and `DirectoryEntries` render GNU `find -printf`, which
+BusyBox's `find` does not offer, so the Alpine host reports an empty listing
+there. They are not rendered here — each reads a single fact, and the facts
+themselves are documented on the [`files` module page](../../modules/files.md).
 
 ## Creating a symbolic link
 
@@ -261,7 +293,8 @@ host. `chattr` is root's tool (`CAP_LINUX_IMMUTABLE`), so the requests carry
 the family's escalation tool even though the marker itself is a
 login-user-writable `/tmp`
 path: the script makes a file immutable, then the second run's clear is
-planned against the freshly set state through the per-step fact cache.
+planned against the freshly set state through the per-step fact cache. A
+cleanup pass removes the marker afterwards so the host is left as found.
 
 ::: files_flags
     options:
@@ -270,19 +303,18 @@ planned against the freshly set state through the per-step fact cache.
 ## Converging to a fixed file state (literal no-op on rerun)
 
 The counterpart to the self-reversing script above: a plain *converge-to-state*
-deploy that declares a desired end state and never undoes it, so a second run
-of the same script reports no change on every step — the literal idempotence
-guarantee. It exercises two converge dimensions at once: `files.file` with a
-fixed `mode` (`600`, deliberately different from a bare `touch`'s default `644`
-so the first run really issues a `chmod`, and the rerun's equality check
-closes), and `files.flags` with `present=True` and **no** restore step (a
-rerun reads `i` already set and sends nothing). Both close against the fresh
-per-step fact cache in the apply phase. Unlike the self-reversing sibling, a
-real run leaves the marker present, mode `600` and immutable — that residue is
-the point — so unwind it by clearing the flag first (`chattr -i`) before any
-removal. The `chattr` carries the family's escalation tool
-(`CAP_LINUX_IMMUTABLE`); the create
-and `chmod` are unprivileged in `/tmp`.
+deploy that declares a desired end state and does not clear the flag during
+the main deploy, so a second run of the same deploy reports no change on every
+step — the literal idempotence guarantee. It exercises two converge dimensions
+at once: `files.file` with a fixed `mode` (`600`, deliberately different from a
+bare `touch`'s default `644` so the first run really issues a `chmod`, and the
+rerun's equality check closes), and `files.flags` with `present=True` in the
+deploy (a rerun reads `i` already set and sends nothing). Both close against
+the fresh per-step fact cache in the apply phase. Because the deploy leaves the
+marker immutable, the cleanup pass clears the flag first (`chattr -i`) and then
+removes the marker, so the host is left as found. The `chattr` carries the
+family's escalation tool (`CAP_LINUX_IMMUTABLE`); the create and `chmod` are
+unprivileged in `/tmp`.
 
 ::: files_flags_converge
     options:
@@ -418,7 +450,11 @@ needed), the three requests sharing one file: the driver applies each before
 pulling the next, so the second edit sees the first line and the removal sees
 both. The parameter is `username`, not Ansible's `name` — `op()` reads `name` as
 the request label — and `mode` defaults to the restrictive `"0640"`. The script
-runs the same deploy twice to show every request reporting no change.
+also exercises the control-side helpers directly (`htpasswd_scheme`
+canonicalising `apr_md5_crypt`, `sha1` and `bcrypt`; `htpasswd_hash`,
+`htpasswd_verify` and the `htpasswd_entry` fixpoint) without printing any
+secret. It runs the same deploy twice to show every request reporting no
+change, then a cleanup pass removes the demo file and directory.
 
 ::: files_htpasswd
     options:

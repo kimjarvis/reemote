@@ -2,9 +2,18 @@
 
 The `crontab` module manages scheduled cron entries — per-user crontab tables and
 system files such as those under `/etc/cron.d` — reconciling each entry against
-the current table or file. It does not install or manage the cron daemon; compose
+the current table or file. It does not install or manage the cron daemon itself:
+the standalone example helper `provision_crontab.py --inventory inventory.json
+--present True` (or `--present False` to reverse it) installs and starts the
+daemon per family — `cron` through `apt.packages` plus the systemd `cron` unit
+on Ubuntu, `cronie` through `dnf.packages` plus the systemd `crond` unit on
+RedHat, and `busybox-suid` through `apk.packages` plus the OpenRC `crond`
+service on Alpine — and the examples assume it has been run; compose
 package-manager and [`systemd`](systemd.md) (or [`openrc`](openrc.md)) operations
-for that.
+for other setups. The examples read the inventory named by `--inventory` (for
+example `inventory.json`), only import utility functions from the helper, and
+undo their own changes; the two operation examples carry `--check` to stop after
+the dry plan, while the fact examples are read-only.
 
 <!---
 
@@ -78,7 +87,7 @@ Without `cron_name`, identity is the `(user, command)` pair, so the same command
 for two users remains two entries. With a marker comment, later changes to the
 user, command, or schedule update the same named entry. Writes use the same
 spool-and-install pattern, install as `root:root` with mode `0644`, and remove
-the file when its last line is removed.
+the file when its last active entry is removed.
 
 The **read follows the write** ([issue #86](https://github.com/kimjarvis/reemote/issues/86)):
 the driver hands the request's resolved privilege to the operation, which fetches

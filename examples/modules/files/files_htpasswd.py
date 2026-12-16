@@ -40,11 +40,18 @@ The parameter is ``username``, not Ansible's ``name``: ``op()`` already reads
 ``name`` as the request label, so no operation can take it (the ``crontab``
 module's ``cron_name`` set the precedent).
 
-The script runs the same deploy twice: the first creates the file and the two
-entries, the second reads the result back and reports no change on any host.
-Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
-via ``run``'s ``host_factory`` and never touches the network -- this example uses
-the *default* factory (``Host.from_inventory``), so each plain ``Host`` lazily
+The script also exercises the control-side helpers directly before it touches a
+host: ``files.htpasswd_scheme`` canonicalises the aliases, ``files.htpasswd_hash``
+draws a salted hash, ``files.htpasswd_verify`` checks a password against a stored
+hash, and ``files.htpasswd_entry`` is a fixpoint that leaves a verified line
+byte-identical (the printed summary reports only booleans and scheme names,
+never a password or hash). It then runs the same deploy twice: the first
+creates the file and the two entries, the second reads the result back and
+reports no change on any host. A cleanup pass then removes the ``.htpasswd``
+file and its demo directory so the host is left as found. Unlike the pytest
+suite -- which injects the test framework's ``SimulatedHost`` via ``run``'s
+``host_factory`` and never touches the network -- this example uses the
+*default* factory (``Host.from_inventory``), so each plain ``Host`` lazily
 opens an asyncssh connection and really reads and writes the file.
 
 No ``when`` guard is carried here, and the elevation is family-aware: a stock
@@ -56,12 +63,17 @@ are family-neutral shell text, so the same deploy runs on every host in the
 inventory, and plan and log show a real command (or "no change") in each host's
 lockstep slot instead of a ``[skipped: when guard ...]`` line.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses only ``files.htpasswd``, ``files.file`` and ``files.directory``
+and does not provision anything itself. The inventory path is given by
+``--inventory`` (e.g. ``inventory.json``); edit that file to target your
+machines. ``--check`` stops after the dry plan; a real run applies both
+requests and then removes the demo file and directory in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_htpasswd.py
+    uv run python examples/modules/files/files_htpasswd.py --inventory inventory.json
 """
 
 import asyncio
@@ -85,10 +97,19 @@ from reemote import (
     validate_inventory,
 )
 
-# The file to manage: a demo htpasswd file under /etc, in a directory the
-# install creates for it. Point this at a real one (eg
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
+
+# The directory and file to manage: a demo htpasswd file under /etc, in a
+# directory the install creates for it. Point this at a real one (eg
 # /etc/apache2/.htpasswd) on your own hosts.
-HTPASSWD_PATH = "/etc/reemote-htpasswd-demo/.htpasswd"
+HTPASSWD_DIR = "/etc/reemote-htpasswd-demo"
+HTPASSWD_PATH = f"{HTPASSWD_DIR}/.htpasswd"
 
 # The two users to publish, in the two schemes worth demonstrating. No real
 # secrets: this is a demo file, and the passwords never leave the control
@@ -118,6 +139,40 @@ def privilege_kwargs(family: str) -> dict[str, bool]:
     inventory ``privilege`` section, never in the request.
     """
     return {BECOME_METHODS.get(family, "sudo"): True}
+
+
+# Demo credentials for the control-side helper round trip. They are never
+# printed -- only the booleans and canonical scheme names are.
+HELPER_DEMO_USER = "demo"
+HELPER_DEMO_PASSWORD = "demo-password"
+
+
+def control_side_helper_summary() -> dict[str, object]:
+    """Exercise the four htpasswd helpers without touching a host.
+
+    ``htpasswd_scheme`` canonicalises aliases, ``htpasswd_hash`` draws a fresh
+    salted hash, ``htpasswd_verify`` checks the password against it, and
+    ``htpasswd_entry`` is a fixpoint that keeps a verified line byte-identical.
+    Only booleans and canonical scheme names are returned, so no password or
+    hash value ever reaches the printed summary.
+    """
+    canonical = files.htpasswd_scheme("apr_md5_crypt")
+    hashed = files.htpasswd_hash(HELPER_DEMO_PASSWORD, canonical)
+    entry = files.htpasswd_entry(
+        None, HELPER_DEMO_USER, HELPER_DEMO_PASSWORD, canonical
+    )
+    return {
+        "canonical_schemes": {
+            alias: files.htpasswd_scheme(alias) for alias in ("sha1", "bcrypt")
+        },
+        "hash_verifies": files.htpasswd_verify(HELPER_DEMO_PASSWORD, hashed),
+        "entry_fixpoint": (
+            files.htpasswd_entry(
+                entry, HELPER_DEMO_USER, HELPER_DEMO_PASSWORD, canonical
+            )
+            == entry
+        ),
+    }
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -155,12 +210,40 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the demo htpasswd file and its directory."""
+    become = privilege_kwargs(host.family)
+    yield op(
+        files.file,
+        name="Remove demo htpasswd file (cleanup)",
+        path=HTPASSWD_PATH,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.directory,
+        name="Remove demo htpasswd directory (cleanup)",
+        path=HTPASSWD_DIR,
+        present=False,
+        **become,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Exercise the control-side helpers first: this needs no host and proves
+        # the hash/verify/entry contract the operation relies on.
+        print("\n== Control-side htpasswd helpers ==")
+        print(json.dumps(control_side_helper_summary(), indent=2))
 
         # --dry: prepare phase only. The file is still read over SSH
         # (read-only) so the plan reflects each host's pre-deployment state;
@@ -169,19 +252,33 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # First real run: spool + install the entries on every host.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: manage htpasswd entries (first run) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Second run of the SAME deploy: FileContents now reads back the hashes
-        # the first run drew. They verify, so no line is rewritten despite the
-        # fresh salts and every request reports no change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Log: manage htpasswd entries (second run, no-op) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # First real run: spool + install the entries on every host.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: manage htpasswd entries (first run) ==")
+            assert report is not None
+            print(format_log(report))
+
+            # Second run of the SAME deploy: FileContents now reads back the hashes
+            # the first run drew. They verify, so no line is rewritten despite the
+            # fresh salts and every request reports no change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Log: manage htpasswd entries (second run, no-op) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the demo htpasswd file ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

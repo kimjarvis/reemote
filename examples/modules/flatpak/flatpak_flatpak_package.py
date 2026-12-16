@@ -5,16 +5,16 @@
 Ubuntu and RedHat servers.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/snap/snap_snap_package.py``, it reads a single **fact** directly over
-the *real SSH transport* (asyncssh) instead of driving the two-phase execution model --
-but the target host is not hard-coded: the inventory comes from ``inventory.json`` in
-the current working directory:
+``examples/modules/snap/snap_snap_package.py``, it reads a single **fact**
+directly over the *real SSH transport* (asyncssh) instead of driving the
+two-phase execution model -- but the target host is not hard-coded: the
+inventory comes from the file named by ``--inventory`` (e.g. ``inventory.json``):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which
+   is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -24,59 +24,59 @@ the current working directory:
    inventory data -- ``host.family`` -- and the fact is gathered on the hosts
    that pass it. ``gather_fact`` itself takes no ``when`` parameter, so the
    predicate filters the host list before the fan-out -- the direct equivalent
-   of a driver-side skip. The shared ``inventory.json`` holds one host in the
-   ``"Ubuntu"`` family and two in the ``"RedHat"`` family alongside one in
-   ``"Alpine"``, so the run prints its three flatpak results plus a
+   of a driver-side skip. The shared inventory holds three hosts in the
+   ``"Ubuntu"`` family and two in the ``"RedHat"`` family alongside two in
+   ``"Alpine"``, so the run prints two flatpak results per host -- one per
+   installation scope -- plus a
    ``== Skipped (when guard is_ubuntu_or_redhat): ... ==`` line naming the
-   Alpine host.
+   Alpine hosts.
 4. Gather ``FlatpakPackage`` for the package ``org.videolan.VLC`` on the
    guarded hosts at once with the driver's ``gather_fact`` helper -- it fans
    the fact's ``process`` coroutine out across the inventory with
-   ``asyncio.gather``, forwarding the package name as the fact's argument,
-   and returns a host-name-keyed mapping -- then print each host's raw
-   metadata dict with ``json.dumps(..., indent=2)``.
+   ``asyncio.gather``, forwarding the package name as the fact's argument, and
+   returns a host-name-keyed mapping -- then print each host's raw metadata
+   dict with ``json.dumps(..., indent=2)``. Both installation scopes are read:
+   the default ``method="system"`` and ``method="user"``, so the printed
+   results exercise the fact's scope flag as well.
 
-``FlatpakPackage`` runs ``flatpak info --system org.videolan.VLC`` and parses the three
-tracked indented label rows of its output into the application's reverse-domain
-``id``, its full install ``ref`` and its installed ``version``. Only the
-indented label rows are read, so the unindented title line, the blank
-separators and every other label (``Arch``, ``Branch``, ``License``,
-``Origin``, ``Installation``, ``Installed`` and the commit block) are ignored --
-exactly as the baseline's three capture groups do. An absent package (or a host
-without ``flatpak``) prints no tracked row -- the command's
-``2>/dev/null || true`` swallows the non-zero exit and the ``error: ... not
-installed`` line goes to the suppressed stderr -- so it reports ``None``
-outright, matching the ``apt.DebPackage`` tolerance rather than the baseline's
-empty ``{}``. The baseline's ``requires_command`` gating on ``flatpak`` is
-deliberately dropped for the same reason. A present package that simply prints
-no ``Version:`` row (a
-runtime) keeps the key with its empty-string default, so the entry always
-carries all three fields.
+``FlatpakPackage`` runs ``flatpak info --system org.videolan.VLC`` (or
+``--user`` for the user scope) and parses the three tracked indented label rows
+of its output into the application's reverse-domain ``id``, its full install
+``ref`` and its installed ``version``. Only the indented label rows are read,
+so the unindented title line, the blank separators and every other label
+(``Arch``, ``Branch``, ``License``, ``Origin``, ``Installation``, ``Installed``
+and the commit block) are ignored -- exactly as the baseline's three capture
+groups do. An absent package (or a host without ``flatpak``) prints no tracked
+row -- the command's ``2>/dev/null || true`` swallows the non-zero exit and the
+``error: ... not installed`` line goes to the suppressed stderr -- so it
+reports ``None`` outright, matching the ``apt.DebPackage`` tolerance rather
+than the baseline's empty ``{}``. The baseline's ``requires_command`` gating on
+``flatpak`` is deliberately dropped for the same reason. A present package that
+simply prints no ``Version:`` row (a runtime) keeps the key with its
+empty-string default, so the entry always carries all three fields.
 
-The inventory is read from ``inventory.json`` in the current working directory (edit it
-there to target your machines, and point ``PACKAGE`` at the flatpak application ID you
-want to inspect); hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families -- the
-``"Alpine"`` one -- are skipped by the ``when`` guard.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); edit that file to target your machines, and point
+``PACKAGE`` at the flatpak application ID you want to inspect. Hosts outside
+the ``"Ubuntu"`` and ``"RedHat"`` families -- the ``"Alpine"`` hosts -- are
+skipped by the guard.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
 by ``asyncio.run``.
 
-flatpak is *not* set up out of the box on either demo family -- Ubuntu ships
-snap, not flatpak, and the Enterprise Linux image ships neither -- so this example
-provisions the tool itself before gathering: ``main`` first awaits
-``provision_flatpak`` from the sibling ``install.py``, which installs the
-``flatpak`` package with ``apt.packages`` on Ubuntu and ``dnf.packages`` on the
-RedHat hosts and adds the ``flathub`` remote. The fact therefore reads on a
-host where flatpak was never installed. Provisioning installs only the tool and
-the remote, not any
-application, so the ``org.videolan.VLC`` ID this example inspects still reads
-as ``None`` unless it was installed beforehand -- run ``flatpak_packages.py``
-(which installs and then removes VLC) to see a present package's metadata.
+The example assumes the module's supporting software is already provisioned
+with ``provision_flatpak.py --inventory inventory.json --present True``; it
+does not provision flatpak itself. Provisioning installs only the tool and the
+``flathub`` remote, not any application, so the ``org.videolan.VLC`` ID this
+example inspects still reads as ``None`` unless it was installed beforehand --
+run ``flatpak_packages.py`` (which installs and then removes VLC) to see a
+present package's metadata. This read-only fact script makes no host changes
+and has no ``--check`` switch.
 
 Run it with::
 
-    uv run python examples/modules/flatpak/flatpak_flatpak_package.py
+    uv run python examples/modules/flatpak/flatpak_flatpak_package.py --inventory inventory.json
 """
 
 import asyncio
@@ -96,12 +96,12 @@ from reemote import (
 )
 
 # The flatpak provisioning helper sits beside this script; add its directory
-# to sys.path so ``import install`` resolves whether the example is run by
-# path or imported by the offline example harness.
+# to sys.path so ``import provision_flatpak`` resolves whether the example is
+# run by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from install import provision_flatpak
+from provision_flatpak import SUPPORTED_FAMILIES, inventory_parser
 
 # The flatpak application whose identity to inspect: its ID, its install ref
 # and its installed version.
@@ -115,27 +115,23 @@ def is_ubuntu_or_redhat(host: Host) -> bool:
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision. The Ubuntu and
-    RedHat demo hosts are the ones ``install.py`` provisions with flatpak before
-    this gather (see the module docstring), so the gather is guarded to those
-    two families; the ``flatpak info`` command would fail on the Alpine host
-    outside them, so it is filtered out instead.
+    RedHat demo hosts are the ones ``provision_flatpak.py`` provisions with
+    flatpak before this gather (see the module docstring), so the gather is
+    guarded to those two families; the ``flatpak info`` command would fail on
+    the Alpine hosts outside them, so they are filtered out instead.
     """
-    return host.family in ("Ubuntu", "RedHat")
+    return host.family in SUPPORTED_FAMILIES
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Provision flatpak + the flathub remote on the Ubuntu and RedHat hosts
-        # before the fact is gathered, so the example reads even on a host where
-        # flatpak was never installed (see install.py).
-        print("\n== Provisioning flatpak (install.py) ==")
-        await provision_flatpak(inventory)
 
         # Materialize every inventory entry up front, then guard the gather
         # below -- a skipped host never reaches the fan-out at all.
@@ -156,10 +152,12 @@ async def main() -> None:
         # Gather the fact across the guarded hosts concurrently: gather_fact
         # fans FlatpakPackage.process out with asyncio.gather, forwarding
         # PACKAGE as the fact's argument, and returns a host-name-keyed
-        # mapping. process runs flatpak info over SSH and parses the tracked
-        # label rows into the package's identity; an absent package reads as
-        # None.
+        # mapping. Read both installation scopes so the fact's ``method``
+        # flag is exercised on real hosts.
         flatpak_package = await gather_fact(hosts, FlatpakPackage, PACKAGE)
+        flatpak_user_package = await gather_fact(
+            hosts, FlatpakPackage, PACKAGE, method="user"
+        )
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -177,9 +175,8 @@ async def main() -> None:
         # rejected sudo credential as a typed error whose message already names
         # the host. The info gather itself tolerates an absent package (the
         # command ends in ``|| true``), so a CommandError here means the
-        # connection broke or provisioning's remote-add failed; PrivilegeError
-        # means the elevated provisioning step was rejected. Print that message
-        # -- no traceback -- and exit non-zero so the failure stays script-visible.
+        # connection broke. Print that message -- no traceback -- and exit
+        # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:
@@ -187,8 +184,16 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
     # Print in inventory order (gather_fact keys the results by host name).
     for host in hosts:
-        print(f"== {host.name}: flatpak.FlatpakPackage({PACKAGE!r}) ==")
+        print(
+            f"== {host.name}: flatpak.FlatpakPackage({PACKAGE!r}, "
+            "method='system') =="
+        )
         print(json.dumps(flatpak_package[host.name], indent=2))
+        print(
+            f"== {host.name}: flatpak.FlatpakPackage({PACKAGE!r}, "
+            "method='user') =="
+        )
+        print(json.dumps(flatpak_user_package[host.name], indent=2))
 
 
 if __name__ == "__main__":

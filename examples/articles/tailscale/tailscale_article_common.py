@@ -3,10 +3,10 @@
 
 """Explicit SSH inventory loading and preview/apply for the tailscale article.
 
-Every script selects the Ubuntu and RedHat entries of the inventory: both install
-the ``tailscale`` package from their own manager and run ``tailscaled`` under a
-systemd unit, so both families build the same tailnet, while Alpine is excluded
-for want of systemd. See ``SUPPORTED_FAMILIES`` for the full rationale.
+Every script selects the Ubuntu and RedHat entries of the inventory: both can
+install the ``tailscale`` package and run ``tailscaled`` under a systemd unit,
+so both families build the same tailnet, while Alpine is excluded for want of
+systemd. See ``SUPPORTED_FAMILIES`` for the full rationale.
 """
 
 import argparse
@@ -20,10 +20,10 @@ INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 
 # Rows that run a ``tailscale`` command need the CLI and its daemon on the host.
 # Neither Ubuntu's archive nor the Enterprise Linux base repositories carry the
-# package -- the vendor repository, keyed by Ubuntu codename and EL major
-# version, has to be added first -- and that provisioning already exists as the
-# tailscale module examples' idempotent helper, so this harness imports it rather
-# than restaging a second installer the article would have to keep in step.
+# package, so Tailscale's official install script adds its own repository and
+# installs it -- and that provisioning already exists as the tailscale module
+# examples' idempotent helper, so this harness imports it rather than restaging
+# a second installer the article would have to keep in step.
 # ``tailscale_install.py`` stays the article's own teaching row for the package
 # and unit requests the helper's later passes converge.
 _TAILSCALE_DIR = Path(__file__).resolve().parents[2] / "modules" / "tailscale"
@@ -31,11 +31,12 @@ if str(_TAILSCALE_DIR) not in sys.path:
     sys.path.insert(0, str(_TAILSCALE_DIR))
 from provision_tailscale import provision_tailscale
 
-# The families the examples run on. Both install ``tailscale`` from their own
-# repository (apt on Ubuntu, dnf on RedHat, adding the vendor repo when the base
-# sources do not carry it), and both drive the ``tailscaled`` daemon and the
-# ``wg-quick@`` interface through systemd units. ``Alpine`` is left out because it
-# boots OpenRC rather than systemd, so ``systemd.service`` and
+# The families the examples run on. Both install ``tailscale`` through their
+# own package manager (the article's teaching row adds the vendor repository
+# when the base sources do not carry it, while the shared provisioner runs
+# Tailscale's official install script), and both drive the ``tailscaled`` daemon
+# and the ``wg-quick@`` interface through systemd units. ``Alpine`` is left out
+# because it boots OpenRC rather than systemd, so ``systemd.service`` and
 # ``wireguard.manage_service`` have no unit manager to reconcile there -- a
 # genuine capability boundary, not a missing package.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
@@ -93,10 +94,12 @@ async def converge(inventory):
     """Install the client and bring its daemon up for real, ahead of any preview.
 
     This is the one pass a row makes without ``--apply``, and it is deliberately
-    narrow: it is the module examples' own provisioner, which adds the vendor
-    repository, installs the package and starts ``tailscaled``, idempotent on each
-    of those facts. Announcing the pass in the row's output keeps that exception
-    visible rather than silent in the code.
+    narrow: it is the module examples' own provisioner, which stages Tailscale's
+    official install script with ``files.download``, runs it elevated under
+    ``sudo`` only where the client is missing, and starts ``tailscaled``,
+    idempotent on the staged script, the installed commands and the unit facts.
+    Announcing the pass in the row's output keeps that exception visible rather
+    than silent in the code.
     """
     print("== Provisioning tailscale (provision_tailscale.py) ==")
     await provision_tailscale(inventory)

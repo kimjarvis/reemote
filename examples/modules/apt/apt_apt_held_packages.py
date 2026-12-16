@@ -6,11 +6,12 @@
 This is a *usage* example, not part of the library. Like
 ``examples/modules/apt/apt_apt_packages.py``, it reads a single **fact** directly over
 the *real SSH transport* (asyncssh) instead of driving the two-phase execution model --
-the target hosts are not hard-coded: the inventory comes from ``inventory.json`` in the
-current working directory:
+the target hosts are not hard-coded: the inventory comes from the file named by
+``--inventory`` (e.g. ``inventory.json``):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an inventory is just a list of dictionaries, which is exactly what JSON
+   expresses --
    then validate it up front with ``validate_inventory`` so a malformed file fails with
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
@@ -23,10 +24,10 @@ current working directory:
    data -- ``host.family`` -- and the fact is gathered on the hosts that pass
    it. ``gather_fact`` itself takes no ``when`` parameter, so the predicate
    filters the host list before the fan-out -- the direct equivalent of a
-   driver-side skip. The shared ``inventory.json`` holds one host in the
-   ``"Ubuntu"`` family alongside hosts in other families, so the run prints its
-   Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==`` line
-   naming every other one.
+   driver-side skip. The inventory file holds hosts in the ``"Ubuntu"``
+   family alongside hosts in other families, so the run prints its Ubuntu
+   results plus a ``== Skipped (when guard is_ubuntu): ... ==`` line naming
+   every other one.
 4. Gather ``AptHeldPackages`` on the guarded hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a host-name-keyed
@@ -46,9 +47,11 @@ versions but never which packages are held, so a deploy that must not
 upgrade critical packages reads the held names here. The fact takes no
 arguments, so the default gather needs none.
 
-The inventory is read from ``inventory.json`` in the current working directory (edit it
-there to target your machines); hosts outside the ``"Ubuntu"`` family are skipped by
-the ``when`` guard.
+The example reads the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+and assumes the module's supporting software is already provisioned with
+``provision_apt.py --inventory inventory.json --present True``; it does not provide it
+itself, and as a read-only fact gather it changes nothing on the host. Hosts outside the
+``"Ubuntu"`` family are skipped by the ``when`` guard.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -56,7 +59,7 @@ by ``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/apt/apt_apt_held_packages.py
+    uv run python examples/modules/apt/apt_apt_held_packages.py --inventory inventory.json
 """
 
 import asyncio
@@ -74,6 +77,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The apt provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_apt`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_apt import inventory_parser
+
 
 def is_ubuntu(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
@@ -86,12 +97,14 @@ def is_ubuntu(host: Host) -> bool:
     return host.family == "Ubuntu"
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Materialize every inventory entry up front, then guard the gather

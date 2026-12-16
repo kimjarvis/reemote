@@ -3,20 +3,24 @@
 
 """Example: gather the ``go.GoLatestVersion`` fact on real hosts.
 
-Read and validate ``inventory.json``, provision the family's Go toolchain with
-``provision_go``, then gather the latest published version of one module across
-every inventory host with ``gather_fact``. The module is a constant because a
-fact request must be identical across hosts and phases.
+Read and validate the inventory file named by ``--inventory`` (e.g.
+``inventory.json``), then gather the latest published version of one module
+across every inventory host with ``gather_fact``. The module is a constant
+because a fact request must be identical across hosts and phases.
 
 Unlike local go facts, a registry read is checked: an unreachable proxy or a
 module lookup failure raises ``CommandError`` instead of pretending the host is
 current. A successful response without a version reads ``None``. The query is
 module-based, so this example asks for ``golang.org/x/tools`` rather than its
-``cmd/stringer`` command package.
+``cmd/stringer`` command package. This example assumes go is already provisioned
+on every host: run the standalone
+``provision_go.py --inventory inventory.json --present True`` first. It does
+not provision go itself -- it only imports the shared ``inventory_parser``
+utility from the helper -- and it leaves the supporting software installed.
 
 Run it with::
 
-    uv run python examples/modules/go/go_go_latest_version.py
+    uv run python examples/modules/go/go_go_latest_version.py --inventory inventory.json
 """
 
 import asyncio
@@ -35,24 +39,26 @@ from reemote import (
     validate_inventory,
 )
 
+# The go provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_go`` resolves whether the example is run by
+# path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_go import provision_go
+from provision_go import inventory_parser
 
 MODULE = "golang.org/x/tools"
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        print("\n== Provisioning the go toolchain (provision_go.py) ==")
-        await provision_go(inventory)
 
         hosts = [Host.from_inventory(entry) for entry in inventory]
         versions = await gather_fact(hosts, GoLatestVersion, MODULE)

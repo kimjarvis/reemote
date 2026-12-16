@@ -25,7 +25,7 @@ the tool and [`files`](files.md) for its configuration.
 <!---
 
 `reemote.modules.flatpak.flatpak` holds the flatpak facts and the
-`flatpak.packages` operation. `FlatpakPackage` reads one installed flatpak
+`flatpak.packages`/`flatpak.latest` operations. `FlatpakPackage` reads one installed flatpak
 package's identity — its reverse-domain application `id`, its full install
 `ref` and its installed `version` — from the indented label rows of
 `flatpak info --system <package>`, and `FlatpakPackages` lists the bare
@@ -65,13 +65,20 @@ pending-update fact is what gates a latest change. System installs write
 root-owned state, so flag those requests `sudo=True`; user installs belong to the
 invoking login user and must not elevate. The fact reads are unprivileged.
 
-The examples under `examples/modules/flatpak/` provision the tool themselves:
-each awaits `provision_flatpak` from the sibling `install.py`, which installs
-`flatpak` with the family's own package tool — the deb through `apt.packages` on
-Ubuntu, the AppStream RPM through `dnf.packages` on Enterprise Linux — and then
-fans out one elevated `flatpak remote-add --if-not-exists flathub …`, so the
-facts and the operation run on both families. Hosts in the `"Alpine"` family are
-skipped by each request's `is_ubuntu_or_redhat` guard and are never contacted by
-the helper.
+The examples under `examples/modules/flatpak/` assume the module's supporting
+software is already provisioned with the standalone `provision_flatpak.py
+--inventory inventory.json --present True`, which installs `flatpak` with the
+family's own package tool — the deb through `apt.packages` on Ubuntu, the
+AppStream RPM through `dnf.packages` on Enterprise Linux — and then fans out
+one elevated `flatpak remote-add --if-not-exists flathub …`, so the facts and
+both operations run on both families; `--present False` removes the remote and
+uninstalls the tool again. Hosts in the `"Alpine"` family are skipped by each
+request's `is_ubuntu_or_redhat` guard and are never contacted by the helper.
+The examples read the inventory file named by `--inventory` (for example
+`inventory.json`), only import utility functions from the helper, and each
+example undoes its own changes; the read-only fact scripts gather
+`FlatpakPackage`, `FlatpakPackages` and `FlatpakUpdates`, and the operation
+scripts cover `flatpak.packages` and `flatpak.latest` with `--check` stopping
+after the dry plan.
 
 --->

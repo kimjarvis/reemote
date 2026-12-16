@@ -1,86 +1,102 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision Docker Compose v2 (and the demo Compose project) on the demo hosts before the docker_compose_v2 examples run.
+"""Provision or deprovision Docker Compose v2 and the demo Compose project.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for every script under
-``examples/modules/docker_compose_v2/``: the reemote ``docker_compose_v2``
-namespace drives ``docker compose`` (v2), but never installs Docker, so on a
-host without the binary every command exits 127 and the gather or operation
-raises ``CommandNotFoundError``. The issue #112 sweep showed exactly that on
-the Ubuntu roster -- Docker had never been installed (or had been removed by a
-container suite's boundary teardown) -- so the examples install it themselves
-instead of assuming the demo host still carries it.
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``docker_compose_v2`` namespace drives ``docker compose`` (v2) and
+deliberately installs neither Docker nor the Compose CLI plugin. All three
+families reemote supports are covered -- Ubuntu through ``apt.packages`` under
+``sudo``, RedHat through ``dnf.repo`` and ``dnf.packages`` under ``sudo``, and
+Alpine through ``apk.packages`` under passwordless ``doas`` -- and the Docker
+daemon is started and enabled with the family's init system (``systemd.service``
+on Ubuntu and RedHat, ``openrc.service`` on Alpine).
 
-Provisioning is the reemote equivalent of these shell commands::
+The other example scripts in this directory assume Docker and Compose are
+already present on their hosts and do not call this script to install them; they
+only import utility functions such as :func:`inventory_parser` and
+:func:`privilege_kwargs` from here. Run this script separately to provision the
+hosts before the examples, or deprovision them afterwards.
 
-    sudo apt-get install -y docker.io docker-compose-v2   # Ubuntu archive
-    sudo dnf -y install https://download.docker.com/linux/centos/docker-ce.repo
-    sudo dnf -y install docker-ce docker-ce-cli containerd.io docker-compose-plugin
-    sudo systemctl enable --now docker                    # the daemon unit
-    mkdir -p /srv/app                                     # the demo project
-    ... /srv/app/compose.yaml                             # web + worker, healthy
-    ... /srv/app/compose.prod.yaml                        # the production overlay
-    ... /srv/app/manage.py                                # the migration stub
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions Docker
+and the Compose CLI plugin and seeds the demo project under ``/srv/app``:
 
-Two families are provisioned, one deploy each in :data:`PROVISIONERS`, and an
-entry of any other family is left alone entirely. ``"Alpine"`` deliberately has
-no table entry: its Docker ships as ``docker-cli``/``docker``/
-``docker-cli-compose`` behind ``doas`` and an OpenRC unit rather than a systemd
-one, and on both demo Alpine hosts the running kernel is older than the only
-module tree on disk, so no module can be loaded at all until the host reboots.
-An example provisioner does not reboot a shared host to get there, and the
-suite's own ``SUPPORTED_FAMILIES`` filter already skips that family.
+* Ubuntu installs ``docker.io``, ``docker-compose-v2`` and ``docker-buildx``
+  from the archive. ``docker-compose-v2`` *is* Compose v2, and
+  ``docker-buildx`` supplies the Buildx plugin that ``docker compose build``
+  needs.
+* RedHat adds the vendor's Enterprise Linux channel as
+  ``/etc/yum.repos.d/reemote-docker-ce.repo`` with ``dnf.repo`` (the
+  ``centos/$releasever/$basearch/stable`` tree, which dnf expands per host) and
+  installs the CE set ``docker-ce``, ``docker-ce-cli``, ``containerd.io``,
+  ``docker-compose-plugin`` and ``docker-buildx-plugin``. The base repositories
+  carry no Docker packages.
+* Alpine installs the ``docker`` meta-package plus ``docker-cli-compose`` and
+  ``docker-cli-buildx``, and writes ``/etc/docker/daemon.json`` disabling
+  iptables, ip6tables and the default bridge and selecting the vfs storage
+  driver. Before writing that file the provisioner saves any pre-existing
+  ``daemon.json`` in a state directory so teardown can restore it. The Alpine
+  demo guests run a virt kernel without the overlay or netfilter modules, so
+  the daemon cannot start with its defaults; the seeded Compose services use
+  host networking instead.
+* A guarded elevated shell then writes the demo project files under ``/srv/app``
+  only where they are still absent, preserving an operator's own content: the
+  ``web`` and ``worker`` services in ``compose.yaml`` (both healthy, host
+  networked), the production overlay ``compose.prod.yaml``, the build overlay
+  ``compose.build.yaml`` with its ``Dockerfile.demo``, and the ``manage.py``
+  migration stub. The project name and directory match the requests the
+  examples make (``project_directory="/srv/app"``, ``project_name="app"``).
 
-On Ubuntu the two packages come from the archive, so no vendor repository and
-no per-release codename logic is needed:
-``docker-compose-v2`` *is* Compose v2, which is what the namespace drives.
-Enterprise Linux carries no such pair -- a scoped ``dnf`` query on the demo
-hosts offers only EPEL's ``podman-compose`` -- so the RedHat deploy authors the
-vendor's ``centos/$releasever/$basearch/stable`` channel with ``dnf.repo`` under
-:data:`DNF_REPO_ID` (the tree the docker role derives too, which both EL demo
-hosts answer 200 for) and installs the CE set, whose ``docker-compose-plugin``
-provides the same ``docker compose`` subcommand.
+``--present False`` (``-p False``, also accepted as ``-p=False``) takes the demo
+project down while its files still exist, removes only the demo files this
+helper seeded (and ``/srv/app`` only when it was created by this helper and is
+left empty), and reverses the installations while preserving pre-existing host
+files: the socket-activated systemd units are quiesced before the packages go,
+Ubuntu purges ``docker.io``, ``docker-compose-v2`` and ``docker-buildx``,
+RedHat removes the CE packages then the repository file, and Alpine stops and
+disables the ``docker`` OpenRC service and removes its packages. A guarded
+elevated shell then restores any pre-existing Alpine ``/etc/docker/daemon.json``
+(or removes the helper-written config), removes Docker's ``/var/lib/docker``
+storage only when that directory did not exist before provisioning, removes the
+seeded-file bookkeeping, and resets failed unit state. Every operation request
+is fact-gated, so a converged host plans no change and a second provisioning or
+deprovisioning run is a no-op; the Alpine config, storage and project state
+files are recorded once per provisioning cycle and removed on deprovision.
 
-Installing the packages is not the same as being able to run the daemon, so the
-RedHat hosts answer one read-only :data:`CAPABILITY_PROBES` question first:
-dockerd programs its NAT rules through the kernel's ``xt_addrtype`` module, and
-no package installs one. ``modprobe xt_addrtype`` exits 0 when the running
-kernel can load it -- built in or available under ``/lib/modules`` -- and
-non-zero only when the kernel truly lacks it, which is the EL10 altarch gap the
-``examples/roles/docker.py`` demo gates on the same way: measured on the demo
-roster, the AlmaLinux 10 kernel ships ``nf_tables`` but no ``xt_*`` module at
-all, while the CentOS Stream 9 kernel carries the full set. A blocked host is
-returned rather than raised, so an example skips it cleanly instead of failing
-on a ``docker`` binary it was never given.
+This script is responsible only for installing and uninstalling supporting
+software, not for undoing every change made by the example scripts. Each
+example snapshots and restores its own host changes -- bringing the project
+down, removing the demo image it built and any pulled demo images that were
+absent before the example ran, and closing its hosts -- so the shared demo
+hosts come back as the sweep found them.
 
-The package and service steps are real, idempotent operations on their facts:
-a host that already runs Docker plans no change and sends nothing. The seeding
-writes only where a file is absent, so an operator's own Compose project under
-``/srv/app`` is never overwritten -- the directory is shared with the uv and
-go examples, which is why seeding never removes or replaces anything else in
-it. The seeded stack is what the examples document as pre-existing: a ``web``
-service whose image carries the ``manage.py`` stub the service_exec example
-"migrates", and a ``worker`` service the up_check example waits on; both carry
-healthchecks so ``require_healthy=True`` converges instead of timing out.
+Provisioning is the reemote equivalent of::
 
-The seeding action spells its own escalator (passwordless ``sudo``, what both
-supported families use) and runs unprivileged apart from that word, so the
-``cat`` redirections land as root in the root-owned ``/srv`` without leaking a
-literal ``sudo`` anywhere else.
+    sudo apt-get install -y docker.io docker-compose-v2 docker-buildx  # Ubuntu
+    sudo dnf install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin docker-buildx-plugin  # RedHat
+    sudo systemctl enable --now docker                                  # Ubuntu and RedHat
+    doas apk add docker docker-cli-compose docker-cli-buildx            # Alpine
+    doas rc-update add docker default && doas rc-service docker start   # Alpine
+    install -d /srv/app && install the guarded demo project files       # all
 
-The module is importable
-(``from provision_docker_compose_v2 import provision_docker_compose_v2``) and
-also runnable on its own to provision the hosts without running an example::
+The module is both importable (``from provision_docker_compose_v2 import
+provision_docker_compose_v2``) and a standalone program. Pass the inventory
+file with ``--inventory`` (``-i``) and the desired state with ``--present``
+(``-p``), for example::
 
-    uv run python examples/modules/docker_compose_v2/provision_docker_compose_v2.py
+    uv run python examples/modules/docker_compose_v2/provision_docker_compose_v2.py --inventory inventory.json --present True
+    uv run python examples/modules/docker_compose_v2/provision_docker_compose_v2.py --inventory inventory.json --present False
+
+The basename is directory-unique so a bare-name import from an example script
+never resolves against another example directory's cached helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -92,35 +108,38 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     Shell,
+    apk,
     apt,
     dnf,
+    files,
     gather_action,
     op,
+    openrc,
     run,
     systemd,
     validate_inventory,
 )
 
-# The Ubuntu archive package pair: the Docker engine and the Compose v2 plugin. A
-# module-level tuple so the request kwargs stay hashable and identical in the
-# prepare and apply phases. The article suite's role-based provisioner installs
-# the vendor CE set instead; the two designs coexist (see the module docstring).
-UBUNTU_DOCKER_PACKAGES = ("docker.io", "docker-compose-v2")
+# Families the docker_compose_v2 examples cover. All three reemote families are
+# supported; an inventory entry of any other family is left alone entirely.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
-# The vendor's Enterprise Linux channel, spelled the way ``dnf.repo`` wants it: a
-# repository *name* it writes into ``/etc/yum.repos.d/<name>.repo`` plus the
-# fields of the single section the vendor's own ``docker-ce.repo`` carries for
-# ``stable``. ``dnf.repo`` leaves the two ``$``-variables alone, and it is dnf --
-# not the shell, not this file -- that expands them per host
-# (``10``/``x86_64`` on AlmaLinux 10, ``9``/``x86_64`` on CentOS Stream 9), which
-# is what keeps one constant valid across releases.
-#
-# The id is this example's own rather than the vendor's ``docker-ce-stable``:
-# ``src`` is both the file name and the section name, and the docker *role*
-# downloads the vendor's multi-section ``docker-ce.repo`` -- whose first section
-# is ``[docker-ce-stable]`` -- to hosts that have run its demo. Reusing that id
-# would declare the same repository twice on such a host, and the teardown would
-# not know which definition it was removing.
+# The escalation tool per OS family: Ubuntu and RedHat ship passwordless sudo,
+# while a stock Alpine image ships only passwordless doas and no sudo at all.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+# The Ubuntu archive package set: the Docker engine, the Compose v2 CLI plugin
+# and the Buildx plugin that ``docker compose build`` drives. A module-level
+# tuple so request kwargs stay hashable.
+UBUNTU_DOCKER_COMPOSE_PACKAGES = ("docker.io", "docker-compose-v2", "docker-buildx")
+
+# The vendor's Enterprise Linux channel, spelled the way ``dnf.repo`` wants it:
+# a repository *name* it writes into ``/etc/yum.repos.d/<name>.repo`` plus the
+# fields of the single section for ``stable``. dnf -- not the shell, not this
+# file -- expands the ``$``-variables per host, keeping one constant valid
+# across releases. The id is this example's own rather than the vendor's
+# ``docker-ce-stable`` so it never collides with a multi-section vendor file
+# another role downloads.
 DNF_REPO_ID = "reemote-docker-ce"
 DNF_REPO_BASEURL = (
     "https://download.docker.com/linux/centos/$releasever/$basearch/stable"
@@ -128,21 +147,58 @@ DNF_REPO_BASEURL = (
 DNF_REPO_DESCRIPTION = "Docker CE Stable - $basearch"
 DNF_REPO_GPGKEY = "https://download.docker.com/linux/centos/gpg"
 
-# The CE package set: the engine, its CLI, the runtime the engine needs and the
-# plugin that answers ``docker compose``. ``containerd.io`` and ``podman``
-# coexist (unlike ``podman-docker``, which owns the ``docker`` alias), so
-# provisioning installs alongside the container tools a host already has rather
-# than replacing them -- the podman and buildx suites keep working.
-REDHAT_DOCKER_PACKAGES = (
+# The CE package set: the engine, its CLI, the runtime the engine needs, the
+# Compose v2 plugin and the Buildx plugin.
+REDHAT_DOCKER_COMPOSE_PACKAGES = (
     "docker-ce",
     "docker-ce-cli",
     "containerd.io",
     "docker-compose-plugin",
+    "docker-buildx-plugin",
 )
+
+# The Alpine package set: the Docker meta-package (daemon, CLI, OpenRC script),
+# the Compose v2 CLI plugin and the Buildx plugin that compose build uses.
+ALPINE_DOCKER_COMPOSE_PACKAGES = (
+    "docker",
+    "docker-cli-compose",
+    "docker-cli-buildx",
+)
+
+# The Alpine demo guests run a virt kernel without the overlay or netfilter
+# modules, so their Docker daemon cannot start with the defaults. This minimal
+# daemon configuration keeps the daemon usable for the Compose examples: no
+# iptables/ip6tables and no default bridge (the seeded services use host
+# networking) and the vfs storage driver.
+ALPINE_DAEMON_CONFIG_PATH = "/etc/docker/daemon.json"
+ALPINE_DAEMON_CONFIG = (
+    "{\n"
+    '  "iptables": false,\n'
+    '  "ip6tables": false,\n'
+    '  "bridge": "none",\n'
+    '  "storage-driver": "vfs"\n'
+    "}\n"
+)
+
+# Bookkeeping state for teardown. The Alpine daemon state directory snapshots a
+# pre-existing daemon.json, whether /etc/docker pre-existed, and whether this
+# provisioner has already taken the snapshot. The storage state file records
+# whether /var/lib/docker existed before provisioning so teardown never deletes
+# pre-existing Docker storage. The project state directory records whether
+# /srv/app and each seeded demo file pre-existed so teardown removes only what
+# this helper created. All live under /var/lib so package removal cannot
+# disturb them.
+ALPINE_DAEMON_STATE_DIR = "/var/lib/reemote-docker-compose-v2-daemon"
+ALPINE_DAEMON_BACKUP_PATH = f"{ALPINE_DAEMON_STATE_DIR}/daemon.json"
+ALPINE_DAEMON_KEEP_DIR_PATH = f"{ALPINE_DAEMON_STATE_DIR}/keep-dir"
+ALPINE_DAEMON_MANAGED_PATH = f"{ALPINE_DAEMON_STATE_DIR}/managed"
+STORAGE_STATE_PATH = "/var/lib/reemote-docker-compose-v2-storage"
+PROJECT_STATE_DIR = "/var/lib/reemote-docker-compose-v2-project"
 
 # The demo Compose project the examples document as pre-existing. The name and
 # directory match their requests (project_directory="/srv/app",
-# project_name="app").
+# project_name="app"). Both services use host networking so the project works
+# on the minimal Alpine daemon configuration as well as on the default daemons.
 PROJECT_DIRECTORY = "/srv/app"
 
 COMPOSE_YAML = """\
@@ -151,6 +207,7 @@ services:
   web:
     image: docker.io/library/python:3.12-alpine
     command: ["sleep", "infinity"]
+    network_mode: host
     volumes:
       - ./manage.py:/app/manage.py:ro
     healthcheck:
@@ -161,6 +218,7 @@ services:
   worker:
     image: docker.io/library/alpine:3.20
     command: ["sleep", "infinity"]
+    network_mode: host
     healthcheck:
       test: ["CMD", "true"]
       interval: 5s
@@ -175,18 +233,156 @@ services:
       DJANGO_SETTINGS_MODULE: app.settings.production
 """
 
+# The build overlay adds a service with a real build context so the pull/build
+# examples and the compose example's build option have something to build.
+# Compose tags it from the project and service names (app-builder).
+COMPOSE_BUILD_YAML = """\
+services:
+  builder:
+    build:
+      context: .
+      dockerfile: Dockerfile.demo
+    command: ["sleep", "infinity"]
+    network_mode: host
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+"""
+
+DOCKERFILE_DEMO = """\
+FROM docker.io/library/alpine:3.20
+CMD ["sleep", "infinity"]
+"""
+
 MANAGE_PY = """\
 import sys
 
 print("demo manage.py invoked with:", *sys.argv[1:])
 """
 
+# The demo project files, in the order the seed and cleanup shells manage them.
+PROJECT_FILES = (
+    "compose.yaml",
+    "compose.prod.yaml",
+    "compose.build.yaml",
+    "manage.py",
+    "Dockerfile.demo",
+)
+
+# Snapshot Alpine's existing daemon config before the deploy writes it. The
+# managed marker makes repeated provisioning runs idempotent.
+ALPINE_DAEMON_BACKUP_COMMAND = (
+    "sh -c 'state="
+    + ALPINE_DAEMON_STATE_DIR
+    + "; if [ ! -f "
+    + ALPINE_DAEMON_MANAGED_PATH
+    + " ]; then mkdir -p \"$state\" || exit 1; "
+    + "if [ -f "
+    + ALPINE_DAEMON_CONFIG_PATH
+    + " ]; then cp -p "
+    + ALPINE_DAEMON_CONFIG_PATH
+    + " "
+    + ALPINE_DAEMON_BACKUP_PATH
+    + " || exit 1; fi; "
+    + "if [ -d /etc/docker ]; then : > "
+    + ALPINE_DAEMON_KEEP_DIR_PATH
+    + " || exit 1; fi; "
+    + ": > "
+    + ALPINE_DAEMON_MANAGED_PATH
+    + " || exit 1; fi'"
+)
+
+# Restore the pre-existing Alpine config (or remove the helper-written one) and
+# clean up the snapshot state. Without a keep-dir marker the helper-created
+# /etc/docker is removed when it is empty.
+ALPINE_DAEMON_RESTORE_COMMAND = (
+    "sh -c 'state="
+    + ALPINE_DAEMON_STATE_DIR
+    + "; if [ -f "
+    + ALPINE_DAEMON_MANAGED_PATH
+    + " ]; then mkdir -p /etc/docker || exit 1; "
+    + "if [ -f "
+    + ALPINE_DAEMON_BACKUP_PATH
+    + " ]; then mv -f "
+    + ALPINE_DAEMON_BACKUP_PATH
+    + " "
+    + ALPINE_DAEMON_CONFIG_PATH
+    + " || exit 1; else rm -f "
+    + ALPINE_DAEMON_CONFIG_PATH
+    + " || exit 1; fi; "
+    + "if [ ! -f "
+    + ALPINE_DAEMON_KEEP_DIR_PATH
+    + " ]; then rmdir /etc/docker 2>/dev/null || true; fi; "
+    + "rm -rf \"$state\" || exit 1; fi'"
+)
+
+# Bring the demo project down while its files still exist, so no orphaned
+# container outlives teardown. Guarded on the seeded files and the docker
+# binary and scoped to the demo project name; the trailing ``true`` keeps the
+# step a no-op when the guard fails.
+PROJECT_DOWN_COMMAND = (
+    "sh -c 'if [ -e "
+    + PROJECT_DIRECTORY
+    + "/compose.yaml ] && [ -e "
+    + PROJECT_DIRECTORY
+    + "/compose.prod.yaml ] && [ -e "
+    + PROJECT_DIRECTORY
+    + "/compose.build.yaml ] && command -v docker >/dev/null 2>&1; then "
+    + "docker compose --project-directory "
+    + PROJECT_DIRECTORY
+    + " --project-name app -f "
+    + PROJECT_DIRECTORY
+    + "/compose.yaml -f "
+    + PROJECT_DIRECTORY
+    + "/compose.prod.yaml -f "
+    + PROJECT_DIRECTORY
+    + "/compose.build.yaml down --remove-orphans; fi; true'"
+)
+
+# Record whether /srv/app and each demo file existed before seeding. The marker
+# is written once per provisioning cycle; teardown consults it so pre-existing
+# content is preserved.
+PROJECT_STATE_RECORD_COMMAND = (
+    "sh -c 'state="
+    + PROJECT_STATE_DIR
+    + "; if [ ! -f \"$state/managed\" ]; then "
+    + "mkdir -p \"$state\" || exit 1; "
+    + "if [ -d "
+    + PROJECT_DIRECTORY
+    + " ]; then : > \"$state/keep-dir\" || exit 1; fi; "
+    + "for f in "
+    + " ".join(PROJECT_FILES)
+    + "; do if [ -e "
+    + PROJECT_DIRECTORY
+    + "/\"$f\" ]; then : > \"$state/keep-$f\" || exit 1; fi; done; "
+    + ": > \"$state/managed\" || exit 1; fi'"
+)
+
+# Remove only the demo files this helper seeded (those without a keep marker)
+# and /srv/app only when it was created by this helper and is left empty.
+PROJECT_CLEANUP_COMMAND = (
+    "sh -c 'state="
+    + PROJECT_STATE_DIR
+    + "; if [ -f \"$state/managed\" ]; then "
+    + "for f in "
+    + " ".join(PROJECT_FILES)
+    + "; do if [ ! -e \"$state/keep-$f\" ]; then rm -f "
+    + PROJECT_DIRECTORY
+    + "/\"$f\" || exit 1; fi; done; "
+    + "if [ ! -e \"$state/keep-dir\" ]; then rmdir "
+    + PROJECT_DIRECTORY
+    + " 2>/dev/null || true; fi; "
+    + "rm -rf \"$state\" || exit 1; fi'"
+)
+
 # One elevated seeding shell: mkdir the project directory, then a guarded
-# here-doc per file (``[ ! -e ]`` keeps any pre-existing content, including
-# whatever the uv or go examples put beside it). The command already lives
-# inside the outer ``sh -c '...'`` elevation wrapper, so the file bodies use no
-# single quotes at all -- plain and double-quoted YAML scalars only -- and they
-# carry no ``$`` for the unquoted FILE delimiters to expand.
+# here-doc per file (``[ ! -e ]`` keeps any pre-existing content). The command
+# already lives inside the outer ``sh -c '...'`` elevation wrapper, so the
+# file bodies use no single quotes at all -- plain and double-quoted YAML
+# scalars only -- and they carry no ``$`` for the unquoted FILE delimiters to
+# expand.
 SEED_PROJECT_COMMAND = (
     "sh -c 'set -e; "
     f"mkdir -p {PROJECT_DIRECTORY}; "
@@ -194,24 +390,110 @@ SEED_PROJECT_COMMAND = (
     f"cat > {PROJECT_DIRECTORY}/compose.yaml <<FILE\n{COMPOSE_YAML}FILE\nfi; "
     f"if [ ! -e {PROJECT_DIRECTORY}/compose.prod.yaml ]; then "
     f"cat > {PROJECT_DIRECTORY}/compose.prod.yaml <<FILE\n{COMPOSE_PROD_YAML}FILE\nfi; "
+    f"if [ ! -e {PROJECT_DIRECTORY}/compose.build.yaml ]; then "
+    f"cat > {PROJECT_DIRECTORY}/compose.build.yaml <<FILE\n{COMPOSE_BUILD_YAML}FILE\nfi; "
     f"if [ ! -e {PROJECT_DIRECTORY}/manage.py ]; then "
-    f"cat > {PROJECT_DIRECTORY}/manage.py <<FILE\n{MANAGE_PY}FILE\nfi'"
+    f"cat > {PROJECT_DIRECTORY}/manage.py <<FILE\n{MANAGE_PY}FILE\nfi; "
+    f"if [ ! -e {PROJECT_DIRECTORY}/Dockerfile.demo ]; then "
+    f"cat > {PROJECT_DIRECTORY}/Dockerfile.demo <<FILE\n{DOCKERFILE_DEMO}FILE\nfi'"
+)
+
+# Take both socket-activated systemd units down *before* the packages go, so
+# removing the package does not leave a live socket unit with no configuration
+# behind. The trailing ``true`` keeps the step a no-op on hosts without
+# systemd (Alpine) or without Docker.
+SOCKET_QUIESCE_COMMAND = (
+    "sh -c 'systemctl stop docker.service docker.socket 2>/dev/null; true'"
+)
+
+# Record whether Docker's storage directory existed before provisioning. The
+# marker is written once per provisioning cycle; teardown consults it before
+# removing /var/lib/docker so pre-existing storage is preserved.
+STORAGE_STATE_RECORD_COMMAND = (
+    "sh -c 'if [ ! -f "
+    + STORAGE_STATE_PATH
+    + " ]; then if [ -d /var/lib/docker ]; then printf keep > "
+    + STORAGE_STATE_PATH
+    + " || exit 1; else printf remove > "
+    + STORAGE_STATE_PATH
+    + " || exit 1; fi; fi'"
+)
+
+# Docker's image/build cache storage is not package payload, so package removal
+# leaves it behind. Only remove it when provisioning recorded that it did not
+# exist before; otherwise leave pre-existing storage alone.
+STORAGE_CLEANUP_COMMAND = (
+    "sh -c 'if [ -f "
+    + STORAGE_STATE_PATH
+    + " ]; then state=$(cat "
+    + STORAGE_STATE_PATH
+    + "); if [ \"$state\" = remove ] && [ -d /var/lib/docker ]; then "
+    + "rm -rf /var/lib/docker || exit 1; fi; rm -f "
+    + STORAGE_STATE_PATH
+    + " || exit 1; fi'"
+)
+
+# Clear any failed state the removed units left behind, after a daemon-reload
+# has made systemd forget the purged unit files. Guarded so it is a no-op on
+# hosts without systemd or Docker.
+UNIT_STATE_RESET_COMMAND = (
+    "sh -c 'systemctl daemon-reload 2>/dev/null; "
+    "systemctl reset-failed docker.service docker.socket 2>/dev/null; true'"
 )
 
 
-def install_docker_apt(host: Host) -> Generator[OperationRequest]:
-    """Ubuntu: install Docker and Compose v2 and make sure the daemon is up.
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
 
-    A branch-free deploy yielding two requests, so the sequence is identical
-    in the prepare and apply phases. ``apt.packages`` is idempotent on the
-    ``AptPackages`` fact and ``systemd.service`` on the unit state, so a host
-    that already runs Docker plans no change. Both write root-owned state, so
-    both are ``sudo=True``.
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the Compose examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
+def install_docker_compose_ubuntu(host: Host) -> Generator[OperationRequest]:
+    """Install Docker, Compose v2 and Buildx on Ubuntu with ``apt.packages``.
+
+    The Ubuntu half. ``apt.packages`` is idempotent on the ``AptPackages``
+    fact: a host that already has all three packages plans no change.
+    Installing writes the root-owned dpkg database, and the daemon request
+    writes the unit state, so both are flagged ``sudo=True``.
     """
     yield op(
         apt.packages,
-        name="Install Docker Engine and the Compose plugin",
-        packages=UBUNTU_DOCKER_PACKAGES,
+        name="Install Docker Engine, Compose v2 and Buildx",
+        packages=UBUNTU_DOCKER_COMPOSE_PACKAGES,
         sudo=True,
     )
     yield op(
@@ -224,20 +506,15 @@ def install_docker_apt(host: Host) -> Generator[OperationRequest]:
     )
 
 
-def install_docker_dnf(host: Host) -> Generator[OperationRequest]:
-    """RedHat: add the vendor channel, install the CE set, start the daemon.
+def install_docker_compose_redhat(host: Host) -> Generator[OperationRequest]:
+    """Add the vendor channel, install the CE set and start the daemon.
 
-    The RedHat half of the same step, in the same three-request shape: no
-    branching, so both deploy phases walk it identically. ``dnf.repo`` is
-    idempotent on the ``DnfRepoFile`` fact it reads back, so a host that already
-    carries the channel sends only the lines that differ; ``dnf.packages`` is
-    idempotent on the installed-packages fact, and none of these four names is
-    pinned, so no candidate version has to be resolved for the request to settle
-    -- a demo host that already has ``containerd.io`` installs the other three.
-    The repository file lands ahead of the transaction in the same deploy, which
-    is what makes the four packages resolvable at all. All three write
-    root-owned state -- the rpm database, ``/etc/yum.repos.d`` and the unit -- so
-    all three are ``sudo=True``.
+    The RedHat half, as ordered requests in one branch-free deploy so the
+    prepare and apply sequences match: ``dnf.repo`` is idempotent on the
+    ``DnfRepoFile`` fact it reads back, ``dnf.packages`` is idempotent on the
+    installed-packages fact, and ``systemd.service`` is idempotent on the unit
+    state. All three write root-owned state -- the repository file, the rpm
+    database and the unit -- so all three are flagged ``sudo=True``.
     """
     yield op(
         dnf.repo,
@@ -250,8 +527,8 @@ def install_docker_dnf(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         dnf.packages,
-        name="Install Docker Engine and the Compose plugin",
-        packages=REDHAT_DOCKER_PACKAGES,
+        name="Install Docker Engine, Compose v2 and Buildx",
+        packages=REDHAT_DOCKER_COMPOSE_PACKAGES,
         sudo=True,
     )
     yield op(
@@ -264,206 +541,282 @@ def install_docker_dnf(host: Host) -> Generator[OperationRequest]:
     )
 
 
-# Each inventory family's install deploy. ``"Alpine"`` has no entry: the
-# docker_compose_v2 examples skip that family, so nothing is installed on it.
+def install_docker_compose_alpine(host: Host) -> Generator[OperationRequest]:
+    """Install Docker and Compose and start the OpenRC daemon on Alpine.
+
+    The Alpine half. ``apk.packages`` is idempotent on the
+    ``ApkInstalledPackages`` fact, ``files.install`` on the daemon config
+    content, and ``openrc.service`` on the OpenRC service and runlevel facts.
+    Before this deploy runs, :func:`provision_docker_compose_v2` snapshots any
+    pre-existing ``/etc/docker/daemon.json`` so teardown can restore it. All
+    three requests write root-owned state, so all three are flagged
+    ``doas=True``: a stock Alpine image has no ``sudo``, and the driver runs the
+    passwordless ``doas -n`` commands its ``/etc/doas.conf`` allows.
+    """
+    yield op(
+        apk.packages,
+        name="Install Docker, Compose v2 and Buildx",
+        packages=ALPINE_DOCKER_COMPOSE_PACKAGES,
+        doas=True,
+    )
+    yield op(
+        files.install,
+        name="Write the Alpine Docker daemon config",
+        content=ALPINE_DAEMON_CONFIG,
+        dest=ALPINE_DAEMON_CONFIG_PATH,
+        mode="0644",
+        doas=True,
+    )
+    yield op(
+        openrc.service,
+        name="Start and enable the Docker daemon",
+        service="docker",
+        running=True,
+        enabled=True,
+        doas=True,
+    )
+
+
+def remove_docker_compose_ubuntu(host: Host) -> Generator[OperationRequest]:
+    """Uninstall Docker, Compose v2 and Buildx on Ubuntu with ``apt.packages``.
+
+    The Ubuntu deprovisioning half. ``present=False`` and ``purge=True`` drop
+    the packages and their config trees; the request is fact-gated on
+    ``AptPackages`` and writes the root-owned dpkg database, so it is flagged
+    ``sudo=True``.
+    """
+    yield op(
+        apt.packages,
+        name="Remove Docker Engine, Compose v2 and Buildx",
+        packages=UBUNTU_DOCKER_COMPOSE_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+def remove_docker_compose_redhat(host: Host) -> Generator[OperationRequest]:
+    """Remove the CE packages, then the repository file, on RedHat.
+
+    The RedHat deprovisioning half. The CE packages go first (their scriptlets
+    stop the daemon on the way out), then ``dnf.repo(present=False)`` deletes
+    only this helper's own ``reemote-docker-ce.repo`` file, leaving any vendor
+    multi-section file alone. Both are fact-gated and elevated.
+    """
+    yield op(
+        dnf.packages,
+        name="Remove Docker Engine, Compose v2 and Buildx",
+        packages=REDHAT_DOCKER_COMPOSE_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        dnf.repo,
+        name="Remove the Docker CE repository",
+        src=DNF_REPO_ID,
+        present=False,
+        sudo=True,
+    )
+
+
+def remove_docker_compose_alpine(host: Host) -> Generator[OperationRequest]:
+    """Stop the OpenRC daemon, then remove the Alpine packages.
+
+    The Alpine deprovisioning half, in reverse order of installation: the
+    ``docker`` OpenRC service is stopped and disabled first, then
+    ``docker-cli-buildx``, ``docker-cli-compose`` and ``docker`` are removed.
+    Both requests are fact-gated and flagged ``doas=True``. After this deploy,
+    an elevated ``Shell`` action restores any pre-existing
+    ``/etc/docker/daemon.json`` (or removes the config this helper wrote).
+    """
+    yield op(
+        openrc.service,
+        name="Stop and disable the Docker daemon",
+        service="docker",
+        running=False,
+        enabled=False,
+        doas=True,
+    )
+    yield op(
+        apk.packages,
+        name="Remove Docker, Compose v2 and Buildx",
+        packages=ALPINE_DOCKER_COMPOSE_PACKAGES,
+        present=False,
+        doas=True,
+    )
+
+
+# Each supported family's provisioning and deprovisioning deploy -- its package
+# manager, elevated with sudo on Ubuntu/RedHat and passwordless doas on Alpine.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
-    "Ubuntu": install_docker_apt,
-    "RedHat": install_docker_dnf,
+    "Ubuntu": install_docker_compose_ubuntu,
+    "RedHat": install_docker_compose_redhat,
+    "Alpine": install_docker_compose_alpine,
 }
 
-# The one question the EL10 kernel gap makes worth asking before an install, and
-# the exact probe the ``examples/roles/docker.py`` demo runs: a bare
-# ``modprobe``, so the exit status *is* the verdict -- nothing here masks it with
-# an ``|| echo``, and nothing is written but module state that resets itself.
-DOCKER_MODULE_PROBE = "modprobe xt_addrtype"
-
-# The per-family capability probes, run before that family's install deploy.
-# Ubuntu has none: the missing-module gap is an Enterprise Linux kernel one (the
-# EL10 altarch build), and probing a family that does not carry it would only add
-# a connection and the chance of a false skip.
-CAPABILITY_PROBES: dict[str, str] = {"RedHat": DOCKER_MODULE_PROBE}
-
-# Stand-in reason for a blocked host that printed none: the exit status is the
-# verdict, the text is only ever the detail. modprobe does write a ``FATAL`` line,
-# but it writes it to stderr, so :func:`_check_capability` reads that first.
-BLOCKED_REASON = (
-    "the running kernel cannot load xt_addrtype, the netfilter module dockerd "
-    "needs to program its NAT rules"
-)
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": remove_docker_compose_ubuntu,
+    "RedHat": remove_docker_compose_redhat,
+    "Alpine": remove_docker_compose_alpine,
+}
 
 
-async def _check_capability(
-    entries: list[dict[str, Any]], command: str
-) -> dict[str, str]:
-    """Fan ``command`` out over ``entries`` and return the hosts that answered no.
+async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
+    """Fan one elevated ``Shell`` command out over entries, per family.
 
-    A question rather than a mutation, so a non-zero exit is the expected answer
-    and nothing is raised for it: each blocked host maps to the last non-empty
-    line of its own stderr -- what ``modprobe`` writes as its ``FATAL`` reason --
-    falling back to :data:`BLOCKED_REASON` when the host failed silently. Fresh
-    ``Host`` objects, every connection closed in the ``finally`` so the probe
-    never leaks a session; connection and privilege failures still raise, as they
-    do for every ``gather_action``.
+    Each family's hosts are elevated with that family's own tool, so the
+    Alpine half runs under ``doas`` while Ubuntu and RedHat run under ``sudo``.
+    Fresh ``Host`` objects are closed in ``finally``; a non-zero exit raises
+    ``CommandError`` naming the host and the command.
     """
-    hosts = [Host.from_inventory(entry) for entry in entries]
-    try:
-        results = await gather_action(hosts, Shell, command=command, sudo=True)
-    finally:
-        await asyncio.gather(*(host.aclose() for host in hosts))
-    blocked: dict[str, str] = {}
-    for name, result in results.items():
-        if result["exit_status"] == 0:
+    for family in SUPPORTED_FAMILIES:
+        family_entries = [entry for entry in entries if entry.get("family") == family]
+        if not family_entries:
             continue
-        lines = [
-            line.strip()
-            for line in (result["stderr"] or "").splitlines()
-            if line.strip()
-        ]
-        blocked[name] = lines[-1] if lines else BLOCKED_REASON
-    return blocked
-
-
-def drop_blocked(
-    inventory: list[dict[str, Any]], blocked: Mapping[str, str]
-) -> list[dict[str, Any]]:
-    """Return the entries an example may drive, naming each skipped host and why.
-
-    ``blocked`` is what :func:`provision_docker_compose_v2` returned. Each blocked
-    host in ``inventory`` gets its own ``== Skipped (host): reason ==`` line -- the
-    driver-side skip no ``SUPPORTED_FAMILIES`` guard can produce, because a family
-    name cannot speak for one host's kernel -- and the survivors keep their
-    inventory order. An empty ``blocked`` prints nothing and copies the inventory
-    through.
-    """
-    if not blocked:
-        return list(inventory)
-    for entry in inventory:
-        name = entry["host"]
-        if name in blocked:
-            print(f"== Skipped ({name}): {blocked[name]} ==")
-    return [entry for entry in inventory if entry["host"] not in blocked]
-
-
-async def _seed_project(entries: list[dict[str, Any]]) -> None:
-    """Fan the guarded project-seeding shell out over the provisioned hosts.
-
-    Elevated (``sudo``): the step writes under the root-owned ``/srv``, the same
-    escalation both supported families carry, so one command serves either. Fresh
-    ``Host`` objects are built and closed here, mirroring the other
-    provisioners; a non-zero exit is raised as a ``CommandError`` naming the
-    host and the command.
-    """
-    hosts = [Host.from_inventory(entry) for entry in entries]
-    try:
-        results = await gather_action(
-            hosts, Shell, command=SEED_PROJECT_COMMAND, sudo=True
-        )
-    finally:
-        await asyncio.gather(*(host.aclose() for host in hosts))
-    for name, result in results.items():
-        if result["exit_status"] != 0:
-            raise CommandError(
-                name, SEED_PROJECT_COMMAND, result["exit_status"], result["stderr"]
+        hosts = [Host.from_inventory(entry) for entry in family_entries]
+        try:
+            results = await gather_action(
+                hosts,
+                Shell,
+                command=command,
+                **privilege_kwargs(family),
             )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name, command, result["exit_status"], result["stderr"]
+                )
 
 
-async def provision_docker_compose_v2(
-    inventory: list[dict[str, Any]],
-) -> dict[str, str]:
-    """Install Docker and seed the demo project on every Ubuntu/RedHat host.
+async def provision_docker_compose_v2(inventory: list[dict[str, Any]]) -> None:
+    """Install Docker and Compose v2 and seed the demo project on all hosts.
 
-    The shared prerequisite the docker_compose_v2 examples await before their
-    own gather or deploy. For each family present in the inventory the family's
-    capability probe (:data:`CAPABILITY_PROBES`, RedHat only) runs first and a
-    host whose kernel cannot load the module is set aside before any package is
-    sent to it; the survivors get that family's deploy from
-    :data:`PROVISIONERS`. Entries of an unknown family -- the Alpine host -- are
-    left alone entirely, exactly like the ``SUPPORTED_FAMILIES`` filter every
-    example applies. One elevated ``Shell`` pass then seeds ``/srv/app`` where
-    its three files are absent, over every host that was installed on.
-
-    Returns a mapping of every host the capability probe blocked to the reason
-    its own probe gave -- empty when nothing was blocked. Pass it straight to
-    :func:`drop_blocked`, which prints the skip lines and hands back the entries
-    the example may drive. Provisioning itself prints nothing -- it is a pure
-    helper; the caller owns the output.
-
-    An unreachable host or a rejected escalation raises ``HostConnectionError`` /
-    ``PrivilegeError``; a failed install, service or seeding command raises
-    ``CommandError`` naming the host and the command. A failed *capability probe*
-    raises nothing -- it is a skip.
+    Records pre-existing storage, Alpine daemon-config and project-file state
+    with elevated shell hooks, runs one deploy per family from
+    :data:`PROVISIONERS`, then seeds the guarded demo project files under
+    ``/srv/app``. The inventory is grouped by ``family`` first, so no host is
+    contacted by a package manager it does not have, and an entry of an unknown
+    family is left alone entirely. Returns nothing and prints nothing -- the
+    caller owns the output. Each ``run`` drives its deploy to completion over
+    the real SSH transport and closes the hosts it opened.
     """
-    installed: list[dict[str, Any]] = []
-    blocked: dict[str, str] = {}
+    supported = [
+        entry for entry in inventory if entry.get("family") in PROVISIONERS
+    ]
+    if not supported:
+        return
+    await _run_shell(supported, STORAGE_STATE_RECORD_COMMAND)
+    await _run_shell(supported, PROJECT_STATE_RECORD_COMMAND)
+    alpine = [entry for entry in supported if entry.get("family") == "Alpine"]
+    if alpine:
+        await _run_shell(alpine, ALPINE_DAEMON_BACKUP_COMMAND)
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
-        if not entries:
-            continue
-        # The capability probe goes first: a kernel that cannot load the module
-        # dockerd needs would take the whole package set happily and then fail to
-        # start the daemon, so it is asked before anything is installed.
-        probe = CAPABILITY_PROBES.get(family)
-        if probe:
-            answers = await _check_capability(entries, probe)
-            blocked.update(answers)
-            entries = [
-                entry for entry in entries if entry["host"] not in answers
-            ]
-            if not entries:
-                continue
-        await run(entries, deploy)
-        installed.extend(entries)
-
-    # The shared tail, and only on hosts that really have the daemon now.
-    if installed:
-        await _seed_project(installed)
-    return blocked
+        if entries:
+            await run(entries, deploy)
+    await _run_shell(supported, SEED_PROJECT_COMMAND)
 
 
-async def main() -> None:
+async def deprovision_docker_compose_v2(inventory: list[dict[str, Any]]) -> None:
+    """Take the demo project down, then remove Docker and its helper state.
+
+    The mirror of :func:`provision_docker_compose_v2`: take the demo project
+    down while its files still exist, remove the seeded project files this
+    helper created, quiesce the systemd socket units, ``run`` each family's
+    removal deploy from :data:`DEPROVISIONERS` (stopping the Alpine OpenRC
+    service before its packages go), restore or remove the Alpine daemon config
+    recorded at provision time, remove Docker's ``/var/lib/docker`` storage
+    only when provisioning recorded that it did not exist before, and reset
+    failed unit state. Unknown families are left alone. Same error contract:
+    ``HostConnectionError`` / ``PrivilegeError`` for transport and escalation
+    failures, ``CommandError`` naming the host for a failing transaction or
+    shell step.
+    """
+    supported = [
+        entry for entry in inventory if entry.get("family") in DEPROVISIONERS
+    ]
+    if not supported:
+        return
+    await _run_shell(supported, PROJECT_DOWN_COMMAND)
+    await _run_shell(supported, PROJECT_CLEANUP_COMMAND)
+    await _run_shell(supported, SOCKET_QUIESCE_COMMAND)
+    for family, deploy in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
+    alpine = [entry for entry in supported if entry.get("family") == "Alpine"]
+    if alpine:
+        await _run_shell(alpine, ALPINE_DAEMON_RESTORE_COMMAND)
+    await _run_shell(supported, STORAGE_CLEANUP_COMMAND)
+    await _run_shell(supported, UNIT_STATE_RESET_COMMAND)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether docker compose should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
+        # The file parsed, but an entry violates the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        if not hosts:
-            continue
-        provisioned = True
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
-            f"== Provisioning docker_compose_v2 on the {family} hosts: "
-            f"{', '.join(hosts)} =="
-        )
-    if not provisioned:
-        print(
-            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision =="
+            "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} "
+        f"docker_compose_v2 on: {', '.join(hosts)} =="
+    )
     try:
-        blocked = await provision_docker_compose_v2(inventory)
+        if args.present:
+            await provision_docker_compose_v2(inventory)
+        else:
+            await deprovision_docker_compose_v2(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports every host-level failure as a typed error whose
+        # message names the host and the failing command. Print that message --
+        # no traceback -- and exit non-zero so the failure stays visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    if blocked:
-        # Name the hosts the kernel probe set aside, in the same lines the
-        # sibling examples print (see :func:`drop_blocked`).
-        drop_blocked(inventory, blocked)
-
-    print("== docker compose ready (docker compose v2 runs against /srv/app) ==")
+    if args.present:
+        print(
+            "== docker compose ready (docker compose v2 runs against /srv/app) =="
+        )
+    else:
+        print(
+            "== docker compose removed (Docker, Compose, helper files and "
+            "the demo project removed) =="
+        )
 
 
 if __name__ == "__main__":

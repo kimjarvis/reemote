@@ -1,32 +1,58 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Wait for Docker Compose services to become healthy.
+"""Example: wait for Docker Compose services to become healthy.
 
-The inventory is read from ``inventory.json`` in the current working directory
-and validated, then filtered to the ``Ubuntu`` and ``RedHat`` (Docker) hosts
-this suite supports; with no such host the example prints a notice and exits 0
-rather than failing. Provisioning seeds the project files on the real SSH hosts.
+This is a *usage* example, not part of the library. It drives reemote's
+two-phase execution model end to end over a real SSH transport:
+
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) and validate it up front with ``validate_inventory``.
+   Only ``Ubuntu``, ``RedHat`` and ``Alpine`` hosts are driven; any other
+   family is named in a skip line and left alone. Each request uses the
+   family's own escalation tool (``sudo`` on Ubuntu and RedHat, passwordless
+   ``doas`` on Alpine).
+2. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan and makes no host changes).
+
 ``docker_compose_v2.up_check`` always yields a wait descriptor; during apply it
 polls ``docker compose ps --all --format json`` until the selected services are
 running and healthy, or raises ``WaitTimeoutError``. The wait reads no plan-time
-facts, so the dry-run plan is deterministic.
+facts, so the dry-run plan is deterministic. The deploy exercises two wait
+shapes after starting the demo project under ``/srv/app`` with the base plus
+production overlays:
 
-The example deploys the project and then waits for its ``web`` and ``worker``
-services. Use the same privilege flags for both requests so they inspect the
-same Docker identity. ``run`` closes its SSH connections.
+* A wait naming the ``web`` and ``worker`` services with
+  ``require_healthy=True``, a custom ``timeout`` and ``interval``, over the same
+  base plus production overlays the start request used.
+* A wait with ``services=()`` (every service Compose reports), the default
+  ``require_healthy=False`` (only ``State`` must be ``running``), tighter
+  ``timeout``/``interval`` values, all three overlays and a custom
+  ``compose_command`` prefix (``docker compose --ansi never``). The ``builder``
+  service from the build overlay has no container running, so only the started
+  services are inspected.
 
-The demo hosts may ship no Docker at all, so the script first awaits
-``provision_docker_compose_v2`` from the sibling
-``provision_docker_compose_v2.py`` -- which installs the family's Docker
-engine and Compose plugin (the Ubuntu archive pair, or the vendor CE set over
-its own dnf channel on RedHat) and seeds the demo ``/srv/app`` project --
-before running its own example. A host whose kernel fails the provisioner's
-capability probe is named with a skip line and then left alone.
+Both requests use the same privilege flags as the start request so they inspect
+the same Docker identity.
+
+The script is self-restoring: its ``finally`` pass brings the demo project down
+and removes any pulled demo base images that were absent before the example
+ran. The cleanup pass runs only after a real apply, never under ``--check``; a
+cleanup failure does not replace the apply error and exits non-zero only when
+the apply succeeded.
+
+This example assumes Docker and Compose v2 are already provisioned on the hosts:
+run the standalone ``provision_docker_compose_v2.py --inventory inventory.json
+--present True`` first. This example does not provision them; it only imports
+utility functions such as ``inventory_parser`` and ``privilege_kwargs`` from
+that script.
+
+Edit the inventory file named by ``--inventory`` to target your own machines
+before running the example.
 
 Run it with::
 
-    uv run python examples/modules/docker_compose_v2/docker_compose_v2_up_check.py
+    uv run python examples/modules/docker_compose_v2/docker_compose_v2_up_check.py --inventory inventory.json
 """
 
 import asyncio
@@ -34,6 +60,7 @@ import json
 import sys
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -42,81 +69,251 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     WaitTimeoutError,
     docker_compose_v2,
     format_log,
     format_plan,
+    gather_action,
     op,
     run,
     validate_inventory,
 )
 
-# The provisioning helper sits in this directory; make sure it is on
+# The provisioning helper sits beside this script; add its directory to
 # sys.path so ``import provision_docker_compose_v2`` resolves whether the
 # example is run by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_docker_compose_v2 import drop_blocked, provision_docker_compose_v2
+from provision_docker_compose_v2 import (
+    SUPPORTED_FAMILIES,
+    inventory_parser,
+    privilege_kwargs,
+)
 
-SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+ALL_FILES = ("compose.yaml", "compose.prod.yaml", "compose.build.yaml")
+BASE_FILES = ("compose.yaml", "compose.prod.yaml")
+DEMO_IMAGES = ("docker.io/library/python:3.12-alpine", "docker.io/library/alpine:3.20")
+IMAGE_PRESENCE_COMMAND = (
+    "sh -c 'for image in "
+    + " ".join(DEMO_IMAGES)
+    + "; do if docker image inspect \"$image\" >/dev/null 2>&1; "
+    "then echo \"$image\"; fi; done'"
+)
+
+
+def _remove_images_command(images: tuple[str, ...]) -> str:
+    """Build an idempotent shell command removing the named images."""
+    return (
+        "sh -c 'status=0; for image in "
+        + " ".join(images)
+        + "; do if docker image inspect \"$image\" >/dev/null 2>&1; then "
+        "docker image rm -f \"$image\" >/dev/null 2>&1 || status=1; fi; done; "
+        "exit \"$status\"'"
+    )
+
+
+async def _snapshot_images(
+    entries: list[dict[str, Any]],
+) -> dict[str, frozenset[str]]:
+    """Record which demo images already exist on each host before the run."""
+    snapshot: dict[str, frozenset[str]] = {}
+    for family in SUPPORTED_FAMILIES:
+        family_entries = [entry for entry in entries if entry.get("family") == family]
+        if not family_entries:
+            continue
+        hosts = [Host.from_inventory(entry) for entry in family_entries]
+        try:
+            results = await gather_action(
+                hosts,
+                Shell,
+                command=IMAGE_PRESENCE_COMMAND,
+                **privilege_kwargs(family),
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name,
+                    IMAGE_PRESENCE_COMMAND,
+                    result["exit_status"],
+                    result["stderr"],
+                )
+            snapshot[name] = frozenset(
+                line.strip()
+                for line in (result["stdout"] or "").splitlines()
+                if line.strip()
+            )
+    return snapshot
+
+
+async def _remove_pulled_images(
+    entries: list[dict[str, Any]],
+    original: dict[str, frozenset[str]],
+) -> None:
+    """Remove demo base images that were absent before the run."""
+    groups: dict[tuple[str, tuple[str, ...]], list[dict[str, Any]]] = {}
+    for entry in entries:
+        family = entry.get("family", "")
+        name = entry["host"]
+        present_before = original.get(name, frozenset())
+        images = tuple(image for image in DEMO_IMAGES if image not in present_before)
+        groups.setdefault((family, images), []).append(entry)
+    for (family, images), group_entries in groups.items():
+        if not images:
+            continue
+        command = _remove_images_command(images)
+        hosts = [Host.from_inventory(entry) for entry in group_entries]
+        try:
+            results = await gather_action(
+                hosts,
+                Shell,
+                command=command,
+                **privilege_kwargs(family),
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name, command, result["exit_status"], result["stderr"]
+                )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Deploy the demo project, then wait for its core services."""
+    """Deploy the demo project, then wait for its services in two shapes."""
+    privilege = privilege_kwargs(host.family)
     yield op(
         docker_compose_v2.compose,
         name="Deploy demo Compose project",
         project_directory="/srv/app",
         project_name="app",
-        files=("compose.yaml", "compose.prod.yaml"),
+        files=BASE_FILES,
         pull="missing",
-        sudo=True,
+        **privilege,
     )
     yield op(
         docker_compose_v2.up_check,
-        name="Wait for demo Compose services",
+        name="Wait for demo Compose services to be healthy",
         project_directory="/srv/app",
         project_name="app",
-        files=("compose.yaml", "compose.prod.yaml"),
+        files=BASE_FILES,
         services=("web", "worker"),
         require_healthy=True,
         timeout=300,
         interval=5,
-        sudo=True,
+        **privilege,
+    )
+    yield op(
+        docker_compose_v2.up_check,
+        name="Wait for all reported Compose services to be running",
+        project_directory="/srv/app",
+        project_name="app",
+        files=ALL_FILES,
+        services=(),
+        require_healthy=False,
+        timeout=60,
+        interval=1,
+        compose_command="docker compose --ansi never",
+        **privilege,
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Ensure the demo project is absent in the restore pass."""
+    yield op(
+        docker_compose_v2.compose,
+        name="Ensure demo Compose project is removed in restore pass",
+        project_directory="/srv/app",
+        project_name="app",
+        files=ALL_FILES,
+        present=False,
+        remove_volumes=True,
+        **privilege_kwargs(host.family),
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        inventory = [e for e in inventory if e.get("family") in SUPPORTED_FAMILIES]
-        if not inventory:
-            print("== No Ubuntu/RedHat host in the inventory; nothing to deploy ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
+
+        supported = [
+            entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES
+        ]
+        unsupported = [
+            entry["host"]
+            for entry in inventory
+            if entry.get("family") not in SUPPORTED_FAMILIES
+        ]
+        if unsupported:
+            print(
+                "\n== Skipped (unsupported family): " + ", ".join(unsupported) + " =="
+            )
+        if not supported:
+            print(
+                "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
+                "nothing to deploy =="
+            )
             return
-        # Install Docker and seed the demo project on every supported host
-        # first, so the example runs against a real daemon instead of
-        # exiting 127 (see provision_docker_compose_v2.py).
-        print("\n== Provisioning docker_compose_v2 (provision_docker_compose_v2.py) ==")
-        blocked = await provision_docker_compose_v2(inventory)
-        inventory = drop_blocked(inventory, blocked)
-        if not inventory:
-            print("== No host left after the capability skips; nothing to deploy ==")
-            return
-        plans, report, _hosts = await run(inventory, deploy, dry=True)
-        print("== Plan (dry run) ==")
+
+        original_images = await _snapshot_images(supported)
+        print("\n== Original demo images (captured for the restore pass) ==")
+        print(
+            json.dumps(
+                {name: sorted(images) for name, images in original_images.items()},
+                indent=2,
+            )
+        )
+
+        plans, _, _hosts = await run(supported, deploy, dry=True)
+        print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
-        assert report is None
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Apply log ==")
-        assert report is not None
-        print(format_log(report))
+
+        if args.check:
+            return
+
+        ok = False
+        try:
+            _, report, _hosts = await run(supported, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Restore pass (undo the example) ==")
+            restore_error: Exception | None = None
+            try:
+                _, cleanup_report, _hosts = await run(supported, cleanup)
+                assert cleanup_report is not None
+                print(format_log(cleanup_report))
+            except Exception as exc:  # noqa: BLE001 - attempt every restore stage
+                restore_error = exc
+            try:
+                await _remove_pulled_images(supported, original_images)
+            except Exception as exc:  # noqa: BLE001 - attempt every restore stage
+                if restore_error is None:
+                    restore_error = exc
+            if restore_error is not None:
+                print(
+                    f"\nERROR: restore pass failed: {restore_error}",
+                    file=sys.stderr,
+                )
+                if ok:
+                    raise SystemExit(1) from restore_error
     except (OSError, json.JSONDecodeError) as exc:
-        print(f"Could not read inventory.json: {exc}")
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
-        print(f"Invalid inventory: {exc}")
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (
         CommandError,
@@ -124,7 +321,7 @@ async def main() -> None:
         PrivilegeError,
         WaitTimeoutError,
     ) as exc:
-        print(f"Docker Compose deployment or readiness check failed: {exc}")
+        print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
 

@@ -206,8 +206,9 @@ command descriptors,
 ``SystemdTimers``,
 ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState`` and
 ``SystemdDependencies`` facts beside the ``service``, ``daemon_reload``,
-``mask``, ``reset_failed``, ``dropin``, ``tmpfiles``, ``sysusers`` and
-``preset`` operations and the typed command descriptors they yield,
+``mask``, ``reset_failed``, ``dropin``, ``tmpfiles``, ``sysusers``,
+``preset`` and ``timer`` operations and the typed command descriptors they
+yield,
 ``modules/systemd_journald/systemd_journald.py`` holds the ``JournaldConfig``,
 ``JournaldDiskUsage``, ``JournaldStorageMode`` and ``JournaldVerifyStatus``
 facts beside the ``config``, ``persistent``, ``vacuum``, ``rotate`` and
@@ -253,19 +254,15 @@ the typed command descriptors they yield,
 ``modules/snap/snap.py`` holds the ``SnapPackage`` fact (with its
 ``SnapPackageInfo`` entry type), the ``SnapPackages`` name list and the
 ``SnapOptions`` configuration fact beside the ``package`` and ``options``
-operations and their typed command descriptors,
-``modules/zabbix/zabbix.py`` holds the control-side ``ZabbixClient`` JSON-RPC
-session (with ``ZabbixAPIError`` and the ``connect`` factory) beside the
-``host_group``/``host``/``host_macro`` coroutines the Ansible API branch maps onto,
-and
+operations and their typed command descriptors, and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, buildx, caddy, cargo, crowdsec, crontab, dnf, docker_compose_v2, fail2ban, files, firewalld, flatpak, fluent_bit, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxc, lxd, mysql, netplan, nftables, npm, openrc, pam_u2f, pip, pnpm, podman, postgresql, qm, quadlet, ruff, rustup, selinux, snap, step_ca, sysctl, sysctl_d, systemd, systemd_journald, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+``from reemote.modules import apk, apt, buildx, caddy, cargo, crowdsec, crontab, dnf, docker_compose_v2, fail2ban, files, firewalld, flatpak, fluent_bit, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxc, lxd, mysql, netplan, nftables, npm, openrc, pam_u2f, pip, pnpm, podman, postgresql, qm, quadlet, ruff, rustup, selinux, snap, step_ca, sysctl, sysctl_d, systemd, systemd_journald, systemd_networkd, tailscale, ufw, uv, wireguard, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``caddy.CaddyVersion`` / ``caddy.config`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``crowdsec.CrowdSecVersion`` / ``docker_compose_v2.ComposeProjects`` / ``docker_compose_v2.compose`` / ``fail2ban.Fail2banJails`` / ``fluent_bit.FluentBitVersion`` / ``fluent_bit.configure`` / ``lxc.LxcContainers`` / ``pam_u2f.PamU2fInstalled`` / ``ruff.RuffVersion`` / ``ruff.installed`` / ``sysctl_d.SysctlDropInConfig`` / ``systemd_journald.JournaldConfig`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``incus.IncusInstances`` / ``incus.ensure_instance`` / ``logrotate.LogrotateConfig`` / ``logrotate.rule`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``qm.QemuVms`` / ``qm.QemuLocalNode`` / ``qm.disk`` / ``rustup.RustupToolchains`` /
-``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``systemd_networkd.network_unit`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
+``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``systemd_networkd.network_unit`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``server.wait_service``.
 """
 
 from . import (
@@ -320,7 +317,6 @@ from . import (
     ufw,
     uv,
     wireguard,
-    zabbix,
     zfs,
 )
 
@@ -376,6 +372,5 @@ __all__ = [
     "ufw",
     "uv",
     "wireguard",
-    "zabbix",
     "zfs",
 ]

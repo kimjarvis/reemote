@@ -21,9 +21,8 @@ async def main(inventory):
 ```
 
 The factory is an ordinary function, so `nfs(vars_set)` is *called*, not awaited —
-[`datadog`](datadog.md) and [`zabbix_agent`](zabbix_agent.md) are the corpus's two
-`async def` factories, and their call-sites are `await datadog(v)` and
-`await zabbix_agent(v)`. What a factory returns is one generator per host that
+[`datadog`](datadog.md) is the corpus's `async def` factory, and its call-site is
+`await datadog(v)`. What a factory returns is one generator per host that
 yields operation requests **and** barriers: a `fact` read, an `act` command, a
 `checkpoint` that closes the current wave and reads its report, a `control` fetch.
 That is what lets the reads an Ansible play took *between* its steps — a version
@@ -33,7 +32,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The seventy-six roles group by what they configure. The [catalogue](#the-catalogue)
+The seventy-five roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -104,7 +103,6 @@ and outputs.
 | [rabbitmq](rabbitmq.md) | RabbitMQ — the two `deb1.rabbitmq.com` deb822 repositories with their URL-signed keyrings and the version-derived Erlang pin (apt), or the distro `erlang`, the pinned vendor-key import and the staged release RPM install (dnf), the started and enabled service |
 | [containerd](containerd.md) | containerd — the same Docker CE vendor repository and key (the apt URL-signed keyring, or the `dnf.key` import plus the fetched `.repo` text with its nightly section toggled), `container-selinux`, the package, the unit, and the `containerd config default` probe written to `config.toml` with its optional systemd cgroup driver, one restart handler |
 | [datadog](datadog.md) | Datadog agent — the signing keys and repository, the package, `/etc/datadog-agent`, `conf.d` checks, two restart handlers |
-| [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge (apt), or the two `/etc/yum.repos.d` files and their change-gated clean (dnf), the agent packages, the SELinux gate, the rendered `zabbix_agentd.conf`, the service, one restart handler |
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
 | [solr](solr.md) | Solr — the `lsof`/`acl`/`sudo` dependencies and the family's service-wrapper packages, the release tarball fetched into the workspace behind a `FileExists` gate, the `install_solr_service.sh` run, the started/enabled service, the five config `lineinfile` edits folded into one `files.transform`, the on-target core loop and one restart handler |
@@ -189,7 +187,6 @@ and outputs.
 | [systemd](systemd.md) | [`0x0I/systemd`](https://github.com/0x0I/ansible-role-systemd) | Ubuntu, RedHat | 2 (3 with a per-user unit) | none | **yes** | 1 |
 | [glusterfs](glusterfs.md) | [`geerlingguy.glusterfs`](https://github.com/geerlingguy/ansible-role-glusterfs) | Ubuntu | 2 fresh / 2 converged | none | no | 1 |
 | [firewall](firewall.md) | [`geerlingguy.firewall`](https://github.com/geerlingguy/ansible-role-firewall) | Ubuntu, RedHat | 4 first run / 2 converged (both families) | none | **yes** | 1 |
-| [zabbix_agent](zabbix_agent.md) | [`dj-wasabi/ansible-zabbix-agent`](https://github.com/dj-wasabi/ansible-zabbix-agent) | Ubuntu, RedHat | 5 fresh / 4 converged (both families — RedHat's gated `dnf.clean` wave substitutes for Ubuntu's `FindFiles` read) | none | **yes** | 1 |
 | [swap](swap.md) | [`geerlingguy.swap`](https://github.com/geerlingguy/ansible-role-swap) | Ubuntu, RedHat | 5 fresh / 2 converged (both families) | none | no | 1 |
 | [kibana](kibana.md) | [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana) | Ubuntu, RedHat | 2 changed / 1 converged; RedHat 3 fresh / 2 converged | none | **yes** | 1 |
 | [repo_remi](repo_remi.md) | [`geerlingguy.repo-remi`](https://github.com/geerlingguy/ansible-role-repo-remi) | RedHat | 3–4 | none | no | 1 |
@@ -255,15 +252,14 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the twenty-two roles that render
+- **`reemote[templates]`** is needed by the twenty-one roles that render
   configuration through Jinja2 or PyYAML — `apache`, `caddy`, `datadog`,
   `elasticsearch`,
   `firewall`, `fluentd`, `haproxy`, `kibana`,
   `kubernetes`, `logrotate`,
   `memcached`, `munin_node`, `netplan`, `nginx`, `ntp`, `passenger`,
   `postgresql`,
-  `redis`, `supervisor`, `systemd`, `varnish` and
-  `zabbix_agent`, the list
+  `redis`, `supervisor`, `systemd` and `varnish`, the list
   [`reemote.roles._render`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/_render.py)
   exists to carry. The others render in plain Python — `json.dumps`, an f-string, a
   `str.join` — and need nothing beyond the library.
@@ -435,20 +431,6 @@ role: one barrier, one request wave, no checkpoint.
   operations, and its `creates=` gate is a `fact` barrier feeding an `act` whose
   `Result` is data — the body checks the exit status and raises its own
   `CommandError`.
-- **[zabbix_agent](zabbix_agent.md)** — on Ubuntu, the vendor keyring and
-  repository lines with their stale-source purge; on RedHat, the two
-  `/etc/yum.repos.d` vendor files and the metadata clean they authorize, after the
-  role's own `set_fact` major-version overrides (Amazon, Fedora, XCP-ng). Then the
-  agent packages and optional apt pin, the SELinux permissive gate — and on RedHat
-  the policycoreutils pair, `selinux-policy-targeted` and the `zabbix_run_sudo`
-  boolean — the rendered `zabbix_agentd.conf`, the TLS-PSK file, the service,
-  one restart handler. The second `async def` factory: the signing key is one
-  inventory-wide control-side fetch (so a RedHat-only inventory downloads the apt
-  text it never installs, D19), and the frozen `sign_keys` table raises loudly on a
-  release it does not know. RedHat carries the checkpoint Ubuntu does not — not for
-  a handler but because `yum clean all` is gated on the repository task's own
-  `changed` flag (D15) — which is exactly the wave Ubuntu spends on its `find`, so
-  both families land on five fresh waves and four converged.
 - **[swap](swap.md)** — one swap file: the `/etc/fstab` entry keyed by the
   device, the file built at the wanted size at `0600` root:root, `mkswap`ed and
   `swapon`ed, `swapoff`ed before any removal or resize, plus `vm.swappiness`
@@ -992,11 +974,11 @@ The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another
 family emits no requests, no barriers and no report lines at all rather than
 failing on the first `apt` call. The `family` field is a declaration the role
-trusts. Twenty-four roles read `fact(LinuxDistribution)` for their own reasons —
+trusts. Twenty-three roles read `fact(LinuxDistribution)` for their own reasons —
 `apache`, `certbot`, `containerd`, `docker`, `fluentd`,
 `java`, `ntp`, `passenger`, `php`, `php_memcached`, `php_mysql`, `php_pgsql`, `php_redis`,
 `php_versions`, `postgresql`, `rabbitmq`, `redis`, `repo_epel`, `repo_remi`,
-`solr`, `tailscale`, `varnish`, `zabbix_agent` and `zfs` — and `certbot`,
+`solr`, `tailscale`, `varnish` and `zfs` — and `certbot`,
 `containerd`, `docker`, `java`,
 `ntp`, `postgresql`, `rabbitmq`, `repo_epel` and `repo_remi` treat that read as the check
 that the machine matches the declaration, raising before any request is built

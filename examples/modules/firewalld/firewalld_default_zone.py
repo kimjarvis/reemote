@@ -7,14 +7,16 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and
+   parse it as JSON -- an inventory is just a list of dictionaries, which is exactly
+   what JSON expresses --
    then validate it up front with ``validate_inventory`` so a malformed file fails with
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan and makes no host changes).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory`` and never touches the network -- this example
@@ -42,11 +44,12 @@ already defaulting to public both are no-ops in both phases.
 ``firewall-cmd`` writes daemon state, so both requests are flagged
 ``sudo=True`` and the driver elevates their commands over SSH.
 
-The demo hosts ship without firewalld, so ``main`` first drives a small
-idempotent *install deploy* (``dnf.packages`` + ``systemd.service`` under
-``sudo=True``) to install firewalld and start/enable the daemon, then runs
-the deploy below. firewalld's daemon performs the privileged kernel work,
-so ``firewall-cmd`` mutations succeed even when sudo lands in a confined
+The example assumes firewalld is already installed and running on the
+supported hosts: run ``provision_firewalld.py --inventory inventory.json
+--present True`` first if it is not. The example does not provision the
+daemon itself -- it only imports the shared inventory parser from that
+script. firewalld's daemon performs the privileged kernel work, so
+``firewall-cmd`` mutations succeed even when sudo lands in a confined
 SELinux domain.
 
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
@@ -56,26 +59,24 @@ the prepare and apply phases reach the same skip decision. The driver skips a re
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
 ``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+the file named by ``--inventory`` (e.g. ``inventory.json``); edit that file to
+target your machines.
 
-The script does not leave the switch (or the daemon) behind: ``main``
-probes each RedHat host's firewalld daemon state *before* the install
-run and re-reads the default zone through the ``FirewalldDefaultZone``
-fact after it, and a restore pass driven from a ``finally`` acts on
-those captured snapshots -- re-setting the original zone word whenever
-the demo moved away from it (the operation is inherently dual-scope, so
-one request restores both configurations and no reload is needed) and
-returning the daemon to its original running/enabled state. A host
-already defaulting to the demo's zone planned no change and needs none
-in the restore either. The firewalld package itself stays installed:
-like every other in-example package install it is a prerequisite, not a
-demo mutation. Even an interrupted demo therefore hands the host back
-its original firewall configuration.
+The script does not leave the switch behind: ``main`` re-reads the default
+zone through the ``FirewalldDefaultZone`` fact before the demo sets it,
+and a restore pass driven from a ``finally`` acts on that captured
+snapshot -- re-setting the original zone word whenever the demo moved
+away from it (the operation is inherently dual-scope, so one request
+restores both configurations and no reload is needed). A host already
+defaulting to the demo's zone planned no change and needs none in the
+restore either. ``--check`` stops after the dry plan and skips the
+restore, and the firewalld package installed by the provisioner stays
+installed. Even an interrupted demo therefore hands the host back its
+original firewall configuration.
 
 Run it with::
 
-    uv run python examples/modules/firewalld/firewalld_default_zone.py
+    uv run python examples/modules/firewalld/firewalld_default_zone.py --inventory inventory.json
 """
 
 import asyncio
@@ -92,30 +93,28 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    Shell,
-    dnf,
     firewalld,
     format_log,
     format_plan,
-    gather_action,
     gather_fact,
     op,
     run,
-    systemd,
     validate_inventory,
 )
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_firewalld import SUPPORTED_FAMILIES, inventory_parser
 
 # The default zone to ensure. Shared by both requests below so they carry
 # identical operation kwargs (only the log ``name`` differs), which makes
 # the second a guaranteed no-op in the apply phase.
 ZONE = "public"
 
-# Each host's firewalld daemon state (running, enabled) probed *before*
-# the install run started it, and the default zone re-read after the
-# install and before the demo set it. Both are filled by ``main``;
-# ``restore_deploy`` reads only these static snapshots, so its two
-# phases agree, and offline they are empty -- the restore builds nothing.
-ORIGINAL_DAEMON: dict[str, tuple[bool, bool]] = {}
+# The default zone re-read before the demo set it. Filled by ``main``;
+# ``restore_deploy`` reads only this static snapshot, so its two phases
+# agree, and offline it is empty -- the restore builds nothing.
 ORIGINAL_DEFAULT_ZONE: dict[str, str] = {}
 
 
@@ -127,53 +126,7 @@ def is_redhat(host: Host) -> bool:
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision.
     """
-    return host.family == "RedHat"
-
-
-async def probe_daemon(hosts: list[Host]) -> None:
-    """Measure the firewalld daemon state before the install run touches it.
-
-    Two ``systemctl`` questions, no root needed to ask them; the trailing
-    ``true`` keeps the shell green so a host with no firewalld unit at all
-    still answers (``inactive``/``unknown`` lines). ``Shell`` reports the
-    exit status as data, so the parse just looks for the exact report
-    words on their own lines -- ``inactive`` must not read as active.
-    """
-    results = await gather_action(
-        hosts,
-        Shell,
-        command=(
-            "systemctl is-active firewalld 2>/dev/null; "
-            "systemctl is-enabled firewalld 2>/dev/null; true"
-        ),
-    )
-    for name, result in results.items():
-        lines = result["stdout"].splitlines()
-        ORIGINAL_DAEMON[name] = ("active" in lines, "enabled" in lines)
-
-
-def install(host: Host) -> Generator[OperationRequest]:
-    """Install firewalld and start/enable the daemon the deploy needs.
-
-    Branch-free and idempotent: an already-installed package and an
-    already-running, enabled service plan and apply as no change.
-    """
-    yield op(
-        dnf.packages,
-        name="Install firewalld",
-        packages=("firewalld",),
-        sudo=True,
-        when=is_redhat,
-    )
-    yield op(
-        systemd.service,
-        name="Start and enable firewalld",
-        service="firewalld",
-        running=True,
-        enabled=True,
-        sudo=True,
-        when=is_redhat,
-    )
+    return host.family in SUPPORTED_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -208,16 +161,15 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 def restore_deploy(host: Host) -> Generator[OperationRequest]:
     """Hand each host back the firewall state the capture found.
 
-    Branches only on ``ORIGINAL_DEFAULT_ZONE``/``ORIGINAL_DAEMON`` -- the
-    pre-deployment snapshots -- so the restore pass stays deterministic
-    across its phases. A default zone the demo moved away from is
-    re-set to the captured word; since ``--set-default-zone`` writes
-    both configurations at once, that single request restores the
-    permanent and runtime scopes together and no reload follows. A
-    daemon the host was not already running/enabled is returned to its
-    original state. A host whose default already matched the demo
-    planned no change and needs none in the restore either; a host
-    never captured (or a non-RedHat host, via ``when``) builds nothing.
+    Branches only on ``ORIGINAL_DEFAULT_ZONE`` -- the pre-deployment
+    snapshot -- so the restore pass stays deterministic across its
+    phases. A default zone the demo moved away from is re-set to the
+    captured word; since ``--set-default-zone`` writes both
+    configurations at once, that single request restores the permanent
+    and runtime scopes together and no reload follows. A host whose
+    default already matched the demo planned no change and needs none
+    in the restore either; a host never captured (or a non-RedHat host,
+    via ``when``) builds nothing.
     """
     original = ORIGINAL_DEFAULT_ZONE.get(host.name)
     if original is not None and original != ZONE:
@@ -228,57 +180,31 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
             sudo=True,
             when=is_redhat,
         )
-    daemon = ORIGINAL_DAEMON.get(host.name)
-    if daemon is not None and daemon != (True, True):
-        running, enabled = daemon
-        yield op(
-            systemd.service,
-            name="Restore the firewalld daemon state",
-            service="firewalld",
-            running=running,
-            enabled=enabled,
-            sudo=True,
-            when=is_redhat,
-        )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Capture first, through the inventory's own connections (closed
-        # below): the daemon state *before* the install run starts and
-        # enables it, so an install the host did not already have is
-        # undone too.
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         hosts = [host for host in all_hosts if is_redhat(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        await probe_daemon(hosts)
-        restore_needed = bool(ORIGINAL_DAEMON)
-        print("\n== Original daemon state (captured for the restore pass) ==")
-        print(json.dumps({name: list(state) for name, state in ORIGINAL_DAEMON.items()}))
 
-        # Prerequisite run: the demo hosts ship without firewalld, and every
-        # firewall-cmd command (and the FirewalldDefaultZone fact) needs the
-        # daemon running. Install firewalld and start/enable it first
-        # (idempotent, sudo=True) so the deploy below reads real zones and its
-        # mutations reach a live daemon. firewalld's daemon does the privileged
-        # kernel work, so these succeed even under a confined sudo domain.
-        await run(inventory, install)
-
-        # Capture the default zone after the install brought the daemon up
-        # -- before the demo sets it. The restore pass re-sets exactly the
-        # words different from the demo's ZONE.
-        ORIGINAL_DEFAULT_ZONE.update(
-            await gather_fact(hosts, FirewalldDefaultZone)
-        )
+        # Capture the default zone before the demo sets it. The restore pass
+        # re-sets exactly the words different from the demo's ZONE.
+        ORIGINAL_DEFAULT_ZONE.update(await gather_fact(hosts, FirewalldDefaultZone))
+        restore_needed = bool(ORIGINAL_DEFAULT_ZONE)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -286,6 +212,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -315,9 +244,9 @@ async def main() -> None:
         # Close the capture connections the demo's ``run`` never owned.
         await asyncio.gather(*(host.aclose() for host in hosts))
         # The undo pass runs even when the demo failed midway -- a default
-        # the first request switched is restored again, as is a daemon the
-        # install run started on a host that did not have it running.
-        if restore_needed:
+        # the first request switched is restored again -- but not on a
+        # ``--check`` dry run, which made no host changes to undo.
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

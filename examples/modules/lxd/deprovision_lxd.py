@@ -65,7 +65,7 @@ from provision_lxd import EPEL_PACKAGES, LXD_PACKAGES, SNAPD_PACKAGES
 # The reversal of provision_lxd's GROUP_COMMAND: same elevated ``sh -c`` carrier
 # so ``$SUDO_USER`` resolves to the same login user. The command is
 # ``gpasswd -d`` rather than ``usermod -rG`` -- the form
-# ``examples/modules/incus/deprovision_incus.py`` and ``examples/roles/docker.py``
+# ``examples/modules/incus/provision_incus.py`` and ``examples/roles/docker.py``
 # already use -- because shadow-utils only grew ``-r`` after 4.8.1: Ubuntu
 # 22.04's ``usermod`` answers ``invalid option -- 'r'`` and exits 2, the same
 # usage failure that is indistinguishable from "not a member". The guard is a

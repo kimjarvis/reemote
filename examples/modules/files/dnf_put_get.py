@@ -32,7 +32,10 @@ host so the two hosts never clobber each other in lockstep.
 
 The deploy is branch-free, so the request sequence is identical in the prepare
 and apply phases; the put and get idempotence checks are content-based (sha1),
-so a second run only transfers what actually differs.
+so a second run only transfers what actually differs. A cleanup pass then
+uninstalls ``tree`` and removes the uploaded motd on the guarded hosts so the
+shared fleet is left as found; the downloaded OS-release bytes live only in
+process memory.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory`` and never touches the network -- this example
@@ -55,16 +58,20 @@ predicate reads only **static** inventory data -- ``host.family``, set by the
 the prepare and apply phases reach the same skip decision. The driver skips a rejected
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+``[skipped: when guard is_redhat]`` in its lockstep slot.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The script assumes the module's supporting software is already provisioned:
+run the standalone ``provision_files.py --inventory inventory.json --present
+True`` first. It installs and later removes ``tree`` itself and does not use
+``provision_files.py`` for that. The inventory path is given by
+``--inventory`` (e.g. ``inventory.json``); edit that file to target your
+machines. ``--check`` stops after the dry plan; a real run applies the deploy,
+prints the pulled OS release info and then removes its artifacts in a cleanup
+pass.
 
 Run it with::
 
-    uv run python examples/modules/files/dnf_put_get.py
+    uv run python examples/modules/files/dnf_put_get.py --inventory inventory.json
 """
 
 import asyncio
@@ -89,6 +96,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The put source, created once on the control machine: a stream, never a local
 # path. The same object is passed to put in every phase, so the prepare and
@@ -153,11 +168,34 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Uninstall tree and remove the uploaded motd on guarded hosts."""
+    yield op(
+        dnf.packages,
+        name="Uninstall tree via dnf (cleanup)",
+        packages=("tree",),
+        present=False,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        files.file,
+        name="Remove remote motd (cleanup)",
+        path=REMOTE_MOTD,
+        present=False,
+        when=is_redhat,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
@@ -167,22 +205,36 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH. The
-        # dnf install is elevated with sudo, the put uploads over scp when the
-        # remote motd differs, and the get downloads /etc/os-release into each
-        # host's sink.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # The point of an IO-like destination: the downloaded bytes are right
-        # here in a Python variable -- print each host's OS release info straight
-        # from the stream, with no local file involved.
-        print("\n== Remote OS release info per host ==")
-        for name, sink in SINKS.items():
-            print(f"--- {name} ---")
-            print(sink.getvalue().decode().strip())
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH. The
+            # dnf install is elevated with sudo, the put uploads over scp when the
+            # remote motd differs, and the get downloads /etc/os-release into each
+            # host's sink.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+
+            # The point of an IO-like destination: the downloaded bytes are right
+            # here in a Python variable -- print each host's OS release info straight
+            # from the stream, with no local file involved.
+            print("\n== Remote OS release info per host ==")
+            for name, sink in SINKS.items():
+                print(f"--- {name} ---")
+                print(sink.getvalue().decode().strip())
+            ok = True
+        finally:
+            print("\n== Cleaning up tree and remote motd ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

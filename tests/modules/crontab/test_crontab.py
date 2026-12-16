@@ -362,6 +362,20 @@ def test_edit_crontab_removes_the_entry_and_its_marker():
     assert text == "* * * * * apt update\n\n"
 
 
+def test_edit_crontab_remove_normalizes_whitespace_only_table():
+    # Removing the last entry can leave the blank separator lines the add
+    # inserted; an otherwise empty table serializes back to the empty string.
+    text, changed, _ = _edit_crontab(
+        "\n# reemote-name=a-name\n* * * * * this_is_a_command\n",
+        command="this_is_a_command",
+        present=False,
+        cron_name="a-name",
+        desired=_desired_fields(None, None, None, None, None, None),
+    )
+    assert changed
+    assert text == ""
+
+
 def test_edit_crontab_remove_is_idempotent():
     text, changed, reason = _edit_crontab(
         "* * * * * apt update\n",
@@ -1104,6 +1118,17 @@ def test_edit_cron_file_add_update_and_remove_preserves_other_lines():
     )
     assert changed
     assert text == "MAILTO=root\n"
+    # Blank separator lines alone do not keep an otherwise empty file.
+    text, changed, _ = _edit_cron_file(
+        "\n0 2 * * * root /bin/job\n",
+        command="/bin/job",
+        user="root",
+        present=False,
+        cron_name=None,
+        desired=desired,
+    )
+    assert changed
+    assert text is None
 
 
 def test_cron_file_entries_parses_users_special_times_env_and_comments():

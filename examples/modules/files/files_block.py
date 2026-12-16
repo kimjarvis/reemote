@@ -64,10 +64,12 @@ for the hosts-file case (see ``examples/modules/server/server_etc_hosts.py``).
 The script runs a full lifecycle: run 1 ensures the block (twice -- the second
 edit is a guaranteed no-op through the fresh per-step fact cache), run 2
 removes it (twice -- the second removal likewise). Each run is shown as a
-``--dry`` plan followed by the real apply log. Unlike the pytest suite -- which
-injects the test framework's ``SimulatedHost`` via ``run``'s ``host_factory``
-and never touches the network -- this example uses the *default* factory
-(``Host.from_inventory``) and connects for real over asyncssh.
+``--dry`` plan followed by the real apply log. A cleanup pass then removes the
+``/tmp`` file so the shared host is left as found. Unlike the pytest suite --
+which injects the test framework's ``SimulatedHost`` via ``run``'s
+``host_factory`` and never touches the network -- this example uses the
+*default* factory (``Host.from_inventory``) and connects for real over
+asyncssh.
 
 No ``when`` guard is carried here: the block needs no OS-family eligibility check,
 because both halves of the write are family-neutral. ``FileContents`` reads the
@@ -78,12 +80,17 @@ the inventory (``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"``), and plan and log sh
 a real command (or "no change") in each host's lockstep slot instead of a
 ``[skipped: when guard ...]`` line.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses only ``files.edit`` and ``files.file`` and does not provision
+anything itself. The inventory path is given by ``--inventory`` (e.g.
+``inventory.json``); edit that file to target your machines. ``--check`` stops
+after the first dry plan; a real run applies both lifecycle runs and then
+removes the ``/tmp`` file in a cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_block.py
+    uv run python examples/modules/files/files_block.py --inventory inventory.json
 """
 
 import asyncio
@@ -107,6 +114,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The baseline's default marker constants (facts/files.py), kept verbatim so blocks
 # already managed by the baseline's files.block are recognized and updated in place.
@@ -296,11 +311,25 @@ def remove(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the example file so the shared host is left as found."""
+    yield op(
+        files.file,
+        name="Remove block file (cleanup)",
+        path=REMOTE_PATH,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Run 1, --dry: prepare phase only. The file is still ``cat``'d over
@@ -310,25 +339,39 @@ async def main() -> None:
         print("== Run 1 plan: ensure block (--dry) ==")
         print(format_plan(plans))
 
-        # Run 1, real: the first edit uploads the block over scp; the second
-        # sees it through the fresh per-step fact cache and reports no change.
-        plans, report, _hosts = await run(inventory, ensure)
-        print("\n== Run 1 log: ensure block ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Run 2, --dry then real: the marked region is removed (markers
-        # included); the second removal is a no-op. On a file that never
-        # existed the removal transform passes None through -- no empty file
-        # is created.
-        plans, _, _hosts = await run(inventory, remove, dry=True)
-        print("\n== Run 2 plan: remove block (--dry) ==")
-        print(format_plan(plans))
+        ok = False
+        try:
+            # Run 1, real: the first edit uploads the block over scp; the second
+            # sees it through the fresh per-step fact cache and reports no change.
+            plans, report, _hosts = await run(inventory, ensure)
+            print("\n== Run 1 log: ensure block ==")
+            assert report is not None
+            print(format_log(report))
 
-        plans, report, _hosts = await run(inventory, remove)
-        print("\n== Run 2 log: remove block ==")
-        assert report is not None
-        print(format_log(report))
+            # Run 2, --dry then real: the marked region is removed (markers
+            # included); the second removal is a no-op. On a file that never
+            # existed the removal transform passes None through -- no empty file
+            # is created.
+            plans, _, _hosts = await run(inventory, remove, dry=True)
+            print("\n== Run 2 plan: remove block (--dry) ==")
+            print(format_plan(plans))
+
+            plans, report, _hosts = await run(inventory, remove)
+            print("\n== Run 2 log: remove block ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the example file ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

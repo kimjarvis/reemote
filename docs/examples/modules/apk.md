@@ -7,12 +7,26 @@ warning and the error-reporting contract every script follows.
 
 The read-only fact-gathering examples (`apk_apk_packages.py` reading
 `ApkInstalledPackages`, `apk_apk_explicit_packages.py` reading
-`ApkExplicitPackages`, `apk_apk_autoremovable.py` reading
-`ApkAutoremovablePackages`, `apk_apk_upgradable.py` reading `ApkUpgradable`,
-`apk_apk_repositories.py` reading `ApkRepositories`
-and `apk_apk_package.py` reading `ApkPackage` for one package, all over
-`gather_fact`) are not rendered here — they read a single fact, and the facts
-themselves are documented on the [`apk` module page](../../modules/apk.md).
+`ApkExplicitPackages`, `apk_apk_held_packages.py` reading `ApkHeldPackages`,
+`apk_apk_autoremovable.py` reading `ApkAutoremovablePackages`,
+`apk_apk_upgradable.py` reading `ApkUpgradable` with default flags and with
+all three flags set, `apk_apk_repositories.py` reading `ApkRepositories`,
+`apk_apk_repositories_file.py` reading `ApkRepositoriesFile` for the real file
+and for an absent path, and `apk_apk_package.py` reading `ApkPackage` for a
+present and an absent package, all over `gather_fact`) are not rendered here —
+they read a single fact, and the facts themselves are documented on the
+[`apk` module page](../../modules/apk.md).
+
+The standalone `provision_apk.py` helper keeps `SUPPORTED_FAMILIES = ("Alpine",)`:
+its `--present True` and `--present False` runs are explicit no-ops because
+`apk` ships with Alpine, and the examples and read-only scripts only import
+its `inventory_parser` utility (never a provisioning action). Every script
+takes a required `-i/--inventory` file path (e.g. `inventory.json`), validated
+up front with `validate_inventory`; every dry-then-apply example also supports
+`-c/--check`, which prints the plan and stops without touching any host. The
+examples assume `apk` is present, skip every host outside the `"Alpine"`
+family through `when=is_alpine`, and target every Alpine host in the
+inventory.
 
 ## Installing packages
 
@@ -23,15 +37,19 @@ removes) packages by name, reading the
 entries' `version`s) for version-pin idempotence — a `<pkg>=<version>` pin
 counts as present when an installed version satisfies it, verbatim for a
 literal pin (the baseline's `ensure_packages` version match) or by `fnmatch`
-for a wildcard pin such as `nodejs=16.*` (issue #81, mirroring the
+for a wildcard pin such as `curl=8*` (issue #81, mirroring the
 [`apt.packages`][reemote.modules.apt.apt.packages] fix for #41 and the
 [`dnf.packages`][reemote.modules.dnf.dnf.packages] one for #80; never a
 name-only match), so re-running is a no-op. apk's CLI has no glob syntax, so a
-wildcard pin is emitted in apk's own prefix grammar — `nodejs=16.*` reaches the
-host as `apk add 'nodejs~16.'` — while the request keeps the internal
-`<pkg>=<version>` spelling. `latest=True` additionally upgrades every installed,
-*unpinned* name with `apk upgrade` (the baseline's legacy blind upgrade; a
-wildcard pin is still a pin, so it stays out of that set). apk never prompts, so the
+wildcard pin is emitted in apk's own prefix grammar — `curl=8*` reaches the
+host as `apk add 'curl~8'` — while the request keeps the internal
+`<pkg>=<version>` spelling. A wildcard whose prefix ends in punctuation (such
+as `curl=8.*` rendering `curl~8.`) is rejected by apk-tools 3 as an invalid
+world dependency, so the example uses the prefix-shaped `=8*` spelling.
+`latest=True` additionally upgrades each requested installed, *unpinned* name
+with `apk upgrade <names>` (the baseline's legacy blind upgrade of the
+requested names; a wildcard pin is still a pin, so it stays out of that set).
+apk never prompts, so the
 commands carry no `-y` flag, unlike the apt and dnf package examples. Where
 the baseline's `apk.packages` also takes
 `update`/`upgrade` options that prefix a whole-system `apk update` /
@@ -44,20 +62,30 @@ post-install triggers and scriptlets); both flow into the `latest` upgrade
 path too, are ignored by the removal direction, and are a deliberate apk-only
 asymmetry (apt's `no_recommends`/`allow_downgrades` and dnf's `nobest` are the
 closest cousins, but neither tool exposes a cache-bypass or script-skip flag).
-The script yields the same install request twice — the second is a guaranteed
-no-op in the apply phase, because the first install is visible to it through
-the fresh per-step fact cache (in the prepare phase, where nothing is sent,
-both plan as changes) — then a third request that demonstrates both modifiers
-together on a different package. Installing writes to the root-owned apk
-database, so the requests are flagged `doas=True` and the driver elevates the
-commands — `doas` rather than `sudo` because the Alpine host ships no `sudo`
-(a `sudo apk add` would fail with exit 127 before reaching `apk`), and
-`doas` is passwordless, so the host needs a `permit nopass` rule in
-`/etc/doas.conf`.
 
-The inventory is read from `inventory.json` in the current working directory
-(validated up front with `validate_inventory`), and every request carries
-`when=is_alpine` — the request-level counterpart of the `when` guard the
+The script covers every input form and branch: a `packages=None` request
+(no packages requested, so no command is planned), the baseline tuple and its
+guaranteed no-op repeat, a bare string naming one package, a literal pin on
+`busybox` at the version the host already has (a no-op), a wildcard pin on
+`curl` with `no_cache=True` and `no_scripts=True` together and a repeat
+(yielded only when `curl` was absent from the pre-run snapshot, so an
+already-installed `curl` is never upgraded), `latest=True` over the baseline
+packages the example installed (with both modifiers), and the removal
+direction with `present=False` and its no-op repeat. A pre-run
+`ApkInstalledPackages` snapshot tells the script which packages it installed
+itself, so the deploy and a `finally` cleanup remove only those — anything
+already installed stays in place — leaving the deploy self-restoring and the
+cleanup a safety net for a partial deploy. Installing
+writes to the root-owned apk database, so the requests are flagged `doas=True`
+and the driver elevates the commands — `doas` rather than `sudo` because the
+Alpine host ships no `sudo` (a `sudo apk add` would fail with exit 127 before
+reaching `apk`), and `doas` is passwordless, so the host needs a
+`permit nopass` rule in `/etc/doas.conf`.
+
+The inventory is read from the file named by `--inventory` (e.g.
+`inventory.json`), validated up front with `validate_inventory`, and every
+request carries `when=is_alpine` — the request-level counterpart of the `when`
+guard the
 [`composed_when_guard`](../demonstrations/composition.md) demonstration shows
 for the RedHat family. The predicate reads only static inventory data
 (`host.family`) and is a stable module-level function, so both phases reach the
@@ -65,12 +93,12 @@ same decision; the driver skips a rejected request without materializing it,
 so on a non-Alpine host neither the `apk` commands nor the
 `ApkInstalledPackages` fact behind them run, and plan and log render
 `[skipped: when guard is_alpine]` in the request's lockstep slot. That skip
-is visible on every run: the shared `inventory.json` holds one Alpine host
-alongside hosts in other families, so the run installs on the Alpine host and
-skips every other one. The read-only fact examples guard differently by
-necessity: `gather_fact` takes no
+is visible on every run: the shared `inventory.json` holds Alpine hosts
+alongside hosts in other families, so the run installs and removes on the
+Alpine hosts and skips every other one. The read-only fact examples guard
+differently by necessity: `gather_fact` takes no
 `when` parameter, so their predicate filters the host list before the
-fan-out.
+fan-out. `--check` stops after the dry plan without touching any host.
 
 ::: apk_packages
     options:
@@ -85,10 +113,12 @@ change and yields the command, so a repeated request is *not* a no-op. Sequence
 it before `apk.packages` or `apk.upgrade` when an install needs newly published
 repository metadata; it is not an implicit prefix of either operation.
 
-The script yields the refresh twice with `no_cache=True`, demonstrating that
-stateless behavior rather than convergence. Both requests carry `doas=True`
-and `when=is_alpine`, so only the inventory's Alpine host refreshes its
-root-owned package cache.
+The script yields the default refresh, a `no_cache=True` refresh, and a repeat
+of the `no_cache=True` request, demonstrating that stateless behavior rather
+than convergence. All requests carry `doas=True` and `when=is_alpine`, so only
+the inventory's Alpine hosts refresh their root-owned package cache. The
+example makes no lasting host change, the standalone provision helper is an
+explicit no-op (`apk` ships with Alpine), and `--check` stops after the plan.
 
 ::: apk_update
     options:
@@ -109,11 +139,16 @@ reported.
 `available=True` matches `community.general.apk`: apk may replace, downgrade or
 remove packages whose installed versions are no longer available. Without it,
 the default upgrade keeps apk's normal version-selection rules. The script
-yields the same request twice: in the prepare phase both plan as changes, while
-the apply phase upgrades on the first and reports the second as a no-op once
-the fresh per-step simulation sees a converged system. The requests carry
-`doas=True` and `when=is_alpine`; only the real upgrade is elevated, not the
-read-only simulation.
+yields the same default request twice: in the prepare phase both plan as
+changes, while the apply phase upgrades on the first and reports the second as
+a no-op once the fresh per-step simulation sees a converged system. A third
+request sets `available=True`, `no_cache=True` and `no_scripts=True` together
+so the flagged simulation and reconciliation path is exercised. Upgrading the
+whole system is genuinely irreversible and has no cleanup pass; the standalone
+`provision_apk.py --inventory inventory.json --present True` prerequisite is
+an explicit no-op (`apk` ships with Alpine), and `--check` stops after the dry
+plan. The requests carry `doas=True` and `when=is_alpine`; only the real
+upgrade is elevated, not the read-only simulation.
 
 ::: apk_upgrade
     options:
@@ -130,29 +165,40 @@ can pull in a toolchain and later tear the whole group down with a single
 [`ApkExplicitPackages`][reemote.modules.apk.apk.ApkExplicitPackages] fact for
 world-name idempotence — the group is present exactly when `<tag>` appears
 as an entry name in the world — so re-running is a no-op. The script wraps a
-compile in the classic
-Alpine pattern: create a `.build-deps` group, then remove it, yielding each
-request twice so the second create and the second remove are guaranteed no-ops
-in the apply phase through the fresh per-step fact cache. The group's members
-are the lightweight `tcc` + `musl-dev` + `make` toolchain — `tcc` (the Tiny C
-Compiler, ~25 KiB) is a real C compiler used here in place of `gcc`, whose
-~159 MiB installed size does not fit the small demo Alpine host's disk (the
-earlier `gcc` member failed with "No space left on device"); the
-create-then-tear-down mechanics are identical for any member set. Creating and
-removing both write the root-owned apk database and world file, so the requests are
-flagged `doas=True` and the driver elevates the commands — `doas` rather than
-`sudo` because the Alpine host ships no `sudo` (a `sudo apk add -t` would
-fail with exit 127 before reaching `apk`) and `doas` is passwordless, so the
-host needs a `permit nopass` rule in `/etc/doas.conf`.
+compile in the classic Alpine pattern: create a `.build-deps` group and then
+remove it, yielding both its create and its remove twice so the second create
+and the second remove are guaranteed no-ops in the apply phase through the
+fresh per-step fact cache. It also covers the other `packages` input forms: a
+bare string for a second single-member group (`.single-dep` with `tree`,
+created once and removed twice for the same repeat) and `None` for a request
+with no members (which reports that no packages were requested and plans no
+command). A pre-run `ApkExplicitPackages` snapshot records which
+managed tags the host already carried; a pre-existing tag is left untouched
+in both directions, because the fact reports world names only and not a
+virtual group's member list, so its membership could not be restored. A
+`finally` cleanup removes the tags this run created again as a safety net if
+the deploy fails partway, leaving the example self-restoring. The
+group's members are the lightweight `tcc` + `musl-dev` + `make` toolchain —
+`tcc` (the Tiny C Compiler, ~25 KiB) is a real C compiler used here in place
+of `gcc`, whose ~159 MiB installed size does not fit the small demo Alpine
+host's disk (the earlier `gcc` member failed with "No space left on device");
+the create-then-tear-down mechanics are identical for any member set. Creating
+and removing both write the root-owned apk database and world file, so the
+requests are flagged `doas=True` and the driver elevates the commands — `doas`
+rather than `sudo` because the Alpine host ships no `sudo` (a `sudo apk add
+-t` would fail with exit 127 before reaching `apk`) and `doas` is
+passwordless, so the host needs a `permit nopass` rule in `/etc/doas.conf`.
 
-Like the other apk examples, this script reads the shared project-root
-`inventory.json` (validated up front with `validate_inventory`) and every
-request carries `when=is_alpine`, so on a non-Alpine host neither the `apk
-add -t`/`apk del` commands nor the `ApkExplicitPackages` fact behind them
-run — the driver skips each request without materializing it and plan and log
-render `[skipped: when guard is_alpine]`. Since the shared inventory holds
-one Alpine host among hosts in other families, each run creates and removes the
-group on that host and skips every other one.
+Like the other apk examples, this script reads the inventory file named by
+`--inventory` (validated up front with `validate_inventory`) and every request
+carries `when=is_alpine`, so on a non-Alpine host neither the `apk add
+-t`/`apk del` commands nor the `ApkExplicitPackages` fact behind them run —
+the driver skips each request without materializing it and plan and log render
+`[skipped: when guard is_alpine]`. Since the shared inventory holds Alpine
+hosts alongside hosts in other families, each run creates and removes the
+groups on the Alpine hosts and skips every other one. The standalone
+provision helper is an explicit no-op (`apk` ships with Alpine), and
+`--check` stops after the dry plan without applying or cleaning up.
 
 ::: apk_virtual
     options:
@@ -179,24 +225,32 @@ newest); pass `version` to pin to an explicit constraint (`1.2.3-r0`,
 must be satisfiable by the repository, so the demo pins `openssl` (absent on
 the host) with `>=3.0`, which the repo's 3.5.x satisfies, rather than an
 `~3.3` pin that would fail with "unable to select packages". The script
-holds a package twice — the second is a guaranteed no-op in the apply phase,
-because the first pin is visible to it through the fresh per-step fact cache
-(in the prepare phase, where nothing is sent, both plan as changes) — then
-releases it, yielding the release twice for the same reason. Holding and
-releasing both write the root-owned apk database and world file, so the
-requests are flagged `doas=True` and the driver elevates the commands —
-`doas` rather than `sudo` because the Alpine host ships no `sudo` (a
-`sudo apk add` would fail with exit 127 before reaching `apk`) and `doas` is
-passwordless, so the host needs a `permit nopass` rule in `/etc/doas.conf`.
+holds the core packages at their installed versions twice — the second is a
+guaranteed no-op in the apply phase, because the first pin is visible to it
+through the fresh per-step fact cache (in the prepare phase, where nothing is
+sent, both plan as changes) — pins `openssl` to its explicit constraint, then
+releases all three holds, yielding the release twice for the same reason. A
+pair of pre-run facts (`ApkInstalledPackages` and `ApkHeldPackages`) records
+what was installed and which holds already existed: the deploy and a `finally`
+cleanup remove `openssl` only when the example installed it itself and restore
+any prior hold the release-all dropped, so the example is self-restoring and
+the cleanup is a safety net for a partial deploy. Holding and releasing both
+write the root-owned apk database and world file, so the requests are flagged
+`doas=True` and the driver elevates the commands — `doas` rather than `sudo`
+because the Alpine host ships no `sudo` (a `sudo apk add` would fail with exit
+127 before reaching `apk`) and `doas` is passwordless, so the host needs a
+`permit nopass` rule in `/etc/doas.conf`.
 
-Like the other apk examples, this script reads the shared project-root
-`inventory.json` (validated up front with `validate_inventory`) and every
-request carries `when=is_alpine`, so on a non-Alpine host neither the
-`apk add` pin commands nor the `ApkHeldPackages` and `ApkInstalledPackages`
-facts behind them run — the driver skips each request without materializing it
-and plan and log render `[skipped: when guard is_alpine]`. Each run therefore
-pins and releases on the inventory's single Alpine host and skips the hosts
-in the other families.
+Like the other apk examples, this script reads the inventory file named by
+`--inventory` (validated up front with `validate_inventory`) and every request
+carries `when=is_alpine`, so on a non-Alpine host neither the `apk add` pin
+commands nor the `ApkHeldPackages` and `ApkInstalledPackages` facts behind
+them run — the driver skips each request without materializing it and plan
+and log render `[skipped: when guard is_alpine]`. Each run therefore pins and
+releases on the inventory's Alpine hosts and skips the hosts in the other
+families. The standalone provision helper is an explicit no-op (`apk` ships
+with Alpine), and `--check` stops after the dry plan without applying or
+cleaning up.
 
 ::: apk_hold
     options:
@@ -220,7 +274,10 @@ empty list is a no-op. The script yields the *same* request twice — the
 second is a guaranteed no-op in the apply phase once the first cleanup
 left nothing purgable, because the fresh per-step fact cache re-simulates
 against the cleaned-up state (in the prepare phase, where nothing is sent,
-both plan as changes). Purging writes to the root-owned apk database, so
+both plan as changes). Purging pre-existing orphans is genuinely irreversible
+— there is no cleanup pass and no way to reinstall an orphan the example did
+not install itself — and the clean demo hosts normally have no orphans, so
+each request is a no-op. Purging writes to the root-owned apk database, so
 the requests are flagged `doas=True` and the driver elevates the commands —
 `doas` rather than `sudo` because the Alpine host ships no `sudo` (a
 `sudo apk add --purge` would fail with exit 127 before reaching `apk`) and
@@ -230,13 +287,15 @@ Pair this with `apk_packages.py`'s `apk.packages` (`present=False`) to
 compose the remove-then-cleanup flow as two explicit, separately plannable
 steps.
 
-Like the other apk examples, this script reads the shared project-root
-`inventory.json` (validated up front with `validate_inventory`) and every
-request carries `when=is_alpine`, so on a non-Alpine host neither the
-`apk add --purge` command nor the `ApkAutoremovablePackages` purge simulation behind
-it runs — the driver skips each request without materializing it and plan and
-log render `[skipped: when guard is_alpine]`. Each run therefore purges on
-the inventory's single Alpine host and skips the hosts in the other families.
+Like the other apk examples, this script reads the inventory file named by
+`--inventory` (validated up front with `validate_inventory`) and every request
+carries `when=is_alpine`, so on a non-Alpine host neither the `apk add --purge`
+command nor the `ApkAutoremovablePackages` purge simulation behind it runs —
+the driver skips each request without materializing it and plan and log render
+`[skipped: when guard is_alpine]`. Each run therefore purges on the
+inventory's Alpine hosts and skips the hosts in the other families. The
+standalone provision helper is an explicit no-op (`apk` ships with Alpine),
+and `--check` stops after the dry plan.
 
 ::: apk_autoremove
     options:
@@ -286,19 +345,19 @@ escaped pattern matches, and the reversal is narrowed to exactly the hosts the
 snapshot found the URL absent on, because that same contains-match would
 otherwise delete a repository the base image configured. One `apk.update`
 follows it, since refreshing the index is out of the operation's scope, and a
-final fact read proves the hand-back. `deprovision_apk.py` is the directory
-boundary's safety net for an interrupted run: it reads `ApkRepositories` as a
-barrier and drops every `latest-stable` line a versioned line already covers,
-leaving a genuine alias — and every versioned and `edge` line — alone.
+final fact read proves the hand-back. The reversal runs in a `finally`, so a
+deploy that fails partway still hands back any line it added; the
+post-reversal proof runs once both passes completed. `--check` stops after the
+dry plan: it neither applies the line nor reverses it.
 
-Like the other apk examples, this script reads the shared project-root
-`inventory.json` (validated up front with `validate_inventory`) and every
-request carries `when=is_alpine` and `doas=True` (the Alpine host ships no
-`sudo`, and passwordless `doas -n` needs a `permit nopass` rule in
-`/etc/doas.conf`), so on a non-Alpine host neither half of the write nor
-the two facts behind them run — the driver skips each request without
-materializing it and plan and log render
-`[skipped: when guard is_alpine]`.
+Like the other apk examples, this script reads the inventory file named by
+`--inventory` (validated up front with `validate_inventory`) and every request
+carries `when=is_alpine` and `doas=True` (the Alpine host ships no `sudo`, and
+passwordless `doas -n` needs a `permit nopass` rule in `/etc/doas.conf`), so
+on a non-Alpine host neither half of the write nor the two facts behind them
+run — the driver skips each request without materializing it and plan and log
+render `[skipped: when guard is_alpine]`. The standalone provision helper is
+an explicit no-op (`apk` ships with Alpine).
 
 ::: apk_repository
     options:

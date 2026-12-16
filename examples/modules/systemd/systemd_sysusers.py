@@ -7,18 +7,18 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory and
-   validate it up front with ``validate_inventory``, so a malformed file fails with an
-   ``InventoryError`` before any host is connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) and validate it up front with ``validate_inventory``, so a
+   malformed file fails with an ``InventoryError`` before any host is connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``), opening real asyncssh connections that
-``run`` closes when it finishes. The inventory is read from ``inventory.json`` in the
-current working directory.
+``run`` closes when it finishes.
 
 ``systemd.sysusers`` is a reemote original. A ``sysusers.d`` fragment under
 ``/etc/sysusers.d/<name>.conf`` declares system users and groups that
@@ -47,16 +47,26 @@ phases: the prepare phase plans both as changes when the config is absent
 first and reports the second as a no-op, because the fresh per-step fact cache
 now sees the content the first step installed.
 
-**This operation writes root-owned configuration and creates system accounts.** It is
-compile-checked and exercised by the offline example harness rather than run against
-shared hosts; replace ``inventory.json`` in the current working directory with your own
-file of throwaway machines to execute it for real. Every request carries
-``when=is_systemd``, reading only static ``host.family`` so the OpenRC ``alpine`` host
-is skipped rather than failing on a missing ``systemd-sysusers``.
+**This operation writes root-owned configuration and creates system accounts, so
+the shared demo hosts need the file-install capability the SELinux host policy
+section of the docs describes.** Every request carries ``when=is_supported``,
+reading only static ``host.family`` so hosts outside ``SUPPORTED_FAMILIES``
+(``"Ubuntu"`` and ``"RedHat"``, imported from ``provision_systemd.py``) -- such
+as the OpenRC ``alpine`` host -- are skipped rather than failing on a missing
+``systemd-sysusers``.
+
+**Host prerequisite.** systemd is the baseline init system on Ubuntu and RedHat,
+so ``provision_systemd.py --inventory inventory.json --present True`` is an
+explicit no-op; this example assumes it is present and does not provision it.
+The example is self-restoring: a cleanup deploy in ``finally`` removes the
+config again (``present=False``) and deletes the ``myapp`` user and group that
+``systemd-sysusers`` created with ``server.user`` and ``server.group``
+(``present=False``), even after a failed apply, so the shared host is left as
+found; ``--check`` never runs the cleanup.
 
 Run it with::
 
-    uv run python examples/modules/systemd/systemd_sysusers.py
+    uv run python examples/modules/systemd/systemd_sysusers.py --inventory inventory.json
 """
 
 import asyncio
@@ -76,9 +86,18 @@ from reemote import (
     format_plan,
     op,
     run,
+    server,
     systemd,
     validate_inventory,
 )
+
+# The systemd provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_systemd`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_systemd import SUPPORTED_FAMILIES, inventory_parser
 
 # The config name; the file becomes /etc/sysusers.d/myapp.conf.
 FILENAME = "myapp"
@@ -90,21 +109,21 @@ SYSUSERS_CONTENT = 'u myapp - "My App" /nonexistent /sbin/nologin\n'
 
 
 
-def is_systemd(host: Host) -> bool:
-    """``when`` guard: the host runs systemd rather than OpenRC.
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host belongs to a family in ``SUPPORTED_FAMILIES``.
 
     Reads only static inventory data (``host.family``), never a mutable fact,
     and stays a stable module-level function so both deploy phases reach the
     same eligibility decision and the determinism guard holds.
     """
-    return host.family != "Alpine"
+    return host.family in SUPPORTED_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Declare the myapp system user -- twice, to show idempotence.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases; the ``when=is_systemd`` guard expresses eligibility, not an ``if``.
+    phases; the ``when=is_supported`` guard expresses eligibility, not an ``if``.
     """
     yield op(
         systemd.sysusers,
@@ -112,7 +131,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         filename=FILENAME,
         content=SYSUSERS_CONTENT,
         sudo=True,
-        when=is_systemd,
+        when=is_supported,
     )
     yield op(
         systemd.sysusers,
@@ -120,15 +139,53 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         filename=FILENAME,
         content=SYSUSERS_CONTENT,
         sudo=True,
-        when=is_systemd,
+        when=is_supported,
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the example config and the ``myapp`` user and group it created.
+
+    ``systemd.sysusers`` with ``present=False`` removes the config file only,
+    so the accounts are removed explicitly with ``server.user`` and
+    ``server.group`` (user first, then its same-named group).
+    """
+    yield op(
+        systemd.sysusers,
+        name="Remove the example sysusers.d config",
+        filename=FILENAME,
+        content=SYSUSERS_CONTENT,
+        present=False,
+        sudo=True,
+        when=is_supported,
+    )
+    yield op(
+        server.user,
+        name="Remove the myapp user",
+        user="myapp",
+        present=False,
+        sudo=True,
+        when=is_supported,
+    )
+    yield op(
+        server.group,
+        name="Remove the myapp group",
+        group="myapp",
+        present=False,
+        sudo=True,
+        when=is_supported,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are gathered over SSH (read-only) so
@@ -137,11 +194,31 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Undo the example config and accounts whatever happened above --
+            # the shared host must come back as the sweep found it. A cleanup
+            # failure must not replace the apply error: print it and exit
+            # non-zero only when the apply succeeded.
+            print("\n== Cleaning up the example sysusers entry ==")
+            try:
+                _, cleanup_report, _ = await run(inventory, cleanup)
+                assert cleanup_report is not None
+                print(format_log(cleanup_report))
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

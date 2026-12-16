@@ -339,12 +339,16 @@ under
 across an inventory with
 [`gather_fact`][reemote.drivers.gather_fact] and print each host's result
 as JSON. None of them guards on `host.family`: each gathers on every inventory
-entry, and the four whose command is not in every family's base install
+host named by `--inventory` (for example `inventory.json`, validated up front
+with `validate_inventory`), and the four whose command is not in every family's
+base install
 (`hardware_cpu_info.py`, `hardware_lsblk.py`, `hardware_memory.py` and
-`hardware_swap_enabled.py`) first await `provision_hardware.py`, which installs
-`util-linux` plus `procps`/`procps-ng` with the family's own package operation
-so `lscpu`, `lsblk`, `vmstat` and `swapon --show` exist where BusyBox omits
-them. Without the binary the read exits 127 and raises
-[`CommandNotFoundError`][reemote.hosts.CommandNotFoundError] instead.
+`hardware_swap_enabled.py`) assume the standalone
+`provision_hardware.py --inventory inventory.json --present True` prerequisite
+has installed `util-linux` plus `procps`/`procps-ng` with the family's own
+package operation so `lscpu`, `lsblk`, `vmstat` and `swapon --show` exist where
+BusyBox omits them (the examples do not provision it themselves and only import
+utility functions from the helper). Without the binary the read exits 127 and
+raises [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError] instead.
 
 --->

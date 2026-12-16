@@ -1,64 +1,77 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision Tailscale on the demo hosts before the tailscale examples run.
+"""Provision or deprovision Tailscale on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for every script under ``examples/modules/tailscale/``: the
-reemote ``tailscale`` namespace drives the ``tailscale`` command line (and
-reads ``tailscale status --json``), but never installs it, so on a host
-without the binary every fact command exits 127 and the gather or operation
-raises ``CommandNotFoundError``. The issue #112 sweep showed exactly that:
-none of the demo hosts carries Tailscale. This module installs the client and
-brings the ``tailscaled`` daemon up on every supported family, which is what
-the examples themselves document as the standing prerequisite.
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``tailscale`` module drives the ``tailscale`` command line (and
+reads ``tailscale status --json``) but never installs it, so on a host without
+the binary an unprivileged fact command exits 127 (elevated ``sudo``/``doas``
+exits 1 with a command-not-found diagnostic) and the gather or operation raises
+``CommandNotFoundError``. The issue #112 sweep showed exactly that: none of the
+demo hosts carries Tailscale.
 
-Provisioning is the reemote equivalent of these shell commands::
+The other example scripts in this directory assume Tailscale is already present
+on their hosts and do not call this script to install it; they only import
+utility functions such as :func:`inventory_parser` and :func:`privilege_kwargs`
+from here. Run this script separately to provision
+the hosts before the examples, or deprovision them afterwards.
 
-    # Ubuntu (the archive ships no tailscale; the vendor repo is per release)
-    curl https://pkgs.tailscale.com/stable/ubuntu/noble.gpg > /etc/apt/keyrings/tailscale-stable.asc
-    printf 'Types: deb\\nURIs: https://pkgs.tailscale.com/stable/ubuntu\\nSuites: noble\\n...' \\
-        > /etc/apt/sources.list.d/tailscale-stable.sources
-    sudo apt-get update && sudo apt-get install -y tailscale
-    sudo systemctl enable --now tailscaled
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions
+Tailscale on the hosts of the three supported families -- Ubuntu, RedHat and
+Alpine -- and brings the daemon up:
 
-    # RedHat (one tree per enterprise-linux major version)
-    printf '[tailscale-stable]\\nbaseurl=https://pkgs.tailscale.com/stable/rhel/9/$basearch\\n...' \\
-        > /etc/yum.repos.d/tailscale-stable.repo
-    sudo dnf -y install tailscale
-    sudo systemctl enable --now tailscaled
-
-    doas apk add tailscale        # Alpine: the community repository has it
-    doas rc-service tailscale start && doas rc-update add tailscale default
-
-The two vendor-repository steps need the release identity, which lives on the
-host, not in the inventory: the apt tree is keyed by Ubuntu release *codename*
-(``jammy`` through ``resolute`` are published) and the RPM tree by the
-enterprise-linux *major version* (``9`` and ``10``). So the helper first gathers
-the ``LinuxDistribution`` fact over the hosts of those two families, groups the
-entries by the segment their repository needs, and drives one install deploy
-per group. Alpine needs neither: the package lives in the community repository
-every stock image already carries, so one deploy installs it from the default
-sources.
-
-Every step is idempotent on its own fact. ``apt.sources_file`` compares the
-deb822 entry against ``AptSources`` (and the fetched keyring against its
-content), ``dnf.repo`` rewrites the ``.repo`` only when the text differs from
-``DnfRepoFile``, each ``*.packages`` request reads its installed-packages fact,
-and the service steps read the unit state -- a host the examples already left
-provisioned plans no change and sends nothing. Because a deploy's facts are
-read before any of its commands run, the daemon start is a second pass over
-the same hosts: planning the unit in the install deploy would read a service
-the package has not created yet.
+* Ubuntu and RedHat follow Tailscale's official Linux install procedure,
+  ``curl -fsSL https://tailscale.com/install.sh | sh``, split across reemote's
+  two halves the same way ``provision_uv.py`` stages Astral's installer. First
+  :func:`download_tailscale_installer` yields a ``files.download`` request that
+  stages the official script on the target at ``/tmp/reemote-tailscale-install.sh``:
+  the target fetches it itself with ``curl`` or ``wget``, idempotently on the
+  ``File`` fact, with no control-side fetch and no elevation. Then an elevated
+  ``Shell`` action runs the staged script under ``sh`` only when the ``tailscale``
+  and ``tailscaled`` commands are still missing, so a host with an existing
+  install runs no installer, and a second provisioning run (when the staged
+  script is already in place) plans the download as a no-op on the ``File`` fact
+  too. Because elevated ``sudo`` executes its command directly, the guarded body
+  is wrapped in an explicit ``sh -c``. Finally :func:`start_tailscaled` enables
+  and starts the systemd ``tailscaled`` unit -- a second pass over the same
+  hosts, because a deploy's facts are read before any of its commands run and
+  the unit does not exist until the installer lands it.
+* Alpine uses ``apk`` and OpenRC rather than systemd, so
+  :func:`install_tailscale_apk` installs ``tailscale`` and
+  ``tailscale-openrc`` with ``apk.packages`` (flagged ``doas=True``; stock
+  Alpine ships no ``sudo``, only a passwordless ``doas``) and
+  :func:`start_tailscale_openrc` enables and starts the package's OpenRC service
+  ``tailscale``. ``apk.packages`` is idempotent on its installed-packages fact;
+  unlike the reference ``apk update && apk add`` shell sequence, the helper does
+  not issue the stateless ``apk.update`` operation, which would always report a
+  change and break a second provisioning run's no-op. Alpine's package index is
+  refreshed by apk as needed when the fact-gated install runs.
 
 The daemon start is spelled per init system: ``systemd.service`` for the two
 sudo families, ``openrc.service`` for Alpine, whose package installs the
 ``tailscale`` OpenRC script (the service name there is ``tailscale``, not
-``tailscaled``). Stock Alpine ships no ``sudo``, only a passwordless
-``doas``, so every Alpine request escalates with ``doas=True`` while the Ubuntu
-and RedHat requests use ``sudo=True``.
+``tailscaled``). Apart from the unprivileged ``files.download`` staging
+request, every Ubuntu and RedHat request escalates with ``sudo=True`` and every
+Alpine request with ``doas=True``.
 
-Authentication is deliberately *not* provisioned: it needs an
+``--present False`` (``-p False``, also accepted as ``-p=False``) reverses that
+installation, leaving unrelated host state alone: it stops and disables the
+daemon (``systemd.service`` / ``openrc.service`` with ``running=False,
+enabled=False``), removes the packages (``apt.packages(present=False,
+purge=True)`` for ``tailscale`` and ``tailscale-archive-keyring`` on Ubuntu,
+``dnf.packages(present=False)`` on RedHat, and ``apk.packages(present=False)``
+for both Alpine packages), removes the
+repository files the Ubuntu/RedHat install script wrote (``files.file`` with
+``present=False`` for the apt ``.list`` and keyring and the dnf ``.repo``),
+and runs one guarded elevated shell per family that removes the daemon's state
+trees (``/var/lib/tailscale``, ``/var/run/tailscale``), the Alpine log file and
+the staged installer script. Every package and file step is fact-gated, so a
+converged host plans no change and a second provisioning or deprovisioning run
+is idempotent.
+
+Authentication is deliberately *not* provisioned: it needs a
 ``TAILSCALE_AUTH_KEY`` secret that has no place in an inventory-driven helper,
 and the module already exposes it as its own example
 (``tailscale_ensure_authenticated.py``). After provisioning, the four facts
@@ -66,16 +79,24 @@ read the logged-out node cleanly -- ``tailscale status --json`` answers while
 the daemon runs, whatever the backend state.
 
 The module is importable (``from provision_tailscale import provision_tailscale``)
-and also runnable on its own to provision the hosts without running an
-example::
+and also a standalone program. Pass the inventory file with ``--inventory``
+(``-i``) and the desired state with ``--present`` (``-p``), for example::
 
-    uv run python examples/modules/tailscale/provision_tailscale.py
+    uv run python examples/modules/tailscale/provision_tailscale.py --inventory inventory.json --present True
+    uv run python examples/modules/tailscale/provision_tailscale.py --inventory inventory.json --present False
+
+The basename is deliberately ``provision_tailscale.py`` rather than
+``provision.py`` or ``install.py``: the offline example harness imports every
+example in one process, where a reused basename would resolve
+``from ... import`` against the wrong directory's cached helper.
 """
 
+import argparse
 import asyncio
 import json
+import shlex
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -84,13 +105,14 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
-    LinuxDistribution,
     OperationRequest,
     PrivilegeError,
+    Shell,
     apk,
     apt,
     dnf,
-    gather_fact,
+    files,
+    gather_action,
     op,
     openrc,
     run,
@@ -98,106 +120,139 @@ from reemote import (
     validate_inventory,
 )
 
-# The client package, named identically in all three repositories; a
-# module-level tuple so the request kwargs stay hashable and identical in the
+# Families the tailscale examples cover. All three reemote families are
+# supported; an inventory entry of any other family is left alone entirely.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
+
+# The escalation tool per OS family: Ubuntu and RedHat ship passwordless sudo,
+# while a stock Alpine image ships only passwordless doas and no sudo at all.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+# The two families that install Tailscale with the official install script and
+# run the daemon under systemd; Alpine uses apk and OpenRC instead.
+SYSTEMD_FAMILIES = ("Ubuntu", "RedHat")
+
+# Tailscale's client package, the Ubuntu pair the official installer also puts
+# on the host, and the Alpine pair adding the OpenRC service script.
+# Module-level tuples so the request kwargs stay hashable and identical in the
 # prepare and apply phases.
 TAILSCALE_PACKAGES = ("tailscale",)
+APT_TAILSCALE_PACKAGES = ("tailscale", "tailscale-archive-keyring")
+ALPINE_TAILSCALE_PACKAGES = ("tailscale", "tailscale-openrc")
 
-# The vendor's apt repository: one deb822 ``.sources`` file plus the matching
-# ``/etc/apt/keyrings/tailscale-stable.asc`` keyring its URL ``signed_by``
-# installs (the per-codename ``.gpg`` files are served ASCII-armored, which is
-# exactly what ``apt.sources_file`` accepts). Suites and key URL interpolate the
-# Ubuntu release codename gathered from the host.
-APT_REPO_FILENAME = "tailscale-stable"
-APT_REPO_URI = "https://pkgs.tailscale.com/stable/ubuntu"
+# Tailscale's official Linux install script and the unprivileged staging path
+# the deploy writes it to. The target fetches it itself; the script runs via
+# ``sh`` under the family's escalator, so it needs no executable bit.
+TAILSCALE_INSTALL_URL = "https://tailscale.com/install.sh"
+TAILSCALE_INSTALL_SCRIPT = "/tmp/reemote-tailscale-install.sh"
 
-# The same vendor in dnf's grammar, keyed by enterprise-linux major version.
-# ``dnf.repo`` constructs the file and leaves the keys to dnf: the ``gpgkey``
-# URL is imported during the transaction that first needs it, and
-# ``repo_gpgcheck`` mirrors the metadata signature check the vendor's own
-# generated repo file turns on.
-DNF_REPO_ID = "tailscale-stable"
-DNF_REPO_URI = "https://pkgs.tailscale.com/stable/rhel"
+# The repository files Tailscale's official install script writes on the two
+# sudo families; deprovisioning removes them again.
+APT_SOURCES_PATH = "/etc/apt/sources.list.d/tailscale.list"
+APT_KEYRING_PATH = "/usr/share/keyrings/tailscale-archive-keyring.gpg"
+DNF_REPO_PATH = "/etc/yum.repos.d/tailscale.repo"
 
-# The daemon unit: systemd names it ``tailscaled``, the Alpine OpenRC script
-# installs under the package name, ``tailscale``.
+# The daemon unit: systemd names it ``tailscaled``, while the Alpine OpenRC
+# script the package installs is named ``tailscale``.
 SYSTEMD_UNIT = "tailscaled"
 OPENRC_UNIT = "tailscale"
 
+# Run the staged installer only when the client and daemon are still missing, so
+# a second provisioning run is a no-op. Elevated sudo/doas execute their command
+# directly, hence the explicit ``sh -c`` wrapper.
+_INSTALL_SCRIPT_BODY = (
+    "if command -v tailscale >/dev/null 2>&1 && "
+    "command -v tailscaled >/dev/null 2>&1; then :; else "
+    f'sh "{TAILSCALE_INSTALL_SCRIPT}"; fi'
+)
+TAILSCALE_INSTALL_COMMAND = f"sh -c {shlex.quote(_INSTALL_SCRIPT_BODY)}"
 
-def _ubuntu_deploy(codename: str) -> Callable[[Host], Generator[OperationRequest]]:
-    """The install deploy for one Ubuntu release codename.
+# The daemon's own trees, which no package owns: the state directory (node
+# identity included) and the socket directory under ``/run``, plus the Alpine
+# init script's log and the staged installer. Every removal is guarded or
+# ``rm -f`` so a host that never ran the daemon stays a clean no-op.
+_STATE_CLEANUP_BODY = (
+    "if [ -d /var/lib/tailscale ]; then rm -rf /var/lib/tailscale; fi; "
+    "if [ -d /var/run/tailscale ]; then rm -rf /var/run/tailscale; fi; "
+    "rm -f /var/log/tailscaled.log; "
+    f"rm -f {shlex.quote(TAILSCALE_INSTALL_SCRIPT)}"
+)
+STATE_CLEANUP_COMMAND = f"sh -c {shlex.quote(_STATE_CLEANUP_BODY)}"
 
-    The repository and the package ride one branch-free deploy so the sequence
-    is identical in the prepare and apply phases; the codename enters as a
-    closed-over constant, which is what lets hosts of the same release share a
-    single ``run``.
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the Tailscale examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
     """
-
-    def deploy(host: Host) -> Generator[OperationRequest]:
-        yield op(
-            apt.sources_file,
-            name="Add the Tailscale repository",
-            filename=APT_REPO_FILENAME,
-            types="deb",
-            uris=APT_REPO_URI,
-            suites=codename,
-            components=("main",),
-            signed_by=f"{APT_REPO_URI}/{codename}.gpg",
-            update_cache=True,
-            sudo=True,
-        )
-        yield op(
-            apt.packages,
-            name="Install tailscale",
-            packages=TAILSCALE_PACKAGES,
-            sudo=True,
-        )
-
-    return deploy
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
-def _redhat_deploy(major: str) -> Callable[[Host], Generator[OperationRequest]]:
-    """The install deploy for one enterprise-linux major version.
+def download_tailscale_installer(host: Host) -> Generator[OperationRequest]:
+    """Stage Tailscale's official installer with ``files.download``.
 
-    ``$basearch`` is expanded by dnf on the host, so one constant base URL
-    serves every architecture of the major version. The ``.repo`` write and the
-    transaction both touch root-owned state, hence ``sudo=True``.
+    The host fetches the script itself with ``curl`` or ``wget`` into
+    ``/tmp/reemote-tailscale-install.sh``; no control-side fetch or scp transfer
+    is involved, and the request is idempotent on the ``File`` fact (an existing
+    script is left in place, reconciled for mode if needed). The request is
+    unprivileged -- ``/tmp`` is writable by the connecting user -- so no
+    elevation flag is set. A branch-free deploy yielding one request, so the
+    sequence is identical in the prepare and apply phases.
     """
-
-    def deploy(host: Host) -> Generator[OperationRequest]:
-        yield op(
-            dnf.repo,
-            name="Add the Tailscale repository",
-            src=DNF_REPO_ID,
-            baseurl=f"{DNF_REPO_URI}/{major}/$basearch",
-            description="Tailscale stable",
-            gpgkey=f"{DNF_REPO_URI}/{major}/repo.gpg",
-            repo_gpgcheck=True,
-            sudo=True,
-        )
-        yield op(
-            dnf.packages,
-            name="Install tailscale",
-            packages=TAILSCALE_PACKAGES,
-            sudo=True,
-        )
-
-    return deploy
+    yield op(
+        files.download,
+        name="Download Tailscale installer",
+        src=TAILSCALE_INSTALL_URL,
+        dest=TAILSCALE_INSTALL_SCRIPT,
+        mode="0644",
+    )
 
 
 def install_tailscale_apk(host: Host) -> Generator[OperationRequest]:
-    """Install Tailscale with ``apk.packages`` (Alpine, which has no ``sudo``).
+    """Install Tailscale and its OpenRC script with ``apk.packages``.
 
-    The community repository carries the package on the stock images, so no
-    repository step precedes it. Idempotent on the installed-packages fact; the
-    request is flagged ``doas=True`` and the driver runs the passwordless
-    ``doas -n apk add tailscale`` its doas config allows.
+    The Alpine half. ``apk.packages`` is idempotent on the
+    ``ApkInstalledPackages`` fact: a host that already has both packages plans
+    no change. Installing writes the root-owned apk database, so the request is
+    flagged ``doas=True``: a stock Alpine image has no ``sudo``, and the driver
+    runs the passwordless ``doas -n apk add`` its ``/etc/doas.conf`` allows.
     """
     yield op(
         apk.packages,
         name="Install tailscale",
-        packages=TAILSCALE_PACKAGES,
+        packages=ALPINE_TAILSCALE_PACKAGES,
         doas=True,
     )
 
@@ -207,9 +262,9 @@ def start_tailscaled(host: Host) -> Generator[OperationRequest]:
 
     The second pass of :func:`provision_tailscale` for those two families.
     ``systemd.service`` reads the unit state before it acts, so a host whose
-    package maintainer script already brought the daemon up yields no command;
-    the request only fills the gap where the unit is masked-out default stopped
-    or merely enabled. Managing a system unit needs root, hence ``sudo=True``.
+    installer already brought the daemon up yields no command; the request only
+    fills the gap where the unit is stopped or merely enabled. Managing a system
+    unit needs root, hence ``sudo=True``.
     """
     yield op(
         systemd.service,
@@ -221,15 +276,15 @@ def start_tailscaled(host: Host) -> Generator[OperationRequest]:
     )
 
 
-def start_tailscaled_openrc(host: Host) -> Generator[OperationRequest]:
+def start_tailscale_openrc(host: Host) -> Generator[OperationRequest]:
     """Enable and start the Alpine ``tailscale`` OpenRC service.
 
     The Alpine half of the same second pass. The package installs
-    ``/etc/init.d/tailscale`` (an OpenRC script running ``tailscaled`` as a
-    supervise-daemon), and the service name there is the script's own name.
-    ``openrc.service`` compares the ``OpenrcServices`` and ``OpenrcEnabled``
-    words, so a daemon the package already left running is a no-op; either way
-    the requests escalate with ``doas`` because stock Alpine ships no sudo.
+    ``/etc/init.d/tailscale`` (an OpenRC script running ``tailscaled``), and the
+    service name there is the script's own name. ``openrc.service`` compares the
+    ``OpenrcServices`` and ``OpenrcEnabled`` words, so a daemon the package
+    already left running is a no-op; either way the requests escalate with
+    ``doas`` because stock Alpine ships no sudo.
     """
     yield op(
         openrc.service,
@@ -241,155 +296,297 @@ def start_tailscaled_openrc(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def _gather_distributions(
-    entries: list[dict[str, Any]],
-) -> dict[str, dict[str, Any]]:
-    """Read the ``LinuxDistribution`` fact over one family group.
+def stop_tailscaled(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the systemd ``tailscaled`` unit (Ubuntu, RedHat).
 
-    Fresh ``Host`` objects are built and closed here -- the repository segment
-    is needed before any deploy can be shaped, and ``run`` owns (and closes)
-    only the hosts it builds itself. A failure to reach a host raises
-    ``HostConnectionError`` from inside the gather.
+    One branch-free request; ``systemd.service`` reads the unit facts first, so
+    a host whose daemon is already down (or whose package is already gone)
+    plans no change. Root owns the unit files, hence ``sudo=True``.
     """
-    hosts = [Host.from_inventory(entry) for entry in entries]
-    try:
-        return await gather_fact(hosts, LinuxDistribution)
-    finally:
-        await asyncio.gather(*(host.aclose() for host in hosts))
+    yield op(
+        systemd.service,
+        name="Stop the Tailscale daemon",
+        service=SYSTEMD_UNIT,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
 
 
-def _ubuntu_codename(host: str, info: dict[str, Any]) -> str:
-    """The release codename the apt tree is keyed by, or a hard error.
+def stop_tailscale_openrc(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the Alpine ``tailscale`` OpenRC service.
 
-    Ubuntu's ``/etc/os-release`` carries ``VERSION_CODENAME``, which the fact
-    upper-cases into ``release_meta``. An empty segment would render a
-    repository apt rejects, so the host is named in the error (the docker and
-    RabbitMQ role precedent).
+    The Alpine half of the same step, spelled against the OpenRC words:
+    ``rc-service tailscale stop`` only when ``OpenrcServices`` says started,
+    ``rc-update del`` only when ``OpenrcEnabled`` says enabled. Elevated with
+    ``doas`` because stock Alpine ships no ``sudo``.
     """
-    codename = (info.get("release_meta") or {}).get("VERSION_CODENAME")
-    if not codename:
-        raise ValueError(
-            f"{host}: cannot read VERSION_CODENAME from the distribution facts "
-            f"(release_meta={info.get('release_meta')!r}); the Tailscale apt "
-            "repository is keyed by the Ubuntu release codename"
-        )
-    return str(codename)
+    yield op(
+        openrc.service,
+        name="Stop the Tailscale daemon",
+        service=OPENRC_UNIT,
+        running=False,
+        enabled=False,
+        doas=True,
+    )
 
 
-def _redhat_major(host: str, info: dict[str, Any]) -> str:
-    """The enterprise-linux major version the RPM tree is keyed by.
+def remove_tailscale_apt(host: Host) -> Generator[OperationRequest]:
+    """Purge the tailscale debs with ``apt.packages``.
 
-    The fact's ``major`` may arrive as an int or an int-string; the vendor
-    publishes ``rhel/9`` and ``rhel/10`` as plain numbers, so anything
-    non-numeric is a hard error rather than a 404 mid-transaction.
+    ``present=False`` and ``purge=True`` so the package's config tree goes with
+    the binary; idempotent on ``AptPackages``, so a host that never carried the
+    debs sends nothing. The official Ubuntu installer also installs the
+    ``tailscale-archive-keyring`` package, so both packages are removed. The
+    dpkg database is root-owned, hence ``sudo=True``.
     """
-    major = str(info.get("major") or "").split(".")[0]
-    if not major.isdigit():
-        raise ValueError(
-            f"{host}: cannot read a numeric major version from the distribution "
-            f"facts (major={info.get('major')!r}); the Tailscale RPM repository "
-            "is keyed by the enterprise-linux major version"
-        )
-    return major
+    yield op(
+        apt.packages,
+        name="Remove tailscale",
+        packages=APT_TAILSCALE_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+def remove_tailscale_apt_repo(host: Host) -> Generator[OperationRequest]:
+    """Remove the apt source list and keyring written by the install script.
+
+    Two branch-free ``files.file`` requests with ``present=False``, idempotent
+    on the ``File`` fact, so a host with neither file plans no change. Both
+    paths are root-owned, hence ``sudo=True``.
+    """
+    yield op(
+        files.file,
+        name="Remove the Tailscale apt source list",
+        path=APT_SOURCES_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the Tailscale apt keyring",
+        path=APT_KEYRING_PATH,
+        present=False,
+        sudo=True,
+    )
+
+
+def remove_tailscale_dnf(host: Host) -> Generator[OperationRequest]:
+    """Remove the tailscale RPM with ``dnf.packages``.
+
+    Idempotent on the installed-packages fact; the rpm database is root-owned,
+    hence ``sudo=True``.
+    """
+    yield op(
+        dnf.packages,
+        name="Remove tailscale",
+        packages=TAILSCALE_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+
+
+def remove_tailscale_dnf_repo(host: Host) -> Generator[OperationRequest]:
+    """Remove the dnf repository file written by the install script.
+
+    Idempotent on the ``File`` fact, so a host with no such file plans no
+    change. Root owns ``/etc/yum.repos.d``, hence ``sudo=True``.
+    """
+    yield op(
+        files.file,
+        name="Remove the Tailscale dnf repository",
+        path=DNF_REPO_PATH,
+        present=False,
+        sudo=True,
+    )
+
+
+def remove_tailscale_apk(host: Host) -> Generator[OperationRequest]:
+    """Remove the Alpine tailscale packages with ``apk.packages``.
+
+    Removes both ``tailscale`` and ``tailscale-openrc``, idempotently on
+    ``ApkInstalledPackages``; the request is flagged ``doas=True`` and the
+    driver runs the passwordless ``doas -n apk del`` its doas config allows.
+    """
+    yield op(
+        apk.packages,
+        name="Remove tailscale",
+        packages=ALPINE_TAILSCALE_PACKAGES,
+        present=False,
+        doas=True,
+    )
+
+
+async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
+    """Fan one elevated ``Shell`` command out over ``entries`` and check it.
+
+    One ``gather_action`` per supported family, because each family's escalator
+    differs (``sudo`` on Ubuntu and RedHat, passwordless ``doas`` on Alpine).
+    Fresh ``Host`` objects are built and closed here; an action's exit status is
+    data, so a non-zero result is raised as a ``CommandError`` naming the host
+    and the command.
+    """
+    for family in SUPPORTED_FAMILIES:
+        family_entries = [
+            entry for entry in entries if entry.get("family") == family
+        ]
+        if not family_entries:
+            continue
+        hosts = [Host.from_inventory(entry) for entry in family_entries]
+        try:
+            results = await gather_action(
+                hosts,
+                Shell,
+                command=command,
+                **privilege_kwargs(family),
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name, command, result["exit_status"], result["stderr"]
+                )
 
 
 async def provision_tailscale(inventory: list[dict[str, Any]]) -> None:
     """Install Tailscale and start the daemon on every supported host.
 
-    The shared prerequisite the tailscale examples await before their own
-    gather or deploy. The inventory is grouped by the static ``family`` key, so
-    no host is contacted by a package manager it does not have, and the
-    Ubuntu/RedHat groups are subdivided by the release segment their vendor
-    repository needs (``_gather_distributions`` reads
-    ``LinuxDistribution`` first). Installs run as one deploy per group; the
-    daemon start is a second pass (``run`` closes each pass's hosts, and a
-    deploy's facts predate its commands). A family with no entry in the
-    inventory is skipped, and an unknown family is left alone entirely.
+    The shared prerequisite for the tailscale examples, returning nothing and
+    printing nothing -- it is a pure helper; the caller owns the output. Ubuntu
+    and RedHat stage the official install script with
+    :func:`download_tailscale_installer`, execute it with an elevated ``Shell``
+    where the client is missing, and start systemd's ``tailscaled`` with
+    :func:`start_tailscaled`. Alpine installs the two apk packages with
+    :func:`install_tailscale_apk` and starts the OpenRC service with
+    :func:`start_tailscale_openrc`. A family with no entry in the inventory is
+    skipped, and an unknown family is left alone entirely.
 
-    Returns nothing and prints nothing -- it is a pure helper; the caller owns
-    the output. An unreachable host or a rejected escalation raises
-    ``HostConnectionError`` / ``PrivilegeError``; a failed repository write,
-    install or service command raises ``CommandError`` naming the host and the
-    command; an unreadable release identity raises ``ValueError`` naming the
-    host.
+    An unreachable host raises ``HostConnectionError``; a rejected escalation
+    raises ``PrivilegeError``; a failed download, installer run, package
+    transaction or service command raises ``CommandError`` naming the host and
+    the command.
     """
-    by_family: dict[str, list[dict[str, Any]]] = {}
-    for entry in inventory:
-        by_family.setdefault(str(entry.get("family")), []).append(entry)
-
-    systemd_entries: list[dict[str, Any]] = []
-
-    ubuntu_entries = by_family.get("Ubuntu", [])
-    if ubuntu_entries:
-        distributions = await _gather_distributions(ubuntu_entries)
-        by_codename: dict[str, list[dict[str, Any]]] = {}
-        for entry in ubuntu_entries:
-            codename = _ubuntu_codename(entry["host"], distributions[entry["host"]])
-            by_codename.setdefault(codename, []).append(entry)
-        for codename, group in by_codename.items():
-            await run(group, _ubuntu_deploy(codename))
-            systemd_entries.extend(group)
-
-    redhat_entries = by_family.get("RedHat", [])
-    if redhat_entries:
-        distributions = await _gather_distributions(redhat_entries)
-        by_major: dict[str, list[dict[str, Any]]] = {}
-        for entry in redhat_entries:
-            major = _redhat_major(entry["host"], distributions[entry["host"]])
-            by_major.setdefault(major, []).append(entry)
-        for major, group in by_major.items():
-            await run(group, _redhat_deploy(major))
-            systemd_entries.extend(group)
-
+    entries = [
+        entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    systemd_entries = [
+        entry for entry in entries if entry.get("family") in SYSTEMD_FAMILIES
+    ]
+    alpine_entries = [
+        entry for entry in entries if entry.get("family") == "Alpine"
+    ]
     if systemd_entries:
+        await run(systemd_entries, download_tailscale_installer)
+        await _run_shell(systemd_entries, TAILSCALE_INSTALL_COMMAND)
         await run(systemd_entries, start_tailscaled)
-
-    alpine_entries = by_family.get("Alpine", [])
     if alpine_entries:
         await run(alpine_entries, install_tailscale_apk)
-        await run(alpine_entries, start_tailscaled_openrc)
+        await run(alpine_entries, start_tailscale_openrc)
 
 
-async def main() -> None:
+async def deprovision_tailscale(inventory: list[dict[str, Any]]) -> None:
+    """Stop the daemon, then remove package, repository and state per family.
+
+    The mirror of :func:`provision_tailscale`, returning nothing and printing
+    nothing. The inventory is grouped by the static ``family`` key, each family
+    rides its own teardown deploys in order (service down, package out,
+    repository out), and one guarded elevated shell removes the daemon's state
+    trees and staged installer with the family's own escalator. A family with
+    no entry in the inventory is skipped and an unknown family is left alone
+    entirely. Same error contract as the provisioner: ``HostConnectionError`` /
+    ``PrivilegeError`` for unreachable hosts and rejected escalations,
+    ``CommandError`` naming the host and command for a failing transaction or
+    shell.
+    """
+    groups = {
+        family: [entry for entry in inventory if entry.get("family") == family]
+        for family in SUPPORTED_FAMILIES
+    }
+    ubuntu, redhat, alpine = groups["Ubuntu"], groups["RedHat"], groups["Alpine"]
+
+    if ubuntu:
+        await run(ubuntu, stop_tailscaled)
+        await run(ubuntu, remove_tailscale_apt)
+        await run(ubuntu, remove_tailscale_apt_repo)
+    if redhat:
+        await run(redhat, stop_tailscaled)
+        await run(redhat, remove_tailscale_dnf)
+        await run(redhat, remove_tailscale_dnf_repo)
+    if alpine:
+        await run(alpine, stop_tailscale_openrc)
+        await run(alpine, remove_tailscale_apk)
+
+    entries = [
+        entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    if entries:
+        await _run_shell(entries, STATE_CLEANUP_COMMAND)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether tailscale should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
+        # The file parsed, but an entry violates the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    supported = [
+    hosts = [
         entry["host"]
         for entry in inventory
-        if entry.get("family") in ("Ubuntu", "RedHat", "Alpine")
+        if entry.get("family") in SUPPORTED_FAMILIES
     ]
-    if not supported:
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
             "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
-            "nothing to provision =="
+            f"nothing to {action} =="
         )
         return
 
-    for family in ("Ubuntu", "RedHat", "Alpine"):
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        if hosts:
-            print(f"== Provisioning tailscale on the {family} hosts: {', '.join(hosts)} ==")
-
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} tailscale on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_tailscale(inventory)
-    except (CommandError, HostConnectionError, PrivilegeError, ValueError) as exc:
+        if args.present:
+            await provision_tailscale(inventory)
+        else:
+            await deprovision_tailscale(inventory)
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports every host-level failure as a typed error whose
+        # message names the host and the failing command. Print that message
+        # -- no traceback -- and exit non-zero so the failure stays visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== tailscale ready (tailscale status --json runs against a live daemon) ==")
+    if args.present:
+        print(
+            "== tailscale ready (tailscale status --json runs against a live daemon) =="
+        )
+    else:
+        print("== tailscale removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

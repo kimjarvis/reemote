@@ -30,10 +30,11 @@ octal-digit int. ``chattr`` needs ``CAP_LINUX_IMMUTABLE``, so the flags request
 carries the family's escalation tool.
 
 Unlike the self-reversing sibling, a real execution of *this* script leaves the
-marker behind as it converged it: present, mode ``600`` and immutable. That
-residue is exactly the point of a converge deploy -- nothing is undone. To
-unwind it by hand, clear the flag first (``chattr -i`` -- an immutable file
-cannot be removed even by root until the bit is off) and then remove the file.
+marker converged: present, mode ``600`` and immutable. That residue is exactly
+the point of a converge deploy -- the deploys themselves undo nothing. After
+the convergence runs, a separate cleanup deploy clears the immutable flag and
+removes the marker so the shared host is restored; it clears the flag first
+because an immutable file cannot be removed even by root until the bit is off.
 The marker lives in ``/tmp``, writable by any login user, so only the ``chattr``
 is elevated.
 
@@ -44,13 +45,20 @@ request instead spreads ``privilege_kwargs(host.family)`` from the table below,
 the spelling ``files_ini_option.py`` establishes. The requests' own commands
 are family-neutral shell text, so the same deploy runs on every host in the
 inventory, and plan and log show a real command (or "no change") in each host's
-lockstep slot instead of a ``[skipped: when guard ...]`` line. The inventory is
-read from ``inventory.json`` in the current working directory; edit it there to
-target your machines.
+lockstep slot instead of a ``[skipped: when guard ...]`` line.
+
+The script assumes the supporting software is already provisioned: run the
+standalone ``provision_files.py --inventory inventory.json --present True``
+first. It uses only ``files.file`` and ``files.flags`` and does not provision
+anything itself. The inventory path is given by ``--inventory`` (e.g.
+``inventory.json``); edit that file to target your machines. ``--check`` stops
+after the first dry plan without applying or cleaning up; a real run applies
+both convergence runs and then clears the flag and removes the marker in a
+cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/files/files_flags_converge.py
+    uv run python examples/modules/files/files_flags_converge.py --inventory inventory.json
 """
 
 import asyncio
@@ -73,6 +81,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_files`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_files import inventory_parser
 
 # The marker file the desired state is converged onto. Its /tmp location keeps
 # the create unprivileged whatever account the inventory logs in as; only the
@@ -134,11 +150,34 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Clear the immutable flag and remove the marker after the runs."""
+    become = privilege_kwargs(host.family)
+    yield op(
+        files.flags,
+        name="Clear immutable (cleanup)",
+        path=MARKER,
+        flags=IMMUTABLE,
+        present=False,
+        **become,
+    )
+    yield op(
+        files.file,
+        name="Remove marker (cleanup)",
+        path=MARKER,
+        present=False,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # First invocation: --dry plan, then the real apply. Both steps plan a
@@ -147,20 +186,34 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run 1 log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # Second invocation of the SAME deploy: run against the state run 1
-        # left behind (fresh per-step fact cache in prepare too). Every step
-        # now reads back exactly what it requested, so the plan and the log
-        # both report no change -- the literal idempotence this example is
-        # demonstrating.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run 2 log (rerun, expect all no-change) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run 1 log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+
+            # Second invocation of the SAME deploy: run against the state run 1
+            # left behind (fresh per-step fact cache in prepare too). Every step
+            # now reads back exactly what it requested, so the plan and the log
+            # both report no change -- the literal idempotence this example is
+            # demonstrating.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run 2 log (rerun, expect all no-change) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            print("\n== Cleaning up the converged marker ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

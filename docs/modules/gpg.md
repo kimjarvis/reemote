@@ -212,7 +212,10 @@ The removal half (`present=False`) mirrors the baseline's three branches:
 `dest` + `keyid` selectively deletes the matching keys from that one
 keyring by full fingerprint (`gpg --batch --yes --no-default-keyring
 --keyring <file> --delete-keys ...`), then prunes the file when the delete
-empties it; `keyid` + `working_dirs` scans every keyring under those
+empties it; both steps run in one `sh -c` under a private temporary
+`GNUPGHOME` (removed by a shell trap), so a host `common.conf` with
+`use-keyboxd` cannot make gpg ignore the explicit keyring; `keyid` +
+`working_dirs` scans every keyring under those
 directories for the same selective removal. Selective removal from an
 armored `.asc` file that still holds other keys raises `ValueError` — the
 file cannot be edited in-place; remove it explicitly with `present=False`
@@ -331,15 +334,20 @@ under
 [`examples/modules/gpg/`](../examples/modules/gpg.md) gather
 `GpgKey`, `GpgKeyDetails`, `GpgKeyrings`, `GpgKeys`, `GpgSecretKeys`,
 `GpgTrust` and `GpgVerify` respectively
-across an inventory with
+across an inventory named by `--inventory` (for example
+`--inventory inventory.json`) with
 [`gather_fact`][reemote.drivers.gather_fact] and print each host's result
 as JSON. The operation scripts `gpg_key.py`, `gpg_dearmor.py`,
 `gpg_import_key.py`, `gpg_export_key.py`, `gpg_delete_key.py`,
 `gpg_gen_key.py`, `gpg_trust.py` and `gpg_refresh_keys.py` deploy
 `gpg.key`, `gpg.dearmor`, `gpg.import_key`, `gpg.export_key`,
 `gpg.delete_key`, `gpg.gen_key`, `gpg.trust` and `gpg.refresh_keys`
-with a dry run before the apply; the destructive and network-touching
-scripts are compile-checked by the test suite, not executed against the
-shared demo hosts.
+with a dry run before the apply and a `--check` switch that stops after
+the plan. The scripts assume GnuPG is already provisioned: run the
+standalone `provision_gpg.py --inventory inventory.json --present True`
+first (and `--present False` afterwards to uninstall it), and each
+example removes its own artifacts in a `cleanup` deploy (except
+`gpg_refresh_keys.py`, which creates none). All of the examples run
+unguarded on every supported family's real servers.
 
 --->

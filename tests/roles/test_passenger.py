@@ -21,16 +21,15 @@ notification read, and the shape is read straight out of ``report.records``.
 Three simulation needs are worth naming.
 
 * The keyserver lookup is fetched control-side, so the ``canned_fetch`` fixture
-  monkeypatches **``files._fetch_url_bytes``** -- the same seam the repo_epel and
-  zabbix_agent suites stub -- with a canned armored body, and records the URLs so
+  monkeypatches **``files._fetch_url_bytes``** -- the same seam the repo_epel
+  suite stubs -- with a canned armored body, and records the URLs so
   a test can show the fetch happens once per pass and never for a host the family
   guard excluded.
 * ``apt.key``'s idempotence gate reads ``AptKeys``, and the simulation derives a
   stub key id from the content hash rather than parsing OpenPGP. ``settle``
   therefore rewrites the installed entry to the vendor's real long id, the way
   the live keyring reports it -- without that bridge the second pass would
-  legitimately re-import a key whose id it cannot recognise (the zabbix_agent
-  precedent).
+  legitimately re-import a key whose id it cannot recognise.
 * The role's package payload does not exist in the simulation (it installs
   names), so ``seed`` plants the files ``nginx`` and
   ``libnginx-mod-http-passenger`` ship: the packaged ``nginx.conf``, the default

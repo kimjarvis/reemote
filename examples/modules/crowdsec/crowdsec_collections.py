@@ -1,24 +1,36 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: reconcile the complete CrowdSec collection set.
+"""Example: reconcile CrowdSec collections with both operations.
 
 ``collections`` compares its desired tuple with ``CrowdSecCollections``. When
 the sets differ it refreshes the Hub, installs missing collections, and removes
-unrelated collections. Use ``collection`` instead when unrelated collections
-must be left untouched. This example requests the SSH collection, prints a
-dry-run plan, and applies it.
+unrelated collections. ``collection`` is the singular companion: it changes only
+the named collection and leaves unrelated ones untouched. This example requests
+the SSH collection through ``collections`` -- an exact-set reconciliation -- and
+then exercises both branches of ``collection`` by installing and removing a
+second demo collection in the same deploy.
 
-Reconciling collections runs ``cscli hub`` against the Local API, so ``main``
-first awaits ``provision_crowdsec`` from the sibling ``provision_crowdsec.py``:
-that helper adds the vendor repository, installs the engine and brings its
-service up on the Ubuntu and RedHat hosts. The request also carries
-``when=is_ubuntu_or_redhat``, because no CrowdSec package is packaged for Alpine
-outside that distribution's ``testing`` repository.
+This example assumes CrowdSec is already provisioned on its hosts: run the
+standalone ``provision_crowdsec.py --inventory inventory.json --present True``
+first. It does not install CrowdSec itself. Every request carries
+``when=is_supported`` (the ``Ubuntu`` and ``RedHat`` families the standalone
+provisioner serves) and elevates with the family's own tool through
+``privilege_kwargs(host.family)``.
 
-Run it with::
+The script reads the inventory file named by ``--inventory`` (e.g.
+``inventory.json``), validates it up front with ``validate_inventory``, and
+snapshots the installed collection names from ``CrowdSecCollections`` before
+planning so it can undo its own change. The restore pass runs from a ``finally``
+after the apply attempt and reconciles the host back to its original exact set
+-- reinstalling every collection the plural request removed and removing every
+collection the demo added. Because the snapshot is the full original tuple,
+unrelated collections are restored rather than left removed.
 
-    uv run python examples/modules/crowdsec/crowdsec_collections.py
+Run the prepare phase to get a plan; ``--check`` stops after the plan and makes
+no host changes. Run it with::
+
+    uv run python examples/modules/crowdsec/crowdsec_collections.py --inventory inventory.json
 """
 
 import asyncio
@@ -28,81 +40,119 @@ from collections.abc import Generator
 from pathlib import Path
 
 from reemote import (
-    CommandError,
+    CrowdSecCollections,
     Host,
-    HostConnectionError,
     InventoryError,
     OperationRequest,
-    PrivilegeError,
     crowdsec,
-    format_log,
-    format_plan,
     op,
-    run,
     validate_inventory,
 )
 
-# The CrowdSec provisioning helper sits beside this script; add its directory to
-# sys.path so ``import provision_crowdsec`` resolves whether the example is run by
-# path or imported by the offline example harness.
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_crowdsec`` resolves whether the example is run
+# by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_crowdsec import provision_crowdsec
+from crowdsec_example_common import gather_values, is_supported, run_example
+from provision_crowdsec import inventory_parser, privilege_kwargs
 
+# The plural operation's exact desired set, and the separate collection that the
+# singular operation installs and then removes to exercise both branches.
 COLLECTIONS = ("crowdsecurity/sshd",)
+DEMO_COLLECTION = "crowdsecurity/nginx"
+
+# The complete pre-demo collection name tuple per host, filled by ``main``.
+# ``restore_deploy`` reads only this static snapshot, so its two phases agree,
+# and offline it is empty -- the restore requests an empty collection set.
+PREEXISTING_COLLECTIONS: dict[str, tuple[str, ...]] = {}
 
 
-def is_ubuntu_or_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision. CrowdSec is what the
-    guard is for: ``provision_crowdsec.py`` installs the engine on the two
-    families it names, while an Alpine host -- where no CrowdSec package is
-    packaged outside ``testing`` -- is skipped rather than asked to reconcile a
-    Hub it cannot have.
-    """
-    return host.family in ("Ubuntu", "RedHat")
+def _original_collections(host_name: str) -> tuple[str, ...]:
+    """The pre-demo collection tuple for *host_name*, empty offline."""
+    return PREEXISTING_COLLECTIONS.get(host_name, ())
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Request the desired exact collection set."""
+    """Reconcile the exact set, then install and remove the demo collection.
+
+    Branch-free, so the request sequence is identical in the prepare and apply
+    phases. The first request replaces the installed set with ``COLLECTIONS``;
+    the next two exercise ``collection(present=True)`` and
+    ``collection(present=False)`` on a collection outside that set.
+    """
     yield op(
         crowdsec.collections,
         name="Reconcile CrowdSec collections",
         names=COLLECTIONS,
-        sudo=True,
-        when=is_ubuntu_or_redhat,
+        when=is_supported,
+        **privilege_kwargs(host.family),
+    )
+    yield op(
+        crowdsec.collection,
+        name="Install the demo collection",
+        collection_name=DEMO_COLLECTION,
+        when=is_supported,
+        **privilege_kwargs(host.family),
+    )
+    yield op(
+        crowdsec.collection,
+        name="Remove the demo collection",
+        collection_name=DEMO_COLLECTION,
+        present=False,
+        when=is_supported,
+        **privilege_kwargs(host.family),
     )
 
 
-async def main() -> None:
+def restore_deploy(host: Host) -> Generator[OperationRequest]:
+    """Reconcile each host back to its captured exact collection set.
+
+    Branches only on ``PREEXISTING_COLLECTIONS`` -- the pre-demo snapshot of
+    ``CrowdSecCollections`` -- so the restore pass stays deterministic across
+    its phases. The plural operation computes the delta against the host's
+    current set and is a fact-gated no-op once the set matches, so a host whose
+    demo failed midway is still restored.
+    """
+    yield op(
+        crowdsec.collections,
+        name="Restore the original collection set",
+        names=_original_collections(host.name),
+        when=is_supported,
+        **privilege_kwargs(host.family),
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        # Install and start CrowdSec before anything shells out to ``cscli``, so
-        # the example runs on a host where the engine was never installed (see
-        # provision_crowdsec.py).
-        await provision_crowdsec(inventory)
-        plans, _, _ = await run(inventory, deploy, dry=True)
-        print(format_plan(plans))
-        _, report, _ = await run(inventory, deploy)
-        assert report is not None
-        print(format_log(report))
-    except (OSError, json.JSONDecodeError, InventoryError) as exc:
-        # The inventory file is missing, unreadable, not valid JSON, or an entry
-        # breaks the schema -- all before a host is contacted.
+    except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        # A typed host-level failure, whose message already names the host and the
-        # command: an unreachable host, a rejected ``sudo``, a failed install from
-        # the provisioning step, or the ``cscli`` hub commands themselves.
+    except InventoryError as exc:
+        # The file parsed, but an entry violates the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+
+    print(f"== Inventory loaded from {inventory_path} ==")
+    print(", ".join(entry["host"] for entry in inventory))
+
+    global PREEXISTING_COLLECTIONS
+    installed = await gather_values(inventory, CrowdSecCollections)
+    PREEXISTING_COLLECTIONS = {
+        host: tuple(sorted(rows)) for host, rows in installed.items()
+    }
+    print("\n== Original collections (captured for the restore pass) ==")
+    print(json.dumps(PREEXISTING_COLLECTIONS, indent=2, sort_keys=True))
+
+    await run_example(inventory, deploy, check=args.check, cleanup=restore_deploy)
 
 
 if __name__ == "__main__":

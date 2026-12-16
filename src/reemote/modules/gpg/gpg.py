@@ -1261,10 +1261,13 @@ class GpgKeyDeleteKeysCommand(Command):
     the user's keychain), with ``--batch --yes`` so no confirmation is
     asked. The fingerprints are the full ones the ``GpgKeyrings`` fact
     attached to the matching keys (gpg deletes by
-    fingerprint to avoid short-id collisions). A single gpg invocation, so
-    a bare ``sudo`` prefix elevates all of it; the emptied-file pruning is
-    the separate ``GpgKeyEmptyCleanupCommand`` that follows. The keyring
-    path and fingerprints are shell-quoted.
+    fingerprint to avoid short-id collisions). A private temporary
+    ``GNUPGHOME`` (removed by a shell trap) keeps a host ``common.conf``
+    with ``use-keyboxd`` from making gpg ignore the explicit
+    ``--keyring``; the whole sequence is wrapped in ``sh -c`` so a
+    ``sudo``/``doas``-flagged request elevates every step. The
+    emptied-file pruning is the separate ``GpgKeyEmptyCleanupCommand``
+    that follows. The keyring path and fingerprints are shell-quoted.
     """
 
     keyring: str
@@ -1273,10 +1276,12 @@ class GpgKeyDeleteKeysCommand(Command):
     def shell(self) -> str:
         keyring = shlex.quote(self.keyring)
         joined = " ".join(shlex.quote(fpr) for fpr in self.fingerprints)
-        return (
-            f"gpg --batch --yes --no-default-keyring --keyring {keyring}"
-            f" --delete-keys {joined}"
+        inner = (
+            'home=$(mktemp -d) || exit; trap "rm -rf \\"$home\\"" 0;'
+            ' GNUPGHOME="$home" gpg --batch --yes --no-default-keyring'
+            f" --keyring {keyring} --delete-keys {joined}"
         )
+        return f"sh -c {shlex.quote(inner)}"
 
 
 @dataclass(frozen=True)
@@ -1285,10 +1290,14 @@ class GpgKeyEmptyCleanupCommand(Command):
 
     The second step of selective removal (the pruning command): list
     the keyring's remaining keys and ``rm -f`` the file when no ``pub``
-    record survives. Wrapped in ``sh -c`` because the pipeline's ``||``
-    must run at the same privilege as the listing -- a bare ``sudo`` prefix
-    would elevate only the ``gpg`` at the head of the pipe and leave the
-    ``rm`` running as the login user. The keyring path is shell-quoted.
+    record survives. The listing runs under a private temporary
+    ``GNUPGHOME`` (removed by a shell trap) so a host ``common.conf`` with
+    ``use-keyboxd`` cannot make gpg ignore the explicit ``--keyring`` and
+    mistake a populated keyring for an empty one. Wrapped in ``sh -c``
+    because the pipeline's ``||`` and the temporary home's trap must run
+    at the same privilege as the listing -- a bare ``sudo`` prefix would
+    elevate only the ``gpg`` at the head of the pipe and leave the ``rm``
+    running as the login user. The keyring path is shell-quoted.
     """
 
     keyring: str
@@ -1296,7 +1305,9 @@ class GpgKeyEmptyCleanupCommand(Command):
     def shell(self) -> str:
         keyring = shlex.quote(self.keyring)
         inner = (
-            f"gpg --batch --no-default-keyring --keyring {keyring}"
+            'home=$(mktemp -d) || exit; trap "rm -rf \\"$home\\"" 0;'
+            ' GNUPGHOME="$home" gpg --batch --no-default-keyring'
+            f" --keyring {keyring}"
             f" --list-keys 2>/dev/null | grep -q {shlex.quote('^pub')}"
             f" || rm -f {keyring}"
         )

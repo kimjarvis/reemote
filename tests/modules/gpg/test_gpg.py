@@ -1544,18 +1544,23 @@ def test_gpg_key_remove_command_shell_and_elevation():
 def test_gpg_key_delete_keys_command_shell_and_elevation():
     """The selective delete is the baseline's remove_by_id fixture command: gpg
     scoped to the one keyring with --batch --yes, deleting by full
-    fingerprint. Safe tokens stay unquoted (shlex.quote is the identity on
-    them, so the rendering is shell-equivalent to upstream's double-quoted
-    form); a single gpg invocation elevates as a whole."""
+    fingerprint. A private temporary GNUPGHOME (trap-cleaned) keeps
+    use-keyboxd from hiding the explicit keyring, and the ``sh -c`` wrapper
+    elevates the whole sequence."""
     cmd = GpgKeyDeleteKeysCommand(
         keyring=VENDOR_DEST, fingerprints=(VENDOR_KEY["fingerprint"],)
     )
     shell = cmd.shell()
-    assert shell == (
-        f"gpg --batch --yes --no-default-keyring --keyring {VENDOR_DEST}"
+    assert shell.startswith("sh -c ")
+    inner = shlex.split(shell)[2]
+    assert inner == (
+        "home=$(mktemp -d) || exit; "
+        'trap "rm -rf \\"$home\\"" 0;'
+        ' GNUPGHOME="$home" gpg --batch --yes --no-default-keyring'
+        f" --keyring {VENDOR_DEST}"
         f" --delete-keys {VENDOR_KEY['fingerprint']}"
     )
-    assert command_shell(cmd, sudo=True) == f"sudo {shell}"
+    assert command_shell(cmd, sudo=True).startswith("sudo sh -c ")
     assert command_shell(cmd, su=True) == f"su -c {shlex.quote(shell)}"
 
 
@@ -1565,8 +1570,12 @@ def test_gpg_key_delete_keys_command_joins_and_quotes():
     cmd = GpgKeyDeleteKeysCommand(
         keyring="/etc/apt/my keyring.gpg", fingerprints=("AAAA1111", "BBBB2222")
     )
-    assert cmd.shell() == (
-        "gpg --batch --yes --no-default-keyring"
+    shell = cmd.shell()
+    inner = shlex.split(shell)[2]
+    assert inner == (
+        "home=$(mktemp -d) || exit; "
+        'trap "rm -rf \\"$home\\"" 0;'
+        ' GNUPGHOME="$home" gpg --batch --yes --no-default-keyring'
         f" --keyring {shlex.quote('/etc/apt/my keyring.gpg')}"
         " --delete-keys AAAA1111 BBBB2222"
     )
@@ -1574,15 +1583,18 @@ def test_gpg_key_delete_keys_command_joins_and_quotes():
 
 def test_gpg_key_empty_cleanup_command_shell_and_elevation():
     """The pruning step is the baseline's list-or-remove pipeline wrapped in
-    ``sh -c`` so the ``|| rm -f`` runs at the same privilege as the listing
-    (a bare sudo prefix would elevate only the gpg at the head of the
-    pipe)."""
+    ``sh -c`` so the private temporary GNUPGHOME and the ``|| rm -f`` run at
+    the same privilege as the listing (a bare sudo prefix would elevate only
+    the gpg at the head of the pipe)."""
     cmd = GpgKeyEmptyCleanupCommand(keyring=VENDOR_DEST)
     shell = cmd.shell()
     assert shell.startswith("sh -c ")
     inner = shlex.split(shell)[2]
     assert inner == (
-        f"gpg --batch --no-default-keyring --keyring {VENDOR_DEST}"
+        "home=$(mktemp -d) || exit; "
+        'trap "rm -rf \\"$home\\"" 0;'
+        ' GNUPGHOME="$home" gpg --batch --no-default-keyring'
+        f" --keyring {VENDOR_DEST}"
         f" --list-keys 2>/dev/null | grep -q '^pub' || rm -f {VENDOR_DEST}"
     )
     assert command_shell(cmd, sudo=True).startswith("sudo sh -c ")

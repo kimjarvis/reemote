@@ -936,8 +936,7 @@ async def test_debian_is_rejected():
     """An ``Ubuntu``-family host reporting Debian raises rather than guesses.
 
     ``vars/Debian-*.yml`` selects a ``postgresql@<version>-main`` unit and is out of
-    scope, so the Debian half of the family must not be served the Ubuntu table (the
-    ``zabbix_agent`` precedent).
+    scope, so the Debian half of the family must not be served the Ubuntu table.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)

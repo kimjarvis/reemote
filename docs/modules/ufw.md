@@ -167,8 +167,9 @@ maintains the `(v6)` twin itself), while any colon address — including
 deletes by rule *specification* — `ufw delete <action> <spec>`, ufw's
 delete grammar being the add form with the verb (a routed rule renders
 `ufw route delete <action> <spec>`); the delete takes neither `--force`
-nor a `log`/`comment` clause, so the spec matches on every other field
-and drops the stored comment with the rule. It never deletes by number
+nor a `comment` clause, though it keeps `log` because ufw keys logged
+rules separately, so the spec matches on every other field and drops the
+stored comment with the rule. It never deletes by number
 (numbers shift as rules are deleted), and yields one delete per match so
 duplicates are fully removed within one step; a rule stored without a
 comment matches a delete that names none, mirroring ufw.
@@ -208,7 +209,9 @@ The operation scripts beside them demonstrate `ufw.state`
 (`ufw_reset.py`, the stateless destructive contract, yielded once) and
 `ufw.rule` (`ufw_rule.py`, the SSH lockout guard twice plus a multiport
 HTTP/HTTPS tuple rule from a trusted subnet, a source-port-restricted DNS
-rule and a routed rule with explicit input/output interfaces). Every request
+rule, a routed rule with explicit input/output interfaces, an `app` profile
+rule, a rate-limited/logged rule, an inserted port range, an outbound
+`to_ip` rule, an IPv6-source rule and `deny`/`reject` rules). Every request
 carries the static `when=is_supported` guard and elevates with its family's
 tool (`sudo` on Ubuntu, passwordless `doas` on Alpine). Each captures
 the state it is about to change (the ruleset via `UfwRules`, the active flag

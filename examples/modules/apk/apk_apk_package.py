@@ -7,13 +7,13 @@ This is a *usage* example, not part of the library. Like
 ``examples/modules/apk/apk_apk_explicit_packages.py``, it reads a single **fact**
 directly over the *real SSH transport* (asyncssh) instead of driving the two-phase
 execution model -- but the target host is not hard-coded: the inventory comes from
-``inventory.json`` in the current working directory:
+the file named by ``--inventory`` (e.g. ``inventory.json``):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and
+   parse it as JSON -- an inventory is just a list of dictionaries, which is exactly
+   what JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -23,16 +23,16 @@ execution model -- but the target host is not hard-coded: the inventory comes fr
    data -- ``host.family`` -- and the fact is gathered on the hosts that pass
    it. ``gather_fact`` itself takes no ``when`` parameter, so the predicate
    filters the host list before the fan-out -- the direct equivalent of a
-   driver-side skip. The shared ``inventory.json`` holds one host in the
-   ``"Alpine"`` family alongside hosts in other families, so the run prints its
-   Alpine result plus a ``== Skipped (when guard is_alpine): ... ==`` line
-   naming every other one.
-4. Gather ``ApkPackage`` for the package ``curl`` on the guarded hosts at once
-   with the driver's ``gather_fact`` helper -- it fans the fact's ``process``
-   coroutine out across the inventory with ``asyncio.gather``, forwarding the
-   package name as the fact's argument, and returns a host-name-keyed mapping
-   -- then print each host's raw metadata dict with ``json.dumps(...,
-   indent=2)``.
+   driver-side skip. The shared ``inventory.json`` holds Alpine hosts alongside
+   hosts in other families, so the run prints each Alpine result plus a
+   ``== Skipped (when guard is_alpine): ... ==`` line naming every other one.
+4. Gather ``ApkPackage`` twice on the guarded hosts at once with the driver's
+   ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out across
+   the inventory with ``asyncio.gather``, forwarding the package name as the
+   fact's argument, and returns a host-name-keyed mapping -- first for the
+   installed package ``curl`` and then for a name that is deliberately absent,
+   then print each host's raw metadata dict (or ``null`` for the absent name)
+   with ``json.dumps(..., indent=2)``.
 
 ``ApkPackage`` runs ``apk info -a curl`` and parses its labelled field
 sections into the package's version-and-release, one-line description,
@@ -49,9 +49,14 @@ package's own metadata is all this fact reports -- the ``{origin}`` source
 package of every installed name is what ``ApkInstalledPackages`` parses and the
 configured repositories are what ``ApkRepositories`` reports.
 
-The inventory is read from ``inventory.json`` in the current working directory (edit it
-there to target your machines, and point ``PACKAGE`` at the package you want to
-inspect); hosts outside the ``"Alpine"`` family are skipped by the ``when`` guard.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``; point it at your own file to target your machines, and point
+``PACKAGE`` at the package you want to inspect). The absent gather proves the
+``None``-on-absent contract, and hosts outside the ``"Alpine"`` family are
+skipped by the ``when`` guard. ``apk`` ships with Alpine, so the standalone
+``provision_apk.py --inventory inventory.json --present True`` prerequisite is an
+explicit no-op and this fact makes no host changes; the fact script only imports
+``inventory_parser`` from it.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -59,7 +64,7 @@ by ``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/apk/apk_apk_package.py
+    uv run python examples/modules/apk/apk_apk_package.py --inventory inventory.json
 """
 
 import asyncio
@@ -77,10 +82,21 @@ from reemote import (
     validate_inventory,
 )
 
+# The apk provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_apk`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_apk import inventory_parser
+
 # The package whose detail to inspect: version, description, size, license and
 # its dependency set.
 PACKAGE = "curl"
 
+# A name no repository carries, so the gather exercises the None-on-absent
+# answer instead of only the present-package dict.
+ABSENT_PACKAGE = "reemote-example-missing-package"
 
 
 def is_alpine(host: Host) -> bool:
@@ -94,12 +110,14 @@ def is_alpine(host: Host) -> bool:
     return host.family == "Alpine"
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Materialize every inventory entry up front, then guard the gather
@@ -115,12 +133,13 @@ async def main() -> None:
         if skipped:
             print("\n== Skipped (when guard is_alpine): " + ", ".join(skipped) + " ==")
         # Gather the fact across the guarded hosts concurrently: gather_fact
-        # fans ApkPackage.process out with asyncio.gather, forwarding PACKAGE
-        # as the fact's argument, and returns a host-name-keyed mapping.
-        # process runs apk info -a over SSH and parses the labelled field
-        # sections into the package's metadata; an absent package reads as
-        # None.
+        # fans ApkPackage.process out with asyncio.gather, forwarding the
+        # package name as the fact's argument, and returns a host-name-keyed
+        # mapping. process runs apk info -a over SSH and parses the labelled
+        # field sections into the package's metadata; an absent package reads
+        # as None. The absent gather exercises that branch.
         apk_package = await gather_fact(hosts, ApkPackage, PACKAGE)
+        apk_absent = await gather_fact(hosts, ApkPackage, ABSENT_PACKAGE)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -148,6 +167,8 @@ async def main() -> None:
     for host in hosts:
         print(f"== {host.name}: apk.ApkPackage({PACKAGE!r}) ==")
         print(json.dumps(apk_package[host.name], indent=2))
+        print(f"== {host.name}: apk.ApkPackage({ABSENT_PACKAGE!r}) ==")
+        print(json.dumps(apk_absent[host.name], indent=2))
 
 
 if __name__ == "__main__":

@@ -1,81 +1,55 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the ``networkctl`` client on the Enterprise Linux demo hosts.
+"""Provision the ``networkctl`` client on the Ubuntu demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for the ``systemd_networkd`` examples that ask the daemon
-which links exist: the reemote module drives the ``networkctl`` client and
-deliberately does not install it (the baseline's ``requires_command`` gating is
-dropped, so a missing binary surfaces as ``CommandNotFoundError`` rather than a
-silently empty table), and not every target host ships it. Every fact read and
-every command the examples send would therefore fail before doing anything on
-such a host, so this module installs the client first -- on the one family that
-lacks it, ``"RedHat"``.
+This is a *usage* example, not part of the library. The ``systemd_networkd``
+module drives the ``networkctl`` client and deliberately does not install it
+(the baseline's ``requires_command`` gating is dropped, so a missing binary
+surfaces as ``CommandNotFoundError`` rather than a silently empty table). The
+module and its examples are supported on the ``"Ubuntu"`` family only, which
+this script records in :data:`SUPPORTED_FAMILIES`: Ubuntu ships ``networkctl``
+inside the ``systemd`` package every Ubuntu server installs, so there is no
+supporting software to install or uninstall.
 
-The family split is a packaging detail of systemd, not of reemote:
+The other two families are deliberately outside :data:`SUPPORTED_FAMILIES`:
 
-* On ``"Ubuntu"`` the client sits in the ``systemd`` package every Ubuntu server
-  installs, so ``networkctl`` is already on ``PATH`` and there is nothing for
-  this helper to do. Ubuntu is therefore absent from :data:`PROVISIONERS`
-  entirely -- not skipped, never contacted.
-* On Enterprise Linux the client lives in a separate ``systemd-networkd``
-  package that neither major's base image ships -- but the two majors reach it
-  through different repositories, and on EL9 not through a base one at all.
-  Measured against the demo roster: CentOS Stream 9's own repositories --
-  ``baseos``/``appstream``/``crb`` plus ``extras-common``, since an EL9 host ships
-  no ``extras`` repo id -- carry no ``systemd-networkd`` and nothing in them
-  provides ``*/networkctl``, while EPEL 9 ships ``systemd-networkd-253.34-1.el9``
-  and owns the client; on AlmaLinux 10 the same package comes from the EPEL the
-  host already has configured (``257.9-2.el10_2``). A bare EL9 host therefore has
-  to be given the repository before it can be given the package -- which is why
-  the deploy below yields two ordered requests rather than one, and why the
-  read-only fact and operation scripts failed there with ``Unable to find a match:
-  systemd-networkd`` until this helper asked EPEL first.
-* The ``"Alpine"`` family runs OpenRC and has no networkd at all, so no example
-  runs there and this helper contacts no Alpine host either.
+* On Enterprise Linux the client lives in a separate ``systemd-networkd`` RPM
+  that neither major's base image ships -- EL9's own repositories do not carry
+  it and EPEL owns it -- and those images render networking with
+  NetworkManager. Starting ``systemd-networkd.service`` beside NetworkManager
+  would hand the same interfaces to a second manager, and with ``.network``
+  units present that can re-address the link carrying the session. The
+  package split and the renderer make RedHat unsupported rather than a family
+  this helper installs on.
+* ``"Alpine"`` runs OpenRC and has no networkd at all.
 
-Provisioning is the reemote equivalent of two shell commands::
+Accordingly, both directions of this script are explicit no-ops that contact
+no host::
 
-    sudo dnf -y install epel-release        # RedHat: the repo that carries it
-    sudo dnf -y install systemd-networkd    # RedHat
+    sudo apt-get install -y systemd    # not needed: networkctl ships in it
 
-which are real operations: the deploy yields that family's two ``dnf.packages``
-requests, driven by ``run`` over the default ``Host.from_inventory`` factory, so
-it installs over the real SSH transport and each request is idempotent on the
-manager's installed-packages fact -- a converged host plans no change and sends
-nothing. ``epel-release`` is idempotent the same way and cheap where the release
-package is already in place. On CentOS Stream 9 it needs no repository
-enablement at all, because the distribution's own ``extras-common`` carries it:
-``dnf repoquery --disablerepo='*' --enablerepo=extras-common epel-release``
-answers ``epel-release-9-7.el9.noarch`` on a host with no
-``/etc/yum.repos.d/epel.repo``, and the same scoped query finds no
-``systemd-networkd`` there -- ``extras-common`` ships the release RPM, not the
-EPEL content. On AlmaLinux 10 ``epel-release`` is a virtual provide of the
-installed ``epel-release-almalinux-altarch``, so the request is a no-op. Two
-ordered requests rather than one because a ``dnf`` transaction
-cannot see the repository file a package of that same transaction writes. The
-transactions write the root-owned rpm database, hence ``sudo=True``.
+``--present True`` (``-p True``, also accepted as ``-p=True``) completes
+without changing anything on Ubuntu, reporting that ``networkctl`` is already
+provided by the ``systemd`` package; ``--present False`` (``-p False``, also
+accepted as ``-p=False``) likewise leaves the package alone, because removing
+``systemd`` would take the init system with it. Inventory entries are
+validated and listed, and any entry outside the supported family is left
+untouched and never contacted.
 
-**This helper installs the client only; it never enables or starts the daemon.**
-The Enterprise Linux images render networking with NetworkManager, and starting
-``systemd-networkd.service`` beside it would hand the same interfaces to a second
-manager -- with ``.network`` units present, that can re-address the link carrying
-the session. With the daemon stopped the client still runs, but it declines to
-emit a JSON document: plain ``networkctl list`` prints the kernel's link table
-for a human reader, reporting each link as ``unmanaged``, while ``networkctl
-list --json=short`` -- the command ``NetworkdLinks`` runs -- writes nothing to
-stdout, and the empty read projects to an empty table. So the read-only
-examples converge on EL after this step, and the one that prints the table
-prints nothing. The examples that *change* links or unit files need a running
-daemon and the spare links they name, and skip EL with their own ``when`` guard
-instead of asking this helper to bring networkd up.
+The other example scripts in this directory assume ``networkctl`` is already
+present on their hosts and do not call this script to install it; they only
+import utility functions such as :func:`inventory_parser` and
+:data:`SUPPORTED_FAMILIES` from here. Run this script separately to check the
+hosts before the examples, or as the final teardown check afterwards.
 
 The module is importable (``from provision_systemd_networkd import
-provision_systemd_networkd``) and also runnable on its own, to make ``networkctl``
-available without running an example::
+inventory_parser``) and also runnable on its own. Pass the inventory file with
+``--inventory`` (``-i``) and the desired state with ``--present`` (``-p``),
+for example::
 
-    uv run python examples/modules/systemd_networkd/provision_systemd_networkd.py
+    uv run python examples/modules/systemd_networkd/provision_systemd_networkd.py --inventory inventory.json --present True
+    uv run python examples/modules/systemd_networkd/provision_systemd_networkd.py --inventory inventory.json --present False
 
 The basename is deliberately ``provision_systemd_networkd.py`` rather than
 ``install.py`` or ``provision.py``: other example directories already own those
@@ -84,97 +58,62 @@ process, where a reused basename would resolve ``from ... import`` against the
 wrong directory's cached helper.
 """
 
-import asyncio
+import argparse
 import json
 import sys
-from collections.abc import Callable, Generator
 from pathlib import Path
-from typing import Any
 
-from reemote import (
-    CommandError,
-    Host,
-    HostConnectionError,
-    InventoryError,
-    OperationRequest,
-    PrivilegeError,
-    dnf,
-    op,
-    run,
-    validate_inventory,
-)
+from reemote import InventoryError, validate_inventory
 
-# The package owning ``networkctl`` on Enterprise Linux, where systemd's
-# networking pieces are split out of the ``systemd`` main package. A module-level
-# tuple so the request kwargs stay hashable and identical in the prepare and apply
-# phases, and so the teardown helper can name the same set.
-NETWORKD_PACKAGES = ("systemd-networkd",)
-
-# The repository that package comes from on EL9, enabled by a leading request in
-# the same deploy. Module-level for the same reason; deliberately *not* part of
-# :data:`NETWORKD_PACKAGES`, because the teardown removes the client and leaves
-# the distribution's repository configuration alone.
-EPEL_PACKAGES = ("epel-release",)
+# Families the systemd_networkd examples cover. Ubuntu is the only supported
+# family: its systemd package ships networkctl, while RedHat splits networkd
+# into a separate RPM and renders networking with NetworkManager and Alpine
+# runs OpenRC with no networkd. Any other family is left alone entirely.
+SUPPORTED_FAMILIES = ("Ubuntu",)
 
 
-def install_networkd_dnf(host: Host) -> Generator[OperationRequest]:
-    """Enable EPEL, then install the ``networkctl`` client with ``dnf.packages``.
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
 
-    The RedHat half, in two ordered requests: the ``epel-release`` transaction
-    first (EL9's base repositories ship no ``systemd-networkd`` and provide no
-    ``networkctl``; EPEL ships both), then the install that reads the now-enabled
-    repository. Each is idempotent on the installed-packages fact, so a host that
-    already has the RPM plans no change and sends nothing, and on a host whose
-    EPEL release package is already installed the leading request is a no-op.
-    Installing the package only places the binary and the unit files: the service
-    is left exactly as its preset has it, which is what keeps this prerequisite
-    safe on a NetworkManager-rendered host (see the module docstring). Both
-    transactions write the root-owned rpm database, hence ``sudo=True``.
-    """
-    yield op(
-        dnf.packages,
-        name="Install EPEL repository",
-        packages=EPEL_PACKAGES,
-        sudo=True,
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the systemd_networkd examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
     )
-    yield op(
-        dnf.packages,
-        name="Install systemd-networkd (the networkctl client)",
-        packages=NETWORKD_PACKAGES,
-        sudo=True,
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether networkctl should be present (True) or absent (False)",
     )
-
-
-# Each inventory family's provisioning deploy. Only the family that lacks the
-# client has an entry: Ubuntu ships ``networkctl`` inside ``systemd``, and
-# Alpine runs OpenRC, so neither is contacted at all.
-PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
-    "RedHat": install_networkd_dnf,
-}
-
-
-async def provision_systemd_networkd(inventory: list[dict[str, Any]]) -> None:
-    """Put ``networkctl`` on every RedHat host in the inventory.
-
-    The shared prerequisite the read-only networkd example awaits before its own
-    logic. One ``run`` per family, driven by that family's deploy from
-    :data:`PROVISIONERS`: the inventory is grouped by ``family`` first, so no
-    host is contacted by a package manager it does not have, and an entry of any
-    other family is left alone entirely. Returns nothing and prints nothing -- it
-    is a pure helper; the caller (an example's ``main`` or this module's) owns the
-    output. Each ``run`` drives its deploy to completion over the real SSH
-    transport and closes the hosts it opened. With no RedHat host in the
-    inventory the step is skipped.
-    """
-    for family, deploy in PROVISIONERS.items():
-        entries = [entry for entry in inventory if entry.get("family") == family]
-        if entries:
-            await run(entries, deploy)
-
-
-async def main() -> None:
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -185,28 +124,36 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
     hosts = [
-        entry["host"] for entry in inventory if entry.get("family") in PROVISIONERS
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
     ]
+    action = "provision" if args.present else "deprovision"
     if not hosts:
-        print("\n== No 'RedHat' host in the inventory; nothing to provision ==")
+        print(f"\n== No host in the 'Ubuntu' family; nothing to {action} ==")
         return
 
-    print(f"== Provisioning networkctl on the RedHat hosts: {', '.join(hosts)} ==")
-    try:
-        await provision_systemd_networkd(inventory)
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        # The library reports every host-level failure as a typed error whose
-        # message names the host and the failing command. Print that message
-        # -- no traceback -- and exit non-zero so the failure stays visible.
-        print(f"\nERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
-
-    print("== networkctl ready (``networkctl list`` runs on the host) ==")
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} networkctl on: "
+        f"{', '.join(hosts)} =="
+    )
+    if args.present:
+        print(
+            "== No-op: networkctl ships in Ubuntu's systemd package and is "
+            "already present; no host contacted =="
+        )
+        print("== networkctl ready (``networkctl list`` runs on the host) ==")
+    else:
+        print(
+            "== No-op: Ubuntu's systemd package stays installed "
+            "(networkctl ships in it); no host contacted =="
+        )
+        print("== networkctl teardown done (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()

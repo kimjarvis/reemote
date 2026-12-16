@@ -39,10 +39,18 @@ The deploy allows SSH first -- the lockout guard every firewall deploy
 needs -- then opens HTTP/HTTPS from a trusted subnet with one multiport
 rule (``port=(80, 443)``: a tuple, because request arguments must stay
 hashable), allows DNS replies from high client source ports, and forwards
-HTTP between explicit routed interfaces. The SSH request is yielded twice:
-in the prepare phase (where nothing is sent) both plan as changes, but in
-the apply phase the second request's fresh per-step fact cache sees the
-first add and reports the rule already exists.
+HTTP between explicit routed interfaces. It also covers the rest of the
+operation's surface: an application-profile rule (``app="OpenSSH"`` on
+Ubuntu, supplied by the ``openssh-server`` package, and ``app="SSH"`` on
+Alpine, defined by the ``ufw`` package), a rate-limited and logged rule
+(``action="limit"``, ``log=True``), an
+inserted TCP port range (``port="8000:8010"``, ``insert=1``), an outbound
+rule with an explicit destination (``direction="out"``, ``to_ip=...``), an
+IPv6-source rule, and both ``deny`` and ``reject`` verdicts. The SSH
+request is yielded twice: in the prepare phase (where nothing is sent)
+both plan as changes, but in the apply phase the second request's fresh
+per-step fact cache sees the first add and reports the rule already
+exists.
 
 The other scripts in this directory assume ufw is already present on their
 hosts; they do not provision it. Run ``provision_ufw.py --inventory
@@ -59,8 +67,13 @@ Ubuntu and Alpine packaging -- which the ``UfwRules`` fact reads back even
 while ``ufw status`` prints no numbered rows, so both the capture and the
 delete see the real on-disk ruleset. An
 already-present rule (or a rule whose delete finds nothing) plans a
-no-op rather than a failing ``ufw delete``. Even an interrupted demo
-therefore hands the host back its original firewall configuration.
+no-op rather than a failing ``ufw delete``. The snapshot identity omits
+the comment (mirroring ufw's comment-less delete), while an add matches
+on it: on a host that already carried the same specification under a
+different comment the demo can add a duplicate that the restore leaves
+in place, since the snapshot already holds that identity. The demo
+hosts start from clean rulesets, so an interrupted demo still hands the
+host back its original firewall configuration.
 
 Every request carries ``when=is_supported``, the declarative eligibility guard:
 the predicate reads only **static** inventory data -- ``host.family``, set by
@@ -107,10 +120,10 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_ufw import SUPPORTED_FAMILIES, inventory_parser, privilege_kwargs
 
-# The demo ruleset: four allow rules, spelled as the ``ufw.rule`` kwargs so
-# the demo deploy, the capture signature and the restore all agree on one
-# identity. The SSH request is repeated (a distinct ``name``, identical
-# arguments) to show the per-step cache reporting the second as a no-op.
+# The demo ruleset, spelled as the ``ufw.rule`` kwargs so the demo deploy,
+# the capture signature and the restore all agree on one identity. The SSH
+# request is repeated (a distinct ``name``, identical arguments) to show the
+# per-step cache reporting the second as a no-op.
 DEMO_RULES = (
     {"port": 22, "protocol": "tcp", "comment": "Allow SSH inbound"},
     {
@@ -133,26 +146,105 @@ DEMO_RULES = (
         "interface_out": "lo",
         "comment": "Route HTTP through explicit interfaces",
     },
+    {
+        # Filled in per host family by ``demo_rules``: Ubuntu's
+        # openssh-server package ships the OpenSSH profile, Alpine's ufw
+        # package ships SSH.
+        "app": "",
+        "comment": "Allow the SSH application profile",
+    },
+    {
+        "port": 2222,
+        "protocol": "tcp",
+        "action": "limit",
+        "log": True,
+        "comment": "Rate-limit and log SSH on the alternate port",
+    },
+    {
+        "port": "8000:8010",
+        "protocol": "tcp",
+        "from_ip": "10.0.0.0/8",
+        "insert": 1,
+        "comment": "Allow a metrics port range inserted at rule 1",
+    },
+    {
+        "port": 53,
+        "protocol": "udp",
+        "direction": "out",
+        "to_ip": "192.0.2.53",
+        "comment": "Allow outbound DNS to an explicit resolver",
+    },
+    {
+        "port": 443,
+        "protocol": "tcp",
+        "from_ip": "2001:db8::/32",
+        "comment": "Allow HTTPS from the IPv6 documentation prefix",
+    },
+    {
+        "port": 23,
+        "protocol": "tcp",
+        "action": "deny",
+        "comment": "Deny inbound Telnet",
+    },
+    {
+        "port": 25,
+        "protocol": "tcp",
+        "action": "reject",
+        "comment": "Reject inbound SMTP",
+    },
 )
+
+
+# The SSH application profile available on each family: Ubuntu's
+# openssh-server package installs the OpenSSH profile, while Alpine's ufw
+# package defines the SSH profile. Selected from the static inventory family
+# so the prepare and apply phases agree.
+APP_PROFILES = {"Ubuntu": "OpenSSH", "Alpine": "SSH"}
+
+
+def demo_rules(family: str) -> tuple[dict, ...]:
+    """The demo ruleset with this family's SSH application profile filled in.
+
+    Unsupported families (the RedHat hosts the ``is_supported`` guard skips)
+    still build requests so the plan shows their skipped slots; the profile
+    they name is never executed.
+    """
+    rules = list(DEMO_RULES)
+    rules[4] = {**rules[4], "app": APP_PROFILES.get(family, "OpenSSH")}
+    return tuple(rules)
 
 
 def _port_token(port: int | str | tuple) -> str:
     """Render a demo port argument as ufw prints it back in a rule row.
 
-    An int ``22`` and a tuple ``(80, 443)`` become ``"22"`` and
-    ``"80,443"`` -- the same token ``UfwRules`` parses, so a demo rule and
-    the captured row for it agree.
+    An int ``22``, a tuple ``(80, 443)`` and a colon range ``8000:8010``
+    become ``"22"``, ``"80,443"`` and ``"8000:8010"`` -- the same tokens
+    ``UfwRules`` parses, so a demo rule and the captured row for it agree.
     """
     if isinstance(port, tuple):
         return ",".join(str(item) for item in port)
     return str(port)
 
 
+def _addr_token(addr: str | None) -> str:
+    """Render a demo address argument as ufw prints it back in a rule row.
+
+    ``None`` and the any-address spellings normalize to ``Anywhere``, the
+    column text ``UfwRules`` parses.
+    """
+    if addr in (None, "any", "Anywhere", "0.0.0.0/0", "::/0"):
+        return "Anywhere"
+    return addr
+
+
 def rule_identity(
     action: str,
     direction: str,
+    log: bool,
+    to_addr: str,
     port: str,
     protocol: str,
+    app: str,
     from_addr: str,
     from_port: str,
     interface: str,
@@ -172,8 +264,11 @@ def rule_identity(
         (
             ("action", action),
             ("direction", direction),
+            ("log", log),
+            ("to_addr", to_addr),
             ("port", port),
             ("protocol", protocol),
+            ("app", app),
             ("from_addr", from_addr),
             ("from_port", from_port),
             ("interface", interface),
@@ -185,12 +280,15 @@ def rule_identity(
 def demo_identity(rule: dict) -> frozenset:
     """The identity signature of one demo rule's ``ufw.rule`` kwargs."""
     return rule_identity(
-        "ALLOW",
-        "FWD" if rule.get("route") else "IN",
-        _port_token(rule["port"]),
-        rule["protocol"],
-        rule.get("from_ip") or "Anywhere",
-        _port_token(rule.get("from_port")) if rule.get("from_port") is not None else "",
+        rule.get("action", "allow").upper(),
+        "FWD" if rule.get("route") else rule.get("direction", "in").upper(),
+        bool(rule.get("log", False)),
+        _addr_token(rule.get("to_ip")),
+        _port_token(rule["port"]) if rule.get("port") is not None else "",
+        rule.get("protocol") or "",
+        rule.get("app") or "",
+        _addr_token(rule.get("from_ip")),
+        _port_token(rule["from_port"]) if rule.get("from_port") is not None else "",
         rule.get("interface_in") or rule.get("interface") or "",
         rule.get("interface_out") or "",
     )
@@ -201,8 +299,11 @@ def captured_identity(rule: dict) -> frozenset:
     return rule_identity(
         rule["action"],
         rule["direction"],
+        bool(rule["log"]),
+        rule["to_addr"],
         rule["port"],
         rule["protocol"],
+        rule["app"],
         rule["from_addr"],
         rule["from_port"],
         rule["interface"],
@@ -210,9 +311,32 @@ def captured_identity(rule: dict) -> frozenset:
     )
 
 
-# Every signature the demo would introduce, so the capture can be reduced
-# to the subset the host actually had and the restore deletes the rest.
-DEMO_KEYS = frozenset(demo_identity(rule) for rule in DEMO_RULES)
+def delete_kwargs(rule: dict) -> dict:
+    """The ``ufw.rule`` kwargs that delete one demo rule by specification.
+
+    Mirrors every identity field the operation matches on -- including
+    ``action``/``direction``/``to_ip``/``app``/``log`` -- while leaving out
+    the comment (ufw's comment-less delete ignores it) and ``insert``
+    (which positions a new rule only). ``present=False`` renders the
+    delete form.
+    """
+    return {
+        "port": rule.get("port"),
+        "from_port": rule.get("from_port"),
+        "protocol": rule.get("protocol"),
+        "action": rule.get("action", "allow"),
+        "direction": rule.get("direction", "in"),
+        "route": rule.get("route", False),
+        "from_ip": rule.get("from_ip"),
+        "to_ip": rule.get("to_ip"),
+        "app": rule.get("app"),
+        "interface": rule.get("interface"),
+        "interface_in": rule.get("interface_in"),
+        "interface_out": rule.get("interface_out"),
+        "log": rule.get("log", False),
+        "present": False,
+    }
+
 
 # Each host's stored ruleset signatures, read before the demo opened
 # anything. Filled by ``main``; ``restore_deploy``
@@ -236,7 +360,12 @@ def is_supported(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Allow SSH (twice), HTTP/HTTPS, DNS replies and a routed HTTP rule.
+    """Open the demo ruleset covering every ``ufw.rule`` option family.
+
+    Allows SSH (twice), HTTP/HTTPS from a subnet, DNS replies from client
+    ports and routed HTTP; then covers an application profile, a rate-limited
+    and logged rule, an inserted port range, an outbound rule with an
+    explicit destination, an IPv6-source rule, and deny/reject verdicts.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
@@ -244,12 +373,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     ufw rule changes need root, so every request elevates with the family's
     tool: ``sudo`` on Ubuntu, passwordless ``doas`` on Alpine.
     """
+    rules = demo_rules(host.family)
     # The lockout guard: allow SSH before anything else.
     yield op(
         ufw.rule,
         name="Allow SSH inbound",
         when=is_supported,
-        **DEMO_RULES[0],
+        **rules[0],
         **privilege_kwargs(host.family),
     )
     # The same arguments again: a guaranteed no-op in the apply phase,
@@ -258,7 +388,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         ufw.rule,
         name="Allow SSH inbound (again)",
         when=is_supported,
-        **DEMO_RULES[0],
+        **rules[0],
         **privilege_kwargs(host.family),
     )
     # A tuple multiport from one source network.
@@ -266,7 +396,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         ufw.rule,
         name="Allow HTTP/HTTPS from the internal subnet",
         when=is_supported,
-        **DEMO_RULES[1],
+        **rules[1],
         **privilege_kwargs(host.family),
     )
     # A source-port restriction: DNS replies from clients using high ports.
@@ -274,7 +404,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         ufw.rule,
         name="Allow DNS replies from client ports",
         when=is_supported,
-        **DEMO_RULES[2],
+        **rules[2],
         **privilege_kwargs(host.family),
     )
     # A routed rule with explicit input and output interfaces. Loopback keeps
@@ -283,7 +413,63 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         ufw.rule,
         name="Route HTTP through explicit interfaces",
         when=is_supported,
-        **DEMO_RULES[3],
+        **rules[3],
+        **privilege_kwargs(host.family),
+    )
+    # An application-profile rule instead of raw ports -- the SSH profile
+    # available on the host's family.
+    yield op(
+        ufw.rule,
+        name="Allow the SSH application profile",
+        when=is_supported,
+        **rules[4],
+        **privilege_kwargs(host.family),
+    )
+    # Rate limiting with packet logging: action="limit", log=True.
+    yield op(
+        ufw.rule,
+        name="Rate-limit and log SSH on the alternate port",
+        when=is_supported,
+        **rules[5],
+        **privilege_kwargs(host.family),
+    )
+    # A colon port range inserted at the head of the ruleset (insert=1).
+    yield op(
+        ufw.rule,
+        name="Allow a metrics port range inserted at rule 1",
+        when=is_supported,
+        **rules[6],
+        **privilege_kwargs(host.family),
+    )
+    # An outbound rule pinned to an explicit destination address (to_ip).
+    yield op(
+        ufw.rule,
+        name="Allow outbound DNS to an explicit resolver",
+        when=is_supported,
+        **rules[7],
+        **privilege_kwargs(host.family),
+    )
+    # An IPv6-only source prefix (a colon in from_ip selects the v6 family).
+    yield op(
+        ufw.rule,
+        name="Allow HTTPS from the IPv6 documentation prefix",
+        when=is_supported,
+        **rules[8],
+        **privilege_kwargs(host.family),
+    )
+    # Explicit deny and reject verdicts.
+    yield op(
+        ufw.rule,
+        name="Deny inbound Telnet",
+        when=is_supported,
+        **rules[9],
+        **privilege_kwargs(host.family),
+    )
+    yield op(
+        ufw.rule,
+        name="Reject inbound SMTP",
+        when=is_supported,
+        **rules[10],
         **privilege_kwargs(host.family),
     )
 
@@ -296,7 +482,11 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
     across its phases. A demo rule the host did not already carry is
     deleted by its specification (``present=False``); the delete grammar
     matches on the rule's fields, so the comment (which the demo added but
-    ufw's delete does not take) is left off. Restoring is itself
+    ufw's delete does not take) is left off. Snapshots are keyed without
+    the comment, so a pre-existing rule that differs only in comment
+    matches the snapshot: the demo's add (which matches on the comment)
+    can create a duplicate the restore leaves in place rather than
+    deleting the pre-existing rule. Restoring is itself
     fact-gated, so a delete for an already-absent rule plans a no-op
     rather than a failing ``ufw delete``. The supporting software is
     provisioned separately and neither started a daemon nor changed the
@@ -307,20 +497,13 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
     snapshot = ORIGINAL_RULES.get(host.name)
     if snapshot is None:
         return
-    for rule in DEMO_RULES:
+    for rule in demo_rules(host.family):
         key = demo_identity(rule)
         if key not in snapshot:
             yield op(
                 ufw.rule,
                 name=f"Remove demo rule: {rule['comment']}",
-                port=rule["port"],
-                protocol=rule["protocol"],
-                from_ip=rule.get("from_ip"),
-                from_port=rule.get("from_port"),
-                route=rule.get("route", False),
-                interface_in=rule.get("interface_in"),
-                interface_out=rule.get("interface_out"),
-                present=False,
+                **delete_kwargs(rule),
                 when=is_supported,
                 **privilege_kwargs(host.family),
             )

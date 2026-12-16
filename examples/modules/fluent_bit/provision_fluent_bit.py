@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the Fluent Bit binary on the demo hosts before the fluent_bit examples run.
+"""Provision or deprovision the Fluent Bit binary on the demo hosts.
 
 This is a *usage* example, not part of the library. It is the shared prerequisite
 step for the scripts under ``examples/modules/fluent_bit/`` that drive the
@@ -21,6 +21,21 @@ Ubuntu deb is itself a tarball-layout install whose only binary is
 ``/opt/fluent-bit/bin/fluent-bit`` -- ``dpkg -L`` lists nothing on ``PATH`` -- so
 the module reaches it through the fallback branch. Either way the dry-run runs
 against a real engine.
+
+The other example scripts in this directory assume Fluent Bit is already present on
+their hosts and do not call this script to install it; they only import utility
+functions and constants such as :func:`inventory_parser` and
+:data:`SUPPORTED_FAMILIES` from here. Run this script separately to provision the
+hosts before the examples, or deprovision them afterwards.
+
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions Fluent
+Bit and the package repositories it needs; ``--present False`` (``-p False``, also
+accepted as ``-p=False``) uninstalls the package and removes the Ubuntu vendor
+repository and keyring it added (apt's ``remove`` leaves package conffiles behind,
+and EPEL stays in place). This script is responsible only for the supporting
+software, not for undoing changes made by the example scripts: each mutating
+example snapshots and restores its own files, package test cycle and service
+state.
 
 Provisioning is the reemote equivalent of these shell commands::
 
@@ -53,38 +68,57 @@ it opens with a ``server.LinuxDistribution`` barrier and is driven by
 ``apt.sources_file`` writes the deb822 file and, because its ``signed_by`` is an
 ``https`` URL, fetches the vendor's ASCII-armored key on the controller and
 installs it as the keyring the file references. Verified live on the 24.04 demo
-host: the pair lands, the install resolves ``fluent-bit 5.2.1`` from the vendor
-lane, and `configure` and `service` apply against that engine; the directory's
-deprovisioner takes package, key and source file off again.
+host: the pair lands, the install resolves the current vendor release from the
+vendor lane, and ``configure`` and ``service`` apply against that engine.
 
-The ``"Alpine"`` family stays absent from :data:`PROVISIONERS` because the package
-does not exist there: the apk indexes answer ``No matching packages found`` for
-``fluent-bit`` on every current branch -- main, community and testing -- and the
-vendor publishes no Alpine repository lane, so ``apk add`` has nothing to resolve
-and enabling ``testing`` is not a route to it. The directory's examples guard
-themselves to the two installable families (``is_fluent_bit_host``), so an Alpine
-entry is never asked to run a ``fluent-bit`` command and needs no package installed.
+The ``"Alpine"`` family is deliberately excluded: Fluent Bit's installation manual
+lists Ubuntu and the Red Hat family (RHEL/CentOS Stream, alongside AlmaLinux and
+Rocky Linux) as the supported Linux package targets and does not list Alpine. An
+Alpine ``fluent-bit`` package has only appeared in Alpine's ``edge/testing``
+community repository -- not an official Fluent Bit Linux package target -- and
+Alpine uses musl libc rather than glibc, so it is not recommended for standard
+production deployments. :data:`PROVISIONERS` therefore has no Alpine entry and the
+directory's examples guard themselves to the two officially supported families
+(``is_fluent_bit_host``), so an Alpine entry is never contacted and needs no
+package installed.
 
-Both remaining families escalate through ``sudo`` and own a systemd unit, so the
+Both supported families escalate through ``sudo`` and own a systemd unit, so the
 install writes the root-owned package database behind a ``sudo=True`` request.
 ``provision_fluent_bit`` groups the inventory by ``family`` and runs each family's
 deploy from :data:`PROVISIONERS` -- ``run_waves`` for the Ubuntu barrier, ``run``
 for the RedHat one -- so no host is contacted by a package manager it does not
 have; an Alpine entry, or one of any other family, is left alone.
 
-The module is importable (``from provision_fluent_bit import provision_fluent_bit``)
-and also runnable on its own to provision the hosts without running an example::
+Deprovisioning reverses only that supporting-software install. It stops and
+disables the ``fluent-bit`` unit while the package still owns it, removes the
+package through :func:`fluent_bit.install` with ``present=False``, and then, on
+Ubuntu only, removes the vendor repository with ``apt.sources_file present=False``
+and the provisioner's ``signed_by`` URL so the managed keyring goes with it. The
+EPEL ``epel-release`` package installed on RedHat is deliberately *not* removed:
+it is the distribution's own repository configuration, not this directory's
+payload, and other examples need it. Every teardown request is fact-gated and
+idempotent, so a converged or already-clean host sends no command.
 
-    uv run python examples/modules/fluent_bit/provision_fluent_bit.py
+The module is both importable and a standalone program. Pass the inventory file
+with ``--inventory`` (``-i``) and the desired state with ``--present`` (``-p``),
+for example::
 
-The basename is deliberately ``provision_fluent_bit.py`` rather than ``provision.py``:
-the server example directory owns that module name, and the offline example harness
-imports every example in one process, where a reused basename would resolve
-``from ... import`` against the wrong directory's cached helper. It is
-self-contained for the same reason -- it does not import another directory's helper,
-since the harness re-imports each example with only its own directory on ``sys.path``.
+    uv run python examples/modules/fluent_bit/provision_fluent_bit.py --inventory inventory.json --present True
+
+Use ``--present False`` to deprovision::
+
+    uv run python examples/modules/fluent_bit/provision_fluent_bit.py --inventory inventory.json --present False
+
+The basename is deliberately ``provision_fluent_bit.py`` rather than
+``provision.py`` or ``install.py``: other example directories already own those
+module names, and the offline example harness imports every example in one
+process, where a reused basename would resolve ``from ... import`` against the
+wrong directory's cached helper. It is self-contained for the same reason -- it
+does not import another directory's helper, since the harness re-imports each
+example with only its own directory on ``sys.path``.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -111,6 +145,13 @@ from reemote import (
     validate_inventory,
 )
 
+# Families the fluent_bit examples cover. Fluent Bit publishes official packages
+# for Ubuntu and the Red Hat family (RHEL/CentOS Stream, plus AlmaLinux and Rocky
+# Linux); Alpine is not an officially supported target (it uses musl libc and only
+# a community edge/testing package exists), so an inventory entry of any other
+# family is left alone entirely.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+
 # The EPEL repository-release package, enabled on Enterprise Linux before Fluent Bit
 # so the binary resolves there on a bare EL9/EL10 host. A module-level tuple so the
 # request kwargs stay hashable and identical across the prepare and apply phases.
@@ -130,6 +171,35 @@ APT_REPO_FILENAME = "fluentbit"
 APT_REPO_URI_TEMPLATE = "https://packages.fluentbit.io/ubuntu/{codename}"
 APT_REPO_COMPONENTS = ("main",)
 REPO_KEY_URL = "https://packages.fluentbit.io/fluentbit.key"
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the fluent_bit examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 
 def install_fluent_bit_redhat(host: Host) -> Generator[OperationRequest]:
@@ -216,9 +286,9 @@ def install_fluent_bit_ubuntu(host: Host) -> Generator[StageItem, Any]:
 # Each inventory family's provisioning deploy -- its package manager and its
 # repository lane. Both go through ``fluent_bit.install`` (which picks apt or dnf
 # itself); RedHat leads with the EPEL enablement the package needs and Ubuntu
-# with the vendor repository its codename names. Alpine has no entry because apk
-# carries no ``fluent-bit`` package on any branch, so there is nothing there to
-# install and no Alpine host is contacted.
+# with the vendor repository its codename names. Alpine has no entry because it
+# is not an officially supported Fluent Bit Linux distribution and the vendor
+# publishes no Alpine package lane, so no Alpine host is contacted.
 PROVISIONERS: dict[str, Callable[[Host], Generator[StageItem, Any]]] = {
     "Ubuntu": install_fluent_bit_ubuntu,
     "RedHat": install_fluent_bit_redhat,
@@ -232,15 +302,13 @@ WAVE_FAMILIES = frozenset({"Ubuntu"})
 async def provision_fluent_bit(inventory: list[dict[str, Any]]) -> None:
     """Install the ``fluent-bit`` binary on every Ubuntu and RedHat host.
 
-    The shared prerequisite the configure/service examples await before their own
-    logic. The inventory is grouped by ``family`` and each family runs only its own
-    deploy from :data:`PROVISIONERS`, so no host is contacted by a package manager it
-    does not have; an entry of an unknown family is skipped entirely. A family listed
-    in :data:`WAVE_FAMILIES` is driven by :func:`~reemote.run_waves`, which resolves
-    its ``fact`` barriers between waves, and the rest by :func:`~reemote.run`, which
-    needs two static phases and no barrier. Returns nothing and prints nothing -- it
-    is a pure helper; the caller (an example's ``main`` or this module's) owns the
-    output.
+    The inventory is grouped by ``family`` and each family runs only its own
+    deploy from :data:`PROVISIONERS`, so no host is contacted by a package manager
+    it does not have; an entry of an unknown family is skipped entirely. A family
+    listed in :data:`WAVE_FAMILIES` is driven by :func:`~reemote.run_waves`, which
+    resolves its ``fact`` barriers between waves, and the rest by
+    :func:`~reemote.run`, which needs two static phases and no barrier. Returns
+    nothing and prints nothing -- it is a pure helper; the caller owns the output.
 
     An unreachable host or a rejected escalation raises ``HostConnectionError`` /
     ``PrivilegeError``; a failing package transaction raises ``CommandError`` naming
@@ -255,44 +323,142 @@ async def provision_fluent_bit(inventory: list[dict[str, Any]]) -> None:
         await drive(entries, deploy)
 
 
-async def main() -> None:
+def teardown_fluent_bit(host: Host) -> Generator[OperationRequest]:
+    """Stop the service, then remove the Fluent Bit package.
+
+    The order matters: the unit must be down before its package disappears.
+    Every step writes root-owned state and both supported families escalate
+    through ``sudo``; each request is fact-gated, so a converged or already-clean
+    host sends no command.
+    """
+    yield op(
+        fluent_bit.service,
+        name="Stop and disable Fluent Bit",
+        service="fluent-bit",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        fluent_bit.install,
+        name="Remove Fluent Bit",
+        present=False,
+        sudo=True,
+    )
+
+
+def teardown_fluent_bit_ubuntu_repo(host: Host) -> Generator[OperationRequest]:
+    """Ubuntu: remove the vendor repository and the keyring installed with it.
+
+    One request reverses both files the provisioner wrote: ``apt.sources_file``
+    with ``present=False`` is idempotent on the same ``AptSourcesFile`` content
+    fact the writer rode, and handing it the provisioner's ``signed_by`` URL makes
+    it remove the managed ``/etc/apt/keyrings/<filename>.asc`` (and ``.gpg``)
+    keyring too -- each existence-gated, and nothing fetched on this path.
+    ``update_cache=True`` refreshes the index after the removal, so the host keeps
+    no cached listing for a repository that is gone. Plain ``sudo=True`` is
+    correct here and needs no ``privilege_kwargs``: the caller filters the
+    inventory to the ``"Ubuntu"`` family before this deploy ever runs.
+    """
+    yield op(
+        apt.sources_file,
+        name="Remove the Fluent Bit repository",
+        filename=APT_REPO_FILENAME,
+        signed_by=REPO_KEY_URL,
+        present=False,
+        update_cache=True,
+        sudo=True,
+    )
+
+
+async def unprovision_fluent_bit(inventory: list[dict[str, Any]]) -> None:
+    """Reverse the supporting-software install on the Ubuntu and RedHat hosts.
+
+    The mirror of :func:`provision_fluent_bit`: the roster is filtered to
+    :data:`SUPPORTED_FAMILIES`, so an Alpine host -- never provisioned -- is not
+    contacted. One branch-free ``run`` stops and disables the unit and removes the
+    package; a second Ubuntu-only pass removes the vendor repository and keyring.
+    The RedHat EPEL release package is left in place because it is the
+    distribution's own repository configuration, not this directory's payload.
+    Same error contract as the examples: typed ``HostConnectionError`` /
+    ``PrivilegeError`` / ``CommandError``.
+    """
+    supported = [
+        entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    if not supported:
+        return
+    await run(supported, teardown_fluent_bit)
+    ubuntu = [entry for entry in supported if entry.get("family") == "Ubuntu"]
+    if ubuntu:
+        await run(ubuntu, teardown_fluent_bit_ubuntu_repo)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether Fluent Bit should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
+        # The document parsed but did not match the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        if not hosts:
-            continue
-        provisioned = True
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
-            f"== Provisioning fluent_bit on the {family} hosts: {', '.join(hosts)} =="
-        )
-    if not provisioned:
-        print(
-            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision =="
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; "
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} Fluent Bit "
+        f"on: {', '.join(hosts)} =="
+    )
     try:
-        await provision_fluent_bit(inventory)
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        if args.present:
+            await provision_fluent_bit(inventory)
+        else:
+            await unprovision_fluent_bit(inventory)
+    except (
+        CommandError,
+        HostConnectionError,
+        PrivilegeError,
+        ValueError,
+    ) as exc:
+        # The library reports every host-level failure as a typed error whose
+        # message names the host and the failing command; ValueError reports a
+        # missing Ubuntu release codename. Print that message -- no traceback --
+        # and exit non-zero so the failure stays visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== fluent-bit ready (fluent-bit --version runs on the host) ==")
+    if args.present:
+        print("== Fluent Bit ready (fluent-bit --version runs on the host) ==")
+    else:
+        print("== Fluent Bit removed (package and vendor repository cleaned up) ==")
 
 
 if __name__ == "__main__":

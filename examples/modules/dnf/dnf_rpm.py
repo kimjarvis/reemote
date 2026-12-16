@@ -7,21 +7,22 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and
+   parse it as JSON -- an inventory is just a list of dictionaries, which is exactly
+   what JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan (``--check`` stops after the plan), and the
+   apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
 asyncssh connection from its ``connection`` data, gathers facts and runs commands for
 real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
+the file named by ``--inventory`` (e.g. ``inventory.json``); edit it to target your
 machines.
 
 ``run`` is a coroutine (both phases are async), so ``main`` is async and
@@ -75,39 +76,46 @@ final ``present=False`` request removes ``sl`` anyway, because every ``dnf.rpm``
 request carries ``package="sl"``, the *identity hint* that lets the presence test
 fall back to the installed rpm database when the artifact no longer answers
 (issue #55). Without the hint that last request would silently no-op (only the
-file carried the name) and leave ``sl`` behind. The hint is a fallback and never
-an override -- while the file is readable its ``name``/``version`` decide, so an
-upgrade against a new ``.rpm`` still fires -- and ``version="5.02-1.el9"`` on
-EL9 (rpm's ``VERSION-RELEASE``, compared verbatim; the EL10 build releases as
-``5.02-1.el10_1``) would pin it further. So the example is
-*self-restoring*: it leaves the shared RedHat hosts as it found them and every
-run starts from the same not-installed state (the same cycle the apt examples
-use to avoid sweep-ordering pollution).
+file carried the name) and leave ``sl`` behind. Every ``dnf.rpm`` request also
+carries ``version=`` with the major's rpm ``VERSION-RELEASE`` (``5.02-1.el9`` on
+EL9, ``5.02-1.el10_1`` on EL10), compared verbatim, pinning the fallback further.
+Both are fallbacks and never overrides -- while the file is readable its
+``name``/``version`` decide, so an upgrade against a new ``.rpm`` still fires. So
+the example is *self-restoring*: it leaves the shared RedHat hosts as it found
+them and every run starts from the same not-installed state (the same cycle the
+apt examples use to avoid sweep-ordering pollution). A cleanup pass in a
+``finally`` drops the staged artifact and uninstalls the package again as a
+safety net (both idempotent no-ops when the deploy already finished).
 
 Installing a package writes to the root-owned rpm database, so the request is
 flagged ``sudo=True`` and the driver elevates its ``rpm -i`` command. Because
 reemote re-materializes the operation at apply time against a fresh fact
 cache, the command is a plain ``rpm -i`` -- not the baseline's defensive
-``rpm -q \\`rpm -qp <src>\\` ... || rpm -i <src>`` runtime check -- which also
+``rpm -q `rpm -qp <src>` ... || rpm -i <src>`` runtime check -- which also
 keeps elevation correct (a ``sudo``-prefixed ``|| ...`` chain would leave its
 fallback arm unprivileged).
+
+The example assumes ``dnf`` and ``rpm`` are already present on the RedHat hosts
+(run the standalone ``provision_dnf.py --inventory inventory.json --present True``
+first -- an explicit no-op on RedHat); it does not provision the software itself.
+``--check`` stops after the dry plan, making no host changes and running no
+cleanup.
 
 Every request also carries ``when=is_redhat``, the declarative eligibility
 guard (see ``examples/demonstrations/composition/composed_when_guard.py``).
 The predicate reads only **static** inventory data -- ``host.family``, set by
-the ``\"family\"`` key of the inventory entry -- and is a stable module-level
+the ``"family"`` key of the inventory entry -- and is a stable module-level
 function, so the prepare and apply phases reach the same skip decision. The
 driver skips a rejected request without materializing it, so on the Alpine
 and Ubuntu hosts neither the commands nor the ``RpmPackage`` fact reads
 behind them run, and plan and log render the step as
 ``[skipped: when guard is_redhat]`` in its lockstep slot. The shared
-``inventory.json`` holds two hosts in the ``"RedHat"`` family alongside hosts
-in other families, so the run visibly installs on the RedHat hosts and skips
-every other one.
+inventory holds RedHat-family hosts alongside hosts in other families, so
+the run visibly installs on the RedHat hosts and skips every other one.
 
 Run it with::
 
-    uv run python examples/modules/dnf/dnf_rpm.py
+    uv run python examples/modules/dnf/dnf_rpm.py --inventory inventory.json
 """
 
 import asyncio
@@ -137,27 +145,37 @@ from reemote import (
     validate_inventory,
 )
 
+# The dnf provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_dnf`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_dnf import inventory_parser
+
 # The ``.rpm`` to install, as a ``(path on the target host, URL to stage it
-# from)`` pair per Enterprise Linux major. A ``.rpm`` is binary, so it is curled
-# onto the host here (``files.download_url`` would fetch it control-side and install
-# the bytes intact) before ``dnf.rpm`` reads it. EPEL publishes a distinct build
-# per major -- measured December 2026 against dl.fedoraproject.org, whose
-# ``epel/9`` tree carries ``sl-5.02-1.el9.x86_64.rpm`` and whose ``epel/10`` tree
-# carries ``sl-5.02-1.el10_1.x86_64.rpm`` -- so the pair is keyed by the host's
-# read major instead of hardcoded, and an EL10 host is never handed the EL9
-# payload. ``SL_DEFAULT`` serves a host with no read major (including the offline
-# example drain's smoke host) and keeps the spelling this example has always
-# shown. The path is shared by the install and removal requests below so they
+# from, rpm VERSION-RELEASE hint)`` triple per Enterprise Linux major. A ``.rpm``
+# is binary, so it is curled onto the host here (``files.download_url`` would
+# fetch it control-side and install the bytes intact) before ``dnf.rpm`` reads
+# it. EPEL publishes a distinct build per major -- measured December 2026 against
+# dl.fedoraproject.org, whose ``epel/9`` tree carries
+# ``sl-5.02-1.el9.x86_64.rpm`` and whose ``epel/10`` tree carries
+# ``sl-5.02-1.el10_1.x86_64.rpm`` -- so the triple is keyed by the host's read
+# major instead of hardcoded, and an EL10 host is never handed the EL9 payload.
+# ``SL_DEFAULT`` serves a host with no read major (including the offline example
+# drain's smoke host) and keeps the spelling this example has always shown. The
+# path and version are shared by the install and removal requests below so they
 # carry identical operation kwargs (only the log ``name`` and ``present``
 # differ), and SL_PACKAGE is the identity hint (issue #55) they all carry, so the
 # requests still converge once the cleanup step removes the staged artifact.
-SL_RPMS: dict[int, tuple[str, str]] = {
+SL_RPMS: dict[int, tuple[str, str, str]] = {
     9: (
         "/tmp/sl-5.02-1.el9.x86_64.rpm",
         (
             "https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/Packages/s/"
             "sl-5.02-1.el9.x86_64.rpm"
         ),
+        "5.02-1.el9",
     ),
     10: (
         "/tmp/sl-5.02-1.el10_1.x86_64.rpm",
@@ -165,14 +183,15 @@ SL_RPMS: dict[int, tuple[str, str]] = {
             "https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/Packages/s/"
             "sl-5.02-1.el10_1.x86_64.rpm"
         ),
+        "5.02-1.el10_1",
     ),
 }
 SL_DEFAULT = 9
 SL_PACKAGE = "sl"
 
 
-def sl_stage(host: Host) -> tuple[str, str]:
-    """The ``(path, url)`` pair this host's Enterprise Linux major installs.
+def sl_stage(host: Host) -> tuple[str, str, str]:
+    """The ``(path, url, version)`` triple this host's Enterprise Linux major installs.
 
     Reads the ``el_major`` key :func:`main` writes into the inventory entry,
     which ``Host.from_inventory`` folds into the raw ``host.extra`` channel.
@@ -256,18 +275,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     installs, the second carries the same arguments and is a guaranteed no-op
     in the apply phase, because the first install is already visible through
     the fresh per-step fact cache. All three carry the ``package`` identity
-    hint. The fourth request removes the staged ``.rpm`` itself, and the last
-    removes the package (``present=False``): with the artifact gone the hinted
-    request reads the rpm database instead of no-opping silently, so the
-    example stays self-restoring and leaves the shared RedHat hosts as it found
-    them.
+    hint, together with the major's ``version`` pin. The fourth request removes
+    the staged ``.rpm`` itself, and the last removes the package
+    (``present=False``): with the artifact gone the hinted request reads the rpm
+    database instead of no-opping silently, so the example stays self-restoring
+    and leaves the shared RedHat hosts as it found them.
 
     Installing and removing a package write to the root-owned rpm database, so
     the three ``dnf.rpm`` requests are flagged ``sudo=True`` and the driver
     elevates their commands over SSH; the staging and cleanup steps stay
     unprivileged.
     """
-    path, url = sl_stage(host)
+    path, url, version = sl_stage(host)
     yield op(
         download_rpm,
         name="Stage sl rpm on the host",
@@ -280,6 +299,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Install sl rpm",
         src=path,
         package=SL_PACKAGE,
+        version=version,
         sudo=True,
         when=is_redhat,
     )
@@ -288,6 +308,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Re-install sl rpm (no-op)",
         src=path,
         package=SL_PACKAGE,
+        version=version,
         sudo=True,
         when=is_redhat,
     )
@@ -303,6 +324,35 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         src=path,
         present=False,
         package=SL_PACKAGE,
+        version=version,
+        sudo=True,
+        when=is_redhat,
+    )
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Safety net: drop the staged ``.rpm`` and uninstall ``sl``.
+
+    Both requests are idempotent, so this is a no-op when the deploy run
+    already removed the artifact and the package: ``rm -f`` succeeds whether
+    or not the file exists, and the hinted ``dnf.rpm`` removal yields no
+    command when ``sl`` is absent. It restores the shared RedHat hosts if the
+    deploy fails partway through.
+    """
+    path, _url, version = sl_stage(host)
+    yield op(
+        remove_staged_rpm,
+        name="Remove the staged sl rpm",
+        path=path,
+        when=is_redhat,
+    )
+    yield op(
+        dnf.rpm,
+        name="Remove sl rpm",
+        src=path,
+        present=False,
+        package=SL_PACKAGE,
+        version=version,
         sudo=True,
         when=is_redhat,
     )
@@ -336,11 +386,15 @@ async def annotate_majors(entries: list[dict[str, Any]]) -> list[dict[str, Any]]
     return annotated
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # The payload is EPEL's, and EPEL publishes a distinct build per
@@ -358,11 +412,29 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Drop the staged artifact and uninstall sl whatever happened above --
+            # the shared hosts must come back as the sweep found them (see
+            # cleanup()). A cleanup failure must not replace the run's own error:
+            # print it and exit non-zero only when the run itself succeeded.
+            print("\n== Cleaning up sl rpm ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

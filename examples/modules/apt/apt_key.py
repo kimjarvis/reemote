@@ -7,23 +7,34 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read the target hosts from ``inventory.json`` in the current working directory -- an
-   inventory is just a list of dictionaries, each holding a host's name plus its SSH
-   ``connection`` information (address, username and client key), which is exactly what
-   JSON expresses -- and validate it up front with ``validate_inventory``, so a
-   malformed file fails with an ``InventoryError`` naming the offending entry before any
-   host is materialized or connected.
+1. Read the target hosts from the inventory file named by ``--inventory`` (e.g.
+   ``inventory.json``) -- an inventory is just a list of dictionaries, each holding a
+   host's name plus its SSH ``connection`` information (address, username and client
+   key), which is exactly what JSON expresses -- and validate it up front with
+   ``validate_inventory``, so a malformed file fails with an ``InventoryError`` naming
+   the offending entry before any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan without touching any host).
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost`` via
 ``run``'s ``host_factory`` and never touches the network -- this example uses the
 *default* factory (``Host.from_inventory``). Each plain ``Host`` lazily opens an
 asyncssh connection from its ``connection`` data, gathers facts and runs commands for
 real, and ``run`` closes those connections when it finishes. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+the file named by ``--inventory`` (e.g. ``inventory.json``); edit that file to target
+your machines.
+
+The example assumes the module's supporting software is already provisioned with
+``provision_apt.py --inventory inventory.json --present True``; it does not
+provision it itself. ``--check`` (``-c``) stops after the dry plan without
+touching any host.
+
+The deploy installs a demo keyring; a cleanup run inside a ``finally`` removes
+``/etc/apt/keyrings/reemote-demo.gpg`` again with ``files.file``
+(``present=False``), so the shared hosts are left as found even when the deploy
+fails partway.
 
 ``run`` is a coroutine (both phases are async), so ``main`` is async and
 driven by ``asyncio.run``.
@@ -73,14 +84,13 @@ module-level function, so both phases reach the same skip decision. The
 driver skips a rejected request without materializing it -- neither the
 scp spool transfer nor the elevated install runs on a non-Ubuntu host,
 whose package manager would never read an ``/etc/apt/keyrings`` file -- and
-plan and log render ``[skipped: when guard is_ubuntu]``. The shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts
-in other families, so each run installs on the Ubuntu host and skips every
-other one.
+plan and log render ``[skipped: when guard is_ubuntu]``. The inventory file
+holds hosts in the ``"Ubuntu"`` family alongside hosts in other families, so
+each run installs on the Ubuntu hosts and skips every other one.
 
 Run it with::
 
-    uv run python examples/modules/apt/apt_key.py
+    uv run python examples/modules/apt/apt_key.py --inventory inventory.json
 """
 
 import asyncio
@@ -98,12 +108,21 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     apt,
+    files,
     format_log,
     format_plan,
     op,
     run,
     validate_inventory,
 )
+
+# The apt provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_apt`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_apt import inventory_parser
 
 # The key content, as ONE module-level stream: OperationRequest compares the
 # IO object by identity, so both phases must pass the same object (a stream
@@ -232,11 +251,32 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the demo keyring file again.
+
+    ``apt.key`` has no removal direction, so the inverse is an ordinary
+    ``files.file`` removal; its ``File`` fact gate makes an already-absent
+    keyring a no-op.
+    """
+    yield op(
+        files.file,
+        name="Remove demo apt GPG keyring",
+        path="/etc/apt/keyrings/reemote-demo.gpg",
+        present=False,
+        sudo=True,
+        when=is_ubuntu,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The request consults the ``AptKeys``
@@ -250,15 +290,33 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        # Each eligible host spools the key over scp and runs the elevated
-        # install only when ``AptKeys`` does not already report key
-        # ``0EBFCD88``; the repeat request that follows sees the install
-        # through the fresh per-step fact cache and plans nothing.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            # Each eligible host spools the key over scp and runs the elevated
+            # install only when ``AptKeys`` does not already report key
+            # ``0EBFCD88``; the repeat request that follows sees the install
+            # through the fresh per-step fact cache and plans nothing.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove the demo keyring whatever happened above -- the shared
+            # hosts must come back as the sweep found them. A cleanup failure
+            # must not replace the deploy's own error: print it and exit
+            # non-zero only when the deploy itself succeeded.
+            print("\n== Cleaning up ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

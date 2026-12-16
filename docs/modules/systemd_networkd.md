@@ -41,9 +41,11 @@ configured. `NetworkdUnitFile` is the companion whole-file read — one path in,
 text or `None` out, with the trailing newline intact. Because no line splitting
 happens on that path, it is what `network_unit` compares its desired content against
 byte for byte; the listing walk cannot serve that purpose, since a multi-file `cat`
-loses each file's final newline. `NetworkdLinks` runs `networkctl list --json=short`
-and returns `NetworkdLinkInfo` per interface: the daemon's `administrative_state`,
-the carrier-level `operational_state`, the kernel `up` flag, `mac`, every `addresses`
+loses each file's final newline. `NetworkdLinks` runs `networkctl list --json=short`, appends each interface's
+`/sys/class/net/<name>/flags` in the same round-trip (the fallback for a release
+such as systemd 249 that omits `Flags`/`FlagsString`), and returns
+`NetworkdLinkInfo` per interface: the daemon's `administrative_state`, the
+carrier-level `operational_state`, the kernel `up` flag, `mac`, every `addresses`
 entry in CIDR form and the matched `network_file`. systemd encodes hardware and
 protocol addresses as octet arrays, so the fact renders them with the standard library.
 `NetworkdConfig` merges `/etc/systemd/networkd.conf` with the sorted
@@ -107,7 +109,17 @@ and `reconfigure_links` off the management interface.
 
 The scripts under
 [`examples/modules/systemd_networkd/`](../examples/modules/systemd_networkd.md) cover
-all four facts and all four operations. They read the project-root `inventory.json`,
-connect for real, and are never run by the offline pytest suite.
+all four facts and all four operations and are supported on the host OS family
+`Ubuntu` only (`SUPPORTED_FAMILIES = ("Ubuntu",)` in the standalone provisioning
+helper). `networkctl` ships in Ubuntu's `systemd` package, so
+`provision_systemd_networkd.py --inventory inventory.json --present True` is an
+explicit no-op that contacts no host; the examples assume the software is present,
+read the inventory file named by `--inventory` (for example `inventory.json`,
+validated with `validate_inventory`), undo their own changes and stop after the dry
+plan with `--check`. Non-Ubuntu hosts are skipped with a visible reason. The
+`network_unit` example writes and removes both a `.network` and a `.link` file (the
+latter never chaining a reload), and the `link_state` example creates a temporary
+dummy link to exercise both `up=True` and `up=False` before removing it. They
+connect for real and are never run by the offline pytest suite.
 
 -->

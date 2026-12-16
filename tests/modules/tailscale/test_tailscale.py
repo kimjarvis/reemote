@@ -94,12 +94,11 @@ INVENTORY = [
         "connection": {"key_path": "~/.ssh/id_ed25519"},
     }
 ]
-# The two scripts the connection-state example's preflight gate lives across:
-# the gate itself and the shared harness that awaits it. ``runpy`` reads them the
-# way a reader runs them -- by path -- and neither opens a connection on import.
+# The connection-state example's preflight gate lives in the script itself;
+# ``runpy`` reads it the way a reader runs it -- by path -- and import opens no
+# connection.
 EXAMPLES_TAILSCALE = Path(__file__).resolve().parents[3] / "examples/modules/tailscale"
 CONNECTION_STATE_EXAMPLE = EXAMPLES_TAILSCALE / "tailscale_ensure_connection_state.py"
-EXAMPLE_COMMON = EXAMPLES_TAILSCALE / "tailscale_example_common.py"
 TWO_HOSTS_INVENTORY = [
     {"host": "node", "family": "Ubuntu", "connection": {}},
     {"host": "peer", "family": "Ubuntu", "connection": {}},
@@ -848,49 +847,58 @@ async def test_preflight_passes_a_node_that_can_reconnect(monkeypatch, state):
     monkeypatch.setitem(
         loaded_globals(program["refuse_interactive_login"]), "gather_fact", fake_gather
     )
-    assert await program["refuse_interactive_login"](INVENTORY) is None
+    assert await program["refuse_interactive_login"](INVENTORY) == {"node": state}
 
 
-async def test_example_hands_the_gate_to_the_harness(monkeypatch):
-    """The wiring is part of the fix: without it, nothing calls the gate."""
+async def test_main_awaits_the_gate_before_the_plan(monkeypatch, tmp_path):
+    """The gate runs after inventory validation and before any dry plan."""
     program = runpy.run_path(str(CONNECTION_STATE_EXAMPLE))
-    passed: dict[str, object] = {}
+    inventory_file = tmp_path / "inventory.json"
+    inventory_file.write_text(json.dumps(TWO_HOSTS_INVENTORY), encoding="utf-8")
 
-    async def fake_run_example(deploy, **kwargs):
-        passed.update(kwargs)
-
-    monkeypatch.setitem(
-        loaded_globals(program["main"]), "run_example", fake_run_example
-    )
-    await program["main"]()
-    assert passed["preflight"] is program["refuse_interactive_login"]
-    assert passed["provision"] is program["provision_tailscale"]
-
-
-async def test_harness_awaits_the_gate_before_the_deploy(monkeypatch):
-    """The gate runs after provisioning (so the CLI exists) and before any phase."""
-    common = runpy.run_path(str(EXAMPLE_COMMON))
-    calls: list[str] = []
-
-    async def provision(inventory):
-        calls.append("provision")
-
-    async def preflight(inventory):
-        assert inventory == INVENTORY
-        calls.append("preflight")
-        raise SystemExit("gated")
+    async def fake_gather(hosts, fact, *args, **kwargs):
+        assert fact is tailscale.TailscaleStatus
+        return {
+            "node": {"backend_state": "NeedsLogin"},
+            "peer": {"backend_state": "Running"},
+        }
 
     async def never_run(*args, **kwargs):
-        raise AssertionError("the deploy must not start once the gate refuses")
+        raise AssertionError("the plan must not run once the gate refuses")
 
-    namespace = loaded_globals(common["run_example"])
-    monkeypatch.setitem(namespace, "load_inventory", lambda: INVENTORY)
+    namespace = loaded_globals(program["main"])
+    monkeypatch.setitem(namespace, "gather_fact", fake_gather)
     monkeypatch.setitem(namespace, "run", never_run)
-    with pytest.raises(SystemExit, match="gated"):
-        await common["run_example"](
-            lambda host: iter(()), provision=provision, preflight=preflight
-        )
-    assert calls == ["provision", "preflight"]
+    with pytest.raises(SystemExit) as refusal:
+        await program["main"](["--inventory", str(inventory_file), "--check"])
+
+    message = str(refusal.value)
+    assert "NeedsLogin" in message
+    assert "node" in message
+    assert "peer" not in message
+    assert "tailscale_ensure_authenticated.py" in message
+
+
+async def test_main_check_stops_after_the_plan(monkeypatch, tmp_path):
+    """``--check`` gathers the gate and dry plan, then returns without applying."""
+    program = runpy.run_path(str(CONNECTION_STATE_EXAMPLE))
+    inventory_file = tmp_path / "inventory.json"
+    inventory_file.write_text(json.dumps(INVENTORY), encoding="utf-8")
+    calls: list[bool] = []
+
+    async def fake_gather(hosts, fact, *args, **kwargs):
+        return {host.name: {"backend_state": "Running"} for host in hosts}
+
+    async def fake_run(inventory, deploy, *, dry=False, **kwargs):
+        calls.append(dry)
+        assert dry is True
+        return {"node": []}, None, []
+
+    namespace = loaded_globals(program["main"])
+    monkeypatch.setitem(namespace, "gather_fact", fake_gather)
+    monkeypatch.setitem(namespace, "run", fake_run)
+    assert await program["main"](["--inventory", str(inventory_file), "--check"]) is None
+    assert calls == [True]
 
 
 # --- configure_ip_forwarding --------------------------------------------------

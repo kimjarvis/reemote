@@ -877,16 +877,19 @@ separately plannable step.
 
 ## Example
 
-The read-only fact-gathering scripts `apt_apt_autoremovable.py`,
-`apt_apt_held_packages.py`, `apt_apt_keys.py`, `apt_apt_packages.py`,
-`apt_apt_policy.py`, `apt_apt_sources.py`, `apt_apt_update_stamp.py`,
-`apt_apt_upgradable.py` and
+The read-only fact-gathering scripts `apt_apt_autoclean_pending.py`,
+`apt_apt_autoremovable.py`, `apt_apt_broken_dependencies.py`,
+`apt_apt_broken_packages.py`, `apt_apt_held_packages.py`, `apt_apt_keys.py`,
+`apt_apt_packages.py`, `apt_apt_policy.py`, `apt_apt_sources.py`,
+`apt_apt_sources_file.py`, `apt_apt_update_stamp.py`,
+`apt_apt_upgradable.py`, `apt_deb_package.py` and
 `apt_simulate_operation_will_change.py`
 under
 [`examples/modules/apt/`](../examples/modules/apt.md) gather
-`AptAutoremovable`, `AptHeldPackages`, `AptKeys`, `AptPackages`,
-`AptPolicy`, `AptSources`, `AptUpdateStamp`, `AptUpgradable` and
-`SimulateOperationWillChange`
+`AptAutocleanPending`, `AptAutoremovable`, `AptBrokenDependencies`,
+`AptBrokenPackages`, `AptHeldPackages`, `AptKeys`, `AptPackages`,
+`AptPolicy`, `AptSources`, `AptSourcesFile`, `AptUpdateStamp`,
+`AptUpgradable`, `DebPackage` and `SimulateOperationWillChange`
 on an inventory of Ubuntu hosts with
 [`gather_fact`][reemote.drivers.gather_fact] and print each host's result
 as JSON.
@@ -896,7 +899,10 @@ installs a `.deb` already on the host with version idempotence, yielding the
 same request twice so the second is a guaranteed no-op in the apply phase.
 Both requests carry `update_cache=True` (issue #54), so the first also refreshes
 the index after the install passes and the second queues neither install nor
-refresh.
+refresh. A cleanup deploy in a `finally` then removes any staged `.deb` and,
+when a pre-run `AptPackages` snapshot shows `bat` was not installed before
+the run, uninstalls `bat` again (`present=False` with the same `package`
+hint), so pre-existing package state is preserved.
 The `apt_dist_upgrade.py` and `apt_auto_remove.py` scripts demonstrate the
 upgrade-then-cleanup pair the same way — each yields its request twice to
 show simulation-gated idempotence. The `apt_key.py` script demonstrates
@@ -904,20 +910,29 @@ show simulation-gated idempotence. The `apt_key.py` script demonstrates
 `/etc/apt/keyrings/reemote-demo.gpg`, unprivileged spool transfer plus
 elevated install in one request, and pins the vendor key's `keyid` (issue
 #53) so yielding the same request twice makes the second a guaranteed
-no-op in the apply phase. The `apt_mark.py` script demonstrates
+no-op in the apply phase; a cleanup deploy in a `finally` removes
+`/etc/apt/keyrings/reemote-demo.gpg` again with `files.file`
+(`present=False`). The `apt_mark.py` script demonstrates
 `apt.mark`: it holds the baseline packages back from upgrades with
 `apt-mark hold`, yielding the same request twice so the second is a
-guaranteed no-op in the apply phase. The `apt_packages.py` script demonstrates
+guaranteed no-op in the apply phase; a pre-run `AptHeldPackages` snapshot
+limits the closing release request to the holds this example added, leaving
+pre-existing holds in place. The `apt_packages.py` script demonstrates
 `apt.packages`: it installs packages by name with version-pin
 idempotence (exact or wildcard), yielding the same request twice so the second is a guaranteed
-no-op in the apply phase. The `apt_ppa.py` script demonstrates `apt.ppa`:
+no-op in the apply phase, then yields the removal direction (`present=False`)
+twice as well for the packages that were absent from a pre-run `AptPackages`
+snapshot, and repeats that removal in a `finally` cleanup as a safety net,
+leaving pre-existing packages in place. The `apt_ppa.py` script demonstrates `apt.ppa`:
 it adds the deadsnakes Python PPA — which publishes a `Release` for every
-supported Ubuntu codename — with `apt-add-repository` under `sudo`, after one
-leading `apt.packages` request for `software-properties-common`, the package
-owning that binary (`apt.ppa` runs it but never installs it), yielding the
-same request twice so the second is a guaranteed no-op in the apply phase
+supported Ubuntu codename — with `apt-add-repository` under `sudo`, yielding
+the same request twice so the second is a guaranteed no-op in the apply phase
 (the operation is idempotent on `AptSources`), then removes it again so the
-example leaves the host's sources as it found them. The `apt_repo.py` script demonstrates `apt.repo`:
+example leaves the host's sources as it found them. It assumes
+`software-properties-common`, the package owning `apt-add-repository`
+(`apt.ppa` runs it but never installs it), is already present from the
+standalone `provision_apt.py --inventory inventory.json --present True`
+helper. The `apt_repo.py` script demonstrates `apt.repo`:
 it rewrites the Canonical partner repository line into its own
 `sources.list.d` file — unprivileged spool transfer plus elevated install
 in one request — yielding the same request twice so the second is a
@@ -932,14 +947,14 @@ unprivileged spool transfer plus elevated install — yielding the same
 request twice so the second is a guaranteed no-op in the apply phase, then
 removing the file and the managed keyring again so the example leaves the
 host's sources as it found them. The `apt_update.py`
-script demonstrates `apt.update`: it refreshes the package lists under
-`sudo` — a single request, since the operation is non-idempotent by
-default and has no state for a second request to converge on (a
-`cache_valid_time=N` gate would make it idempotent within a window, but
-the example keeps the always-update shape). The `apt_upgrade.py` script
-demonstrates `apt.upgrade`: it upgrades all packages gated by the dry-run
-simulation, yielding the same request twice to show simulation-gated
-idempotence. All twelve are rendered on the
+script demonstrates `apt.update`: it yields the always-update request
+first, then a second request with `cache_valid_time=300`, so the apply
+phase's first update touches `/var/lib/apt/periodic/update-success-stamp` and
+the second sees a fresh stamp and skips with no change, while the prepare
+phase compares both against the pre-deployment stamp. The `apt_upgrade.py`
+script demonstrates `apt.upgrade`: it upgrades all packages gated by the
+dry-run simulation, yielding the same request twice to show simulation-gated
+idempotence. All fifteen are rendered on the
 [apt examples page](../examples/modules/apt.md).
 
 --->

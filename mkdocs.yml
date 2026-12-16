@@ -89,7 +89,6 @@ plugins:
             - examples/modules/ufw
             - examples/modules/uv
             - examples/modules/wireguard
-            - examples/modules/zabbix
             - examples/modules/zfs
             - examples/actions
             - examples/demonstrations/composition
@@ -202,7 +201,6 @@ nav:
             - quadlet: modules/quadlet.md
           - Monitoring:
             - fluent_bit: modules/fluent_bit.md
-            - zabbix: modules/zabbix.md
       - Connectors:
           - docker: connectors/docker.md
           - ssh: connectors/ssh.md
@@ -259,7 +257,6 @@ nav:
             - rabbitmq: roles/rabbitmq.md
             - containerd: roles/containerd.md
             - datadog: roles/datadog.md
-            - zabbix_agent: roles/zabbix_agent.md
             - kibana: roles/kibana.md
             - elasticsearch: roles/elasticsearch.md
             - solr: roles/solr.md
@@ -385,7 +382,6 @@ nav:
           - ufw: examples/modules/ufw.md
           - uv: examples/modules/uv.md
           - wireguard: examples/modules/wireguard.md
-          - zabbix: examples/modules/zabbix.md
           - zfs: examples/modules/zfs.md
       - Demonstrations:
           - Actions: examples/actions.md

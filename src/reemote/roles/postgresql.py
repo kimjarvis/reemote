@@ -87,8 +87,8 @@
 # * **Debian and Archlinux are out of scope the way Fedora and Amazon already
 #   were**: ``vars/Debian-9..13.yml`` selects a ``postgresql@<version>-main`` unit
 #   and ``setup-Archlinux.yml`` another package set, and an ``"Ubuntu"``-family host
-#   reporting either raises at the barrier instead of guessing (the
-#   ``zabbix_agent`` precedent: this project's Ubuntu family means Ubuntu).
+#   reporting either raises at the barrier instead of guessing (this
+#   project's Ubuntu family means Ubuntu).
 # * ``initdb`` stays in pass A as ``act(Shell, command="sudo -u <user> <initdb>",
 #   sudo=True)``: the elevation to root comes from the inventory and the drop to
 #   ``postgres`` is inside the command. It has to sit between :func:`initialize`

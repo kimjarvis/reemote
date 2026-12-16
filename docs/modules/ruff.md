@@ -56,3 +56,25 @@ exit status 1 for findings is accepted by both diagnostic facts.
 
 All path, rule-selection, and configuration arguments are shell-quoted. Use
 `cwd` to resolve relative paths on the remote host.
+
+## Recommended installation by OS family
+
+Ruff is supported on Ubuntu, RedHat (RHEL and RHEL-based distributions) and
+Alpine. Astral's official standalone installer
+(`curl -LsSf https://astral.sh/ruff/install.sh | sh`) and `uv` / `pipx` / `pip`
+work across all three families and keep the release current; the operating
+system repositories lag behind upstream.
+
+* **Ubuntu** — use the standalone installer or `uv` / `pipx` / `pip`; Ubuntu
+  publishes no official apt repository for Ruff, and snap or a third-party apt
+  repository are alternatives.
+* **RedHat** (RHEL / AlmaLinux / Rocky / CentOS Stream) — use the standalone
+  installer or `uv` / `pipx` / `pip`; there is no official dnf/yum Ruff package,
+  and snap is an alternative where snapd is enabled.
+* **Alpine** — `apk add ruff` from the `community` repository (musl target), or
+  the standalone installer / `uv` / `pipx` / `pip` for the latest upstream
+  release.
+
+Ruff is a development quality tool rather than a runtime service: it is useful
+on development machines, build hosts and CI runners, while minimal production
+images often need not carry it unless they run linting or formatting checks.

@@ -7,15 +7,16 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, none of them guarded by a ``when`` predicate, so every host in
-   the inventory runs the same two requests.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+   the inventory runs the same requests.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 ``gpg.refresh_keys`` is the gpg namespace's only keyserver touchpoint
 (``gpg.key`` deliberately dropped its ``keyserver`` install). One
@@ -23,40 +24,40 @@ application drives reemote's two-phase execution model end to end over a
 requested key ids appended (``0x`` prefixes accepted), or no ids to
 refresh every key in the *executing user's* keychain. The ids ride as a
 module-level *tuple* -- ``OperationRequest`` kwargs must stay hashable,
-so a list would be rejected by ``op()``. The request is elevated here --
-``sudo`` on the Ubuntu and RedHat hosts, ``doas`` on Alpine -- to refresh
-root's keychain.
+so a list would be rejected by ``op()``.
 
 The operation is stateless/non-idempotent: whether a keyserver holds an
 update is unknowable without contacting it, so the refresh always runs
-and always reports a change -- both requests below stay changed even in
-the apply log.
+and always reports a change -- every request below stays changed even in
+the apply log. Every request is unprivileged and acts on the *login user's*
+keychain, the same keychain the ``GpgKeys`` fact probe reads.
 
-**This example runs against the shared demo hosts and is harmless
-there**: the key id below is absent from every demo host's root
-keychain, so gpg refreshes nothing and exits 0 without waiting on a
-keyserver. Point the id (or an empty tuple for every key) at real keys
-and run it when you actually want the refresh -- unreachable keyservers
-surface as ``CommandError``.
+The deploy covers both forms: the same key id refreshed twice (keyids
+supplied, ``0x`` prefix accepted), then a refresh with no keyids at all,
+which asks gpg to refresh every key in the keychain.
 
-No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
-one -- so plan and log show a line per host instead of a
-``[skipped: when guard ...]`` one. What differs per family is the escalator:
-the Alpine demo host ships no ``sudo`` binary at all, so its elevated refresh
-command needs the driver's passwordless ``doas -n``, while the Ubuntu and
-RedHat hosts elevate through ``sudo``; the deploy reads the choice from the
-host's static ``family``. gpg is not part of the Alpine base image, so
-``main`` first awaits ``provision_gpg`` from the sibling ``provision_gpg.py``,
-which installs the family's own package (``gnupg`` via ``apt.packages``,
-``gnupg2`` via ``dnf.packages``, ``gnupg`` via ``apk.packages``) idempotently
--- without it the refresh command would die with ``CommandNotFoundError`` on
-that host. The inventory is read from ``inventory.json`` in the current
-working directory; edit it there to target your machines.
+**This example is harmless on the shared demo hosts**: the key id below is
+absent from every demo host's login keychain, so gpg refreshes nothing and
+exits 0 without waiting on a keyserver; an empty keychain likewise makes
+the no-keyid refresh a no-op. Point the id (or the empty request) at real
+keys and run it when you actually want the refresh -- unreachable
+keyservers surface as ``CommandError``.
+
+No request carries a ``when`` guard: the deploy runs on every host the
+inventory holds -- the Alpine hosts, both RedHat hosts and the Ubuntu hosts --
+so plan and log show a line per host instead of a
+``[skipped: when guard ...]`` one.
+
+This example assumes gpg is already provisioned on every host: run the
+standalone ``provision_gpg.py --inventory inventory.json --present True``
+first. It does not provision gpg itself -- it only imports the shared
+``inventory_parser`` utility from the helper. The operation creates no
+example artifacts of its own (it only refreshes gpg's keyserver metadata),
+so there is no cleanup deploy.
 
 Run it with::
 
-    uv run python examples/modules/gpg/gpg_refresh_keys.py
+    uv run python examples/modules/gpg/gpg_refresh_keys.py --inventory inventory.json
 """
 
 import asyncio
@@ -86,71 +87,50 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_gpg import provision_gpg
+from provision_gpg import inventory_parser
 
 # The keys to refresh, as a tuple: OperationRequest kwargs must stay
-# hashable (a list would raise UnhashableArgumentError). The Docker CE
-# release key's long id is a realistic stand-in.
-KEYIDS = ("8D81803C0EBFCD88",)
-
-def is_alpine(host: Host) -> bool:
-    """Whether the host escalates with ``doas`` rather than ``sudo``.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, so both deploy phases
-    reach the same decision and the determinism guard holds. It is *not* a
-    ``when`` guard -- no request is skipped on any host -- but the escalator
-    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
-    elevated gpg commands need the driver's passwordless ``doas -n``, while
-    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
-    ``gpg`` there in the first place is picked the same way, per family, in
-    ``provision_gpg.py``.
-    """
-    return host.family == "Alpine"
+# hashable (a list would raise UnhashableArgumentError). The id is absent
+# from the demo keychains, so gpg exits 0 without contacting a keyserver.
+KEYIDS = ("0x0EBFCD88",)
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Refresh the demo key from the keyservers, twice.
+    """Refresh one named key twice, then refresh every key in the keychain.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
-    The refresh is stateless, so both requests contact the keyservers --
-    the second is not a no-op even though the first just refreshed.
-
-    Reaching root's keychain needs elevation -- with ``doas`` on Alpine
-    and ``sudo`` on the other two families, read from the host's static
-    ``family`` above.
+    The refresh is stateless, so every request reports a change -- the
+    repeat is not a no-op even though the first just refreshed. All requests
+    are unprivileged: they act on the login user's keychain.
     """
-    doas = is_alpine(host)
     yield op(
         gpg.refresh_keys,
-        name="Refresh demo GPG key",
+        name="Refresh named demo GPG key",
         keyids=KEYIDS,
-        sudo=not doas,
-        doas=doas,
     )
     yield op(
         gpg.refresh_keys,
-        name="Refresh demo GPG key (again)",
+        name="Refresh named demo GPG key (again, stateless)",
         keyids=KEYIDS,
-        sudo=not doas,
-        doas=doas,
+    )
+    yield op(
+        gpg.refresh_keys,
+        name="Refresh every key in the login keychain",
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install gpg on every host of the three families before anything
-        # below reads or mutates gpg state, so the example runs even on the
-        # Alpine host, whose base image ships no gpg (see provision_gpg.py).
-        print("\n== Provisioning gpg (provision_gpg.py) ==")
-        await provision_gpg(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -158,6 +138,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)

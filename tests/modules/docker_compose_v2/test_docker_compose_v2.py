@@ -560,11 +560,10 @@ async def test_service_exec_shell_and_argv():
         user="app",
         workdir="/srv/app",
         env_vars=(("STAGE", "prod"),),
-        tty=True,
     )
     _, commands = await materialize(SimulatedHost(name="h"), request)
     assert commands[0].shell() == (
-        "docker compose --project-directory /srv/app run --rm --no-deps --tty "
+        "docker compose --project-directory /srv/app run --rm --no-deps "
         "--user app --workdir /srv/app --env STAGE=prod web "
         "sh -c 'echo ready && touch /tmp/ready'"
     )
@@ -578,16 +577,40 @@ async def test_service_exec_shell_and_argv():
         service="web",
         command=("touch", "/tmp/a file"),
         no_deps=False,
-        privileged=True,
     )
     _, commands = await materialize(SimulatedHost(name="h"), request)
-    assert commands[0].shell().endswith(
-        "run --rm --privileged web touch '/tmp/a file'"
-    )
+    assert commands[0].shell().endswith("run --rm web touch '/tmp/a file'")
     with pytest.raises(OperationError):
         await materialize(
             SimulatedHost(name="h"),
             op(docker_compose_v2.service_exec, project_directory="/srv/app", service="web", command=()),
+        )
+
+
+@pytest.mark.parametrize(
+    "unsupported",
+    [
+        {"privileged": True},
+        {"privileged": False},
+        {"tty": True},
+        {"tty": False},
+        {"privileged": True, "tty": True},
+    ],
+)
+async def test_service_exec_rejects_privileged_and_tty(unsupported):
+    with pytest.raises(
+        OperationError,
+        match="does not support the privileged or tty options",
+    ):
+        await materialize(
+            SimulatedHost(name="h"),
+            op(
+                docker_compose_v2.service_exec,
+                project_directory="/srv/app",
+                service="web",
+                command="true",
+                **unsupported,
+            ),
         )
 
 
