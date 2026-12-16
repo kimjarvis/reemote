@@ -91,11 +91,11 @@ host has no ``sudo`` installed at all -- ``sudo sh -c`` would die with
 ``sh: sudo: not found`` (exit 127). ``doas`` is passwordless here: reemote
 always runs ``doas -n``, which fails rather than prompts, so the host must
 grant the login user a ``permit nopass`` rule in ``/etc/doas.conf`` (see
-``examples/demonstrations/privilege/privilege_doas.py``); without one the
+``examples/core/privilege/privilege_doas.py``); without one the
 driver raises ``PrivilegeError``.
 
 Every request also carries ``when=is_alpine``, the declarative eligibility
-guard (see ``examples/demonstrations/composition/composed_when_guard.py``). Two rules
+guard (see ``examples/core/composition/composed_when_guard.py``). Two rules
 make it deterministic: the predicate reads only **static** inventory data --
 ``host.family``, set by the ``"family"`` key of the inventory entry -- never a
 mutable fact, and it is a stable module-level function, so the prepare and

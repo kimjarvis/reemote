@@ -44,7 +44,7 @@ so no manual ``aclose`` is needed here.
 
 Run it with::
 
-    uv run python examples/actions/action_script.py
+    uv run python examples/core/actions/action_script.py
 """
 
 import asyncio

@@ -60,11 +60,12 @@ families in the log. ``daemon_reload=True`` rides the systemd request because
 ``SystemdNeedDaemonReload``, so a host whose unit files are unchanged plans no
 reload at all.
 
-**Provisioning.** The example installs its own prerequisite:
-``provision_web_server`` from ``provision_server.py`` puts ``nginx`` on the
-Ubuntu and Alpine hosts and ``httpd`` on the RedHat ones (one of which arrives
-with no web server at all), so there is always a unit to start and a LAN address
-that really accepts the connection.
+**Prerequisite.** This example assumes the supporting software is already
+present: run the standalone ``provision_server.py --inventory inventory.json
+--present True`` first. It puts ``nginx`` on the Ubuntu and Alpine hosts and
+``httpd`` on the RedHat ones (one of which arrives with no web server at all),
+so there is always a unit to start and a LAN address that really accepts the
+connection. The example does not provision it itself.
 
 The wait reads no facts and is always planned as a change -- whether the
 endpoint is *already* reachable is discovered by the driver's poll loop, never at
@@ -94,12 +95,17 @@ and ``nginx`` for the other two -- the probe tool the fact picks for itself, and
 the escalator, since the Alpine demo host ships no ``sudo`` binary. All of it
 reads static data, never a mutable fact, so both deploy phases decide alike.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The run is self-restoring: a cleanup deploy in a ``finally`` stops and
+disables the web server unit the deploy started, so the shared hosts come back
+as the sweep found them. ``--check`` (``-c``) stops after the read-only dry
+plan and skips the cleanup because nothing is applied.
+
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_wait_host.py
+    uv run python examples/modules/server/server_wait_host.py --inventory inventory.json
 """
 
 import asyncio
@@ -132,7 +138,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_server import provision_web_server
+from provision_server import inventory_parser
 
 # The port each web server listens on. Every demo host binds it to all
 # interfaces, so the LAN address below really does answer.
@@ -155,10 +161,10 @@ def is_alpine(host: Host) -> bool:
 
 
 def web_server_unit(host: Host) -> str:
-    """The web server this family installs and runs (static data only).
+    """The web server this family manages and runs (static data only).
 
     ``httpd`` on the RHEL-family hosts, ``nginx`` on the Ubuntu and Alpine
-    ones -- the units ``provision_web_server`` puts on the box.
+    ones -- the units ``provision_server.py`` installs.
     ``host.family`` is inventory data, so the name is the same value in both
     deploy phases.
     """
@@ -224,17 +230,46 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the web server unit the deploy started.
 
-        # Install the family's web server first, so the service request below has
-        # a unit to start and the LAN address has something to accept.
-        print("\n== Provisioning the web server (provision_server.py) ==")
-        await provision_web_server(inventory)
+    One request per host, using the same family branch as ``deploy``; the
+    service operation is idempotent, so a unit already stopped and disabled
+    plans no change.
+    """
+    doas = is_alpine(host)
+    unit = web_server_unit(host)
+    if doas:
+        yield op(
+            openrc.service,
+            name="Stop the web server",
+            service=unit,
+            running=False,
+            enabled=False,
+            doas=True,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Stop the web server",
+            service=unit,
+            running=False,
+            enabled=False,
+            daemon_reload=True,
+            sudo=True,
+        )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The unit state is still gathered over SSH
         # (read-only) so the plan reflects each host's real pre-deployment
@@ -245,14 +280,32 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Step 1 starts
-        # and enables the unit where it differs; step 2 probes each host's
-        # endpoint until its LAN address accepts a TCP connection (or raises
-        # WaitTimeoutError after 60s).
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Step 1
+            # starts and enables the unit where it differs; step 2 probes each
+            # host's endpoint until its LAN address accepts a TCP connection (or
+            # raises WaitTimeoutError after 60s).
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Stop and disable the web server whatever happened above -- the
+            # shared hosts must come back as the sweep found them. A cleanup
+            # failure must not replace the deploy's own error: print it and
+            # exit non-zero only when the deploy itself succeeded.
+            print("\n== Stopping the web server ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

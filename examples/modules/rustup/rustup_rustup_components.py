@@ -6,24 +6,24 @@
 This is a *usage* example, not part of the library. Like the sibling
 ``rustup_rustup_targets.py``, it reads a single **fact** directly over the
 *real SSH transport* (asyncssh) instead of driving the two-phase execution
-model -- the target hosts are not hard-coded: the inventory comes from
-``inventory.json`` in the current working directory:
+model -- the target hosts are not hard-coded: the inventory comes from the file
+named by ``--inventory`` (for example ``inventory.json``):
 
-1. Read ``inventory.json`` from the current working directory and parse it as
-   JSON -- an inventory is just a list of dictionaries, which is exactly what
-   JSON expresses -- then validate it up front with ``validate_inventory`` so a
+1. Read the inventory file named by ``--inventory`` and parse it as JSON -- an
+   inventory is just a list of dictionaries, which is exactly what JSON
+   expresses -- then validate it up front with ``validate_inventory`` so a
    malformed file fails with an ``InventoryError`` naming the offending entry,
    *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
 3. Gather on every one of them, with no ``when`` predicate filtering the host
-   list: the three families the shared ``inventory.json`` holds --
-   ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` -- each ship a rustup the helper
-   below can install. A family-only guard would be the wrong shape for this
-   module: the fact command is the same ``rustup component list --installed``
-   everywhere, so the read is not per-family work but one fan-out over the whole
-   inventory, and every host is connected and printed.
+   list: the three families the supplied inventory holds -- ``"Alpine"``,
+   ``"Ubuntu"`` and ``"RedHat"`` -- are all supported by the provisioning
+   helper. A family-only guard would be the wrong shape for this module: the
+   fact command is the same ``rustup component list --installed`` everywhere, so
+   the read is not per-family work but one fan-out over the whole inventory,
+   and every host is connected and printed.
 4. Gather ``RustupComponents`` on those hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out across
    the inventory with ``asyncio.gather``, forwards the ``"stable"`` toolchain
@@ -51,22 +51,25 @@ raises ``CommandNotFoundError`` (a ``CommandError``). A toolchain that is not
 *installed* -- stable on a freshly provisioned host, as here -- is different:
 rustup prints its error on stderr and exits 1, the unchecked fact read
 tolerates that as empty output, and the answer is the honest ``[]`` (the
-design's ``default = list``). This script still provisions the toolchain
-manager first, awaiting ``provision_rustup`` from the sibling
-``provision_rustup.py`` -- an idempotent install of each family's own rustup: the
-``rustup`` deb through ``apt.packages`` on Ubuntu, upstream's static installer
-placed at ``/usr/local/bin/rustup`` by an elevated ``Shell`` step on Enterprise
-Linux, which ships no rustup RPM in any repository, and the ``rustup`` apk plus
-the ``rustup-init`` symlink that turns it into a ``rustup`` on Alpine -- so the
-read runs against a real ``rustup`` on every host.
+design's ``default = list``). This example assumes rustup is already
+provisioned on every host: run the standalone ``provision_rustup.py --inventory
+inventory.json --present True`` first. It does not provision rustup itself -- it
+only imports the shared ``inventory_parser`` utility from the helper -- and it
+leaves the supporting software installed. The helper installs each family's own
+rustup: the ``rustup`` deb through ``apt.packages`` on Ubuntu 24.04+, upstream's
+static installer placed at ``/usr/local/bin/rustup`` by an elevated ``Shell``
+step on Enterprise Linux and older Ubuntu, and the ``rustup`` apk plus the
+``rustup-init`` symlink that turns it into a ``rustup`` on Alpine -- so the read
+runs against a real ``rustup`` on every host.
 
-Every host's connection is closed with ``aclose`` once the facts are gathered.
-``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
-by ``asyncio.run``.
+This gather is read-only and changes nothing on the hosts. Every host's
+connection is closed with ``aclose`` once the facts are gathered. ``gather_fact``
+and ``process`` are coroutines, so ``main`` is async and driven by
+``asyncio.run``.
 
 Run it with::
 
-    uv run python examples/modules/rustup/rustup_rustup_components.py
+    uv run python examples/modules/rustup/rustup_rustup_components.py --inventory inventory.json
 """
 
 import asyncio
@@ -91,23 +94,18 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_rustup import provision_rustup
+from provision_rustup import inventory_parser
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install the rustup toolchain manager on every host of the three
-        # families before the fact is gathered, so the example reads against a
-        # real ``rustup`` and the bare fact command never exits 127 (see
-        # provision_rustup.py).
-        print("\n== Provisioning rustup (provision_rustup.py) ==")
-        await provision_rustup(inventory)
 
         # Materialize every inventory entry up front: nothing is filtered out,
         # so each family's host is connected and gets its own listing.
@@ -132,8 +130,8 @@ async def main() -> None:
         # rejected sudo credential as a typed error whose message already names
         # the host -- and a missing rustup too: the fact command is bare, so a
         # 127 exit surfaces as ``CommandNotFoundError``, a ``CommandError``
-        # subclass caught here (it only reaches this if provisioning failed).
-        # Print that message -- no traceback -- and exit non-zero.
+        # subclass caught here. Print that message -- no traceback -- and exit
+        # non-zero.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

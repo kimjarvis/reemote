@@ -41,7 +41,7 @@ needed here.
 
 Run it with::
 
-    uv run python examples/actions/action_shell.py
+    uv run python examples/core/actions/action_shell.py
 """
 
 import asyncio

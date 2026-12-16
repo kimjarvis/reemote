@@ -15,7 +15,9 @@ The read-only fact-gathering examples (`server_arch.py`, reading `Arch`,
 `server_groups.py`, reading `Groups`,
 `server_has_gui.py`, reading `HasGui`, `server_home.py`, reading `Home`
 for the login user and for `root`, `server_hostname.py`, reading
-`Hostname`, `server_init_system.py`, reading `InitSystem`,
+`Hostname`, `server_http_endpoint.py`, reading `HttpEndpoint` for the
+local web page and a closed port (with the `EndpointReady` predicate),
+`server_init_system.py`, reading `InitSystem`,
 `server_kernel.py`, reading `Kernel`,
 `server_kernel_modules.py`, reading `KernelModules`,
 `server_kernel_version.py`, reading `KernelVersion`,
@@ -30,6 +32,8 @@ for the login user and for `root`, `server_hostname.py`, reading
 `server_processes.py`, reading `Processes`,
 `server_python_version.py`, reading `PythonVersion` for the default
 `python3` interpreter,
+`server_tcp_endpoint.py`, reading `TcpEndpoint` for an open SSH port and a
+closed one (with the `is_reachable` predicate),
 `server_timezone.py`, reading `Timezone`,
 `server_uptime.py`, reading `Uptime`,
 `server_user.py`, reading `User`,
@@ -41,21 +45,37 @@ the operation examples in
 fact, and the facts themselves are documented on the
 [`server` module page](../../modules/server.md).
 
-`server_lsb_release.py` and `server_locales.py` first install their
-prerequisite: the Alpine base image carries neither `lsb_release` nor a
-`locale` binary, and the RedHat hosts ship no `lsb_release` and no French
-locale data, so both await `provision_server_tools` from the sibling
-`provision_server.py`. That helper groups the inventory by `family` and runs
-each family's own install — the `lsb-release` deb through `apt.packages`,
-`lsb-release-minimal` plus `musl-locales` and `curl` through `apk.packages` on
-Alpine, and on Enterprise Linux two `dnf.packages` requests with a read-only
-probe between them. The lsb RPM is an EPEL one there, and a bare EL host enables
-no `epel` repository out of the box, so `epel-release` installs as its own
-request ahead of the tools — the ordering the `ufw` examples use for their
-EPEL-only firewall and the `repo_epel` role uses in its first wave, since one
-dnf transaction cannot see the repository file that transaction installs. That
-release name needs no per-major spelling either: it resolves from the
-distribution's own extras repository on both majors
+`provision_server.py` is the standalone prerequisite and teardown program
+beside the examples. It takes a required `-i`/`--inventory` (help
+`"inventory file"`, an existing regular file, no default) and a required
+`-p`/`--present` boolean: `--present True` installs the supporting software the
+examples assume — the per-family owner of `lsb_release` and the French locale
+data (`lsb-release`, `locales`, `glibc-langpack-fr`, `lsb-release-minimal` and
+`musl-locales`), `curl` and `kmod`, the `/etc/locale.gen` seed on the RedHat
+and Alpine hosts, the web server (`httpd` on RedHat, `nginx` on Ubuntu and
+Alpine) and the mount-example storage (the `/data` and `/scratch` directories
+plus the `/dev/reemote-data` loop-backed image, `xfs` on RedHat and `ext4`
+elsewhere). Before installing, a preflight reads each family's
+installed-packages fact, any existing marker and the locale/mount path facts,
+and a marker deploy writes `/var/lib/reemote-server-provisioned` on each host
+with the delta — the packages and resources that were absent — before any
+install runs. `--present False` reverses only that recorded delta: it unmounts
+and detaches only marked example storage, removes only marked mount-point
+directories and a marked `/etc/locale.gen` seed, and purges only the recorded
+packages; packages, files and mounts the image already carried (including
+base-image `curl` and `kmod`, or Ubuntu's pre-existing `nginx`) are left alone,
+the marker is deleted last, and a host with no marker has nothing to reverse.
+Provisioning groups the inventory by `family` and runs each
+family's own install — the `lsb-release` deb through `apt.packages`,
+`lsb-release-minimal` plus `musl-locales`, `curl`, `kmod` and `nginx` through
+`apk.packages` on Alpine, and on Enterprise Linux two `dnf.packages` requests
+with a read-only probe between them. The lsb RPM is an EPEL one there, and a
+bare EL host enables no `epel` repository out of the box, so `epel-release`
+installs as its own request ahead of the tools — the ordering the `ufw`
+examples use for their EPEL-only firewall and the `repo_epel` role uses in its
+first wave, since one dnf transaction cannot see the repository file that
+transaction installs. That release name needs no per-major spelling either: it
+resolves from the distribution's own extras repository on both majors
 (`extras-common` on CentOS Stream 9, and on AlmaLinux 10 a virtual provide of
 `epel-release-almalinux-altarch` that `dnf.packages` matches through its provides
 lookup, issue #76). The tool request then names whichever spelling of the
@@ -64,27 +84,30 @@ asked of the host with `dnf repoquery` instead of the major version being
 pinned, because EL9 and EL10 both carry the EPEL RPM as literally
 `lsb_release` while the older Fedora name was `redhat-lsb-core` — a name that
 exists in neither demo host's repositories (`dnf install redhat-lsb-core` reports
-`No match for argument` on the Enterprise Linux 10 one). So
-`lsb_release -ca` and `locale -a` exist everywhere before the gather
-fans out. Every install is idempotent, a converged host plans nothing (an
-enabled EPEL and an installed tool both re-plan empty), and the read never hits
-the missing-command path.
+`No match for argument` on the Enterprise Linux 10 one). Every install is
+idempotent and every removal is fact-gated, so a converged host plans nothing.
+The example scripts assume the supporting software is already present and never
+call `provision_server`; they import only utility functions (`inventory_parser`,
+`DEVICE_LINK`, `filesystem_for`) from it and read the inventory named by their
+required `--inventory`. The read-only fact scripts have no `--check`; every
+example that runs a dry plan and then an apply run takes `-c`/`--check`, which
+stops after the read-only plan and skips the cleanup.
 
-No script in this namespace carries a family guard: no `when=` keyword on a
-request, no host-list filter before a `gather_fact` fan-out, and no
-`== Skipped (when guard …) ==` line in any run — all four hosts of the shared
-project-root `inventory.json` (`alpine`, `web1`, `web2`, `ubuntu`) are
-contacted by every script. What differs by family is decided from *static*
-inventory data (`host.family`, or the `"family"` key of an entry before any host
-is materialized), never from a mutable fact, so both phases reach the same
-decision and the determinism guard holds. Three things are chosen that way: the
-escalator (`sudo=not doas, doas=doas` — the Alpine demo host ships no `sudo`
-binary at all, so its elevated commands ride the driver's passwordless
-`doas -n`), the init system (`systemd.service` versus `openrc.service`), and the
-names the distros spell differently — package, kernel module, daemon and unit,
-filesystem type, locale and login shell. The per-family tables all live in the
-script itself or in `provision_server.py`, which is also runnable on its own to
-bring the demo hosts to the state the examples expect.
+No example script in this namespace carries a family guard: no `when=` keyword
+on a request, no host-list filter before a `gather_fact` fan-out, and no
+`== Skipped (when guard …) ==` line in any run — every host of the inventory
+named by `--inventory` (e.g. `inventory.json`) is contacted by every script.
+What differs by family is decided from *static* inventory data (`host.family`,
+or the `"family"` key of an entry before any host is materialized), never from
+a mutable fact, so both phases reach the same decision and the determinism
+guard holds. Four things are chosen that way: the escalator (`sudo=not doas,
+doas=doas` — the Alpine demo host ships no `sudo` binary at all, so its
+elevated commands ride the driver's passwordless `doas -n`), the init system
+(`systemd.service` versus `openrc.service`), the web-server unit (`httpd` on
+RedHat, `nginx` on Ubuntu and Alpine), and the names the distros spell
+differently — package, kernel module, daemon and unit, filesystem type, locale
+and login shell. The per-family tables all live in the script itself or in
+`provision_server.py`.
 
 ## Ensuring system groups
 
@@ -109,7 +132,11 @@ operation's own probe resolves the `addgroup` applet to the busybox binary, so
 it would answer the same on the Ubuntu demo host — which ships a `busybox`
 *binary* beside the shadow suite's real `groupadd` (issue #89) — but naming the
 backend per family costs no fact round-trip and holds the demo's commands
-fixed.
+fixed. The run is self-restoring: `main` snapshots `Groups` and `GroupDetails`
+before applying and a cleanup deploy in a `finally` removes the groups the
+example created and restores the earlier gid of any pre-existing group the
+deploy reconciled. `--check` (`-c`) stops after the read-only dry plan and skips
+the cleanup because nothing is applied.
 
 ::: server_group
     options:
@@ -129,7 +156,10 @@ baseline's `hostname_file` upload branch is deliberately dropped — reemote's
 transfers cannot be elevated, so the root-owned `/etc/hostname` write has
 no faithful equivalent; on a systemd host `hostnamectl` already persists
 the name. The script is named `server_op_hostname.py` to keep it distinct
-from the read-only `server_hostname.py` fact example.
+from the read-only `server_hostname.py` fact example. The run is
+self-restoring: `main` snapshots `Hostname` and a cleanup deploy in a `finally`
+sets each host's original name back. `--check` (`-c`) stops after the read-only
+dry plan and skips the cleanup because nothing is applied.
 
 ::: server_op_hostname
     options:
@@ -140,33 +170,44 @@ from the read-only `server_hostname.py` fact example.
 `server.kill` in action, and the determinism-safe way to "find the PID,
 then kill it" in ONE deploy. Like the baseline, the operation takes an explicit
 `pid` (and an optional `signal`, default `TERM`), so the script first takes
-a `Processes` snapshot via `gather_fact` across all four hosts, then builds the
+a `Processes` snapshot via `gather_fact` across every host, then builds the
 deploy from a factory closing over that frozen mapping: the generator loops
 over the snapshot, never live state, so prepare and apply yield the
 identical `op(server.kill, pid=...)` sequence. No first deploy is needed —
 nothing mutates the process table before the read, so this is just the
 snapshot half of the
-[two-deploy split](../demonstrations/composition.md#splitting-a-fact-dependent-deploy-in-two)
-pattern. The example brings its own process to kill: `main` awaits two barriers
-before the snapshot — `provision_web_server` installs the family's web server
-(one RedHat host arrives without one) and `start_web_server` converges the
-service, `systemd.service` on the Ubuntu and RedHat hosts and `openrc.service`
-on the OpenRC one — so the master PID is in the table the deploy closes over,
-and a second invocation starts the service again, re-snapshots and kills the new
-PID. Exactly one PID per host is killed, `min` of the matching set: nginx and
-httpd rewrite their own process title and fork their workers from the master, so
-the master carries the lowest PID of the family and the workers exit when it
-does; killing every match instead would race with that shutdown, exit non-zero
-and abort the run. The daemon name (`httpd` on RedHat, `nginx` on Ubuntu and
-Alpine), the unit that runs it and the escalator all read the static
-`host.family` — the Alpine request is flagged `doas=True`, since that host ships
-no `sudo` binary — so all four hosts reach both the snapshot and the kill and no
-request carries a `when` guard. The operation is stateless and non-idempotent
-(every planned kill shows as a change), and the signal flag and PID are
-shell-quoted. The frozen-snapshot
-trade-off: a PID that exits before the apply makes `kill` exit non-zero
-(`CommandError`); re-running the script re-snapshots and plans an empty
-deploy once nginx is gone.
+[two-deploy split](../core/composition.md#splitting-a-fact-dependent-deploy-in-two)
+pattern. The example brings its own process to kill: `main` awaits a
+`start_web_server` barrier before the snapshot, which converges the service —
+`systemd.service` on the Ubuntu and RedHat hosts and `openrc.service` on the
+OpenRC one — so the master PID is in the table the deploy closes over. The
+supporting web server is installed by the standalone `provision_server.py
+--inventory inventory.json --present True` first (one RedHat host arrives
+without one); the example does not provision it. A second invocation starts the
+service again, re-snapshots and kills the new PID. Exactly one PID per host is
+killed, `min` of the matching set: nginx and httpd rewrite their own process
+title and fork their workers from the master, so the master carries the lowest
+PID of the family and the workers exit when it does; killing every match
+instead would race with that shutdown, exit non-zero and abort the run. The
+daemon name (`httpd` on RedHat, `nginx` on Ubuntu and Alpine), the unit that
+runs it and the escalator all read the static `host.family` — the Alpine
+request is flagged `doas=True`, since that host ships no `sudo` binary — so
+every host reaches both the snapshot and the kill and no request carries a
+`when` guard. The operation is stateless and non-idempotent (every planned kill
+shows as a change), and the signal flag and PID are shell-quoted. The
+frozen-snapshot trade-off: a PID that exits before the apply makes `kill` exit
+non-zero (`CommandError`); re-running the script re-snapshots and plans an
+empty deploy once nginx is gone. The run is self-restoring: a cleanup deploy in
+a `finally` stops and disables the web server unit the barrier started. On
+Alpine, killing the daemon out from under OpenRC leaves the service
+`crashed` with its `/run/openrc/started/nginx` marker still in place; the
+cleanup therefore follows `openrc.service` with an example-local
+`reset_openrc_service` request that yields `rc-service nginx zap` once the
+service is stopped, clearing the stale marker so a later start really launches
+the daemon. `--check` (`-c`) probes the service barrier with a dry plan: if a host would
+have to start its unit it reports the missing hosts and returns without
+starting or killing anything; otherwise it prints the read-only kill plan and
+skips the cleanup.
 
 ::: server_kill
     options:
@@ -184,25 +225,26 @@ tuple of names, `force=True` would render `modprobe -f` (without ever forcing
 a reload of an in-state module), and unloading is the mirror image:
 `present=False` yields `modprobe -r -a` only for the names that are loaded.
 Which modules is the per-family choice, held in a `MODULES` table: the Ubuntu
-and RedHat hosts ask for `nbd` (loaded on web2 only), `loop` and `brd`, all
-three of which resolve against the running kernel's tree there, while the Alpine
-demo host boots `6.18.58-0-virt` while its `/lib/modules` carries
-`6.18.65-0-virt` — so *no* modprobe can succeed on that host, and the table hands
-it `loop` and `ext4`, the two modules it has had loaded since boot (and needs
-for its loop-backed `/data` mount). The operation reads them off `/proc/modules`,
-reports them loaded and yields no command. A request needs the `modprobe` binary
-(the `kmod` package) and the `.ko` file of each named module under the *running*
-kernel, so the script first drives a small install deploy — the same two-run
-split `two_deploy_split.py` demonstrates — that picks the family's own package
-manager for the one package: `apk.packages` on Alpine, `apt.packages` on Ubuntu,
-`dnf.packages` on RedHat. Every demo host already carries `kmod`, so that install
-is a verified no-op there; it is the step that makes the example self-contained
-on one that does not. What the example deliberately does *not* install is a
+and RedHat hosts ask for `nbd`, `loop` and `brd`, all three of which resolve
+against the running kernel's tree there, while the Alpine demo host boots
+`6.18.58-0-virt` while its `/lib/modules` carries `6.18.65-0-virt` — so *no*
+modprobe can succeed on that host, and the table hands it `loop` and `ext4`,
+the two modules it has had loaded since boot (and needs for its loop-backed
+`/data` mount). The operation reads them off `/proc/modules`, reports them
+loaded and yields no command. A request needs the `modprobe` binary (the `kmod`
+package) and the `.ko` file of each named module under the *running* kernel; the
+standalone `provision_server.py --inventory inventory.json --present True`
+installs `kmod` on every family, and the example assumes it is present and does
+not provision it. What the example deliberately does *not* install is a
 `kernel-modules-*` package: a bare install only populates `/lib/modules` for the
 *newest* installed kernel, so on a host not yet rebooted into it `modprobe`
 answers "not found in directory" — a version-sensitive trap rather than a
 prerequisite, and a real `CommandError` that the script reports as one line (the
-same path an unknown module or a module still in use on removal takes).
+same path an unknown module or a module still in use on removal takes). The run
+is self-restoring: a snapshot reads `server.KernelModules` before the deploy and
+a cleanup deploy in a `finally` unloads the managed modules that were not loaded
+before the run. `--check` (`-c`) stops after the read-only dry plan and skips
+the cleanup.
 
 ::: server_modprobe
     options:
@@ -229,31 +271,33 @@ managed separately, which is `server.fstab`'s job (the next section), not
 a `files.edit` recipe: transfers never elevate, so the root-owned fstab
 file is not writable that way. The operation itself requires an existing
 mount target
-directory and a present device, so the script provisions its own
-prerequisites before deploying: `main` first awaits `provision_mounts` from
-the sibling `provision.py`, which creates `/data` and `/scratch` with
-`files.directory` and attaches a 512M loop-backed image under that same
-device name, formatted with the same per-family type (the demo hosts have no
-spare disk, only
-`/dev/sda`, and a host's own second disk cannot be assumed free, so the name
-is the example's own rather than a partition spelling like `/dev/sdb1` and the
-size clears EL 10's xfsprogs floor of 300 MiB below which `mkfs.xfs` refuses
-to write a filesystem). The setup runs under `set -e` and links the device
-last, because a trailing `ln` otherwise reports success over a failed
-`mkfs` and leaves the deploy to hit a raw image with
-`mount: wrong fs type, bad option, bad superblock`; it formats only where
-`blkid` says the loop device does not already carry the requested type, so an
-unformatted or wrong-type leftover is repaired and a healthy image is simply
-re-attached. That type is the other static choice — `filesystem_for` answers
-`xfs` for the RedHat hosts, whose demo kernels ship no ext4 module, and `ext4`
-for the Alpine and Ubuntu ones, and because the request here and the formatting
-there read one table, no host is ever asked to mount a type its kernel cannot
-read. Both steps run on every family and so does this deploy, with no `when`
-guard anywhere; the loop attachment does not
-survive a reboot, but provisioning re-attaches the image that is already
-there. A `mount`/`umount` that still exits non-zero (a busy
-filesystem on unmount, for instance) fails the run with a typed
-`CommandError`, which the script reports as one line.
+directory and a present device, so the example assumes the support is already
+present: the standalone `provision_server.py --inventory inventory.json
+--present True` creates `/data` and `/scratch` with `files.directory` and
+attaches a 512M loop-backed image under the example's own device name
+`/dev/reemote-data` (the demo hosts have no spare disk, only `/dev/sda`, and a
+host's own second disk cannot be assumed free, so the name is the example's own
+rather than a partition spelling like `/dev/sdb1`, and the size clears EL 10's
+xfsprogs floor of 300 MiB below which `mkfs.xfs` refuses to write a
+filesystem). That setup runs under `set -e`, links the device last, and formats
+only where `blkid` says the loop device does not already carry the requested
+type; `--present False` unmounts and detaches only the mount storage provisioning
+recorded in its marker and removes the recorded symlink, image and mount-point
+directories, leaving pre-existing storage and directories alone. The filesystem type is
+the other static choice — `filesystem_for` answers `xfs` for the RedHat hosts,
+whose demo kernels ship no ext4 module, and `ext4` for the Alpine and Ubuntu
+ones — and both the request here and the provisioning read that same table, so
+no host is ever asked to mount a type its kernel cannot read. The example does
+not provision anything itself. The loop attachment does not survive a reboot,
+but provisioning re-attaches the image that is already there. A `mount`/`umount`
+that still exits non-zero (a busy filesystem on unmount, for instance) fails the
+run with a typed `CommandError`, which the script reports as one line. The run
+is self-restoring: a snapshot reads `server.Mounts` before the deploy and a
+cleanup deploy in a `finally` unmounts `/data` when this run mounted it and
+remounts `/scratch` with its earlier device, type and options when it was
+mounted before the run (a pre-existing `/data` mount whose options this run
+remounted is left as the deploy set it — there is no reverse option diff).
+`--check` (`-c`) stops after the read-only dry plan and skips the cleanup.
 
 ::: server_mount
     options:
@@ -282,14 +326,24 @@ fallback the operation refuses, with the family's own primitive — a
 runs by hand, and the `server.timezone` request that follows then reads the
 zone off that link and reports `timezone is set`. That link has to land
 *before* the timezone deploy is prepared, so it is a barrier of its own:
-`provision_localtime` drives its own `run` over the same inventory first,
+`link_localtime` drives its own `run` over the same inventory first,
 because `run` materializes every request against pre-deployment state and a
 link and a timezone request in one generator would still have the timezone
 read the empty fact and go probing for `timedatectl`. Its deploy yields the
 link only on the Alpine host — the systemd hosts yield no request at all,
 since linking `/etc/localtime` behind `timedatectl`'s back is the silent
 edit the operation refuses — and every host still gets the one timezone
-request. The
+request. No supporting software is provisioned; `timedatectl` and the zoneinfo
+tree are part of the base images, so the example does not need
+`provision_server.py`. The run is self-restoring: `main` snapshots `Timezone`
+before applying and a cleanup deploy in a `finally` puts each host's original
+zone back — by re-pointing the Alpine `/etc/localtime` link (or removing it
+when there was none) and by `server.timezone` on the systemd hosts; a systemd
+host whose pre-run zone was empty cannot be restored through `timedatectl` and
+is left on the example zone. `--check` (`-c`) is read-only: it probes the
+Alpine link with a dry plan, reports it as missing when absent instead of
+creating it, prints the timezone plan only when the link already exists, and
+never runs the cleanup. The
 script is named `server_op_timezone.py` to keep it distinct from the
 read-only `server_timezone.py` fact example.
 
@@ -341,11 +395,21 @@ happens to have it installed (issue #89), but the static choice costs no fact
 round-trip. One BusyBox limit stays
 visible in the deploy: `deluser` has no `-f`, so the forced `legacy` removal
 would raise `OperationError` on a BusyBox host that actually carries the
-account — no demo host does, so that step plans no change there. The script
-mutates the shared demo inventory for
-real: the account, its home directory and the two groups stay on the hosts,
-and the `audit` account stays too — with no secondary groups and no GECOS
-comment.
+account — no demo host does, so that step plans no change there. The run is self-restoring: `main` snapshots `Users` and `Groups` before
+applying and a cleanup deploy in a `finally` removes the `deploy` and `audit`
+accounts it created, restores the fields it changed on pre-existing accounts,
+and removes the `apps` and `staff` groups it created. The `legacy` removal is
+irreversible — a `legacy` account that existed before the run and was removed
+with its home directory cannot be recreated faithfully — and on a BusyBox host
+the cleanup cannot restore a shell or GECOS comment it changed on an existing
+account because BusyBox `modpasswd`/`adduser` cannot update those fields
+(secondary groups are restored on every family). On the shadow-suite hosts a
+pre-existing `deploy` account whose login shell was empty also keeps the shell
+the deploy set, because `server.user` treats an empty `shell` request as
+leave-alone on update, so the cleanup skips that futile restore. `--check` (`-c`) stops after
+the read-only dry plan and skips the cleanup because nothing is applied. No
+supporting software is needed: the example relies only on the base system's
+account tools and does not use `provision_server.py`.
 The script is named `server_op_user.py` to keep it distinct from the
 read-only `server_user.py` fact example.
 
@@ -381,7 +445,13 @@ the keys are managed for the login user themselves, so no `sudo` is needed;
 managing another user's keys would flag `sudo=True`. The baseline's `delete_keys`
 option is supported too (a whole-file rewrite to exactly the requested keys,
 riding the same spool-and-install pair), though this example only appends.
-The script is named
+The run is self-restoring: a snapshot reads each host's home directory, whether
+`~/.ssh` exists and the current `authorized_keys` content before the run, and a
+cleanup deploy in a `finally` removes the file if it was absent (and the `.ssh`
+directory if this run created it) or restores the earlier content. `--check`
+(`-c`) stops after the read-only dry plan and skips the cleanup. No supporting
+software from `provision_server.py` is needed; the example only manages the
+login user's own keys. The script is named
 `server_user_authorized_keys.py` to keep it distinct from the read-only
 `server_authorized_keys.py` fact example.
 
@@ -414,7 +484,11 @@ tuple because `op()` arguments must stay hashable; `present=False` with
 names drops only those, without names removes every line for the IP. The
 deploy yields the same request twice, so the apply log makes the
 per-phase fact cache visible: the second step sees the entry the first
-wrote and reports no change.
+wrote and reports no change. The run is self-restoring: `main` snapshots
+`EtcHosts` before applying and a cleanup deploy in a `finally` removes the
+entry it added — or writes back the earlier hostnames when the IP was already
+listed. `--check` (`-c`) stops after the read-only dry plan and skips the
+cleanup.
 
 ::: server_etc_hosts
     options:
@@ -451,9 +525,11 @@ path. Activating the swap (`swapon`) is out of scope (issue #47), so the
 entry itself is inert until something runs `swapon` — managing the line
 is all fstab persistence requires. The deploy yields the same request
 twice, so the apply log makes the per-phase fact cache visible: the
-second step sees the entry the first wrote and reports no change. The
-script mutates the shared demo inventory for real: the entry stays in
-every host's `/etc/fstab`, and re-running it is a no-op.
+second step sees the entry the first wrote and reports no change. The run is
+self-restoring: `main` snapshots `Fstab` before applying and a cleanup deploy
+in a `finally` removes the entry it added — or writes back the earlier columns
+when the swap device was already listed. `--check` (`-c`) stops after the
+read-only dry plan and skips the cleanup.
 
 ::: server_fstab
     options:
@@ -472,17 +548,18 @@ definition line). What is genuinely Debian-only is the machinery —
 `/etc/locale.gen` and `locale-gen` come from the `locales` package, while
 RHEL-family hosts carry locales through `glibc-langpack-*` and Alpine
 through `musl-locales`, neither with a definitions file to edit. That is a
-prerequisite the example installs, not a reason to guard hosts away:
-`provision_server_tools` puts the French locale data into `locale -a` (the
-`locales` deb, `glibc-langpack-fr`, `musl-locales`) and
-`provision_locale_gen` writes the one-line `/etc/locale.gen` the RedHat and
-Alpine images lack — the Ubuntu `locales` deb already owns the distro's full
-file, so that family is left alone. Both are barriers of their own, run
-before the plan below is taken, because the definition-line lookup runs
-*before* the idempotence gate: a host with no `/etc/locale.gen` raises
+prerequisite of the standalone `provision_server.py --inventory inventory.json
+--present True`, not a reason to guard hosts away: it puts the French locale
+data into `locale -a` (the `locales` deb, `glibc-langpack-fr`, `musl-locales`)
+and writes the one-line `/etc/locale.gen` the RedHat and Alpine images lack —
+the Ubuntu `locales` deb already owns the distro's full file, so that family is
+left alone. The definitions file is required because the definition-line lookup
+runs *before* the idempotence gate: a host with no `/etc/locale.gen` raises
 `OperationError` however converged it is. Every host then answers the same
 request as "already enabled", so the deploy demonstrates the gate rather
-than regenerating a Debian-only archive.
+than regenerating a Debian-only archive. `--present False` removes the seeded
+`/etc/locale.gen` only where the provisioning marker records that seed, and
+purges only the packages the marker records installing.
 The operation is **spool-and-install**: in one request it reads the
 `Locales` fact (`locale -a`) and the raw `/etc/locale.gen` text, applies
 the baseline's change condition (enable only when the locale is absent from
@@ -500,7 +577,10 @@ reports the requested state, and a definition line already in the desired
 state skips only the write, never the regeneration. The script replaces
 the earlier two-run `files.edit` -> `files.move` recipe: the fact reads,
 edit, install and regeneration now live inside the operation, so a single
-deploy suffices. It is named `server_op_locale.py` to
+deploy suffices. The run is self-restoring: `main` snapshots `Locales` before applying and a
+cleanup deploy in a `finally` disables the locale again on every host that did
+not already have it enabled before the run; `--check` (`-c`) stops after the
+read-only dry plan and skips the cleanup. It is named `server_op_locale.py` to
 keep it distinct from the read-only `server_locales.py` fact example.
 
 ::: server_op_locale
@@ -534,7 +614,13 @@ frozen between the snapshot and the run; run 3 installs it into `/etc` with
 `files.move` flagged `overwrite=True` and elevated the same way. The spool and the
 move cannot share one deploy — `files.move` validates its source in the
 prepare phase too, and prepare never sends. Re-running the script is a
-no-op once the live value and the persist line both match. The script is
+no-op once the live value and the persist line both match. The run is self-restoring: a cleanup deploy in a `finally` restores the earlier
+live sysctl value when this run changed it, restores the earlier
+`/etc/sysctl.conf` content (or removes the file when it was absent before), and
+removes any leftover spool file. `--check` (`-c`) stops after the read-only dry
+plans; it cannot plan Run 3 (install) because prepare validates that the spool
+file already exists and check mode never creates it. No package from
+`provision_server.py` is required. The script is
 named `server_op_sysctl.py`; the read-only fact example relocated to
 [`sysctl_sysctl.py`](sysctl.md), and everyday use should prefer the native
 [`sysctl.setting`](../../modules/sysctl.md#reemote.modules.sysctl.sysctl.setting) operation.
@@ -571,7 +657,12 @@ an `int` and a symbolic string such as `"unlimited"`. No request carries a
 `when` guard: `/etc/security/limits.conf` is the `pam_limits` file on every
 Linux distribution, so the deploy runs on the `"Alpine"`, `"Ubuntu"` and
 `"RedHat"` hosts alike and no step renders as `[skipped: when guard ...]` —
-only the escalator differs, from the static `host.family`.
+only the escalator differs, from the static `host.family`. The run is
+self-restoring: `main` snapshots the raw `/etc/security/limits.conf` content
+before applying and a cleanup deploy in a `finally` restores the earlier
+content (or removes the file when it did not exist). `--check` (`-c`) stops
+after the read-only dry plan and skips the cleanup. No supporting software is
+needed.
 
 ::: server_security_limit
     options:
@@ -581,7 +672,7 @@ only the escalator differs, from the static `host.family`.
 
 `server.SshKeyPair` and `server.ssh_keypair` in action: the script first
 gathers the fingerprint of the login user's conventional `~/.ssh/id_rsa.pub`
-across all four hosts with `gather_fact` — the read-only half of the
+across every host with `gather_fact` — the read-only half of the
 surface, two-tier so a key inside another user's `700` `.ssh` is retried
 elevated, and `None` means there is no pair yet — then deploys three requests,
 all elevated with the family's own tool: an unprotected `ed25519` pair commented with `user@host`,
@@ -606,10 +697,16 @@ secret may ride a plan, a log or a `/tmp` spool on the target — so a non-empty
 one raises `ValueError` while the request materializes, in the prepare phase,
 before a fact is read or a command sent. No request carries a `when` guard —
 the `gather_fact` fan-out is unfiltered too, since it takes no `when` of its
-own — so every family is read and written. The script mutates the demo hosts
-for real —
-the key pairs stay in place — and re-running it is a no-op; `force=True` is the
-only thing that would regenerate one.
+own — so every family is read and written. The run is self-restoring: a
+snapshot reads each host's home directory, whether `~/.ssh` exists and whether
+each pair's public half has a fingerprint before the run, and a cleanup deploy
+in a `finally` removes only the key pairs this run generated (and the `.ssh`
+directory if this run created it), leaving any pre-existing keys and directory
+untouched. `--check` (`-c`) stops after the read-only dry plan and skips the
+cleanup. Re-running without cleanup is a no-op because the `SshKeyPair` fact
+already reports a fingerprint; `force=True` is the only thing that would
+regenerate one. No package from `provision_server.py` is required; only the
+base image's `ssh-keygen` is assumed.
 
 ::: server_ssh_keypair
     options:
@@ -620,17 +717,21 @@ only thing that would regenerate one.
 The waiting design in action, on two init systems. The example starts and
 enables the family's own web server — `httpd` on the RedHat hosts, `nginx` on
 the Ubuntu and Alpine ones — and then waits for the init system to report it
-running. `provision_web_server` installs that daemon first (one RedHat host
-arrives with no web server at all), and the service half is the family's own
-tool: `systemd.service` on the Ubuntu and RedHat hosts, which reads the unit's
-`ActiveState`/`UnitFileState` and yields `systemctl start`/`enable` only where
-the unit differs, and `openrc.service` on the Alpine one, which runs
-`rc-service nginx start`/`rc-update add nginx default` under the driver's
-passwordless `doas -n`. Because that host's daemon was left `crashed` by an
-earlier kill in this namespace, the OpenRC request is also where the crashed
-state is handled: the operation reads `OpenrcServices`, and a `crashed` service
-gets `rc-service <name> restart` rather than a `start` that the stale
-`/run/openrc/started/<service>` marker would silently no-op.
+running. The standalone `provision_server.py --inventory inventory.json
+--present True` installs that daemon first (one RedHat host arrives with no web
+server at all), and the example assumes it is present. The service half is the
+family's own tool: `systemd.service` on the Ubuntu and RedHat hosts, which
+reads the unit's `ActiveState`/`UnitFileState` and yields `systemctl
+start`/`enable` only where the unit differs, and `openrc.service` on the Alpine
+one, which runs `rc-service nginx start`/`rc-update add nginx default` under
+the driver's passwordless `doas -n`. Because a previous example in this
+namespace may have left the daemon `crashed`, the OpenRC request is also where
+the crashed state is handled: the operation reads `OpenrcServices`, and a
+`crashed` service gets `rc-service <name> restart` rather than a `start` that
+the stale `/run/openrc/started/<service>` marker would silently no-op. The run
+is self-restoring: a cleanup deploy in a `finally` stops and disables the web
+server unit the deploy started, and `--check` (`-c`) stops after the read-only
+dry plan and skips the cleanup.
 
 `server.wait_service` then yields a `WaitForFactCommand` that the driver
 *polls* over SSH every two seconds until `SystemdServiceState` reports
@@ -653,7 +754,7 @@ built function object would not.
 Each wait is always planned as a change — it reads no facts, so the request
 sequence is identical in both phases; whether the unit is already active is
 discovered by the first poll. Because the apply phase runs each step on every
-host concurrently and joins before the next one, all four hosts finish the
+host concurrently and joins before the next one, every host finishes the
 start step before any of them polls, and the four poll loops then run
 concurrently.
 
@@ -668,8 +769,9 @@ yields the very same `WaitForFactCommand` — its `port` argument is the baselin
 only option — but polls the `Port` fact until its `listening` flag turns
 true. The deploy starts the family's web server with the family's own tool
 (`systemd.service` under `sudo` on the Ubuntu and RedHat hosts,
-`openrc.service` under `doas -n` on the OpenRC one, after
-`provision_web_server` has installed it), then waits up to forty-five
+`openrc.service` under `doas -n` on the OpenRC one; the standalone
+`provision_server.py --inventory inventory.json --present True` installs the
+web server first), then waits up to forty-five
 seconds for TCP port 80 at a one second interval — a port on its way up
 usually appears within a second, where a unit's start takes longer, which is
 why the wait's default `interval` is `1.0` rather than `wait_service`'s
@@ -683,8 +785,11 @@ a change, so both phases yield it identically. The poll runs unprivileged
 unprivileged listing shows the socket but not `process`/`pid`, and
 `is_listening` reads the flag alone. `protocol="udp"` waits the other family;
 a port outside 1-65535 or an unknown protocol raises at plan time, before
-anything is sent. The script is named `server_op_wait.py` to keep it distinct
-from the read-only `server_port.py` fact example.
+anything is sent. The run is self-restoring: a cleanup deploy in a `finally`
+stops and disables the web server unit the deploy started; `--check` (`-c`)
+stops after the read-only dry plan and skips the cleanup. The script is named
+`server_op_wait.py` to keep it distinct from the read-only `server_port.py`
+fact example.
 
 ::: server_op_wait
     options:
@@ -712,7 +817,12 @@ endpoint that never opens. A non-local `host` therefore pins `protocol` to `tcp`
 and an address that is not a hostname or IP literal raises at plan time — like
 the port check, before anything is sent. The address comes from the inventory
 entry's own `address`, which is static data, so both phases build the identical
-request and the wait stays planned as a change every run.
+request and the wait stays planned as a change every run. The starting web
+server is installed by the standalone `provision_server.py --inventory
+inventory.json --present True`; the example assumes it is present. The run is
+self-restoring: a cleanup deploy in a `finally` stops and disables the web
+server unit the deploy started. `--check` (`-c`) stops after the read-only dry
+plan and skips the cleanup.
 
 ::: server_wait_host
     options:
@@ -733,8 +843,9 @@ listening*. The wait composes two public parts into the very
 `{status, body}` record — so a `localhost` URL means the target's own loopback,
 the daemon this deploy is waiting on, which the controller has no route to —
 and the `EndpointReady` predicate built from the request's arguments.
-`provision_server_tools` installs `curl` (absent on the Alpine base image)
-and `provision_web_server` the family's daemon before the plan is taken.
+The standalone `provision_server.py --inventory inventory.json --present True`
+installs `curl` (absent on the Alpine base image) and the family's daemon; the
+example assumes that supporting software is present.
 
 Readiness is deterministic without depending on a distribution's empty-directory
 page. On Ubuntu and Alpine, `nginx` replies `404` with its `"nginx"` error page
@@ -754,9 +865,12 @@ still polls once, so an already-ready endpoint always succeeds), while the
 service request beside it is the idempotent half that plans nothing on a
 converged host. The start is the family's own tool — `systemd.service` under
 `sudo`, `openrc.service` under `doas -n` — and the unit name, marker, URL and
-escalator all come from the static `host.family`. All four hosts get the start
+escalator all come from the static `host.family`. Every host gets the start
 request and the poll; RedHat also gets the readiness-file install that makes
-its poll deterministic.
+its poll deterministic. The run is self-restoring: a cleanup deploy in a
+`finally` stops and disables the web server unit the deploy started and
+removes the RedHat readiness document; `--check` (`-c`) stops after the
+read-only dry plan and skips the cleanup.
 
 ::: server_wait_url
     options:

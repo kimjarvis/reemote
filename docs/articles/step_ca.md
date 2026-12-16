@@ -743,6 +743,7 @@ Wants=network-online.target
 
 [Service]
 User=step
+Environment="STEPPATH=/etc/step-ca"
 ExecStart="/usr/local/bin/step-ca" "/etc/step-ca/config/ca.json" "--password-file" "/etc/step-ca/secrets/password.txt"
 Restart=on-failure
 RestartSec=5
@@ -860,9 +861,9 @@ ca01: Enable ACME enrollment   [changed: provisioner internal will be added]
 ca01: Add the CI JWK provisioner [changed: provisioner ci will be added]
 == Applied ==
 ca01: Enable ACME enrollment   [changed: provisioner internal will be added]
-    $ sudo /usr/local/bin/step ca provisioner add internal --type=ACME --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000
+    $ sudo /usr/local/bin/step ca provisioner add internal --type=ACME --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000 --root=/etc/step-ca/certs/root_ca.crt
 ca01: Add the CI JWK provisioner [changed: provisioner ci will be added]
-    $ sudo /usr/local/bin/step ca provisioner add ci --type=JWK --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000 --create --password-file=/etc/step-ca/secrets/password.txt
+    $ sudo /usr/local/bin/step ca provisioner add ci --type=JWK --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000 --create --root=/etc/step-ca/certs/root_ca.crt --password-file=/etc/step-ca/secrets/password.txt
 ```
 
 The commands run against the configuration file, but `step-ca` caches
@@ -952,17 +953,17 @@ async def collect(hosts):
     rows = {}
     for host in hosts:
         config = configs[host.name]
+        authority = (config or {}).get("authority")
+        if isinstance(authority, dict):
+            entries = authority.get("provisioners", [])
+        else:
+            entries = (config or {}).get("provisioners", [])
         rows[host.name] = {
             "step_ca_version": ca_versions[host.name],
             "step_version": cli_versions[host.name],
             "initialized": initialized[host.name],
-            "provisioners": (
-                tuple(
-                    f"{p.get('name')} ({p.get('type')})"
-                    for p in config.get("provisioners", [])
-                )
-                if config
-                else ()
+            "provisioners": tuple(
+                f"{p.get('name')} ({p.get('type')})" for p in entries
             ),
             "root": roots[host.name],
         }

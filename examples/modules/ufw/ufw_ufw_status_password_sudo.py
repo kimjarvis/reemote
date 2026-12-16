@@ -10,7 +10,7 @@ rung carrying explicit inventory credentials, chosen per OS family: it
 attaches a ``sudo_user``/``sudo_password`` ``privilege`` section to the
 Ubuntu entries and a passwordless ``doas_user`` section to the Alpine
 entries before gathering the fact, exactly as
-``examples/actions/action_shell_sudo.py`` does for a bespoke command. A
+``examples/core/actions/action_shell_sudo.py`` does for a bespoke command. A
 stock Alpine image ships no ``sudo``; its ``doas`` is passwordless (a
 ``permit nopass`` rule in ``/etc/doas.conf``), so it takes a run-as target
 and no credential.

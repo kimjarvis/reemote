@@ -4,7 +4,7 @@
 """Example: a deploy, then a bespoke action, then a second deploy.
 
 This is a *usage* example, not part of the library. It is the action analogue
-of ``examples/demonstrations/composition/two_deploy_split.py`` and shows
+of ``examples/core/composition/two_deploy_split.py`` and shows
 where a direct ``gather_action`` call belongs under ``run()``: BEFORE, BETWEEN
 and AFTER deploys, never inside one. (On the ``run_waves`` barrier path an
 action has an in-body form, ``yield act(Shell, ...)`` -- see the closing
@@ -65,7 +65,7 @@ becomes ``result = yield act(Shell, command="nginx -v")`` inside the body and
 the configure branch reads ``result["exit_status"]`` there -- the driver parks
 the generator, runs the action between waves and resumes it with the
 ``Result``, so there is no live-action await to forbid and no second pass to
-disagree. ``examples/demonstrations/waves/barrier_act.py`` is that twin. This
+disagree. ``examples/core/waves/barrier_act.py`` is that twin. This
 script keeps the deploy/action/deploy shape because on the ``run()`` path a
 direct ``gather_action`` inside a body still raises ``ActionInDeployError`` and
 a synchronous generator cannot await anyway; running the action *between* two
@@ -74,7 +74,7 @@ stays fully previewable.
 
 Run it with::
 
-    uv run python examples/actions/deploy_action_deploy.py
+    uv run python examples/core/actions/deploy_action_deploy.py
 """
 
 import asyncio

@@ -24,7 +24,7 @@ shape is the **barrier-free** idiom for a plain [`run`][reemote.drivers.run]
 deploy, not the only way. See
 [Change notification (handlers)](guide.md#change-notification-handlers) for the
 full rationale and a runnable
-[example](examples/demonstrations/composition.md#restarting-a-service-only-when-a-notifying-operation-changed).
+[example](examples/core/composition.md#restarting-a-service-only-when-a-notifying-operation-changed).
 
 [`changed_hosts`][reemote.handlers.changed_hosts] is the *notification read*:
 one pass over a report's log, freezing the hosts whose **named** entries

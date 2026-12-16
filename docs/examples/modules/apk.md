@@ -86,7 +86,7 @@ The inventory is read from the file named by `--inventory` (e.g.
 `inventory.json`), validated up front with `validate_inventory`, and every
 request carries `when=is_alpine` — the request-level counterpart of the `when`
 guard the
-[`composed_when_guard`](../demonstrations/composition.md) demonstration shows
+[`composed_when_guard`](../core/composition.md) demonstration shows
 for the RedHat family. The predicate reads only static inventory data
 (`host.family`) and is a stable module-level function, so both phases reach the
 same decision; the driver skips a rejected request without materializing it,

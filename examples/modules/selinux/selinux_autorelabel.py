@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an inventory is just a list of dictionaries, which is exactly what
+   JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
@@ -59,11 +59,16 @@ predicate reads only **static** inventory data -- ``host.family``, set by the
 the prepare and apply phases reach the same skip decision. The driver skips a rejected
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+``[skipped: when guard is_redhat]`` in its lockstep slot.
 
-The demo does not leave a relabel scheduled: ``main`` probes
+The script assumes the supporting SELinux tooling is already provisioned on
+its hosts: run the standalone ``provision_selinux.py --inventory inventory.json
+--present True`` first. It does not provision the tooling itself. It reads the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``), validated
+up front with ``validate_inventory``. After printing the prepare-phase plan
+``--check`` stops before the apply run, so no host is changed.
+
+The demo does not leave a relabel scheduled for hosts whose marker it created: ``main`` probes
 ``/.autorelabel`` through the ``FileExists`` fact *before* the deploy runs,
 and a restore pass driven from a ``finally`` removes the marker (via
 ``files.file`` with ``present=False``) only on hosts where the probe found
@@ -74,7 +79,7 @@ their original boot behaviour.
 
 Run it with::
 
-    uv run python examples/modules/selinux/selinux_autorelabel.py
+    uv run python examples/modules/selinux/selinux_autorelabel.py --inventory inventory.json
 """
 
 import asyncio
@@ -100,6 +105,14 @@ from reemote import (
     selinux,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_selinux`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_selinux import inventory_parser
 
 # The boot marker ``selinux.autorelabel`` touches (the operation's own
 # ``AUTORELABEL_PATH`` constant, spelled as a local constant the restore
@@ -171,13 +184,17 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Probe the marker on every RedHat host *before* the demo touches
@@ -188,6 +205,7 @@ async def main() -> None:
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        ORIGINAL_MARKER.clear()
         ORIGINAL_MARKER.update(await gather_fact(hosts, FileExists, MARKER_PATH))
         print("\n== Marker present (captured for the restore pass) ==")
         print(json.dumps(ORIGINAL_MARKER, indent=2))
@@ -199,6 +217,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -229,7 +250,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
         # The undo pass runs even when the demo failed midway -- a marker the
         # first request already created is still removed.
-        if restore_needed:
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

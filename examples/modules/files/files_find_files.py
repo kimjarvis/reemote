@@ -45,7 +45,7 @@ filters are the baseline's set: ``fname``/``iname`` name globs, ``maxdepth``, si
 -- a path string carries all the information. For per-hit metadata in the
 same read see ``FindFilesInfo`` (``files_find_files_info.py``); the
 gather-then-branch cleanup recipe that consumes this listing lives in
-``examples/demonstrations/composition/conf_d_cleanup.py``.
+``examples/core/composition/conf_d_cleanup.py``.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven

@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an inventory is just a list of dictionaries, which is exactly what
+   JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
@@ -30,14 +30,12 @@ driven by ``asyncio.run``.
 extends it to the *full* context: the baseline only sets the type (``chcon -t``),
 while here each of ``se_type``, ``se_user``, ``se_role`` and ``se_level`` is
 optional, at least one must be given, and only the components that differ
-from the ``FileContext`` fact are relabelled. The first two requests are
-the baseline's exact scenario -- label httpd's index page ``httpd_sys_content_t``
-so the daemon may serve it -- yielded twice to show idempotence: the prepare
-phase plans both as changes when the type differs (nothing is sent in
-prepare), while the apply phase relabels on the first and reports the second
-as a no-op through the fresh per-step fact cache. The third request asks for
-the whole context on the same file; after the first request the remaining
-components already match the stock ``system_u:object_r:...:s0`` label, so it
+from the ``FileContext`` fact are relabelled. The deploy exercises every
+path in order: it labels httpd's index page with a temporary type and
+repeats the request (the second a no-op through the fresh per-step fact
+cache), changes the type to ``httpd_sys_content_t`` and repeats it (no-op),
+then asks for the whole context on the same file; the remaining components
+already match the stock ``system_u:object_r:...:s0`` label, so it
 demonstrates the component-wise no-op ("already had the requested context").
 
 ``chcon`` changes the *runtime* label of existing files only -- a relabel
@@ -54,9 +52,14 @@ predicate reads only **static** inventory data -- ``host.family``, set by the
 the prepare and apply phases reach the same skip decision. The driver skips a rejected
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+``[skipped: when guard is_redhat]`` in its lockstep slot.
+
+The script assumes the supporting SELinux tooling is already provisioned on
+its hosts: run the standalone ``provision_selinux.py --inventory inventory.json
+--present True`` first. It does not provision the tooling itself. It reads the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``), validated
+up front with ``validate_inventory``. After printing the prepare-phase plan
+``--check`` stops before the apply run, so no host is changed.
 
 Nothing is left on the host. ``main`` first probes the file and its parent
 directory with the ``FileExists`` fact and records both answers in a static
@@ -72,7 +75,7 @@ was found.
 
 Run it with::
 
-    uv run python examples/modules/selinux/selinux_op_file_context.py
+    uv run python examples/modules/selinux/selinux_op_file_context.py --inventory inventory.json
 """
 
 import asyncio
@@ -99,6 +102,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_selinux`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_selinux import inventory_parser
+
 # The file to relabel and the type httpd may serve. chcon relabels existing
 # paths only, so ``main`` provisions a missing file (and its directory)
 # with a placeholder index page before the demo -- and removes exactly
@@ -106,6 +117,7 @@ from reemote import (
 CONTEXT_PATH = "/var/www/html/index.html"
 WEB_DIR = "/var/www/html"
 CONTENT_TYPE = "httpd_sys_content_t"
+TEMP_TYPE = "var_t"
 INDEX_HTML = "<html><body><h1>reemote selinux example</h1></body></html>\n"
 
 # Whether each path existed before the script touched it, filled by
@@ -127,20 +139,37 @@ def is_redhat(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Set the index page's type -- twice -- then ask for its full context.
+    """Set a temporary type, then the httpd type, then the full context.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    The first two requests carry identical kwargs, making the second a
-    guaranteed no-op in the apply phase; the third names all four context
-    components and is a no-op once the stock user/role/level already match.
+    The temporary type is set and repeated (second request a no-op in
+    apply), the type is changed to ``CONTENT_TYPE`` and repeated (no-op),
+    then all four context components are named on the same file -- a no-op
+    once the stock user/role/level already match.
 
     Relabelling a root-owned path needs root, so all requests are flagged
     ``sudo=True`` and the driver elevates their ``chcon`` commands.
     """
     yield op(
         selinux.file_context,
-        name="Label index.html httpd_sys_content_t",
+        name=f"Label index.html {TEMP_TYPE}",
+        path=CONTEXT_PATH,
+        se_type=TEMP_TYPE,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.file_context,
+        name=f"Re-label index.html {TEMP_TYPE} (no-op)",
+        path=CONTEXT_PATH,
+        se_type=TEMP_TYPE,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.file_context,
+        name=f"Label index.html {CONTENT_TYPE}",
         path=CONTEXT_PATH,
         se_type=CONTENT_TYPE,
         sudo=True,
@@ -148,7 +177,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         selinux.file_context,
-        name="Re-label index.html (no-op)",
+        name=f"Re-label index.html {CONTENT_TYPE} (no-op)",
         path=CONTEXT_PATH,
         se_type=CONTENT_TYPE,
         sudo=True,
@@ -231,13 +260,17 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
         )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Probe both paths on every RedHat host *before* anything is
@@ -248,6 +281,8 @@ async def main() -> None:
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        ORIGINAL_FILE.clear()
+        ORIGINAL_DIR.clear()
         ORIGINAL_FILE.update(await gather_fact(hosts, FileExists, CONTEXT_PATH))
         ORIGINAL_DIR.update(await gather_fact(hosts, FileExists, WEB_DIR))
         print("\n== Original paths (captured for the provision/restore passes) ==")
@@ -256,7 +291,7 @@ async def main() -> None:
 
         # Give the demo a real target before it runs: this pass creates the
         # index page only where the probe above found it missing.
-        if False in ORIGINAL_FILE.values():
+        if False in ORIGINAL_FILE.values() and not args.check:
             print("\n== Provision pass (create the demo's target) ==")
             _, provision_report, _ = await run(inventory, provision_deploy)
             assert provision_report is not None
@@ -268,6 +303,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -299,7 +337,7 @@ async def main() -> None:
         # The undo pass runs even when the demo (or provisioning) failed
         # midway -- a partially relabelled or provisioned path is still
         # handed back.
-        if restore_needed:
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

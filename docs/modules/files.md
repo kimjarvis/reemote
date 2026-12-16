@@ -159,7 +159,7 @@ carries all the information. They are the read side of a gather-then-branch
 two-deploy cleanup: gather the hits in one deploy, compute the closure
 (e.g. found minus tracked), and remove the surplus with `files.file`/
 `files.directory` in the next — see the
-[conf.d cleanup example](../examples/demonstrations/composition.md).
+[conf.d cleanup example](../examples/core/composition.md).
 
 `FindInFile` mirrors the baseline's `files.FindInFile`: `grep -e <pattern>`
 prints the matching lines, and when grep fails the fallback arm

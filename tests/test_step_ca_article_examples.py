@@ -432,7 +432,7 @@ async def test_password_lands_private_and_init_is_once_only(examples, fleet):
     # The CA password never appears in any command line the deploy issued.
     assert all(fleet.common.DEMO_PASSWORD.strip() not in str(cmd) for _n, cmd in fleet.commands)
     config = json.loads(host.remote_files[fleet.common.CONFIG_PATH])
-    assert config["provisioners"] == [{"type": "JWK", "name": "admin"}]
+    assert config["authority"]["provisioners"] == [{"type": "JWK", "name": "admin"}]
     assert (host.directory_stats["/etc/step-ca/config"]["mode"],
             host.directory_stats["/etc/step-ca/db"]["mode"]) == ("750", "700")
 
@@ -464,7 +464,7 @@ async def test_provisioners_land_in_ca_json_and_conflicts_raise(examples, fleet)
     await invoke(examples, fleet, "step_ca_initialize", "--apply")
     await invoke(examples, fleet, "step_ca_provisioners", "--apply")
     config = json.loads(host.remote_files[fleet.common.CONFIG_PATH])
-    names = [(p["name"], p["type"]) for p in config["provisioners"]]
+    names = [(p["name"], p["type"]) for p in config["authority"]["provisioners"]]
     assert names == [("admin", "JWK"), ("internal", "ACME"), ("ci", "JWK")]
     add = [cmd for _name, cmd in fleet.commands if isinstance(
         cmd, StepProvisionerAddCommand
@@ -613,7 +613,11 @@ async def test_documented_workflow_builds_the_lab_and_converges(examples, fleet)
         ]
     )
     config = json.loads(host.remote_files[fleet.common.CONFIG_PATH])
-    assert {p["name"] for p in config["provisioners"]} == {"admin", "internal", "ci"}
+    assert {p["name"] for p in config["authority"]["provisioners"]} == {
+        "admin",
+        "internal",
+        "ci",
+    }
     saved = copy.deepcopy(host.remote_files)
     fleet.commands.clear()
     before = len(fleet.calls)

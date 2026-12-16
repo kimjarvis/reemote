@@ -310,3 +310,108 @@ async def test_tools_entry_point_routes_each_family(monkeypatch):
     calls.clear()
     await provision_server.provision_server_tools([{"host": "ubuntu", "family": "Ubuntu"}])
     assert calls == [("table", ["Alpine", "Ubuntu"])]
+
+
+# --- The provisioning marker: teardown reverses only the recorded delta ---------
+
+
+def test_marker_round_trip_and_recorded_packages():
+    """The marker writes sorted unique lines and reads them back."""
+    lines = ["package:httpd", "mount-point:/data", "package:httpd", "locale-gen"]
+    content = provision_server._marker_content(lines)
+
+    assert content == "locale-gen\nmount-point:/data\npackage:httpd\n"
+    assert provision_server._parse_marker(content) == (
+        "locale-gen",
+        "mount-point:/data",
+        "package:httpd",
+    )
+    assert provision_server._recorded_packages(
+        provision_server._parse_marker(content)
+    ) == ("httpd",)
+
+
+def test_deprovision_removes_only_recorded_packages_seed_and_marker(monkeypatch):
+    """A marked host removes its recorded packages, seed and marker only."""
+    host = redhat_host()
+    monkeypatch.setitem(
+        provision_server.MARKER_LINES,
+        "web1",
+        ("locale-gen", "package:glibc-langpack-fr", "package:httpd"),
+    )
+
+    requests = list(provision_server.deprovision_redhat(host))
+
+    assert len(requests) == 3
+    assert requests[0].kwargs["path"] == provision_server.LOCALE_GEN_PATH
+    assert requests[0].kwargs["present"] is False
+    assert requests[1].kwargs["packages"] == ("glibc-langpack-fr", "httpd")
+    assert requests[1].kwargs["present"] is False
+    assert requests[2].name == "Remove the server provisioning marker"
+    assert requests[2].kwargs["path"] == provision_server.MARKER_PATH
+    assert requests[2].kwargs["present"] is False
+
+
+def test_deprovision_without_marker_yields_nothing(monkeypatch):
+    """A host with no recorded delta gets no removal request at all."""
+    host = redhat_host()
+    monkeypatch.setattr(provision_server, "MARKER_LINES", {})
+
+    for deploy in (
+        provision_server.remove_mount_points,
+        provision_server.unseed_locale_gen_dnf,
+        provision_server.remove_packages_dnf,
+        provision_server.deprovision_redhat,
+    ):
+        assert list(deploy(host)) == []
+
+
+def test_mount_point_removal_is_marker_gated(monkeypatch):
+    """Only mount points recorded in the marker are removed."""
+    host = redhat_host()
+    monkeypatch.setitem(
+        provision_server.MARKER_LINES, "web1", ("mount-point:/data",)
+    )
+
+    requests = list(provision_server.remove_mount_points(host))
+
+    assert [request.kwargs["path"] for request in requests] == ["/data"]
+
+
+def test_mount_teardown_command_is_marker_gated():
+    """The shell teardown touches storage only when the marker records it."""
+    command = provision_server.MOUNT_TEARDOWN_COMMAND
+
+    assert provision_server.MARKER_PATH in command
+    assert "grep -qx" in command
+    for token in (
+        "mount-point:/data",
+        "mount-point:/scratch",
+        "backing-image",
+        "device-link",
+    ):
+        assert token in command
+    assert provision_server.BACKING_IMAGE in command
+    assert provision_server.DEVICE_LINK in command
+
+
+async def test_deprovision_server_with_no_marker_contacts_no_host(monkeypatch):
+    """No marker means no provisioning delta: deprovision runs no deploy."""
+    calls: list[str] = []
+
+    async def fake_record_markers(entries):
+        provision_server.MARKER_LINES.clear()
+
+    async def fake_run(entries, deploy):
+        calls.append(deploy.__name__)
+
+    async def fake_shell(entries, command, *, doas):
+        calls.append("shell")
+
+    monkeypatch.setattr(provision_server, "_record_markers", fake_record_markers)
+    monkeypatch.setattr(provision_server, "run", fake_run)
+    monkeypatch.setattr(provision_server, "_run_shell", fake_shell)
+
+    await provision_server.deprovision_server([REDHAT_ENTRY])
+
+    assert calls == []

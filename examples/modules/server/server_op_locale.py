@@ -34,15 +34,14 @@ planned.
 That second shape is the one this example has to accommodate: ``locale-gen``
 is Debian's tool, and the definition-line lookup runs *before* the idempotence
 gate, so a host with no ``/etc/locale.gen`` raises ``OperationError`` however
-converged it is. Rather than guarding such a host away, the example installs
-the end state first (see ``provision_server.py``): ``provision_server_tools``
-puts the French locale data into ``locale -a`` -- the ``locales`` deb on
-Debian, ``glibc-langpack-fr`` on Enterprise Linux, ``musl-locales`` on Alpine
--- and ``provision_locale_gen`` writes the one-line ``/etc/locale.gen`` the
+converged it is. This example assumes the supporting software is already
+present: run the standalone ``provision_server.py --inventory inventory.json
+--present True`` first. It puts the French locale data into ``locale -a`` --
+the ``locales`` deb on Debian, ``glibc-langpack-fr`` on Enterprise Linux,
+``musl-locales`` on Alpine -- and writes the one-line ``/etc/locale.gen`` the
 RedHat and Alpine images lack; the Ubuntu ``locales`` deb already owns the
-distro's full file, so that family is left alone. Every host then answers the
-same request as "already enabled": the deploy demonstrates the gate, not a
-regeneration of a Debian-only archive.
+distro's full file, so that family is left alone. The example does not
+provision it itself.
 
 Every failure mode of the run -- an unreachable host, a rejected elevation,
 a missing or ambiguous definition line, or a ``locale-gen`` that exits
@@ -67,19 +66,26 @@ normalizes only a ``utf8`` suffix to ``UTF-8`` and would never invent a
 charset musl does not print -- and the escalator, since the Alpine demo host
 ships no ``sudo`` binary and rides the driver's passwordless ``doas -n``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The run is self-restoring: ``main`` snapshots the ``Locales`` fact before
+applying, and a cleanup deploy in a ``finally`` disables the locale again on
+every host that did not already have it enabled before the run. ``--check``
+(``-c``) stops after the read-only dry plan and skips the cleanup because
+nothing is applied.
+
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_op_locale.py
+    uv run python examples/modules/server/server_op_locale.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -91,19 +97,20 @@ from reemote import (
     PrivilegeError,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     server,
     validate_inventory,
 )
 
-# The shared provisioning helper sits beside this script; add its directory to
+# The server provisioning helper sits beside this script; add its directory to
 # sys.path so ``import provision_server`` resolves whether the example is run
 # by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_server import provision_locale_gen, provision_server_tools
+from provision_server import inventory_parser
 
 
 def is_alpine(host: Host) -> bool:
@@ -151,21 +158,63 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def _read_locales(
+    inventory: list[dict[str, Any]],
+) -> dict[str, list[str]]:
+    """One unprivileged ``Locales`` snapshot over every inventory host.
+
+    The mapping records which locales each host listed before the run, so the
+    cleanup deploy can disable only the locale this example enabled. Every
+    connection opened here is closed again, whatever the gather raises.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        return await gather_fact(hosts, server.Locales)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+def build_cleanup(
+    snapshot: dict[str, list[str]],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Cleanup factory: disable the locale only where it was absent before.
+
+    *snapshot* maps each host name to the locales it listed before the run.
+    The returned deploy disables the managed locale on a host whose snapshot
+    did not include it, leaving a locale that was already enabled untouched.
+    Both phases look the host up in the frozen mapping, so the sequence is
+    deterministic, and a run that already restored the locale is a no-op.
+    """
+
+    def cleanup_locale(host: Host) -> Generator[OperationRequest]:
+        doas = is_alpine(host)
+        locale = locale_name(host)
+        if locale not in snapshot.get(host.name, []):
+            yield op(
+                server.locale,
+                name="Disable the example locale",
+                locale=locale,
+                present=False,
+                sudo=not doas,
+                doas=doas,
+            )
+
+    return cleanup_locale
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Put the locale data and the definitions file on every host before
-        # the deploy, so the request is evaluable (and converged) on the two
-        # families that ship neither (see provision_server.py); on a host that
-        # already carries them each step plans no change.
-        print("\n== Provisioning server tools (provision_server.py) ==")
-        await provision_server_tools(inventory)
-        print("== Seeding /etc/locale.gen where it is missing ==")
-        await provision_locale_gen(inventory)
+        snapshot = await _read_locales(inventory)
+        cleanup = build_cleanup(snapshot)
 
         # --dry: prepare phase only. The Locales listing and the
         # /etc/locale.gen text are still gathered over SSH (read-only) so
@@ -175,13 +224,31 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Each host
-        # gets its locale enabled where it differs; a second run plans no
-        # change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Each host
+            # gets its locale enabled where it differs; a second run plans no
+            # change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Disable the example locale again whatever happened above -- the
+            # shared hosts must come back as the sweep found them. A cleanup
+            # failure must not replace the deploy's own error: print it and
+            # exit non-zero only when the deploy itself succeeded.
+            print("\n== Disabling the example locale ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -203,8 +270,9 @@ async def main() -> None:
     except OperationError as exc:
         # A host whose ``/etc/locale.gen`` has no line matching the locale --
         # or more than one -- raises here, before anything is sent. The
-        # provisioning step above is exactly what keeps the demo hosts out of
-        # this branch; the message names the host and the lookup failure.
+        # ``provision_server.py --present True`` prerequisite is exactly what
+        # keeps the demo hosts out of this branch; the message names the host
+        # and the lookup failure.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except PrivilegeError as exc:

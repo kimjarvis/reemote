@@ -51,7 +51,7 @@ calling ``gather_action`` before, between or after deploys -- is shown in
 
 Run it with::
 
-    uv run python examples/actions/action_in_deploy_guard.py
+    uv run python examples/core/actions/action_in_deploy_guard.py
 """
 
 import asyncio

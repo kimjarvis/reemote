@@ -84,13 +84,13 @@ command. ``doas`` rather than ``sudo`` because the Alpine host has no
 passwordless here: reemote always runs ``doas -n``, which fails rather than
 prompts, so the host must grant the login user a ``permit nopass`` rule in
 ``/etc/doas.conf`` (see
-``examples/demonstrations/privilege/privilege_doas.py``); without one the
+``examples/core/privilege/privilege_doas.py``); without one the
 driver raises ``PrivilegeError``. No target user is named, so each command
 sent is a bare ``doas -n apk add ...`` (doas already targets root, so there
 is no ``-u``).
 
 Every request also carries ``when=is_alpine``, the declarative eligibility guard (see
-``examples/demonstrations/composition/composed_when_guard.py``). Two rules make it
+``examples/core/composition/composed_when_guard.py``). Two rules make it
 deterministic: the predicate reads only **static** inventory data -- ``host.family``,
 set by the ``"family"`` key of the inventory entry -- never a mutable fact, and it is a
 stable module-level function, so the prepare and apply phases reach the same skip

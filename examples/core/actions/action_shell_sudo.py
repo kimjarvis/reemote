@@ -4,7 +4,7 @@
 """Example: run an elevated bespoke command, sudo on Debian/EL and doas on Alpine.
 
 This is a *usage* example, not part of the library. It is the action analogue
-of ``examples/demonstrations/privilege/privilege_sudo_pw.py``: same inventory
+of ``examples/core/privilege/privilege_sudo_pw.py``: same inventory
 ``privilege`` section supplying the run-as target (and, for sudo, the password),
 but driving ``action.Shell`` through ``gather_action`` instead of a two-phase
 deploy. The one difference is that the escalator now follows the host's family
@@ -40,7 +40,7 @@ sent to the Ubuntu and RedHat hosts (which ship sudo and carry the fleet-wide
 password), and passwordless ``doas=True`` to the Alpine hosts (stock Alpine
 ships no sudo binary; doas is reemote's passwordless escalator, so there is no
 credential to attach -- see the doas demonstration at
-``examples/demonstrations/privilege/privilege_doas.py``). Because an action
+``examples/core/privilege/privilege_doas.py``). Because an action
 fan-out forwards one escalation flag per call, ``main`` groups the hosts by
 escalator and issues two ``gather_action`` calls for the elevated pass. The
 ``privilege`` section is likewise attached per family -- an *inventory*
@@ -55,7 +55,7 @@ closes the host (removing the askpass helper) when it finishes.
 
 Run it with::
 
-    uv run python examples/actions/action_shell_sudo.py
+    uv run python examples/core/actions/action_shell_sudo.py
 """
 
 import asyncio

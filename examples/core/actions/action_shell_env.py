@@ -32,7 +32,7 @@ family -- the de-guard-by-deletion case.
 
 Run it with::
 
-    uv run python examples/actions/action_shell_env.py
+    uv run python examples/core/actions/action_shell_env.py
 """
 
 import asyncio

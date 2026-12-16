@@ -151,8 +151,8 @@ async def _store_stdout(host: Host, command: str) -> str:
     (``PrivilegeUnavailableError``). Any other result returns its plain
     stdout. The escalation makes the store facts (and the idempotence
     gates and restore passes that read them) truthful on enforcing hosts,
-    where the unprivileged listing is blind; read-only kernel/file facts
-    need no such treatment.
+    where the unprivileged listing is blind. The file facts need no such
+    treatment; ``KernelEnabled`` escalates separately when its read is empty.
     """
     result = await host.run_shell_result(command)
     if result.exit_status == 127:
@@ -834,7 +834,7 @@ class KernelEnabled:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
     Examples:
@@ -905,7 +905,23 @@ class KernelEnabled:
             # default keeps unseeded simulated reads off the real transport.
             return _kernel_enabled(entries)
         stdout = await host.run_shell(cls.COMMAND)
-        return cls.parse(stdout.splitlines())
+        state = cls.parse(stdout.splitlines())
+        if state is not None or stdout.strip():
+            return state
+        # ``grubby --info=ALL`` needs root on RedHat: unprivileged it cannot
+        # read the bootloader environment (stderr "Permission denied", exit 0)
+        # and prints nothing, which would read as unknown and make the
+        # operation rewrite boot entries on every run. Re-read elevated
+        # through the auto privilege method when one is installed; a host with
+        # no escalation tool keeps the empty/unknown answer, while an installed
+        # tool that refuses the credential raises ``PrivilegeError``.
+        try:
+            elevated = await host.run_shell_privileged_auto(
+                f"sh -c {shlex.quote(cls.COMMAND)}"
+            )
+        except PrivilegeUnavailableError:
+            return state
+        return cls.parse(elevated.splitlines())
 
 
 class SelinuxConfigFile:

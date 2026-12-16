@@ -20,7 +20,7 @@ shape into two helpers so you stop hand-rolling a bespoke
 not needed — a `checkpoint` [barrier](stages.md) closes the notifying wave and
 resumes the body with its report slice, so `changed_hosts` runs in stream; the
 two-deploy shape below is the **barrier-free** idiom, and its in-stream twin is
-[A handler as an in-stream `checkpoint`](examples/demonstrations/waves.md#a-handler-as-an-in-stream-checkpoint).
+[A handler as an in-stream `checkpoint`](examples/core/waves.md#a-handler-as-an-in-stream-checkpoint).
 
 ### The mapping
 
@@ -94,7 +94,7 @@ async def main() -> None:
 
 The runnable version of this — with a `when=is_redhat` guard, `--dry` handler
 preview and inventory loading — is
-[`handler_restart.py`](examples/demonstrations/composition.md#restarting-a-service-only-when-a-notifying-operation-changed).
+[`handler_restart.py`](examples/core/composition.md#restarting-a-service-only-when-a-notifying-operation-changed).
 
 ### What to watch
 
@@ -292,7 +292,7 @@ trips [`DeterminismError`][reemote.drivers.DeterminismError] (see
 [Guide — Determinism](guide.md#determinism)). Under `run_waves` that read is a
 `fact` [barrier](stages.md) the body awaits in stream, so a role branches on a
 live distribution with no pre-gathered snapshot — see
-[Branching on a `fact` barrier](examples/demonstrations/waves.md#branching-on-a-fact-barrier-in-one-stream).
+[Branching on a `fact` barrier](examples/core/waves.md#branching-on-a-fact-barrier-in-one-stream).
 The gather → snapshot → factory recipe below is the barrier-free path.
 
 The migration is the same **shape** change the handler and the two-deploy split
@@ -414,7 +414,7 @@ asyncio.run(main())
 
 The runnable version of this shape — a `gather_fact` snapshot frozen into a
 factory-built second deploy — is
-[`two_deploy_split.py`](examples/demonstrations/composition.md#splitting-a-fact-dependent-deploy-in-two),
+[`two_deploy_split.py`](examples/core/composition.md#splitting-a-fact-dependent-deploy-in-two),
 which branches on `dnf.DnfPackages` instead of `LinuxDistribution` but uses the
 identical gather → snapshot → factory sequence.
 
@@ -497,7 +497,7 @@ deploy. Under `run_waves` the fact is a `fact` [barrier](stages.md) the body
 awaits in stream and renders against there — which is how the
 [`apache`](roles/apache.md) role turns a per-vhost `FileExists` read into its
 rendered config; see
-[Branching on a `fact` barrier](examples/demonstrations/waves.md#branching-on-a-fact-barrier-in-one-stream).
+[Branching on a `fact` barrier](examples/core/waves.md#branching-on-a-fact-barrier-in-one-stream).
 
 The migration is the same **shape** change the handler and include_vars
 migrations use, with a render step dropped into the gap: **pre-render
@@ -645,7 +645,7 @@ asyncio.run(main())
 
 The runnable version of the gather → snapshot → factory shape this builds on —
 frozen between two deploys — is
-[`two_deploy_split.py`](examples/demonstrations/composition.md#splitting-a-fact-dependent-deploy-in-two);
+[`two_deploy_split.py`](examples/core/composition.md#splitting-a-fact-dependent-deploy-in-two);
 swap its `DnfPackages` snapshot for a `FileExists` snapshot and its second
 deploy for a `files.install` of your own rendered text.
 
@@ -1405,8 +1405,8 @@ build-then-install sequence fits in one role body, and the
 [`php_xdebug`](roles/php_xdebug.md) library role ships exactly that shape
 (`fact(FileExists)` gate, `act(Shell)` build, then `files.copy` install, in
 one stream). A runnable twin is
-[An `act` probe whose result is data](examples/demonstrations/waves.md#an-act-probe-whose-result-is-data)
-(`examples/demonstrations/waves/barrier_act.py`). The gather → action →
+[An `act` probe whose result is data](examples/core/waves.md#an-act-probe-whose-result-is-data)
+(`examples/core/waves/barrier_act.py`). The gather → action →
 deploy recipe below is the barrier-free path.
 
 The migration is a **split**, not a swap: the declarative "converge the tree"
@@ -1540,7 +1540,7 @@ asyncio.run(main())
 The deploy → action → deploy shape this builds on — an install deploy, a
 bespoke `Shell` probe between the two, then a factory-built second deploy that
 closes over the frozen `Result` dict — is the runnable
-[`deploy_action_deploy` example](examples/actions.md#deploy-action-deploy);
+[`deploy_action_deploy` example](examples/core/actions.md#deploy-action-deploy);
 swap its `nginx -v` probe for your compile step and its configure deploy for the
 links. A whole role migrated on this shape — build-from-source as the
 **default** path, a tarball source via `files.unarchive`, and a versioned

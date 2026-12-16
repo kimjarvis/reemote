@@ -4732,7 +4732,9 @@ class SimulatedHost(Host):
         config = {
             "address": cmd.address,
             "dnsNames": list(cmd.dns_names),
-            "provisioners": [{"type": "JWK", "name": cmd.provisioner_name}],
+            "authority": {
+                "provisioners": [{"type": "JWK", "name": cmd.provisioner_name}]
+            },
             "db": {"type": "badger", "dataSource": posixpath.join(cmd.step_path, "db")},
         }
         self.remote_files[cmd.config_path] = json.dumps(config).encode()
@@ -4760,8 +4762,12 @@ class SimulatedHost(Host):
 
     def add_step_provisioner(self, cmd: StepProvisionerAddCommand) -> None:
         raw = self.remote_files.get(cmd.ca_config)
-        config = json.loads(raw) if raw else {"provisioners": []}
-        provisioners = config.setdefault("provisioners", [])
+        config = json.loads(raw) if raw else {"authority": {"provisioners": []}}
+        authority = config.get("authority")
+        if isinstance(authority, dict):
+            provisioners = authority.setdefault("provisioners", [])
+        else:
+            provisioners = config.setdefault("provisioners", [])
         provisioners.append({"type": cmd.provisioner_type, "name": cmd.provisioner_name})
         self.remote_files[cmd.ca_config] = json.dumps(config).encode()
 

@@ -1,21 +1,34 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the rustup toolchain manager on the demo hosts before the rustup examples run.
+"""Provision or deprovision the rustup toolchain manager on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for ``rustup_toolchains.py``, ``rustup_targets.py``,
-``rustup_components.py`` and the four ``rustup_rustup_*.py`` gathers: the
-reemote ``rustup`` module reads and mutates Rust toolchains through the
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for the other scripts in this directory:
+the reemote ``rustup`` module reads and mutates Rust toolchains through the
 ``rustup`` toolchain manager and deliberately does not install it. The module
 also drops the design note's ``requires_command`` gating, so -- because the fact
 commands are bare -- a host without rustup exits 127 and the gather raises
 ``CommandNotFoundError``. The module reports a missing toolchain as an error on
-purpose; this helper makes the error go away by installing the toolchain, so the
+purpose; this script installs (or removes) the toolchain manager, so the
 examples demonstrate the real ``rustup toolchain list`` /
 ``target list --installed`` / ``component list --installed`` reading paths. It
 provisions on every host family the shared inventory holds, because every
 sibling example runs on all three of them.
+
+The other example scripts in this directory assume the rustup toolchain manager
+is already present on their hosts and do not call this script to install it;
+they only import utility functions such as :func:`inventory_parser` from here.
+Run this script separately to provision the hosts before the examples, or
+deprovision them afterwards.
+
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions the
+toolchain manager on every host of the three supported families; ``--present
+False`` (``-p False``, also accepted as ``-p=False``) uninstalls it and returns
+the hosts to their previous state. This script is responsible only for
+installing and uninstalling supporting software, not for undoing every change
+made by the example scripts: each example removes the toolchains, targets and
+components it creates itself.
 
 Provisioning is the reemote equivalent of these shell commands::
 
@@ -48,7 +61,8 @@ Neither of those two names is usable on its own, which is why each family also
 gets one elevated ``Shell`` step. Enterprise Linux has no rustup RPM at all: the
 name resolves in no CentOS Stream 9 repository, EPEL included, and pre-noble
 Ubuntu has no ``rustup`` deb either, so those halves download upstream's own
-static installer and install it as
+static installer (``curl`` where present, ``wget`` otherwise — the Jammy demo
+host has ``wget`` but no ``curl``) and install it as
 ``/usr/local/bin/rustup`` -- a directory every demo host's ``PATH`` already
 carries, which is what the bare ``rustup`` commands of the facts and operations
 need. Alpine's apk is a partial one: the package owns only
@@ -58,9 +72,9 @@ begin with an ``if [ -x ... ]; then exit 0; fi`` test, so a re-run sends nothing
 that changes the host, and both are carried by an explicit ``sh -c`` because
 ``sudo``/``doas`` exec their command directly rather than through a shell.
 
-The last step is unprivileged and only fixes rustup's own behavior. rustup's
-upstream build self-updates after a toolchain install unless told otherwise, and
-that self-update refuses with ``error: rustup is not installed at
+The last provisioning step is unprivileged and only fixes rustup's own behavior.
+rustup's upstream build self-updates after a toolchain install unless told
+otherwise, and that self-update refuses with ``error: rustup is not installed at
 '~/.cargo'`` and exit 1 whenever the connecting user's cargo home belongs to a
 distro ``cargo`` package and so holds no ``bin/rustup`` -- precisely the state on
 the Enterprise Linux demo hosts, where ``cargo`` arrives from AppStream. Writing
@@ -78,16 +92,25 @@ ever elevated.
 
 The three family steps carry no ``when`` guard: the family is selected *before*
 the step runs, because each one needs its own package manager, its own escalator
-and (for RedHat) no package manager at all. ``provision_rustup`` groups the
+and (for RedHat) no package manager at all. :func:`provision_rustup` groups the
 inventory by ``family`` and drives only the matching step, so a host is contacted
 exactly once and by the tools that exist on it, and an entry of an unknown family
 is left alone entirely.
 
-The module is importable (``from provision_rustup import provision_rustup``)
-and also runnable on its own to provision the hosts without running an
-example::
+Deprovisioning reverses exactly the actions provisioning performs::
 
-    uv run python examples/modules/rustup/provision_rustup.py
+    sudo apt-get purge -y rustup                  # Ubuntu deb (24.04+)
+    doas apk delete rustup                        # Alpine apk
+    sudo rm -f /usr/local/bin/rustup              # RedHat + older-Ubuntu download,
+                                                  #  Alpine link
+    rm -rf ~/.rustup                              # self-update setting + toolchains
+
+Each family's teardown removes its package (if any) first, then removes
+``RUSTUP_BIN`` wherever a download or symlink placed it -- guarded on existence so
+a host that never took that route changes nothing -- elevated with the same tool
+the route used (``sudo`` on Ubuntu and RedHat, ``doas`` on Alpine), and finally
+deletes the connecting user's ``~/.rustup`` tree with one guarded unprivileged
+action. Unknown families are never contacted.
 
 Note that installing the toolchain manager is not installing Rust: a freshly
 provisioned host has no toolchain downloaded yet (fetching one is a network
@@ -95,13 +118,21 @@ operation nothing here performs), so the facts honestly answer their empty
 shapes -- ``{}`` and ``None`` and ``[]`` -- until an example asks for one, and
 every rustup example says so in its own docstring.
 
-The basename is deliberately ``provision_rustup.py`` rather than
-``install.py`` or ``provision.py``: the flatpak, gem, lxd, go, cargo and
-server example directories already own those module names, and the offline
-example harness imports every example in one process, where a reused basename
-would resolve ``from ... import`` against the wrong directory's cached helper.
+The module is both importable (``from provision_rustup import provision_rustup``)
+and a standalone program. Pass the inventory file with ``--inventory`` (``-i``)
+and the desired state with ``--present`` (``-p``), for example::
+
+    uv run python examples/modules/rustup/provision_rustup.py --inventory inventory.json --present True
+
+Use ``--present False`` to deprovision. The basename is deliberately
+``provision_rustup.py`` rather than ``install.py`` or ``provision.py``: the
+flatpak, gem, lxd, go, cargo and server example directories already own those
+module names, and the offline example harness imports every example in one
+process, where a reused basename would resolve ``from ... import`` against the
+wrong directory's cached helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -126,6 +157,10 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# Families the rustup examples cover; an inventory entry of any other family is
+# left alone entirely.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 # The Ubuntu deb that puts ``rustup`` (the toolchain manager every rustup fact
 # command relies on, plus its ``cargo``/``rustc`` proxies) on the PATH. A
@@ -158,13 +193,19 @@ RUSTUP_INIT_URL = (
 RUSTUP_BIN = "/usr/local/bin/rustup"
 
 # The RedHat and pre-noble Ubuntu step: upstream's installer, downloaded once
-# and named ``rustup``.
-# The ``if`` test makes a re-run a no-op, ``set -e`` reports the first failure,
-# and the ``sh -c`` carrier is what lets ``sudo`` run a compound command.
+# and named ``rustup``.  Prefer curl, as upstream documents, but fall back to
+# wget because the Jammy demo host ships wget and no curl; one of the two is
+# present on every host that takes this route.  The ``if`` test makes a re-run
+# a no-op, ``set -e`` reports the first failure, and the ``sh -c`` carrier is
+# what lets ``sudo`` run a compound command.
 RUSTUP_DOWNLOAD_COMMAND = (
     "sh -c 'set -e; "
     f"if [ -x {RUSTUP_BIN} ]; then exit 0; fi; "
+    "if command -v curl >/dev/null 2>&1; then "
     f"curl -fsSL {RUSTUP_INIT_URL} -o {RUSTUP_BIN}; "
+    "elif command -v wget >/dev/null 2>&1; then "
+    f"wget -qO {RUSTUP_BIN} {RUSTUP_INIT_URL}; "
+    "else echo curl or wget is required to download rustup >&2; exit 1; fi; "
     f"chmod 755 {RUSTUP_BIN}'"
 )
 
@@ -181,6 +222,52 @@ RUSTUP_LINK_COMMAND = (
 # Turns rustup's post-install self-update off for the connecting user (see the
 # module docstring). Unprivileged: it writes ``~/.rustup/settings.toml``.
 SELF_UPDATE_COMMAND = "rustup set auto-self-update disable"
+
+# The binary half of the Alpine symlink, the RedHat download and the older-
+# Ubuntu download alike; rm -f on a symlink unlinks the link, on a file the
+# file. Guarded so a host that never provisioned (no path at all) changes
+# nothing -- which is also the state of a 24.04+ Ubuntu host, where the deb
+# owns /usr/bin/rustup instead.
+BIN_CLEANUP_COMMAND = (
+    f"sh -c 'if [ -e {RUSTUP_BIN} ] || [ -L {RUSTUP_BIN} ]; "
+    f"then rm -f {RUSTUP_BIN}; fi'"
+)
+
+# The tree SELF_UPDATE_COMMAND created for the connecting user
+# (``~/.rustup/settings.toml``, and any toolchains the examples left under it).
+# Unprivileged and guarded, mirroring how it was written.
+USER_TREE_CLEANUP_COMMAND = (
+    "sh -c 'if [ -d \"$HOME/.rustup\" ]; then rm -rf \"$HOME/.rustup\"; fi'"
+)
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the rustup examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 
 def _ubuntu_major(info: dict[str, Any]) -> int:
@@ -228,6 +315,29 @@ def install_rustup_apk(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def remove_rustup_apt(host: Host) -> Generator[OperationRequest]:
+    """Purge the rustup deb (one branch-free, fact-gated request)."""
+    yield op(
+        apt.packages,
+        name="Remove rustup",
+        packages=UBUNTU_RUSTUP_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+def remove_rustup_apk(host: Host) -> Generator[OperationRequest]:
+    """Delete the rustup apk; ``doas`` because Alpine has no ``sudo``."""
+    yield op(
+        apk.packages,
+        name="Remove rustup",
+        packages=ALPINE_RUSTUP_PACKAGES,
+        present=False,
+        doas=True,
+    )
+
+
 async def _run_shell(
     entries: list[dict[str, Any]],
     command: str,
@@ -237,16 +347,19 @@ async def _run_shell(
 ) -> None:
     """Fan one ``Shell`` command out over ``entries`` and check its exit status.
 
-    The three non-operation steps share this shape. ``gather_action``
-    re-connects (each deploy closed its hosts) and closes them again when it
-    finishes, so fresh ``Host`` objects are built here. An action's exit status
-    is data, so a non-zero result is raised as a ``CommandError`` naming the
-    host and the command as sent; an unreachable host or a rejected escalation
-    still raises ``HostConnectionError`` / ``PrivilegeError`` from the fan-out
-    itself. Left unflagged, the command runs as the connecting user.
+    The non-operation steps share this shape. ``gather_action`` re-connects (each
+    deploy closed its hosts) and closes them again when it finishes, so fresh
+    ``Host`` objects are built here. An action's exit status is data, so a
+    non-zero result is raised as a ``CommandError`` naming the host and the
+    command as sent; an unreachable host or a rejected escalation still raises
+    ``HostConnectionError`` / ``PrivilegeError`` from the fan-out itself. Left
+    unflagged, the command runs as the connecting user.
     """
     hosts = [Host.from_inventory(entry) for entry in entries]
-    results = await gather_action(hosts, Shell, command=command, sudo=sudo, doas=doas)
+    try:
+        results = await gather_action(hosts, Shell, command=command, sudo=sudo, doas=doas)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
     prefix = "sudo " if sudo else "doas " if doas else ""
     for name, result in results.items():
         if result["exit_status"] != 0:
@@ -315,15 +428,13 @@ PROVISIONERS: dict[str, Callable[[list[dict[str, Any]]], Coroutine[Any, Any, Non
 async def provision_rustup(inventory: list[dict[str, Any]]) -> None:
     """Install the rustup toolchain manager on every host of the three families.
 
-    The shared prerequisite the rustup examples await before their own logic. One
-    step per family, driven by :data:`PROVISIONERS`: the inventory is grouped by
-    ``family`` first, so no host is contacted by a package manager it does not
+    One step per family, driven by :data:`PROVISIONERS`: the inventory is grouped
+    by ``family`` first, so no host is contacted by a package manager it does not
     have, and an entry of an unknown family is left alone entirely. Ubuntu is
     additionally split by its gathered release, the deb route from
     :data:`UBUNTU_RUSTUP_DEB_MAJOR` up and the static download below it.
-    Returns
-    nothing and prints nothing -- it is a pure helper; the caller (an example's
-    ``main`` or this module's) owns the output.
+    Returns nothing and prints nothing -- it is a pure helper; the caller (an
+    example's ``main`` or this module's) owns the output.
 
     Each step's ``run`` drives its deploy to completion over the real SSH
     transport and closes the hosts it opened, and each ``Shell`` step runs only
@@ -340,9 +451,67 @@ async def provision_rustup(inventory: list[dict[str, Any]]) -> None:
             await step(entries)
 
 
-async def main() -> None:
+async def _deprovision_ubuntu(entries: list[dict[str, Any]]) -> None:
+    """Ubuntu: purge the deb, remove any downloaded binary, delete the user tree."""
+    await run(entries, remove_rustup_apt)
+    await _run_shell(entries, BIN_CLEANUP_COMMAND, sudo=True)
+    await _run_shell(entries, USER_TREE_CLEANUP_COMMAND)
+
+
+async def _deprovision_redhat(entries: list[dict[str, Any]]) -> None:
+    """RedHat: remove the downloaded binary, then delete the user tree."""
+    await _run_shell(entries, BIN_CLEANUP_COMMAND, sudo=True)
+    await _run_shell(entries, USER_TREE_CLEANUP_COMMAND)
+
+
+async def _deprovision_alpine(entries: list[dict[str, Any]]) -> None:
+    """Alpine: delete the apk, unlink the symlink, delete the user tree."""
+    await run(entries, remove_rustup_apk)
+    await _run_shell(entries, BIN_CLEANUP_COMMAND, doas=True)
+    await _run_shell(entries, USER_TREE_CLEANUP_COMMAND)
+
+
+# Each family's teardown step, keyed exactly like :data:`PROVISIONERS`.
+DEPROVISIONERS: dict[
+    str, Callable[[list[dict[str, Any]]], Coroutine[Any, Any, None]]
+] = {
+    "Ubuntu": _deprovision_ubuntu,
+    "RedHat": _deprovision_redhat,
+    "Alpine": _deprovision_alpine,
+}
+
+
+async def deprovision_rustup(inventory: list[dict[str, Any]]) -> None:
+    """Remove the rustup toolchain manager on every supported inventory host.
+
+    The mirror of :func:`provision_rustup`: group by ``family``, ``run`` that
+    family's removal step, leave unknown families alone. Package removals first
+    (Ubuntu deb, Alpine apk), then the guarded ``RUSTUP_BIN`` cleanup elevated
+    per family (``doas`` on Alpine, ``sudo`` on RedHat and on the Ubuntu hosts
+    whose provisioning downloaded the binary), then the unprivileged
+    ``~/.rustup`` tree. Same error contract: ``HostConnectionError`` /
+    ``PrivilegeError`` for transport and escalation failures, ``CommandError``
+    naming the host for a failing transaction or cleanup shell.
+    """
+    for family, step in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await step(entries)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether rustup should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -353,25 +522,31 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [entry["host"] for entry in inventory if entry.get("family") == family]
-        if not hosts:
-            continue
-        provisioned = True
-        print(f"== Provisioning rustup on the {family} hosts: {', '.join(hosts)} ==")
-    if not provisioned:
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
             "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
-            "nothing to provision =="
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} rustup on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_rustup(inventory)
+        if args.present:
+            await provision_rustup(inventory)
+        else:
+            await deprovision_rustup(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -379,7 +554,10 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== rustup ready (rustup toolchain list runs on the host) ==")
+    if args.present:
+        print("== rustup ready (rustup toolchain list runs on the host) ==")
+    else:
+        print("== rustup removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

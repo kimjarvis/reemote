@@ -35,7 +35,7 @@ Every script reads the inventory file named by `--inventory` (for example
 `--inventory inventory.json`, validated up front with `validate_inventory`) and
 guards on the `"RedHat"` family with a stable module-level `is_redhat`
 predicate (`host.family == "RedHat"`), the same convention as the
-[`composition` demonstrations](../demonstrations/composition.md). The
+[`composition` demonstrations](../core/composition.md). The
 operation examples carry `when=is_redhat` on every request: the driver skips
 a rejected request without materializing it, so on the Alpine and Ubuntu
 hosts neither the `dnf` commands nor the facts behind them run, and plan and

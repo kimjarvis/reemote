@@ -61,7 +61,7 @@ accident.
 
 Run it with::
 
-    uv run python examples/actions/action_wait_for_connection.py
+    uv run python examples/core/actions/action_wait_for_connection.py
 """
 
 import asyncio

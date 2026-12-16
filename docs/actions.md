@@ -299,7 +299,7 @@ The sanctioned way to let a deploy depend on a bespoke command's outcome is the
 prepare/apply cycles, freeze its `Result` dict, and build the second deploy from
 a factory closing over that snapshot — a pure function of static input, so both
 phases resolve identically. This is the action analogue of the two-deploy fact
-split; see the [example](examples/actions.md#deploy-action-deploy).
+split; see the [example](examples/core/actions.md#deploy-action-deploy).
 
 ## Reference
 

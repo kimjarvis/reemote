@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an inventory is just a list of dictionaries, which is exactly what
+   JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
@@ -38,15 +38,17 @@ The operation is idempotent on the ``SEBoolean`` fact: it reads the current
 value word and yields a ``setsebool`` only when it differs -- the
 "check if change is needed before executing" enhancement the boolean
 proposal asked for falls out of the fact-driven model, sparing the
-expensive ``-P`` policy rewrite on an unchanged boolean. The script yields
-the *same* request twice to show that idempotence across the two phases:
-the prepare phase plans both as changes when the boolean is off (nothing
-is sent in prepare, so both compare against the same pre-deployment
-state), while the apply phase sets it on the first and reports the second
-as a no-op, because the fresh per-step fact cache now sees the value the
-first step produced.
+expensive ``-P`` policy rewrite on an unchanged boolean. The deploy walks
+the boolean through both runtime values and the persistent flag: it sets
+``off`` non-persistently (the default ``persistent=False``) and repeats it
+to show the apply-phase no-op, sets ``on`` non-persistently, returns to
+``off`` non-persistently, then sets ``on`` persistently (``setsebool -P``)
+and repeats that request to show the no-op through the fresh per-step fact
+cache. Each repeat is planned as a change in the prepare phase (nothing is
+sent in prepare) and reported as a no-op in apply once the prior step's
+write is visible.
 
-``setsebool`` writes kernel and policy state, so both requests are flagged
+``setsebool`` writes kernel and policy state, so all requests are flagged
 ``sudo=True`` and the driver elevates their commands over SSH.
 
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
@@ -55,21 +57,25 @@ predicate reads only **static** inventory data -- ``host.family``, set by the
 the prepare and apply phases reach the same skip decision. The driver skips a rejected
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+``[skipped: when guard is_redhat]`` in its lockstep slot.
 
-The script does not leave the boolean switched on: ``main`` reads each RedHat
-host's current value word through the ``SEBoolean`` fact *before* the demo
-deploy runs, and a restore pass driven from a ``finally`` runs
+The script assumes the supporting SELinux tooling is already provisioned on
+its hosts: run the standalone ``provision_selinux.py --inventory inventory.json
+--present True`` first. It does not provision the tooling itself. It reads the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``), validated
+up front with ``validate_inventory``. After printing the prepare-phase plan
+``--check`` stops before the apply run, so no host is changed.
+
+The script finishes in the boolean's original setting: ``main`` reads each
+RedHat host's current value word through the ``SEBoolean`` fact *before* the
+demo deploy runs, and a restore pass driven from a ``finally`` runs
 ``selinux.boolean`` again with the captured value (also persistently), so even
-an interrupted demo hands the host back its original setting. A host whose
-boolean already matched plans no change in either pass; a host where the
+an interrupted demo hands the host back its original setting. A host where the
 boolean does not exist (the read answers ``""``) has nothing to restore.
 
 Run it with::
 
-    uv run python examples/modules/selinux/selinux_boolean.py
+    uv run python examples/modules/selinux/selinux_boolean.py --inventory inventory.json
 """
 
 import asyncio
@@ -95,11 +101,18 @@ from reemote import (
     validate_inventory,
 )
 
-# The boolean to enable and the value word. Shared by both requests below so
-# they carry identical operation kwargs (only the log ``name`` differs),
-# which is what makes the second a guaranteed no-op in the apply phase.
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_selinux`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_selinux import inventory_parser
+
+# The boolean exercised by the demo and the two value words it toggles.
 BOOLEAN_NAME = "httpd_can_network_connect"
-BOOLEAN_VALUE = "on"
+BOOLEAN_ON = "on"
+BOOLEAN_OFF = "off"
 
 # Each host's value word for that boolean captured before the demo deploy
 # ran (``"on"``, ``"off"`` or ``""`` when the boolean is unknown), filled by
@@ -119,31 +132,68 @@ def is_redhat(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Enable httpd_can_network_connect -- twice, to show idempotence.
+    """Toggle httpd_can_network_connect across both runtime values and persistence.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    The first request sets the boolean persistently; the second carries the
-    same arguments and is a guaranteed no-op in the apply phase, because
-    the first set is already visible through the fresh per-step fact cache.
+    It sets the boolean non-persistently off and repeats the request to
+    show the apply-phase no-op, switches it non-persistently on and off
+    again (both runtime-only), then sets it persistently on and repeats
+    that request as a guaranteed no-op through the fresh per-step fact cache.
 
-    ``setsebool -P`` rewrites the policy store, so both requests are flagged
-    ``sudo=True`` and the driver elevates their command over SSH.
+    ``setsebool -P`` rewrites the policy store, so all requests are flagged
+    ``sudo=True`` and the driver elevates their commands over SSH.
     """
     yield op(
         selinux.boolean,
-        name="Enable httpd_can_network_connect",
+        name="Disable httpd_can_network_connect at runtime",
         bool_name=BOOLEAN_NAME,
-        value=BOOLEAN_VALUE,
+        value=BOOLEAN_OFF,
+        persistent=False,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.boolean,
+        name="Re-disable at runtime (no-op)",
+        bool_name=BOOLEAN_NAME,
+        value=BOOLEAN_OFF,
+        persistent=False,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.boolean,
+        name="Enable httpd_can_network_connect at runtime",
+        bool_name=BOOLEAN_NAME,
+        value=BOOLEAN_ON,
+        persistent=False,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.boolean,
+        name="Disable at runtime again",
+        bool_name=BOOLEAN_NAME,
+        value=BOOLEAN_OFF,
+        persistent=False,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.boolean,
+        name="Enable httpd_can_network_connect persistently",
+        bool_name=BOOLEAN_NAME,
+        value=BOOLEAN_ON,
         persistent=True,
         sudo=True,
         when=is_redhat,
     )
     yield op(
         selinux.boolean,
-        name="Re-enable httpd_can_network_connect (no-op)",
+        name="Re-enable persistently (no-op)",
         bool_name=BOOLEAN_NAME,
-        value=BOOLEAN_VALUE,
+        value=BOOLEAN_ON,
         persistent=True,
         sudo=True,
         when=is_redhat,
@@ -173,13 +223,17 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
         )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Capture the boolean's current value on every RedHat host *before*
@@ -190,6 +244,7 @@ async def main() -> None:
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        ORIGINAL_VALUE.clear()
         ORIGINAL_VALUE.update(
             await gather_fact(hosts, SEBoolean, BOOLEAN_NAME)
         )
@@ -203,6 +258,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -233,7 +291,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
         # The undo pass runs even when the demo failed midway -- a partially
         # applied ``setsebool -P`` is still handed back.
-        if restore_needed:
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

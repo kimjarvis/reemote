@@ -61,12 +61,13 @@ because ``main`` may have installed the unit moments earlier -- the gate reads
 ``SystemdNeedDaemonReload``, so a host whose unit files are unchanged plans no
 reload at all.
 
-**Provisioning.** The example installs its own prerequisite:
-``provision_web_server`` from ``provision_server.py`` puts ``nginx`` (plus
-``curl`` on Alpine, which the endpoint poll needs) on the Ubuntu and Alpine hosts
-and ``httpd`` on the RedHat ones. On RedHat the deploy then installs a small
-readiness document under the server's document root, so the HTTP check does not
-depend on the distribution's empty-directory response.
+**Prerequisite.** This example assumes the supporting software is already
+present: run the standalone ``provision_server.py --inventory inventory.json
+--present True`` first. It puts ``nginx`` (plus ``curl`` on Alpine, which the
+endpoint poll needs) on the Ubuntu and Alpine hosts and ``httpd`` on the RedHat
+ones. On RedHat the deploy then installs a small readiness document under the
+server's document root, so the HTTP check does not depend on the distribution's
+empty-directory response. The example does not provision it itself.
 
 The request stays deterministic because ``wait_url`` rebuilds its
 ``EndpointReady`` predicate from its arguments in both phases, and a frozen
@@ -96,12 +97,18 @@ tool, the unit name, the marker string, the URL and the escalator, since the
 Alpine demo host ships no ``sudo`` binary. All of it reads static inventory data, never a
 mutable fact, so both deploy phases decide alike.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The run is self-restoring: a cleanup deploy in a ``finally`` stops and
+disables the web server unit the deploy started and removes the RedHat
+readiness document, so the shared hosts come back as the sweep found them.
+``--check`` (``-c``) stops after the read-only dry plan and skips the cleanup
+because nothing is applied.
+
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_wait_url.py
+    uv run python examples/modules/server/server_wait_url.py --inventory inventory.json
 """
 
 import asyncio
@@ -135,7 +142,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_server import provision_web_server
+from provision_server import inventory_parser
 
 # The endpoint each host probes for itself (host-local, so ``localhost`` is the
 # target's own loopback, where its web server listens). Ubuntu and Alpine poll
@@ -171,10 +178,10 @@ def is_alpine(host: Host) -> bool:
 
 
 def web_server_unit(host: Host) -> str:
-    """The web server this family installs and runs (static data only).
+    """The web server this family manages and runs (static data only).
 
     ``httpd`` on the RHEL-family hosts, ``nginx`` on the Ubuntu and Alpine
-    ones -- the units ``provision_web_server`` puts on the box.
+    ones -- the units ``provision_server.py`` installs.
     ``host.family`` is inventory data, so the name is the same value in both
     deploy phases.
     """
@@ -255,18 +262,54 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the web server unit and remove the RedHat document.
 
-        # Install the family's web server (and Alpine's curl) first, so the
-        # service request below has a unit to start, the poll has a daemon to
-        # answer it, and RedHat has a document root for its readiness file.
-        print("\n== Provisioning the web server (provision_server.py) ==")
-        await provision_web_server(inventory)
+    One request per host (plus the file removal on RedHat), using the same
+    family branch as ``deploy``; each operation is idempotent, so a host
+    already restored plans no change.
+    """
+    doas = is_alpine(host)
+    unit = web_server_unit(host)
+    if doas:
+        yield op(
+            openrc.service,
+            name="Stop the web server",
+            service=unit,
+            running=False,
+            enabled=False,
+            doas=True,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Stop the web server",
+            service=unit,
+            running=False,
+            enabled=False,
+            daemon_reload=True,
+            sudo=True,
+        )
+    if host.family == "RedHat":
+        yield op(
+            files.file,
+            name="Remove the readiness document",
+            path=REDHAT_READY_PATH,
+            present=False,
+            sudo=True,
+        )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The unit state is still gathered over SSH
         # (read-only) so the plan reflects each host's real pre-deployment
@@ -277,14 +320,33 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. RedHat first
-        # installs the readiness document; every host then starts and enables the
-        # unit where it differs and polls its endpoint with curl until the
-        # expected content is served (or raises WaitTimeoutError after 60s).
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. RedHat first
+            # installs the readiness document; every host then starts and enables
+            # the unit where it differs and polls its endpoint with curl until the
+            # expected content is served (or raises WaitTimeoutError after 60s).
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Stop and disable the web server and remove the RedHat readiness
+            # document whatever happened above -- the shared hosts must come back
+            # as the sweep found them. A cleanup failure must not replace the
+            # deploy's own error: print it and exit non-zero only when the deploy
+            # itself succeeded.
+            print("\n== Cleaning up the web server ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

@@ -52,9 +52,11 @@ exits non-zero -- reaches ``main`` as a typed error whose message already
 names the host (or the argument), so ``main`` catches them and prints one
 line each instead of a traceback.
 
-Note that this script mutates the target hosts' ``/etc/hosts`` for real:
-the entry stays in place. Re-running it is a no-op, because the ``EtcHosts``
-fact already reports the requested names.
+The run is self-restoring: ``main`` snapshots the ``EtcHosts`` mapping before
+applying and a cleanup deploy in a ``finally`` removes the entry it added -- or
+writes back the earlier hostnames when the IP was already listed -- so even a
+failed run leaves ``/etc/hosts`` as it found it. ``--check`` (``-c``) stops
+after the read-only dry plan and skips the cleanup because nothing is applied.
 
 No request carries a ``when`` guard: ``/etc/hosts`` is a file every Linux
 distribution has, so the deploy runs on the ``"Alpine"``, ``"Ubuntu"`` and
@@ -66,22 +68,24 @@ no ``sudo`` binary at all and its elevated install has to ride the driver's
 passwordless ``doas -n``. Either way the request stays the same
 unprivileged-scp-then-elevated-``sh -c`` pair.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_etc_hosts.py
+    uv run python examples/modules/server/server_etc_hosts.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    EtcHosts,
     Host,
     HostConnectionError,
     InventoryError,
@@ -89,11 +93,20 @@ from reemote import (
     PrivilegeError,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     server,
     validate_inventory,
 )
+
+# The server provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import inventory_parser
 
 # No
 # ``privilege`` entry is needed: the elevated install assumes passwordless
@@ -154,12 +167,74 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def _read_hosts(
+    inventory: list[dict[str, Any]],
+) -> dict[str, dict[str, list[str]]]:
+    """One unprivileged ``EtcHosts`` snapshot over every inventory host.
+
+    The mapping records what each host's ``/etc/hosts`` held before the run, so
+    the cleanup deploy can remove only the line this example added, or restore
+    the hostnames an existing line carried. Every connection opened here is
+    closed again, whatever the gather raises.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        return await gather_fact(hosts, EtcHosts)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+def build_cleanup(
+    snapshot: dict[str, dict[str, list[str]]],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Cleanup factory: remove the added entry or restore the earlier one.
+
+    *snapshot* maps each host name to its pre-run ``EtcHosts`` mapping. The
+    returned deploy removes the line this example added when ``DB_IP`` was
+    absent, or writes back the hostnames it carried before when they differ
+    from ``DB_HOSTNAMES``. Both phases look the host up in the frozen mapping,
+    so the sequence is deterministic, and a run that already restored the file
+    is a no-op.
+    """
+
+    def cleanup_hosts(host: Host) -> Generator[OperationRequest]:
+        doas = is_alpine(host)
+        prior = snapshot.get(host.name, {}).get(DB_IP)
+        if prior is None:
+            yield op(
+                server.etc_hosts,
+                name="Remove the example /etc/hosts entry",
+                ip=DB_IP,
+                present=False,
+                sudo=not doas,
+                doas=doas,
+            )
+        elif tuple(prior) != DB_HOSTNAMES:
+            yield op(
+                server.etc_hosts,
+                name="Restore the earlier /etc/hosts entry",
+                ip=DB_IP,
+                hostnames=tuple(prior),
+                sudo=not doas,
+                doas=doas,
+            )
+
+    return cleanup_hosts
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        snapshot = await _read_hosts(inventory)
+        cleanup = build_cleanup(snapshot)
 
         # --dry: prepare phase only. The hosts file is still gathered over
         # SSH (read-only cat) so the plan reflects each host's real
@@ -168,13 +243,31 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Each step
-        # re-reads the facts, so a second run of this script plans no change
-        # anywhere.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Each step
+            # re-reads the facts, so a second run of this script plans no change
+            # anywhere.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Restore /etc/hosts whatever happened above -- the shared hosts
+            # must come back as the sweep found them. A cleanup failure must
+            # not replace the deploy's own error: print it and exit non-zero
+            # only when the deploy itself succeeded.
+            print("\n== Cleaning up the example /etc/hosts entry ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

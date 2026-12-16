@@ -635,6 +635,7 @@ class StepProvisionerAddCommand(Command):
     admin_key: str = ""
     admin_password_file: str = ""
     step_bin: str = "/usr/local/bin/step"
+    root_cert: str = ""
 
     def shell(self) -> str:
         # Elevated, so the CLI is named by path: see ``StepCaInitCommand``.
@@ -649,6 +650,7 @@ class StepProvisionerAddCommand(Command):
             if enabled:
                 args.append(flag)
         for flag, value in (
+            ("--root", self.root_cert),
             ("--challenge", self.challenge),
             ("--client-id", self.client_id),
             ("--configuration-endpoint", self.configuration_endpoint),
@@ -959,6 +961,11 @@ def _unit_content(
     certs_dir: str,
     bind_capability: bool,
 ) -> str:
+    config = PurePosixPath(config_path)
+    step_path = (
+        config.parent.parent if config.parent.name == "config" else config.parent
+    )
+    step_path = str(step_path)
     lines = [
         "[Unit]",
         "Description=Smallstep Certificate Authority",
@@ -967,6 +974,7 @@ def _unit_content(
         "",
         "[Service]",
         f"User={user}",
+        f"Environment={_systemd_argument(f'STEPPATH={step_path}')}",
         "ExecStart="
         + " ".join(
             _systemd_argument(arg)
@@ -1086,6 +1094,7 @@ async def ensure_provisioner(
     admin_key: str = "",
     admin_password_file: str = "",
     step_bin: str = "/usr/local/bin/step",
+    root_cert: str = "",
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add an ACME, JWK, OIDC, SCEP or X5C provisioner when its name is absent.
@@ -1123,6 +1132,9 @@ async def ensure_provisioner(
         step_bin (str, optional): CLI executable the elevated shell runs.
             Defaults to "/usr/local/bin/step"; named by path for the same reason
             ``initialize_ca`` names it.
+        root_cert (str, optional): Root certificate passed as ``--root``; when
+            empty, derived as ``<step_path>/certs/root_ca.crt`` from
+            ``ca_config``. Defaults to "".
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -1162,7 +1174,13 @@ async def ensure_provisioner(
             "CA must be initialized before adding a provisioner: "
             f"no configuration readable at {ca_config!r}"
         )
-    for existing in config.get("provisioners", []):
+    authority = config.get("authority")
+    existing_provisioners = (
+        authority.get("provisioners", [])
+        if isinstance(authority, dict)
+        else config.get("provisioners", [])
+    )
+    for existing in existing_provisioners:
         if existing.get("name") == provisioner_name:
             if str(existing.get("type", "")).upper() != kind:
                 raise OperationError(
@@ -1190,6 +1208,10 @@ async def ensure_provisioner(
         )
     ctx.changed = True
     ctx.reason = f"provisioner {provisioner_name} will be added"
+    if not root_cert:
+        root_cert = str(
+            PurePosixPath(ca_config).parent.parent / "certs" / "root_ca.crt"
+        )
     yield StepProvisionerAddCommand(
         provisioner_name,
         kind,
@@ -1210,6 +1232,7 @@ async def ensure_provisioner(
         admin_key,
         admin_password_file,
         step_bin,
+        root_cert,
     )
 
 

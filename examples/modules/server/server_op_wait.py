@@ -36,17 +36,17 @@ default``) on the Alpine one, which ships no ``systemctl``. Both requests carry
 the same name and the same ``running``/``enabled`` arguments, so each host's
 sequence stays identical in the prepare and apply phases and the step pairs
 across families in the log. ``daemon_reload=True`` rides the systemd request
-because ``main`` may have installed the unit moments earlier -- the gate reads
-``SystemdNeedDaemonReload``, so a host whose unit files are unchanged plans no
-reload at all.
+because the web-server package ``provision_server.py`` installs may have added
+unit files moments earlier -- the gate reads ``SystemdNeedDaemonReload``, so a
+host whose unit files are unchanged plans no reload at all.
 
-**Provisioning.** The example installs its own prerequisite:
-``provision_web_server`` from ``provision_server.py`` puts ``nginx`` on the
-Ubuntu and Alpine hosts and ``httpd`` on the RedHat ones (one of which has no
-web server at all in this run), so the service request below always has
-something to manage and the port really does open. ``httpd`` on Alpine's repo is
-not needed -- its ``nginx`` apk brings the ``/etc/init.d/nginx`` script the
-OpenRC request runs.
+**Prerequisite.** This example assumes the supporting software is already
+present: run the standalone ``provision_server.py --inventory inventory.json
+--present True`` first. It puts ``nginx`` on the Ubuntu and Alpine hosts and
+``httpd`` on the RedHat ones, so the service request below always has
+something to manage and the port really does open. ``httpd`` on Alpine's repo
+is not needed -- its ``nginx`` apk brings the ``/etc/init.d/nginx`` script
+the OpenRC request runs. The example does not provision it itself.
 
 The service half is the idempotent one: it reads the unit's state and yields
 commands only where it differs from the request, so a converged host plans no
@@ -74,9 +74,9 @@ reaches ``main`` as a typed error whose message already names the host, so
 ``main`` catches them and prints one line each instead of a traceback.
 
 Because the apply phase runs each step on every host concurrently and joins
-before the next one, all four hosts have *finished* their start command before
-any of them begins polling, and the poll loops then run in parallel; a slow
-host only delays the step barrier, not the other hosts' polling.
+before the next one, every host has *finished* its start command before any
+host begins polling, and the poll loops then run in parallel; a slow host only
+delays the step barrier, not the other hosts' polling.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory``, seeds its ``listening_ports`` seam and never
@@ -95,12 +95,17 @@ RedHat hosts and ``nginx`` for the other two -- and the escalator, since the
 Alpine demo host ships no ``sudo`` binary. All three read the static
 ``host.family``, never a mutable fact, so both deploy phases decide alike.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The run is self-restoring: a cleanup deploy in a ``finally`` stops and
+disables the web server unit the deploy started, so the shared hosts come back
+as the sweep found them. ``--check`` (``-c``) stops after the read-only dry
+plan and skips the cleanup because nothing is applied.
+
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_op_wait.py
+    uv run python examples/modules/server/server_op_wait.py --inventory inventory.json
 """
 
 import asyncio
@@ -133,7 +138,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_server import provision_web_server
+from provision_server import inventory_parser
 
 # Every demo web server binds this port on all interfaces, so the socket-table
 # poll really does answer once the service is up.
@@ -156,10 +161,10 @@ def is_alpine(host: Host) -> bool:
 
 
 def web_server_unit(host: Host) -> str:
-    """The web server this family installs and runs (static data only).
+    """The web server this family manages and runs (static data only).
 
     ``httpd`` on the RHEL-family hosts, ``nginx`` on the Ubuntu and Alpine
-    ones -- the units ``provision_web_server`` puts on the box.
+    ones -- the units ``provision_server.py`` installs.
     ``host.family`` is inventory data, so the name is the same value in both
     deploy phases.
     """
@@ -209,17 +214,46 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the web server unit the deploy started.
 
-        # Install the family's web server first, so the service request below
-        # has a unit to manage and something that really binds port 80.
-        print("\n== Provisioning the web server (provision_server.py) ==")
-        await provision_web_server(inventory)
+    One request per host, using the same family branch as ``deploy``; the
+    service operation is idempotent, so a unit already stopped and disabled
+    plans no change.
+    """
+    doas = is_alpine(host)
+    unit = web_server_unit(host)
+    if doas:
+        yield op(
+            openrc.service,
+            name="Stop the web server",
+            service=unit,
+            running=False,
+            enabled=False,
+            doas=True,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Stop the web server",
+            service=unit,
+            running=False,
+            enabled=False,
+            daemon_reload=True,
+            sudo=True,
+        )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The unit state is still gathered over SSH
         # (read-only) so the plan reflects each host's real pre-deployment
@@ -230,14 +264,32 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Step 1 starts
-        # and enables the unit where it differs; step 2 polls each host's socket
-        # table until port 80 is listening (or raises WaitTimeoutError after
-        # 45s).
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Step 1
+            # starts and enables the unit where it differs; step 2 polls each
+            # host's socket table until port 80 is listening (or raises
+            # WaitTimeoutError after 45s).
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Stop and disable the web server whatever happened above -- the
+            # shared hosts must come back as the sweep found them. A cleanup
+            # failure must not replace the deploy's own error: print it and
+            # exit non-zero only when the deploy itself succeeded.
+            print("\n== Stopping the web server ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -265,7 +317,7 @@ async def main() -> None:
         raise SystemExit(1) from exc
     except CommandError as exc:
         # A ``systemctl``/``rc-service`` invocation exited non-zero (an unknown
-        # or masked unit, for instance) or the package install failed. The typed
+        # or masked unit, for instance). The typed
         # message already names the host, the credential-free command and its
         # stderr, so print just that.
         print(f"\nERROR: {exc}", file=sys.stderr)

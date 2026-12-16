@@ -68,12 +68,24 @@ other than a directory, or a ``useradd``/``usermod`` that exits non-zero
 as a typed error whose message already names the host, so ``main`` catches
 them and prints one line each instead of a traceback.
 
-Note that this script mutates the shared demo inventory: the ``deploy``
-account and its home directory stay on the hosts (and the ``apps``/
-``staff`` groups with them), the ``audit`` account stays too -- with no
-secondary groups and no GECOS comment -- while ``legacy`` is removed -- with its home
-directory and mail spool, since the removal asks ``remove_home=True`` --
-wherever it existed. Re-running it is a no-op.
+Note that the ``legacy`` removal is irreversible: the example snapshots the
+``Users`` and ``Groups`` facts before applying and a cleanup deploy in a
+``finally`` removes the ``deploy`` and ``audit`` accounts it created, restores
+the fields it changed on pre-existing accounts, and removes the ``apps`` and
+``staff`` groups it created, so the account table comes back as it was found
+-- but a ``legacy`` account that existed before the run and was removed with
+its home directory cannot be recreated faithfully. On a BusyBox host the
+cleanup cannot restore a shell or GECOS comment it changed on an existing
+account, because BusyBox ``modpasswd``/``adduser`` cannot update those fields;
+secondary groups are restored on every family. On the shadow-suite hosts a
+pre-existing ``deploy`` account whose login shell was empty also keeps the
+login shell the deploy set: ``server.user`` treats an empty ``shell`` request
+as leave-alone on update, so the cleanup skips that futile restore.
+``--check`` (``-c``) stops after the read-only dry plan and skips the cleanup
+because nothing is applied.
+
+No supporting software is provided: the example relies only on the base
+system's account tools.
 
 No request carries a ``when`` guard: the state this operation manages exists
 on every Linux distribution, so the deploy runs on the ``"Alpine"``,
@@ -96,19 +108,20 @@ the forced ``legacy`` removal would raise ``OperationError`` on a BusyBox host
 that actually carries the account. No demo host does, so the step plans no
 change there.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_op_user.py
+    uv run python examples/modules/server/server_op_user.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -120,11 +133,20 @@ from reemote import (
     PrivilegeError,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     server,
     validate_inventory,
 )
+
+# The server provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import inventory_parser
 
 
 def is_alpine(host: Host) -> bool:
@@ -262,12 +284,153 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def _read_accounts(
+    inventory: list[dict[str, Any]],
+) -> dict[str, tuple[dict[str, Any], frozenset[str]]]:
+    """One unprivileged ``Users`` + ``Groups`` snapshot over every host.
+
+    Each host is mapped to its pre-run user mapping and group-name set, so the
+    cleanup deploy can remove only the accounts and groups this example created
+    and restore fields it changed on pre-existing ones. Every connection opened
+    here is closed again, whatever the gathers raise.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        users = await gather_fact(hosts, server.Users)
+        groups = await gather_fact(hosts, server.Groups)
+        return {
+            host.name: (users[host.name], frozenset(groups[host.name]))
+            for host in hosts
+        }
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+def build_cleanup(
+    snapshot: dict[str, tuple[dict[str, Any], frozenset[str]]],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Cleanup factory: remove created accounts/groups and restore changed fields.
+
+    *snapshot* maps each host name to its pre-run users mapping and group-name
+    set. The returned deploy removes each managed account that was absent and
+    each managed group that was absent, and restores the pre-run secondary
+    groups, shell and GECOS comment of accounts that already existed (shell and
+    comment only on families whose tools support updating them, and shell only
+    when the prior shell was non-empty because ``server.user`` treats an empty
+    ``shell`` request as leave-alone on update). Both phases
+    look the host up in the frozen mapping, so the sequence is deterministic,
+    and a run that already restored the account table is a no-op.
+    """
+
+    def cleanup_accounts(host: Host) -> Generator[OperationRequest]:
+        doas = is_alpine(host)
+        busybox = busybox_accounts(host)
+        prior_users, prior_groups = snapshot.get(
+            host.name, ({}, frozenset())
+        )
+        # Remove the accounts this example created, before touching groups.
+        for account in ("deploy", "audit"):
+            if account not in prior_users:
+                yield op(
+                    server.user,
+                    name=f"Remove the example {account} account",
+                    user=account,
+                    present=False,
+                    remove_home=True,
+                    busybox=busybox,
+                    sudo=not doas,
+                    doas=doas,
+                )
+        # Restore fields the deploy changed on pre-existing accounts.
+        prior_deploy = prior_users.get("deploy")
+        if prior_deploy is not None:
+            prior_members = tuple(prior_deploy.get("groups") or ())
+            restore_groups = frozenset(prior_members) != frozenset({"apps", "staff"})
+            prior_shell = prior_deploy.get("shell") or ""
+            # ``server.user`` treats an empty shell as leave-alone on update,
+            # so an empty login shell cannot be restored; skip the futile
+            # request and keep the documented edge case explicit.
+            restore_shell = (
+                not busybox
+                and bool(prior_shell)
+                and prior_shell != login_shell(host)
+            )
+            restore_comment = (
+                not busybox
+                and (prior_deploy.get("comment") or "")
+                != "Deployment service account"
+            )
+            if restore_groups or restore_shell or restore_comment:
+                kwargs: dict[str, Any] = {
+                    "busybox": busybox,
+                    "sudo": not doas,
+                    "doas": doas,
+                }
+                if restore_groups:
+                    kwargs["groups"] = prior_members
+                if restore_shell:
+                    kwargs["shell"] = prior_shell
+                if restore_comment:
+                    kwargs["comment"] = prior_deploy.get("comment") or ""
+                yield op(
+                    server.user,
+                    name="Restore the deploy account fields",
+                    user="deploy",
+                    **kwargs,
+                )
+        prior_audit = prior_users.get("audit")
+        if prior_audit is not None:
+            prior_members = tuple(prior_audit.get("groups") or ())
+            restore_groups = bool(prior_members)
+            restore_comment = (
+                not busybox
+                and bool(prior_audit.get("comment"))
+            )
+            if restore_groups or restore_comment:
+                kwargs = {
+                    "busybox": busybox,
+                    "sudo": not doas,
+                    "doas": doas,
+                }
+                if restore_groups:
+                    kwargs["groups"] = prior_members
+                if restore_comment:
+                    kwargs["comment"] = prior_audit.get("comment")
+                yield op(
+                    server.user,
+                    name="Restore the audit account fields",
+                    user="audit",
+                    **kwargs,
+                )
+        # Remove only the groups this example created, after the accounts.
+        for group in ("apps", "staff"):
+            if group not in prior_groups:
+                yield op(
+                    server.group,
+                    name=f"Remove the example {group} group",
+                    group=group,
+                    present=False,
+                    busybox=busybox,
+                    sudo=not doas,
+                    doas=doas,
+                )
+
+    return cleanup_accounts
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        snapshot = await _read_accounts(inventory)
+        cleanup = build_cleanup(snapshot)
 
         # --dry: prepare phase only. The account list, the kernel name and
         # the home directory status are still gathered over SSH (read-only)
@@ -277,13 +440,31 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Each step
-        # re-reads the facts, so a second run of this script plans no change
-        # anywhere.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Each step
+            # re-reads the facts, so a second run of this script plans no change
+            # anywhere.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Undo what this example changed whatever happened above -- the
+            # shared hosts must come back as the sweep found them. A cleanup
+            # failure must not replace the deploy's own error: print it and
+            # exit non-zero only when the deploy itself succeeded.
+            print("\n== Cleaning up the example accounts and groups ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

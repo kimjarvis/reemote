@@ -30,6 +30,10 @@ markdown_extensions:
   - pymdownx.highlight
   - pymdownx.superfences
 
+not_in_nav: |
+  /examples/actions.md
+  /examples/demonstrations/
+
 plugins:
   - search
   - mkdocstrings:
@@ -90,12 +94,12 @@ plugins:
             - examples/modules/uv
             - examples/modules/wireguard
             - examples/modules/zfs
-            - examples/actions
-            - examples/demonstrations/composition
-            - examples/demonstrations/connectors
-            - examples/demonstrations/environment
-            - examples/demonstrations/privilege
-            - examples/demonstrations/waves
+            - examples/core/actions
+            - examples/core/composition
+            - examples/core/connectors
+            - examples/core/environment
+            - examples/core/privilege
+            - examples/core/waves
           options:
             docstring_style: google
             show_root_heading: true
@@ -383,13 +387,13 @@ nav:
           - uv: examples/modules/uv.md
           - wireguard: examples/modules/wireguard.md
           - zfs: examples/modules/zfs.md
-      - Demonstrations:
-          - Actions: examples/actions.md
-          - Composition: examples/demonstrations/composition.md
-          - Connectors: examples/demonstrations/connectors.md
-          - Environment: examples/demonstrations/environment.md
-          - Privilege: examples/demonstrations/privilege.md
-          - Waves: examples/demonstrations/waves.md
+      - Core:
+          - Actions: examples/core/actions.md
+          - Composition: examples/core/composition.md
+          - Connectors: examples/core/connectors.md
+          - Environment: examples/core/environment.md
+          - Privilege: examples/core/privilege.md
+          - Waves: examples/core/waves.md
 
   - Test Matrix: matrix.md
 

@@ -8,16 +8,24 @@ and adds or removes ``selinux=0`` from every configured boot entry. It changes
 the *next boot* only: it never changes the running SELinux mode, never edits
 ``/etc/selinux/config`` and never issues a reboot.
 
+The example reads the inventory file named by ``--inventory`` (e.g.
+``inventory.json``), validated up front with ``validate_inventory``, and
+assumes the supporting SELinux tooling is already provisioned on its hosts:
+run the standalone ``provision_selinux.py --inventory inventory.json --present
+True`` first. It does not provision the tooling itself. After printing the
+prepare-phase plan ``--check`` stops before the apply run, so no host is changed.
+
 The demo captures each RedHat host's original all-kernel state before doing
-any work. A consistent host is flipped to the opposite state twice -- the
-second request is an apply-phase no-op -- and a ``finally``-driven restore pass
-puts the captured state back. A host whose entries are mixed or unknown is
-skipped: the Boolean fact cannot reconstruct that original mixture exactly,
-so the demo refuses to destroy information it cannot restore.
+any work. A consistent host is flipped to the opposite state and repeated (the
+second request is an apply-phase no-op), then flipped back and repeated (so
+both directions of the state machine are exercised), and a ``finally``-driven
+restore pass re-ensures the captured state. A host whose entries are mixed or
+unknown is skipped: the Boolean fact cannot reconstruct that original mixture
+exactly, so the demo refuses to destroy information it cannot restore.
 
 Run it with::
 
-    uv run python examples/modules/selinux/selinux_op_kernel_enabled.py
+    uv run python examples/modules/selinux/selinux_op_kernel_enabled.py --inventory inventory.json
 """
 
 import asyncio
@@ -43,6 +51,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_selinux`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_selinux import inventory_parser
+
 
 def is_redhat(host: Host) -> bool:
     """Target only inventory entries in the RedHat OS family."""
@@ -54,7 +70,9 @@ def build_deploy(
 ) -> Callable[[Host], Generator[OperationRequest]]:
     """Build the demo deploy from a frozen pre-deployment snapshot.
 
-    Branching on the snapshot is deterministic across phases. Mixed/unknown and
+    Branching on the snapshot is deterministic across phases. Each consistent
+    host walks both directions of the state machine with an apply-phase no-op
+    repeat each way, ending in the state it started in. Mixed/unknown and
     uncaptured hosts yield nothing rather than risk a change that the Boolean
     restore fact could not reverse exactly.
     """
@@ -63,21 +81,28 @@ def build_deploy(
         original = snapshot.get(host.name)
         if original is None:
             return
-        target = not original
-        yield op(
-            selinux.kernel_enabled,
-            name=f"Make SELinux {'enabled' if target else 'disabled'} at boot",
-            enabled=target,
-            sudo=True,
-            when=is_redhat,
-        )
-        yield op(
-            selinux.kernel_enabled,
-            name="Re-ensure the same boot state (no-op)",
-            enabled=target,
-            sudo=True,
-            when=is_redhat,
-        )
+        if original:
+            steps = (
+                (False, "Disable SELinux at boot"),
+                (False, "Re-ensure SELinux disabled at boot (no-op)"),
+                (True, "Re-enable SELinux at boot"),
+                (True, "Re-ensure SELinux enabled at boot (no-op)"),
+            )
+        else:
+            steps = (
+                (True, "Enable SELinux at boot"),
+                (True, "Re-ensure SELinux enabled at boot (no-op)"),
+                (False, "Disable SELinux at boot"),
+                (False, "Re-ensure SELinux disabled at boot (no-op)"),
+            )
+        for enabled, name in steps:
+            yield op(
+                selinux.kernel_enabled,
+                name=name,
+                enabled=enabled,
+                sudo=True,
+                when=is_redhat,
+            )
 
     return deploy
 
@@ -102,13 +127,17 @@ def build_restore_deploy(
     return restore_deploy
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
@@ -135,6 +164,9 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
+        if args.check:
+            return
+
         plans, report, _hosts = await run(inventory, demo_deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None
@@ -153,7 +185,7 @@ async def main() -> None:
         # the capture connections is nested so a close failure cannot skip the
         # undo pass; a failed restore remains a visible non-zero exit.
         try:
-            if restore_needed:
+            if restore_needed and not args.check:
                 print("\n== Restore pass (undo the demo) ==")
                 try:
                     _, restore_report, _ = await run(inventory, restore_deploy)

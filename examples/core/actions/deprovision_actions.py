@@ -3,7 +3,7 @@
 
 """Deprovision the actions directory's host state after the directory sweep.
 
-This is a *usage* example, not part of the library. ``examples/actions`` is the
+This is a *usage* example, not part of the library. ``examples/core/actions`` is the
 tree that shows actions sitting between deploys, and two of its scripts still
 leave host state behind when the sweep walks past them:
 ``deploy_action_deploy.py`` installs the ``nginx`` package -- with each family's
@@ -46,7 +46,7 @@ never had is a fact-gated no-op -- so these unions need no major-version probe.
 
 The module is runnable on its own::
 
-    uv run python examples/actions/deprovision_actions.py
+    uv run python examples/core/actions/deprovision_actions.py
 """
 
 import asyncio
@@ -83,7 +83,7 @@ from deploy_action_deploy import STAGED_CONF, is_alpine, is_redhat, is_ubuntu
 # The repository inventory, resolved from this file so the script runs from any
 # working directory. Read inside :func:`main` rather than at import, so that
 # importing the module touches no host state at all.
-INVENTORY_PATH = _HERE.parents[1] / "inventory.json"
+INVENTORY_PATH = _HERE.parents[2] / "inventory.json"
 
 # The unit ``deploy_action_deploy``'s install makes possible, and the name a later
 # directory's restart handler starts it under.

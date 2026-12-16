@@ -1168,7 +1168,7 @@ has no `systemctl` to poll):
 ```python
 def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
-        server.service,
+        systemd.service,
         name="Start httpd",
         service="httpd",
         running=True,
@@ -1187,18 +1187,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 On a host where httpd is stopped the plan reads:
 
 ```text
-web1: Start httpd              [changed: httpd.service not running (inactive), will start; httpd.service not enabled, will enable]
-web1: Wait for httpd to become active [changed: wait for httpd.service to be active]
+app1: Start httpd              [changed: httpd.service not running (inactive), will start; httpd.service not enabled, will enable]
+app1: Wait for httpd to become active [changed: wait for httpd.service to be active]
 ```
 
 and the apply log shows the commands that ran, the wait rendered in its
 loggable form:
 
 ```text
-web1: Start httpd              [changed: ...]
+app1: Start httpd              [changed: ...]
     $ sudo systemctl start httpd.service
     $ sudo systemctl enable httpd.service
-web1: Wait for httpd to become active [changed: wait for httpd.service to be active]
+app1: Wait for httpd to become active [changed: wait for httpd.service to be active]
     $ wait for SystemdServiceState('httpd.service') <is_active> every 2.0s up to 60.0s
 ```
 

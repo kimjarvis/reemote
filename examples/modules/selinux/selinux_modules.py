@@ -9,11 +9,11 @@ execution model (a deploy generator of operations run through ``run``),
 this one reads a single **fact** directly over the same *real SSH
 transport* (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an inventory is just a list of dictionaries, which is exactly what
+   JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -49,12 +49,16 @@ Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
 by ``asyncio.run``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The example assumes the supporting SELinux tooling is already provisioned on its
+hosts: run the standalone ``provision_selinux.py --inventory inventory.json
+--present True`` first. It does not provision the tooling itself. It reads the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``), validated
+up front with ``validate_inventory``. The script makes no host changes, so it
+takes no ``--check`` switch and has no cleanup pass.
 
 Run it with::
 
-    uv run python examples/modules/selinux/selinux_modules.py
+    uv run python examples/modules/selinux/selinux_modules.py --inventory inventory.json
 """
 
 import asyncio
@@ -68,9 +72,18 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     Modules,
+    PrivilegeError,
     gather_fact,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_selinux`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_selinux import inventory_parser
 
 
 def is_redhat(host: Host) -> bool:
@@ -84,12 +97,14 @@ def is_redhat(host: Host) -> bool:
     return host.family == "RedHat"
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Materialize every inventory entry up front, then guard the gather
@@ -122,12 +137,13 @@ async def main() -> None:
         # whole report -- and it fails before any host is materialized.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError) as exc:
-        # The library reports an unreachable host or a failed fact command as a
-        # typed error whose message already names the host (a missing semodule
-        # surfaces as CommandNotFoundError, a CommandError subclass). Print
-        # that message -- no traceback -- and exit non-zero so the failure
-        # stays script-visible.
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports an unreachable host, a failed fact command or a
+        # refused escalated store read as a typed error whose message already
+        # names the host (a missing semodule surfaces as CommandNotFoundError,
+        # a CommandError subclass; on an enforcing host the store read escalates
+        # and a refused credential raises PrivilegeError). Print that message --
+        # no traceback -- and exit non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an inventory is just a list of dictionaries, which is exactly what
+   JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
@@ -42,14 +42,17 @@ mapping (``-d``), returning the login to the fallback.
 
 Idempotence reads the ``SELogin`` fact and compares both the SELinux user
 *and* the MLS/MCS range (the Service column newer semanage releases print
-is ignored -- the operation never manages it). The script yields the *same*
-request twice: the prepare phase plans both as changes when the mapping is
-absent or different, while the apply phase writes on the first and reports
-the second as a no-op through the fresh per-step fact cache. The mapping
-takes effect at the user's *next* login -- existing sessions keep the
-context they started with.
+is ignored -- the operation never manages it). The deploy exercises every
+branch in order: it maps ``nobody`` to a temporary ``user_u`` (``-a``) and
+repeats it (the second request a no-op in apply), modifies the mapping to
+``staff_u`` (``-m``) and repeats that (no-op), deletes the mapping (``-d``)
+and repeats the delete (no-op). The repeats are planned as changes in
+prepare and reported as no-ops in apply once the prior step's write is
+visible through the fresh per-step fact cache. The mapping takes effect at
+the user's *next* login -- existing sessions keep the context they started
+with.
 
-``semanage login`` writes the root-owned policy store, so both requests are
+``semanage login`` writes the root-owned policy store, so all requests are
 flagged ``sudo=True`` and the driver elevates their commands over SSH.
 
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
@@ -58,21 +61,27 @@ predicate reads only **static** inventory data -- ``host.family``, set by the
 the prepare and apply phases reach the same skip decision. The driver skips a rejected
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+``[skipped: when guard is_redhat]`` in its lockstep slot.
+
+The script assumes the supporting SELinux tooling is already provisioned on
+its hosts: run the standalone ``provision_selinux.py --inventory inventory.json
+--present True`` first. It does not provision the tooling itself. It reads the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``), validated
+up front with ``validate_inventory``. After printing the prepare-phase plan
+``--check`` stops before the apply run, so no host is changed.
 
 The script does not leave the login confined: ``main`` reads each RedHat
 host's ``nobody`` row through the ``SELogin`` fact *before* the demo deploy
 runs, and a restore pass driven from a ``finally`` acts on that captured
-snapshot -- deleting the mapping (``semanage login -d``) when the login
-was only covered by ``__default__`` before, or re-ensuring the original
-SELinux user and range when it had one. Even an interrupted demo
-therefore hands the host back its original login table.
+snapshot -- deleting the mapping (``semanage login -d``, a no-op since the
+demo already deleted it) when the login was only covered by ``__default__``
+before, or re-ensuring the original SELinux user and range when it had one
+(fact-gated, so a host that already carried it plans a no-op). Even an
+interrupted demo therefore hands the host back its original login table.
 
 Run it with::
 
-    uv run python examples/modules/selinux/selinux_login.py
+    uv run python examples/modules/selinux/selinux_login.py --inventory inventory.json
 """
 
 import asyncio
@@ -98,12 +107,20 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_selinux`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_selinux import inventory_parser
+
 # The mapping to ensure: the nobody login confined to staff_u at range s0.
-# Shared by both requests below so they carry identical operation kwargs
-# (only the log ``name`` differs), which makes the second a guaranteed
-# no-op in the apply phase.
+# The deploy first maps it to a temporary user (``LOGIN_TEMP_SEUSER``),
+# modifies that to ``LOGIN_SEUSER``, then removes the mapping again.
 LOGIN_USER = "nobody"
 LOGIN_SEUSER = "staff_u"
+LOGIN_TEMP_SEUSER = "user_u"
 LOGIN_RANGE = "s0"
 
 # Each host's ``(seuser, mls_range)`` row for that login captured before
@@ -124,21 +141,40 @@ def is_redhat(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Map nobody to staff_u -- twice, to show idempotence.
+    """Add, modify and delete the nobody mapping, with repeats.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    The first request adds (or modifies) the mapping; the second carries
-    the same arguments and is a guaranteed no-op in the apply phase,
-    because the first mapping is already visible through the fresh
-    per-step fact cache.
+    It maps nobody to a temporary SELinux user and repeats it (apply-phase
+    no-op), modifies the mapping to ``staff_u`` and repeats that (no-op),
+    then removes the mapping and repeats the delete (no-op). Each repeat is
+    planned as a change in prepare and reported as a no-op in apply once the
+    prior step's write is visible through the fresh per-step fact cache.
 
-    ``semanage login`` writes the policy store, so both requests are
-    flagged ``sudo=True`` and the driver elevates their command over SSH.
+    ``semanage login`` writes the policy store, so all requests are flagged
+    ``sudo=True`` and the driver elevates their command over SSH.
     """
     yield op(
         selinux.login,
-        name="Map nobody to staff_u",
+        name=f"Map nobody to {LOGIN_TEMP_SEUSER}",
+        user=LOGIN_USER,
+        seuser=LOGIN_TEMP_SEUSER,
+        mls_range=LOGIN_RANGE,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.login,
+        name=f"Re-map nobody to {LOGIN_TEMP_SEUSER} (no-op)",
+        user=LOGIN_USER,
+        seuser=LOGIN_TEMP_SEUSER,
+        mls_range=LOGIN_RANGE,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.login,
+        name=f"Modify nobody to {LOGIN_SEUSER}",
         user=LOGIN_USER,
         seuser=LOGIN_SEUSER,
         mls_range=LOGIN_RANGE,
@@ -147,10 +183,28 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         selinux.login,
-        name="Re-map nobody to staff_u (no-op)",
+        name=f"Re-map nobody to {LOGIN_SEUSER} (no-op)",
         user=LOGIN_USER,
         seuser=LOGIN_SEUSER,
         mls_range=LOGIN_RANGE,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.login,
+        name=f"Remove the {LOGIN_USER} mapping",
+        user=LOGIN_USER,
+        seuser=LOGIN_SEUSER,
+        present=False,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.login,
+        name=f"Re-remove the {LOGIN_USER} mapping (no-op)",
+        user=LOGIN_USER,
+        seuser=LOGIN_SEUSER,
+        present=False,
         sudo=True,
         when=is_redhat,
     )
@@ -160,12 +214,12 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
     """Hand each host back the login mapping the capture found.
 
     Branches only on ``ORIGINAL_MAPPING`` -- the pre-deployment snapshot --
-    so the restore pass stays deterministic across its phases. A login the
-    demo newly mapped is deleted again (``present=False``, which returns it
-    to the ``__default__`` fallback); one that carried a *different* row is
-    re-ensured at its original SELinux user and range. A login already
-    mapped exactly as the demo asks (or a host never captured) yields
-    nothing.
+    so the restore pass stays deterministic across its phases. The demo
+    deploy ends with the mapping removed, so a login that had no explicit
+    row is deleted again (``present=False``, a fact-gated no-op), while one
+    that carried a row is re-ensured at its original SELinux user and range
+    (also fact-gated, so a row happened to match ``staff_u`` now needs the
+    add). A host never captured yields nothing.
     """
     if host.name not in ORIGINAL_MAPPING:
         return
@@ -180,7 +234,7 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
             sudo=True,
             when=is_redhat,
         )
-    elif original != (LOGIN_SEUSER, LOGIN_RANGE):
+    else:
         yield op(
             selinux.login,
             name=f"Restore {LOGIN_USER} = {original[0]} {original[1]}",
@@ -192,13 +246,17 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
         )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Capture the login's current mapping on every RedHat host
@@ -209,6 +267,7 @@ async def main() -> None:
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        ORIGINAL_MAPPING.clear()
         for name, logins in (await gather_fact(hosts, SELogin)).items():
             entry = logins.get(LOGIN_USER)
             ORIGINAL_MAPPING[name] = (
@@ -224,6 +283,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -254,7 +316,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
         # The undo pass runs even when the demo failed midway -- a partially
         # applied ``semanage login -a`` is still handed back.
-        if restore_needed:
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

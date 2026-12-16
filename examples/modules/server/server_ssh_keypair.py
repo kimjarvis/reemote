@@ -60,10 +60,19 @@ regular file), or a command that exits non-zero -- reaches ``main`` as a typed
 error whose message already names the host, so ``main`` catches them and prints
 one line each instead of a traceback.
 
-Note that this script creates real key pairs in the target user's ``~/.ssh``:
-the files stay in place. Re-running it is a no-op, because the ``SshKeyPair``
-fact already reports a fingerprint for each public half -- only ``force=True``
-would regenerate a pair, and this example never asks for that.
+The run is self-restoring: a snapshot helper reads each host's home directory,
+whether ``~/.ssh`` exists and whether each pair's public half has a fingerprint
+before the run; a cleanup deploy in a ``finally`` then removes only the key
+pairs this run generated (and the ``.ssh`` directory if this run created it),
+leaving any pre-existing keys and directory untouched. ``--check`` (``-c``)
+stops after the read-only dry plan and skips the cleanup because nothing is
+applied. Re-running the script without cleanup is a no-op, because the
+``SshKeyPair`` fact already reports a fingerprint for each public half -- only
+``force=True`` would regenerate a pair, and this example never asks for that.
+
+**Prerequisite.** The example assumes the base image's ``ssh-keygen`` is
+present; no package from ``provision_server.py`` is required, and the example
+does not provision anything itself.
 
 No request carries a ``when`` guard: the state this operation manages exists
 on every Linux distribution, so the deploy runs on the ``"Alpine"``,
@@ -74,20 +83,21 @@ request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
 ships no ``sudo`` binary at all and its elevated commands have to ride the
 driver's passwordless ``doas -n``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_ssh_keypair.py
+    uv run python examples/modules/server/server_ssh_keypair.py --inventory inventory.json
 """
 
 import asyncio
 import getpass
 import json
 import sys
-from collections.abc import Generator
-from pathlib import Path
+from collections.abc import Callable, Generator
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -97,14 +107,22 @@ from reemote import (
     OperationError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
-    gather_fact,
     op,
     run,
     server,
     validate_inventory,
 )
+
+# The shared provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import inventory_parser
 
 
 def login_user(host: Host) -> str:
@@ -188,28 +206,110 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
-    gathered: list[Host] = []
+async def _read_keypairs(
+    inventory: list[dict[str, Any]],
+) -> dict[str, tuple[str | None, bool, tuple[str, ...]]]:
+    """Snapshot each host's home, ``.ssh`` presence and absent key pairs.
+
+    Returns ``{host.name: (home, ssh_existed, absent_public_paths)}``. The
+    ``absent_public_paths`` tuple names the expected public halves whose
+    ``SshKeyPair`` fingerprint was ``None`` before the run, so the cleanup
+    deploy can remove exactly the pairs this run generated.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        async def inspect(host: Host) -> tuple[str | None, bool, tuple[str, ...]]:
+            user = login_user(host)
+            home = await server.Home.process(host, user)
+            if home is None:
+                return None, False, ()
+            ssh_dir = f"{home}/.ssh"
+            dir_info = await files.Directory.process(host, ssh_dir)
+            dir_existed = bool(dir_info)
+            absent: list[str] = []
+            for public_path in (
+                f"{ssh_dir}/id_ed25519.pub",
+                f"{ssh_dir}/id_rsa.pub",
+            ):
+                fingerprint = await server.SshKeyPair.process(
+                    host, user, path=public_path
+                )
+                if fingerprint is None:
+                    absent.append(public_path)
+            return home, dir_existed, tuple(absent)
+
+        results = await asyncio.gather(*(inspect(host) for host in hosts))
+        return {host.name: result for host, result in zip(hosts, results)}
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+def build_cleanup(
+    snapshot: dict[str, tuple[str | None, bool, tuple[str, ...]]],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Deploy factory: remove the key pairs this run generated."""
+
+    def cleanup_keys(host: Host) -> Generator[OperationRequest]:
+        doas = is_alpine(host)
+        _home, dir_existed, absent_paths = snapshot.get(
+            host.name, (None, False, ())
+        )
+        for public_path in absent_paths:
+            private_path = public_path.removesuffix(".pub")
+            yield op(
+                files.file,
+                name=f"Remove {private_path}",
+                path=private_path,
+                present=False,
+                sudo=not doas,
+                doas=doas,
+            )
+            yield op(
+                files.file,
+                name=f"Remove {public_path}",
+                path=public_path,
+                present=False,
+                sudo=not doas,
+                doas=doas,
+            )
+        if absent_paths and not dir_existed:
+            ssh_dir = PurePosixPath(absent_paths[0]).parent.as_posix()
+            yield op(
+                files.directory,
+                name="Remove the example .ssh directory",
+                path=ssh_dir,
+                present=False,
+                sudo=not doas,
+                doas=doas,
+            )
+
+    return cleanup_keys
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize every inventory entry: the read needs no family guard,
-        # so no host is filtered out of the standalone gather below and none
-        # is skipped -- ``ssh-keygen`` is on all three families.
-        gathered = [Host.from_inventory(entry) for entry in inventory]
-        # The fact on its own, before anything is deployed: the driver fans
-        # SshKeyPair.process out across every host concurrently and
-        # returns a host-name-keyed mapping. Each read is ``ssh-keygen -lf`` on
-        # the conventional ``~/.ssh/id_rsa.pub``, retried elevated when the
-        # login user cannot read the file -- None means there is no pair.
-        if gathered:
-            key_pairs = await gather_fact(gathered, server.SshKeyPair, login_user(gathered[0]))
-            print("\n== Existing key pairs (server.SshKeyPair) ==")
-            for host in gathered:
-                print(f"{host.name}: {key_pairs[host.name] or 'no ~/.ssh/id_rsa.pub'}")
+        # The snapshot on its own, before anything is deployed: each host's
+        # home directory, whether ``.ssh`` exists and which expected key pairs
+        # have no fingerprint yet. Every pair absent here is generated by the
+        # deploy and removed again by the cleanup below.
+        snapshot = await _read_keypairs(inventory)
+        print("\n== Key pairs absent before the run (server.SshKeyPair) ==")
+        for entry in inventory:
+            name = entry["host"]
+            _home, _dir_existed, absent_paths = snapshot.get(
+                name, (None, False, ())
+            )
+            missing = ", ".join(absent_paths) or "none (all present)"
+            print(f"{name}: {missing}")
 
         # --dry: prepare phase only. The home directory, the ``.ssh`` stat and
         # the fingerprints are still gathered over SSH (read-only) so the plan
@@ -219,13 +319,31 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Each step
-        # re-reads the facts, so a second run of this script plans no change
-        # anywhere.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Each step
+            # re-reads the facts, so a second run of this script plans no change
+            # anywhere.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove only the key pairs this run generated, and the ``.ssh``
+            # directory if this run created it -- any pre-existing key stays.
+            # A cleanup failure must not replace the deploy's own error: print
+            # it and exit non-zero only when the deploy itself succeeded.
+            print("\n== Cleaning up the example key pairs ==")
+            try:
+                await run(inventory, build_cleanup(snapshot))
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -264,9 +382,6 @@ async def main() -> None:
         # host, the credential-free command and its stderr, so print just that.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    finally:
-        # Close every connection the standalone gather opened, concurrently.
-        await asyncio.gather(*(host.aclose() for host in gathered))
 
 
 if __name__ == "__main__":

@@ -8,7 +8,8 @@ This is a *usage* example, not part of the library. Like
 directly over the *real SSH transport* (asyncssh) instead of driving the
 two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an
    inventory is just a list of dictionaries, which is exactly what JSON expresses --
    then validate it up front with ``validate_inventory`` so a malformed file fails with
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
@@ -16,16 +17,17 @@ two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Provision the command, then gather the fact on **every** inventory host -- no
-   ``when`` guard filters the list. ``main`` first awaits
-   ``provision_server_tools`` from the sibling ``provision_server.py``, which
-   installs the family's own owner of ``/usr/bin/lsb_release`` (``lsb-release``
-   with ``apt.packages``, ``lsb-release-minimal`` with ``apk.packages`` on
-   Alpine, whose base image carries neither that nor a ``locale`` binary, and on
-   Enterprise Linux the EPEL RPM -- enabled by an ``epel-release`` request and
-   named by a repository probe rather than assumed, because the two Enterprise
-   Linux majors do not agree on the spelling and neither ships the package in its
-   own repositories). The gather then runs on every
+3. Gather the fact on **every** inventory host -- no ``when`` guard filters the
+   list. The supporting software (the family's own owner of
+   ``/usr/bin/lsb_release``: ``lsb-release`` with ``apt.packages``,
+   ``lsb-release-minimal`` with ``apk.packages`` on Alpine, whose base image
+   carries neither that nor a ``locale`` binary, and on Enterprise Linux the
+   EPEL RPM -- enabled by an ``epel-release`` request and named by a repository
+   probe rather than assumed, because the two Enterprise Linux majors do not
+   agree on the spelling and neither ships the package in its own repositories)
+   is provisioned beforehand: run
+   ``provision_server.py --inventory inventory.json --present True`` first; this
+   example does not provision it. The gather then runs on every
    inventory entry: ``gather_fact`` takes no ``when`` parameter of its own, and
    with every host eligible there is nothing to skip, so hosts in the
    ``\"Alpine\"``, ``\"Ubuntu\"`` and ``\"RedHat\"`` families all answer the
@@ -42,8 +44,9 @@ lower-cased, last-word keys (e.g. ``{"id": "Ubuntu", "description":
 "Ubuntu 18.04.3 LTS", "release": "18.04", "codename": "bionic"}``), so a
 deploy can branch on a distribution's id or release. A host where
 ``lsb_release`` is not installed exits 127, which the library raises as
-``CommandNotFoundError`` (a ``CommandError`` subclass) -- which is why step 3
-installs the command first rather than filtering the hosts that lack it.
+``CommandNotFoundError`` (a ``CommandError`` subclass) -- which is why the
+supporting software is provisioned first rather than filtering the hosts that
+lack it.
 
 The three families answer the same command with their own release data: Ubuntu
 reports its LTS codename, the CentOS Stream hosts report ``id: CentOS`` with no
@@ -55,12 +58,12 @@ Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
 by ``asyncio.run``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_lsb_release.py
+    uv run python examples/modules/server/server_lsb_release.py --inventory inventory.json
 """
 
 import asyncio
@@ -74,7 +77,6 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     LsbRelease,
-    PrivilegeError,
     gather_fact,
     validate_inventory,
 )
@@ -85,28 +87,18 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_server import provision_server_tools
+from provision_server import inventory_parser
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Put ``lsb_release`` on every host before the gather, so the example runs
-        # even on an image that never shipped it (see provision_server.py). Each
-        # family gets its own package through its own package manager, and the
-        # install is idempotent: the Ubuntu host already has the deb and plans
-        # nothing, so only the hosts missing the binary do real work. Provisioning
-        # is inside the same ``try`` as the gather below because the Enterprise
-        # Linux half of it contacts the hosts too -- an unreachable host or a
-        # refused escalation has to land on the typed error report, not a
-        # traceback.
-        print("\n== Provisioning server tools (provision_server.py) ==")
-        await provision_server_tools(inventory)
 
         # Materialize every inventory entry: the read needs no family guard, so no
         # host is filtered out of the fan-out below and none is skipped.
@@ -129,12 +121,12 @@ async def main() -> None:
         # whole report -- and it fails before any host is materialized.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        # The library reports an unreachable host, a failed fact or provisioning
-        # command, or a command that is not installed (CommandNotFoundError, a
-        # CommandError subclass) as a typed error whose message already names the
-        # host. Print that message -- no traceback -- and exit non-zero so the
-        # failure stays script-visible.
+    except (CommandError, HostConnectionError) as exc:
+        # The library reports an unreachable host or a failed fact command (a
+        # command that is not installed, CommandNotFoundError, is a CommandError
+        # subclass) as a typed error whose message already names the host. Print
+        # that message -- no traceback -- and exit non-zero so the failure stays
+        # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

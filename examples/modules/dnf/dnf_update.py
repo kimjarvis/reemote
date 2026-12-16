@@ -50,7 +50,7 @@ and the driver elevates its ``dnf update -y`` command (rendered in the apply
 log as ``sudo dnf update -y``).
 
 The request also carries ``when=is_redhat``, the declarative eligibility
-guard (see ``examples/demonstrations/composition/composed_when_guard.py``).
+guard (see ``examples/core/composition/composed_when_guard.py``).
 The predicate reads only **static** inventory data -- ``host.family``, set by
 the ``"family"`` key of the inventory entry -- and is a stable module-level
 function, so the prepare and apply phases reach the same skip decision. The

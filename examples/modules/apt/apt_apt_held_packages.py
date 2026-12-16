@@ -19,7 +19,7 @@ the target hosts are not hard-coded: the inventory comes from the file named by
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
 3. Guard the gather with a ``when`` predicate, the same style as the deploy
-   meta-parameter (see ``examples/demonstrations/composition/
+   meta-parameter (see ``examples/core/composition/
    composed_when_guard.py``): ``is_ubuntu`` reads only **static** inventory
    data -- ``host.family`` -- and the fact is gathered on the hosts that pass
    it. ``gather_fact`` itself takes no ``when`` parameter, so the predicate

@@ -61,9 +61,16 @@ non-zero -- reaches ``main`` as a typed error whose message already names the
 host, so ``main`` catches them and prints one line each instead of a
 traceback.
 
-Note that this script mutates the target user's ``~/.ssh/authorized_keys``
-for real: the appended keys stay in place. Re-running it is a no-op, because
-the ``AuthorizedKeys`` fact already reports them.
+The run is self-restoring: a snapshot helper reads each host's home directory,
+whether ``~/.ssh`` exists and the current ``authorized_keys`` content before
+the run; a cleanup deploy in a ``finally`` then removes the file if it was
+absent (and the ``.ssh`` directory if this run created it) or restores the
+earlier content. ``--check`` (``-c``) stops after the read-only dry plan and
+skips the cleanup because nothing is applied.
+
+**Prerequisite.** The example manages the login user's own keys and needs no
+supporting software from ``provision_server.py``; it does not provision
+anything itself.
 
 No request carries a ``when`` guard: the state this operation manages exists
 on every Linux distribution, so the deploy runs on the ``"Alpine"``,
@@ -74,20 +81,21 @@ request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
 ships no ``sudo`` binary at all and its elevated commands have to ride the
 driver's passwordless ``doas -n``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_user_authorized_keys.py
+    uv run python examples/modules/server/server_user_authorized_keys.py --inventory inventory.json
 """
 
 import asyncio
 import getpass
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -97,6 +105,7 @@ from reemote import (
     OperationError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
     op,
@@ -104,6 +113,14 @@ from reemote import (
     server,
     validate_inventory,
 )
+
+# The shared provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import inventory_parser
 
 # The public keys to authorise, as literal key strings (never file paths --
 # The baseline's controller-side ``os.path.exists`` branch is deliberately
@@ -167,12 +184,89 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def _read_key_files(
+    inventory: list[dict[str, Any]],
+) -> dict[str, tuple[str, str, str | None, bool]]:
+    """Snapshot each host's ``.ssh``, key-file path, prior content and presence.
+
+    Returns ``{host.name: (ssh_dir, key_path, prior_content, dir_existed)}``
+    using each host's static login user. The cleanup deploy removes a file
+    that was absent or restores the earlier text.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        async def inspect(
+            host: Host,
+        ) -> tuple[str, str, str | None, bool]:
+            user = (
+                host.connection.get("username")
+                or host.connection.get("user")
+                or getpass.getuser()
+            )
+            home = await server.Home.process(host, user)
+            if home is None:
+                return "", "", None, False
+            ssh_dir = f"{home}/.ssh"
+            key_path = f"{ssh_dir}/authorized_keys"
+            dir_info = await files.Directory.process(host, ssh_dir)
+            dir_existed = bool(dir_info)
+            prior = await server.AuthorizedKeysFile.process(host, key_path)
+            return ssh_dir, key_path, prior, dir_existed
+
+        results = await asyncio.gather(*(inspect(host) for host in hosts))
+        return {host.name: result for host, result in zip(hosts, results)}
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+def build_cleanup(
+    snapshot: dict[str, tuple[str, str, str | None, bool]],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Deploy factory: remove or restore the login user's key file."""
+
+    def cleanup_keys(host: Host) -> Generator[OperationRequest]:
+        entry = snapshot.get(host.name)
+        if entry is None:
+            return
+        ssh_dir, key_path, prior_content, dir_existed = entry
+        if prior_content is None:
+            yield op(
+                files.file,
+                name="Remove the example authorized_keys",
+                path=key_path,
+                present=False,
+            )
+            if not dir_existed:
+                yield op(
+                    files.directory,
+                    name="Remove the example .ssh directory",
+                    path=ssh_dir,
+                    present=False,
+                )
+        else:
+            yield op(
+                files.install,
+                name="Restore the earlier authorized_keys",
+                content=prior_content,
+                dest=key_path,
+                mode="0600",
+            )
+
+    return cleanup_keys
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        snapshot = await _read_key_files(inventory)
 
         # --dry: prepare phase only. The home directory, the ``.ssh``/
         # ``authorized_keys`` stat and the existing keys are still gathered
@@ -182,13 +276,31 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Each step
-        # re-reads the facts, so a second run of this script plans no change
-        # anywhere.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Each step
+            # re-reads the facts, so a second run of this script plans no change
+            # anywhere.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove the file this run created (and the ``.ssh`` directory if
+            # this run made it) or restore the earlier content. A cleanup
+            # failure must not replace the deploy's own error: print it and
+            # exit non-zero only when the deploy itself succeeded.
+            print("\n== Cleaning up the example authorized_keys ==")
+            try:
+                await run(inventory, build_cleanup(snapshot))
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

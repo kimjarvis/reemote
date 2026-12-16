@@ -48,26 +48,38 @@ the match strips the BusyBox parser's trailing colon (``nginx`` rewrites its
 argv, so the five-column ``ps`` yields the ``command`` ``"nginx:"`` where the
 seven-column one reports the kernel's ``comm``, ``"httpd"``). No host is
 filtered out of the fan-out and **no request carries a ``when`` guard**: a
-process is a process on every Linux distribution, so all four hosts reach both
+process is a process on every Linux distribution, so every host reaches both
 the snapshot and the kill, and no step renders as ``[skipped: when guard ...]``
 in its lockstep slot. What differs by family is the daemon's name, the
 unit that runs it and the escalator -- the Alpine demo host ships no ``sudo``
 binary, so its request is flagged ``doas=True``. All three read the static
 ``host.family``, never a mutable fact, so both deploy phases decide alike.
 
-**The example brings its own process to kill.** ``main`` runs two barriers
-before the snapshot: ``provision_web_server`` from ``provision_server.py``
-installs the family's web server (one RedHat host arrives without one), and
-``start_web_server`` converges the *service* -- ``systemd.service``
-(``systemctl start``/``enable``, with ``daemon_reload=True`` because the unit
-file may be seconds old) on the systemd hosts, ``openrc.service``
-(``rc-service nginx start``, ``rc-update add nginx default``) on the OpenRC
-one. Both barriers complete before the gather, so the master PID is in the
+**The example brings its own process to kill.** ``main`` starts the family's web
+server before the snapshot: ``start_web_server`` converges the *service* --
+``systemd.service`` (``systemctl start``/``enable``, with ``daemon_reload=True``
+because the unit file may be seconds old) on the systemd hosts,
+``openrc.service`` (``rc-service nginx start``, ``rc-update add nginx default``)
+on the OpenRC one. It completes before the gather, so the master PID is in the
 table the deploy closes over -- and the run is repeatable by construction: a
 second invocation starts the service again, snapshots the new PID and kills
 that. Doing it this way is also why the example must not simply hope the
 inventory is warm: a kill planned against a PID that has already exited is a
 ``CommandError``, not a no-op.
+
+**Prerequisite.** This example assumes the supporting software is already
+present: run the standalone ``provision_server.py --inventory inventory.json
+--present True`` first (one RedHat host arrives without a web server). The
+example does not provision it itself. The run is self-restoring: a cleanup
+deploy in a ``finally`` stops and disables the web server unit the barrier
+started, so the shared hosts come back as the sweep found them. On Alpine the
+kill leaves OpenRC's started marker in place and the service ``crashed``, so
+the cleanup also yields ``rc-service nginx zap`` after stopping the unit,
+clearing the marker so later examples can start the daemon again. ``--check``
+(``-c``) only probes the service barrier with a dry plan; if any host would
+have to start its unit it reports the missing hosts and returns without
+starting or killing anything, otherwise it prints the read-only kill plan and
+skips the cleanup because nothing is applied.
 
 The operation itself is stateless and non-idempotent, exactly like
 the baseline: it reads no fact and always yields one ``kill -<signal> <pid>``
@@ -92,27 +104,31 @@ uses the *default* factory (``Host.from_inventory``): each plain ``Host``
 lazily opens an asyncssh connection, reads the process table for real, and
 runs ``kill`` under ``sudo`` (or ``doas -n``) where needed.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_kill.py
+    uv run python examples/modules/server/server_kill.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
+    Command,
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OpContext,
     OperationRequest,
     PrivilegeError,
+    RcServiceCommand,
     format_log,
     format_plan,
     gather_fact,
@@ -130,7 +146,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_server import provision_web_server
+from provision_server import inventory_parser
 
 # The daemon to kill, chosen per family below, and the signal to send. TERM is
 # the operation's own default and the graceful one: both masters shut their
@@ -163,7 +179,7 @@ def process_name(host: Host) -> str:
 
 
 def web_server_unit(host: Host) -> str:
-    """The web-server unit this family installs and starts (static data only).
+    """The web-server unit this family manages and starts (static data only).
 
     The unit name and :func:`process_name` agree by construction, which is what
     lets the barrier below guarantee that the process the snapshot looks for is
@@ -246,59 +262,178 @@ def build_kill(
     return deploy
 
 
-async def main() -> None:
+async def reset_openrc_service(
+    ctx: OpContext, service: str, **kwargs: Any
+) -> AsyncGenerator[Command]:
+    """Clear a crashed OpenRC service's stale started marker.
+
+    Killing the daemon out from under OpenRC leaves
+    ``/run/openrc/started/<service>`` in place and ``rc-status`` reports
+    ``crashed``; a later ``rc-service <service> start`` then refuses with
+    "has already been started". ``rc-service <service> zap`` resets the state
+    to ``stopped`` so a future start launches the daemon again. It is safe
+    only after a clean stop (or on an already stopped/crashed service), which
+    is why ``cleanup`` yields it after ``openrc.service`` stops the unit when
+    it is still running. This example defines the stateless one-liner over
+    the public ``RcServiceCommand`` descriptor because reemote's
+    ``openrc.service`` has no ``zap`` option. ``**kwargs`` absorbs the
+    global arguments ``op()`` already stripped.
+    """
+    ctx.changed = True
+    ctx.reason = f"reset {service} to the stopped state"
+    yield RcServiceCommand(service=service, action="zap")
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the web server unit the barrier start_web_server began.
+
+    The systemd branch yields one request per host. On Alpine the kill leaves
+    the service ``crashed`` with OpenRC's started marker still in place, so a
+    second request clears that marker after the service operation stops and
+    disables the unit. Both service operations are idempotent, so a unit
+    already stopped and disabled plans no service change.
+    """
+    doas = is_alpine(host)
+    unit = web_server_unit(host)
+    if doas:
+        yield op(
+            openrc.service,
+            name="Stop the web server",
+            service=unit,
+            running=False,
+            enabled=False,
+            doas=True,
+        )
+        yield op(
+            reset_openrc_service,
+            name="Clear the crashed web server marker",
+            service=unit,
+            doas=True,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Stop the web server",
+            service=unit,
+            running=False,
+            enabled=False,
+            daemon_reload=True,
+            sudo=True,
+        )
+
+
+async def _read_processes(
+    inventory: list[dict[str, Any]],
+) -> dict[str, dict[int, dict]]:
+    """One concurrent ``Processes`` read across every host, closing them."""
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        return await gather_fact(hosts, server.Processes)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+def _print_snapshot(
+    inventory: list[dict[str, Any]], snapshot: dict[str, dict[int, dict]]
+) -> None:
+    """Print each host's master PID from the frozen process snapshot."""
+    print("== Pre-run snapshot (Processes) ==")
+    for entry in inventory:
+        name = entry["host"]
+        daemon = "httpd" if entry.get("family") == "RedHat" else "nginx"
+        processes = snapshot.get(name, {})
+        pids = sorted(
+            pid
+            for pid, info in processes.items()
+            if info["command"].rstrip(":") == daemon
+        )
+        print(f"{name}: {pids[0] if pids else 'NONE'}")
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # The two barriers: put the family's daemon on the box, then get it
-        # running. Both complete before the gather below, which is what makes
-        # the snapshot find a master on every host.
-        print("\n== Provisioning the web server (provision_server.py) ==")
-        await provision_web_server(inventory)
-        print("\n== Starting the web server ==")
-        await run(inventory, start_web_server)
-
-        # The snapshot: one concurrent Processes read across every host, keyed
-        # by host name, before the kill deploy runs. These hosts are ours to
-        # close; run() below builds fresh ones from the same inventory.
-        hosts = [Host.from_inventory(entry) for entry in inventory]
-        try:
-            snapshot = await gather_fact(hosts, server.Processes)
-        finally:
-            for host in hosts:
-                await host.aclose()
-        print("== Pre-run snapshot (Processes) ==")
-        # The Host objects outlive their connections, so the report can still
-        # ask each one which daemon to look for.
-        for host in hosts:
-            processes = snapshot.get(host.name, {})
-            pids = sorted(
-                pid
-                for pid, info in processes.items()
-                if info["command"].rstrip(":") == process_name(host)
+        if args.check:
+            # Probe the service barrier read-only: a host whose unit would
+            # change needs the real start pass, which check mode must not
+            # perform, so report it as missing and stop.
+            barrier_plans, _, _hosts = await run(
+                inventory, start_web_server, dry=True
             )
-            print(f"{host.name}: {pids[0] if pids else 'NONE'}")
+            print("\n== Service barrier plan (--dry) ==")
+            print(format_plan(barrier_plans))
+            missing = [
+                name
+                for name, host_plans in barrier_plans.items()
+                if any(planned.changed for planned in host_plans)
+            ]
+            if missing:
+                print(
+                    "\n--check: web server not running on: "
+                    + ", ".join(missing)
+                )
+                return
+            snapshot = await _read_processes(inventory)
+            _print_snapshot(inventory, snapshot)
+            deploy = build_kill(snapshot)
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+            return
 
-        # Build the deploy ONCE, before either of its phases: both the dry
-        # run and the real run use the very same callable closing over the
-        # same frozen snapshot -- determinism by construction.
-        deploy = build_kill(snapshot)
+        ok = False
+        try:
+            # Start the family's web server first. It completes before the
+            # gather below, which is what makes the snapshot find a master on
+            # every host. Everything after this point is inside the try so a
+            # failure during setup, snapshot or dry plan still runs cleanup.
+            print("\n== Starting the web server ==")
+            await run(inventory, start_web_server)
 
-        # --dry: prepare phase only. The plan is honest because the loop
-        # consults the pre-run snapshot, not some later state.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
-        print("\n== Plan (prepare phase, --dry) ==")
-        print(format_plan(plans))
+            # The snapshot: one concurrent Processes read across every host,
+            # keyed by host name, before the kill deploy runs.
+            snapshot = await _read_processes(inventory)
+            _print_snapshot(inventory, snapshot)
 
-        # Real run: prepare, then apply in lockstep across hosts. Each host's
-        # master PID is killed under sudo (or doas); a host with no match idles.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+            # Build the deploy ONCE, before either of its phases: both the dry
+            # run and the real run use the very same callable closing over the
+            # same frozen snapshot -- determinism by construction.
+            deploy = build_kill(snapshot)
+
+            # --dry: prepare phase only. The plan is honest because the loop
+            # consults the pre-run snapshot, not some later state.
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+
+            # Real run: prepare, then apply in lockstep across hosts. Each
+            # host's master PID is killed under sudo (or doas); a host with no
+            # match idles.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Stop and disable the web server whatever happened above -- the
+            # shared hosts must come back as the sweep found them. A cleanup
+            # failure must not replace the deploy's own error: print it and
+            # exit non-zero only when the deploy itself succeeded.
+            print("\n== Stopping the web server ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

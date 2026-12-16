@@ -8,7 +8,8 @@ This is a *usage* example, not part of the library. Like
 directly over the *real SSH transport* (asyncssh) instead of driving the
 two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an
    inventory is just a list of dictionaries, which is exactly what JSON expresses --
    then validate it up front with ``validate_inventory`` so a malformed file fails with
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
@@ -16,12 +17,13 @@ two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Provision the command, then gather the fact on **every** inventory host --
-   the read needs no ``when`` guard. ``main`` first awaits
-   ``provision_server_tools`` from the sibling ``provision_server.py``, which
-   installs the family's own owner of ``/usr/bin/locale`` (glibc itself on
-   Enterprise Linux, ``musl-locales`` on Alpine, where BusyBox ships no
-   ``locale`` applet at all, and ``locales`` on Ubuntu). ``gather_fact`` takes
+3. Gather the fact on **every** inventory host --
+   the read needs no ``when`` guard. The supporting software (the family's own
+   owner of ``/usr/bin/locale``: glibc itself on Enterprise Linux,
+   ``musl-locales`` on Alpine, where BusyBox ships no ``locale`` applet at all,
+   and ``locales`` on Ubuntu) is assumed to be installed already: run
+   ``provision_server.py --inventory inventory.json --present True`` first; this
+   example does not provision it. ``gather_fact`` takes
    no ``when`` parameter of its own, so a predicate could only ever have
    narrowed the host list before the fan-out; with nothing to exclude, every
    materialized host is connected and
@@ -39,19 +41,19 @@ returns the installed locale names with lowercase ``utf8`` replaced by
 locale's presence before configuring it as the system default. The listing is
 the family's own: glibc prints a charset on every name (``fr_FR.UTF-8``), where
 musl prints the bare ``fr_FR``, and a host with no ``locale`` binary exits 127
-and raises ``CommandNotFoundError`` -- which is why step 3 installs the command
-first rather than filtering the hosts that lack it.
+and raises ``CommandNotFoundError`` -- which is why the supporting software is
+provisioned first rather than filtering the hosts that lack it.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
 by ``asyncio.run``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_locales.py
+    uv run python examples/modules/server/server_locales.py --inventory inventory.json
 """
 
 import asyncio
@@ -65,7 +67,6 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     Locales,
-    PrivilegeError,
     gather_fact,
     validate_inventory,
 )
@@ -76,23 +77,18 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_server import provision_server_tools
+from provision_server import inventory_parser
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Put ``locale`` on every host before the gather, so the example runs
-        # even on an image whose libc ships no such applet (see
-        # provision_server.py); on a host that already has the package the
-        # request plans no change.
-        print("\n== Provisioning server tools (provision_server.py) ==")
-        await provision_server_tools(inventory)
 
         # Materialize every inventory entry: the read needs no family guard,
         # so no host is filtered out of the fan-out below and none is skipped.
@@ -115,10 +111,9 @@ async def main() -> None:
         # whole report -- and it fails before any host is materialized.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        # The library reports an unreachable host, a failed fact command or a
-        # refused escalation as a typed error whose message already names the
-        # host. Print that message
+    except (CommandError, HostConnectionError) as exc:
+        # The library reports an unreachable host or a failed fact command as a
+        # typed error whose message already names the host. Print that message
         # -- no traceback -- and exit non-zero so the failure stays
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)

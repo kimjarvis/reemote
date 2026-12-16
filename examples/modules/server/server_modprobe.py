@@ -5,21 +5,18 @@
 
 This is a *usage* example, not part of the library. It shows reemote's
 ``server.modprobe`` operation, baseline ``server.modprobe`` parity for
-loading kernel modules: the deploy first ensures the software behind the
-request is installed, then loads a single module and ensures a whole tuple
-of them, both under the family's own escalator because ``modprobe`` needs
-root.
+loading kernel modules: the deploy loads a single module and ensures a whole
+tuple of them, both under the family's own escalator because ``modprobe``
+needs root.
 
 **Prerequisite software.** A ``modprobe`` request needs two things on the
 host: the ``modprobe`` binary itself (the ``kmod`` package) and, for a module
 that is not loaded yet, the module file inside the *running* kernel's
-``/lib/modules`` directory. ``main`` therefore drives a small *install
-deploy* (``install``) before the modprobe deploy -- the same two-run split
-``two_deploy_split.py`` demonstrates -- and that deploy picks the family's
-own package manager for the one package: ``apk.packages`` on Alpine,
-``apt.packages`` on Ubuntu, ``dnf.packages`` on RedHat. Every demo host
-already carries ``kmod``, so the install is a verified no-op there; it is
-the step that makes the example self-contained on a host that does not.
+``/lib/modules`` directory. This example assumes the supporting software is
+already present: run the standalone ``provision_server.py --inventory
+inventory.json --present True`` first, which installs ``kmod`` on every
+family. The example does not provision it itself. Every demo host already
+carries ``kmod``, so the prerequisite is normally a no-op there.
 
 What the example deliberately does *not* install is a ``kernel-modules-*``
 package. A bare install of one only populates ``/lib/modules`` for the
@@ -31,8 +28,8 @@ kernel each demo host booted, which is what makes the example reproducible.
 **Which modules, per family.** ``MODULES`` holds one tuple per family: the
 first name is what the single-module request loads, and the whole tuple is
 what the ``modprobe -a`` request that follows ensures. The Ubuntu and RedHat
-hosts ask for ``nbd`` (loaded on web2 only), plus ``loop`` and ``brd`` -- all
-three resolve against the running kernel's tree on those hosts. The Alpine
+hosts ask for ``nbd``, ``loop`` and ``brd`` -- all three resolve against the
+running kernel's tree on those hosts. The Alpine
 demo host is the interesting case: it boots ``6.18.58-0-virt`` while its
 ``/lib/modules`` carries ``6.18.65-0-virt``, so *no* modprobe can succeed
 there -- not ``nbd``, not ``loop``, not ``ext4``. Asking for modules the host
@@ -67,25 +64,30 @@ runs ``modprobe`` under ``sudo`` (or, on Alpine, the driver's passwordless
 No request carries a ``when`` guard, so no step renders as ``[skipped: when
 guard ...]`` in its lockstep slot: kernel modules are system state on every
 Linux distribution, and the ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` hosts
-all get both the install request and both modprobe requests. What differs by
-family is the package manager that installs ``kmod``, the module names each
-request carries and the escalator -- and all three read the static
-``host.family`` inside the deploy body, never a mutable fact, so the prepare
-and apply phases reach the same decisions.
+all get both modprobe requests. What differs by family is the module names each
+request carries and the escalator -- and both read the static ``host.family``
+inside the deploy body, never a mutable fact, so the prepare and apply phases
+reach the same decisions.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The run is self-restoring: a snapshot helper reads ``server.KernelModules``
+before the deploy, and a cleanup deploy in a ``finally`` unloads the managed
+modules that were not loaded before the run. ``--check`` (``-c``) stops after
+the read-only dry plan and skips the cleanup because nothing is applied.
+
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_modprobe.py
+    uv run python examples/modules/server/server_modprobe.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -94,16 +96,22 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    apk,
-    apt,
-    dnf,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     server,
     validate_inventory,
 )
+
+# The shared provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import inventory_parser
 
 # The modules one family's deploy manages: the first name is the module the
 # single-module request loads, the whole tuple is what the tuple request
@@ -119,9 +127,6 @@ MODULES = {
 # ``loop`` is loadable or built in on every Linux kernel this example runs on.
 DEFAULT_MODULES = ("loop",)
 
-# The package that provides the modprobe binary. The name is the same on all
-# three families; only the package manager differs.
-KMOD_PACKAGES = ("kmod",)
 
 
 def modules_for(host: Host) -> tuple[str, ...]:
@@ -147,39 +152,6 @@ def is_alpine(host: Host) -> bool:
     RedHat hosts elevate through ``sudo``.
     """
     return host.family == "Alpine"
-
-
-def install(host: Host) -> Generator[OperationRequest]:
-    """Install the package that provides ``modprobe``, per family.
-
-    One request per host, always the same name, so each host's sequence is
-    identical in the prepare and apply phases; which package manager runs is a
-    static ``host.family`` choice, not a ``when`` guard. Package installs are
-    idempotent -- ``kmod`` is present on every demo host, so the deploy plans
-    no change there.
-    """
-    doas = is_alpine(host)
-    if doas:
-        yield op(
-            apk.packages,
-            name="Install kmod",
-            packages=KMOD_PACKAGES,
-            doas=True,
-        )
-    elif host.family == "Ubuntu":
-        yield op(
-            apt.packages,
-            name="Install kmod",
-            packages=KMOD_PACKAGES,
-            sudo=True,
-        )
-    else:
-        yield op(
-            dnf.packages,
-            name="Install kmod",
-            packages=KMOD_PACKAGES,
-            sudo=True,
-        )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -209,11 +181,53 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def _read_modules(
+    inventory: list[dict[str, Any]],
+) -> dict[str, tuple[str, ...]]:
+    """Snapshot the loaded kernel module names of every host, closing them."""
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        loaded = await gather_fact(hosts, server.KernelModules)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    return {name: tuple(modules) for name, modules in loaded.items()}
+
+
+def build_cleanup(
+    snapshot: dict[str, tuple[str, ...]],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Deploy factory: unload the managed modules this run loaded."""
+
+    def cleanup_modules(host: Host) -> Generator[OperationRequest]:
+        doas = is_alpine(host)
+        names = tuple(
+            module
+            for module in modules_for(host)
+            if module not in snapshot.get(host.name, ())
+        )
+        if not names:
+            return
+        yield op(
+            server.modprobe,
+            name="Unload the modules this run loaded",
+            module=names,
+            present=False,
+            sudo=not doas,
+            doas=doas,
+        )
+
+    return cleanup_modules
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         planned = ", ".join(
@@ -227,10 +241,7 @@ async def main() -> None:
         )
         print(f"\n== Modules to manage: {planned} ==")
 
-        # Prerequisite run: modprobe needs the kmod binary, so the family's
-        # own package manager puts it in place -- idempotently -- before the
-        # deploy below gathers its facts and loads.
-        await run(inventory, install)
+        snapshot = await _read_modules(inventory)
 
         # --dry: prepare phase only. The module list is still gathered over
         # SSH (read-only) so the plan reflects each host's real pre-deployment
@@ -239,13 +250,30 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Step 1
-        # loads the family's first module where missing; step 2 loads just
-        # the missing ones of the whole tuple.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Step 1
+            # loads the family's first module where missing; step 2 loads just
+            # the missing ones of the whole tuple.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Unload only the managed modules that were not loaded before the
+            # run. A cleanup failure must not replace the deploy's own error:
+            # print it and exit non-zero only when the deploy itself succeeded.
+            print("\n== Unloading the example modules ==")
+            try:
+                await run(inventory, build_cleanup(snapshot))
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

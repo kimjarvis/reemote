@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an inventory is just a list of dictionaries, which is exactly what
+   JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
@@ -27,15 +27,17 @@ it finishes.
 driven by ``asyncio.run``.
 
 ``selinux.mode`` is a reemote original (the baseline ships no mode operation):
-it sets the *runtime* enforcing state with ``setenforce`` -- here
-``enforcing``, the secure default; ``permissive`` logs denials without
-enforcing them, the troubleshooting half-step. The operation is idempotent
-on the ``Mode`` fact: it compares the runtime mode and yields a
-``setenforce`` only when it differs. The script yields the *same* request
-twice: on a permissive host the prepare phase plans both as changes, while
-the apply phase switches on the first and reports the second as a no-op
-through the fresh per-step fact cache; on an already-enforcing host both
-are no-ops in both phases.
+it sets the *runtime* enforcing state with ``setenforce`` -- ``permissive``
+logs denials without enforcing them, the troubleshooting half-step, and
+``enforcing`` restores the secure default. The operation is idempotent on the
+``Mode`` fact: it compares the runtime mode and yields a ``setenforce`` only
+when it differs. The deploy walks through both directions: it ensures
+``permissive`` twice (the second request a no-op in apply), then ensures
+``enforcing`` twice (again the second is a no-op). A host starting enforcing
+switches to permissive, switches back to enforcing, and the ``finally`` restore
+puts enforcing back (a no-op); a host starting permissive no-ops at permissive,
+switches to enforcing, and the restore returns it to permissive. Both directions
+of the state machine are therefore exercised on every host.
 
 Two boundaries are deliberate. The runtime switch does **not** touch
 ``/etc/selinux/config`` -- the boot-time mode is a file edit, managed by
@@ -48,7 +50,7 @@ relabel and a reboot). The ``Mode`` fact's ``config_mode`` field is how a
 deploy tells "enforcing now but permissive after reboot" apart from a fully
 enforcing host before deciding to run this operation.
 
-``setenforce`` writes kernel state, so both requests are flagged
+``setenforce`` writes kernel state, so all requests are flagged
 ``sudo=True`` and the driver elevates their commands over SSH.
 
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
@@ -57,22 +59,27 @@ predicate reads only **static** inventory data -- ``host.family``, set by the
 the prepare and apply phases reach the same skip decision. The driver skips a rejected
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+``[skipped: when guard is_redhat]`` in its lockstep slot.
+
+The script assumes the supporting SELinux tooling is already provisioned on
+its hosts: run the standalone ``provision_selinux.py --inventory inventory.json
+--present True`` first. It does not provision the tooling itself. It reads the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``), validated
+up front with ``validate_inventory``. After printing the prepare-phase plan
+``--check`` stops before the apply run, so no host is changed.
 
 The script leaves no host in a mode it was not found in: ``main`` reads every
 RedHat host's runtime mode through the ``Mode`` fact *before* the demo deploy
 runs, and a restore pass driven from a ``finally`` runs ``selinux.mode`` again
 with each host's captured mode -- so even an interrupted or partially failed
 demo hands the host back. A host that started permissive ends permissive; a
-host that already enforced SELinux plans no change in either pass. Hosts whose
-captured mode is not a valid ``setenforce`` target (``disabled``, or never
-captured) are skipped -- the demo raised for those before changing anything.
+host that started enforcing ends enforcing. Hosts whose captured mode is not a
+valid ``setenforce`` target (``disabled``, or never captured) are skipped --
+the demo raised for those before changing anything.
 
 Run it with::
 
-    uv run python examples/modules/selinux/selinux_op_mode.py
+    uv run python examples/modules/selinux/selinux_op_mode.py --inventory inventory.json
 """
 
 import asyncio
@@ -98,10 +105,17 @@ from reemote import (
     validate_inventory,
 )
 
-# The runtime mode to ensure. Shared by both requests below so they carry
-# identical operation kwargs (only the log ``name`` differs), which makes
-# the second a guaranteed no-op in the apply phase.
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_selinux`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_selinux import inventory_parser
+
+# The two runtime modes the demo walks through.
 TARGET_MODE = "enforcing"
+PERMISSIVE_MODE = "permissive"
 
 # Each host's runtime mode captured before the demo deploy ran, filled by
 # ``main`` from the ``Mode`` fact. ``restore_deploy`` reads only this static
@@ -121,18 +135,32 @@ def is_redhat(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure enforcing mode -- twice, to show idempotence.
+    """Walk SELinux through permissive and back to enforcing.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    The first request switches the runtime mode if it differs; the second
-    carries the same arguments and is a guaranteed no-op in the apply
-    phase, because the first switch is already visible through the fresh
-    per-step fact cache.
+    It ensures permissive and repeats it (the second request a no-op in
+    apply), then ensures enforcing and repeats it. Both directions of the
+    state machine are therefore exercised on every host, and a consistent
+    host ends where it started.
 
-    ``setenforce`` writes kernel state, so both requests are flagged
+    ``setenforce`` writes kernel state, so all requests are flagged
     ``sudo=True`` and the driver elevates their command over SSH.
     """
+    yield op(
+        selinux.mode,
+        name="Ensure SELinux permissive",
+        mode=PERMISSIVE_MODE,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.mode,
+        name="Re-ensure SELinux permissive (no-op)",
+        mode=PERMISSIVE_MODE,
+        sudo=True,
+        when=is_redhat,
+    )
     yield op(
         selinux.mode,
         name="Ensure SELinux enforcing",
@@ -170,13 +198,17 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
         )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Capture each RedHat host's runtime mode *before* the demo touches
@@ -187,6 +219,7 @@ async def main() -> None:
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        ORIGINAL_MODE.clear()
         for name, info in (await gather_fact(hosts, Mode)).items():
             ORIGINAL_MODE[name] = info["mode"]
         print("\n== Original runtime modes (captured for the restore pass) ==")
@@ -199,6 +232,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -229,7 +265,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
         # The undo pass runs even when the demo failed midway -- as much of
         # the captured state as still holds gets handed back either way.
-        if restore_needed:
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

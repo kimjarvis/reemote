@@ -10,9 +10,9 @@ of a library module (currently `apk`, `apt`, `buildx`, `caddy`, `cargo`, `cronta
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `ruff`, `rustup`, `selinux`,
 `server`, `snap`, `step_ca`, `sysctl`, `sysctl_d`, `systemd`, `systemd_journald`, `systemd_networkd`, `tailscale`, `ufw`, `uv`, `wireguard` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
-`examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
+`examples/core/actions/` holds [action](actions.md) demonstrations (bespoke shell,
 staged scripts, connection waits), and
-`examples/demonstrations/<topic>/` holds scenario scripts — `composition/`,
+`examples/core/<topic>/` holds scenario scripts — `composition/`,
 `connectors/`, `environment/` and `privilege/` — that cross module boundaries.
 Each explanation
 on the pages below is the example module's **own docstring**, rendered with
@@ -74,12 +74,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/uv/` | [Module examples: uv](examples/modules/uv.md) |
 | `examples/modules/wireguard/` | [Module examples: WireGuard](examples/modules/wireguard.md) |
 | `examples/modules/zfs/` | [Module examples: zfs](examples/modules/zfs.md) |
-| `examples/actions/` | [Action examples](examples/actions.md) |
-| `examples/demonstrations/privilege/` | [Privilege demonstrations](examples/demonstrations/privilege.md) |
-| `examples/demonstrations/composition/` | [Composing deploys](examples/demonstrations/composition.md) |
-| `examples/demonstrations/connectors/` | [Connector demonstrations](examples/demonstrations/connectors.md) |
-| `examples/demonstrations/environment/` | [Task environments](examples/demonstrations/environment.md) |
-| `examples/demonstrations/waves/` | [Wave demonstrations](examples/demonstrations/waves.md) |
+| `examples/core/actions/` | [Action examples](examples/core/actions.md) |
+| `examples/core/privilege/` | [Privilege demonstrations](examples/core/privilege.md) |
+| `examples/core/composition/` | [Composing deploys](examples/core/composition.md) |
+| `examples/core/connectors/` | [Connector demonstrations](examples/core/connectors.md) |
+| `examples/core/environment/` | [Task environments](examples/core/environment.md) |
+| `examples/core/waves/` | [Wave demonstrations](examples/core/waves.md) |
 
 !!! warning "The operation examples connect for real"
 
@@ -516,12 +516,23 @@ sub-directory. Pick a page from the navigation, or start from this table:
     after the dry plan, while the read-only fact scripts have no `--check`
     switch),
     the `rustup` examples carry no family guard at
-    all (their provisioning helper puts `rustup` in place on every host: the
-    `rustup` deb on Ubuntu, the `rustup` apk — whose only binary is
-    `rustup-init`, so it is symlinked into `/usr/local/bin/rustup` — on Alpine,
-    and upstream's own static installer on Enterprise Linux, which carries no
-    rustup RPM in any repository, so the deploy and the gather run on all three
-    families),
+    all (their standalone `provision_rustup.py --inventory inventory.json
+    --present True` installs the rustup toolchain manager on every host: the
+    `rustup` deb through `apt.packages` on Ubuntu 24.04+, upstream's own static
+    installer at `/usr/local/bin/rustup` on Enterprise Linux and older Ubuntu
+    (no rustup RPM or jammy deb exists; downloaded with `curl`, falling back to
+    `wget` where curl is absent), the `rustup` apk plus the
+    `rustup-init` symlink — the package's only binary — on Alpine, and the
+    unprivileged `rustup set auto-self-update disable` on Ubuntu and RedHat;
+    `--present False` purges or deletes the package, removes the guarded binary
+    and deletes the user's `~/.rustup` tree; the examples read the inventory
+    named by `--inventory` (for example `inventory.json`, validated up front
+    with `validate_inventory`), assume rustup is present and only import
+    utility functions from the helper; the deploy scripts carry `--check` and
+    undo their own changes — removing the nightly toolchain, the ARM target or
+    `rust-src` they add, with a `finally` cleanup deploy — leaving a minimal
+    `stable` default baseline, while the fact gathers stay read-only, so the
+    deploy and the gather run on all three families),
     the `ruff` examples carry no family guard at all (their standalone
     `provision_ruff.py --inventory inventory.json --present True` installs `uv`
     on every host — the `astral-uv` snap on Ubuntu and RedHat, where Enterprise
@@ -784,22 +795,33 @@ sub-directory. Pick a page from the navigation, or start from this table:
     the example ran — with `--check` stopping after the dry plan on the
     operation examples. The operation examples apply for real after the dry
     plan, so review the plan before running them), the
-    `step_ca` examples carry no family guard except
-    `step_ca_configure_service.py`, whose hardened unit is a systemd artifact and
-    therefore guards on `is_systemd_host` (Ubuntu and RedHat, so the `alpine`
-    host is skipped), and they self-provision through their shared
-    `provision_step_ca.py`, which installs the pinned Smallstep release assets —
-    the `step` CLI and the `step-ca` binary, digest-verified into `/usr/local/bin`
-    through the module's own `install_binaries` operation — on every family,
-    because the binaries are family-independent (the operation downloads with
-    `curl`, which the stock Alpine image lacks, so the Alpine branch of the
-    helper prepends one idempotent `apk` install of it); every example except the
-    installation demo itself awaits it first, so that demo still shows the
-    install as its subject. The service account, the CA directories and an
-    initialized PKI are deliberately not provisioned — each is another
-    example's own subject — and the CA password file stays out of band, so
-    target only dedicated hosts and review the plan before initialization
-    creates real CA key material, and the
+    `step_ca` examples support all three families — `Ubuntu`, `RedHat` and
+    `Alpine` — and share the standalone `provision_step_ca.py --inventory
+    inventory.json --present True` prerequisite/teardown helper: `--present
+    True` installs `curl` where the base image lacks it (Ubuntu with
+    `apt.packages`, Alpine with `apk.packages`; RedHat already ships `curl`)
+    and then the pinned Smallstep release assets — the `step` CLI and the
+    `step-ca` binary, digest-verified into `/usr/local/bin` through the
+    module's own `install_binaries` operation — on every family, because the
+    binaries are family-independent, while `--present False` unlinks the two
+    binaries and removes `curl` again on Ubuntu and Alpine. The examples read
+    the inventory file named by `--inventory` (for example `inventory.json`),
+    validate it up front with `validate_inventory`, assume the binaries are
+    present, pick `sudo` on Ubuntu and RedHat or passwordless `doas` on Alpine,
+    only import utility functions from the helper and restore their own host
+    changes after a real apply with `--check` stopping after the dry plan (the
+    `step_ca_install_binaries.py` demo leaves the digest-pinned supporting
+    binaries, whose lifecycle `--present False` owns). Only
+    `step_ca_configure_service.py` carries a family guard: its hardened unit is
+    a systemd artifact, so its requests guard on `is_systemd_host` (Ubuntu and
+    RedHat, so the OpenRC `alpine` hosts are skipped). The service account, the
+    CA directories and an initialized PKI are deliberately not provisioned —
+    each is an example's own subject and its restore pass removes what it
+    created — while the examples stage a throwaway demo CA password file with
+    `files.install` and remove it with the disposable CA tree (a real
+    deployment provisions the password from a secret manager), so target only
+    dedicated hosts and review the plan before initialization creates real CA
+    key material, and the
     `buildx` examples support all three families — `Ubuntu`, `RedHat` and
     `Alpine` — and rely on their standalone `provision_buildx.py --inventory
     inventory.json --present True` helper: it installs the Docker engine and the
@@ -934,20 +956,25 @@ sub-directory. Pick a page from the navigation, or start from this table:
     their own, `reset_failed` being an irreversible maintenance action, and the
     `server` examples on the
     [server page](examples/modules/server.md) carry no family guard at all
-    (their shared `provision_server.py` installs whatever each script reads or
-    manages — the family's own owner of `lsb_release`, its French locale data
-    and its `curl`, and the web server itself: `httpd` on RedHat, `nginx` on
-    Ubuntu and Alpine — while every script picks its escalator, init system and
-    distro-spelled names (package, kernel module, daemon and unit, filesystem
-    type, locale, login shell) from the static `host.family`, so all four hosts
-    are contacted by every script and no slot logs a skipped line). The
-    [`composition` demonstrations](examples/demonstrations/composition.md)
+    (their standalone `provision_server.py --inventory inventory.json --present
+    True` installs the supporting software the examples assume — the family's
+    own owner of `lsb_release`, its French locale data and its `curl`, `kmod`,
+    the web server itself (`httpd` on RedHat, `nginx` on Ubuntu and Alpine) and
+    the mount-example storage, and records the delta in a per-host marker so
+    `--present False` reverses only what provisioning added — while every script picks its escalator, init
+    system and distro-spelled names (package, kernel module, daemon and unit,
+    filesystem type, locale, login shell) from the static `host.family`);
+    every example reads its inventory via `--inventory`, supports `--check` for
+    the dry plan where it applies, and undoes its own host changes in a `finally`
+    cleanup deploy, so every host in the inventory is contacted by every script
+    and no slot logs a skipped line. The
+    [`composition` demonstrations](examples/core/composition.md)
     (which take their manager, escalator and init system from the static
     `host.family` — `dnf`/`apt`/`apk`, `sudo` versus `doas`, `systemd.service`
     versus `openrc.service` — so all three families do real work in every
     scenario and the guard that remains is a stable `is_supported` predicate
     over those families), the
-    [`privilege` demonstrations](examples/demonstrations/privilege.md)
+    [`privilege` demonstrations](examples/core/privilege.md)
     (the sudo one running on every family, after its `provision_privilege.py`
     installs sudo on the Alpine hosts whose image omits the binary — the
     passwordless rule it elevates under is cloud-init's own, present on all three
@@ -957,7 +984,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
     password — each attaching its `privilege` section, a plain-text password for
     sudo and su and only a run-as user for doas, to the loaded entries it
     elevates on) and
-    the [`action` examples](examples/actions.md) (which run on every family:
+    the [`action` examples](examples/core/actions.md) (which run on every family:
     the POSIX ones carry no guard at all, and the family-specific ones pick the
     tool each host has — sudo or doas, dnf, apt or apk — instead of filtering
     the host list) follow the same convention — so running one opens
@@ -968,32 +995,32 @@ sub-directory. Pick a page from the navigation, or start from this table:
     framework's `SimulatedHost` via `run`'s `host_factory`.
 
     The one exception is
-    [`composed_family_tag_roles`](examples/demonstrations/composition.md#family-and-tag-roles-from-inventory-data),
+    [`composed_family_tag_roles`](examples/core/composition.md#family-and-tag-roles-from-inventory-data),
     which does the same injection — it runs entirely in memory against
     `SimulatedHost`, so it opens no connection and needs no real hosts. The
-    [`environment_apt_proxy`](examples/demonstrations/environment.md#installing-a-package-through-a-proxy)
+    [`environment_apt_proxy`](examples/core/environment.md#installing-a-package-through-a-proxy)
     demonstration does too, for the same reason: its point is the rendered
     command text, which the in-memory path produces unchanged. Every
-    [`wave` demonstration](examples/demonstrations/waves.md) runs entirely in
+    [`wave` demonstration](examples/core/waves.md) runs entirely in
     memory as well — each injects `SimulatedHost` via `run_waves`'s
     `host_factory`, so its barriers are parked and answered without a
     connection.
 
-    The [`action_in_deploy_guard`](examples/actions.md#the-in-deploy-guard)
+    The [`action_in_deploy_guard`](examples/core/actions.md#the-in-deploy-guard)
     example also opens no connection, though it uses the default factory and a
     real-looking inventory: the in-deploy guard fires during prepare, before
     any fact is gathered, so it runs offline and treats the
     `ActionInDeployError` as the expected outcome. An inventory with no host at
     all falls back to one throwaway entry, because the guard aborts before the
     host is ever reached. The
-    [`action_wait_for_connection`](examples/actions.md#waiting-for-connections-after-a-reboot)
+    [`action_wait_for_connection`](examples/core/actions.md#waiting-for-connections-after-a-reboot)
     example reads no inventory at all: waiting for a reboot would take down a
     shared demo host, so it stands in a `Host` subclass whose `connect` loses a
     fixed number of tries and then succeeds, and the fatal
     `ConnectionTimeoutError` it also shows comes from a stand-in that never
     returns. Both are in `tests/test_examples.py`'s offline roster.
 
-    The [`docker_files`](examples/demonstrations/connectors.md) connector
+    The [`docker_files`](examples/core/connectors.md) connector
     demonstration also needs no SSH host, but it is *not* in-memory: it
     keeps its own inline inventory of local containers instead of reading
     the shared `inventory.json`, and starts a real local container, so it

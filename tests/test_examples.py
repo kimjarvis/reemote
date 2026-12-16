@@ -37,7 +37,7 @@ that runs the script against an arbitrary interpreter.
 
 A dozen deliberately network-free scripts -- the in-memory role demonstration,
 the in-memory proxied apt demonstration, the in-deploy action guard, and the
-nine in-memory wave demonstrations under ``examples/demonstrations/waves/`` --
+nine in-memory wave demonstrations under ``examples/core/waves/`` --
 are additionally run end to end as subprocesses, because they can be executed
 without touching the demo hosts at all.
 """
@@ -91,11 +91,11 @@ SNAPSHOT_ARGS = {
         "build_debian_deploy",
     ): lambda name: frozenset({name}),
     (
-        "examples/demonstrations/composition/two_deploy_split.py",
+        "examples/core/composition/two_deploy_split.py",
         "build_configure_nginx",
     ): lambda name: {name: ("nginx",)},
     (
-        "examples/demonstrations/composition/conf_d_cleanup.py",
+        "examples/core/composition/conf_d_cleanup.py",
         "build_cleanup_conf_d",
     ): lambda name: {
         name: [
@@ -104,13 +104,107 @@ SNAPSHOT_ARGS = {
         ]
     },
     (
-        "examples/actions/deploy_action_deploy.py",
+        "examples/core/actions/deploy_action_deploy.py",
         "build_configure_nginx",
     ): lambda name: {name: Result(exit_status=0, stdout="nginx/1.24.0", stderr="")},
     (
         "examples/modules/server/server_kill.py",
         "build_kill",
     ): lambda name: {name: {4321: {"command": "nginx"}}},
+    # The server etc_hosts cleanup closes over the pre-run EtcHosts mapping; an
+    # empty mapping (the DB entry absent) makes it build the removal request.
+    (
+        "examples/modules/server/server_etc_hosts.py",
+        "build_cleanup",
+    ): lambda name: {name: {}},
+    # The server fstab cleanup closes over the pre-run Fstab mapping; an empty
+    # mapping (the swap entry absent) makes it build the removal request.
+    (
+        "examples/modules/server/server_fstab.py",
+        "build_cleanup",
+    ): lambda name: {name: {}},
+    # The server group cleanup closes over the pre-run Groups + GroupDetails
+    # snapshot; no pre-existing groups makes it remove every managed group.
+    (
+        "examples/modules/server/server_group.py",
+        "build_cleanup",
+    ): lambda name: {name: (frozenset(), {})},
+    # The server hostname cleanup closes over the pre-run Hostname snapshot; a
+    # non-empty original name makes it build the restore request.
+    (
+        "examples/modules/server/server_op_hostname.py",
+        "build_cleanup",
+    ): lambda name: {name: "web1"},
+    # The server locale cleanup closes over the pre-run Locales listing; an
+    # empty listing makes it disable the managed locale on every host.
+    (
+        "examples/modules/server/server_op_locale.py",
+        "build_cleanup",
+    ): lambda name: {name: []},
+    # The server timezone cleanup closes over the pre-run Timezone snapshot; a
+    # zone different from the target makes it restore the original zone.
+    (
+        "examples/modules/server/server_op_timezone.py",
+        "build_cleanup",
+    ): lambda name: {name: "UTC"},
+    # The server user cleanup closes over the pre-run Users + Groups snapshot;
+    # no pre-existing accounts or groups makes it remove every created account
+    # and group.
+    (
+        "examples/modules/server/server_op_user.py",
+        "build_cleanup",
+    ): lambda name: {name: ({}, frozenset())},
+    # The server security_limit cleanup closes over the pre-run limits.conf
+    # content; absent (None) makes it build the removal request.
+    (
+        "examples/modules/server/server_security_limit.py",
+        "build_cleanup",
+    ): lambda name: {name: None},
+    # The server ssh_keypair cleanup closes over home, .ssh presence and absent
+    # key pairs; one absent pair in a new .ssh directory makes it remove both
+    # halves and the directory.
+    (
+        "examples/modules/server/server_ssh_keypair.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: ("/home/user", False, ("/home/user/.ssh/id_ed25519.pub",))
+    },
+    # The server authorized_keys cleanup closes over ssh dir, key path, prior
+    # content and directory presence; absent content in a new directory makes
+    # it remove the file and the directory.
+    (
+        "examples/modules/server/server_user_authorized_keys.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: ("/home/user/.ssh", "/home/user/.ssh/authorized_keys", None, False)
+    },
+    # The server modprobe cleanup closes over the pre-run KernelModules snapshot;
+    # no preloaded modules makes it unload every managed module.
+    (
+        "examples/modules/server/server_modprobe.py",
+        "build_cleanup",
+    ): lambda name: {name: ()},
+    # The server mount cleanup closes over the pre-run Mounts snapshot; no
+    # /data mount unmounts it and a prior /scratch mount restores it.
+    (
+        "examples/modules/server/server_mount.py",
+        "build_cleanup",
+    ): lambda name: {
+        name: {
+            "/scratch": {
+                "device": "/dev/loop0",
+                "type": "ext4",
+                "options": ("rw",),
+            }
+        }
+    },
+    # The server sysctl cleanup closes over the pre-run live value and
+    # /etc/sysctl.conf content; a differing live value and existing content make
+    # it restore both and remove the spool.
+    (
+        "examples/modules/server/server_op_sysctl.py",
+        "build_cleanup",
+    ): lambda name: {name: (90000, "# /etc/sysctl.conf\n")},
     # The lxd alias example freezes one cached-image fingerprint per host
     # between its runs; a 64-char hex str is the shape main() selects.
     (
@@ -446,12 +540,12 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # Both families' waves -- and the zero-delta rerun -- are exercised by the
     # fleet fixture in test_crowdsec_article_examples.py.
     ("examples/articles/crowdsec/crowdsec_deprovision.py", "deploy"),
-    ("examples/actions/action_in_deploy_guard.py", "illegal_deploy"),
+    ("examples/core/actions/action_in_deploy_guard.py", "illegal_deploy"),
     # Every parent request in the outputs-relay demo is built *after* the
     # scoped child's fact barrier, so a break-at-barrier drain reaches none of
     # them; the op literals are covered by the static scan and the full body by
     # the end-to-end offline run further down.
-    ("examples/demonstrations/waves/role_outputs_relay.py", "parent"),
+    ("examples/core/waves/role_outputs_relay.py", "parent"),
     # The php_pecl example's toolchain pre-task guards on ``host.family`` (the
     # Ubuntu/RedHat build-package table), and the harness's fallback host
     # declares no family, so a standalone drain yields nothing. Inside the
@@ -561,30 +655,30 @@ DRIVER_ONLY_ENTRYPOINTS = {
 
 # The in-memory ``env`` demonstration, named here because the roster test below
 # runs it on its own and the offline collection runs it with everything else.
-APT_PROXY_EXAMPLE = "examples/demonstrations/environment/environment_apt_proxy.py"
+APT_PROXY_EXAMPLE = "examples/core/environment/environment_apt_proxy.py"
 
 # Scripts that run without a connection: in-memory hosts, or a guard that fires
 # during prepare before any transport is opened. The nine wave demonstrations
-# under ``examples/demonstrations/waves/`` inject ``SimulatedHost`` through
+# under ``examples/core/waves/`` inject ``SimulatedHost`` through
 # ``run_waves``'s ``host_factory``, so their whole barrier path is exercised in
 # memory (§19).
 OFFLINE_EXAMPLES = (
-    "examples/demonstrations/composition/composed_family_tag_roles.py",
+    "examples/core/composition/composed_family_tag_roles.py",
     APT_PROXY_EXAMPLE,
-    "examples/actions/action_in_deploy_guard.py",
+    "examples/core/actions/action_in_deploy_guard.py",
     # The connection wait overrides ``Host.connect`` on stand-in hosts instead of
     # rebooting a demo machine, so both the retry-to-success and the fatal
     # timeout paths run in memory, one family at a time.
-    "examples/actions/action_wait_for_connection.py",
-    "examples/demonstrations/waves/barrier_fact.py",
-    "examples/demonstrations/waves/checkpoint_handler.py",
-    "examples/demonstrations/waves/barrier_act.py",
-    "examples/demonstrations/waves/control_fetch.py",
-    "examples/demonstrations/waves/scope_two_instances.py",
-    "examples/demonstrations/waves/role_outputs_relay.py",
-    "examples/demonstrations/waves/vars_typed.py",
-    "examples/demonstrations/waves/dry_one_wave.py",
-    "examples/demonstrations/waves/run_waves_report.py",
+    "examples/core/actions/action_wait_for_connection.py",
+    "examples/core/waves/barrier_fact.py",
+    "examples/core/waves/checkpoint_handler.py",
+    "examples/core/waves/barrier_act.py",
+    "examples/core/waves/control_fetch.py",
+    "examples/core/waves/scope_two_instances.py",
+    "examples/core/waves/role_outputs_relay.py",
+    "examples/core/waves/vars_typed.py",
+    "examples/core/waves/dry_one_wave.py",
+    "examples/core/waves/run_waves_report.py",
 )
 
 

@@ -55,19 +55,30 @@ request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
 ships no ``sudo`` binary at all and its elevated commands have to ride the
 driver's passwordless ``doas -n``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The run is self-restoring: ``main`` snapshots the raw
+``/etc/security/limits.conf`` content before applying, and a cleanup deploy
+in a ``finally`` restores the earlier content (or removes the file when it
+did not exist), so even a failed run leaves the limits file as it found it.
+``--check`` (``-c``) stops after the read-only dry plan and skips the cleanup
+because nothing is applied.
+
+No supporting software is provided: the example relies only on the base
+system's ``/etc/security/limits.conf``.
+
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_security_limit.py
+    uv run python examples/modules/server/server_security_limit.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -76,13 +87,23 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     server,
     validate_inventory,
 )
+
+# The server provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import inventory_parser
 
 # The limit to ensure: the baseline's documented example ("Set nofile limit for
 # all users"). The value is an int here; the operation also accepts a symbolic
@@ -91,6 +112,9 @@ DOMAIN = "*"
 LIMIT_TYPE = "soft"
 ITEM = "nofile"
 VALUE = 1024
+# The managed file: root-owned, world-readable, read raw through the namespace's
+# ``AuthorizedKeysFile`` fact so the cleanup can restore its prior text.
+LIMITS_PATH = "/etc/security/limits.conf"
 
 def is_alpine(host: Host) -> bool:
     """Whether the host escalates with ``doas`` rather than ``sudo``.
@@ -127,12 +151,73 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def _read_limits(
+    inventory: list[dict[str, Any]],
+) -> dict[str, str | None]:
+    """One unprivileged raw ``/etc/security/limits.conf`` snapshot per host.
+
+    The mapping records each file's pre-run text (``None`` when the file is
+    absent), so the cleanup deploy can restore the earlier content. Every
+    connection opened here is closed again, whatever the gather raises.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        return await gather_fact(hosts, server.AuthorizedKeysFile, LIMITS_PATH)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+def build_cleanup(
+    snapshot: dict[str, str | None],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Cleanup factory: restore the pre-run limits.conf content.
+
+    *snapshot* maps each host name to the file's text before the run (``None``
+    when absent). The returned deploy removes the file when it did not exist
+    and otherwise installs the earlier content back with mode ``0644``. Both
+    phases look the host up in the frozen mapping, so the sequence is
+    deterministic, and a run that already restored the file is a no-op.
+    """
+
+    def cleanup_limits(host: Host) -> Generator[OperationRequest]:
+        doas = is_alpine(host)
+        prior = snapshot.get(host.name)
+        if prior is None:
+            yield op(
+                files.file,
+                name="Remove the example limits.conf",
+                path=LIMITS_PATH,
+                present=False,
+                sudo=not doas,
+                doas=doas,
+            )
+        else:
+            yield op(
+                files.install,
+                name="Restore the earlier limits.conf",
+                content=prior,
+                dest=LIMITS_PATH,
+                mode="0644",
+                sudo=not doas,
+                doas=doas,
+            )
+
+    return cleanup_limits
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        snapshot = await _read_limits(inventory)
+        cleanup = build_cleanup(snapshot)
 
         # --dry: prepare phase only. The /etc/security/limits.conf text is
         # still gathered over SSH (read-only) so the plan reflects each
@@ -141,13 +226,31 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Each host
-        # gets its limit line set where it differs; a second run plans no
-        # change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Each host
+            # gets its limit line set where it differs; a second run plans no
+            # change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Restore /etc/security/limits.conf whatever happened above -- the
+            # shared hosts must come back as the sweep found them. A cleanup
+            # failure must not replace the deploy's own error: print it and
+            # exit non-zero only when the deploy itself succeeded.
+            print("\n== Restoring the earlier limits.conf ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

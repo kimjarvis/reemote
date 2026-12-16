@@ -49,7 +49,7 @@ append when absent). The recipe mirrors all of that:
    built ONCE by the ``make_transform`` factory closing over the frozen
    desired content -- a stable callable across both phases, the
    determinism-safe split shown in
-   ``examples/demonstrations/composition/two_deploy_split.py``.
+   ``examples/core/composition/two_deploy_split.py``.
 5. Run 3 installs: ``files.move`` moves the spool file into ``/etc`` with
    ``overwrite=True``, elevated with the family's own tool. The edit and the
    move cannot share
@@ -86,8 +86,19 @@ line both match: the snapshot gates skip every run. Reading the settings
 back without changing anything is the companion
 ``examples/modules/sysctl/sysctl_sysctl.py`` example's job.
 
-The hosts come from ``inventory.json`` in the current working directory, parsed as JSON
-and validated with ``validate_inventory``. The snapshot gathers fan out across
+The run is self-restoring: a cleanup deploy in a ``finally`` restores the
+earlier live sysctl value when this run changed it, restores the earlier
+``/etc/sysctl.conf`` content (or removes the file when it was absent before),
+and removes any leftover spool file. ``--check`` (``-c``) stops after the
+read-only dry plans; it cannot plan Run 3 (install) because prepare validates
+that the spool file already exists and check mode never creates it.
+
+**Prerequisite.** The example reads and sets sysctl values and edits
+``/etc/sysctl.conf``; it needs no package from ``provision_server.py`` and
+does not provision anything itself.
+
+The hosts come from the inventory file named by ``--inventory`` (e.g.
+``inventory.json``), parsed as JSON and validated with ``validate_inventory``. The snapshot gathers fan out across
 **every** host -- ``gather_fact`` takes no ``when`` parameter, and there is
 nothing to exclude: a sysctl key is a sysctl key on the ``"Alpine"``,
 ``"Ubuntu"`` and ``"RedHat"`` families alike, so no name is printed on a
@@ -103,7 +114,7 @@ login-user spool write all work the same either way.
 
 Run it with::
 
-    uv run python examples/modules/server/server_op_sysctl.py
+    uv run python examples/modules/server/server_op_sysctl.py --inventory inventory.json
 """
 
 import asyncio
@@ -135,6 +146,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The shared provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import inventory_parser
 
 # The setting to ensure: the baseline's documented example (fs.file-max=100000),
 # persisted so it survives a reboot. persist=False would keep run 1 alone.
@@ -333,17 +352,82 @@ def install(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def _shell_value(value: Any) -> str:
+    """Render a Sysctl fact value as the shell spelling ``sysctl`` expects."""
+    if isinstance(value, list):
+        return " ".join(str(item) for item in value)
+    return str(value)
+
+
+def build_cleanup(
+    snapshot: dict[str, tuple[Any, str | None]],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Deploy factory: restore the prior live value and sysctl.conf content."""
+
+    def cleanup_sysctl(host: Host) -> Generator[OperationRequest]:
+        doas = is_alpine(host)
+        entry = snapshot.get(host.name)
+        if entry is None:
+            return
+        prior_live, prior_content = entry
+        if prior_live is not None and prior_live != NORMALIZED_VALUE:
+            yield op(
+                sysctl_set,
+                name="Restore the earlier sysctl value",
+                key=SYSCTL_KEY,
+                string_value=_shell_value(prior_live),
+                sudo=not doas,
+                doas=doas,
+            )
+        if not PERSIST:
+            return
+        desired = sysctl_persist_edit(prior_content, SYSCTL_KEY, STRING_VALUE)
+        if desired == (prior_content or ""):
+            return
+        if prior_content is None:
+            yield op(
+                files.file,
+                name="Remove the example sysctl.conf",
+                path=PERSIST_FILE,
+                present=False,
+                sudo=not doas,
+                doas=doas,
+            )
+        else:
+            yield op(
+                files.install,
+                name="Restore the earlier sysctl.conf",
+                content=prior_content,
+                dest=PERSIST_FILE,
+                mode="0644",
+                sudo=not doas,
+                doas=doas,
+            )
+        yield op(
+            files.file,
+            name="Remove the example spool file",
+            path=SPOOL_PATH,
+            present=False,
+        )
+
+    return cleanup_sysctl
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # The snapshots: read every host's live value for the key and its real
         # /etc/sysctl.conf (read-only sysctl / cat). The read is family-blind by
         # design -- an unprivileged ``sysctl`` and a world-readable conf file --
-        # so all four entries carry a snapshot and none is filtered out of the
+        # so every entry carries a snapshot and none is filtered out of the
         # fan-out.
         hosts = [Host.from_inventory(entry) for entry in inventory]
         try:
@@ -352,8 +436,7 @@ async def main() -> None:
                 await gather_fact(hosts, FileContents, PERSIST_FILE) if PERSIST else {}
             )
         finally:
-            for host in hosts:
-                await host.aclose()
+            await asyncio.gather(*(host.aclose() for host in hosts))
 
         # Controller-side idempotence: the baseline's two independent decisions
         # on the frozen snapshots. The persist gate holds even when the
@@ -380,42 +463,80 @@ async def main() -> None:
             print(f"All hosts already have {SYSCTL_KEY} = {STRING_VALUE}.")
             return
 
-        # Run 1: apply the live value, elevated. The baseline's order too --
-        # the runtime command precedes the persist edit.
-        if pending_apply:
-            plans, _, _hosts = await run(pending_apply, apply, dry=True)
-            print("\n== Run 1 plan: set sysctl (--dry) ==")
-            print(format_plan(plans))
-
-            plans, report, _hosts = await run(pending_apply, apply)
-            print("\n== Run 1 log: set sysctl ==")
-            assert report is not None
-            print(format_log(report))
-
-        if not pending_persist:
+        if args.check:
+            # Read-only dry plans; Run 3 cannot be planned until the spool
+            # file exists, which only the apply path creates.
+            if pending_apply:
+                plans, _, _hosts = await run(pending_apply, apply, dry=True)
+                print("\n== Run 1 plan: set sysctl (--dry) ==")
+                print(format_plan(plans))
+            if pending_persist:
+                plans, _, _hosts = await run(pending_persist, spool, dry=True)
+                print("\n== Run 2 plan: spool sysctl.conf (--dry) ==")
+                print(format_plan(plans))
+                print(
+                    "\n--check: Run 3 (install sysctl.conf) is planned once "
+                    "the spool exists in apply mode"
+                )
             return
 
-        # Run 2: spool the transformed content to /tmp/sysctl.conf,
-        # unprivileged.
-        plans, _, _hosts = await run(pending_persist, spool, dry=True)
-        print("\n== Run 2 plan: spool sysctl.conf (--dry) ==")
-        print(format_plan(plans))
+        ok = False
+        try:
+            # Run 1: apply the live value, elevated. The baseline's order too --
+            # the runtime command precedes the persist edit.
+            if pending_apply:
+                plans, _, _hosts = await run(pending_apply, apply, dry=True)
+                print("\n== Run 1 plan: set sysctl (--dry) ==")
+                print(format_plan(plans))
 
-        plans, report, _hosts = await run(pending_persist, spool)
-        print("\n== Run 2 log: spool sysctl.conf ==")
-        assert report is not None
-        print(format_log(report))
+                plans, report, _hosts = await run(pending_apply, apply)
+                print("\n== Run 1 log: set sysctl ==")
+                assert report is not None
+                print(format_log(report))
 
-        # Run 3: the spool file now really exists, so the move's validation
-        # passes in the prepare phase too. Elevated: /etc is root-owned.
-        plans, _, _hosts = await run(pending_persist, install, dry=True)
-        print("\n== Run 3 plan: install sysctl.conf (--dry) ==")
-        print(format_plan(plans))
+            if pending_persist:
+                # Run 2: spool the transformed content to /tmp/sysctl.conf,
+                # unprivileged.
+                plans, _, _hosts = await run(pending_persist, spool, dry=True)
+                print("\n== Run 2 plan: spool sysctl.conf (--dry) ==")
+                print(format_plan(plans))
 
-        plans, report, _hosts = await run(pending_persist, install)
-        print("\n== Run 3 log: install sysctl.conf ==")
-        assert report is not None
-        print(format_log(report))
+                plans, report, _hosts = await run(pending_persist, spool)
+                print("\n== Run 2 log: spool sysctl.conf ==")
+                assert report is not None
+                print(format_log(report))
+
+                # Run 3: the spool file now really exists, so the move's
+                # validation passes in the prepare phase too. Elevated: /etc
+                # is root-owned.
+                plans, _, _hosts = await run(pending_persist, install, dry=True)
+                print("\n== Run 3 plan: install sysctl.conf (--dry) ==")
+                print(format_plan(plans))
+
+                plans, report, _hosts = await run(pending_persist, install)
+                print("\n== Run 3 log: install sysctl.conf ==")
+                assert report is not None
+                print(format_log(report))
+            ok = True
+        finally:
+            # Restore the earlier live value and /etc/sysctl.conf content and
+            # drop any leftover spool. A cleanup failure must not replace the
+            # deploy's own error: print it and exit non-zero only when the
+            # deploy itself succeeded.
+            print("\n== Restoring the earlier sysctl setting ==")
+            snapshot = {
+                name: (
+                    sysctls[name].get(SYSCTL_KEY),
+                    contents.get(name) if PERSIST else None,
+                )
+                for name in sysctls
+            }
+            try:
+                await run(inventory, build_cleanup(snapshot))
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

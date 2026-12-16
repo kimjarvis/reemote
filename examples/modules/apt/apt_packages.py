@@ -85,7 +85,7 @@ Installing packages writes to the root-owned dpkg database, so the requests
 are flagged ``sudo=True`` and the driver elevates their commands.
 
 Every request also carries ``when=is_ubuntu``, the declarative eligibility guard (see
-``examples/demonstrations/composition/composed_when_guard.py``). Two rules make it
+``examples/core/composition/composed_when_guard.py``). Two rules make it
 deterministic: the predicate reads only **static** inventory data -- ``host.family``,
 set by the ``"family"`` key of the inventory entry -- never a mutable fact, and it is a
 stable module-level function, so the prepare and apply phases reach the same skip

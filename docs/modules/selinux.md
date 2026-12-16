@@ -138,7 +138,11 @@ names as a deduplicated list, skipping the builtin-types heading — the
 domains exempted from enforcement despite a globally enforcing policy.
 `KernelEnabled` runs `grubby --info=ALL` and reports whether every configured
 boot entry enables SELinux: `True` when none carries `selinux=0`, `False` when
-all carry it, and `None` for mixed, incomplete, or unreadable entries. It
+all carry it, and `None` for mixed, incomplete, or unreadable entries. The
+command needs root on RedHat, so when the unprivileged read returns nothing
+the fact re-reads it elevated through the host's auto privilege method; a host
+with no escalation tool installed keeps the empty/unknown answer, while an
+installed tool that refuses the credential surfaces as `PrivilegeError`. It
 describes bootloader state, not the running mode or `/etc/selinux/config`.
 
 ## Operations
@@ -235,34 +239,41 @@ operation does not trigger.
 ## Example
 
 The read-only fact-gathering scripts under
-[`examples/modules/selinux/`](../examples/modules/selinux.md) gather one
-fact each over `gather_fact` on the shared `inventory.json`'s RedHat
-hosts (the dnf convention — every target is an SELinux host, and the
-`is_redhat` guard filters the host list before the fan-out):
+[`examples/modules/selinux/`](../examples/modules/selinux.md) read the
+inventory file named by `--inventory` (validated up front with
+`validate_inventory`) and gather one fact each over `gather_fact` on its
+RedHat hosts — the `is_redhat` guard filters the host list before the
+fan-out, and skipped hosts are named and never connected:
 `selinux_se_boolean.py`, `selinux_booleans.py`,
 `selinux_file_context.py`, `selinux_file_context_mapping.py`,
 `selinux_se_ports.py` (full table plus a protocol/type-filtered gather),
-`selinux_se_port.py`, `selinux_mode.py`, `selinux_se_login.py`,
-`selinux_se_user.py`, `selinux_modules.py` and
-`selinux_permissive_domains.py`. The kernel-parameter example
-`selinux_op_kernel_enabled.py` also captures `KernelEnabled` before its
-restore-safe demonstration.
+`selinux_se_port.py`, `selinux_mode.py`, `selinux_kernel_enabled.py`,
+`selinux_config_file.py`, `selinux_se_login.py`, `selinux_se_user.py`,
+`selinux_modules.py` and `selinux_permissive_domains.py`.
 
-The operation scripts beside them demonstrate `selinux.boolean`
-(`selinux_boolean.py`), `selinux.file_context`
-(`selinux_op_file_context.py`, type-only twice plus a full-context
-request), `selinux.file_context_mapping`
-(`selinux_op_file_context_mapping.py`, composed with `restorecon`),
-`selinux.port` (`selinux_port.py`), `selinux.mode` (`selinux_op_mode.py`),
-`selinux.kernel_enabled` (`selinux_op_kernel_enabled.py`, change → no-op →
-restore), `selinux.login` (`selinux_login.py`), `selinux.module`
-(`selinux_module.py`), `selinux.permissive_domain`
-(`selinux_permissive_domain.py`, a full add → no-op → remove cycle),
-`selinux.restorecon` (`selinux_restorecon.py`, the stateless contract),
-`selinux.autorelabel` (`selinux_autorelabel.py`) and `selinux.config`
-(`selinux_config.py`, the boot-time settings in one request — it used to
-be the `files.edit` spool-and-install recipe the operation superseded).
-All are rendered on the
+A standalone `provision_selinux.py --inventory inventory.json --present
+True` installs the supporting SELinux tooling (`checkpolicy`, `grub2-tools`,
+`libselinux-utils`, `policycoreutils`, `policycoreutils-devel`,
+`policycoreutils-python-utils`) on the RedHat hosts, and `--present False`
+removes only what it installed; the examples assume it is present and only
+import its `inventory_parser()` utility. The operation scripts beside them
+demonstrate `selinux.boolean` (`selinux_boolean.py`), `selinux.file_context`
+(`selinux_op_file_context.py`, temporary type → httpd type → full context,
+with repeats), `selinux.file_context_mapping`
+(`selinux_op_file_context_mapping.py`, add → modify → relabel → delete, with
+repeats, composed with `restorecon`), `selinux.port` (`selinux_port.py`,
+add → modify → delete with repeats), `selinux.mode` (`selinux_op_mode.py`,
+both directions with repeats), `selinux.kernel_enabled`
+(`selinux_op_kernel_enabled.py`, both directions with repeats, ending in the
+original state), `selinux.login` (`selinux_login.py`, add → modify → delete
+with repeats), `selinux.module` (`selinux_module.py`, install plus a second
+deploy that disables and re-enables), `selinux.permissive_domain`
+(`selinux_permissive_domain.py`, add → remove with repeats),
+`selinux.restorecon` (`selinux_restorecon.py`, recurse repeats plus
+`force=True`), `selinux.autorelabel` (`selinux_autorelabel.py`) and
+`selinux.config` (`selinux_config.py`, single-key then both keys, with
+repeats). Each dry-then-apply script takes `--check` to stop after the plan
+and restores its own host changes in a `finally`. All are rendered on the
 [selinux examples page](../examples/modules/selinux.md).
 
 --->

@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an inventory is just a list of dictionaries, which is exactly what
+   JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
@@ -32,23 +32,23 @@ files -- the documented remedy for ``selinux.file_context``'s limitation
 that ``chcon`` labels are runtime-only and a relabel reverts them, and for
 ``selinux.file_context_mapping``'s limitation that a database rule never
 touches labels files already carry. Here ``/var/www/html`` is relabelled
-recursively (``restorecon -R``, the default ``recurse=True``);
-``force=True`` would add ``-F``, resetting even the user-customizable
-user/role/level components, not just the type.
+recursively (``restorecon -R``, the default ``recurse=True``); the deploy
+adds a third request with ``force=True``, which adds ``-F`` and resets even
+the user-customizable user/role/level components, not just the type.
 
 The operation is deliberately **stateless**: reemote has no fact that
 compares a whole tree's labels against the database (that would mean
 walking every file), so every request yields its ``restorecon`` and
 reports a change -- in the prepare plan *and* in the apply log, on the
-first run and on every re-run. The script yields the request twice to
-make that contract visible: unlike the fact-driven operations, the second
-request is *not* a no-op. restorecon itself is harmless to re-run (it only
-writes labels that differ), so the always-changed report is honest about
-what the tool cannot know in advance. Pair it *after* a mapping step when
-the relabel must reflect a rule the same deploy just wrote (see
-``examples/modules/selinux/selinux_op_file_context_mapping.py``).
+first run and on every re-run. The script yields the request three times
+to make that contract visible: unlike the fact-driven operations, the
+second and third requests are *not* no-ops. restorecon itself is harmless
+to re-run (it only writes labels that differ), so the always-changed report
+is honest about what the tool cannot know in advance. Pair it *after* a
+mapping step when the relabel must reflect a rule the same deploy just
+wrote (see ``examples/modules/selinux/selinux_op_file_context_mapping.py``).
 
-``restorecon`` writes root-owned labels, so both requests are flagged
+``restorecon`` writes root-owned labels, so all requests are flagged
 ``sudo=True`` and the driver elevates their commands over SSH.
 
 Nothing is left on the host: the demo's target need not exist beforehand
@@ -65,13 +65,18 @@ predicate reads only **static** inventory data -- ``host.family``, set by the
 the prepare and apply phases reach the same skip decision. The driver skips a rejected
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+``[skipped: when guard is_redhat]`` in its lockstep slot.
+
+The script assumes the supporting SELinux tooling is already provisioned on
+its hosts: run the standalone ``provision_selinux.py --inventory inventory.json
+--present True`` first. It does not provision the tooling itself. It reads the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``), validated
+up front with ``validate_inventory``. After printing the prepare-phase plan
+``--check`` stops before the apply run, so no host is changed.
 
 Run it with::
 
-    uv run python examples/modules/selinux/selinux_restorecon.py
+    uv run python examples/modules/selinux/selinux_restorecon.py --inventory inventory.json
 """
 
 import asyncio
@@ -98,6 +103,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_selinux`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_selinux import inventory_parser
+
 # The tree to relabel: httpd's document root, recursively. The replacement
 # demo hosts run no httpd, so ``main`` provisions a missing tree (and
 # removes it again in the restore pass); a pre-existing one is only
@@ -122,16 +135,17 @@ def is_redhat(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Relabel /var/www/html -- twice, to show the stateless contract.
+    """Relabel /var/www/html three times, to show the stateless contract.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    Both requests yield their restorecon and report a change: the operation
-    has no fact to compare against, so -- unlike the fact-driven operations
-    -- the second request is *not* a no-op. Re-running restorecon is
-    harmless (it only writes labels that differ).
+    All three requests yield their restorecon and report a change: the
+    operation has no fact to compare against, so -- unlike the fact-driven
+    operations -- the repeats are *not* no-ops. The third sets ``force=True``
+    to exercise ``restorecon -F``. Re-running restorecon is harmless (it only
+    writes labels that differ).
 
-    ``restorecon`` writes root-owned labels, so both requests are flagged
+    ``restorecon`` writes root-owned labels, so all requests are flagged
     ``sudo=True`` and the driver elevates their command over SSH.
     """
     yield op(
@@ -147,6 +161,15 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Relabel /var/www/html again (still changed)",
         path=RELABEL_PATH,
         recurse=True,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.restorecon,
+        name="Force-relabel /var/www/html (reset all components)",
+        path=RELABEL_PATH,
+        recurse=True,
+        force=True,
         sudo=True,
         when=is_redhat,
     )
@@ -192,13 +215,17 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     restore_needed = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Probe the tree on every RedHat host *before* anything is created
@@ -209,6 +236,7 @@ async def main() -> None:
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        ORIGINAL_DIR.clear()
         ORIGINAL_DIR.update(await gather_fact(hosts, FileExists, RELABEL_PATH))
         print("\n== Original tree (captured for the provision/restore passes) ==")
         print(json.dumps(ORIGINAL_DIR, indent=2))
@@ -216,7 +244,7 @@ async def main() -> None:
 
         # Give the demo a real target before it runs: this pass creates the
         # tree only where the probe above found it missing.
-        if False in ORIGINAL_DIR.values():
+        if False in ORIGINAL_DIR.values() and not args.check:
             print("\n== Provision pass (create the demo's target) ==")
             _, provision_report, _ = await run(inventory, provision_deploy)
             assert provision_report is not None
@@ -228,6 +256,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -258,7 +289,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
         # The undo pass runs even when the demo failed midway -- a partly
         # provisioned tree is still handed back.
-        if restore_needed:
+        if restore_needed and not args.check:
             print("\n== Restore pass (undo the demo) ==")
             try:
                 _, restore_report, _ = await run(inventory, restore_deploy)

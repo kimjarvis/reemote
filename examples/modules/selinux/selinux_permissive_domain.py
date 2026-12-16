@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
 **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``) and parse
+   it as JSON -- an inventory is just a list of dictionaries, which is exactly what
+   JSON expresses -- then validate it up front with ``validate_inventory`` so a
+   malformed file fails with an ``InventoryError`` naming the offending entry, *before*
+   any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
@@ -39,12 +39,11 @@ the policy store, not the runtime mode), and auditable through the
 With ``present=True`` (the default) an enforcing domain is added
 (``semanage permissive -a``); ``present=False`` removes it (``-d``),
 returning the domain to full enforcement. Idempotence reads the
-``PermissiveDomains`` fact: the first two requests carry identical kwargs,
-so the prepare phase plans both as changes when the domain is enforcing,
-while the apply phase adds on the first and reports the second as a no-op
-through the fresh per-step fact cache. The third request removes the
-exception again, showing the bidirectional pair -- leave it out (or keep
-only the first request) to keep the domain permissive while you work.
+``PermissiveDomains`` fact: the deploy walks every branch in order -- it
+adds the exemption and repeats the request (second a no-op in apply
+through the fresh per-step fact cache), then removes the exemption and
+repeats the remove (also a no-op). Leave out the remove requests (or keep
+only the add pair) to keep the domain permissive while you work.
 
 Why the undo below is belt-and-braces: ``semanage permissive -l`` -- the
 fact's read -- queries the root-owned policy store, which an enforcing
@@ -66,23 +65,29 @@ predicate reads only **static** inventory data -- ``host.family``, set by the
 the prepare and apply phases reach the same skip decision. The driver skips a rejected
 request without materializing it, so on hosts outside the ``"RedHat"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+``[skipped: when guard is_redhat]`` in its lockstep slot.
 
-The host never comes back permissive: ``main`` first reads the exempt list
-*elevated* -- one ``Shell`` action running the ``PermissiveDomains``
-command with ``sudo=True`` -- and records per host whether ``httpd_t`` was
-already exempt. A ``finally``-driven undo then runs
-``semanage permissive -d httpd_t || true`` elevated on exactly the hosts
-where the domain was enforcing before, unconditionally and without any
-gated fact read in between, so even an interrupted demo returns them to
-full enforcement; a host that already exempted the domain is left as it
-was found.
+The script assumes the supporting SELinux tooling is already provisioned on
+its hosts: run the standalone ``provision_selinux.py --inventory inventory.json
+--present True`` first. It does not provision the tooling itself. It reads the
+inventory file named by ``--inventory`` (e.g. ``inventory.json``), validated
+up front with ``validate_inventory``. After printing the prepare-phase plan
+``--check`` stops before the apply run, so no host is changed.
+
+The host is returned to the permissive state it was found in: ``main`` first
+reads the exempt list *elevated* -- one ``Shell`` action running the
+``PermissiveDomains`` command with ``sudo=True`` -- and records per host
+whether ``httpd_t`` was already exempt. A ``finally``-driven undo then runs
+``semanage permissive -d httpd_t || true`` elevated on hosts where the domain
+was enforcing before and ``semanage permissive -a httpd_t || true`` on hosts
+where it was already exempt, unconditionally and without any gated fact read
+in between, so even an interrupted demo returns them to the captured state.
+In ``--check`` mode the read-only probe still runs, but the undo pass is
+skipped because nothing was changed.
 
 Run it with::
 
-    uv run python examples/modules/selinux/selinux_permissive_domain.py
+    uv run python examples/modules/selinux/selinux_permissive_domain.py --inventory inventory.json
 """
 
 import asyncio
@@ -109,6 +114,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_selinux`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_selinux import inventory_parser
+
 # The domain to exempt while troubleshooting: the web server's.
 PERMISSIVE_DOMAIN = "httpd_t"
 
@@ -132,14 +145,13 @@ def is_redhat(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Make httpd_t permissive -- twice -- then enforce it again.
+    """Make httpd_t permissive, then enforce it again, with repeats.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    The first two requests carry identical kwargs, making the second a
-    guaranteed no-op in the apply phase; the third removes the exception,
-    demonstrating the present=False direction (in the dry-run plan it is a
-    no-op when the domain started enforcing).
+    It adds the exemption and repeats it (apply-phase no-op), then removes
+    the exemption and repeats the remove (apply-phase no-op), demonstrating
+    both directions of the state machine.
 
     ``semanage permissive`` writes the policy store, so all requests are
     flagged ``sudo=True`` and the driver elevates their commands over SSH.
@@ -166,14 +178,26 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sudo=True,
         when=is_redhat,
     )
+    yield op(
+        selinux.permissive_domain,
+        name="Re-enforce httpd_t again (no-op)",
+        domain=PERMISSIVE_DOMAIN,
+        present=False,
+        sudo=True,
+        when=is_redhat,
+    )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
@@ -185,6 +209,7 @@ async def main() -> None:
         # Capture the exempt list *elevated*: actions have no ``when``, so
         # the filtered host list is the guard. Each gather_action call
         # re-connects the hosts and closes them again when it finishes.
+        ORIGINAL_PRESENCE.clear()
         probe = await gather_action(
             hosts, Shell, command=PermissiveDomains.COMMAND, sudo=True
         )
@@ -204,6 +229,9 @@ async def main() -> None:
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
+
+        if args.check:
+            return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
         plans, report, _hosts = await run(inventory, deploy)
@@ -236,20 +264,36 @@ async def main() -> None:
         # enforcing before, and never trusts a fact read: an unconditional
         # ``-d || true`` (absent exemption exits non-zero, which the
         # swallow turns into "already enforcing again").
-        targets = [host for host in hosts if ORIGINAL_PRESENCE.get(host.name) is False]
-        if targets:
-            print(f"\n== Restore pass (enforce {PERMISSIVE_DOMAIN} again) ==")
+        targets = [
+            host for host in hosts if ORIGINAL_PRESENCE.get(host.name) is not None
+        ]
+        if targets and not args.check:
+            print(f"\n== Restore pass (restore {PERMISSIVE_DOMAIN} permissive state) ==")
+            groups = (
+                (
+                    "enforcing",
+                    [h for h in targets if ORIGINAL_PRESENCE[h.name] is False],
+                    f"semanage permissive -d {PERMISSIVE_DOMAIN} || true",
+                ),
+                (
+                    "permissive",
+                    [h for h in targets if ORIGINAL_PRESENCE[h.name] is True],
+                    f"semanage permissive -a {PERMISSIVE_DOMAIN} || true",
+                ),
+            )
+            results = {}
             try:
-                results = await gather_action(
-                    targets,
-                    Shell,
-                    command=f"semanage permissive -d {PERMISSIVE_DOMAIN} || true",
-                    sudo=True,
-                )
+                for _label, group, command in groups:
+                    if group:
+                        results.update(
+                            await gather_action(
+                                group, Shell, command=command, sudo=True
+                            )
+                        )
             except (CommandError, HostConnectionError, PrivilegeError) as exc:
-                # A failed undo leaves the domain permissive -- a security
-                # state change -- so it must exit non-zero even when the
-                # demo itself succeeded.
+                # A failed undo leaves the domain in the wrong state -- a
+                # security state change -- so it must exit non-zero even when
+                # the demo itself succeeded.
                 print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
                 raise SystemExit(1) from exc
             for name, result in results.items():

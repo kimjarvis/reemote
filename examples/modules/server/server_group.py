@@ -50,22 +50,32 @@ probe: the probe resolves the ``addgroup`` applet to the busybox binary, so it
 would answer correctly here (issue #89), but the static choice costs no fact
 round-trip and holds the demo's commands fixed whatever each host carries.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The run is self-restoring: ``main`` snapshots the ``Groups`` and
+``GroupDetails`` facts before applying, and a cleanup deploy in a ``finally``
+removes the groups the example created and restores the earlier gid of any
+existing group whose gid the deploy reconciled, so even a failed run leaves the
+account table as it found it. ``--check`` (``-c``) stops after the read-only dry
+plan and skips the cleanup because nothing is applied.
+
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_group.py
+    uv run python examples/modules/server/server_group.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    GroupDetails,
+    Groups,
     Host,
     HostConnectionError,
     InventoryError,
@@ -73,10 +83,28 @@ from reemote import (
     PrivilegeError,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     server,
     validate_inventory,
+)
+
+# The server provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import inventory_parser
+
+# The groups the deploy manages, paired with the gid its request pins (``None``
+# means the group is only created/removed, never reconciled). The cleanup
+# deploy walks the same table to undo only what changed.
+MANAGED_GROUPS = (
+    ("docker", None),
+    ("lusers", 1500),
+    ("developers", 10000),
 )
 
 
@@ -151,12 +179,86 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def _read_groups(
+    inventory: list[dict[str, Any]],
+) -> dict[str, tuple[frozenset[str], dict[str, Any]]]:
+    """One unprivileged ``Groups`` + ``GroupDetails`` snapshot over every host.
+
+    Each host is mapped to its pre-run group-name set and details table, so the
+    cleanup deploy can remove only the groups this example created and restore
+    the gid of a pre-existing group the deploy reconciled. Every connection
+    opened here is closed again, whatever the gathers raise.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        names = await gather_fact(hosts, Groups)
+        details = await gather_fact(hosts, GroupDetails)
+        return {
+            host.name: (frozenset(names[host.name]), details[host.name])
+            for host in hosts
+        }
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+def build_cleanup(
+    snapshot: dict[str, tuple[frozenset[str], dict[str, Any]]],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Cleanup factory: remove created groups and restore reconciled gids.
+
+    *snapshot* maps each host name to its pre-run group names and details. The
+    returned deploy removes a managed group that was absent before the run and
+    pins back the earlier gid of a group the deploy reconciled. Both phases
+    look the host up in the frozen mapping, so the sequence is deterministic,
+    and a run that already restored the account table is a no-op.
+    """
+
+    def cleanup_groups(host: Host) -> Generator[OperationRequest]:
+        doas = is_alpine(host)
+        busybox = busybox_accounts(host)
+        prior_groups, prior_details = snapshot.get(
+            host.name, (frozenset(), {})
+        )
+        for group, desired_gid in MANAGED_GROUPS:
+            if group not in prior_groups:
+                yield op(
+                    server.group,
+                    name=f"Remove the example {group} group",
+                    group=group,
+                    present=False,
+                    busybox=busybox,
+                    sudo=not doas,
+                    doas=doas,
+                )
+            elif desired_gid is not None:
+                prior_gid = (prior_details.get(group) or {}).get("gid")
+                if prior_gid is not None and prior_gid != desired_gid:
+                    yield op(
+                        server.group,
+                        name=f"Restore the {group} group gid",
+                        group=group,
+                        gid=prior_gid,
+                        busybox=busybox,
+                        sudo=not doas,
+                        doas=doas,
+                    )
+
+    return cleanup_groups
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        snapshot = await _read_groups(inventory)
+        cleanup = build_cleanup(snapshot)
 
         # --dry: prepare phase only. The group list is still gathered over SSH
         # (read-only) so the plan reflects each host's real pre-deployment
@@ -165,14 +267,32 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Step 1
-        # creates docker where absent; step 2 creates lusers where absent;
-        # step 3 reconciles developers' gid to 10000 only where the group is
-        # present and its current gid differs, and plans no change otherwise.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts. Step 1
+            # creates docker where absent; step 2 creates lusers where absent;
+            # step 3 reconciles developers' gid to 10000 only where the group is
+            # present and its current gid differs, and plans no change otherwise.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Undo what this example changed whatever happened above -- the
+            # shared hosts must come back as the sweep found them. A cleanup
+            # failure must not replace the deploy's own error: print it and exit
+            # non-zero only when the deploy itself succeeded.
+            print("\n== Cleaning up the example groups ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

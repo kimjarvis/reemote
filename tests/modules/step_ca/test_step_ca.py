@@ -351,6 +351,7 @@ def test_unit_content_escapes_systemd_arguments_and_custom_paths():
         in content
     )
     assert 'ReadWritePaths="/var/lib/custom" "/etc/custom certs"' in content
+    assert 'Environment="STEPPATH=/etc/ca config"' in content
     assert "AmbientCapabilities=CAP_NET_BIND_SERVICE" in content
     assert "ProtectSystem=strict" in content
     escaped = _unit_content(
@@ -490,7 +491,7 @@ async def test_ensure_provisioner_adds_only_missing_and_rejects_type_collision()
         name="node",
         remote_files={
             "/etc/step-ca/config/ca.json": json.dumps(
-                {"provisioners": [{"type": "JWK", "name": "admin"}]}
+                {"authority": {"provisioners": [{"type": "JWK", "name": "admin"}]}}
             ).encode()
         },
     )
@@ -617,6 +618,7 @@ async def test_provisioner_flags_and_unknown_kwargs():
         ),
     )
     assert "--password-file=/secret/jwk-password" in shlex.split(commands[0].shell())
+    assert "--root=/etc/step-ca/certs/root_ca.crt" in shlex.split(commands[0].shell())
 
 
 # --- Simulation and end-to-end -------------------------------------------------

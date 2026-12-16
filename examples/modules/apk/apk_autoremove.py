@@ -46,7 +46,7 @@ Purging writes to the root-owned apk database, so the requests are flagged
 before reaching ``apk``. ``doas`` is passwordless here: reemote always runs
 ``doas -n``, which fails rather than prompts, so the host must grant the
 login user a ``permit nopass`` rule in ``/etc/doas.conf`` (see
-``examples/demonstrations/privilege/privilege_doas.py``); without one the
+``examples/core/privilege/privilege_doas.py``); without one the
 driver raises ``PrivilegeError``. The read-only purge simulation behind
 ``ApkAutoremovablePackages`` needs no root, so only the purge itself is elevated.
 Pair this with
@@ -56,7 +56,7 @@ same split ``apt.auto_remove`` makes against ``apt.dist_upgrade``'s
 ``auto_remove=True``.
 
 Every request also carries ``when=is_alpine``, the declarative eligibility guard (see
-``examples/demonstrations/composition/composed_when_guard.py``). Two rules make it
+``examples/core/composition/composed_when_guard.py``). Two rules make it
 deterministic: the predicate reads only **static** inventory data -- ``host.family``,
 set by the ``"family"`` key of the inventory entry -- never a mutable fact, and it is a
 stable module-level function, so the prepare and apply phases reach the same skip

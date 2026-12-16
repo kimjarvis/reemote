@@ -69,7 +69,7 @@ Which escalation tool each request asks for is decided by the host's ``family``:
 no ``sudo`` at all, so ``sudo=True`` there dies with ``sh: sudo: not found``
 (exit 127) before the install ever runs; ``doas -n`` is passwordless, so the
 host must grant the login user a ``permit nopass`` rule in ``/etc/doas.conf``
-(see ``examples/demonstrations/privilege/privilege_doas.py``). Edit
+(see ``examples/core/privilege/privilege_doas.py``). Edit
 ``BECOME_METHODS`` to name another tool.
 
 Run it with::

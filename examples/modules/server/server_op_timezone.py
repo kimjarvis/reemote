@@ -34,13 +34,17 @@ barrier of its own: ``run`` materializes every request of a deploy against
 pre-deployment state (prepare reads the facts, apply only sends what
 prepare said was needed), so a link and a timezone request in one generator
 would still have the timezone read the empty fact and go probing for
-``timedatectl``. ``provision_localtime`` therefore drives its own ``run``
-over the same inventory before the plan below is taken, and its deploy
-yields the link only on the Alpine host -- the systemd hosts yield no
-request at all, because linking ``/etc/localtime`` behind ``timedatectl``'s
-back is the silent edit the operation refuses. Both branches read the
-static ``host.family``, and neither is a ``when`` guard: every host gets the
-one timezone request.
+``timedatectl``. ``main`` therefore drives its own ``run`` over the same
+inventory before the plan below is taken, and ``link_localtime`` yields the
+link only on the Alpine host -- the systemd hosts yield no request at all,
+because linking ``/etc/localtime`` behind ``timedatectl``'s back is the
+silent edit the operation refuses. Both branches read the static
+``host.family``, and neither is a ``when`` guard: every host gets the one
+timezone request.
+
+No supporting software is provisioned: ``timedatectl`` is part of every
+systemd system and the Alpine image ships the zoneinfo tree, so this example
+runs without ``provision_server.py``.
 
 Every failure mode of the run -- an unreachable host, a rejected elevation,
 a ``timedatectl`` that exits non-zero (an unknown zone, for instance), or a
@@ -64,18 +68,28 @@ the static ``host.family``, and every request elevates with ``sudo`` on the
 systemd hosts and with the driver's passwordless ``doas -n`` on the Alpine
 one, which ships no ``sudo`` binary at all.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The run is self-restoring: ``main`` snapshots the ``Timezone`` fact before
+applying, and a cleanup deploy in a ``finally`` puts each host's original
+zone back -- by re-pointing the Alpine ``/etc/localtime`` link (or removing
+it when there was none) and by ``server.timezone`` on the systemd hosts.
+A systemd host whose pre-run zone was empty cannot be restored through
+``timedatectl`` and is left on the example zone. ``--check`` (``-c``) is
+read-only: it probes the Alpine link with a dry plan, reports it as missing
+when absent instead of creating it, and prints the timezone plan only when
+the link already exists; it never runs the cleanup.
+
+The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
+edit that file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_op_timezone.py
+    uv run python examples/modules/server/server_op_timezone.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -90,11 +104,20 @@ from reemote import (
     files,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     server,
     validate_inventory,
 )
+
+# The server provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import inventory_parser
 
 # The zone the deploy converges every host onto, and the two paths the
 # non-systemd fallback manages: the link the ``Timezone`` fact resolves and
@@ -148,18 +171,69 @@ def link_localtime(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def provision_localtime(inventory: list[dict[str, Any]]) -> None:
-    """Put the zone in place where no ``timedatectl`` will do it.
+async def _read_timezones(
+    inventory: list[dict[str, Any]],
+) -> dict[str, str]:
+    """One unprivileged ``Timezone`` snapshot over every inventory host.
 
-    A prerequisite barrier awaited before the timezone deploy is prepared:
-    ``run`` drives ``link_localtime`` over the default
-    ``Host.from_inventory`` factory and closes its own hosts, so the Alpine
-    host's ``Timezone`` fact answers ``Europe/Amsterdam`` by the time the
-    example takes its plan. It prints nothing and returns nothing -- the
-    caller owns the output -- and an unreachable host or a rejected
-    elevation raises just as it does in any deploy.
+    The mapping records each host's pre-run zone (empty where
+    ``/etc/localtime`` is absent), so the cleanup deploy can restore it. Every
+    connection opened here is closed again, whatever the gather raises.
     """
-    await run(inventory, link_localtime)
+    hosts = [Host.from_inventory(entry) for entry in inventory]
+    try:
+        return await gather_fact(hosts, server.Timezone)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+def build_cleanup(
+    snapshot: dict[str, str],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Cleanup factory: restore each host's pre-run timezone.
+
+    *snapshot* maps each host name to the zone it answered before the run.
+    The Alpine host gets its ``/etc/localtime`` link re-pointed (or removed
+    when it had none); a systemd host gets ``server.timezone`` with its
+    original zone when that zone was non-empty and differs from ``ZONE``.
+    Both phases look the host up in the frozen mapping, so the sequence is
+    deterministic, and a run that already restored the zone is a no-op.
+    """
+
+    def cleanup_timezone(host: Host) -> Generator[OperationRequest]:
+        doas = is_alpine(host)
+        original = snapshot.get(host.name, "")
+        if doas:
+            if original == ZONE:
+                return
+            if original:
+                yield op(
+                    files.link,
+                    name="Restore the /etc/localtime link",
+                    path=LOCALTIME_PATH,
+                    target=f"{ZONEINFO_DIR}/{original}",
+                    sudo=not doas,
+                    doas=doas,
+                )
+            else:
+                yield op(
+                    files.link,
+                    name="Remove the example /etc/localtime link",
+                    path=LOCALTIME_PATH,
+                    present=False,
+                    sudo=not doas,
+                    doas=doas,
+                )
+        elif original and original != ZONE:
+            yield op(
+                server.timezone,
+                name="Restore the original timezone",
+                timezone=original,
+                sudo=not doas,
+                doas=doas,
+            )
+
+    return cleanup_timezone
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -183,32 +257,81 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Pre-satisfy the family that has no timedatectl, as its own barrier:
-        # prepare reads pre-deployment state, so the link must already exist
-        # when the timezone request below is materialized.
-        print(f"\n== Linking {LOCALTIME_PATH} on the non-systemd host ==")
-        await provision_localtime(inventory)
+        if args.check:
+            # Read-only preview: the Link and Timezone facts are gathered over
+            # SSH, but no link is created and no zone is set. The Alpine link
+            # is an example-owned barrier, so report it missing instead of
+            # creating it; only a host whose link is already in place gets a
+            # scoped timezone plan.
+            print("\n== Check (read-only): probing the /etc/localtime link ==")
+            link_plans, _, _hosts = await run(inventory, link_localtime, dry=True)
+            print("== Link plan (prepare phase, --dry) ==")
+            print(format_plan(link_plans))
+            missing = [
+                host_name
+                for host_name, host_plans in link_plans.items()
+                if any(planned.changed for planned in host_plans)
+            ]
+            if missing:
+                print(
+                    "\nThe /etc/localtime link is absent or wrong on "
+                    + ", ".join(missing)
+                    + "; skipping the timezone plan (run without --check to create it)."
+                )
+                return
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+            return
 
-        # --dry: prepare phase only. The timezone and the timedatectl probe
-        # are still gathered over SSH (read-only) so the plan reflects each
-        # host's real pre-deployment state; nothing is set.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
-        print("== Plan (prepare phase, --dry) ==")
-        print(format_plan(plans))
+        snapshot = await _read_timezones(inventory)
+        cleanup = build_cleanup(snapshot)
 
-        # Real run: prepare, then apply in lockstep across hosts. Each host
-        # gets its zone set where it differs; a second run plans no change.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # Pre-satisfy the family that has no timedatectl, as its own
+            # barrier: prepare reads pre-deployment state, so the link must
+            # already exist when the timezone request below is materialized.
+            print(f"\n== Linking {LOCALTIME_PATH} on the non-systemd host ==")
+            await run(inventory, link_localtime)
+
+            # --dry: prepare phase only. The timezone and the timedatectl probe
+            # are still gathered over SSH (read-only) so the plan reflects each
+            # host's real pre-deployment state; nothing is set.
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+
+            # Real run: prepare, then apply in lockstep across hosts. Each host
+            # gets its zone set where it differs; a second run plans no change.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Restore each host's original zone whatever happened above -- the
+            # shared hosts must come back as the sweep found them. A cleanup
+            # failure must not replace the deploy's own error: print it and
+            # exit non-zero only when the deploy itself succeeded.
+            print("\n== Restoring the original timezones ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -229,9 +352,9 @@ async def main() -> None:
         raise SystemExit(1) from exc
     except OperationError as exc:
         # A host needs a zone change but has no timedatectl (not systemd).
-        # The provisioning link above is what keeps the Alpine demo host out
-        # of this branch; the prepare phase aborts before anything is sent,
-        # and the message names the host and the missing prerequisite.
+        # The link barrier above is what keeps the Alpine demo host out of
+        # this branch; the prepare phase aborts before anything is sent, and
+        # the message names the host and the missing prerequisite.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except PrivilegeError as exc:

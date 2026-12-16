@@ -269,8 +269,8 @@ class Shell:
     ```
 
     Examples:
-        Examples can be found in ``examples/actions/action_shell.py`` and
-        ``examples/actions/action_shell_sudo.py``.
+        Examples can be found in ``examples/core/actions/action_shell.py`` and
+        ``examples/core/actions/action_shell_sudo.py``.
     """
 
     # The parameters are documented as ``Other Parameters`` rather than
@@ -373,7 +373,7 @@ class Script:
     ```
 
     Examples:
-        Examples can be found in ``examples/actions/action_script.py``.
+        Examples can be found in ``examples/core/actions/action_script.py``.
     """
 
     # The ``server.script`` action: no transfer, no plan-phase counterpart,
@@ -469,7 +469,7 @@ class WaitForConnection:
     ```
 
     Examples:
-        Examples can be found in ``examples/actions/action_wait_for_connection.py``.
+        Examples can be found in ``examples/core/actions/action_wait_for_connection.py``.
     """
 
     # The reboot companion to ``Shell``: after a deploy configures hosts and a

@@ -10,7 +10,7 @@ stop at passwordless ``sudo -n``, this one shows the *elevated* rung of
 that ladder actually carrying a credential: it attaches an inventory
 ``privilege`` section (``sudo_user``/``sudo_password``) to the RedHat
 entries before gathering the fact, exactly as
-``examples/actions/action_shell_sudo.py`` does for a bespoke command.
+``examples/core/actions/action_shell_sudo.py`` does for a bespoke command.
 
 The read is two-tier (the module's privilege note):
 

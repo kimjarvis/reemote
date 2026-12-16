@@ -15,7 +15,7 @@ application drives reemote's two-phase execution model end to end over a
 2. Probe every RedHat-family host, control-side, for the PostgreSQL module
    streams it actually offers: one ``gather_action`` + ``Shell`` listing,
    elevated and non-interactive, ahead of the deploy (see
-   ``examples/actions/deploy_action_deploy.py``).
+   ``examples/core/actions/deploy_action_deploy.py``).
 3. Build the deploy script as a generator yielding ``OperationRequest``
    objects, each guarded by a ``when`` predicate.
 4. Run the prepare phase to get a plan (``--check`` stops after the plan), and the
@@ -91,7 +91,7 @@ the currently-active stream are installed, so remove those packages (or run
 ``dnf module reset``) before switching.
 
 Every request also carries ``when=has_postgresql_stream``, the declarative
-eligibility guard (see ``examples/demonstrations/composition/composed_when_guard.py``).
+eligibility guard (see ``examples/core/composition/composed_when_guard.py``).
 The predicate combines two inputs that are stable across the deploy:
 ``host.family`` -- static inventory data, set by the ``"family"`` key of the
 inventory entry, since dnf only exists in the ``"RedHat"`` family -- and the
