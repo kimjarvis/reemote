@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 import examples.modules.snap.snap_options as example_module
+from examples.modules.snap.snap_options import cleanup as example_cleanup
 from examples.modules.snap.snap_options import deploy as example_deploy
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
@@ -493,17 +494,31 @@ async def test_options_example_deploy_converges_offline():
         host = SimulatedHost(name="h", family="Ubuntu")
         runtimes, plans = await run_prepare([host], example_deploy)
         report = await run_apply(runtimes, plans=plans)
-        # Five requests: the two writes, their two no-op repeats, and the trailing
-        # unset, which is a change because it clears what the second request wrote.
-        assert [entry.changed for entry in report.log] == [True, True, False, False, True]
+        # Four requests: the two writes and their two no-op repeats.
+        assert [entry.changed for entry in report.log] == [True, True, False, False]
         assert example_module.PROXY_URL in str(report.log[1].commands)
-        # ``system`` is snapd's own namespace, so the placeholder proxy would outlive
-        # the row and break every later store transaction: the example leaves both
-        # keys empty rather than set.
+        # The mixed-package request names both namespaces but scopes both
+        # assignments to ``system``, so only snapd's namespace is written.
         assert host.snap_options == {
             "lxd": {"daemon.user.group": "lxd"},
+            "system": {
+                "proxy.http": example_module.PROXY_URL,
+                "proxy.https": example_module.PROXY_URL,
+            },
+        }
+        # The cleanup deploy clears the proxy and the lxd option the deploy
+        # wrote, leaving both namespaces empty-valued rather than pointing at
+        # the placeholder proxy.
+        runtimes, plans = await run_prepare([host], example_cleanup)
+        cleanup_report = await run_apply(runtimes, plans=plans)
+        assert [entry.changed for entry in cleanup_report.log] == [True, True]
+        assert host.snap_options == {
+            "lxd": {"daemon.user.group": ""},
             "system": {"proxy.http": "", "proxy.https": ""},
         }
+        runtimes, plans = await run_prepare([host], example_cleanup)
+        cleanup_again = await run_apply(runtimes, plans=plans)
+        assert [entry.changed for entry in cleanup_again.log] == [False, False]
     finally:
         example_module.INSTALLED.pop("h", None)
 
@@ -519,14 +534,224 @@ async def test_options_example_skips_a_host_without_the_snap():
     host = SimulatedHost(name="h", family="Ubuntu")
     runtimes, plans = await run_prepare([host], example_deploy)
     report = await run_apply(runtimes, plans=plans)
-    assert [entry.changed for entry in report.log] == [False, True, False, False, True]
+    assert [entry.changed for entry in report.log] == [False, True, False, False]
     assert [entry.reason for entry in report.log] == [
         "when guard has_lxd",
         "2 option(s) to set for system",
         "when guard has_lxd",
         "snap options already configured",
-        "2 option(s) to set for system",
     ]
-    # The unset runs on this host too -- it is guarded on the family, not on the snap --
-    # so the namespace ends empty-valued rather than pointing at the placeholder.
+    # The proxy unset runs on this host too -- it is guarded on the family, not
+    # on the snap -- so the namespace ends empty-valued rather than pointing at
+    # the placeholder; the lxd unset stays skipped.
+    runtimes, plans = await run_prepare([host], example_cleanup)
+    cleanup_report = await run_apply(runtimes, plans=plans)
+    assert [entry.changed for entry in cleanup_report.log] == [True, False]
+    assert [entry.reason for entry in cleanup_report.log] == [
+        "2 option(s) to set for system",
+        "when guard has_lxd",
+    ]
     assert host.snap_options == {"system": {"proxy.http": "", "proxy.https": ""}}
+
+
+async def test_options_example_cleanup_restores_preexisting_values():
+    """Cleanup writes back the pre-run values instead of clearing them.
+
+    A pre-existing proxy is restored verbatim and a key that was absent is
+    written with the empty value, while the pre-existing ``lxd`` option keeps
+    its value rather than becoming empty.
+    """
+    example_module.INSTALLED["h"] = True
+    example_module.ORIGINAL_LXD["h"] = {"daemon.user.group": "staff"}
+    example_module.ORIGINAL_SYSTEM["h"] = {"proxy.http": "http://corp:3128"}
+    try:
+        host = SimulatedHost(name="h", family="Ubuntu")
+        runtimes, plans = await run_prepare([host], example_deploy)
+        await run_apply(runtimes, plans=plans)
+
+        runtimes, plans = await run_prepare([host], example_cleanup)
+        cleanup_report = await run_apply(runtimes, plans=plans)
+        assert [entry.changed for entry in cleanup_report.log] == [True, True]
+        assert host.snap_options == {
+            "lxd": {"daemon.user.group": "staff"},
+            "system": {"proxy.http": "http://corp:3128", "proxy.https": ""},
+        }
+
+        runtimes, plans = await run_prepare([host], example_cleanup)
+        cleanup_again = await run_apply(runtimes, plans=plans)
+        assert [entry.changed for entry in cleanup_again.log] == [False, False]
+    finally:
+        example_module.INSTALLED.pop("h", None)
+        example_module.ORIGINAL_LXD.pop("h", None)
+        example_module.ORIGINAL_SYSTEM.pop("h", None)
+
+
+async def test_options_example_main_snapshots_pre_run_values(
+    monkeypatch, tmp_path
+):
+    inventory = [{"host": "h", "family": "Ubuntu", "connection": {}}]
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(json.dumps(inventory), encoding="utf-8")
+    snapshot_calls = []
+    run_calls = []
+
+    async def fake_snapshot(received_inventory):
+        snapshot_calls.append(received_inventory)
+        return (
+            {"h": True},
+            {"h": {"daemon.user.group": "staff"}},
+            {"h": {"proxy.http": "http://corp:3128", "proxy.https": ""}},
+        )
+
+    async def fake_run(entries, deploy, *, dry=False):
+        run_calls.append((entries, deploy, dry))
+        return {}, None, []
+
+    monkeypatch.setattr(example_module, "_gather_snapshot", fake_snapshot)
+    monkeypatch.setattr(example_module, "run", fake_run)
+    monkeypatch.setattr(example_module, "format_plan", lambda plans: "")
+    monkeypatch.setattr(example_module, "format_log", lambda report: "")
+    example_module.INSTALLED.clear()
+    example_module.ORIGINAL_LXD.clear()
+    example_module.ORIGINAL_SYSTEM.clear()
+    example_module.INSTALLED["stale"] = True
+    example_module.ORIGINAL_LXD["stale"] = {"daemon.user.group": "old"}
+    example_module.ORIGINAL_SYSTEM["stale"] = {"proxy.http": "http://old"}
+    try:
+        await example_module.main(
+            ["--inventory", str(inventory_path), "--check"]
+        )
+
+        assert snapshot_calls == [inventory]
+        assert example_module.INSTALLED == {"h": True}
+        assert example_module.ORIGINAL_LXD == {
+            "h": {"daemon.user.group": "staff"}
+        }
+        assert example_module.ORIGINAL_SYSTEM == {
+            "h": {"proxy.http": "http://corp:3128", "proxy.https": ""}
+        }
+        assert run_calls == [(inventory, example_deploy, True)]
+    finally:
+        example_module.INSTALLED.clear()
+        example_module.ORIGINAL_LXD.clear()
+        example_module.ORIGINAL_SYSTEM.clear()
+
+
+async def test_options_example_main_prints_cleanup_log(
+    monkeypatch, tmp_path, capsys
+):
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(
+        json.dumps([{"host": "h", "family": "Ubuntu", "connection": {}}]),
+        encoding="utf-8",
+    )
+
+    async def fake_snapshot(received_inventory):
+        return {}, {}, {}
+
+    async def fake_run(entries, deploy, *, dry=False):
+        if dry:
+            return {}, None, []
+        if deploy is example_deploy:
+            return {}, SimpleNamespace(label="deploy-log"), []
+        return {}, SimpleNamespace(label="cleanup-log"), []
+
+    monkeypatch.setattr(example_module, "_gather_snapshot", fake_snapshot)
+    monkeypatch.setattr(example_module, "run", fake_run)
+    monkeypatch.setattr(example_module, "format_plan", lambda plans: "")
+    monkeypatch.setattr(example_module, "format_log", lambda report: report.label)
+    example_module.INSTALLED.clear()
+    example_module.ORIGINAL_LXD.clear()
+    example_module.ORIGINAL_SYSTEM.clear()
+    try:
+        await example_module.main(["--inventory", str(inventory_path)])
+    finally:
+        example_module.INSTALLED.clear()
+        example_module.ORIGINAL_LXD.clear()
+        example_module.ORIGINAL_SYSTEM.clear()
+
+    out = capsys.readouterr().out
+    assert "deploy-log" in out
+    assert out.index("== Cleaning up ==") < out.index("cleanup-log")
+
+
+async def test_options_example_main_cleanup_failure_exits_nonzero_after_success(
+    monkeypatch, tmp_path, capsys
+):
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(
+        json.dumps([{"host": "h", "family": "Ubuntu", "connection": {}}]),
+        encoding="utf-8",
+    )
+
+    async def fake_snapshot(received_inventory):
+        return {}, {}, {}
+
+    async def fake_run(entries, deploy, *, dry=False):
+        if dry:
+            return {}, None, []
+        if deploy is example_cleanup:
+            raise RuntimeError("cleanup failed")
+        return {}, SimpleNamespace(), []
+
+    monkeypatch.setattr(example_module, "_gather_snapshot", fake_snapshot)
+    monkeypatch.setattr(example_module, "run", fake_run)
+    monkeypatch.setattr(example_module, "format_plan", lambda plans: "")
+    monkeypatch.setattr(example_module, "format_log", lambda report: "")
+    example_module.INSTALLED.clear()
+    example_module.ORIGINAL_LXD.clear()
+    example_module.ORIGINAL_SYSTEM.clear()
+    try:
+        with pytest.raises(SystemExit) as excinfo:
+            await example_module.main(["--inventory", str(inventory_path)])
+    finally:
+        example_module.INSTALLED.clear()
+        example_module.ORIGINAL_LXD.clear()
+        example_module.ORIGINAL_SYSTEM.clear()
+
+    assert excinfo.value.code == 1
+    captured = capsys.readouterr()
+    assert "== Cleaning up ==" in captured.out
+    assert "ERROR: cleanup: cleanup failed" in captured.err
+
+
+async def test_options_example_main_cleanup_failure_does_not_mask_main_failure(
+    monkeypatch, tmp_path, capsys
+):
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(
+        json.dumps([{"host": "h", "family": "Ubuntu", "connection": {}}]),
+        encoding="utf-8",
+    )
+
+    async def fake_snapshot(received_inventory):
+        return {}, {}, {}
+
+    async def fake_run(entries, deploy, *, dry=False):
+        if dry:
+            return {}, None, []
+        if deploy is example_deploy:
+            raise CommandError(
+                "h", "sudo snap set -s system proxy.http=http://x", 1, "boom"
+            )
+        raise RuntimeError("cleanup failed")
+
+    monkeypatch.setattr(example_module, "_gather_snapshot", fake_snapshot)
+    monkeypatch.setattr(example_module, "run", fake_run)
+    monkeypatch.setattr(example_module, "format_plan", lambda plans: "")
+    monkeypatch.setattr(example_module, "format_log", lambda report: "")
+    example_module.INSTALLED.clear()
+    example_module.ORIGINAL_LXD.clear()
+    example_module.ORIGINAL_SYSTEM.clear()
+    try:
+        with pytest.raises(SystemExit) as excinfo:
+            await example_module.main(["--inventory", str(inventory_path)])
+    finally:
+        example_module.INSTALLED.clear()
+        example_module.ORIGINAL_LXD.clear()
+        example_module.ORIGINAL_SYSTEM.clear()
+
+    assert excinfo.value.code == 1
+    err = capsys.readouterr().err
+    assert "boom" in err
+    assert "cleanup failed" in err

@@ -3,21 +3,33 @@
 
 """Example: read snap and snapd system configuration over real SSH.
 
-The inventory is loaded from ``inventory.json`` in the current working
-directory. Ubuntu and RedHat hosts are guarded with ``is_ubuntu_or_redhat``;
-the RedHat hosts are provisioned with the sibling ``provision_snap.py`` helper
-before any fact is read. Alpine hosts are never contacted.
+The inventory is loaded from the file named by ``--inventory`` (e.g.
+``inventory.json``). Ubuntu and RedHat hosts are guarded with
+``is_ubuntu_or_redhat``; Alpine hosts are never contacted. The example assumes
+the supporting software is already provisioned: run
+``provision_snap.py --inventory inventory.json --present True`` first (Ubuntu
+ships snapd in its base image, while Enterprise Linux gets it from EPEL) -- this
+script does not provision the client and only imports utility functions from
+the sibling helper.
 
-``SnapOptions`` runs ``snap get -d <name>`` and parses its JSON into a flat mapping.
-Nested objects become dotted keys and scalar values become strings. The special
-``system`` namespace reads snapd's global configuration, including proxy
-settings. An empty configuration reads as ``{}``. A login-user read denied by
-snapd is retried with the host-selected privilege method so the gathered state
-remains accurate.
+``SnapOptions`` runs ``snap get -d <name>`` and parses its JSON into a flat
+mapping. Nested objects become dotted keys and scalar values become strings.
+The special ``system`` namespace reads snapd's global configuration, including
+proxy settings. An empty configuration reads as ``{}``. A login-user read denied
+by snapd is retried with the host-selected privilege method so the gathered
+state remains accurate.
+
+:data:`PACKAGES` covers the fact's namespace kinds: ``lxd`` is a per-snap
+namespace present only on some hosts (and a denied unprivileged read there
+exercises the escalation retry), ``snapd`` names Ubuntu's installed snapd snap
+namespace with no configuration while the RedHat RPM-managed client has no
+``snapd`` snap and also reads ``{}``, and ``system`` is snapd's global
+namespace with nested configuration. The script is read-only, so it takes no
+``--check`` and needs no cleanup.
 
 Run it with::
 
-    uv run python examples/modules/snap/snap_snap_options.py
+    uv run python examples/modules/snap/snap_snap_options.py --inventory inventory.json
 """
 
 import asyncio
@@ -36,29 +48,32 @@ from reemote import (
     validate_inventory,
 )
 
+# The snap provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_snap`` resolves whether the example is run by
+# path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_snap import provision_snap
+from provision_snap import SUPPORTED_FAMILIES, inventory_parser
 
-PACKAGES = ("lxd", "system")
+# Per-snap namespace, client snap namespace and snapd's global namespace.
+PACKAGES = ("lxd", "snapd", "system")
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:
     """Read only static inventory data when selecting eligible hosts."""
-    return host.family in ("Ubuntu", "RedHat")
+    return host.family in SUPPORTED_FAMILIES
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        print("\n== Provisioning snap (provision_snap.py) ==")
-        await provision_snap(inventory)
 
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         hosts = [host for host in all_hosts if is_ubuntu_or_redhat(host)]

@@ -858,13 +858,11 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_snap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/deprovision_snap.py) | ✅ | ✅ |  |  |  |  |  |
-| [**provision_snap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/provision_snap.py) | ✅ | ✅ |  |  |  |  |  |
-| [**snap_options.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_options.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**snap_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_package.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**snap_snap_options.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_options.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**snap_snap_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_package.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**snap_snap_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_packages.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**snap_options.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_options.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
+| [**snap_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_package.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
+| [**snap_snap_options.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_options.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
+| [**snap_snap_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_package.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
+| [**snap_snap_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_packages.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
 
 ### `examples/modules/step_ca`
 

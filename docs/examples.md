@@ -253,8 +253,28 @@ sub-directory. Pick a page from the navigation, or start from this table:
     by `--inventory`, assume flatpak is present, only import utility functions
     from the helper, cover the three facts and both operations, undo their own
     application installs and take `--check` on the operation scripts, and the
-    snap helper installs and enables the EPEL `snapd` RPM on the RedHat hosts
-    because Ubuntu ships snapd, so the `alpine` host is skipped), the
+    snap helper `provision_snap.py --inventory inventory.json --present True`
+    preflights the RedHat hosts with `DnfPackages` and, for each missing package,
+    writes its ownership marker through `files.install`
+    (`/var/lib/reemote-snap-epel`, `/var/lib/reemote-snap-snapd`) immediately
+    before installing `epel-release` or `snapd` with `dnf.packages`, then runs
+    one elevated `Shell` action enabling `snapd`/`snapd.socket` and creating the
+    `/snap` symlink only on hosts where the helper installed `snapd`, while
+    `--present False` preflights those markers with `File`, stops and disables
+    the units, removes `snapd`/`epel-release` and the markers only where this
+    helper installed them, and unlinks `/snap` only on marked hosts when it is a
+    symlink — a host that already carried `snapd` keeps its existing package,
+    unit state and symlink, and a host that already carried `epel-release`
+    keeps that package; Ubuntu is the primary/default snap platform and ships
+    snapd in its base image, so the helper has no Ubuntu entry, and Alpine is
+    unsupported — snapd needs systemd and glibc — so the `alpine` hosts are
+    skipped and never contacted; the snap examples read the inventory file
+    named by `--inventory`, assume snapd is present, only import utility
+    functions from the helper, cover the three facts and both operations, remove
+    the example snaps and the base snaps the example introduced (a pre-existing
+    `hello-world` or `micro` is not preserved) and restore the snap options they
+    changed from a pre-run `SnapOptions` snapshot, and both operation scripts
+    take `--check`), the
     [`crowdsec` examples](examples/modules/crowdsec.md) on `is_supported`
     (Ubuntu and RedHat, from `SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")` in
     their standalone `provision_crowdsec.py`: no demo distribution carries a

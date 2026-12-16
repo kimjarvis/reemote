@@ -36,7 +36,8 @@ TypedDict, which renames the baseline's hyphenated `snap-id` key onto the valid
 `snap_id` identifier — the same label-to-key normalization `ApkPackageInfo`
 makes of apk's headers. An absent package reads as `None` (the
 `apt.DebPackage`/`dnf.RpmPackage` None-on-absent convention) rather than
-the baseline's `default = dict` empty `{}`.
+the baseline's `default = dict` empty `{}`; on RedHat the EPEL `snapd` client
+is RPM-managed rather than a snap, so `SnapPackage('snapd')` reads as `None`.
 
 `snap.package` is the operation counterpart of the baseline's `snap.package`: it
 installs, removes, or re-channels the named snaps. Its idempotence reads
@@ -59,7 +60,9 @@ Nested JSON objects become dotted keys (`proxy.http`), and scalar values use
 their `str` representation (`true` reads as `"True"`). Array values become
 compact JSON strings with sorted object keys, so `[1, 2]` reads as `"[1,2]"`
 and can be compared directly with an `options` assignment. No configuration, an
-absent snap, or a host without the client reads as `{}`. Its default argument
+absent snap, or a host without the client reads as `{}` (including
+`SnapOptions('snapd')` on RedHat, where the client is an RPM rather than a
+snap). Its default argument
 is `package="system"`, snapd's virtual namespace for global settings such as
 `proxy.http` and `proxy.https`. A login-user read denied with `access denied (try
 with sudo)` is re-read through `run_shell_privileged_auto`, so the fact uses the
@@ -76,8 +79,9 @@ snap outside `packages` raise `ValueError`; empty requests are no-ops. An empty
 value is snapd's own unset form: `proxy.http=` clears the option, and the fact
 reads the key back as `""` (snapd keeps the name), so the request converges. Use
 `packages=("system",)` for snapd configuration — and reverse such a write in the
-same deploy or in the teardown after it, because `system` changes how every later
-store transaction on the host reaches the store rather than how one snap behaves.
+same example (its cleanup restores the snapshotted pre-run values) because
+`system` changes how every later store transaction on the host reaches the
+store rather than how one snap behaves.
 Ordinary snaps must already be
 installed; configuration writes require elevation. Fact reads try the login
 user first and retry snapd's access-denied response with the host-selected
@@ -86,12 +90,35 @@ string storage, so values such as `true`, `false`, and `null` round-trip without
 changing type. Array-valued assignments are canonicalized to compact JSON with
 sorted object keys before comparison, matching the fact's array representation.
 
-The examples under `examples/modules/snap/` provision the client themselves: each
-awaits `provision_snap` from the sibling `provision_snap.py`, which installs the
-EPEL `snapd` RPM with `dnf.packages` on the Enterprise Linux hosts and then
-enables `snapd.service`/`snapd.socket` and creates the `/snap` symlink — the two
-things that RPM leaves to the operator. Ubuntu ships snapd in its base image, so
-the helper has no Ubuntu entry, and hosts in the `"Alpine"` family are skipped by
-each request's `is_ubuntu_or_redhat` guard and never contacted by the helper.
+The examples under `examples/modules/snap/` assume the client is already
+present and run under a standalone `provision_snap.py` with a required
+`--inventory` and a boolean `--present`: on the RedHat hosts a `DnfPackages`
+preflight detects which of `epel-release` and `snapd` are missing (`epel-release`
+matches an installed package name starting with that prefix, covering
+AlmaLinux 10's `epel-release-almalinux-altarch`). For each missing package
+`--present True` writes its marker file through `files.install`
+(`/var/lib/reemote-snap-epel`, `/var/lib/reemote-snap-snapd`) immediately before
+installing it with `dnf.packages`, so a failed marker write prevents the
+install while an interrupted install stays owned for teardown. After the deploy
+it runs one elevated `Shell` action enabling `snapd.service`/`snapd.socket` and
+creating the `/snap` symlink — the two things that RPM leaves to the operator —
+only on hosts where the helper installed `snapd`; a host that already carried
+`snapd` keeps its existing unit state and symlink. `--present False` preflights
+the marker files with `File`; only marked hosts get the units stopped and
+disabled, `snapd` or `epel-release` removed with its marker, and `/snap`
+unlinked when it is a symlink. A host that already carried `snapd` keeps its
+existing package, unit state and symlink, and a host that already carried
+`epel-release` keeps that package.
+Ubuntu is the primary/default home of snap and ships snapd in its base image (a
+minimal image takes `sudo apt update && sudo apt install snapd`), so the helper
+has no Ubuntu entry and deprovisioning never purges base-image software. Hosts
+in the `"Alpine"` family are not supported at all (snapd needs systemd and
+glibc while Alpine uses OpenRC and musl), are skipped by each request's
+`is_ubuntu_or_redhat` guard and are never contacted by the helper. The examples
+only import utility functions from the helper and undo their own changes — they
+remove the example snaps and any base snaps the example pulled (using a pre-run
+`SnapPackages` snapshot; a pre-existing `hello-world` or `micro` is not
+preserved) and restore the option values they changed from a pre-run
+`SnapOptions` snapshot.
 
 --->
