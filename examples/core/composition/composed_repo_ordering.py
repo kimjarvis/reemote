@@ -9,9 +9,10 @@ transport) and shows the fourth composition scenario: a package that only
 resolves once an extra index is in place, and ``compose`` making that ordering
 explicit and reusable.
 
-The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), and every host in it takes part.
-Each family has its own prerequisite layer, so the provider role dispatches on the
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``) and validated up front with ``validate_inventory``, and
+every host in it takes part. Each family has its own prerequisite layer, so
+the provider role dispatches on the
 host's static ``family`` instead of excluding anyone: ``epel-release`` has to be
 installed before ``dnf`` can see ``htop`` on a RedHat host, while on the apt and
 apk hosts the same "the index may be stale or missing" step is an index refresh
@@ -34,9 +35,22 @@ shows which layer each request came from. No dedupe is requested: the two
 roles share no requests, and prefixing would rename any that they did
 (``name`` participates in request equality).
 
+Both installed layers are this example's own payloads, so the cleanup pass
+at the end removes ``htop`` on every host and, on the RedHat hosts, the
+``epel-release`` package the provider role installed -- in the reverse of
+the install order, package before repository, so nothing is asked of an
+index that is already gone. The index refreshes on the apt and apk hosts
+leave nothing behind to undo. The directory's standalone
+``provision_composition.py`` is the sweep's bookend and has no supporting
+software to install -- each example here installs its own payloads.
+
 Run it with::
 
-    uv run python examples/core/composition/composed_repo_ordering.py
+    uv run python examples/core/composition/composed_repo_ordering.py --inventory inventory.json
+
+``--check`` stops after the plan: the dry run still gathers the
+installed-package facts over SSH, so the plan shows the provider-then-
+package ordering without sending a single mutating command.
 """
 
 import asyncio
@@ -63,6 +77,14 @@ from reemote import (
     sub_deploy,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_composition`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_composition import inventory_parser
 
 # The index-refresh operation per family, for the hosts whose manager reads a
 # local package index rather than a ``.repo`` file: apt and apk both install
@@ -137,6 +159,36 @@ def role_monitoring(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the demo: the payload first, then the repo layer that provided it.
+
+    The install order inverted: ``htop`` goes from every host, and only
+    after that does the RedHat host hand back the ``epel-release`` package
+    that made it resolvable -- the reverse of the install order, so nothing
+    is asked of a repository that is already gone. Fact-gated like the
+    deploy it mirrors: an absent package reads as satisfied, so a host
+    nothing was installed to sends nothing, and the ``.get`` default keeps
+    an unsupported family's kwargs evaluable, its request skipped by the
+    guard either way.
+    """
+    yield op(
+        PACKAGE_MODULES.get(host.family, apk.packages),
+        name="Remove monitoring tools",
+        packages=MONITORING_PACKAGES,
+        present=False,
+        **privilege_kwargs(host.family),
+        when=is_supported,
+    )
+    if host.family == "RedHat":
+        yield op(
+            dnf.packages,
+            name="Remove epel-release",
+            packages=("epel-release",),
+            present=False,
+            **privilege_kwargs(host.family),
+        )
+
+
 # Argument order is the ordering statement: repos strictly before packages.
 # The outer ``sub_deploy`` adds the ``is_supported`` eligibility guard to both
 # roles at once, so the ordering only ever plays out on a known family.
@@ -149,11 +201,15 @@ deploy = sub_deploy(
 )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The plan lists the provider request first on
@@ -163,12 +219,31 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: the lockstep barrier between steps is what guarantees every
-        # host has its extra index before any host installs htop from it.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: the lockstep barrier between steps is what guarantees
+            # every host has its extra index before any host installs htop
+            # from it.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Hand both installed layers back whatever happened above -- the
+            # shared hosts must come back as the sweep found them (see
+            # cleanup()). A cleanup failure must not replace the run's own
+            # error: print it and exit non-zero only when the run succeeded.
+            print("\n== Cleaning up: htop and epel-release removed ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

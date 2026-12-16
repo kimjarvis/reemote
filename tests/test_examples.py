@@ -681,6 +681,16 @@ OFFLINE_EXAMPLES = (
     "examples/core/waves/run_waves_report.py",
 )
 
+# Extra CLI arguments an offline example requires. The composition demonstration
+# reads the inventory file named by a required ``--inventory``, so the harness
+# passes the repository root's ``inventory.json`` the way a reader would.
+OFFLINE_EXAMPLE_ARGS: dict[str, list[str]] = {
+    "examples/core/composition/composed_family_tag_roles.py": [
+        "--inventory",
+        "inventory.json",
+    ],
+}
+
 
 def example_files() -> list[pathlib.Path]:
     """Every example script, in a stable order."""
@@ -1484,7 +1494,7 @@ def test_offline_example_runs_end_to_end(script: str):
     its own selection below.
     """
     completed = subprocess.run(
-        [sys.executable, script],
+        [sys.executable, script, *OFFLINE_EXAMPLE_ARGS.get(script, [])],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -1587,6 +1597,31 @@ def test_the_apt_proxy_demo_runs_one_host_per_family(tmp_path: pathlib.Path):
     # The five commands one Ubuntu host contributes: the sources upload, its
     # elevated install, the index refresh, the agent install, the curl install.
     assert narrow["run"].count("\n    $ ") == 5
+
+
+# --- the when-guard demo's cleanup guard -------------------------------------
+
+
+def test_the_when_guard_cleanup_carries_the_role_level_guard():
+    """Cleanup skips an unsupported family before its service arms can match.
+
+    ``is_systemd`` is spelled "not Alpine", so without the role-level
+    ``is_supported`` wrapper the cleanup pass would run systemd stop/disable
+    against any unknown family the deploy itself skips. Every cleanup request
+    must carry the wrapper predicate before its own guards.
+    """
+    module = import_example(
+        EXAMPLES_ROOT / "core" / "composition" / "composed_when_guard.py"
+    )
+    requests = requests_in(
+        list(module.cleanup(Host(name="odd1", family="Debian")))
+    )
+
+    assert requests
+    assert all(
+        request.when and request.when[0] is module.is_supported
+        for request in requests
+    )
 
 
 # --- the firewall demo's nat hand-back ---------------------------------------

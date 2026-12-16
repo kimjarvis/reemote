@@ -9,10 +9,11 @@ per host -- and shows the same idea driven by the inventory's static
 classifiers: a single ``deploy`` generator that branches on ``host.name``,
 ``host.family`` and ``host.tags`` to select which roles each machine gets.
 
-The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), the same file the other composition
-examples use, and its hosts span three families: two ``"RedHat"``, three ``"Ubuntu"``
-and two ``"Alpine"``. Every one of them gets real work. The classifiers here select
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``), validated up front with ``validate_inventory`` -- the same
+file the other composition examples use -- and its hosts span three families:
+two ``"RedHat"``, three ``"Ubuntu"`` and two ``"Alpine"``. Every one of them
+gets real work. The classifiers here select
 *which* manager, which escalation tool and which extra package a role uses -- not
 *whether* the host takes part -- so the example runs on a mixed fleet instead of
 guarding two thirds of it out.
@@ -54,9 +55,18 @@ lives in its own seam -- ``packages`` for dnf, ``apt_packages`` for apt,
 first of its family, so one plan shows both faces of the same role: a real install
 on a clean machine and a no-op where nginx is already there.
 
+Because every request lands on a ``SimulatedHost``, a run leaves no real host
+state to undo -- there is no cleanup pass, unlike the directory's other
+examples, and nothing here installs anything anywhere but this process's
+memory. The directory's standalone ``provision_composition.py`` is the
+sweep's bookend and has no supporting software to install.
+
 Run it with::
 
-    uv run python examples/core/composition/composed_family_tag_roles.py
+    uv run python examples/core/composition/composed_family_tag_roles.py --inventory inventory.json
+
+``--check`` stops after the plan; both runs here execute in memory either way,
+so neither phase touches a host.
 """
 
 import asyncio
@@ -79,6 +89,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_composition`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_composition import inventory_parser
 
 # examples/core/composition/composed_family_tag_roles.py -> the
 # project root, so ``tests`` is importable (running a script by path puts
@@ -220,10 +238,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         yield from role_backup(host)
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     global BACKUP_HOST
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
@@ -236,7 +258,7 @@ async def main() -> None:
         # message names the offending entry by its list index.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
     if not inventory:
         print("\nEmpty inventory; nothing to do.")
@@ -278,6 +300,9 @@ async def main() -> None:
     )
     print("\n== Plan (prepare phase, --dry) ==")
     print(format_plan(plans))
+
+    if args.check:
+        return
 
     # Apply phase: the SimulatedHost seam mutates in-memory state in lockstep.
     _plans, report, hosts = await run(inventory, deploy, host_factory=simulated_factory)

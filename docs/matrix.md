@@ -51,7 +51,6 @@
 | [**composed_sudo_policy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/composition/composed_sudo_policy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**composed_when_guard.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/composition/composed_when_guard.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**conf_d_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/composition/conf_d_cleanup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**deprovision_composition.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/composition/deprovision_composition.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**handler_restart.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/composition/handler_restart.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**two_deploy_split.py**](https://github.com/kimjarvis/reemote/blob/main/examples/core/composition/two_deploy_split.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 

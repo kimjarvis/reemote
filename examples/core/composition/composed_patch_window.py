@@ -9,12 +9,13 @@ transport) and shows the sixth composition scenario: one package list
 driving two different deploys -- a normal "ensure installed" run and a
 patch-window run that upgrades the same packages.
 
-The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), and every host in it takes part.
-Both composed deploys carry ``when=is_supported`` on their ``sub_deploy`` wrapper, so
-a host of a family this example does not know is skipped -- without its package fact
-being read -- while Ubuntu, RedHat and Alpine hosts all run real steps. The guard
-lives at the composition site, not inside ``package_role``, so the factory stays a
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``) and validated up front with ``validate_inventory``, and
+every host in it takes part. Both composed deploys carry
+``when=is_supported`` on their ``sub_deploy`` wrapper, so a host of a family
+this example does not know is skipped -- without its package fact being read
+-- while Ubuntu, RedHat and Alpine hosts all run real steps. The guard lives
+at the composition site, not inside ``package_role``, so the factory stays a
 pure package-list-to-deploy transform.
 
 ``package_role`` is a *factory*: it takes a package set (as ``*packages``,
@@ -38,9 +39,23 @@ plans can be compared, then really runs only the patch deploy: on hosts
 missing the packages it installs them, and on hosts that have them it
 upgrades them.
 
+The patch deploy is what a run leaves behind, so the cleanup pass at the end
+stops and disables the unit (Ubuntu's deb postinst started it during the
+install -- the only family where that stop is a real change) and hands the
+family's whole nginx install back to its manager, dependencies named:
+naming the metapackage alone leaves the daemon installed. One caveat is
+genuinely irreversible: on a host that *already* carried nginx, the patch
+window upgraded it in place, and no operation here can downgrade it back --
+on the reinitialized demo fleet the hosts start without nginx, so the
+cleanup restores exactly the state it found.
+
 Run it with::
 
-    uv run python examples/core/composition/composed_patch_window.py
+    uv run python examples/core/composition/composed_patch_window.py --inventory inventory.json
+
+``--check`` stops after the two plans: both dry runs still gather the
+installed-package facts over SSH, so the plans show install-intent and
+patch-intent side by side without sending a single mutating command.
 """
 
 import asyncio
@@ -63,10 +78,20 @@ from reemote import (
     format_log,
     format_plan,
     op,
+    openrc,
     run,
     sub_deploy,
+    systemd,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_composition`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_composition import inventory_parser
 
 # The package manager per OS family, selected from the host's static
 # ``family``: a host is never addressed by a manager it does not have.
@@ -81,6 +106,30 @@ BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 # a single list really does serve the whole fleet and the only difference
 # between the two deploys below is the ``latest`` flag.
 WEB_PACKAGES = ("nginx",)
+WEB_SERVICE = "nginx"
+
+# What each family's nginx transaction actually leaves installed, metapackage
+# and dependencies named: Ubuntu's ``nginx`` pulls ``nginx-core`` and
+# ``nginx-common``, the RedHat build splits ``nginx-core``/``nginx-filesystem``
+# off the daemon, and Alpine keeps the OpenRC script in its own apk. This is
+# the *removal* set the cleanup hands back; a name that is not installed is
+# simply not in the removal set the fact gate produces.
+WEB_REMOVAL_PACKAGES = {
+    "Ubuntu": ("nginx", "nginx-core", "nginx-common"),
+    "RedHat": ("nginx", "nginx-core", "nginx-filesystem"),
+    "Alpine": ("nginx", "nginx-openrc"),
+}
+
+
+def web_removal_packages(family: str) -> tuple[str, ...]:
+    """The names to hand back for this family, empty for a family none of that.
+
+    A helper rather than an inline ``WEB_REMOVAL_PACKAGES.get(...)`` because the
+    request arguments are what the immutable-container rule covers, and a mapping
+    lookup spelled at the call site reads as the mapping itself.
+    """
+    return WEB_REMOVAL_PACKAGES.get(family, ())
+
 
 #: The families this deploy knows how to serve; every host in the demo
 #: inventory is one of them, so nothing is skipped for being unknown.
@@ -127,6 +176,49 @@ def package_role(
     return deploy
 
 
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the patch window's payload: the unit down, then handed back.
+
+    The two nginx barriers folded into one pass: requests execute in
+    lockstep, so every host's unit is stopped before any host's transaction
+    starts. Fact-gated like the deploys it mirrors -- an absent unit and an
+    absent package each read as satisfied, so a host nothing was installed to
+    sends nothing. ``apt`` is the only manager of the three that keeps
+    configuration files behind on a plain removal, so the purge flag travels
+    with Ubuntu alone; the ``.get`` defaults keep an unsupported family's
+    kwargs evaluable, its request skipped by the guard either way.
+    """
+    if host.family == "Alpine":
+        yield op(
+            openrc.service,
+            name="Stop and disable nginx",
+            service=WEB_SERVICE,
+            running=False,
+            enabled=False,
+            **privilege_kwargs(host.family),
+            when=is_supported,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Stop and disable nginx",
+            service=WEB_SERVICE,
+            running=False,
+            enabled=False,
+            **privilege_kwargs(host.family),
+            when=is_supported,
+        )
+    yield op(
+        PACKAGE_MODULES.get(host.family, apk.packages),
+        name="Remove nginx",
+        packages=web_removal_packages(host.family),
+        present=False,
+        purge=host.family == "Ubuntu",
+        **privilege_kwargs(host.family),
+        when=is_supported,
+    )
+
+
 # Two intents over the same package list, each a composed deploy. The
 # ``is_supported`` guard sits on the wrapper, so the inner factory request needs
 # no guard of its own -- ``when`` composes down to every request it yields.
@@ -142,11 +234,15 @@ patch_deploy = compose(
 )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry both intents: prepare phase only, facts gathered read-only
@@ -161,13 +257,31 @@ async def main() -> None:
         print("\n== Patch plan (prepare phase, --dry) ==")
         print(format_plan(patch_plans))
 
-        # Real run of the patch deploy only: installs where missing, upgrades
-        # where present (``dnf update -y nginx`` / ``apt-get --only-upgrade
-        # install nginx`` / ``apk upgrade nginx``).
-        _plans, report, _hosts = await run(inventory, patch_deploy)
-        print("\n== Run log (patch deploy, apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run of the patch deploy only: installs where missing,
+            # upgrades where present (``dnf update -y nginx`` /
+            # ``apt-get --only-upgrade install nginx`` / ``apk upgrade nginx``).
+            _plans, report, _hosts = await run(inventory, patch_deploy)
+            print("\n== Run log (patch deploy, apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Hand the patch window's own payload back whatever happened above
+            # -- the shared hosts must come back as the sweep found them (see
+            # cleanup()). A cleanup failure must not replace the run's own
+            # error: print it and exit non-zero only when the run succeeded.
+            print("\n== Cleaning up: nginx stopped and removed ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

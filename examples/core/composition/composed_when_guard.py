@@ -8,9 +8,10 @@ This is a *usage* example, not part of the library. It builds on
 asyncssh transport) and shows the declarative alternative to that example's
 ``if host.name == ...`` branching: a ``when`` guard on the request itself.
 
-The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), and every host in it takes part:
-each role reads the host's static ``family`` to pick the package manager
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``) and validated up front with ``validate_inventory``, and
+every host in it takes part: each role reads the host's static ``family`` to
+pick the package manager
 (``dnf``/``apt``/``apk``), the escalation tool (``sudo`` on Ubuntu and RedHat, the
 passwordless ``doas`` on the sudo-less Alpine hosts) and the family's own package
 names. Guards still select who runs what, at two levels, and they compose by
@@ -56,9 +57,27 @@ forwarded to the operation. Two rules keep it deterministic:
   phase invocation and the determinism guard would (correctly) report the
   requests as divergent.
 
+nginx is the deploy's own payload, so the cleanup pass at the end undoes it
+stated the same way the deploy was: the stop intent is spelled at both init
+systems' doors with the same ``is_openrc``/``is_systemd`` pair -- every host
+executes the one its init answers -- and the package removal rides the
+role-level ``is_supported`` guard. Fact-gated like the deploy they mirror: an
+absent unit and an absent package each read as satisfied, and the removal
+set names the dependencies Ubuntu and RedHat pull in, because removing the
+metapackage alone leaves the daemon installed. The baseline tools and the
+canary's debugging tools come from the base repositories and are
+deliberately kept -- a removal cannot tell "installed by this run" from
+"shipped with the image". The directory's standalone
+``provision_composition.py`` is the sweep's bookend and has no supporting
+software to install -- each example here installs its own payloads.
+
 Run it with::
 
-    uv run python examples/core/composition/composed_when_guard.py
+    uv run python examples/core/composition/composed_when_guard.py --inventory inventory.json
+
+``--check`` stops after the plan: the dry run still gathers the
+installed-package facts over SSH, so the plan shows the guarded schedule --
+skips included -- without sending a single mutating command.
 """
 
 import asyncio
@@ -87,6 +106,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_composition`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_composition import inventory_parser
+
 # The package manager per OS family, selected from the host's static
 # ``family``: a host is never addressed by a manager it does not have.
 PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
@@ -102,6 +129,29 @@ BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 # daemon apk, hence the second package there.
 WEB_PACKAGES = {"Ubuntu": ("nginx",), "RedHat": ("nginx",), "Alpine": ("nginx", "nginx-openrc")}
 WEB_SERVICE = "nginx"
+
+# What each family's nginx transaction actually leaves installed, metapackage
+# and dependencies named: Ubuntu's ``nginx`` pulls ``nginx-core`` and
+# ``nginx-common``, the RedHat build splits ``nginx-core``/``nginx-filesystem``
+# off the daemon, and Alpine keeps the OpenRC script in its own apk. This is
+# the *removal* set the cleanup hands back; a name that is not installed is
+# simply not in the removal set the fact gate produces.
+WEB_REMOVAL_PACKAGES = {
+    "Ubuntu": ("nginx", "nginx-core", "nginx-common"),
+    "RedHat": ("nginx", "nginx-core", "nginx-filesystem"),
+    "Alpine": ("nginx", "nginx-openrc"),
+}
+
+
+def web_removal_packages(family: str) -> tuple[str, ...]:
+    """The names to hand back for this family, empty for a family none of that.
+
+    A helper rather than an inline ``WEB_REMOVAL_PACKAGES.get(...)`` because the
+    request arguments are what the immutable-container rule covers, and a mapping
+    lookup spelled at the call site reads as the mapping itself.
+    """
+    return WEB_REMOVAL_PACKAGES.get(family, ())
+
 
 #: The families this deploy knows how to serve. Every host of the demo
 #: inventory is one of them, so the wrapper guard only ever fires for a reader
@@ -222,6 +272,54 @@ def role_canary_extras(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the demo, stated with the same guard pair the deploy used.
+
+    The stop intent is spelled at both init systems' doors, exactly like the
+    role's "Leave nginx down" pair -- every host executes the one its init
+    answers and skips the other -- and the whole pass rides the role-level
+    ``is_supported`` guard: the wrapper below keeps the ``is_systemd`` arm
+    (true for any non-Alpine family) off an unsupported host, just as the
+    deploy's wrapper does. Fact-gated like the deploy it mirrors: an absent
+    unit and an absent package each read as satisfied, so a host nothing was
+    installed to sends nothing, and the ``.get`` defaults keep an unsupported
+    family's kwargs evaluable.
+    """
+    yield op(
+        openrc.service,
+        name="Stop and disable nginx",
+        service=WEB_SERVICE,
+        running=False,
+        enabled=False,
+        doas=True,
+        when=is_openrc,
+    )
+    yield op(
+        systemd.service,
+        name="Stop and disable nginx",
+        service=WEB_SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+        when=is_systemd,
+    )
+    yield op(
+        PACKAGE_MODULES.get(host.family, apk.packages),
+        name="Remove nginx",
+        packages=web_removal_packages(host.family),
+        present=False,
+        purge=host.family == "Ubuntu",
+        **privilege_kwargs(host.family),
+        when=is_supported,
+    )
+
+
+# The same role-level guard wraps the cleanup pass: without it the
+# ``is_systemd`` arm would run on any non-Alpine family, including an
+# unsupported one.
+cleanup = sub_deploy(cleanup, when=is_supported)
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     """One schedule for all hosts; the guards select who runs which step.
 
@@ -243,12 +341,16 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 deploy = sub_deploy(deploy, when=is_supported)
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     global CANARY_HOSTS
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
         if not inventory:
             print("\nEmpty inventory; nothing to do.")
@@ -269,11 +371,29 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Undo the demo's own payload whatever happened above -- the
+            # shared hosts must come back as the sweep found them (see
+            # cleanup()). A cleanup failure must not replace the run's own
+            # error: print it and exit non-zero only when the run succeeded.
+            print("\n== Cleaning up: nginx stopped and removed ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

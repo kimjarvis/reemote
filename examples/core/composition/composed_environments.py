@@ -8,14 +8,15 @@ This is a *usage* example, not part of the library. It builds on
 transport) and shows the second composition scenario: staging and
 production deploys differing only in *which* roles are assembled.
 
-The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), and every host in it takes part.
-Each role picks its package manager, its escalation tool and its package names from
-the host's static ``family`` -- ``dnf``/``apt``/``apk``, ``sudo``/``sudo``/``doas``
-(the Alpine hosts ship no ``sudo`` binary), the distro's own names for the same
-software -- so one environment assembles across all three families with nothing
-guarded away. ``sub_deploy(..., when=is_supported)`` still wraps the schedule, and
-states which families the deploy was written for: only a host of an unknown family
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``) and validated up front with ``validate_inventory``, and
+every host in it takes part. Each role picks its package manager, its
+escalation tool and its package names from the host's static ``family`` --
+``dnf``/``apt``/``apk``, ``sudo``/``sudo``/``doas`` (the Alpine hosts ship no
+``sudo`` binary), the distro's own names for the same software -- so one
+environment assembles across all three families with nothing guarded away.
+``sub_deploy(..., when=is_supported)`` still wraps the schedule, and states
+which families the deploy was written for: only a host of an unknown family
 would be skipped, which is what the guard is for on a reader's mixed fleet.
 
 The deploy body must never branch on mutable facts -- the prepare and
@@ -34,9 +35,28 @@ because the roles do not share value-identical requests (no dedupe is
 requested); see ``composed_baseline_dedupe.py`` for the interaction
 between prefixes and deduplication.
 
+The prod environment's hardening role *removes* packages a hardened host
+should not carry (``telnet``, or Alpine's resolver suite) -- a genuinely
+one-way demo, since no operation can restore a package the host may never
+have had; on the reinitialized demo fleet nothing pre-existing is removed,
+and a host that never carried the package reports no change. nginx is the
+environment's own payload, so the cleanup pass at the end stops and disables
+the unit (already left down by ``role_web`` -- the stop converges) and hands
+the family's whole nginx install back to its manager, dependencies named:
+naming the metapackage alone leaves the daemon installed. The baseline tools
+and the staging-only debug tools come from the base repositories and are
+deliberately kept -- a removal cannot tell "installed by this run" from
+"shipped with the image". The directory's standalone
+``provision_composition.py`` is the sweep's bookend and has no supporting
+software to install -- each example here installs its own payloads.
+
 Run it with::
 
-    uv run python examples/core/composition/composed_environments.py
+    uv run python examples/core/composition/composed_environments.py --inventory inventory.json
+
+``--check`` stops after the plan: the dry run still gathers the
+installed-package facts over SSH, so the plan shows the prod environment's
+schedule without sending a single mutating command.
 """
 
 import asyncio
@@ -66,6 +86,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_composition`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_composition import inventory_parser
+
 # The package manager per OS family, selected from the host's static
 # ``family``: a host is never addressed by a manager it does not have.
 PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
@@ -84,6 +112,30 @@ BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 BASELINE_PACKAGES = ("ca-certificates", "curl")
 WEB_PACKAGES = {"Ubuntu": ("nginx",), "RedHat": ("nginx",), "Alpine": ("nginx", "nginx-openrc")}
 WEB_SERVICE = "nginx"
+
+# What each family's nginx transaction actually leaves installed, metapackage
+# and dependencies named: Ubuntu's ``nginx`` pulls ``nginx-core`` and
+# ``nginx-common``, the RedHat build splits ``nginx-core``/``nginx-filesystem``
+# off the daemon, and Alpine keeps the OpenRC script in its own apk. This is
+# the *removal* set the cleanup hands back; a name that is not installed is
+# simply not in the removal set the fact gate produces.
+WEB_REMOVAL_PACKAGES = {
+    "Ubuntu": ("nginx", "nginx-core", "nginx-common"),
+    "RedHat": ("nginx", "nginx-core", "nginx-filesystem"),
+    "Alpine": ("nginx", "nginx-openrc"),
+}
+
+
+def web_removal_packages(family: str) -> tuple[str, ...]:
+    """The names to hand back for this family, empty for a family none of that.
+
+    A helper rather than an inline ``WEB_REMOVAL_PACKAGES.get(...)`` because the
+    request arguments are what the immutable-container rule covers, and a mapping
+    lookup spelled at the call site reads as the mapping itself.
+    """
+    return WEB_REMOVAL_PACKAGES.get(family, ())
+
+
 DEBUG_PACKAGES = ("strace", "lsof", "tcpdump")
 
 # The hardened host drops its interactive network client: ``telnet`` on the two
@@ -180,6 +232,52 @@ def role_hardening(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the environment's own payload: nginx down, then handed back.
+
+    The deploy's own two nginx requests, inverted and folded into one pass:
+    requests execute in lockstep, so every host's unit is stopped before any
+    host's transaction starts. Fact-gated like the deploy it mirrors -- an
+    absent unit and an absent package each read as satisfied, so a host
+    nothing was installed to sends nothing. ``apt`` is the only manager of
+    the three that keeps configuration files behind on a plain removal, so
+    the purge flag travels with Ubuntu alone; the ``.get`` defaults keep an
+    unsupported family's kwargs evaluable, its request skipped by the guard
+    either way. The hardening removals are deliberately *not* undone here:
+    reinstalling a package the host may never have had would not restore
+    anything.
+    """
+    if host.family == "Alpine":
+        yield op(
+            openrc.service,
+            name="Stop and disable nginx",
+            service=WEB_SERVICE,
+            running=False,
+            enabled=False,
+            **privilege_kwargs(host.family),
+            when=is_supported,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Stop and disable nginx",
+            service=WEB_SERVICE,
+            running=False,
+            enabled=False,
+            **privilege_kwargs(host.family),
+            when=is_supported,
+        )
+    yield op(
+        PACKAGE_MODULES.get(host.family, apk.packages),
+        name="Remove nginx",
+        packages=web_removal_packages(host.family),
+        present=False,
+        purge=host.family == "Ubuntu",
+        **privilege_kwargs(host.family),
+        when=is_supported,
+    )
+
+
 # Static table: the environment decides the role list, not any host fact.
 ENVIRONMENTS: dict[str, tuple[Callable[[Host], Generator[OperationRequest]], ...]] = {
     "staging": (role_baseline, role_web, role_debug_tools),
@@ -205,11 +303,15 @@ def build_deploy(env: str) -> Callable[[Host], Generator[OperationRequest]]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # The branch happens here, once, before either phase: both the dry run
@@ -221,11 +323,29 @@ async def main() -> None:
         print("\n== Plan for prod (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Hand the environment's own payload back whatever happened above
+            # -- the shared hosts must come back as the sweep found them (see
+            # cleanup()). A cleanup failure must not replace the run's own
+            # error: print it and exit non-zero only when the run succeeded.
+            print("\n== Cleaning up: nginx stopped and removed ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

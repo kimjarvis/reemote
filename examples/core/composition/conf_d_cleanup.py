@@ -59,15 +59,16 @@ connection and ``connect`` is lazy, so ``gather_fact`` on the returned
 hosts transparently re-opens them; the script closes them again
 afterwards. Run 2 builds fresh hosts from the same inventory.
 
-The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), and every host in it takes part.
-Nothing here is distribution-specific -- ``files.install``, ``files.file`` and
-``FindFiles`` all speak POSIX paths -- so the only per-family decision is the
-escalation tool: ``sudo`` on Ubuntu and RedHat, the passwordless ``doas`` on the
-sudo-less Alpine hosts. Both deploys carry ``when=is_supported`` and the snapshot
-filters the host list the same way (``gather_fact`` takes no ``when`` parameter), so
-the work stays on the families the script knows and deploy 2's lookup defaults to
-empty for the others.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``), validated up front with ``validate_inventory``, and every
+host in it takes part.
+Nothing here is distribution-specific -- ``files.install``, ``files.file``,
+``files.directory`` and ``FindFiles`` all speak POSIX paths -- so the only
+per-family decision is the escalation tool: ``sudo`` on Ubuntu and RedHat, the
+passwordless ``doas`` on the sudo-less Alpine hosts. All three deploys carry
+``when=is_supported`` and the snapshot filters the host list the same way
+(``gather_fact`` takes no ``when`` parameter), so the work stays on the families
+the script knows and deploy 2's lookup defaults to empty for the others.
 
 On the barrier path (``run_waves``) this cleanup is one stream: the ``FindFiles``
 enumeration becomes ``yield fact(files.FindFiles, ...)`` inside the body, the
@@ -80,9 +81,21 @@ cannot offer (everything past it is ``unknown until run``). It is also the
 ``datadog`` role's own recipe for the same question. Freshness versus
 previewability is the choice; neither idiom is the only legal one.
 
+Everything the deploys plant is this example's own payload, so a final cleanup
+deploy in a ``finally`` undoes it: one ``files.directory`` ``present=False`` per
+planted check directory removes the tracked trio and ``legacy_check`` recursively
+(``rm -rf``) -- deploy 2 removes stale *files* only, so it leaves
+``legacy_check``'s directory behind, and the elevated ``mkdir -p`` inside
+``files.install`` created every directory here. The ``conf.d`` root itself stays:
+a removal cannot tell a root this run created on an agent-less host from a real
+agent's configuration root, and the latter must survive an example run.
+``--check`` stops after the two install deploys' dry plans -- the snapshot and
+deploy 2's removal plan presuppose the installs having run, so a plan past that
+point would preview state the check run never created.
+
 Run it with::
 
-    uv run python examples/core/composition/conf_d_cleanup.py
+    uv run python examples/core/composition/conf_d_cleanup.py --inventory inventory.json
 """
 
 import asyncio
@@ -107,6 +120,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_composition`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_composition import inventory_parser
 
 # The DataDog agent's check-configuration root: each check owns a
 # subdirectory holding its conf.yaml, so maxdepth=2 addresses exactly the
@@ -244,70 +265,129 @@ def build_cleanup_conf_d(
     return cleanup_conf_d
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Self-undo deploy: remove the check directories the deploys planted.
+
+    ``files.directory`` with ``present=False`` removes a directory tree
+    (``rm -rf``): one request per planted check directory -- the tracked trio,
+    whose ``conf.yaml`` files deploy 1 wrote, and ``legacy_check``, whose file
+    deploy 2 already deleted but whose directory it left behind (deploy 2
+    removes files, not directories). The ``conf.d`` root itself stays: the
+    script cannot tell a root it created on an agent-less host from a real
+    agent's configuration root, and the latter must survive an example run.
+    """
+    for check in (*TRACKED_CHECKS, LEGACY_CHECK):
+        yield op(
+            files.directory,
+            name=f"Remove {check} check directory",
+            path=f"{CONF_D}/{check}",
+            present=False,
+            when=is_supported,
+            **privilege_kwargs(host.family),
+        )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Run 0: plant the untracked config the cleanup is meant to find. Its
-        # own prepare/apply cycle, like everything else here.
-        plans, report, _hosts = await run(inventory, plant_legacy_check)
-        print("\n== Deploy 0: plant an untracked check config ==")
+        # Dry plans for the two branch-free installs. --check stops here: the
+        # snapshot and deploy 2's removal plan presuppose the installs having
+        # run, so a plan past this point would preview state a check run never
+        # created.
+        plans, _, _hosts = await run(inventory, plant_legacy_check, dry=True)
+        print("\n== Deploy 0 plan (prepare phase, --dry) ==")
         print(format_plan(plans))
-        assert report is not None
-        print(format_log(report))
-
-        # Run 1: prepare + apply the tracked-check installs. Its apply-phase
-        # join is the barrier guaranteeing every host finished before the
-        # snapshot below. The when=is_supported guard skips an unknown family.
-        plans, report, hosts = await run(inventory, ensure_tracked_checks)
-        print("\n== Deploy 1: ensure tracked check configs ==")
+        plans, _, _hosts = await run(inventory, ensure_tracked_checks, dry=True)
+        print("\n== Deploy 1 plan (prepare phase, --dry) ==")
         print(format_plan(plans))
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
 
-        # The snapshot: one concurrent read of the real conf.d contents,
-        # keyed by host name. gather_fact has no ``when`` parameter, so the
-        # is_supported predicate filters the host list before the fan-out.
-        # run closed these hosts, but connect is lazy, so gather_fact
-        # re-opens the eligible ones; close them all again when done.
-        eligible = [host for host in hosts if is_supported(host)]
-        skipped = [host.name for host in hosts if not is_supported(host)]
-        if skipped:
-            print("\n== Skipped (when guard is_supported): " + ", ".join(skipped) + " ==")
+        ok = False
         try:
-            found = await gather_fact(
-                eligible, FindFiles, CONF_D, fname="conf.yaml", maxdepth=2
+            # Run 0: plant the untracked config the cleanup is meant to find.
+            plans, report, _hosts = await run(inventory, plant_legacy_check)
+            print("\n== Deploy 0: plant an untracked check config ==")
+            print(format_plan(plans))
+            assert report is not None
+            print(format_log(report))
+
+            # Run 1: prepare + apply the tracked-check installs. Its apply-phase
+            # join is the barrier guaranteeing every host finished before the
+            # snapshot below. The when=is_supported guard skips an unknown family.
+            plans, report, hosts = await run(inventory, ensure_tracked_checks)
+            print("\n== Deploy 1: ensure tracked check configs ==")
+            print(format_plan(plans))
+            assert report is not None
+            print(format_log(report))
+
+            # The snapshot: one concurrent read of the real conf.d contents,
+            # keyed by host name. gather_fact has no ``when`` parameter, so the
+            # is_supported predicate filters the host list before the fan-out.
+            # run closed these hosts, but connect is lazy, so gather_fact
+            # re-opens the eligible ones; close them all again when done.
+            eligible = [host for host in hosts if is_supported(host)]
+            skipped = [host.name for host in hosts if not is_supported(host)]
+            if skipped:
+                print(
+                    "\n== Skipped (when guard is_supported): "
+                    + ", ".join(skipped)
+                    + " =="
+                )
+            try:
+                found = await gather_fact(
+                    eligible, FindFiles, CONF_D, fname="conf.yaml", maxdepth=2
+                )
+            finally:
+                for host in hosts:
+                    await host.aclose()
+            print("\n== Post-install snapshot (FindFiles conf.d/*/conf.yaml) ==")
+            tracked = frozenset(
+                f"{CONF_D}/{check}/conf.yaml" for check in TRACKED_CHECKS
             )
+            for name, paths in sorted(found.items()):
+                stale_paths = [path for path in paths if path not in tracked]
+                print(f"{name}: {len(paths)} found, {len(stale_paths)} stale")
+                for path in stale_paths:
+                    print(f"  stale: {path}")
+
+            # Build deploy 2 ONCE, before either of its phases: both the dry run
+            # and the real run use the very same callable closing over the same
+            # frozen dict -- determinism by construction, as in two_deploy_split.
+            cleanup_deploy = build_cleanup_conf_d(found)
+
+            # --dry for deploy 2: the plan is honest because the removals are
+            # computed from the post-install snapshot, not pre-deployment state.
+            plans, _, _hosts = await run(inventory, cleanup_deploy, dry=True)
+            print("\n== Deploy 2 plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+
+            # Real run 2: remove the stale configs the snapshot enumerated.
+            plans, report, _hosts = await run(inventory, cleanup_deploy)
+            print("\n== Deploy 2 run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
         finally:
-            for host in hosts:
-                await host.aclose()
-        print("\n== Post-install snapshot (FindFiles conf.d/*/conf.yaml) ==")
-        tracked = frozenset(f"{CONF_D}/{check}/conf.yaml" for check in TRACKED_CHECKS)
-        for name, paths in sorted(found.items()):
-            stale_paths = [path for path in paths if path not in tracked]
-            print(f"{name}: {len(paths)} found, {len(stale_paths)} stale")
-            for path in stale_paths:
-                print(f"  stale: {path}")
-
-        # Build deploy 2 ONCE, before either of its phases: both the dry run
-        # and the real run use the very same callable closing over the same
-        # frozen dict -- determinism by construction, as in two_deploy_split.
-        cleanup = build_cleanup_conf_d(found)
-
-        # --dry for deploy 2: the plan is honest because the removals are
-        # computed from the post-install snapshot, not pre-deployment state.
-        plans, _, _hosts = await run(inventory, cleanup, dry=True)
-        print("\n== Deploy 2 plan (prepare phase, --dry) ==")
-        print(format_plan(plans))
-
-        # Real run 2: remove the stale configs the snapshot enumerated.
-        plans, report, _hosts = await run(inventory, cleanup)
-        print("\n== Deploy 2 run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+            # Self-undo: the planted check directories come down whether the
+            # deploys above succeeded or not. A cleanup failure must not mask
+            # the main failure, but a cleanup failure after a successful run
+            # still exits non-zero.
+            print("\n== Cleaning up: planted check directories removed ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

@@ -10,9 +10,10 @@ elsewhere -- here, as if by a colleague targeting a root login -- that carry
 no elevation flags at all, adopted under a site policy that connects as an
 ordinary user and elevates everywhere.
 
-The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), and every host in it takes part.
-The same ``sub_deploy`` wrapper that sets the elevation policy also carries
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``) and validated up front with ``validate_inventory``, and
+every host in it takes part. The same ``sub_deploy`` wrapper that sets the
+elevation policy also carries
 ``when=is_supported``, so a host of a family this example does not know is skipped
 -- without its package fact being read -- while Ubuntu, RedHat and Alpine hosts all
 run the role. Privilege and eligibility are independent axes: the policy fills the
@@ -65,9 +66,24 @@ phases, they still flatten to the same stream and the determinism guard holds; a
 host with no entry -- an offline plan, or a non-RedHat host, whose family table
 already has the right names -- falls back to that family's default.
 
+Everything the role writes is this example's own payload, so the cleanup
+pass at the end undoes it through the same per-host triple the role reads --
+an EL10 host's ``valkey`` names are removed with the same
+release-dependent answer the install used. The pass states its own
+escalation flags explicitly instead of riding a wrapper: the marker removal
+keeps the role's deliberate ``OFF``, and the link, service and package
+removals name the family's tool directly. In the reverse of the install
+order, the unit goes down before its boot link is deleted, and the packages
+are handed back last -- dependencies named, because removing the metapackage
+alone leaves the daemon installed.
+
 Run it with::
 
-    uv run python examples/core/composition/composed_sudo_policy.py
+    uv run python examples/core/composition/composed_sudo_policy.py --inventory inventory.json
+
+``--check`` stops after the plan: the dry run still gathers facts over SSH
+(the release read happens first, read-only), so the plan shows the policy's
+elevated and opt-out requests without sending a single mutating command.
 """
 
 import asyncio
@@ -92,11 +108,21 @@ from reemote import (
     format_plan,
     gather_fact,
     op,
+    openrc,
     run,
     server,
     sub_deploy,
+    systemd,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_composition`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_composition import inventory_parser
 
 # The package manager per OS family, selected from the host's static
 # ``family``: a host is never addressed by a manager it does not have.
@@ -115,17 +141,20 @@ INIT_DIR = "/etc/init.d"
 RUNLEVEL_DIR = "/etc/runlevels/default"
 
 # The healthcheck marker the role touches unprivileged. Named here rather than
-# inline because it is this directory's own scratch file, and
-# ``deprovision_composition.py`` imports it -- so the teardown cannot drift from
-# the write, the same way ``handler_restart``'s drop-in path is shared.
+# inline because it is this example's own scratch file: the cleanup pass below
+# removes it through the same constant, so the undo cannot drift from the
+# write.
 MARKER_PATH = "/tmp/redis-managed"
 
 # Per family: the packages to install, then the ``(link, target)`` pair that
-# enables the service at boot. Alpine splits the init script into its own
-# ``redis-openrc`` subpackage, so the service needs two packages before the
-# symlink it links to exists.
+# enables the service at boot. The same tuple is what the cleanup hands back,
+# so every package the install pulls in is named here: Alpine splits the init
+# script into its own ``redis-openrc`` subpackage, so the service needs two
+# packages before the symlink it links to exists, and Ubuntu's ``redis-server``
+# deb drags ``redis-tools`` in as a hard dependency that a plain apt removal
+# would leave installed.
 BOOT_TARGETS: dict[str, tuple[tuple[str, ...], str, str]] = {
-    "Ubuntu": (("redis-server",), f"{WANTS_DIR}/redis-server.service", f"{UNIT_DIR}/redis-server.service"),
+    "Ubuntu": (("redis-server", "redis-tools"), f"{WANTS_DIR}/redis-server.service", f"{UNIT_DIR}/redis-server.service"),
     "RedHat": (("redis",), f"{WANTS_DIR}/redis.service", f"{UNIT_DIR}/redis.service"),
     "Alpine": (("redis", "redis-openrc"), f"{RUNLEVEL_DIR}/redis", f"{INIT_DIR}/redis"),
 }
@@ -212,6 +241,58 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )(host)
 
 
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the demo through the same per-host triple the role reads.
+
+    The role's three writes, inverted in the reverse of their order. The
+    release-dependent answer matters as much here as at install time: an EL10
+    host's ``valkey`` unit and package are named by the triple
+    :func:`resolve_redis_targets` filled, so the undo cannot miss the renamed
+    daemon. Flags are stated directly rather than ridden through a wrapper:
+    the marker removal keeps the role's deliberate ``OFF``, and the stop,
+    link and package removals name the family's tool. A host whose family no
+    table answers sends nothing at all -- the safety rail the wrapper's
+    ``when`` guard provides the deploy.
+    """
+    triple = REDIS_TARGETS.get(host.name) or BOOT_TARGETS.get(host.family)
+    if triple is None:
+        return
+    packages, link, target = triple
+    # The unit name falls out of the boot artifact the role linked: the
+    # systemd target is the unit file, the OpenRC one the init script.
+    unit = target.rsplit("/", 1)[-1].removesuffix(".service")
+    yield op(
+        openrc.service if host.family == "Alpine" else systemd.service,
+        name=f"Stop {unit}",
+        service=unit,
+        running=False,
+        **privilege_kwargs(host.family),
+    )
+    yield op(
+        files.link,
+        name=f"Disable {unit} at boot",
+        path=link,
+        present=False,
+        **privilege_kwargs(host.family),
+    )
+    yield op(
+        files.file,
+        name=f"Remove {MARKER_PATH}",
+        path=MARKER_PATH,
+        present=False,
+        # the marker's own deliberate opt-out, preserved on the way out
+        **privilege_kwargs(host.family, elevate=False),
+    )
+    yield op(
+        PACKAGE_MODULES.get(host.family, apk.packages),
+        name="Remove redis",
+        packages=packages,
+        present=False,
+        purge=host.family == "Ubuntu",
+        **privilege_kwargs(host.family),
+    )
+
+
 async def resolve_redis_targets(inventory: list[dict[str, Any]]) -> None:
     """Fill :data:`REDIS_TARGETS` with the redis package each RedHat host has.
 
@@ -251,11 +332,15 @@ async def resolve_redis_targets(inventory: list[dict[str, Any]]) -> None:
         )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Read the release-dependent package name before either run, so the dry
@@ -277,11 +362,29 @@ async def main() -> None:
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Undo the role's three writes whatever happened above -- the
+            # shared hosts must come back as the sweep found them (see
+            # cleanup()). A cleanup failure must not replace the run's own
+            # error: print it and exit non-zero only when the run succeeded.
+            print("\n== Cleaning up: redis stopped and removed ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

@@ -16,28 +16,39 @@ apply report — into the gap between two complete `run()` prepare/apply cycles:
 the **barrier-free** idiom, legitimate precisely because `run()` still gives a
 whole-deploy `dry=True` preview a mid-stream barrier cannot. Each has a
 one-stream `run_waves` twin under [examples/core/waves/](waves.md).
-All read the shared
-project-root `inventory.json` (validated up front), and every one of them
+All read the inventory file named by `--inventory` (e.g. `inventory.json`,
+validated up front with `validate_inventory`), and every one of them
 **dispatches per family** off the host's static `family`: `dnf`/`apt`/`apk` and the
 distro's own package names, `sudo` on Ubuntu and RedHat versus the passwordless
-`doas` on the sudo-less Alpine hosts, `systemd.service` on the two systemd families
-versus `openrc.service` on Alpine. So all three families do real work in each
-scenario rather than being guarded out. A stable `is_supported` predicate over the
-same three families still wraps each schedule — it states which families a script
-can address, so only a host *outside* them is skipped, without its facts being
-read (see [A shared schedule with when guards](#a-shared-schedule-with-when-guards)
-for what guards and per-family dispatch are each for). Every one follows the
-same dry-run-then-apply flow, and
+`doas` on the sudo-less Alpine hosts, and — in the scenarios that manage a service —
+`systemd.service` on the two systemd families versus `openrc.service` on Alpine. So
+all three families do real work in each scenario rather than being guarded out. The
+scenarios that carry a wrapper guard use one stable `is_supported` predicate over
+the same three families — it states which families a script can address, so only a
+host *outside* them is skipped, without its facts being read (see [A shared
+schedule with when guards](#a-shared-schedule-with-when-guards) for what guards and
+per-family dispatch are each for). Every dry-run-then-apply
+script takes `--check`, which runs the dry plan(s) its docstring describes and
+stops there, sending no mutating command. Each SSH example also undoes its own
+payload in a `finally` cleanup — the demo subjects it installed are stopped and
+removed in the reverse of the deploy order, while the inert base/tool packages
+its docstring names are deliberately kept, because a removal cannot tell
+"installed by this run" from "shipped with the image".
 `composed_family_tag_roles` runs in memory against `SimulatedHost` instead of
-over SSH, selecting `dnf`/`apt`/`apk` roles per family and tag. The directory's
-own teardown, `deprovision_composition.py`, walks the same dispatch to reverse the
-web-server state each scenario leaves behind. It needs one step the deploys cannot
-name: `openrc.service` reads its running axis from `rc-status <runlevel>`, which
-lists the services *assigned* to a runlevel and not one started ad hoc by
-`rc-service nginx start`, so a `running=False` request reports a live nginx as
-already stopped and port 80 stays bound. `stop_ad_hoc_daemon` therefore runs one
-elevated [`Shell`][reemote.actions.Shell] action at the OpenRC hosts ahead of the
-deploy list, and its body rides a single `sh -c` because an action applies its
+over SSH, selecting `dnf`/`apt`/`apk` roles per family and tag, and leaves no
+host state to undo. The directory carries no supporting software — the scenarios
+drive operations reemote ships, and the payloads are the examples' own subjects —
+so the standalone `provision_composition.py` that bookends the sweep installs
+and removes nothing: it takes the same required `--inventory` and a boolean
+`-p/--present` (True prepares, False unprepares), and both directions print an
+explicit no-op without contacting a host. One teardown step the typed requests
+cannot name lives in `handler_restart`'s own cleanup: `openrc.service` reads its
+running axis from `rc-status <runlevel>`, which lists the services *assigned* to
+a runlevel and not one started ad hoc by `rc-service nginx start`, so a
+`running=False` request reports a live nginx as already stopped and port 80
+stays bound. `stop_ad_hoc_daemon` therefore runs one elevated
+[`Shell`][reemote.actions.Shell] action at the OpenRC hosts ahead of the typed
+teardown, and its body rides a single `sh -c` because an action applies its
 escalation to the command *string* — a bare `;` would put every clause after the
 first back on the unprivileged login user. See the
 [Examples overview](../../examples.md) for the shared "connects for real"
@@ -159,8 +170,9 @@ question on the barrier-free path.
 The Ansible `notify:`/handler pattern — "restart the agent only when a
 config write actually changed something" — built from the apply report
 instead of a fact snapshot, with the reusable helpers
-[`changed_hosts`][reemote.handlers.changed_hosts] and
-[`restart_handler`][reemote.handlers.restart_handler] shipped in
+[`changed_hosts`][reemote.handlers.changed_hosts],
+[`restart_handler`][reemote.handlers.restart_handler] and
+[`reload_handler`][reemote.handlers.reload_handler] shipped in
 `reemote.handlers` so a role migration does not hand-roll them.
 `systemd.service(restarted=True)` is
 stateless: it restarts a running unit on every `run()` deploy that reaches
@@ -170,22 +182,26 @@ on a change. Deploy 1
 (`configure_nginx`) installs nginx and writes a content-idempotent drop-in with
 `files.install` — at that family's include directory (`/etc/nginx/conf.d`, or
 `/etc/nginx/http.d` on Alpine) — both requests named after the
-script's `NOTIFYING` set; between the runs, `changed_hosts(report, NOTIFYING)`
-freezes the hosts whose named entries report `changed` in run 1's
-`ApplyReport`; deploy 2 closes over that frozen set and yields the restart only
-for those hosts — `restart_handler(changed, "nginx", when=is_supported)`, which
-builds `systemd.service(restarted=True)` with `sudo`, plus the script's own
-`openrc_restart_handler` arm, the same contract expressed with
-`openrc.service` and `doas` for the hosts whose init is not systemd. Every helper
+script's notification channels; between the runs, one `changed_hosts(report, ...)`
+pass per channel freezes the hosts whose named entries report `changed` in run 1's
+`ApplyReport`; the handler deploys close over those frozen sets — the canonical
+role pairing, a package change queued into `RESTARTING` and a config write into
+`RELOADING` — and yield one request per host per channel:
+`restart_handler(restart_changed, "nginx", when=is_supported)` builds
+`systemd.service(restarted=True)` with `sudo`, `reload_handler(reload_changed,
+"nginx", when=is_supported)` builds the reload, plus the script's own
+`openrc_service_handler` twin, the same contract expressed with
+`openrc.service` and `doas` for the hosts whose init is not systemd, pinning
+the same two verbs. Every helper
 in `reemote.handlers` is systemd-and-`sudo`-only, so that twin is what an Alpine
 host needs. Deduplication and
-end-of-run flushing come free — at most one restart per host, after every
-config write landed — and a converged re-run queues no restart at all.
+end-of-run flushing come free — at most one request per host per handler, after
+every notifying operation landed — and a converged re-run queues nothing at all.
 The guide's [Change notification](../../guide.md#change-notification-handlers)
 section spells out why this is the sanctioned shape.
 
 The handler has an in-stream twin: under `run_waves` the notification read is
-`changed_hosts(yield checkpoint(...), NOTIFYING)`, so no frozen snapshot or second
+`changed_hosts(yield checkpoint(...), RESTARTING)`, so no frozen snapshot or second
 run is needed — see
 [A handler as an in-stream `checkpoint`](waves.md#a-handler-as-an-in-stream-checkpoint)
 (`examples/core/waves/checkpoint_handler.py`). This two-`run()` split

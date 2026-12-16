@@ -8,15 +8,16 @@ This is a *usage* example, not part of the library. It builds on
 transport) and shows the first composition scenario: roles written in
 isolation that each declare the same prerequisite.
 
-The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), and every host in it takes part.
-Each role reads the host's static ``family`` to pick the package manager
-(``dnf``/``apt``/``apk``), the escalation tool (``sudo`` on Ubuntu and RedHat, the
-passwordless ``doas`` on the sudo-less Alpine hosts) and the family's own package
-names, so no per-family ``when`` guard is needed to keep a host off a manager it
-does not have. The wrapper guard that *is* still there -- ``sub_deploy(...,
-when=is_supported)`` -- states the deploy's supported set rather than excluding
-any family in the fleet, and exists to show how a guard and dedupe interact.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``) and validated up front with ``validate_inventory``, and
+every host in it takes part. Each role reads the host's static ``family`` to
+pick the package manager (``dnf``/``apt``/``apk``), the escalation tool
+(``sudo`` on Ubuntu and RedHat, the passwordless ``doas`` on the sudo-less
+Alpine hosts) and the family's own package names, so no per-family ``when``
+guard is needed to keep a host off a manager it does not have. The wrapper
+guard that *is* still there -- ``sub_deploy(..., when=is_supported)`` -- states
+the deploy's supported set rather than excluding any family in the fleet, and
+exists to show how a guard and dedupe interact.
 
 ``role_web`` and ``role_monitoring`` both re-declare ``role_baseline``'s
 request -- each under its *own* name ("Install baseline tools", "Install nginx
@@ -36,14 +37,44 @@ stream.) Without dedupe the duplicates would remain as separate plan
 entries (harmless: the package operation re-reads its own installed-package
 fact at each lockstep step and reports no change).
 
+The dedupe key is a whole-request identity, and ``role_monitoring`` exploits
+a second axis of it: it re-declares the baseline a fourth time carrying an
+``env`` stamp (``REEMOTE_DEMO=monitoring``). Everything else about the
+request is identical to the collapsed copies, but ``env`` *participates* in
+the effective identity the same way the elevation flags and the ``when``
+guard do, so this copy survives dedupe as its own plan entry -- the one
+request the three-way collapse does not absorb. The plan shows it beside the
+collapsed baseline entry: same packages, same manager, different environment.
+The stamp is a tuple of pairs rather than a dict, because every request
+argument must hash, and the normalized pairs are what the key sees.
+
 The determinism guard is unaffected: it still compares *full* request
 values (name included), since both phases flatten the same composed
 deploy. Dedupe itself is deterministic too -- the ``seen`` set is created
 per invocation, so the prepare and apply phases collapse identically.
 
+nginx is this scenario's vehicle, so it is also the one thing a run leaves
+behind: the cleanup pass at the end stops and disables the unit (already left
+down by ``role_web`` -- the stop converges) and hands the family's whole
+nginx install back to its manager. The removal set names the metapackage
+*and* the dependencies it pulled in, because naming the metapackage alone
+leaves the daemon installed. The baseline tools (``ca-certificates``,
+``curl``, ``vim``) and the troubleshooting tools (``tcpdump``, ``wget``) are
+deliberately kept: they come from the base repositories, and a removal cannot
+tell "installed by this run" from "shipped with the image". The env-stamped
+request installs the same baseline packages a third time, so it leaves
+nothing of its own to undo. The directory's standalone
+``provision_composition.py`` is the sweep's bookend and has no supporting
+software to install -- each example here installs its own payloads.
+
 Run it with::
 
-    uv run python examples/core/composition/composed_baseline_dedupe.py
+    uv run python examples/core/composition/composed_baseline_dedupe.py --inventory inventory.json
+
+``--check`` stops after the plan: the dry run still gathers the
+installed-package facts over SSH, so the plan shows the deduplicated
+baseline (plus the surviving env-stamped copy) without sending a single
+mutating command.
 """
 
 import asyncio
@@ -73,6 +104,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_composition`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_composition import inventory_parser
+
 # The package manager per OS family, selected from the host's static
 # ``family``: a host is never addressed by a manager it does not have, which
 # is what lets one composed deploy cover the whole fleet.
@@ -97,10 +136,33 @@ BASELINE_PACKAGES = {
 # the rpm/apk packages differ in whether installing them starts the daemon (only
 # the deb does), but apache2 and nginx both bind port 80, so a fleet that installed
 # both would fail whichever transaction came second. nginx is the server this
-# directory's handler and teardown examples drive, so every role follows it. Alpine
+# directory's handler example drives, so every role follows it. Alpine
 # splits the OpenRC init script out of the daemon apk, hence the second package.
 WEB_PACKAGES = {"Ubuntu": ("nginx",), "RedHat": ("nginx",), "Alpine": ("nginx", "nginx-openrc")}
 WEB_SERVICE = "nginx"
+
+# What each family's nginx transaction actually leaves installed, metapackage
+# and dependencies named: Ubuntu's ``nginx`` pulls ``nginx-core`` and
+# ``nginx-common``, the RedHat build splits ``nginx-core``/``nginx-filesystem``
+# off the daemon, and Alpine keeps the OpenRC script in its own apk. This is
+# the *removal* set the cleanup hands back; a name that is not installed is
+# simply not in the removal set the fact gate produces.
+WEB_REMOVAL_PACKAGES = {
+    "Ubuntu": ("nginx", "nginx-core", "nginx-common"),
+    "RedHat": ("nginx", "nginx-core", "nginx-filesystem"),
+    "Alpine": ("nginx", "nginx-openrc"),
+}
+
+
+def web_removal_packages(family: str) -> tuple[str, ...]:
+    """The names to hand back for this family, empty for a family none of that.
+
+    A helper rather than an inline ``WEB_REMOVAL_PACKAGES.get(...)`` because the
+    request arguments are what the immutable-container rule covers, and a mapping
+    lookup spelled at the call site reads as the mapping itself.
+    """
+    return WEB_REMOVAL_PACKAGES.get(family, ())
+
 
 # The monitoring role's troubleshooting tools carry the same names everywhere.
 TROUBLESHOOTING_PACKAGES = ("tcpdump", "wget")
@@ -186,11 +248,24 @@ def role_web(host: Host) -> Generator[OperationRequest]:
 
 
 def role_monitoring(host: Host) -> Generator[OperationRequest]:
-    """Monitoring role: the same packages again, yet another name."""
+    """Monitoring role: the same packages again, yet another name -- twice.
+
+    The first copy collapses into the baseline like every other bare
+    re-declaration. The second carries an ``env`` stamp, which participates in
+    the dedupe key the way the elevation flags do, so it survives as its own
+    plan entry: the one request in the stream the collapse cannot absorb.
+    """
     yield op(
         PACKAGE_MODULES[host.family],
         name="Install monitoring prerequisites",
         packages=BASELINE_PACKAGES[host.family],
+        **privilege_kwargs(host.family),
+    )
+    yield op(
+        PACKAGE_MODULES[host.family],
+        name="Install monitoring prerequisites (env-stamped)",
+        packages=BASELINE_PACKAGES[host.family],
+        env=(("REEMOTE_DEMO", "monitoring"),),
         **privilege_kwargs(host.family),
     )
     yield op(
@@ -201,11 +276,57 @@ def role_monitoring(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Undo the demo: the unit down and off boot, then the packages handed back.
+
+    The deploy's own two nginx barriers, inverted and folded into one pass:
+    requests execute in lockstep, so every host's unit is stopped before any
+    host's transaction starts. Fact-gated like the deploy it mirrors -- an
+    absent unit and an absent package each read as satisfied, so a host
+    nothing was installed to sends nothing. ``apt`` is the only manager of
+    the three that keeps configuration files behind on a plain removal, so
+    the purge flag travels with Ubuntu alone; the ``.get`` defaults keep an
+    unsupported family's kwargs evaluable, its request skipped by the guard
+    either way.
+    """
+    if host.family == "Alpine":
+        yield op(
+            openrc.service,
+            name="Stop and disable nginx",
+            service=WEB_SERVICE,
+            running=False,
+            enabled=False,
+            **privilege_kwargs(host.family),
+            when=is_supported,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Stop and disable nginx",
+            service=WEB_SERVICE,
+            running=False,
+            enabled=False,
+            **privilege_kwargs(host.family),
+            when=is_supported,
+        )
+    yield op(
+        PACKAGE_MODULES.get(host.family, apk.packages),
+        name="Remove nginx",
+        packages=web_removal_packages(host.family),
+        present=False,
+        purge=host.family == "Ubuntu",
+        **privilege_kwargs(host.family),
+        when=is_supported,
+    )
+
+
 # Prefixed per role for readable plans; the shared baseline request still
 # collapses even though all three copies carry different names, because
-# the dedupe key ignores names (first name wins). The outer ``sub_deploy``
-# adds the ``is_supported`` eligibility guard to every request at once -- the
-# same predicate tuple on each copy, so it does not disturb the dedupe.
+# the dedupe key ignores names (first name wins) -- but not the env stamp,
+# which the monitoring role's fourth copy carries and dedupe keeps. The
+# outer ``sub_deploy`` adds the ``is_supported`` eligibility guard to every
+# request at once -- the same predicate tuple on each copy, so it does not
+# disturb the dedupe.
 deploy = sub_deploy(
     compose(
         sub_deploy(role_baseline, name_prefix="baseline"),
@@ -217,25 +338,48 @@ deploy = sub_deploy(
 )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. The deduplicated plan shows one baseline
-        # entry despite three roles yielding it, on every host; no mutating
-        # command is sent. Each host's entry names the manager its family uses.
+        # entry despite three roles yielding it, on every host, plus the
+        # env-stamped copy that dedupe keeps; no mutating command is sent.
+        # Each host's entry names the manager its family uses.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Hand the demo's own payload back whatever happened above -- the
+            # shared hosts must come back as the sweep found them (see
+            # cleanup()). A cleanup failure must not replace the run's own
+            # error: print it and exit non-zero only when the run succeeded.
+            print("\n== Cleaning up: nginx stopped and removed ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
