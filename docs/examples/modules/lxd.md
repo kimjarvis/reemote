@@ -129,7 +129,9 @@ same create request twice — the second is a guaranteed no-op in the
 apply phase, because the first launch is visible to it through the fresh
 per-step fact cache (in the prepare phase, where nothing is sent, both
 plan as changes). It takes `--check` to stop after the dry plan and removes
-`web1` (`present=False`) in a `finally` cleanup deploy.
+`web1` (`present=False`) in a `finally` cleanup deploy; a running instance
+is force-stopped (`lxc stop web1 --force`) first so a wedged instance cannot
+hang cleanup.
 
 ::: lxd_instance
     options:

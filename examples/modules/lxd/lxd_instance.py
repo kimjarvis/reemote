@@ -29,7 +29,8 @@ NON-DESTRUCTIVELY -- profiles assigned, drifted config keys set, drifted
 devices removed and re-added. Base-image drift is resolved through the
 ``LxdImages`` fact and REPORTED in the reason only, never recreated; a
 container/VM type mismatch raises ``OperationError`` (delete it first).
-``present=False`` stops a running instance then deletes it.
+``present=False`` force-stops a running instance (``lxc stop <instance>
+--force``, so a wedged instance cannot hang cleanup) then deletes it.
 
 The deploy yields the same create request twice: on a host without the
 instance the second is a guaranteed no-op in the apply phase, because
@@ -46,10 +47,11 @@ its ``/usr/sbin`` wrappers on RedHat, runs ``lxd init --auto`` and adds the
 login user to the ``lxd`` group. The example only imports utility functions
 such as ``inventory_parser`` from that script.
 
-The example removes the ``web1`` instance again with ``present=False`` in a
-``finally`` cleanup deploy after the main deploy -- skipped under ``--check`` --
-so a run restores the host. A cleanup failure does not mask an apply failure,
-and exits non-zero after a successful apply.
+The example removes the ``web1`` instance again with ``present=False`` (which
+force-stops it first when running) in a ``finally`` cleanup deploy after the
+main deploy -- skipped under ``--check`` -- so a run restores the host. A
+cleanup failure does not mask an apply failure, and exits non-zero after a
+successful apply.
 
 Every request carries ``when=is_supported``, the declarative eligibility guard: the
 predicate composes the ``"Ubuntu"`` and ``"RedHat"`` single-family guards, reading only
@@ -166,10 +168,10 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 def cleanup(host: Host) -> Generator[OperationRequest]:
     """Remove the web1 instance after the main deploy.
 
-    ``present=False`` stops a running instance then deletes it (along with its
-    configuration), restoring the host to its pre-example state; the request
-    carries ``sudo=True`` and the same ``when=is_supported`` guard as the
-    deploy.
+    ``present=False`` force-stops a running instance then deletes it (along
+    with its configuration), restoring the host to its pre-example state; the
+    request carries ``sudo=True`` and the same ``when=is_supported`` guard as
+    the deploy.
     """
     yield op(
         lxd.instance,

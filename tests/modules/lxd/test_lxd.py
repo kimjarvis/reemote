@@ -1485,10 +1485,15 @@ async def test_instance_op_delete_stops_a_running_instance_first():
     ctx, commands = await materialize(host, lxd.instance, instance="web1", present=False)
     assert ctx.changed
     assert ctx.reason == "lxd instance web1 will be deleted"
+    # Stop-then-delete, in order. The stop is forced so an instance whose
+    # init ignores the shutdown signal cannot hang cleanup forever.
     assert commands == [
-        LxdStateCommand(instance="web1", action="stop", project="default"),
+        LxdStateCommand(
+            instance="web1", action="stop", force=True, project="default"
+        ),
         LxdDeleteCommand(instance="web1", project="default"),
     ]
+    assert commands[0].shell() == "lxc stop web1 --force --project default"
     stopped = {**INSTANCE_ENTRY, "status": "Stopped"}
     ctx, commands = await materialize(
         SimulatedHost(name="h", lxd_instances=[stopped]),

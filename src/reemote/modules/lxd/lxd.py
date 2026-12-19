@@ -2001,7 +2001,7 @@ async def instance(
             sudo=True,
         )
 
-        # Stop and delete the instance
+        # Force-stop and delete the instance
         yield op(
             lxd.instance,
             name="Remove web1",
@@ -2028,9 +2028,9 @@ async def instance(
     # not cached locally) skips the check silently. A type mismatch
     # raises OperationError (LXD cannot convert container<->VM, the
     # postgresql.tablespace immutable-location precedent); ephemeral
-    # is creation-only. present=False stops a running instance then
-    # deletes it, the documented sequence. ``**kwargs`` absorbs any
-    # global arguments.
+    # is creation-only. present=False force-stops a running instance then
+    # deletes it (forced as in lxd.container, so a wedged instance cannot
+    # hang cleanup). ``**kwargs`` absorbs any global arguments.
     if instance_type not in ("container", "vm"):
         raise ValueError(
             f"instance_type must be 'container' or 'vm', got {instance_type!r}"
@@ -2047,8 +2047,16 @@ async def instance(
             ctx.changed = True
             ctx.reason = f"lxd instance {instance} will be deleted"
             if current.get("status") == "Running":
+                # Forced, as in lxd.container: a graceful stop waits
+                # indefinitely (the CLI's --timeout defaults to -1) on an
+                # instance whose init no longer answers the shutdown signal,
+                # wedging cleanup.
                 yield LxdStateCommand(
-                    instance=instance, action="stop", remote=remote, project=project
+                    instance=instance,
+                    action="stop",
+                    force=True,
+                    remote=remote,
+                    project=project,
                 )
             yield LxdDeleteCommand(instance=instance, remote=remote, project=project)
         else:

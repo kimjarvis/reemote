@@ -136,7 +136,9 @@ NON-DESTRUCTIVELY (assign profiles, set drifted config keys, remove and
 re-add drifted devices), and REPORT base-image drift in the reason only
 (the developer-approved decision: a mismatch never recreates the
 instance; a container/VM type mismatch raises
-[`OperationError`][reemote.core.OperationError]).
+[`OperationError`][reemote.core.OperationError]). `present=False`
+force-stops a running instance (`lxc stop <instance> --force`) before
+deleting it, so a wedged instance cannot hang cleanup.
 `lxd.instance_state` drives started/stopped/frozen idempotently against
 `LxdInstanceState` (restarted/unfrozen are stateless actions that always
 yield), `lxd.instance_config` reconciles an existing instance's own
