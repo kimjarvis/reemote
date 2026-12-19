@@ -18,12 +18,12 @@ file is the map. Paths are relative to the repo root `/home/kim/reemote`.
 - `src/reemote/roles/` — **migrated roles, first-class library citizens**:
   `<role>.py` (one per role), `_render.py` (the sole jinja2/pyyaml import site),
   `__init__.py` (explicit re-exports; never star-imported into `reemote/__init__.py`).
-- `docs/` — MkDocs site source. `guide.md` (narrative, incl. *Roles are resumable
+- `docs/` — Zensical site source. `guide.md` (narrative, incl. *Roles are resumable
   deploys*), `stages.md` (barriers), `rolevars.md` (typed variables), `core.md`,
   `drivers.md`, `hosts.md`, `handlers.md`, `commands.md`, `exceptions.md`,
   `actions/actions.md`, `modules/<mod>.md` (rendered API per module),
   **`roles/<role>.md`** (the per-role migration docs, wired into the `Roles:` nav
-  in `mkdocs.yml`), `migrating.md` (the construct-level migration guide — still
+  in `zensical.toml`), `migrating.md` (the construct-level migration guide — still
   barrier-free `run()` shape), `articles/migrating.md` (the Ansible→Python thesis).
 - `examples/roles/` — the runnable examples: `<role>.py`, one standalone program
   per migrated role (the **runnable single-role quickstart** — how to *run* that
@@ -40,7 +40,7 @@ file is the map. Paths are relative to the repo root `/home/kim/reemote`.
 - `inventory.json` — the repo examples' shared inventory (groups incl. `centos`,
   `alpine`, `ubuntu`).
 - `design/roles.md` — the authoritative design note (gitignored, outside the
-  mkdocs `docs_dir`). Read it for any rule this file summarizes.
+  Zensical `docs_dir`). Read it for any rule this file summarizes.
 
 ## The wave execution model
 
@@ -306,7 +306,7 @@ is `<!--` + `-`; `--->` is `-` + `-->`; both are valid comment delimiters.)
    (`<prefix>`-prefixed keys → `<Role>Vars`). **The Variables row is a plain code
    span `` `<Role>Vars` ``, NOT a `[`<Role>Vars`](#3-variables)` link** — the
    `## 3. Variables` heading sits inside a comment block, so that anchor never
-   resolves and mkdocs emits an INFO (`no such anchor`) on the strict build.
+   resolves and the strict Zensical build reports `no such anchor`.
 3. A `<!--- … --->` block holding the hidden intro, the "reads are barriers"
    snippet, **§1 What it is** (the Ansible-task→reemote-request coverage table,
    status ∈ {covered, barrier (Dn), recipe, deviation (Dn)}, plus any library-gap
@@ -354,14 +354,14 @@ normal view)." and "Manage users, databases and privileges (pass B, ``postgres``
 view)." Put any longer narrative in the module docstring (commented out) or the
 page's hidden blocks, not in the rendered factory docstring.
 
-Register the page under the `Roles:` nav in `mkdocs.yml`
-(`- <role>: roles/<role>.md`). Repo-file links must be GitHub blob URLs
-(`https://github.com/kimjarvis/reemote/blob/main/…`) — a relative link escaping
-`docs/` fails the strict mkdocs gate.
+Register the page under the matching category of the `Roles:` nav in
+`zensical.toml` (`{ "<role>" = "roles/<role>.md" }`). Repo-file links must be
+GitHub blob URLs (`https://github.com/kimjarvis/reemote/blob/main/…`) — a
+relative link escaping `docs/` fails the strict zensical gate.
 
 **Verify against the BUILT HTML, not the markdown source.** Run
-`NO_MKDOCS_2_WARNING=1 .venv/bin/mkdocs build --strict` (must exit 0 with no
-WARNING/ERROR and no `no such anchor` INFO), then check `site/roles/<role>/index.html`.
+`.venv/bin/zensical build --strict` (must exit 0 with no reported issues), then
+check `site/roles/<role>/index.html`.
 The `<!---` / `--->` markers survive as raw HTML comments into the built page, so
 a plain `grep` reads straight through hidden content and gives false positives —
 **strip comments first** (`re.sub(r"<!--.*?-->", "", html, flags=re.DOTALL)`)
@@ -583,15 +583,15 @@ exit, fail-fast) · `CommandNotFoundError` (127) · `HostConnectionError` ·
 ## Environment and gates
 
 - Tooling runs through **uv**: `uv sync` builds `.venv` (Python 3.14). Bare
-  `python`/`mkdocs` on PATH is a miniconda without project deps — always `uv run
+  `python` on PATH is a miniconda without project deps — always `uv run
   …` (or `.venv/bin/…`). If bare `uv` silently produces no output it is absent
   from the tool-shell PATH: use `/home/kim/.local/bin/uv` or `.venv/bin/python -m
   pytest` / `.venv/bin/ruff` directly.
 - Gates: `uv run pytest tests/ -q` (offline, SimulatedHost) · `uv run ruff check
-  .` · docs: `NO_MKDOCS_2_WARNING=1 uv run --group docs mkdocs build --strict`
-  (exit 0 required; grep line-start WARNING/ERROR — an INFO notice contains the
-  word "warning" even on success). A new role touches all three (module + tests,
-  docs page + `mkdocs.yml` nav).
+  .` · docs: `uv run --group docs zensical build --strict`
+  (exit 0 required; strict mode aborts on warnings and a clean build prints
+  `No issues found`). A new role touches all three (module + tests, docs page +
+  `zensical.toml` nav).
 - **Ruff's effective rule set is broad even with no config**: there is no
   `[tool.ruff]` in `pyproject.toml` and no `ruff.toml`, yet UP/B/RET/PLR/SIM/RUF,
   S110/S112, TRY002/TRY004 and more are enforced. Resolve it with `uv run ruff

@@ -88,7 +88,7 @@ Migration Progress:
 - [ ] Step 6: Write pytests
 - [ ] Step 7: Document it in docs/
 - [ ] Step 8: Write the example script
-- [ ] Step 9: Verify (pytest + ruff + mkdocs)
+- [ ] Step 9: Verify (pytest + ruff + zensical)
 ```
 
 ### Step 1: Study the pyinfra operation
@@ -231,7 +231,7 @@ Docstring conventions (enforced — a new operation that deviates is incomplete)
   "Defaults to X." sentence, and `**kwargs: Additional keyword arguments.`
   last. A `**kwargs` documented in `Args:` **must** be annotated
   `**kwargs: Any` in the signature — an unannotated one aborts
-  `mkdocs build --strict` (griffe cannot resolve the type).
+  `zensical build --strict` (griffe cannot resolve the type).
 - **`Yields:`** is `Command: Generated ... commands.` for an idempotent
   operation, or e.g. `Command: The ... command, always (the operation is
   stateless).` for a non-idempotent one.
@@ -313,12 +313,12 @@ empty `__init__.py` if new). Async tests need no decorator
 
 - `docs/modules/<mod>.md`: add the operation function to a
   `::: reemote.modules.<mod>.<mod>` `members:` list under `## Operations`
-  (create the page and its `mkdocs.yml` nav entry for a new module). Narrative
+  (create the page and its `zensical.toml` nav entry for a new module). Narrative
   prose explains the option set, the idempotence rule and any dropped pyinfra
   options, mirroring `docs/modules/server.md`.
 - **Never** add a typed descriptor to any `members:` list, and never write a
   `[`NameCommand`][reemote.modules...]` crossref to one — descriptors are not
-  rendered API objects, so a crossref breaks `mkdocs build --strict`. Refer to
+  rendered API objects, so a crossref breaks `zensical build --strict`. Refer to
   them only as plain inline code in prose. (The base classes in
   `reemote.commands` stay documented on `docs/commands.md`.)
 - `docs/examples/modules/<mod>.md`: add a `## <Title>` heading plus a
@@ -327,7 +327,7 @@ empty `__init__.py` if new). Async tests need no decorator
   truth), plus its prose, and add the operation's API crossref to
   `docs/index.md`. Re-check any count wording ("six/seven scripts") on the
   page. A script added to an already-listed example directory needs no
-  `mkdocs.yml` change; a new directory must be added to the python handler
+  `zensical.toml` change; a new directory must be added to the python handler
   `paths`.
 
 ### Step 8: Write the example script
@@ -352,7 +352,7 @@ Create `examples/modules/<mod>/<mod>_<op_snake>.py`, modeled on
   <mod>, format_log, format_plan, op, run`.
 - A transfer's IO source/sink must be a **module-level constant** (compared by
   identity across phases); a `get` needs a **per-host** sink in a module-level
-  dict keyed by `host.name`. Example module-level code runs at mkdocs import
+  dict keyed by `host.name`. Example module-level code runs at Zensical import
   time, so any object must be constructible at import (`io.BytesIO`, not a temp
   file).
 
@@ -361,7 +361,7 @@ Create `examples/modules/<mod>/<mod>_<op_snake>.py`, modeled on
 ```bash
 uv run pytest tests/ -q                       # all tests, no network
 uv run ruff check .                           # lint
-uv run --group docs mkdocs build --strict     # docs render, zero warnings
+uv run --group docs zensical build --strict   # docs render, zero warnings
 ```
 
 ## Notes

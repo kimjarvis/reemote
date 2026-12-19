@@ -1,13 +1,13 @@
 ---
 name: update-test-matrix
-description: Update docs/matrix.md (the published "Test Matrix" page) after examples have been run -- folding a full sweep or a partial re-sweep into its per-OS tables, or correcting one row from a solo re-run. Covers the current page shape, evidence sources, per-OS cell attribution from fleet logs, guard/egress markers, unsupported-family Prohibited markers, re-run verdict precedence, scoped markdown edits that do not corrupt sibling tables, structural and link validation, and the strict mkdocs build check. Use when asked to update, refresh, fold into, correct or validate docs/matrix.md after running examples or a sweep. The sweep-examples skill defers to this skill for keeping the matrix current.
+description: Update docs/matrix.md (the published "Test Matrix" page) after examples have been run -- folding a full sweep or a partial re-sweep into its per-OS tables, or correcting one row from a solo re-run. Covers the current page shape, evidence sources, per-OS cell attribution from fleet logs, guard/egress markers, unsupported-family Prohibited markers, re-run verdict precedence, scoped markdown edits that do not corrupt sibling tables, structural and link validation, and the strict zensical build check. Use when asked to update, refresh, fold into, correct or validate docs/matrix.md after running examples or a sweep. The sweep-examples skill defers to this skill for keeping the matrix current.
 ---
 
 # Updating the Test Matrix after example runs
 
 `docs/matrix.md` is the committed standing record of how every example under
-`examples/` last fared per tested OS. It is published through `mkdocs.yml`
-(`- Test Matrix: matrix.md`, URL path `/matrix/`). The `sweep-examples` skill
+`examples/` last fared per tested OS. It is published through `zensical.toml`
+(`{ "Test Matrix" = "matrix.md" }`, URL path `/matrix/`). The `sweep-examples` skill
 defers here after a sweep; this skill also handles folding a single resumed
 re-run or a partial directory sweep.
 
@@ -271,17 +271,19 @@ editing:
    totals tables -- reconcile the matrix cells only and do not recreate them.
    If a branch genuinely carries derived tables, recompute every tally from
    the same matrix cells and fix mismatches before finishing.
-6. **Strict docs build.** Run the venv mkdocs binary explicitly (uv may be
+6. **Strict docs build.** Run the venv zensical binary explicitly (uv may be
    absent from a non-interactive PATH; a zero-byte log plus non-zero rc means
    the command never ran -- check `command -v`/`wc -c`):
 
    ```sh
-   NO_MKDOCS_2_WARNING=1 /home/kim/reemote/.venv/bin/mkdocs build --strict \
-     --site-dir /home/kim/reemote/.cache/<private-matrix-site>
+   /home/kim/reemote/.venv/bin/zensical build --strict
    ```
 
-   Use a private site directory: the shared `site/` races concurrent builds.
-   Expect rc=0 with no warnings/errors (the full build takes ~30s). Optionally
+   Zensical writes to the shared `site/` directory and has no `--site-dir`
+   flag. If concurrent builds may touch the tree, copy `zensical.toml` to a
+   temporary config in the repo root with
+   `site_dir = ".cache/<private-matrix-site>"` and pass `-f <temp-config>`.
+   Expect rc=0 with `No issues found` (the full build takes ~30s). Optionally
    census the rendered `<site-dir>/matrix/index.html`: select matrix tables by
    header cell count, confirm body-row and cell counts match the source
    validator (a mismatch is a build/render defect), and check stylesheet hrefs

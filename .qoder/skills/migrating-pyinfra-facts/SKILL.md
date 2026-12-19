@@ -28,7 +28,7 @@ Migration Progress:
 - [ ] Step 5: Write pytests
 - [ ] Step 6: Document it in docs/
 - [ ] Step 7: Write the example script
-- [ ] Step 8: Verify (pytest + ruff + mkdocs)
+- [ ] Step 8: Verify (pytest + ruff + zensical)
 ```
 
 ### Step 1: Study the pyinfra fact
@@ -153,7 +153,7 @@ Conventions:
 - Keep parsing in `parse` (or a module-level helper prefixed `_`) so tests can
   feed canned output; `process` only chooses the transport.
 - Docstrings are Google style, `#:` comments document UPPERCASE constants
-  (mkdocs renders constants' `#:` comments but filters the constants
+  (Zensical renders constants' `#:` comments but filters the constants
   themselves out of the API page).
 - Name the fact after pyinfra's, prefixed by the module (`DnfRepoList`,
   `SystemdServiceEnabled`); pick a `<state_field>` name that cannot collide
@@ -203,7 +203,7 @@ empty `__init__.py` if new). Async tests need no decorator
 ### Step 6: Document it in docs/
 
 - `docs/modules/<mod>.md`: add the fact to the `::: reemote.modules.<mod>.<mod>`
-  `members:` list under `## Facts` (create the page and its `mkdocs.yml` nav
+  `members:` list under `## Facts` (create the page and its `zensical.toml` nav
   entry for a new module). Add the entry TypedDict right after its fact.
 - After building, check the rendered page shows the fact's
   `**Commands:**`/`**Returns:**`/`**Raises:**` blocks and inline `Examples:`
@@ -237,7 +237,7 @@ Create `examples/modules/<mod>/<mod>_<fact_snake>.py`, modeled on
 ```bash
 uv run pytest tests/ -q          # all tests, no network
 uv run ruff check .              # lint
-uv run --group docs mkdocs build # docs render (site/ is generated output)
+uv run --group docs zensical build # docs render (site/ is generated output)
 ```
 
 ## Notes

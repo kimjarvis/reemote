@@ -6,7 +6,7 @@ A complete Phase 0→7 pass over a small but realistic role, producing the
 1. `src/reemote/roles/nginx.py` — the role module (library code);
 2. an edit to `src/reemote/roles/__init__.py` — the explicit re-export;
 3. `examples/roles/nginx.py` — a standalone runnable example program;
-4. `docs/roles/nginx.md` (+ a `mkdocs.yml` `Roles:` nav row) — modelled on
+4. `docs/roles/nginx.md` (+ a `zensical.toml` `Roles:` nav row) — modelled on
    [`docs/roles/apache.md`](../../../docs/roles/apache.md);
 5. `tests/roles/test_nginx.py` — an offline wave test through `run_waves`.
 
@@ -616,16 +616,21 @@ Modelled section-for-section on
 ## 9. Scoped out                           ← non-RedHat families, cert provisioning, …
 ```
 
-Add the nav row under `Roles:` in `mkdocs.yml`. The entries are **named**
-(`- <label>: roles/<page>.md`), and the list already holds `repo_epel`, `apache`
-and `php`:
+Add the nav entry under the matching category in `Roles:` in `zensical.toml`.
+The entries are **named** inline tables (`{ "<label>" = "roles/<page>.md" }`),
+and the list already holds `repo_epel`, `apache` and `php`:
 
-```yaml
-      - Roles:
-          - repo_epel: roles/repo_epel.md
-          - apache: roles/apache.md
-          - php: roles/php.md
-          - nginx: roles/nginx.md      # <-- added
+```toml
+      { "Roles" = [
+        { "Web Servers" = [
+          { "apache" = "roles/apache.md" },
+          { "php" = "roles/php.md" },
+          { "nginx" = "roles/nginx.md" },      # <-- added
+        ] },
+        { "Vendor Repositories and Platforms" = [
+          { "repo_epel" = "roles/repo_epel.md" },
+        ] },
+      ] },
 ```
 
 ### 5.5 The offline test — `tests/roles/test_nginx.py`
@@ -772,7 +777,7 @@ uv run ruff check .          # resolve the effective rule set with --show-settin
 uv run python examples/roles/nginx.py         # dry preview parks on the checkpoint, then applies
 ```
 
-Plus the docs build if the page or nav changed (`mkdocs build --strict`).
+Plus the docs build if the page or nav changed (`.venv/bin/zensical build --strict`).
 
 Real hosts (user approval first): run the example — it prints a `dry=True`
 one-wave preview and reads the wave tree, then applies; then **run it again** —

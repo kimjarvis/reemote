@@ -297,9 +297,9 @@ A migrated role is **five artifacts**, all modelled on apache:
    main()` is skipped as a deploy entrypoint, so it drains to an empty run).
 4. **`docs/roles/<role>.md`** — the docs page, modelled exactly on
    `docs/roles/apache.md` (skeleton in [project-surface.md](project-surface.md)).
-   Register it under the `Roles:` nav in `mkdocs.yml`. Repo-file links must be
+   Register it under the `Roles:` nav in `zensical.toml`. Repo-file links must be
    GitHub blob URLs (`https://github.com/kimjarvis/reemote/blob/main/…`) — a
-   relative link escaping `docs/` fails the strict mkdocs gate.
+   relative link escaping `docs/` fails the strict zensical gate.
 5. **`tests/roles/test_<role>.py`** — the offline test, modelled on
    `tests/roles/test_apache.py` (harness in [project-surface.md](project-surface.md)).
 
@@ -322,8 +322,8 @@ does **not** mean "E4/E7/E9/F only". Lint a skeleton early.
 Offline first (no real hosts, no approval needed):
 
 - **`uv run pytest tests/roles/ -q`** then the whole suite `uv run pytest tests/
-  -q`; `uv run ruff check .`; docs touched → `NO_MKDOCS_2_WARNING=1 uv run
-  --group docs mkdocs build --strict`. `uv` is not always on the tool shell's
+  -q`; `uv run ruff check .`; docs touched → `uv run --group docs zensical
+  build --strict`. `uv` is not always on the tool shell's
   PATH — fall back to `~/.local/bin/uv` or `.venv/bin/…`.
 - The test drives the **real wave driver** against `SimulatedHost`:
   `report, _hosts = await run_waves(inventory, <role>(v), host_factory=factory,

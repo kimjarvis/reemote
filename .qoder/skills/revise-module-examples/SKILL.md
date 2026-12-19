@@ -360,14 +360,17 @@ Pattern (from `uv_pythons_op.py`):
 ### Step 7: Gates and smoke checks
 
 Run the repository gates independently (capture each exit code; never join with
-`&&`), using a private mkdocs site directory so concurrent builds cannot
-collide:
+`&&`):
 
 ```bash
 .venv/bin/ruff check src tests examples
 .venv/bin/python -m pytest -q
-NO_MKDOCS_2_WARNING=1 .venv/bin/python -m mkdocs build --strict -d .cache/<module>-site
+.venv/bin/zensical build --strict
 ```
+
+Zensical has no `--site-dir` flag; to keep the output private when concurrent
+builds may share `site/`, copy `zensical.toml` to a temporary config in the
+repo root with `site_dir = ".cache/<module>-site"` and pass `-f <temp-config>`.
 
 Also verify the specific contracts:
 
@@ -407,4 +410,4 @@ Also verify the specific contracts:
   the docs page says it is not rendered here.
 - When editing long docstrings and docs, anchor on short unique phrases and
   re-read the region afterwards; a missed docstring sentence breaks the
-  `mkdocs build --strict` gate and the byte-pinned prose tests.
+  `zensical build --strict` gate and the byte-pinned prose tests.

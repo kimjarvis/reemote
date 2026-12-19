@@ -46,7 +46,7 @@ Add-examples Progress:
 - [ ] Step 2: Pick representative examples (one per distinct dimension)
 - [ ] Step 3: Write the snippets
 - [ ] Step 4: Insert under Examples: above the pointer line
-- [ ] Step 5: Verify (ruff + mkdocs build --strict)
+- [ ] Step 5: Verify (ruff + zensical build --strict)
 ```
 
 ### Step 1: Read the operation signature and body
@@ -152,7 +152,7 @@ repeats in the file).
 
 ```bash
 uv run ruff check src/reemote/modules/<mod>/<mod>.py   # docstring is valid, no format break
-uv run --group docs mkdocs build --strict              # block renders, zero warnings
+uv run --group docs zensical build --strict            # block renders, zero warnings
 ```
 
 The snippets are documentation comments, not executed code, so pytest is

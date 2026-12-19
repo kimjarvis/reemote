@@ -67,19 +67,18 @@ plausible alternative, surface the choice here rather than assuming.
 ### Step 5: Run the gates
 
 All three must be green before committing. Use the project `.venv` (bare
-`python`/`mkdocs` resolve to a miniconda env without the project deps):
+`python` resolves to a miniconda env without the project deps):
 
 ```bash
 cd /home/kim/reemote
 .venv/bin/ruff check .                                    # -> "All checks passed!"
 .venv/bin/python -m pytest tests/ -q                      # -> all passed
-NO_MKDOCS_2_WARNING=1 .venv/bin/mkdocs build --strict     # -> exit 0, no real warnings
+.venv/bin/zensical build --strict                        # -> exit 0, No issues found
 ```
 
 - The pytest pass **count is a moving baseline** — only zero failures matter.
-- `mkdocs build --strict` always prints an MkDocs 2 / Material EOL **INFO**
-  notice containing the word "warning"; `NO_MKDOCS_2_WARNING=1` suppresses it.
-  Trust the **exit code** and grep for line-start `WARNING`/`ERROR`.
+- `zensical build --strict` aborts on warnings; trust the **exit code** and
+  check for `No issues found` or line-start `WARNING`/`ERROR`.
 - If a gate fails, fix and re-run all three; never commit on a red gate.
 
 ### Step 6: Commit the branch

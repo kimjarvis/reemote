@@ -124,7 +124,7 @@ conversion puts an existing validation or semantic in tension.
 Grep the exact old descriptor class names and the SimulatedHost mutator names
 across `src/`, `tests/`, `examples/` and `docs/` before editing anything; the
 conversion touches all four trees and a missed doc reference breaks
-`mkdocs build --strict`. Also grep the *other* namespaces for the operation's
+`zensical build --strict`. Also grep the *other* namespaces for the operation's
 name and the old class names in their **docstrings and `#` comments**, not just
 their docs pages — sibling pages (`apk.md`, `server.md`, …) and sibling
 descriptor docstrings (a `server.py` descriptor once named apk's
@@ -369,7 +369,7 @@ echo/sed ones. The set a conversion must cover:
 ```bash
 .venv/bin/python -m ruff check .
 .venv/bin/python -m pytest tests/ -q
-NO_MKDOCS_2_WARNING=1 .venv/bin/python -m mkdocs build --strict
+.venv/bin/zensical build --strict
 ```
 
 Capture each to a file with an explicit `echo "exit=$?"` marker and read the file
