@@ -55,10 +55,7 @@ one ``gather_fact`` would fail on the command's absence -- and asserts ``tree``
 is gone everywhere.
 
 This example assumes no supporting software: the package managers ship with the
-OS. ``provision_environment.py`` -- the no-op bookend this script imports for
-its ``inventory_parser`` -- brackets a directory sweep with ``--present True``
-and ``--present False`` without contacting a host. This example does not
-provision anything itself.
+OS. This example does not provision anything itself.
 
 Run it with::
 
@@ -68,6 +65,7 @@ Run it with::
 facts are the only commands it sends.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -95,15 +93,25 @@ from reemote import (
     validate_inventory,
 )
 
-# The environment provisioning helper sits beside this script; add its directory
-# to sys.path so ``import provision_environment`` resolves whether the example
-# is run by path or imported by the offline example harness. The helper is
-# imported for its ``inventory_parser`` alone -- the provisioning action is a
-# no-op bookend the example never calls.
-_HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
-from provision_environment import inventory_parser
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser for this example's inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 # The environment every install request carries. ``LC_ALL`` is real: apt, dnf
 # and apk print their messages in the C locale when it is set. The note's value

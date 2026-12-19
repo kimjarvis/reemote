@@ -35,21 +35,26 @@ back as an empty ruleset; ``main`` catches it and prints one line naming
 the host. A host without ``iptables-save`` installed raises
 ``CommandNotFoundError`` instead.
 
-The hosts come from ``inventory.json`` in the current working directory,
-parsed as JSON and validated with ``validate_inventory``; ``is_redhat``
-(``host.family == "RedHat"``) filters the host list before the
-``gather_fact`` fan-out, and the ``privilege`` section is attached only
-to the RedHat entries so the credential is scoped to the group that
-actually elevates. The suite as a whole is netfilter-scoped (the
-``"Ubuntu"`` and ``"RedHat"`` families only, never ``"Alpine"``, whose
-kernel has no netfilter); this example narrows it to RedHat alone, so the
-Ubuntu and Alpine hosts both land on the skip line. Edit the shared file
-there to target your machines and export ``REEMOTE_SUDO_PASSWORD`` with the
-login user's real password.
+This example assumes iptables and ipset are already provisioned on every
+target host: run the standalone ``provision_iptables.py --inventory
+inventory.json --present True`` first. This example does not provision
+iptables itself. It only reads facts and makes no host changes.
+
+The hosts come from the inventory file named by ``--inventory`` (e.g.
+``inventory.json``), parsed as JSON and validated with
+``validate_inventory``; ``is_redhat`` (``host.family == "RedHat"``) filters
+the host list before the ``gather_fact`` fan-out, and the ``privilege``
+section is attached only to the RedHat entries so the credential is scoped
+to the group that actually elevates. The suite as a whole is
+netfilter-scoped (the ``"Ubuntu"`` and ``"RedHat"`` families only, never
+``"Alpine"``, whose kernel has no netfilter); this example narrows it to
+RedHat alone, so the Ubuntu and Alpine hosts both land on the skip line.
+Edit the inventory file to target your machines and export
+``REEMOTE_SUDO_PASSWORD`` with the login user's real password.
 
 Run it with::
 
-    uv run python examples/modules/iptables/iptables_iptables_rules_password_sudo.py
+    uv run python examples/modules/iptables/iptables_iptables_rules_password_sudo.py --inventory inventory.json
 """
 
 import asyncio
@@ -68,6 +73,14 @@ from reemote import (
     gather_fact,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_iptables`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_iptables import inventory_parser
 
 # The privilege section this demo attaches to the loaded RedHat inventory
 # entries (the shared file carries none). The login user's ``sudo_password``
@@ -96,13 +109,15 @@ def is_redhat(host: Host) -> bool:
     return host.family == "RedHat"
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
 
-        # The shared inventory carries no privilege section; attach this
+        # The loaded inventory carries no privilege section; attach this
         # demo's to the RedHat entries before materialising them, so the
         # fact's elevated tier has a credential to re-read with. Privilege
         # stays an inventory parameter, scoped to the elevating group.
@@ -110,7 +125,7 @@ async def main() -> None:
             if entry.get("family") == "RedHat":
                 entry["privilege"] = dict(PRIVILEGE)
 
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
         # Materialize every inventory entry up front, then guard the gather

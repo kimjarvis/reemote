@@ -98,6 +98,7 @@ Run it with::
     uv run python examples/core/composition/conf_d_cleanup.py --inventory inventory.json
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -121,13 +122,25 @@ from reemote import (
     validate_inventory,
 )
 
-# The provisioning helper sits beside this script; add its directory to
-# sys.path so ``import provision_composition`` resolves whether the example is
-# run by path or imported by the offline example harness.
-_HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
-from provision_composition import inventory_parser
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser for this example's inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 # The DataDog agent's check-configuration root: each check owns a
 # subdirectory holding its conf.yaml, so maxdepth=2 addresses exactly the

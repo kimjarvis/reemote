@@ -17,48 +17,91 @@ needs no MySQL account of its own. Alternatively keep credentials in a host-side
 `~/.my.cnf` (or pass `mysql_defaults_file` / `mysql_user` / `mysql_host`
 to `gather_fact` for a TCP login backed by an option file).
 
-The read-only fact-gathering examples (`mysql_mysql_databases.py`
+The nine plain read-only fact-gathering examples (`mysql_mysql_databases.py`
 reading `MysqlDatabases`, `mysql_mysql_users.py` reading `MysqlUsers`,
-`mysql_mysql_user_grants.py` reading `MysqlUserGrants`,
 `mysql_mysql_binary_logs.py` reading `MysqlBinaryLogs`,
-`mysql_mysql_columns.py` reading `MysqlColumns`,
 `mysql_mysql_connections.py` reading `MysqlConnections`,
 `mysql_mysql_engines.py` reading `MysqlEngines`,
-`mysql_mysql_indexes.py` reading `MysqlIndexes`,
 `mysql_mysql_plugins.py` reading `MysqlPlugins`,
 `mysql_mysql_replication.py` reading `MysqlReplication`,
-`mysql_mysql_status.py` reading `MysqlStatus`,
-`mysql_mysql_tables.py` reading `MysqlTables`, and
+`mysql_mysql_status.py` reading `MysqlStatus`, and
 `mysql_mysql_variables.py` reading `MysqlVariables`, each over
 `gather_fact`) are not rendered here — they read a single fact, and the
 facts themselves are documented on the
-[`mysql` module page](../../modules/mysql.md).
+[`mysql` module page](../../modules/mysql.md). The four fixture-reading
+facts (`mysql_mysql_columns.py` reading `MysqlColumns`,
+`mysql_mysql_indexes.py` reading `MysqlIndexes`, `mysql_mysql_tables.py`
+reading `MysqlTables` and `mysql_mysql_user_grants.py` reading
+`MysqlUserGrants`) are not rendered here either; each bootstraps the
+`shop` database and its `orders` table (or the `shop_app`@`localhost`
+account, for `mysql_mysql_user_grants.py`) with a bootstrap deploy before
+its gather and drops them again in a `finally` cleanup deploy.
 
-**Host prerequisite.** These examples need a running MySQL server plus the
-`mysql`/`mysqldump` client, and each script provisions what its hosts are
-missing: before its own logic it awaits `provision_mysql` from the sibling
-`provision_mysql.py`, which idempotently installs the distro `mysql-server`
-package and brings the daemon up — running and enabled — on both supported
-families: the `mysql` unit on Ubuntu (deb) and `mysqld` on RedHat (RPM). The
-demo Ubuntu host's MySQL snap is gone, so Ubuntu is provisioned through
-`apt` like RedHat through `dnf`; a host whose snap were still live would
-have to remove it first, since its socket and port collide with the deb's
-daemon. Either way the `sudo=True` requests connect as `root` through the
-unix socket's `auth_socket`, and the demo CentOS Stream 9 hosts' sudo runs
-in the `unconfined_t` domain, so the socket carries these examples live on
-the RedHat hosts too.
+The provisioning helper (`provision_mysql.py`) is not rendered here — it is
+the standalone prerequisite and teardown program, not a per-fact
+demonstration. It is run separately from the examples with a required
+inventory file (`--inventory`, `-i`, help "inventory file", no default) and
+a boolean desired state (`--present`, `-p`): `--present True` (also
+`-p=True`) provisions the MySQL server on the supported families, and
+`--present False` (also `-p=False`) uninstalls it and restores the hosts.
+The scripts below assume the server is already present on their hosts and
+do not provision it themselves; they only import utility functions such as
+`inventory_parser()` and `SUPPORTED_FAMILIES` from the helper.
 
-No MySQL account is needed for the login OS user: the read-only fact
-scripts gather as the login user first and re-read elevated with `sudo`
-when the server denies them (the `FileContents` fallback precedent).
-Hosts in the `"Alpine"` family have no part in this story, so every
-request carries `when=is_mysql_host` and the driver renders their slots
-as `[skipped: when guard is_mysql_host]`. After provisioning, the helper
-runs an idempotent fixture pass that ensures the demo schema the later
-examples assume: the `shop` database, its `orders` table, the
-`shop_app`@`localhost` account and the `shop_readonly` role. No script
-ordering is therefore required — or replace `inventory.json` in your
-working directory with your own file of MySQL machines.
+When provisioning, the helper installs the distribution's server packages
+and brings the service up, idempotently: on Ubuntu the `mysql-server` and
+`mysql-client` debs with `mysql.service` enabled and running; on RedHat
+`mysql-server` on EL9 or `mysql8.4-server` on EL10 (with its client) and
+`mysqld.service` enabled and running. On both families it loads the
+`auth_socket` plugin where the server does not already have it. The demo
+Ubuntu host no longer runs the MySQL snap its earlier baseline assumed, so
+Ubuntu is provisioned through `apt` like RedHat through `dnf`; a still-live
+snap's socket and port collide with the deb's daemon and has to be removed
+first. When deprovisioning (`--present False`), the helper stops and
+disables the service, removes the installed packages, and leaves unrelated
+host state alone. It reverses only the supporting software, not changes
+made by the examples.
+
+Every script reads the inventory file named by the required
+`-i`/`--inventory` argument (e.g. `inventory.json`), validated up front
+with `validate_inventory`. The supported families are `"Ubuntu"` and
+`"RedHat"` (`SUPPORTED_FAMILIES`); `is_mysql_host` guards every operation
+request and filters the host list before each `gather_fact` fan-out, so
+hosts on any other family are named on a
+`== Skipped (when guard is_mysql_host): ... ==` line or rendered as a
+skipped step in the plan and never contacted — the `"Alpine"` hosts in
+particular have no part in this story. Every operation request carries
+`sudo=True`, so the `mysql` client connects as `root` through the unix
+socket's `auth_socket` authentication, and the demo CentOS Stream 9 hosts'
+sudo runs in the `unconfined_t` domain, so the socket carries these
+examples live on the RedHat hosts too. Fact reads ride the login user
+first and are re-read elevated with `sudo` when the server denies them
+(the `FileContents` fallback precedent), so the login OS user needs no
+MySQL account of its own. No password travels through operation
+arguments, plans or logs (the baseline's `mysql_password` option is
+deliberately dropped namespace-wide, and `mysql.user`'s `password`
+parameter is replaced by the comparable `auth_plugin`).
+
+Pass `--check` to any operation script for a read-only preview: scripts
+with prerequisite setup probe that bootstrap with a dry plan, report any
+host missing it and skip the guarded plan, while the others print the
+dry-run plan directly. The apply run and the cleanup pass are skipped in
+that mode. After the apply run (including a failed apply), each operation
+script runs a `cleanup` deploy in a `finally` that undoes its own
+artifacts with `present=False` operations or a cleanup SQL statement such
+as `DROP TABLE IF EXISTS`, leaving only the provisioned server behind. A
+cleanup failure is printed on its own and never replaces an apply
+failure, but exits non-zero after a successful apply. The nine plain fact
+examples are read-only and leave no host artifacts, so they need no
+cleanup pass; the four fixture-reading facts described above bootstrap
+before the gather and clean up in a `finally`.
+
+The scripts are compile-checked and exercised offline by
+`tests/test_examples.py`. To aim them at your own machines, pass your own
+file to `--inventory` (for example `--inventory inventory.json`) naming
+hosts whose family is `"Ubuntu"` or `"RedHat"`; run `provision_mysql.py
+--inventory inventory.json --present True` first to install and start the
+server.
 
 ## Managing a database
 
@@ -74,6 +117,7 @@ delegation is the baseline's, sharing the `mysql.privileges` core.
 request twice — the second is a guaranteed no-op in the apply phase,
 because the first create is visible to it through the fresh per-step fact
 cache (in the prepare phase, where nothing is sent, both plan as changes).
+Its `cleanup` pass drops `shop` with `present=False`.
 
 ::: mysql_database
     options:
@@ -94,6 +138,8 @@ delegates the global `privileges` bundle to the `mysql.privileges` core.
 request twice — the second is a guaranteed no-op in the apply phase,
 because the first create is visible to it through the fresh per-step fact
 cache (in the prepare phase, where nothing is sent, both plan as changes).
+Its `cleanup` pass drops the `shop_app`@`localhost` account with
+`present=False`.
 
 ::: mysql_user
     options:
@@ -108,11 +154,14 @@ exact `database.table` target: only missing privileges are granted, only
 extra ones revoked (sorted, so both phases render identically), `USAGE`
 is never revoked when something is granted, and `with_grant_option=True`
 uses the two-step ALL + `WITH GRANT OPTION` forms the baseline special-cases.
-The account must already exist — create it with `mysql.user` first (the
-`mysql_user.py` script). The script yields the same grant request twice —
-the second is a guaranteed no-op in the apply phase, because the first
-grant is visible to it through the fresh per-step fact cache (in the
-prepare phase, where nothing is sent, both plan as changes).
+The account must already exist — the script's `bootstrap` pass ensures the
+`shop` database and the `shop_app`@`localhost` account; the guarded
+deploy then yields the same grant request twice — the second is a
+guaranteed no-op in the apply phase, because the first grant is visible
+to it through the fresh per-step fact cache (in the prepare phase, where
+nothing is sent, both plan as changes). Its `cleanup` pass revokes the
+grants (`privileges=()`), drops the `shop_app`@`localhost` account and
+drops `shop`, all with `present=False`.
 
 ::: mysql_privileges
     options:
@@ -127,7 +176,9 @@ the escape hatch for anything the typed operations do not cover; prefer
 a fact-comparing operation when one exists, and a statement that is
 naturally idempotent (`CREATE ... IF NOT EXISTS`) when it does not. The
 SQL text appears verbatim in the plan and log, so never embed credentials
-in it. The script yields the same idempotent statement twice.
+in it. The script yields the same idempotent statement twice. Its
+`bootstrap` pass ensures the `shop` database exists and its `cleanup`
+pass drops the `healthcheck` table and then `shop` with `present=False`.
 
 ::: mysql_sql
     options:
@@ -142,7 +193,10 @@ in the baseline, `database=None` renders a bare `mysqldump` (no
 `--all-databases` is injected). The operation creates the destination's
 parent directory and runs the redirect inside root's elevated shell, so
 `dest` is written as root wherever it points. The script yields one dump
-request writing under `/var/backups`.
+request writing under `/var/backups`. Its `bootstrap` pass ensures the
+`shop` database exists and its `cleanup` pass removes
+`/var/backups/shop.sql` with `files.file(present=False)` and then drops
+`shop` with `present=False`.
 
 ::: mysql_dump
     options:
@@ -154,7 +208,10 @@ The load operation: `mysql.load` mirrors the baseline's `mysql.load`, feeding
 a SQL file through `mysql`. It is stateless — the file always executes —
 and `src` is a path on the TARGET host: spool controller-side bytes there
 with `files.put` first. The script pairs a dump with a load of its own
-output so the round-trip is self-contained.
+output so the round-trip is self-contained. Its `bootstrap` pass ensures
+the `shop` database exists and its `cleanup` pass removes
+`/var/backups/shop.sql` with `files.file(present=False)` and then drops
+`shop` with `present=False`.
 
 ::: mysql_load
     options:
@@ -174,7 +231,9 @@ visibility and `mysql.sql` the migration escape hatch. `present=False`
 drops it. The script yields the same create request twice — the second
 is a guaranteed no-op in the apply phase, because the first create is
 visible to it through the fresh per-step fact cache (in the prepare
-phase, where nothing is sent, both plan as changes).
+phase, where nothing is sent, both plan as changes). Its `bootstrap`
+pass ensures the `shop` database exists and its `cleanup` pass drops the
+`orders` table and then `shop` with `present=False`.
 
 ::: mysql_table
     options:
@@ -190,12 +249,14 @@ index name within the table: an absent index yields `CREATE INDEX`
 FULLTEXT/SPATIAL as the CREATE prefix), and `present=False` drops it. An
 existing index whose columns, uniqueness or type differ raises
 `OperationError` rather than silently rebuilding a possibly
-constraint-backing index — drop it first to rebuild. The table must
-already exist (the `mysql_table.py` script creates it). The script
-yields the same create request twice — the second is a guaranteed no-op
-in the apply phase, because the first create is visible to it through
-the fresh per-step fact cache (in the prepare phase, where nothing is
-sent, both plan as changes).
+constraint-backing index — drop it first to rebuild. The script's
+`bootstrap` pass ensures the `shop` database and its `orders` table; the
+guarded deploy then yields the same create request twice — the second is
+a guaranteed no-op in the apply phase, because the first create is
+visible to it through the fresh per-step fact cache (in the prepare
+phase, where nothing is sent, both plan as changes). Its `cleanup` pass
+drops the index, the `orders` table and then `shop` with
+`present=False`.
 
 ::: mysql_index
     options:
@@ -217,7 +278,9 @@ name raises `ValueError` in prepare. `present=False` renders a stateless
 same set request twice — the second is a guaranteed no-op in the apply
 phase, because the first write is visible to it through the fresh
 per-step fact cache (in the prepare phase, where nothing is sent, both
-plan as changes).
+plan as changes). Its `cleanup` pass resets the persisted override with
+`present=False` (a stateless `RESET PERSIST`); the runtime value stays
+at 300 until the server restarts.
 
 ::: mysql_variable
     options:
@@ -236,7 +299,10 @@ DIFFERENT library, or uninstalling a built-in (library `None`), raises
 plugin is installed — on most servers it already is, so both requests
 plan as no-ops. The same request is yielded twice; a genuinely missing
 plugin is installed by the first and seen by the second through the
-fresh per-step fact cache.
+fresh per-step fact cache. Pass `--check` to stop after the dry plan;
+the `auth_socket` plugin is supporting server capability that the
+standalone `provision_mysql.py` ensures is loaded, so this example leaves
+it in place and runs no cleanup pass.
 
 ::: mysql_plugin
     options:
@@ -259,7 +325,10 @@ which revokes every membership server-side. The script yields the same
 create-and-grant request twice — the second is a guaranteed no-op in the
 apply phase, because the first create and grant are visible to it
 through the fresh per-step fact cache (in the prepare phase, where
-nothing is sent, both plan as changes).
+nothing is sent, both plan as changes). Its `bootstrap` pass ensures the
+`shop_app`@`localhost` member account exists; its `cleanup` pass drops
+the `shop_readonly` role and then the `shop_app`@`localhost` account with
+`present=False`.
 
 ::: mysql_role
     options:
@@ -290,6 +359,12 @@ while against the unreachable demo source the threads read `Connecting`
 — neither `Yes` nor `No` — so the second request re-reads, finds them not
 running and renders another `START REPLICA`, which MySQL accepts quietly.
 
+Pass `--check` to stop after the dry-preview wave tree without applying
+anything: the apply run and its barrier are skipped in that mode. The
+deploy undoes its own host changes: the closing `mysql.replica(reset=True)`
+renders `STOP REPLICA; RESET REPLICA ALL` and discards the demo channel,
+leaving only the provisioned server behind.
+
 ::: mysql_replica
     options:
       members: []
@@ -314,6 +389,12 @@ demo database is dropped. Reading a barrier back mid-deploy is what the
 wave driver is for — the two-phase `run` prepare phase would read the
 processlist before the session existed.
 
+Pass `--check` to stop after the dry-preview wave tree without applying
+anything: the apply run and its barrier are skipped in that mode. The
+deploy undoes its own host changes: the closing `mysql.database(present=False)`
+drops the demo database and the killed session exits on its own once its
+statement ends, leaving only the provisioned server behind.
+
 ::: mysql_kill
     options:
       members: []
@@ -326,9 +407,10 @@ operation running `OPTIMIZE TABLE` (or `ANALYZE`/`CHECK`/`REPAIR` through
 the baseline's dump/load: maintenance is a periodic action, not a desired
 state, so there is nothing to compare a fact against — every request
 runs. InnoDB maps OPTIMIZE to a recreate+analyze and does not support
-REPAIR (the server reports a note, not an error). The script yields one
-analyze request over the `orders` table the `mysql_table.py` script
-creates.
+REPAIR (the server reports a note, not an error). Its `bootstrap` pass
+ensures the `shop` database and its `orders` table; the guarded deploy
+then yields one analyze request over the `orders` table; its `cleanup`
+pass drops the `orders` table and then `shop` with `present=False`.
 
 ::: mysql_optimize
     options:

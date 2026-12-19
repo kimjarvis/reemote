@@ -5,9 +5,10 @@
 
 This is a *usage* example, not part of the library. It drives reemote's two-phase
 execution model end to end over a **real SSH transport** (asyncssh): the inventory is
-read from ``inventory.json`` in the current working directory and validated up front
-with ``validate_inventory``, so a malformed file fails with an ``InventoryError`` naming
-the offending entry before any host is materialized or connected.
+read from the file named by the required ``-i``/``--inventory`` argument (e.g.
+``inventory.json``) and validated up front with ``validate_inventory``, so a malformed
+file fails with an ``InventoryError`` naming the offending entry before any host is
+materialized or connected.
 
 ``lxd.image_alias`` reads the ``LxdImageAliases`` fact: an alias already
 targeting ``fingerprint`` is a no-op, one pointing elsewhere is REPOINTED
@@ -39,19 +40,23 @@ guaranteed no-op in the apply phase, because the first alias is visible
 to it through the fresh per-step fact cache (in the prepare phase, where
 nothing is sent, both plan as changes).
 
-LXD is *not* set up out of the box on either family -- Ubuntu ships it as a
-snap rather than a default install, and Enterprise Linux carries no ``lxd``
-RPM at all, so the RedHat half needs the EPEL ``snapd`` package first -- so
-this example provisions it itself before deploying: ``main`` first awaits
-``provision_lxd`` from the sibling ``provision_lxd.py``, which installs the
-``lxd`` snap with ``snap.package`` (pinned to the ``6/stable`` channel) on
-both families and runs ``lxd init --auto``. Every step is idempotent -- the
-installs on their package facts, the snapd bring-up on its own guards, the
-init on the daemon's already-configured checks -- so the example runs even on
-a host where LXD was never installed, and a re-run leaves an initialized
-daemon untouched. Provisioning also adds the login user to the ``lxd`` group,
-which the unprivileged fact reads need for daemon-socket access; the
-operations themselves ride ``sudo=True`` and need no group membership.
+**Host prerequisite.** This example assumes LXD is already provisioned on the
+hosts and does not provision it: run the standalone sibling
+``provision_lxd.py`` first with ``--inventory inventory.json --present True``
+(the same script with ``--present False`` removes the snap and returns the
+hosts to their pre-provision state). On Ubuntu and RedHat it installs the
+``lxd`` snap (pinned to the ``6/stable`` channel), enables EPEL ``snapd`` and
+its ``/usr/sbin`` wrappers on RedHat, runs ``lxd init --auto`` and adds the
+login user to the ``lxd`` group. The example only imports utility functions
+such as ``inventory_parser`` from that script.
+
+Pass ``--check`` to probe without changing a host: the script dry-plans the
+image cache, reports any eligible host where ``ubuntu/24.04`` is not cached,
+and otherwise takes the read-only ``LxdImages`` snapshot and prints the alias
+plan without applying either deploy. Normally a ``finally`` cleanup deploy
+removes the ``ubuntu-noble`` alias and then the cached image (``present=False``)
+after the two deploys -- skipped under ``--check``; a cleanup failure does not
+mask an apply failure, and exits non-zero after a successful apply.
 
 Every request carries ``when=is_supported``, the declarative eligibility guard: the
 predicate composes the ``"Ubuntu"`` and ``"RedHat"`` single-family guards, reading only
@@ -62,12 +67,12 @@ hosts outside those two families neither the commands nor the facts behind them 
 and plan and log render the step as ``[skipped: when guard is_supported]`` in its
 lockstep slot. The snapshot is guarded the same way: ``gather_fact`` takes no ``when``
 parameter, so the script filters the host list to the two families before the fan-out.
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); replace it with your own file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/lxd/lxd_image_alias.py
+    uv run python examples/modules/lxd/lxd_image_alias.py --inventory inventory.json
 """
 
 import asyncio
@@ -98,7 +103,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_lxd import provision_lxd
+from provision_lxd import inventory_parser
 
 # The image run 1 caches, and the local alias the snapshot selects it by:
 # the ubuntu: remote serves the container images, and lxd.image copies the
@@ -198,82 +203,172 @@ def build_alias_image(
     return alias_image
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the ubuntu-noble alias and the cached image after both deploys.
+
+    Alias first (it points at the image), then the image store entry; both
+    carry ``present=False``, ``sudo=True`` and ``when=is_supported``.
+    """
+    yield op(
+        lxd.image_alias,
+        name="Remove ubuntu-noble alias",
+        alias="ubuntu-noble",
+        present=False,
+        sudo=True,
+        when=is_supported,
+    )
+    yield op(
+        lxd.image,
+        name="Remove the cached ubuntu/24.04 image",
+        image=CACHED_IMAGE,
+        present=False,
+        sudo=True,
+        when=is_supported,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Provision LXD (the snap + ``lxd init --auto``, plus the EPEL snapd
-        # bring-up on RedHat) on the Ubuntu and RedHat hosts before anything
-        # below reads or mutates LXD state, so the example runs even on a host
-        # where LXD was never installed (see provision_lxd.py).
-        print("\n== Provisioning LXD (provision_lxd.py) ==")
-        await provision_lxd(inventory)
+        if args.check:
+            # Read-only preview: dry-plan the image cache and report any eligible
+            # host where ubuntu/24.04 is not cached; otherwise take the LxdImages
+            # snapshot and print the alias plan without applying either deploy.
+            print("\n== Check (read-only): probing the example image ==")
+            cache_plans, _, hosts = await run(inventory, cache_image, dry=True)
+            print("\n== Image cache plan (prepare phase, --dry) ==")
+            print(format_plan(cache_plans))
+            missing = [
+                host_name
+                for host_name, host_plans in cache_plans.items()
+                if any(planned.changed for planned in host_plans)
+            ]
+            if missing:
+                for host in hosts:
+                    await host.aclose()
+                print(
+                    "\nExample image ubuntu/24.04 is not present on "
+                    + ", ".join(missing)
+                    + "; skipping the guarded plan "
+                    "(run without --check to create it)."
+                )
+                return
+            lxd_hosts = [host for host in hosts if is_supported(host)]
+            try:
+                snapshot = await gather_fact(lxd_hosts, lxd.LxdImages)
+            finally:
+                for host in hosts:
+                    await host.aclose()
+            fingerprints: dict[str, str] = {}
+            for name, images in snapshot.items():
+                entry = next(
+                    (
+                        image
+                        for image in images
+                        if any(
+                            alias.get("name") == CACHED_IMAGE
+                            for alias in image.get("aliases") or []
+                        )
+                    ),
+                    None,
+                )
+                assert entry is not None, (
+                    f"{name}: run 1 left no image aliased {CACHED_IMAGE!r}"
+                )
+                fingerprints[name] = entry["fingerprint"]
+            print("\n== Post-cache snapshot (LxdImages) ==")
+            for name, fingerprint in fingerprints.items():
+                print(f"{name}: {CACHED_IMAGE} -> {fingerprint}")
+            alias_deploy = build_alias_image(fingerprints)
+            plans, _, _hosts = await run(inventory, alias_deploy, dry=True)
+            print("\n== Deploy 2 plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+            return
 
-        # Run 1: prepare + apply the image cache. Its apply-phase join is
-        # the barrier guaranteeing every host finished before the snapshot
-        # below. The when=is_supported guard skips the hosts without LXD.
-        plans, report, hosts = await run(inventory, cache_image)
-        print("\n== Deploy 1: cache the image ==")
-        print(format_plan(plans))
-        assert report is not None
-        print(format_log(report))
-
-        # The snapshot: one concurrent read of the real post-cache image
-        # store, keyed by host name. gather_fact has no ``when`` parameter,
-        # so the is_supported predicate filters the host list before the
-        # fan-out -- the LxdImages read would fail on hosts without lxc.
-        # run closed these hosts, but connect is lazy, so gather_fact
-        # re-opens the eligible ones; close them all again when done.
-        lxd_hosts = [host for host in hosts if is_supported(host)]
+        ok = False
         try:
-            snapshot = await gather_fact(lxd_hosts, lxd.LxdImages)
+            # Run 1: prepare + apply the image cache. Its apply-phase join is
+            # the barrier guaranteeing every host finished before the snapshot
+            # below. The when=is_supported guard skips the hosts without LXD.
+            plans, report, hosts = await run(inventory, cache_image)
+            print("\n== Deploy 1: cache the image ==")
+            print(format_plan(plans))
+            assert report is not None
+            print(format_log(report))
+
+            # The snapshot: one concurrent read of the real post-cache image
+            # store, keyed by host name. gather_fact has no ``when`` parameter,
+            # so the is_supported predicate filters the host list before the
+            # fan-out -- the LxdImages read would fail on hosts without lxc.
+            # run closed these hosts, but connect is lazy, so gather_fact
+            # re-opens the eligible ones; close them all again when done.
+            lxd_hosts = [host for host in hosts if is_supported(host)]
+            try:
+                snapshot = await gather_fact(lxd_hosts, lxd.LxdImages)
+            finally:
+                for host in hosts:
+                    await host.aclose()
+
+            # Freeze the fingerprint of the image run 1 guaranteed: the entry
+            # carrying the CACHED_IMAGE alias. A plain str per host -- hashable
+            # and value-comparable, so both phases build identical requests.
+            fingerprints: dict[str, str] = {}
+            for name, images in snapshot.items():
+                entry = next(
+                    (
+                        image
+                        for image in images
+                        if any(
+                            alias.get("name") == CACHED_IMAGE
+                            for alias in image.get("aliases") or []
+                        )
+                    ),
+                    None,
+                )
+                assert entry is not None, (
+                    f"{name}: run 1 left no image aliased {CACHED_IMAGE!r}"
+                )
+                fingerprints[name] = entry["fingerprint"]
+            print("\n== Post-cache snapshot (LxdImages) ==")
+            for name, fingerprint in fingerprints.items():
+                print(f"{name}: {CACHED_IMAGE} -> {fingerprint}")
+
+            # Build deploy 2 ONCE, before either of its phases: both the dry
+            # run and the real run use the very same callable closing over the
+            # same frozen dict -- determinism by construction.
+            alias_deploy = build_alias_image(fingerprints)
+
+            # --dry for deploy 2: the plan is honest because the fingerprint
+            # consults the post-cache snapshot, not pre-deployment state.
+            plans, _, _hosts = await run(inventory, alias_deploy, dry=True)
+            print("\n== Deploy 2 plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+
+            # Real run 2: point the alias at the cached image, twice.
+            plans, report, _hosts = await run(inventory, alias_deploy)
+            print("\n== Deploy 2 run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
         finally:
-            for host in hosts:
-                await host.aclose()
-
-        # Freeze the fingerprint of the image run 1 guaranteed: the entry
-        # carrying the CACHED_IMAGE alias. A plain str per host -- hashable
-        # and value-comparable, so both phases build identical requests.
-        fingerprints: dict[str, str] = {}
-        for name, images in snapshot.items():
-            entry = next(
-                (
-                    image
-                    for image in images
-                    if any(
-                        alias.get("name") == CACHED_IMAGE
-                        for alias in image.get("aliases") or []
-                    )
-                ),
-                None,
-            )
-            assert entry is not None, (
-                f"{name}: run 1 left no image aliased {CACHED_IMAGE!r}"
-            )
-            fingerprints[name] = entry["fingerprint"]
-        print("\n== Post-cache snapshot (LxdImages) ==")
-        for name, fingerprint in fingerprints.items():
-            print(f"{name}: {CACHED_IMAGE} -> {fingerprint}")
-
-        # Build deploy 2 ONCE, before either of its phases: both the dry
-        # run and the real run use the very same callable closing over the
-        # same frozen dict -- determinism by construction.
-        alias_deploy = build_alias_image(fingerprints)
-
-        # --dry for deploy 2: the plan is honest because the fingerprint
-        # consults the post-cache snapshot, not pre-deployment state.
-        plans, _, _hosts = await run(inventory, alias_deploy, dry=True)
-        print("\n== Deploy 2 plan (prepare phase, --dry) ==")
-        print(format_plan(plans))
-
-        # Real run 2: point the alias at the cached image, twice.
-        plans, report, _hosts = await run(inventory, alias_deploy)
-        print("\n== Deploy 2 run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+            # Remove this example's artifacts after both success and failure; a
+            # cleanup error must not replace the apply failure, but exits
+            # non-zero after a successful apply.
+            print("\n== Cleaning up example artifacts ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

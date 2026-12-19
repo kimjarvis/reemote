@@ -22,9 +22,10 @@ reading `Ip6tablesPersistence`, and `iptables_iptables_rules_password_sudo.py`
 reading `IptablesRules` through an attached `privilege` section, all over
 `gather_fact`) are not rendered
 here — they read a single fact, and the facts themselves are documented on
-the [`iptables` module page](../../modules/iptables.md). Like the dnf
-examples they read the shared project-root `inventory.json`, but they gather
-on the **guarded** hosts only: every script applies the `is_iptables_host`
+the [`iptables` module page](../../modules/iptables.md). They read the
+inventory file named by `--inventory` (for example `--inventory inventory.json`,
+validated up front with `validate_inventory`), but they gather on the
+**guarded** hosts only: every script applies the `is_iptables_host`
 predicate (`host.family in ("Ubuntu", "RedHat")`) to the materialized host
 list before the `gather_fact` fan-out — `gather_fact` takes no `when`
 parameter of its own, so filtering the list is the direct equivalent of
@@ -35,13 +36,8 @@ predicate kept (one elevated, read-only `ipset list -n`) and filters the
 gather with `supports_ipsets`, so its skip line names the Alpine host *and*
 any host whose kernel refuses `ipset`. The iptables
 module drives netfilter and the `Alpine` family ships none, so no Alpine
-host is connected, probed or printed by any of them. Because the
-`iptables`/`ipset` binaries are not installed on every supported host, each
-script first awaits the sibling `provision_iptables.py` helper, which
-installs the two packages through the family's own manager (`apt` on
-Ubuntu, `dnf` on RedHat) under `sudo`, idempotently, before any fact is
-read; the helper has no Alpine provisioner either, so it contacts no Alpine
-host. The root-reading facts are two-tier (the module's privilege note): a
+host is connected, probed or printed by any of them. The root-reading facts
+are two-tier (the module's privilege note): a
 login-user command, a passwordless `sudo -n` retry, then — when the probe
 is *denied*, recognised by an error signature and never by empty output (an
 empty ruleset is real state) — an elevated re-read through the inventory's
@@ -67,42 +63,60 @@ compat path: rules EL 9 accepted. The scripts below answer that in one of two
 ways: they either restrict themselves to a rule shape every version accepts
 (a protocol/port/source match, `limit`, which needs no module) or they probe
 the host control-side and skip an unsupported one cleanly. Name your own
-netfilter-capable machines in `inventory.json` in your working directory
-before executing.
+netfilter-capable machines in the inventory file passed with `--inventory`
+(e.g. `inventory.json`) before executing.
 
-The nine operation scripts below no longer open with an inline
-`dnf.packages` install: like the fact scripts they await the sibling
-`provision_iptables.py` helper (installing `iptables`, plus `ipset` where
-the script manages sets) before the deploy runs, so the tools are present
-on both families and the exit-masked iptables facts read cleanly in the
-prepare phase. Every request carries `when=is_iptables_host`, the same
+The provisioning helper (`provision_iptables.py`) is not rendered here — it is
+the standalone prerequisite and teardown program, not a per-fact
+demonstration. It is run separately from the examples with a required inventory
+file (`--inventory`, `-i`, help "inventory file", no default) and a boolean
+desired state (`--present`, `-p`): `--present True` (also `-p=True`) provisions
+iptables and ipset on the Ubuntu and RedHat hosts through the family's own
+manager (`apt` on Ubuntu, `dnf` on RedHat) under `sudo`, idempotently; it
+contacts no Alpine host (netfilter is absent there and the helper has no Alpine
+provisioner). `--present False` (also `-p=False`) removes `ipset` on both
+families and deliberately keeps `iptables`. The base-image rule it follows is
+per image, not per family — the question is whether the package was there
+before the directory ran — and every demo image ships the `iptables` deb or RPM
+(a freshly initialised Ubuntu host answers `/usr/sbin/iptables` present and
+`ipset` absent, exactly the gap the provisioner records), so the `iptables`
+half of provisioning is a fact-gated no-op on a converged host and purging it
+would leave the host *below* its pre-sweep state. It would also break other
+directories that never install it: podman's netavark selects the iptables
+firewall driver — 1.4.0, Ubuntu 24.04's packaged version, does — and a
+container then fails network setup with `netavark: No such file or directory`,
+while the firewalld examples and `examples/roles/firewall.py` shell the client
+out directly. The scripts below assume iptables and ipset are already present
+on their hosts and do not provision them themselves; they only import utility
+functions such as `inventory_parser()` from the helper. Most examples remove
+the host changes they make in a cleanup pass — a created chain or rule, a
+written snapshot file, a created ipset — while `iptables_zero.py` resets
+counters that cannot be restored.
+
+The nine operation scripts below open directly with their operation: like the
+fact scripts they assume the tools are present on both families (run
+`provision_iptables.py --inventory inventory.json --present True` first), so
+the exit-masked iptables facts read cleanly in the prepare phase. Every
+request carries `when=is_iptables_host`, the same
 module-level predicate the fact scripts filter on: it reads only the static
 `host.family`, passes on the `Ubuntu` and `RedHat` hosts and fails on the
 netfilter-less `Alpine` one, whose slot the driver reports as
 `[skipped: when guard is_iptables_host]` and never materializes — no fact
 is read there and no command is sent. Both families elevate with `sudo`
-(CAP_NET_ADMIN). The two version-fact scripts
-(`iptables_iptables_version.py`, `iptables_ip6tables_version.py`) read an
-*unmasked* `--version` banner, so they too provision first
-(the `iptables` package provides both family binaries).
+(CAP_NET_ADMIN). Every operation script also takes `--check` (`-c`), which
+prints the dry prepare-phase plan and stops without making any host change,
+and otherwise runs a cleanup pass in a `finally` that undoes its own host
+changes (restoring a backup where the change was destructive). A cleanup
+failure is printed on its own and never masks the deploy's error. The two
+version-fact scripts (`iptables_iptables_version.py`,
+`iptables_ip6tables_version.py`) read an *unmasked* `--version` banner, so
+they too assume a provisioned `iptables` (the package provides both family
+binaries).
 Note that on the RedHat demo hosts SELinux confines sudo to `staff_t`,
 which blocks the kernel netlink socket (`/run/xtables.lock`) and `/etc`
 writes: the operation scripts are correct but need an unconfined sudo
 domain (or permissive SELinux) to apply, while the version facts only read
 `--version` and pass as-is.
-
-The directory's `deprovision_iptables.py` teardown removes `ipset` on both families
-and deliberately keeps `iptables`. The base-image rule it follows is per image, not
-per family — the question is whether the package was there before the directory
-ran — and every demo image ships the `iptables` deb or RPM (a freshly initialised
-Ubuntu host answers `/usr/sbin/iptables` present and `ipset` absent, exactly the
-gap the provisioner records), so the `iptables` half of provisioning is a fact-gated
-no-op on a converged host and purging it would leave the host *below* its
-pre-sweep state. It would also break other directories that never install it:
-podman's netavark selects the iptables firewall driver — 1.4.0, Ubuntu 24.04's
-packaged version, does — and a container then fails network setup with
-`netavark: No such file or directory`, while the firewalld examples and
-`examples/roles/firewall.py` shell the client out directly.
 
 ## Creating a custom chain
 
@@ -116,7 +130,9 @@ second a guaranteed no-op in the apply phase, because the first `-N` is
 visible to it through the fresh per-step fact cache; in the prepare phase,
 where nothing is sent, both plan as changes). An unreferenced user chain
 changes no packet flow, so the script is safe to run live. Every request is
-`sudo`-elevated (CAP_NET_ADMIN) and carries `when=is_iptables_host`.
+`sudo`-elevated (CAP_NET_ADMIN) and carries `when=is_iptables_host`. The
+cleanup pass deletes the `LOG_DROP` chain again (`present=False`), and
+`--check` stops after the dry plan.
 
 ::: iptables_chain
     options:
@@ -134,7 +150,9 @@ deliberately left alone, because dropping INPUT without first allowing SSH
 would lock the deploy out of its own hosts. **Compile-checked by the test
 suite, not executed against the shared demo hosts**: changing a live
 firewall's default policy is an operator decision. Every request is
-`sudo`-elevated and carries `when=is_iptables_host`.
+`sudo`-elevated and carries `when=is_iptables_host`. The cleanup pass
+restores the `FORWARD` policy to `ACCEPT` (the script assumes the host's
+prior policy was `ACCEPT`), and `--check` stops after the dry plan.
 
 ::: iptables_policy
     options:
@@ -165,7 +183,8 @@ abbreviated form `iptables-save` echoes on both, because the round trip
 compares literally. Tuple arguments keep every request hashable. Adding an
 ACCEPT rule only widens what is allowed, so the script is safe to run
 live. Every request is `sudo`-elevated and carries
-`when=is_iptables_host`.
+`when=is_iptables_host`. The cleanup pass removes the rate-limited SSH rule
+again (`present=False`), and `--check` stops after the dry plan.
 
 ::: iptables_rule
     options:
@@ -192,14 +211,16 @@ module and rejects `--icmp-type`/`--icmpv6-type` matches with exit 4, while
 a bare `-p icmp` rule neither demonstrates the round trip nor converges
 (`iptables-save` omits the `-m` token its definition carries). Whether the
 module is there is a property of the running kernel, not of the
-distribution name, so `main` probes it rather than assume it: one elevated,
-self-cleaning `gather_action` + `Shell` — the `dnf_module` stream probe's
-shape — appends the two typed rules to scratch chains and deletes both
-again, and only the hosts whose append succeeded are admitted. Adding ACCEPT
+distribution name, so `main` probes it rather than assume it: it reads each
+RedHat host's `/etc/os-release` control-side — one read-only `gather_action`
++ `Shell` — and admits only hosts whose distribution major is below 10
+(plus every Ubuntu host). Adding ACCEPT
 rules only widens what is allowed, so the script is safe to run live. Every
 request is `sudo`-elevated and carries `when=supports_icmp_matchers`: a host
 the probe declined — like the Alpine host, which has no netfilter — renders
-every step as a clean skip and exits 0.
+every step as a clean skip and exits 0. The cleanup pass removes the IPv4
+echo-request rule and the six IPv6 rules again (`present=False`), and
+`--check` stops after the dry plan.
 
 ::: iptables_rule_icmp
     options:
@@ -222,7 +243,8 @@ every target version accepts.
 **Compile-checked by the test suite, not executed against the shared demo
 hosts**: even a chain-scoped flush is a firewall mutation an operator
 should opt into. Every request is `sudo`-elevated and carries
-`when=is_iptables_host`.
+`when=is_iptables_host`. The cleanup pass deletes the `REEMOTE_DEMO` chain
+again (`present=False`), and `--check` stops after the dry plan.
 
 ::: iptables_flush
     options:
@@ -240,7 +262,10 @@ operations, the second request is *not* a no-op. The audit workflow is:
 gather `IptablesRulesOrdered` (exact `-x` counters), zero, let traffic flow,
 gather again. Zeroing never touches the rule set, so the script is safe to
 run live and the Persistence facts stay synced across it. Every request is
-`sudo`-elevated and carries `when=is_iptables_host`.
+`sudo`-elevated and carries `when=is_iptables_host`. Zeroing counters is
+genuinely irreversible — the prior packet/byte totals are not snapshotted
+and cannot be put back — so the script deliberately has no cleanup pass;
+`--check` still stops after the dry plan.
 
 ::: iptables_zero
     options:
@@ -264,7 +289,10 @@ descriptor wraps the redirect in `sh -c` so the elevated `sudo` covers the
 write itself; every request — the snapshot directory op included — carries
 `when=is_iptables_host`. Run the save
 *after* the rule operations that should survive the reboot. Reloading at
-boot is the distro service's job, not this operation's.
+boot is the distro service's job, not this operation's. The cleanup pass
+removes the persisted snapshot file again (`files.file present=False`),
+leaving the snapshot's parent directory in place, and `--check` stops after
+the dry plan.
 
 ::: iptables_save
     options:
@@ -288,7 +316,11 @@ hosts**: a default `noflush=False` restore replaces the entire live rule
 set (the snapshot keeps INPUT permissive and SSH explicitly allowed, but
 replacing a production firewall is always an operator decision). The upload
 and both restores carry `when=is_iptables_host`, so an Alpine host receives
-no snapshot file and no rule change either.
+no snapshot file and no rule change either. Because the restore replaces the
+whole live ruleset, `main` first snapshots the live rules to
+`/tmp/reemote-rules-backup.v4` with `iptables.save`, and the cleanup pass
+reloads that backup with `iptables.restore` and removes both `/tmp` files.
+`--check` prints the dry plan and stops without backing up or restoring.
 
 ::: iptables_restore
     options:
@@ -316,6 +348,8 @@ probes each Ubuntu and RedHat host with one read-only elevated
 answered. Every request is `sudo`-elevated and carries
 `when=supports_ipsets`, so a host whose kernel refused the probe — like the
 Alpine host, which is never contacted at all — skips every step and exits 0.
+The cleanup pass destroys the `blacklist` set again (`present=False` with no
+entries), and `--check` stops after the dry plan.
 
 ::: iptables_ipset
     options:

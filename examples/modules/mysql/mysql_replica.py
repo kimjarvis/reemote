@@ -6,11 +6,11 @@
 This is a *usage* example, not part of the library. It drives reemote's
 wave execution model end to end over a **real SSH transport** (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by the required ``-i``/``--inventory`` argument (e.g.
+   ``inventory.json``) and parse it as JSON -- an inventory is just a list of
+   dictionaries, which is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError`` naming
+   the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects. Every request is flagged ``sudo=True``, so the ``mysql``
    client rides under root and connects through unix-socket
@@ -20,7 +20,8 @@ wave execution model end to end over a **real SSH transport** (asyncssh):
 3. Drive the deploy with ``run_waves``: each request is planned and applied
    in the same step, before the next one is pulled, so a later request reads
    the state an earlier request of the *same* deploy created. The dry pass
-   plans one wave and stops at the first barrier.
+   plans one wave and stops at the first barrier (``--check`` stops after the
+   dry preview).
 
 ``mysql.replica`` is a reemote-original operation scoped to
 START/STOP/RESET REPLICA (MySQL 8.0.22+ syntax). ``CHANGE REPLICATION
@@ -63,37 +64,48 @@ quietly for threads that are already started. On a replica whose source
 is genuinely reachable both threads read ``Yes`` and the second request
 plans as a true no-op with no command at all.
 
-**Host prerequisite.** This example needs a running MySQL server and
-nothing else: it stages its own replication configuration through
-``mysql.sql`` and resets it again at the end, and it provisions the server it stages
-onto -- before its own logic it awaits ``provision_mysql`` from the sibling
-``provision_mysql.py``, which idempotently installs the ``mysql-server`` package (with
-the ``mysql`` client) and brings the database unit up on both MySQL families -- the RPM
-and its ``mysqld`` unit on RedHat, the deb and its ``mysql`` unit on Ubuntu, whose MySQL
-snap is gone; either way the ``sudo=True`` operations connect through the unix socket as
-root without a password.
-Fact reads ride the login user first and are re-read elevated with ``sudo`` when the
-server denies them (the ``FileContents`` fallback precedent), so the login OS user needs
-no MySQL account of its own. The source host is never contacted, so no second server
-and no replication account have to exist anywhere. Replace ``inventory.json`` in the
-current working directory with your own file of MySQL machines to run live.
+**Host prerequisite.** This example assumes a running MySQL server and nothing
+else and does not provision it: run the standalone sibling
+``provision_mysql.py`` first with ``--inventory inventory.json --present True``
+(the same script with ``--present False`` removes the server again). On Ubuntu
+it installs the ``mysql-server`` and ``mysql-client`` debs and starts
+``mysql.service``; on RedHat it installs ``mysql-server`` on EL9 or
+``mysql8.4-server`` on EL10 and starts ``mysqld.service``; on both it loads
+the ``auth_socket`` plugin where the server does not already have it. The demo
+Ubuntu host no longer runs the MySQL snap its earlier baseline assumed, so
+Ubuntu is provisioned through ``apt`` like RedHat through ``dnf``; a
+still-live snap's socket and port collide with the deb's daemon and has to be
+removed first. The ``sudo=True`` operations connect through the unix socket as
+root without a password, and ``auth_socket`` admits them on the RedHat hosts
+too. Fact reads ride the login user first and are re-read elevated with
+``sudo`` when the server denies them (the ``FileContents`` fallback
+precedent), so the login OS user needs no MySQL account of its own. The source
+host is never contacted, so no second server and no replication account have
+to exist anywhere. The inventory is read from the file named by
+``--inventory`` (e.g. ``inventory.json``); replace it with your own file of
+MySQL machines to run live.
 
 The first request carries ``when=is_mysql_host``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
 ``"family"`` key of the inventory entry -- and is a stable module-level function, so
 every pass reaches the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts in the ``"Alpine"`` family neither
-the commands nor the facts behind them run, and the tree and log render the step as
-``[skipped: when guard is_mysql_host]`` in its lockstep slot. Barriers have no ``when``
-parameter of their own, which is why the rest of the body sits behind a plain Python
-branch on the same predicate -- a host with no MySQL client must never reach the
-``MysqlReplication`` read, and an ineligible host finishes its stream right there. The
-inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+request without materializing it, so on hosts outside ``SUPPORTED_FAMILIES``
+(Ubuntu and RedHat) neither the commands nor the facts behind them run, and the
+tree and log render the step as ``[skipped: when guard is_mysql_host]`` in its
+lockstep slot. Barriers have no ``when`` parameter of their own, which is why the
+rest of the body sits behind a plain Python branch on the same predicate -- a host
+with no MySQL client must never reach the ``MysqlReplication`` read, and an
+ineligible host finishes its stream right there.
+
+Pass ``--check`` to stop after the dry-preview wave tree without applying
+anything: the apply run and its barrier are skipped in that mode. The deploy
+undoes its own host changes: the closing ``mysql.replica(reset=True)`` renders
+``STOP REPLICA; RESET REPLICA ALL`` and discards the demo channel, leaving only
+the provisioned server behind.
 
 Run it with::
 
-    uv run python examples/modules/mysql/mysql_replica.py
+    uv run python examples/modules/mysql/mysql_replica.py --inventory inventory.json
 """
 
 import asyncio
@@ -126,19 +138,23 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_mysql import provision_mysql
+from provision_mysql import SUPPORTED_FAMILIES, inventory_parser
 
 
 def is_mysql_host(host: Host) -> bool:
-    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
+    """``when`` guard: the host belongs to a supported MySQL OS family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so every pass reaches the same eligibility decision. The same function
-    guards the body's barrier, which takes no ``when`` of its own.
+    so every pass reaches the same eligibility decision. The Ubuntu and
+    RedHat demo hosts are the ones the standalone ``provision_mysql.py
+    --present True`` run installs and starts a server on before this example
+    runs (see the module docstring); ``host.family`` must be in
+    ``SUPPORTED_FAMILIES``, so any other family is skipped instead. The same
+    function guards the body's barrier, which takes no ``when`` of its own.
     """
-    return host.family in ("Ubuntu", "RedHat")
+    return host.family in SUPPORTED_FAMILIES
 
 
 # RFC 5737 documentation space: reserved, never routable, so the replica I/O
@@ -208,18 +224,16 @@ def deploy(host: Host) -> Generator[StageItem, Any]:
     )
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install and start the MySQL server the deploy talks to on both MySQL
-        # families before anything is planned, so the example runs against a
-        # real server there too (see provision_mysql.py).
-        print("\n== Provisioning MySQL (provision_mysql.py) ==")
-        await provision_mysql(inventory)
 
         # Dry preview: requests are planned (their facts still read over SSH,
         # read-only) but nothing is applied and no barrier runs, so the pass
@@ -227,6 +241,9 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())
+
+        if args.check:
+            return
 
         # Real run: every wave planned and applied in lockstep across hosts
         # over SSH, the source stage first so the replica reads see a channel.

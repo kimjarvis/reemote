@@ -7,16 +7,17 @@ This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
 (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by the required ``-i``/``--inventory`` argument (e.g.
+   ``inventory.json``) and parse it as JSON -- an inventory is just a list of
+   dictionaries, which is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError`` naming
+   the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects. Every request is flagged ``sudo=True``, so the ``lxc`` client
    talks to the LXD daemon socket as root -- no password travels through
    operation arguments, plans or logs.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 ``lxd.image`` reads the ``LxdImages`` fact and matches ``image`` by
 fingerprint OR alias: a cached image is a no-op, an absent one is copied
@@ -32,19 +33,20 @@ guaranteed no-op in the apply phase, because the first copy is visible to
 it through the fresh per-step fact cache (in the prepare phase, where
 nothing is sent, both plan as changes).
 
-LXD is *not* set up out of the box on either family -- Ubuntu ships it as a
-snap rather than a default install, and Enterprise Linux carries no ``lxd``
-RPM at all, so the RedHat half needs the EPEL ``snapd`` package first -- so
-this example provisions it itself before deploying: ``main`` first awaits
-``provision_lxd`` from the sibling ``provision_lxd.py``, which installs the
-``lxd`` snap with ``snap.package`` (pinned to the ``6/stable`` channel) on
-both families and runs ``lxd init --auto``. Every step is idempotent -- the
-installs on their package facts, the snapd bring-up on its own guards, the
-init on the daemon's already-configured checks -- so the example runs even on
-a host where LXD was never installed, and a re-run leaves an initialized
-daemon untouched. Provisioning also adds the login user to the ``lxd`` group,
-which the unprivileged fact reads need for daemon-socket access; the
-operations themselves ride ``sudo=True`` and need no group membership.
+**Host prerequisite.** This example assumes LXD is already provisioned on the
+hosts and does not provision it: run the standalone sibling
+``provision_lxd.py`` first with ``--inventory inventory.json --present True``
+(the same script with ``--present False`` removes the snap and returns the
+hosts to their pre-provision state). On Ubuntu and RedHat it installs the
+``lxd`` snap (pinned to the ``6/stable`` channel), enables EPEL ``snapd`` and
+its ``/usr/sbin`` wrappers on RedHat, runs ``lxd init --auto`` and adds the
+login user to the ``lxd`` group. The example only imports utility functions
+such as ``inventory_parser`` from that script.
+
+The example removes the cached ``ubuntu/24.04`` image again with ``present=False``
+in a ``finally`` cleanup deploy after the main deploy -- skipped under
+``--check`` -- so a run restores the host. A cleanup failure does not mask an
+apply failure, and exits non-zero after a successful apply.
 
 Every request carries ``when=is_supported``, the declarative eligibility guard: the
 predicate composes the ``"Ubuntu"`` and ``"RedHat"`` single-family guards, reading only
@@ -53,12 +55,12 @@ entry -- and stays a stable module-level function, so the prepare and apply phas
 the same skip decision. The driver skips a rejected request without materializing it, so on
 hosts outside those two families neither the commands nor the facts behind them run,
 and plan and log render the step as ``[skipped: when guard is_supported]`` in its
-lockstep slot. The inventory is read from ``inventory.json`` in the current working
-directory; edit it there to target your machines.
+lockstep slot. The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); replace it with your own file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/lxd/lxd_image.py
+    uv run python examples/modules/lxd/lxd_image.py --inventory inventory.json
 """
 
 import asyncio
@@ -88,7 +90,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_lxd import provision_lxd
+from provision_lxd import inventory_parser
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -153,32 +155,63 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the cached ubuntu/24.04 image after the main deploy.
 
-        # Provision LXD (the snap + ``lxd init --auto``, plus the EPEL snapd
-        # bring-up on RedHat) on the Ubuntu and RedHat hosts before anything
-        # below reads or mutates LXD state, so the example runs even on a host
-        # where LXD was never installed (see provision_lxd.py).
-        print("\n== Provisioning LXD (provision_lxd.py) ==")
-        await provision_lxd(inventory)
+    ``present=False`` deletes the cached image and its alias, restoring the host
+    to its pre-example state; the request carries ``sudo=True`` and the same
+    ``when=is_supported`` guard as the deploy.
+    """
+    yield op(
+        lxd.image,
+        name="Remove the cached ubuntu/24.04 image",
+        image="ubuntu/24.04",
+        present=False,
+        sudo=True,
+        when=is_supported,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
         # that mutates a host is sent.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
-        print("== Plan (prepare phase, --dry) ==")
+        print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove this example's artifacts after both success and failure; a
+            # cleanup error must not replace the apply failure, but exits
+            # non-zero after a successful apply.
+            print("\n== Cleaning up example artifacts ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

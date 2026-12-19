@@ -379,10 +379,25 @@ sub-directory. Pick a page from the navigation, or start from this table:
     the setup read-only and stop after the plan, and every script that stages a
     disposable project cleans it up in a `finally` cleanup deploy, so the
     deploy, gather and cleanup run on all three families), the
-    [`mysql` examples](examples/modules/mysql.md) on `is_mysql_host` (Ubuntu and
-    RedHat: their provisioning helper installs the distro `mysql-server`
-    package and brings the daemon up — `mysql` on Ubuntu, `mysqld` on RedHat —
-    then ensures the `shop` fixture schema, so the `alpine` host is skipped), the
+    [`mysql` examples](examples/modules/mysql.md) on `is_mysql_host`
+    (Ubuntu and RedHat, from `SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")` in
+    their standalone `provision_mysql.py`: `--inventory inventory.json --present
+    True` installs and starts the server — the `mysql-server` and `mysql-client`
+    debs with `mysql.service` on Ubuntu; `mysql-server` on EL9 or
+    `mysql8.4-server` on EL10 (with its client) plus `mysqld.service` on RedHat —
+    loading the `auth_socket` plugin where absent, while `--present False` stops
+    and disables the service and removes the installed packages — so the `alpine`
+    host is skipped). The examples read the inventory file named by `--inventory`
+    (for example `inventory.json`, validated up front with `validate_inventory`),
+    assume the server is present, only import utility functions from the helper
+    and undo their own changes: the nine plain fact scripts are read-only with no
+    `--check` or cleanup, the four fixture-reading facts bootstrap the `shop`
+    database/`orders` table or the `shop_app@localhost` account before the gather
+    and drop them in a `finally` cleanup deploy, and the fourteen operation/wave
+    scripts take `--check` to stop after the dry plan and undo their own
+    artifacts in a `finally` cleanup deploy (or inline drops; `mysql_plugin.py`
+    leaves the `auth_socket` plugin in place as supporting server capability)
+    while leaving the provisioned server behind), the
     [`postgresql` examples](examples/modules/postgresql.md) on `is_postgresql_host`
     (all three families, from `SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")`
     in their standalone `provision_postgresql.py`: `--inventory inventory.json
@@ -408,10 +423,23 @@ sub-directory. Pick a page from the navigation, or start from this table:
     deploy (with `present=False` operations or cleanup SQL) while leaving the
     provisioned server behind), the
     [`lxd` examples](examples/modules/lxd.md) on `is_supported` (Ubuntu and
-    RedHat: their provisioning helper installs the same `lxd` snap on both —
-    Enterprise Linux carries no `lxd` RPM, so the RedHat hosts get `snapd` from
-    EPEL and the snap's `/usr/sbin` wrappers first — runs `lxd init --auto` and
-    adds the login user to the `lxd` group, so the `alpine` host is skipped), the
+    RedHat, from `SUPPORTED_FAMILIES`): their standalone `provision_lxd.py
+    --inventory inventory.json --present True` installs the same `lxd` snap
+    (pinned to `6/stable`) on both families, runs `lxd init --auto` and adds the
+    login user to the `lxd` group — Enterprise Linux carries no `lxd` RPM, so
+    the RedHat hosts first install `epel-release` and `snapd` from EPEL, enable
+    the snapd units, link `/snap` and add the `/usr/sbin/lxc` and `/usr/sbin/lxd`
+    wrappers — while `--present False` un-sets the group, removes the snap and
+    tears the RedHat snapd stack back down; the `alpine` host is skipped. The
+    examples read the inventory file named by `--inventory` (for example
+    `inventory.json`, validated up front with `validate_inventory`), assume LXD
+    is present, only import utility functions from the helper and undo their own
+    changes: the sixteen read-only fact scripts have no `--check` or cleanup, the
+    fourteen operation scripts take `--check` to stop after the dry plan and
+    remove their own artifacts in a `finally` cleanup deploy — the
+    instance-dependent examples bootstrap and remove the `web1` instance or the
+    `fast` pool, probing that setup read-only under `--check` — and
+    `lxd_operation.py` is stateless), the
     `gem` examples carry no family guard at
     all (their standalone `provision_gem.py --inventory inventory.json
     --present True` installs the family's own RubyGems package on every host —
@@ -757,16 +785,27 @@ sub-directory. Pick a page from the navigation, or start from this table:
     and review the plan before forcing rotation,
     the
     [`lxc` examples](examples/modules/lxc.md) on `is_lxc_host` (Ubuntu and
-    RedHat: their shared `provision_lxc.py` installs the liblxc tools — the
-    `lxc`/`lxc-templates` deb, or the EPEL RPM pair plus the `dnsmasq` that serves
-    the bridge's DHCP — brings up the `lxcbr0` bridge the default container
-    config names, and creates and starts the `web-01` the scripts operate on, so
-    the `alpine` host is skipped: its demo kernel ships no `bridge` module for a
-    container to start into. Within the two families a read-only
-    `modprobe iptable_nat && modprobe xt_MASQUERADE` runs before any install, so
-    an EL10 altarch kernel that cannot carry the bridge is set aside and printed
-    as skipped rather than failing every step after it. Container operations
-    apply for real after the dry pass, so review the plan before running them),
+    RedHat, from `SUPPORTED_FAMILIES`: their standalone `provision_lxc.py
+    --inventory inventory.json --present True` installs the liblxc tools — the
+    `lxc` and `lxc-templates` debs on Ubuntu, or the EPEL RPM pair plus the
+    `dnsmasq` that serves the bridge's DHCP on RedHat — brings up the `lxc-net`
+    service and its `lxcbr0` bridge the default container config names, and
+    creates and starts the shared `web-01` fixture the scripts operate on, while
+    `--present False` destroys `web-01` and its snapshots, stops and disables
+    `lxc-net` and removes the packages again; the `alpine` host is skipped
+    because its demo kernel ships no `bridge` module for a container to start
+    into. Within the two families a read-only `modprobe iptable_nat && modprobe
+    xt_MASQUERADE` runs before any install, so an EL10 altarch kernel that cannot
+    carry the bridge is set aside through `blocked_hosts`/`drop_blocked` and
+    printed as skipped rather than failing every step after it. The examples read
+    the inventory file named by `--inventory` (for example `inventory.json`),
+    validate it up front with `validate_inventory`, assume LXC and `web-01` are
+    present, only import utility functions and constants from the helper and undo
+    their own changes — removing the demo `lxc.environment` entry from `web-01`,
+    keeping or returning it to running, and deleting the snapshots the snapshot
+    example creates — with `--check` stopping after the dry plan on the operation
+    examples. Container operations apply for real after the dry pass, so review
+    the plan before running them),
     the
     `docker_compose_v2` examples support all three families — `Ubuntu`, `RedHat`
     and `Alpine` — and share the standalone `provision_docker_compose_v2.py

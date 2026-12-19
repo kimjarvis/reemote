@@ -68,11 +68,6 @@ norecursedirs = ["wt-*", ".venv", "site", "dist"]
 requires = ["uv_build>=0.9.22,<0.10.0"]
 build-backend = "uv_build"
 
-[tool.uv.build-backend]
-# The wave packages live beside the library in src/waves and ship in the same
-# distribution, so list both top-level modules explicitly.
-module-name = ["reemote", "waves"]
-
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",

@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It reads a single
 **fact** directly over the *real SSH transport* (asyncssh) instead of
 driving the two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by the required ``-i``/``--inventory`` argument (e.g.
+   ``inventory.json``) and parse it as JSON -- an inventory is just a list of
+   dictionaries, which is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError`` naming
+   the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -34,34 +34,32 @@ the ``lxd`` group). The document carries the runtime status (Running,
 Stopped, Frozen), PID, memory usage and network interfaces -- the state
 the ``lxd.instance_state`` operation checks before driving a lifecycle
 verb. The read is guarded (``2>/dev/null || true``): a missing instance
-reads as ``None`` rather than failing the gather. Create the target with
-``lxd_instance.py`` first, or pass another ``instance`` (and
-``project``/``remote``) to ``gather_fact``.
+reads as ``None`` rather than failing the gather. The sibling ``lxd_instance.py``
+example bootstraps and removes the ``web1`` target, or pass another ``instance``
+(and ``project``/``remote``) to ``gather_fact``.
 
 Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
 async and driven by ``asyncio.run``.
 
-LXD is *not* set up out of the box on either family -- Ubuntu ships it as a
-snap rather than a default install, and Enterprise Linux carries no ``lxd``
-RPM at all, so the RedHat half needs the EPEL ``snapd`` package first -- so
-this example provisions it itself before gathering: ``main`` first awaits
-``provision_lxd`` from the sibling ``provision_lxd.py``, which installs the
-``lxd`` snap with ``snap.package`` (pinned to the ``6/stable`` channel) on
-both families and runs ``lxd init --auto``. Every step is idempotent -- the
-installs on their package facts, the snapd bring-up on its own guards, the
-init on the daemon's already-configured checks -- so the fact reads even on a
-host where LXD was never installed, and a re-run leaves an initialized daemon
-untouched. Socket access for the gather is covered too: provisioning adds the
-login user to the ``lxd`` group, and every run opens a fresh SSH session,
-which picks the new membership up.
+**Host prerequisite.** The fact examples assume LXD is already provisioned on
+the hosts and do not provision it: run the standalone sibling
+``provision_lxd.py`` first with ``--inventory inventory.json --present True``
+(the same script with ``--present False`` removes the snap and returns the
+hosts to their pre-provision state). On Ubuntu and RedHat it installs the
+``lxd`` snap (pinned to the ``6/stable`` channel), enables EPEL ``snapd`` and
+its ``/usr/sbin`` wrappers on RedHat, runs ``lxd init --auto`` and adds the
+login user to the ``lxd`` group. Socket access for the gather is covered by
+that group membership, and every run opens a fresh SSH session, which picks
+it up. This example only imports the ``inventory_parser`` utility from that
+script and makes no host changes, so there is nothing to undo.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); replace it with your own file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/lxd/lxd_lxd_instance_state.py
+    uv run python examples/modules/lxd/lxd_lxd_instance_state.py --inventory inventory.json
 """
 
 import asyncio
@@ -86,7 +84,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_lxd import provision_lxd
+from provision_lxd import inventory_parser
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -124,20 +122,15 @@ def is_supported(host: Host) -> bool:
     return is_ubuntu(host) or is_redhat(host)
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Provision LXD (the snap + ``lxd init --auto``, plus the EPEL snapd
-        # bring-up on RedHat) on the Ubuntu and RedHat hosts before the fact is
-        # gathered, so the example reads even on a host where LXD was never
-        # installed (see provision_lxd.py).
-        print("\n== Provisioning LXD (provision_lxd.py) ==")
-        await provision_lxd(inventory)
 
         # Materialize every inventory entry up front, then guard the gather
         # below -- a skipped host never reaches the fan-out at all.
@@ -172,10 +165,8 @@ async def main() -> None:
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports an unreachable host, a failed fact command or a
         # rejected sudo credential as a typed error whose message already names
-        # the host. A CommandError here means the connection broke or
-        # provisioning's ``lxd init --auto`` failed; PrivilegeError means an
-        # elevated provisioning step was rejected. Print that message -- no
-        # traceback -- and exit non-zero so the failure stays script-visible.
+        # the host. Print that message -- no traceback -- and exit non-zero so
+        # the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

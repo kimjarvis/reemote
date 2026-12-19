@@ -77,18 +77,23 @@ container, not the host-side reemote privilege meta-parameter.
 
 The scripts under [`examples/modules/lxc/`](../examples/modules/lxc.md) gather
 every fact and exercise every operation through the public API. They read the
-shared `inventory.json`; operation scripts print a dry-run plan before applying.
-Classic LXC is not installed out of the box, so each script first awaits
-`provision_lxc` from the sibling `provision_lxc.py`: it installs the liblxc
-tools, brings up the `lxcbr0` bridge the default container config names, and
-creates and starts the `web-01` the scripts operate on, on the `"Ubuntu"` and
-`"RedHat"` families. Hosts in the `"Alpine"` family are skipped by each script's
-`is_lxc_host` guard, because that demo kernel ships no `bridge` module for a
-container to start into. The helper also asks the booted kernel before it
-installs anything — a read-only `modprobe iptable_nat && modprobe xt_MASQUERADE`,
-the modules `lxc-net` programs the bridge through — so an Enterprise Linux host
-whose kernel cannot carry `lxcbr0` (the EL10 altarch `_v2` build ships no `xt_*`
-module) is set aside and reported as skipped instead of failing every step that
-follows the install.
+inventory file named by `--inventory` (for example `inventory.json`), validate
+it up front, and assume the supporting software is present; operation scripts
+print a dry-run plan before applying and take `--check` to stop after the plan.
+Classic LXC is not installed out of the box, so run the standalone
+`provision_lxc.py --inventory inventory.json --present True` first: it installs
+the liblxc tools, brings up `lxc-net` and the `lxcbr0` bridge the default
+container config names, and creates and starts the shared `web-01` fixture the
+scripts operate on, on the `"Ubuntu"` and `"RedHat"` families
+(`SUPPORTED_FAMILIES`); `--present False` reverses all of it. Hosts in the
+`"Alpine"` family are skipped by each script's `is_lxc_host` guard, because that
+demo kernel ships no `bridge` module for a container to start into. The helper
+also asks the booted kernel before it installs anything — a read-only
+`modprobe iptable_nat && modprobe xt_MASQUERADE`, the modules `lxc-net` programs
+the bridge through — so an Enterprise Linux host whose kernel cannot carry
+`lxcbr0` (the EL10 altarch `_v2` build ships no `xt_*` module) is set aside by
+`blocked_hosts`/`drop_blocked` and reported as skipped instead of failing every
+step that follows the install. The examples only import utility functions and
+constants from the helper and undo their own host changes in a cleanup pass.
 
 --->

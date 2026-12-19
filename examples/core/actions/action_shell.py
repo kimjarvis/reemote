@@ -40,14 +40,14 @@ re-connects and closes the hosts when it finishes, so no manual ``aclose`` is
 needed here.
 
 The example mutates nothing, so it has no cleanup pass and no ``--check``; it
-needs no supporting software either -- the directory's ``provision_actions.py``
-is a documented no-op.
+needs no supporting software either.
 
 Run it with::
 
     uv run python examples/core/actions/action_shell.py --inventory inventory.json
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -63,13 +63,25 @@ from reemote import (
     validate_inventory,
 )
 
-# The provisioning helper sits beside this script; add its directory to
-# sys.path so ``import provision_actions`` resolves whether the example is run
-# by path or imported by the offline example harness.
-_HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
-from provision_actions import inventory_parser
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser for this example's inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 
 def report(label: str, results: dict) -> None:

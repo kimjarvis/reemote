@@ -1,16 +1,31 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision a MySQL server on the Ubuntu and RedHat demo hosts before the mysql examples run.
+"""Provision or deprovision MySQL on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for every script under ``examples/modules/mysql/``: the
-reemote ``mysql`` module drives the ``mysql``/``mysqldump`` clients against a
-running server and deliberately does not install one, so on a host with no
-MySQL at all every fact read and every operation the examples send fails
-before doing anything (a bare ``mysql`` command exits 127, and the ``sudo``
-socket connections have no server to accept them). This module makes both
-halves of the shared inventory that the mysql examples run on runnable.
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``mysql`` namespace drives the ``mysql``/``mysqldump`` clients
+against a server that is already up and deliberately does not install one.
+Every fact read and every operation the examples send would fail on a host
+with no MySQL at all (a bare ``mysql`` command exits 127, and the ``sudo``
+socket connections have no server to accept them), so this script installs,
+starts and loads the authentication plugin on Ubuntu and RedHat hosts -- and
+removes them again on request.
+
+The other example scripts in this directory assume MySQL is already present on
+their hosts and do not call this script to install it; they only import
+utility functions such as :func:`inventory_parser` and
+:data:`SUPPORTED_FAMILIES` from here. Run this script separately to provision
+the hosts before the examples, or deprovision them afterwards.
+
+``--inventory`` (``-i``) is required and must name an existing inventory file.
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions
+MySQL; ``--present False`` (``-p False``, also accepted as ``-p=False``)
+uninstalls it and returns the hosts to their previous state. This script is
+responsible only for installing and uninstalling supporting software, not for
+undoing every change made by the example scripts. Each example bootstraps what
+it needs and undoes its own artifacts with a cleanup deploy.
 
 Provisioning is the reemote equivalent of five shell commands::
 
@@ -36,51 +51,52 @@ Either way a fresh install initializes the data directory on first start, and
 every mysql example's ``sudo=True`` request connects as the OS ``root`` through
 the unix socket without a password. The Enterprise Linux 10 RPM authenticates
 ``root@localhost`` with ``caching_sha2_password`` and does not register the
-``auth_socket`` plugin, so the fixture account below -- which authenticates
-through ``auth_socket`` -- is only creatable once that plugin is installed;
-:func:`ensure_mysql_fixture` installs it first.
+``auth_socket`` plugin, so the example accounts that authenticate through
+``auth_socket`` are only creatable once that plugin is installed;
+:func:`ensure_mysql_plugin` loads it as supporting server capability, after
+the install barrier.
 
-The Ubuntu half provisions through the distro deb: the demo host's MySQL snap is
-gone (no ``mysql``/``mysqldump`` on its PATH, no ``mysql`` entry in ``snap list``,
-no ``/var/run/mysqld``), so the earlier "the host already runs a snap server"
-prerequisite no longer holds and the helper installs what the examples need.
-Where a MySQL snap *is* present and running, its socket and port collide with the
-deb's daemon, so such a host must remove the snap before provisioning.
+The Ubuntu half provisions through the distro deb: the demo host's MySQL snap
+is gone (no ``mysql``/``mysqldump`` on its PATH, no ``mysql`` entry in
+``snap list``, no ``/var/run/mysqld``), so the earlier "the host already runs a
+snap server" prerequisite no longer holds and the helper installs what the
+examples need. Where a MySQL snap *is* present and running, its socket and
+port collide with the deb's daemon, so such a host must remove the snap before
+provisioning.
 
-The ``"Alpine"`` family stays absent from :data:`PROVISIONERS`: the mysql examples
-guard themselves to Ubuntu and RedHat (``is_mysql_host``), so an Alpine entry is
-never asked to run a ``mysql`` command and needs no server installed;
-``provision_mysql`` filters the inventory by ``family`` and contacts no host of a
-family it does not know.
+The ``"Alpine"`` family stays absent from :data:`SUPPORTED_FAMILIES`: the
+mysql examples guard themselves to Ubuntu and RedHat (``is_mysql_host``), so
+an Alpine entry is never asked to run a ``mysql`` command and needs no server
+installed; :func:`provision_mysql` filters the inventory by ``family`` and
+contacts no host of a family it does not know.
 
-After the server is up, :func:`ensure_mysql_fixture` loads the ``auth_socket``
-plugin (the EL10 RPM ships it unregistered, so the account below -- and every
-example that follows -- fails ``ERROR 1524: Plugin 'auth_socket' is not loaded``
-until it is installed) and then installs the small demo schema the namespace
-shares -- the ``shop`` database, its ``orders`` table, the ``shop_app`` account
-and the ``shop_readonly`` role. Those objects are what
-``mysql_index.py``, ``mysql_optimize.py``, ``mysql_privileges.py``,
-``mysql_role.py`` and ``mysql_load.py`` act on, and each of them sorts *before*
-the ``mysql_database.py`` / ``mysql_table.py`` / ``mysql_user.py`` scripts that
-demonstrate creating them, so a single script run on a fresh server died on
-``Table 'shop.orders' doesn't exist`` or ``ERROR 1410`` (granting to an account
-that was never created). The fixture is built from the same fact-gated
-operations, with the same column definitions ``mysql_table.py`` asks for, so a
-converged host plans no change anywhere and the demonstrated operation still
-converges on its own.
+Deprovisioning reverses the install and leaves unrelated host state alone.
+While the server still answers root's socket connection -- fronted by a
+control-side liveness probe, so a never-provisioned host is skipped instead of
+failing the fact gather -- a ``mysql.plugin`` request with ``present=False``
+uninstalls ``auth_socket`` on RedHat hosts only (the Ubuntu deb loads it by
+default, so uninstalling it there would drop below the pre-provision state).
+Then the family's unit is stopped and disabled, ``apt.packages`` purges the
+two named debs and a guarded non-interactive ``dpkg -l 'mysql*'`` sweep purges
+the versioned packages the metapackage pulled in, and ``dnf.packages`` removes
+the union of both major's spellings plus the client RPM before a guarded
+elevated action deletes the ``/var/lib/mysql`` data directory the RPM erase
+leaves behind.
 
-The module is importable (``from provision_mysql import provision_mysql``) and
-also runnable on its own to provision the hosts without running an example::
+The module is both importable (``from provision_mysql import provision_mysql``)
+and a standalone program::
 
-    uv run python examples/modules/mysql/provision_mysql.py
+    uv run python examples/modules/mysql/provision_mysql.py --inventory inventory.json --present True
 
-The basename is deliberately ``provision_mysql.py`` rather than ``install.py``
-or ``provision.py``: the flatpak, gem, lxd, go, server and cargo example
-directories already own those module names, and the offline example harness
-imports every example in one process, where a reused basename would resolve
-``from ... import`` against the wrong directory's cached helper.
+Use ``--present False`` to deprovision. The basename is deliberately
+``provision_mysql.py`` rather than ``install.py`` or ``provision.py``: the
+flatpak, gem, lxd, go, server and cargo example directories already own those
+module names, and the offline example harness imports every example in one
+process, where a reused basename would resolve ``from ... import`` against the
+wrong directory's cached helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -95,8 +111,10 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     apt,
     dnf,
+    gather_action,
     gather_fact,
     mysql,
     op,
@@ -105,6 +123,10 @@ from reemote import (
     systemd,
     validate_inventory,
 )
+
+# Families the mysql examples cover; an inventory entry of any other family is
+# left alone entirely.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
 # The Ubuntu pair that gives the examples a server and the client its commands
 # run: the deb names split the daemon from the ``mysql`` binary, unlike the
@@ -132,6 +154,46 @@ REDHAT_MYSQL_PACKAGES_EL10 = ("mysql8.4-server",)
 # The unit name the mysql-server RPM installs on Enterprise Linux (the
 # Debian-family unit is ``mysql``, and that family provisions itself too).
 REDHAT_MYSQL_UNIT = "mysqld"
+
+# The authentication plugin the example accounts ride. Enterprise Linux 10's
+# ``mysql8.4-server`` ships ``auth_socket`` as a library under the server's
+# plugin directory but neither loads it at start nor lists it in
+# ``mysql.plugin``, so ``CREATE USER ... IDENTIFIED WITH auth_socket`` fails
+# with ``ERROR 1524: Plugin 'auth_socket' is not loaded`` until it is
+# installed. The soname is the basename only -- MySQL resolves it against the
+# server's ``plugin_dir``. Module-level constants so the request kwargs stay
+# hashable and identical in the prepare and apply phases.
+AUTH_SOCKET_PLUGIN = "auth_socket"
+AUTH_SOCKET_SONAME = "auth_socket.so"
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the mysql examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 
 def install_mysql_apt(host: Host) -> Generator[OperationRequest]:
@@ -198,13 +260,9 @@ def install_mysql_dnf_el10(host: Host) -> Generator[OperationRequest]:
     unit is brought up. Only the package name differs -- Enterprise Linux 10
     renamed the AppStream server RPM from ``mysql-server`` to the versioned
     ``mysql8.4-server`` -- while the RPM still owns the ``mysqld`` daemon and
-    the ``mysql`` client. Two EL10 differences are handled by
-    :func:`ensure_mysql_fixture` rather than this install step:
-    ``root@localhost`` defaults to ``caching_sha2_password`` (the examples
-    connect as the OS ``root`` over the socket either way), and the
-    ``auth_socket`` plugin ships unregistered, so the fixture installs it
-    before creating its ``auth_socket`` account. Selected per distro major in
-    :func:`provision_mysql`.
+    the ``mysql`` client. The ``auth_socket`` plugin ships unregistered there,
+    so :func:`ensure_mysql_plugin` loads it after the install barrier. Selected
+    per distro major in :func:`provision_mysql`.
     """
     yield op(
         dnf.packages,
@@ -223,102 +281,32 @@ def install_mysql_dnf_el10(host: Host) -> Generator[OperationRequest]:
 
 
 def is_mysql_host(host: Host) -> bool:
-    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
-
-    The same static read of ``host.family`` the examples use, so the fixture
-    deploy below reaches every host the mysql examples can reach and no others.
-    """
-    return host.family in ("Ubuntu", "RedHat")
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family."""
+    return host.family in SUPPORTED_FAMILIES
 
 
-# The demo schema the mysql examples share. Module-level constants so every
-# request's kwargs stay hashable and identical in the two deploy phases, and the
-# column definitions match ``mysql_table.py`` exactly -- otherwise the example's
-# own first request would find a drifted table and propose an alteration.
-FIXTURE_DATABASE = "shop"
-FIXTURE_TABLE = "orders"
-FIXTURE_COLUMNS = (
-    "id INT PRIMARY KEY AUTO_INCREMENT",
-    "total DECIMAL(10,2) NOT NULL",
-)
-FIXTURE_USER = "shop_app"
-FIXTURE_ROLE = "shop_readonly"
-
-# The authentication plugin the ``shop_app`` fixture account rides. Enterprise
-# Linux 10's ``mysql8.4-server`` ships ``auth_socket`` as a library under the
-# server's plugin directory but neither loads it at start nor lists it in
-# ``mysql.plugin``, so ``CREATE USER ... IDENTIFIED WITH auth_socket`` fails with
-# ``ERROR 1524: Plugin 'auth_socket' is not loaded`` until it is installed. The
-# soname is the basename only -- MySQL resolves it against the server's
-# ``plugin_dir``. Module-level constants so the request kwargs stay hashable and
-# identical in the prepare and apply phases.
-AUTH_SOCKET_PLUGIN = "auth_socket"
-AUTH_SOCKET_SONAME = "auth_socket.so"
+def is_redhat(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"RedHat"`` OS family."""
+    return host.family == "RedHat"
 
 
-def ensure_mysql_fixture(host: Host) -> Generator[OperationRequest]:
-    """Load the ``auth_socket`` plugin, then create the schema and accounts.
+def ensure_mysql_plugin(host: Host) -> Generator[OperationRequest]:
+    """Load the ``auth_socket`` plugin the example accounts authenticate through.
 
-    A branch-free deploy of five requests, in the order the server needs them:
-    the ``auth_socket`` plugin before the ``shop_app`` account that authenticates
-    through it, the database before the table inside it, and the ``shop_app``
-    account before ``mysql.role`` grants that account a membership (MySQL 8
-    refuses ``GRANT ... TO`` for a nonexistent user with ``ERROR 1410``). The
-    plugin load is the EL10 gap: ``mysql8.4-server`` ships ``auth_socket`` as a
-    library it has not loaded or registered, so without it the ``shop_app``
-    request -- and every mysql example -- dies on ``ERROR 1524: Plugin
-    'auth_socket' is not loaded``; ``mysql.plugin`` runs ``INSTALL PLUGIN
-    auth_socket SONAME 'auth_socket.so'`` (persisted in ``mysql.plugin`` across
-    restarts) to clear the whole namespace. Every request is idempotent on its
-    own fact -- ``mysql.plugin`` on ``MysqlPlugins``, ``mysql.database`` on
-    ``MysqlDatabases``, ``mysql.table`` on ``MysqlTables``, ``mysql.user`` on
-    ``MysqlUsers``, ``mysql.role`` on the role/membership reads -- so a host that
-    already carries the plugin and schema (the Ubuntu deb loads ``auth_socket``
-    by default) sends nothing. Each rides ``sudo=True`` under root's socket
-    authentication, exactly as the examples that use the schema do.
+    Supporting server capability, loaded after the install barrier. The Ubuntu
+    deb loads ``auth_socket`` by default, so its request plans no change; the
+    Enterprise Linux 10 RPM ships it unregistered, so ``mysql.plugin`` runs
+    ``INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'`` (persisted in
+    ``mysql.plugin`` across restarts). The request is idempotent on the
+    ``MysqlPlugins`` fact, so a host that already lists the plugin sends
+    nothing, and it rides ``sudo=True`` under root's socket authentication,
+    exactly as the examples do.
     """
     yield op(
         mysql.plugin,
         name="Load the auth_socket plugin",
         plugin=AUTH_SOCKET_PLUGIN,
         soname=AUTH_SOCKET_SONAME,
-        sudo=True,
-        when=is_mysql_host,
-    )
-    yield op(
-        mysql.database,
-        name="Ensure the shop database",
-        database=FIXTURE_DATABASE,
-        sudo=True,
-        when=is_mysql_host,
-    )
-    yield op(
-        mysql.table,
-        name="Ensure the shop.orders table",
-        database=FIXTURE_DATABASE,
-        table=FIXTURE_TABLE,
-        columns=FIXTURE_COLUMNS,
-        engine="InnoDB",
-        charset="utf8mb4",
-        comment="Customer orders",
-        sudo=True,
-        when=is_mysql_host,
-    )
-    yield op(
-        mysql.user,
-        name="Ensure the shop_app account",
-        user=FIXTURE_USER,
-        user_hostname="localhost",
-        auth_plugin="auth_socket",
-        max_connections=20,
-        sudo=True,
-        when=is_mysql_host,
-    )
-    yield op(
-        mysql.role,
-        name="Ensure the shop_readonly role",
-        role=FIXTURE_ROLE,
-        members=(f"{FIXTURE_USER}@localhost",),
         sudo=True,
         when=is_mysql_host,
     )
@@ -331,6 +319,103 @@ PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": install_mysql_apt,
     "RedHat": install_mysql_dnf,
 }
+
+# The union of both Enterprise Linux spellings of the server, plus the client
+# RPM each pulls in: the base image has no mysql client, so naming it is part
+# of the exact reversal. Names the host never had are fact-gated no-ops.
+REDHAT_REMOVED_PACKAGES = (
+    "mysql",
+    *REDHAT_MYSQL_PACKAGES,
+    *REDHAT_MYSQL_PACKAGES_EL10,
+)
+
+# The data directory the RPM created on first start and its erase leaves behind
+# (the Ubuntu deb's postrm purge does take its half away). Guarded on existing,
+# so a never-provisioned host exits 0 having changed nothing.
+MYSQLDATA_CLEANUP_COMMAND = (
+    "sh -c 'if [ -d /var/lib/mysql ]; then rm -rf /var/lib/mysql; fi'"
+)
+
+# Ubuntu: purge the versioned debs the metapackage brought in. ``dpkg -l`` with
+# the glob lists them (and the named meta debs again, harmlessly); the ``ii``
+# filter keeps installed rows only, and an empty list skips the purge.
+#
+# Same non-interactive apt preamble the library's own ``apt.packages`` emits: a
+# hand-written ``apt-get`` that may ask a question hangs the teardown on a
+# ``postrm`` waiting for stdin (the postgresql twin of this sweep, issue #123).
+UBUNTU_MYSQL_SWEEP_COMMAND = (
+    "sh -c 'pkgs=$(dpkg -l \"mysql*\" 2>/dev/null | awk \"/^ii/ {print \\$2}\"); "
+    "if [ -n \"$pkgs\" ]; then DEBIAN_FRONTEND=noninteractive apt-get -y "
+    '-o Dpkg::Options::="--force-confdef" '
+    '-o Dpkg::Options::="--force-confold" '
+    "purge $pkgs; fi'"
+)
+
+# Control-side liveness probe that fronts the plugin teardown: a bare
+# ``mysql`` connection attempt exits 127 with no client and 1 with no server,
+# so a host the answer skips is either never-provisioned or already torn down
+# -- running the plugin deploy against it would die in fact gather rather
+# than report a no-op. The exit status is data, never raised here.
+SERVER_PROBE_COMMAND = "mysql -Be 'SELECT 1' >/dev/null 2>&1"
+
+
+def remove_mysql_plugin(host: Host) -> Generator[OperationRequest]:
+    """Uninstall ``auth_socket`` on RedHat hosts only.
+
+    The exact flip of :func:`ensure_mysql_plugin`, restricted to the Enterprise
+    Linux family: the Ubuntu deb loads the plugin by default, so the
+    provisioner's install request was a no-op there and uninstalling it would
+    drop below the pre-provision state. Fact-gated on ``MysqlPlugins``, so a
+    host without the plugin plans no statement.
+    """
+    yield op(
+        mysql.plugin,
+        name="Unload the auth_socket plugin",
+        plugin=AUTH_SOCKET_PLUGIN,
+        present=False,
+        sudo=True,
+        when=is_redhat,
+    )
+
+
+def stop_mysql_unit(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the family's unit (``mysql`` on Ubuntu, ``mysqld`` on EL).
+
+    Reads only the static ``host.family``, so both deploy phases plan the same
+    request; fact-gated on the unit state like the start step it reverses.
+    """
+    unit = UBUNTU_MYSQL_UNIT if host.family == "Ubuntu" else REDHAT_MYSQL_UNIT
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {unit}",
+        service=unit,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+
+
+def remove_mysql_apt(host: Host) -> Generator[OperationRequest]:
+    """Ubuntu: purge the two debs the provisioner named."""
+    yield op(
+        apt.packages,
+        name="Remove mysql-server and mysql-client",
+        packages=UBUNTU_MYSQL_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+def remove_mysql_dnf(host: Host) -> Generator[OperationRequest]:
+    """RedHat: one transaction over both majors' spellings and the client."""
+    yield op(
+        dnf.packages,
+        name="Remove mysql, mysql-server and mysql8.4-server",
+        packages=REDHAT_REMOVED_PACKAGES,
+        present=False,
+        sudo=True,
+    )
 
 
 async def _split_redhat_by_major(
@@ -365,27 +450,26 @@ async def _split_redhat_by_major(
 
 
 async def provision_mysql(inventory: list[dict[str, Any]]) -> None:
-    """Install, start and seed MySQL on every Ubuntu and RedHat host of the inventory.
+    """Install, start and load the plugin on every Ubuntu and RedHat host.
 
-    The shared prerequisite every mysql example awaits before its own logic.
     The inventory is grouped by ``family`` first, so no host is contacted by a
     provisioning step it does not need -- Alpine entries are left alone
     entirely. Ubuntu runs its one ``run`` from :data:`PROVISIONERS`; RedHat is
     split by distro major through :func:`_split_redhat_by_major` and gets one
     ``run`` per group, so EL9 hosts install ``mysql-server`` and EL10 hosts the
     renamed ``mysql8.4-server``. One further ``run`` over the hosts that were
-    just provisioned applies :func:`ensure_mysql_fixture`, the demo schema
-    several examples read but none of the earlier-sorting scripts creates.
-    Returns nothing and prints nothing -- it is a pure helper; the caller (an
-    example's ``main`` or this module's) owns the output.
+    just provisioned applies :func:`ensure_mysql_plugin`, which loads the
+    ``auth_socket`` plugin after the server is accepting socket connections.
+    Returns nothing and prints nothing -- it is a pure helper; the caller (this
+    module's ``main``) owns the output.
 
     Each ``run`` drives its deploy to completion over the real SSH transport
     and closes the hosts it opened. An unreachable host or a rejected
     escalation raises ``HostConnectionError`` / ``PrivilegeError``; a failed
-    install, service start or fixture statement raises ``CommandError`` naming
+    install, service start or plugin statement raises ``CommandError`` naming
     the host and the package, systemctl or mysql command. With no host of a
-    family in the inventory that family's step is skipped, and with nothing to
-    seed the fixture step is skipped too.
+    family in the inventory that family's step is skipped, and with nothing
+    installed the plugin step is skipped too.
     """
     provisioned: list[dict[str, Any]] = []
     for family, deploy in PROVISIONERS.items():
@@ -406,51 +490,122 @@ async def provision_mysql(inventory: list[dict[str, Any]]) -> None:
         await run(entries, deploy)
         provisioned.extend(entries)
 
-    # The server has to be accepting socket connections before a statement can
-    # create the schema, so this runs after every family's install+service pass.
+    # The server has to be accepting socket connections before the plugin can
+    # be installed, so this runs after every family's install+service pass.
     if provisioned:
-        await run(provisioned, ensure_mysql_fixture)
+        await run(provisioned, ensure_mysql_plugin)
 
 
-async def main() -> None:
+async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
+    """Fan one elevated ``Shell`` command out over ``entries`` and check its exit."""
+    hosts = [Host.from_inventory(entry) for entry in entries]
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        results = await gather_action(hosts, Shell, command=command, sudo=True)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(
+                name,
+                f"sudo {command}",
+                result["exit_status"],
+                result["stderr"],
+            )
+
+
+async def _live_hosts(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The subset of ``entries`` whose mysql server answers a root socket ping."""
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(
+            hosts, Shell, command=SERVER_PROBE_COMMAND, sudo=True
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    live = {name for name, result in results.items() if result["exit_status"] == 0}
+    return [entry for entry in entries if entry["host"] in live]
+
+
+async def deprovision_mysql(inventory: list[dict[str, Any]]) -> None:
+    """Tear the MySQL server back down on both families.
+
+    The mirror of :func:`provision_mysql` in reverse: the ``auth_socket``
+    plugin while the server still answers -- fronted by the liveness probe, so
+    a host without an answering server is skipped instead of failing the fact
+    gather -- then the unit down, then the packages, then the leftover data
+    directory. Same error contract as the provisioner; families absent from
+    the inventory are skipped without being contacted.
+    """
+    ubuntu = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    supported = ubuntu + redhat
+    if not supported:
+        return
+
+    live = await _live_hosts(supported)
+    if live:
+        await run(live, remove_mysql_plugin)
+    await run(supported, stop_mysql_unit)
+
+    if ubuntu:
+        await run(ubuntu, remove_mysql_apt)
+        await _run_shell(ubuntu, UBUNTU_MYSQL_SWEEP_COMMAND)
+    if redhat:
+        await run(redhat, remove_mysql_dnf)
+        await _run_shell(redhat, MYSQLDATA_CLEANUP_COMMAND)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether mysql should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
-        # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except InventoryError as exc:
-        # The file parsed, but an entry violates the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        if not hosts:
-            continue
-        provisioned = True
-        print(f"== Provisioning mysql on the {family} hosts: {', '.join(hosts)} ==")
-    if not provisioned:
-        print("\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision ==")
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
+        print(f"\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to {action} ==")
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} mysql on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_mysql(inventory)
+        if args.present:
+            await provision_mysql(inventory)
+        else:
+            await deprovision_mysql(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        # The library reports every host-level failure as a typed error whose
-        # message names the host and the failing command. Print that message
-        # -- no traceback -- and exit non-zero so the failure stays visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== mysql ready (sudo mysql -Be 'SELECT 1' runs on the host) ==")
+    if args.present:
+        print("== mysql ready (sudo mysql -Be 'SELECT 1' runs on the host) ==")
+    else:
+        print("== mysql removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

@@ -1,18 +1,36 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision classic LXC on the demo hosts before the lxc examples run.
+"""Provision or deprovision classic LXC on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for every script under ``examples/modules/lxc/``: the
-reemote ``lxc`` module drives the liblxc command-line tools against whatever
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``lxc`` module drives the liblxc command-line tools against whatever
 the host already has, and reports a missing one as ``CommandNotFoundError``
 rather than inventing an empty container list -- so on a stock AlmaLinux 10 or
 Ubuntu 24.04 host, where the demo user's PATH has no ``lxc-create`` at all,
 every example in the directory dies with ``exit 127`` before it reads or writes
-any LXC state. This module installs the tools, brings up the network the default
-container configuration expects, and creates the one demo container the
-examples read.
+any LXC state. This module installs the tools (or removes them), brings up the
+network the default container configuration expects, and creates (or destroys)
+the one shared ``web-01`` fixture container the examples read and act on.
+
+The other example scripts in this directory assume classic LXC is already
+present on their hosts and do not call this script to install it; they only
+import utility functions such as :func:`inventory_parser`, :func:`blocked_hosts`,
+:func:`drop_blocked` and :data:`SUPPORTED_FAMILIES` from here. Run this script
+separately to provision the hosts before the examples, or deprovision them
+afterwards. It owns only the supporting software and the shared fixture; each
+operation example undoes its own config, state and snapshot changes on
+``web-01``.
+
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions
+classic LXC: it installs the liblxc tools and templates, starts the ``lxc-net``
+unit, brings up the ``lxcbr0`` bridge (where the unit did not) and creates and
+starts the ``web-01`` fixture. ``--present False`` (``-p False``, also accepted
+as ``-p=False``) reverses that installation -- destroying the fixture (removing
+its snapshots first), stopping and disabling ``lxc-net`` and removing the
+packages -- returning the hosts to their previous state, idempotently and
+leaving unrelated state alone.
 
 Provisioning is the reemote equivalent of these shell commands::
 
@@ -35,16 +53,16 @@ tuple therefore carries the family's own spelling, and each install is
 idempotent on its package manager's installed-packages fact, so a converged host
 plans no change and a re-run sends nothing.
 
-The ``"Alpine"`` family is deliberately absent, as it is from the lxd and mysql
-helpers. Alpine does package liblxc -- an ``lxc`` plus ``lxc-templates`` and
-``lxc-download`` split -- but the demo host runs a ``-virt`` kernel that ships no
-``bridge`` module, so the ``ip link add dev lxcbr0 type bridge`` every lxc-net
-bring-up runs fails with ``Unknown device type`` and there is no bridge for a
-container to start into. Installing a different kernel and rebooting is not a
-step an example may take, so classic LXC is scoped to the two systemd families
-and :data:`PROVISIONERS` is the only route to a connection: an inventory entry
-whose ``family`` has no entry there is never materialized, never contacted and
-never sent an ``lxc`` command.
+The ``"Alpine"`` family is deliberately absent from :data:`SUPPORTED_FAMILIES`,
+as it is from the lxd and mysql helpers. Alpine does package liblxc -- an
+``lxc`` plus ``lxc-templates`` and ``lxc-download`` split -- but the demo host
+runs a ``-virt`` kernel that ships no ``bridge`` module, so the
+``ip link add dev lxcbr0 type bridge`` every lxc-net bring-up runs fails with
+``Unknown device type`` and there is no bridge for a container to start into.
+Installing a different kernel and rebooting is not a step an example may take,
+so classic LXC is scoped to the two systemd families and :data:`PROVISIONERS` is
+the only route to a connection: an inventory entry whose ``family`` has no entry
+there is never materialized, never contacted and never sent an ``lxc`` command.
 
 Enterprise Linux needs a repository before it needs a package: neither the EL10
 base repositories nor AppStream carry liblxc, so the RedHat half installs
@@ -64,13 +82,15 @@ demo host ships no ``xt_*`` module and no ``iptable_nat``, so the unit fails wit
 ``iptables: Bad rule (does a matching rule exist in that chain?)`` and leaves no
 ``lxcbr0`` behind it. No container can start into a bridge that cannot exist, so
 installing the tools there would only produce thirteen failures that name a
-kernel. One read-only ``modprobe`` probe therefore runs per RedHat host first, and
-a host whose kernel answers no is set aside before a package is sent to it: the
-helper returns it in a *blocked* mapping, and :func:`drop_blocked` prints
+kernel. One read-only ``modprobe`` probe therefore runs per RedHat host first,
+and a host whose kernel answers no is set aside before a package is sent to it:
+the helper returns it in a *blocked* mapping, and :func:`drop_blocked` prints
 ``== Skipped (host): reason ==`` and hands the caller the entries it may drive.
-That is the shape the zfs and docker_compose_v2 helpers already use for the same
-class of host gap, and it keeps one host's kernel from costing every other column
-of a run.
+The same probe is exposed as :func:`blocked_hosts` for the example scripts,
+which use it with :func:`drop_blocked` to skip those hosts on every run rather
+than fail on a missing bridge. That is the shape the zfs and docker_compose_v2
+helpers already use for the same class of host gap, and it keeps one host's
+kernel from costing every other column of a run.
 
 The service step rides a *second* deploy because a deploy gathers its facts
 before any of its commands run, and ``lxc-net.service`` is only on the host once
@@ -90,38 +110,82 @@ idempotent, and it is also a self-check: a RedHat host whose operator set
 ``USE_LXC_BRIDGE="false"`` gets its bridge back rather than a confusing start
 failure three steps later.
 
-The last pass creates the fixture the examples read. Four of them gather facts
-about one specific container -- ``LxcContainerInfo``, ``LxcConfig``,
-``LxcConfigFile`` and ``LxcSnapshots`` each target it by name -- and five more
-attach to, create, configure, snapshot or stop it, while every fact in this
-module raises rather than returning empty when its container is absent. The
-fixture is built with the library's own ``lxc.container`` operation, with the
-same name the creation example demonstrates, so the helper shows the operation
-and the operation's own idempotence keeps the fixture cheap: a host that already
-has a running ``web-01`` sends no command at all. The container is deliberately
-created *without* the config entries ``lxc_config.py`` and
-``lxc_container.py`` write, so those examples keep something to demonstrate.
-Because every example awaits this helper first, an earlier example that stops
-the container (``lxc_state.py``) is healed by the next one's provisioning pass.
+The last provisioning pass creates the shared fixture the examples read. Four of
+them gather facts about one specific container -- ``LxcContainerInfo``,
+``LxcConfig``, ``LxcConfigFile`` and ``LxcSnapshots`` each target it by name --
+and five more attach to, create, configure, snapshot or stop it, while every
+fact in this module raises rather than returning empty when its container is
+absent. The fixture is built with the library's own ``lxc.container`` operation,
+with the same name the creation example demonstrates, so the helper shows the
+operation and the operation's own idempotence keeps the fixture cheap: a host
+that already has a running ``web-01`` sends no command at all. The container is
+deliberately created *without* the config entries ``lxc_config.py`` and
+``lxc_container.py`` write, so those examples keep something to demonstrate;
+each example restores the fixture (removing its demo entries, restarting the
+container, deleting its snapshot) after its own apply pass.
+
+Deprovisioning walks those steps back in the opposite order::
+
+    command -v lxc-ls || true                           # are the tools there
+    sudo lxc-ls -f -F NAME,STATE,IPV4,AUTOSTART -1      # is the fixture there
+    sudo lxc-snapshot -n web-01 -L                      # what is held back
+    sudo lxc-snapshot -n web-01 -d snap0                # each snapshot
+    sudo lxc-destroy -n web-01                          # the fixture pass
+    sudo systemctl disable --now lxc-net                # the bridge pass
+    sudo apt-get purge -y lxc lxc-templates             # Ubuntu install
+    sudo dnf -y remove lxc lxc-templates dnsmasq epel-release   # RedHat
+
+The fixture is destroyed first (``lxc.container`` with ``present=False``, reading
+``LxcContainers`` the same way the creator did, so a host without ``web-01``
+sends nothing; the downloaded rootfs under ``/var/lib/lxc`` goes with it), then
+the bridge unit is stopped and disabled (``systemd.service``
+``running=False``/``enabled=False`` -- the unit's own ExecStop takes ``lxcbr0``
+down with it), then the packages come out per family: the Ubuntu pair purge, and
+on RedHat the union of the install set and the EPEL release that made it
+resolvable (the bridge script left no file to clean; it is the package's own
+payload). The Alpine host is never contacted, exactly as in provisioning -- it
+has no :data:`SUPPORTED_FAMILIES` entry. A RedHat host the kernel capability
+probe set aside is walked all the same, because every half above is guarded:
+where nothing was installed, ``Which`` finds no ``lxc-ls`` so the fixture pass
+returns at its first barrier, the absent ``lxc-net`` unit already reads stopped
+and disabled, and the transaction names packages the host never had.
+
+Clearing the snapshots first is not decoration: ``lxc-destroy`` refuses a
+container that has any (``web-01 has snapshots``, exit 1), and ``lxc_snapshot.py``
+creates one with an automatically generated name, so the teardown cannot name it
+statically. The fixture pass therefore opens on three reads, each there because
+the next would fail rather than answer empty: ``Which("lxc-ls")``, because on a
+host that was torn down already the liblxc tools went out with the packages; the
+``LxcContainers`` listing ``lxc.container`` itself gates on, because
+``lxc-snapshot -L`` exits 1 for a container that is not there at all; and only
+then ``LxcSnapshots`` for ``web-01``. Each name the last read answers gets one
+``lxc.snapshot`` with ``present=False``, and the destroy stays fact-gated, so a
+host with no ``web-01`` sends nothing at all -- and a host with no lxc sends
+nothing either, instead of a ``command not found`` error. Those reads are
+barriers, which is why the fixture pass runs through ``run_waves`` rather than
+``run``.
 
 Every step is flagged ``sudo=True``: the package transaction writes a
 root-owned database, and creating and starting a system container needs root.
-Both families in :data:`LXC_FAMILIES` carry the sudoers rule the other systemd
-suites rely on, so the requests simply ask for it -- the run-as user and any
-password stay in the inventory ``privilege`` section, never in the request.
+Both families in :data:`SUPPORTED_FAMILIES` carry the sudoers rule the other
+systemd suites rely on, so the requests simply ask for it -- the run-as user and
+any password stay in the inventory ``privilege`` section, never in the request.
 
-The module is importable (``from provision_lxc import provision_lxc``) and
-also runnable on its own to provision the hosts without running an example::
+The module is both importable (``from provision_lxc import inventory_parser``)
+and a standalone program. Pass the inventory file with ``--inventory`` (``-i``)
+and the desired state with ``--present`` (``-p``), for example::
 
-    uv run python examples/modules/lxc/provision_lxc.py
+    uv run python examples/modules/lxc/provision_lxc.py --inventory inventory.json --present True
+    uv run python examples/modules/lxc/provision_lxc.py --inventory inventory.json --present False
 
-The basename is deliberately ``provision_lxc.py`` rather than ``install.py``
-or ``provision.py``: the flatpak, server, lxd and incus example directories
-already own those module names, and the offline example harness imports every
-example in one process, where a reused basename would resolve
-``from ... import`` against the wrong directory's cached helper.
+The basename is deliberately ``provision_lxc.py`` rather than ``install.py`` or
+``provision.py``: the flatpak, server, lxd and incus example directories already
+own those module names, and the offline example harness imports every example in
+one process, where a reused basename would resolve ``from ... import`` against
+the wrong directory's cached helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -134,23 +198,29 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    LxcContainers,
+    LxcSnapshots,
     OperationRequest,
     PrivilegeError,
     Shell,
+    StageItem,
+    Which,
     apt,
     dnf,
+    fact,
     gather_action,
     lxc,
     op,
     run,
+    run_waves,
     systemd,
     validate_inventory,
 )
 
-# The families classic LXC reaches on the demo inventory: the packages named
-# below exist in both, and both can build the bridge those packages configure.
-# Any other family is left alone.
-LXC_FAMILIES = ("Ubuntu", "RedHat")
+# Families classic LXC reaches on the demo inventory: the packages named below
+# exist in both, and both can build the bridge those packages configure. Any
+# other family is left alone and the matrix marks it Prohibited.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
 # Ubuntu's tools plus the legacy template package. ``lxc-download`` -- the
 # template every example here uses -- arrives with ``liblxc-common``, which the
@@ -209,6 +279,35 @@ FIXTURE_TEMPLATE = "download"
 FIXTURE_TEMPLATE_ARGS = ("-d", "debian", "-r", "bookworm", "-a", "amd64")
 
 
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the lxc examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
+
+
 def is_ubuntu(host: Host) -> bool:
     """``when`` guard half: the host belongs to the ``"Ubuntu"`` OS family.
 
@@ -230,14 +329,15 @@ def is_redhat(host: Host) -> bool:
 
 
 def is_lxc_host(host: Host) -> bool:
-    """``when`` guard: the host runs a family :data:`LXC_FAMILIES` covers.
+    """``when`` guard: the host runs a family :data:`SUPPORTED_FAMILIES` covers.
 
-    Composes the two single-family guards, so it still reads only static
-    inventory data inside a stable module-level function. It matches
-    :data:`PROVISIONERS` exactly: a host this predicate rejects is never
-    provisioned, so it must not be asked to run ``lxc`` either.
+    Reads only static inventory data inside a stable module-level function. It
+    matches :data:`PROVISIONERS` exactly: a host this predicate rejects is never
+    provisioned, so it must not be asked to run ``lxc`` either. The Alpine demo
+    host fails it -- its kernel carries no ``bridge`` module for the containers'
+    network -- which is what keeps this suite off that host.
     """
-    return is_ubuntu(host) or is_redhat(host)
+    return host.family in SUPPORTED_FAMILIES
 
 
 def install_lxc_apt(host: Host) -> Generator[OperationRequest]:
@@ -416,16 +516,38 @@ async def _check_capability(
     return blocked
 
 
+async def blocked_hosts(inventory: list[dict[str, Any]]) -> dict[str, str]:
+    """Ask each supported host whether its kernel can carry the LXC bridge.
+
+    The read-only capability probe :func:`provision_lxc` runs before installing
+    anything, exposed for the example scripts: they use it with
+    :func:`drop_blocked` to skip hosts whose running kernel cannot load the
+    modules lxc-net needs -- the EL10 altarch ``_v2`` demo kernel -- rather than
+    fail on a missing bridge. It runs only the probe commands in
+    :data:`CAPABILITY_PROBES`, writes nothing and installs no package; Ubuntu
+    hosts are never probed. Returns host name -> reason, empty when nothing is
+    blocked.
+    """
+    blocked: dict[str, str] = {}
+    for family, probe in CAPABILITY_PROBES.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            answer = await _check_capability(entries, probe)
+            blocked.update(answer)
+    return blocked
+
+
 def drop_blocked(
     inventory: list[dict[str, Any]], blocked: Mapping[str, str]
 ) -> list[dict[str, Any]]:
     """Return the entries an example may drive, naming each skipped host and why.
 
-    ``blocked`` is what :func:`provision_lxc` returned. Each blocked host in
-    ``inventory`` gets its own ``== Skipped (host): reason ==`` line -- the
-    driver-side skip :func:`is_lxc_host` cannot produce, because a family name
-    cannot speak for one host's kernel -- and the survivors keep their inventory
-    order. An empty ``blocked`` prints nothing and copies the inventory through.
+    ``blocked`` is what :func:`blocked_hosts` (or :func:`provision_lxc`)
+    returned. Each blocked host in ``inventory`` gets its own
+    ``== Skipped (host): reason ==`` line -- the driver-side skip
+    :func:`is_lxc_host` cannot produce, because a family name cannot speak for
+    one host's kernel -- and the survivors keep their inventory order. An empty
+    ``blocked`` prints nothing and copies the inventory through.
     """
     if not blocked:
         return list(inventory)
@@ -439,15 +561,15 @@ def drop_blocked(
 async def provision_lxc(inventory: list[dict[str, Any]]) -> dict[str, str]:
     """Install classic LXC, bring up its bridge and create the demo container.
 
-    The shared prerequisite every lxc example awaits before its own gather or
-    deploy. Scoped to :data:`LXC_FAMILIES`: the inventory is split by family
-    before anything is contacted, so a host of another family is never
-    materialized. Per supported family the barriers, in order, are:
+    Called by this script's ``--present True`` branch. Scoped to
+    :data:`SUPPORTED_FAMILIES`: the inventory is split by family before anything
+    is contacted, so a host of another family is never materialized. Per
+    supported family the barriers, in order, are:
 
     1. the read-only kernel capability probe (:data:`CAPABILITY_PROBES`, RedHat
        only), whose hosts answer no being set aside before anything is installed;
-    2. the install deploy (``apt``/``dnf``; the RedHat one carries the
-       EPEL step first), driven to completion by ``run``;
+    2. the install deploy (``apt``/``dnf``; the RedHat one carries the EPEL step
+       first), driven to completion by ``run``;
     3. the service deploy (:data:`STARTERS`), a separate ``run`` because a
        deploy's facts are read before any of its commands execute;
     4. the probe-gated ``lxc-net start`` shell step, which only sends anything to
@@ -456,21 +578,20 @@ async def provision_lxc(inventory: list[dict[str, Any]]) -> dict[str, str]:
        family group, because a container cannot start into a bridge that does
        not exist yet.
 
-    Returns a mapping of every host the capability probe blocked to the reason its
-    own probe gave -- empty when nothing was blocked. Pass it straight to
-    :func:`drop_blocked`, which prints the skip lines and hands back the entries an
-    example may drive; awaiting the helper alone, as the read-only examples do, is
-    still correct, since a blocked host is never installed and never contacted
-    again.
+    Returns a mapping of every host the capability probe blocked to the reason
+    its own probe gave -- empty when nothing was blocked. Pass it straight to
+    :func:`drop_blocked`, which prints the skip lines and hands back the entries
+    an example may drive; the example scripts call the read-only
+    :func:`blocked_hosts` probe instead and never call this provisioning action.
 
-    Prints nothing -- it is a pure helper; the caller (an
-    example's ``main`` or this module's) owns the output. With no supported host
-    in the inventory this is a no-op. The fixture pass downloads a rootfs on the
-    host's first run, so the first call is the slow one; every later call reads
-    ``LxcContainers`` and sends nothing. A non-zero shell exit or a failed
-    transaction raises ``CommandError`` naming the host; an unreachable host or
-    a rejected credential raises ``HostConnectionError`` / ``PrivilegeError``. A
-    failed *capability probe* raises nothing -- it is a skip.
+    Prints nothing -- it is a pure helper; the caller owns the output. With no
+    supported host in the inventory this is a no-op. The fixture pass downloads
+    a rootfs on the host's first run, so the first call is the slow one; every
+    later call reads ``LxcContainers`` and sends nothing. A non-zero shell exit
+    or a failed transaction raises ``CommandError`` naming the host; an
+    unreachable host or a rejected credential raises ``HostConnectionError`` /
+    ``PrivilegeError``. A failed *capability probe* raises nothing -- it is a
+    skip.
     """
     blocked: dict[str, str] = {}
     for family, deploy in PROVISIONERS.items():
@@ -498,9 +619,126 @@ async def provision_lxc(inventory: list[dict[str, Any]]) -> dict[str, str]:
     return blocked
 
 
-async def main() -> None:
+def destroy_fixture(host: Host) -> Generator[StageItem, Any]:
+    """Drop every snapshot, then destroy the demo container, if the tools are there.
+
+    Three barriers, each because the read after it would fail rather than come up
+    empty: ``Which("lxc-ls")``, since a host that was torn down already has no
+    liblxc tools left; ``LxcContainers``, since ``lxc-snapshot -L`` exits 1 for a
+    container that does not exist; and the snapshot names themselves, since
+    ``lxc-destroy`` refuses a container that still has any and the name
+    ``lxc_snapshot.py``'s snapshot got is generated by ``lxc-snapshot``. Both
+    requests ride the request's own escalation and are fact-gated, so a host
+    without the stack sends nothing at all.
+    """
+    if not (yield fact(Which, "lxc-ls")):
+        return
+    containers = yield fact(LxcContainers, sudo=True)
+    if FIXTURE_CONTAINER in containers:
+        snapshots = yield fact(LxcSnapshots, FIXTURE_CONTAINER, sudo=True)
+        for snapshot_name in snapshots:
+            yield op(
+                lxc.snapshot,
+                name=f"Remove the {snapshot_name} snapshot of {FIXTURE_CONTAINER}",
+                container_name=FIXTURE_CONTAINER,
+                snapshot_name=snapshot_name,
+                present=False,
+                sudo=True,
+            )
+    yield op(
+        lxc.container,
+        name=f"Destroy {FIXTURE_CONTAINER}",
+        container_name=FIXTURE_CONTAINER,
+        present=False,
+        sudo=True,
+    )
+
+
+def stop_bridge(host: Host) -> Generator[OperationRequest]:
+    """Stop and disable the ``lxc-net`` unit the bridge pass started."""
+    yield op(
+        systemd.service,
+        name="Stop the LXC bridge",
+        service=BRIDGE_UNIT,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+
+
+def remove_lxc_apt(host: Host) -> Generator[OperationRequest]:
+    """Ubuntu: purge the liblxc and template debs."""
+    yield op(
+        apt.packages,
+        name="Remove classic LXC",
+        packages=UBUNTU_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+def remove_lxc_dnf(host: Host) -> Generator[OperationRequest]:
+    """RedHat: remove the install union, EPEL release included.
+
+    One request naming the three RPMs of ``REDHAT_PACKAGES`` plus the
+    ``epel-release`` package the deploy put in front of them; removing a name
+    the host never had is a fact-gated no-op.
+    """
+    yield op(
+        dnf.packages,
+        name="Remove classic LXC and EPEL",
+        packages=REDHAT_PACKAGES + EPEL_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+
+
+# Family package teardowns, keyed like :data:`PROVISIONERS`.
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": remove_lxc_apt,
+    "RedHat": remove_lxc_dnf,
+}
+
+
+async def deprovision_lxc(inventory: list[dict[str, Any]]) -> None:
+    """Tear the LXC stack back down on every supported inventory host.
+
+    Called by this script's ``--present False`` branch. The mirror of
+    :func:`provision_lxc` in reverse: snapshots and fixture destroy, bridge
+    stop, then each family's package removal. Unknown families are never
+    contacted. The fixture pass opens on barriers, so it runs through
+    ``run_waves``; the rest are single-request deploys and stay on ``run``.
+    Same error contract: ``HostConnectionError`` / ``PrivilegeError`` for
+    transport and escalation failures, ``CommandError`` naming the host for a
+    failing destroy, unit change or transaction.
+    """
+    supported = [
+        entry for entry in inventory if entry.get("family") in DEPROVISIONERS
+    ]
+    if supported:
+        await run_waves(supported, destroy_fixture)
+        await run(supported, stop_bridge)
+
+    for family, deploy in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether classic LXC should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -511,26 +749,31 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [entry["host"] for entry in inventory if entry.get("family") == family]
-        if not hosts:
-            continue
-        provisioned = True
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
-            f"== Provisioning classic LXC on the {family} hosts: {', '.join(hosts)} =="
-        )
-    if not provisioned:
-        print(
-            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision =="
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; "
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} classic LXC on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        blocked = await provision_lxc(inventory)
+        if args.present:
+            blocked = await provision_lxc(inventory)
+        else:
+            await deprovision_lxc(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -538,15 +781,17 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    if blocked:
-        # Name the hosts the kernel probe set aside, in the same lines the
-        # sibling examples print (see :func:`drop_blocked`).
-        drop_blocked(inventory, blocked)
-
-    print(
-        f"== classic LXC ready (the tools are installed, {BRIDGE_NAME} is up "
-        f"and {FIXTURE_CONTAINER} is running) =="
-    )
+    if args.present:
+        if blocked:
+            # Name the hosts the kernel probe set aside, in the same lines the
+            # sibling examples print (see :func:`drop_blocked`).
+            drop_blocked(inventory, blocked)
+        print(
+            f"== classic LXC ready (the tools are installed, {BRIDGE_NAME} is up "
+            f"and {FIXTURE_CONTAINER} is running) =="
+        )
+    else:
+        print("== classic LXC removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

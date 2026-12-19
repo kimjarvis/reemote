@@ -7,16 +7,17 @@ This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
 (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects. Every request is elevated (``sudo`` -- both target families ship
    it) and carries the ``is_iptables_host`` ``when`` guard: iptables
    mutations need CAP_NET_ADMIN, so the commands ride under root.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan and makes no host changes).
 
 ``iptables.flush`` is idempotent on the ``IptablesRules`` fact: a chain
 (or, with ``chain=None``, a whole table) that already holds no rules is
@@ -37,24 +38,26 @@ carries no ``comment``/``ctstate`` matcher: those two ask the kernel for an
 kernel does not install, so the seed is the one rule shape every target
 version accepts.
 
-The ``iptables``/``ipset`` binaries are not present on every target host --
-the Ubuntu host lacks ``ipset`` -- so ``main`` first awaits
-``provision_iptables`` from the sibling ``provision_iptables.py``, which
-installs the two packages through the family's own manager (``apt``/``dnf``)
-under ``sudo``, idempotently, before the deploy runs. The iptables facts are
-exit-masked, so the prepare phase reads them cleanly either way.
+This example assumes iptables and ipset are already provisioned on every
+target host: run the standalone ``provision_iptables.py --inventory
+inventory.json --present True`` first. This example does not provision
+iptables itself. It makes its own host changes and undoes them: the cleanup
+deploy deletes the ``REEMOTE_DEMO`` chain again with ``present=False``
+(``-X``) in a ``finally``, removing the chain the seed and flushes touched,
+so the host is left as found. A cleanup failure is printed on its own and
+never masks the deploy's error.
 
 Every request carries the same ``when`` guard, ``is_iptables_host``: the
 deploy runs on the Ubuntu and RedHat hosts, while the Alpine host has no
 netfilter and reports a ``[skipped: when guard is_iptables_host]`` line
 per request instead -- its plan and log rows stay in lockstep with the
 elevated ``sudo`` the Ubuntu and RedHat hosts use. The inventory is read
-from ``inventory.json`` in the current working directory; edit it there to
+from the file named by ``--inventory`` (e.g. ``inventory.json``); edit it to
 target your machines.
 
 Run it with::
 
-    uv run python examples/modules/iptables/iptables_flush.py
+    uv run python examples/modules/iptables/iptables_flush.py --inventory inventory.json
 """
 
 import asyncio
@@ -84,7 +87,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_iptables import provision_iptables
+from provision_iptables import inventory_parser
 
 
 def is_iptables_host(host: Host) -> bool:
@@ -142,19 +145,33 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Delete the REEMOTE_DEMO chain again (``present=False``).
 
-        # Install iptables/ipset on the Ubuntu and RedHat hosts before the
-        # deploy below reads or mutates firewall state, so the example
-        # runs even on a host that never shipped the tools (the helper
-        # contacts no Alpine host; see provision_iptables.py).
-        print("\n== Provisioning iptables (provision_iptables.py) ==")
-        await provision_iptables(inventory)
+    The deploy already flushed the chain's rules; ``iptables.chain`` with
+    ``present=False`` removes the chain with ``-X`` (flushing it first), and
+    an absent chain is a no-op, so the shared host is left as found.
+    """
+    yield op(
+        iptables.chain,
+        name="Remove the REEMOTE_DEMO chain",
+        chain="REEMOTE_DEMO",
+        present=False,
+        sudo=True,
+        when=is_iptables_host,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -163,11 +180,29 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Undo this example's host changes whatever happened above (see
+            # cleanup()). A cleanup failure must not replace the deploy's own
+            # error: print it and exit non-zero only when the deploy itself
+            # succeeded.
+            print("\n== Cleanup pass (undo the example) ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

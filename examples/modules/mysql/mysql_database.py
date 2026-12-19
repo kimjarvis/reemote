@@ -7,18 +7,19 @@ This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
 (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by the required ``-i``/``--inventory`` argument (e.g.
+   ``inventory.json``) and parse it as JSON -- an inventory is just a list of
+   dictionaries, which is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError`` naming
+   the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects. Every request is flagged ``sudo=True``, so the ``mysql``
    client rides under root and connects through unix-socket
    authentication -- no password travels through operation arguments,
    plans or logs (the baseline's ``mysql_password`` option is deliberately
    dropped namespace-wide).
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan).
 
 ``mysql.database`` mirrors the baseline's operation and extends it beyond
 creation: it reads the ``MysqlDatabases`` fact, creates an absent database
@@ -31,37 +32,44 @@ The deploy yields the same create request twice: in the prepare phase
 second request's fresh per-step fact cache sees the first CREATE DATABASE
 and reports the database already exists with nothing to update.
 
-**Host prerequisite.** This example needs a running MySQL server, and the script
-provisions it: before its own logic it awaits ``provision_mysql`` from the sibling
-``provision_mysql.py``, which idempotently installs the ``mysql-server`` package
-(with the ``mysql`` client) and brings the database unit up on both MySQL families --
-the RPM and its ``mysqld`` unit on RedHat, the deb and its ``mysql`` unit on Ubuntu --
-so a converged host plans no change. The demo Ubuntu host no longer runs the MySQL
-snap its earlier baseline assumed, which is exactly why Ubuntu is provisioned through
-``apt`` like the other family; where a snap server is still live, its socket and port
-collide with the deb's daemon and the snap has to be removed first. The provisioner
-also seeds the shared demo schema -- the ``shop`` database, its ``orders`` table, the
-``shop_app`` account and the ``shop_readonly`` role -- so an example that expects them
-finds them on a fresh host. Either way the ``sudo=True`` operations connect through the
-unix socket as root without a password. Fact reads ride the login user first and are
-re-read elevated with ``sudo`` when the server denies them (the ``FileContents``
-fallback precedent), so the login OS user needs no MySQL account of its own. Replace
-``inventory.json`` in the current working directory with your own file of MySQL
-machines to run live.
+**Host prerequisite.** This example assumes a running MySQL server and does
+not provision it: run the standalone sibling ``provision_mysql.py`` first with
+``--inventory inventory.json --present True`` (the same script with
+``--present False`` removes the server again). On Ubuntu it installs the
+``mysql-server`` and ``mysql-client`` debs and starts ``mysql.service``; on
+RedHat it installs ``mysql-server`` on EL9 or ``mysql8.4-server`` on EL10 and
+starts ``mysqld.service``; on both it loads the ``auth_socket`` plugin where
+the server does not already have it. The demo Ubuntu host no longer runs the
+MySQL snap its earlier baseline assumed, so Ubuntu is provisioned through
+``apt`` like RedHat through ``dnf``; a still-live snap's socket and port
+collide with the deb's daemon and has to be removed first. The ``sudo=True``
+operations connect through the unix socket as root without a password, and
+``auth_socket`` admits them on the RedHat hosts too. Fact reads ride the login
+user first and are re-read elevated with ``sudo`` when the server denies them
+(the ``FileContents`` fallback precedent), so the login OS user needs no MySQL
+account of its own. The inventory is read from the file named by
+``--inventory`` (e.g. ``inventory.json``); replace it with your own file of
+MySQL machines to run live.
 
 Every request carries ``when=is_mysql_host``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
 ``"family"`` key of the inventory entry -- and is a stable module-level function, so the
 prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts in the ``"Alpine"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_mysql_host]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+request without materializing it, so on hosts outside ``SUPPORTED_FAMILIES``
+(Ubuntu and RedHat) neither the commands nor the facts behind them run, and plan
+and log render the step as ``[skipped: when guard is_mysql_host]`` in its
+lockstep slot.
+
+Pass ``--check`` to stop after the dry-run plan without applying anything: the
+apply run and the cleanup pass are skipped in that mode. After the apply run
+(including a failed apply), ``main`` runs a cleanup deploy in a ``finally``
+that drops ``shop`` with ``present=False``, leaving only the provisioned server
+behind. A cleanup failure is printed on its own and never replaces an apply
+failure, but exits non-zero after a successful apply.
 
 Run it with::
 
-    uv run python examples/modules/mysql/mysql_database.py
+    uv run python examples/modules/mysql/mysql_database.py --inventory inventory.json
 """
 
 import asyncio
@@ -91,20 +99,22 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_mysql import provision_mysql
+from provision_mysql import SUPPORTED_FAMILIES, inventory_parser
 
 
 def is_mysql_host(host: Host) -> bool:
-    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
+    """``when`` guard: the host belongs to a supported MySQL OS family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The MySQL
-    module rides the ``mysql`` client plus a server package both systemd
-    families ship; the ``"Alpine"`` family is skipped on purpose.
+    so both deploy phases reach the same eligibility decision. The Ubuntu and
+    RedHat demo hosts are the ones the standalone ``provision_mysql.py
+    --present True`` run installs and starts a server on before this example
+    runs (see the module docstring); ``host.family`` must be in
+    ``SUPPORTED_FAMILIES``, so any other family is skipped instead.
     """
-    return host.family in ("Ubuntu", "RedHat")
+    return host.family in SUPPORTED_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -137,18 +147,28 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Drop the shop database this example created."""
+    yield op(
+        mysql.database,
+        name="Drop shop database",
+        database="shop",
+        present=False,
+        sudo=True,
+        when=is_mysql_host,
+    )
 
-        # Install and start the MySQL server the deploy talks to on both MySQL
-        # families before anything is planned, so the example runs against a
-        # real server there too (see provision_mysql.py).
-        print("\n== Provisioning MySQL (provision_mysql.py) ==")
-        await provision_mysql(inventory)
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -157,11 +177,28 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove this example's artifacts after both success and failure; a
+            # cleanup error must not replace the apply failure, but exits
+            # non-zero after a successful apply.
+            print("\n== Cleaning up example artifacts ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

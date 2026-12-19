@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It reads a single
 **fact** directly over the *real SSH transport* (asyncssh) instead of
 driving the two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by the required ``-i``/``--inventory`` argument (e.g.
+   ``inventory.json``) and parse it as JSON -- an inventory is just a list of
+   dictionaries, which is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError`` naming
+   the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -19,8 +19,8 @@ driving the two-phase execution model:
    **static** inventory data -- ``host.family`` -- and the fact is gathered
    on the hosts that pass it. ``gather_fact`` itself takes no ``when``
    parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts in the
-   ``"Alpine"`` family are named on a
+   the direct equivalent of a driver-side skip. Hosts outside
+   ``SUPPORTED_FAMILIES`` (Ubuntu and RedHat) are named on a
    ``== Skipped (when guard is_mysql_host): ... ==`` line and never connected.
 4. Gather ``MysqlIndexes`` for one database on the guarded hosts at once with
    the driver's ``gather_fact`` helper -- the database is a positional
@@ -32,9 +32,9 @@ The fact runs ``mysql -Be "SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE,
 SEQ_IN_INDEX, COLUMN_NAME, INDEX_TYPE FROM information_schema.STATISTICS
 WHERE TABLE_SCHEMA = 'shop' ORDER BY TABLE_NAME, INDEX_NAME,
 SEQ_IN_INDEX"`` as the login user, grouping the per-column rows into one
-entry per index. Edit the database below to one that exists on your
-hosts (the ``mysql_database.py`` operation example creates ``shop``).
-Keep the credentials in a host-side ``~/.my.cnf``, or pass ``mysql_user``
+entry per index. The ``shop`` database is created by a bootstrap run before
+the gather. Keep the credentials in a host-side ``~/.my.cnf``, or pass
+``mysql_user``
 / ``mysql_host`` / ``mysql_defaults_file`` to ``gather_fact`` for a TCP
 login backed by an option file. No password option exists -- credentials
 never travel through fact arguments.
@@ -43,35 +43,41 @@ Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
 async and driven by ``asyncio.run``.
 
-**Host prerequisite.** This example needs a running MySQL server, and the script
-provisions it: before its own logic it awaits ``provision_mysql`` from the sibling
-``provision_mysql.py``, which idempotently installs the ``mysql-server`` package
-(with the ``mysql`` client) and brings the database unit up on both MySQL families --
-the RPM and its ``mysqld`` unit on RedHat, the deb and its ``mysql`` unit on Ubuntu --
-so a converged host plans no change. The demo Ubuntu host no longer runs the MySQL
-snap its earlier baseline assumed, which is exactly why Ubuntu is provisioned through
-``apt`` like the other family; where a snap server is still live, its socket and port
-collide with the deb's daemon and the snap has to be removed first. The provisioner
-also seeds the shared demo schema -- the ``shop`` database, its ``orders`` table, the
-``shop_app`` account and the ``shop_readonly`` role -- so an example that expects them
-finds them on a fresh host. Either way the ``sudo=True`` operations connect through the
-unix socket as root without a password. Fact reads ride the login user first and are
-re-read elevated with ``sudo`` when the server denies them (the ``FileContents``
-fallback precedent), so the login OS user needs no MySQL account of its own. Replace
-``inventory.json`` in the current working directory with your own file of MySQL
-machines to run live.
+**Host prerequisite.** This example assumes a running MySQL server and does
+not provision it: run the standalone sibling ``provision_mysql.py`` first with
+``--inventory inventory.json --present True`` (the same script with
+``--present False`` removes the server again). On Ubuntu it installs the
+``mysql-server`` and ``mysql-client`` debs and starts ``mysql.service``; on
+RedHat it installs ``mysql-server`` on EL9 or ``mysql8.4-server`` on EL10 and
+starts ``mysqld.service``; on both it loads the ``auth_socket`` plugin where
+the server does not already have it. The demo Ubuntu host no longer runs the
+MySQL snap its earlier baseline assumed, so Ubuntu is provisioned through
+``apt`` like RedHat through ``dnf``; a still-live snap's socket and port
+collide with the deb's daemon and has to be removed first. The ``sudo=True``
+operations connect through the unix socket as root without a password, and
+``auth_socket`` admits them on the RedHat hosts too. Fact reads ride the login
+user first and are re-read elevated with ``sudo`` when the server denies them
+(the ``FileContents`` fallback precedent), so the login OS user needs no MySQL
+account of its own. The inventory is read from the file named by
+``--inventory`` (e.g. ``inventory.json``); replace it with your own file of
+MySQL machines to run live.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The fixture the fact reads does not exist on a fresh server, so ``main`` runs
+a ``bootstrap`` deploy that creates the ``shop`` database and its ``orders``
+table before the gather, then a cleanup deploy in a ``finally`` that drops
+``orders`` and then ``shop`` with ``present=False``. A cleanup failure is
+printed on its own and never replaces a gather failure, but exits non-zero
+after a successful gather.
 
 Run it with::
 
-    uv run python examples/modules/mysql/mysql_mysql_indexes.py
+    uv run python examples/modules/mysql/mysql_mysql_indexes.py --inventory inventory.json
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
 
 from reemote import (
@@ -80,8 +86,12 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     MysqlIndexes,
+    OperationRequest,
     PrivilegeError,
     gather_fact,
+    mysql,
+    op,
+    run,
     validate_inventory,
 )
 
@@ -91,35 +101,82 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_mysql import provision_mysql
+from provision_mysql import SUPPORTED_FAMILIES, inventory_parser
 
 
 def is_mysql_host(host: Host) -> bool:
-    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
+    """``when`` guard: the host belongs to a supported MySQL OS family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The MySQL
-    module rides the ``mysql`` client plus a server package both systemd
-    families ship; the ``"Alpine"`` family is skipped on purpose.
+    so both deploy phases reach the same eligibility decision. The Ubuntu and
+    RedHat demo hosts are the ones the standalone ``provision_mysql.py
+    --present True`` run installs and starts a server on before this example
+    runs (see the module docstring); ``host.family`` must be in
+    ``SUPPORTED_FAMILIES``, so any other family is skipped instead.
     """
-    return host.family in ("Ubuntu", "RedHat")
+    return host.family in SUPPORTED_FAMILIES
 
 
-async def main() -> None:
+def bootstrap(host: Host) -> Generator[OperationRequest]:
+    """Ensure the ``shop`` database and its ``orders`` table exist."""
+    yield op(
+        mysql.database,
+        name="Ensure shop database",
+        database="shop",
+        charset="utf8mb4",
+        collate="utf8mb4_0900_ai_ci",
+        sudo=True,
+        when=is_mysql_host,
+    )
+    yield op(
+        mysql.table,
+        name="Ensure orders table",
+        database="shop",
+        table="orders",
+        columns=(
+            "id INT PRIMARY KEY AUTO_INCREMENT",
+            "total DECIMAL(10,2) NOT NULL",
+        ),
+        engine="InnoDB",
+        charset="utf8mb4",
+        comment="Customer orders",
+        sudo=True,
+        when=is_mysql_host,
+    )
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Drop the orders table, then the shop database this example created."""
+    yield op(
+        mysql.table,
+        name="Drop orders table",
+        database="shop",
+        table="orders",
+        present=False,
+        sudo=True,
+        when=is_mysql_host,
+    )
+    yield op(
+        mysql.database,
+        name="Drop shop database",
+        database="shop",
+        present=False,
+        sudo=True,
+        when=is_mysql_host,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
-
-        # Install and start the MySQL server the fact reads come from on both
-        # MySQL families before the gather, so the example reads a real server
-        # on each of them too (see provision_mysql.py).
-        print("\n== Provisioning MySQL (provision_mysql.py) ==")
-        await provision_mysql(inventory)
 
         # Materialize every inventory entry up front, then guard the gather
         # below -- a skipped host never reaches the fan-out at all.
@@ -133,12 +190,30 @@ async def main() -> None:
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
             print("\n== Skipped (when guard is_mysql_host): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
-        # fans MysqlIndexes.process out with asyncio.gather and returns a
-        # host-name-keyed mapping, so both SSH round-trips overlap instead of
-        # running one host at a time. process runs the STATISTICS select and
-        # groups the per-column rows into one entry per index.
-        indexes = await gather_fact(hosts, MysqlIndexes, "shop")
+
+        ok = False
+        try:
+            # Create the fixture the fact reads before the gather.
+            print("\n== Bootstrapping the example fixture ==")
+            await run(inventory, bootstrap)
+            # Gather the fact across the guarded hosts concurrently: gather_fact
+            # fans MysqlIndexes.process out with asyncio.gather and returns a
+            # host-name-keyed mapping, so both SSH round-trips overlap instead of
+            # running one host at a time. process runs the STATISTICS select and
+            # groups the per-column rows into one entry per index.
+            indexes = await gather_fact(hosts, MysqlIndexes, "shop")
+            ok = True
+        finally:
+            # Remove this example's artifacts after both success and failure; a
+            # cleanup error must not replace the gather failure, but exits
+            # non-zero after a successful gather.
+            print("\n== Cleaning up example artifacts ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

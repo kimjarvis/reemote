@@ -23,15 +23,10 @@ command text rather than a credential. See
 [Core: `op`](../../core.md) for the meta-parameter and
 [Drivers](../../drivers.md) for the rendering.
 
-The directory's `provision_environment.py` is the standalone, non-rendered
-bookend a sweep calls before and after the examples: a required
-`--inventory`/`-i` (help "inventory file", no default) and a required boolean
-`--present`/`-p` (`True` provisions, `False` uninstalls and restores). It
-installs nothing — the `env` meta-parameter is request state, not software,
-and every scenario drives operations reemote already ships — so both
-directions are explicit no-ops that contact no host. The examples assume that
-state, import only its `inventory_parser`, and undo their own changes; every
-script here takes `--inventory inventory.json`.
+The directory assumes no supporting software — the `env` meta-parameter is
+request state, not software, and every scenario drives operations reemote
+already ships — and the examples undo their own changes; every script here
+takes `--inventory inventory.json`.
 
 ## Installing a package through a proxy
 

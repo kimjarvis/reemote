@@ -58,8 +58,7 @@ on a clean machine and a no-op where nginx is already there.
 Because every request lands on a ``SimulatedHost``, a run leaves no real host
 state to undo -- there is no cleanup pass, unlike the directory's other
 examples, and nothing here installs anything anywhere but this process's
-memory. The directory's standalone ``provision_composition.py`` is the
-sweep's bookend and has no supporting software to install.
+memory.
 
 Run it with::
 
@@ -69,6 +68,7 @@ Run it with::
 so neither phase touches a host.
 """
 
+import argparse
 import asyncio
 import copy
 import json
@@ -90,14 +90,6 @@ from reemote import (
     validate_inventory,
 )
 
-# The provisioning helper sits beside this script; add its directory to
-# sys.path so ``import provision_composition`` resolves whether the example is
-# run by path or imported by the offline example harness.
-_HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
-from provision_composition import inventory_parser
-
 # examples/core/composition/composed_family_tag_roles.py -> the
 # project root, so ``tests`` is importable (running a script by path puts
 # its own folder, not the root, on sys.path).
@@ -106,6 +98,27 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from tests.simulated_host import SimulatedHost
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser for this example's inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
+
 
 # The package manager per OS family, selected from the host's static
 # ``family``: a host is never addressed by a manager it does not have.

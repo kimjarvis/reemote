@@ -1,0 +1,433 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+[project]
+site_name = "reemote"
+site_url = "https://reemote.org/"
+site_description = "Configure and deploy servers from Python: a generator-based, two-phase execution model with pure, idempotent operations."
+repo_url = "https://github.com/kimjarvis/reemote"
+repo_name = "kimjarvis/reemote"
+
+not_in_nav = '''
+/examples/actions.md
+/examples/demonstrations/
+'''
+
+nav = [
+  { "Home" = "home.md" },
+  { "API Reference" = [
+    { "API Components" = [
+      { "Actions" = "actions.md" },
+      { "Handlers" = "handlers.md" },
+      { "Stages" = "stages.md" },
+      { "Drivers" = "drivers.md" },
+      { "Core" = "core.md" },
+      { "Commands" = "commands.md" },
+      { "Hosts" = "hosts.md" },
+      { "Role Variables" = "rolevars.md" },
+    ] },
+    # Groups mirror the categories in docs/modules/index.md.
+    { "Modules" = [
+      { "Package Managers" = [
+        { "apk" = "modules/apk.md" },
+        { "apt" = "modules/apt.md" },
+        { "cargo" = "modules/cargo.md" },
+        { "caddy" = "modules/caddy.md" },
+        { "dnf" = "modules/dnf.md" },
+        { "flatpak" = "modules/flatpak.md" },
+        { "gem" = "modules/gem.md" },
+        { "go" = "modules/go.md" },
+        { "npm" = "modules/npm.md" },
+        { "pip" = "modules/pip.md" },
+        { "pnpm" = "modules/pnpm.md" },
+        { "ruff" = "modules/ruff.md" },
+        { "rustup" = "modules/rustup.md" },
+        { "snap" = "modules/snap.md" },
+        { "uv" = "modules/uv.md" },
+      ] },
+      { "Files and Version Control" = [
+        { "files" = "modules/files.md" },
+        { "git" = "modules/git.md" },
+      ] },
+      { "Services" = [
+        { "openrc" = "modules/openrc.md" },
+        { "systemd" = "modules/systemd.md" },
+        { "systemd_journald" = "modules/systemd_journald.md" },
+        { "wireguard" = "modules/wireguard.md" },
+      ] },
+      { "Firewalls" = [
+        { "firewalld" = "modules/firewalld.md" },
+        { "iptables" = "modules/iptables.md" },
+        { "nftables" = "modules/nftables.md" },
+        { "ufw" = "modules/ufw.md" },
+      ] },
+      { "Networking" = [
+        { "systemd_networkd" = "modules/systemd_networkd.md" },
+        { "tailscale" = "modules/tailscale.md" },
+      ] },
+      { "System Configuration" = [
+        { "crontab" = "modules/crontab.md" },
+        { "hardware" = "modules/hardware.md" },
+        { "logrotate" = "modules/logrotate.md" },
+        { "netplan" = "modules/netplan.md" },
+        { "selinux" = "modules/selinux.md" },
+        { "server" = "modules/server.md" },
+        { "sysctl" = "modules/sysctl.md" },
+        { "sysctl_d" = "modules/sysctl_d.md" },
+        { "zfs" = "modules/zfs.md" },
+      ] },
+      { "Security and Keys" = [
+        { "crowdsec" = "modules/crowdsec.md" },
+        { "fail2ban" = "modules/fail2ban.md" },
+        { "gpg" = "modules/gpg.md" },
+        { "step_ca" = "modules/step_ca.md" },
+        { "pam_u2f" = "modules/pam_u2f.md" },
+      ] },
+      { "Databases" = [
+        { "mysql" = "modules/mysql.md" },
+        { "postgresql" = "modules/postgresql.md" },
+      ] },
+      { "Containers" = [
+        { "buildx" = "modules/buildx.md" },
+        { "docker_compose_v2" = "modules/docker_compose_v2.md" },
+        { "incus" = "modules/incus.md" },
+        { "lxc" = "modules/lxc.md" },
+        { "lxd" = "modules/lxd.md" },
+        { "podman" = "modules/podman.md" },
+        { "qm" = "modules/qm.md" },
+        { "quadlet" = "modules/quadlet.md" },
+      ] },
+      { "Monitoring" = [
+        { "fluent_bit" = "modules/fluent_bit.md" },
+      ] },
+    ] },
+    { "Connectors" = [
+      { "docker" = "connectors/docker.md" },
+      { "ssh" = "connectors/ssh.md" },
+    ] },
+    # Migrated Ansible roles, now first-class library citizens: one page per role
+    # under docs/roles/, fronted by the docs/roles/index.md catalogue. The legacy
+    # Examples -> Roles pages and their examples/roles/* monoliths are retired.
+    # Groups mirror the "Roles by type" categories in docs/roles/index.md.
+    { "Roles" = [
+      { "Web Servers" = [
+        { "apache" = "roles/apache.md" },
+        { "apache_php_fpm" = "roles/apache_php_fpm.md" },
+        { "caddy" = "roles/caddy.md" },
+        { "nginx" = "roles/nginx.md" },
+        { "haproxy" = "roles/haproxy.md" },
+        { "passenger" = "roles/passenger.md" },
+        { "php" = "roles/php.md" },
+        { "php_memcached" = "roles/php_memcached.md" },
+        { "php_mysql" = "roles/php_mysql.md" },
+        { "php_pecl" = "roles/php_pecl.md" },
+        { "php_pgsql" = "roles/php_pgsql.md" },
+        { "php_redis" = "roles/php_redis.md" },
+        { "php_versions" = "roles/php_versions.md" },
+        { "php_xdebug" = "roles/php_xdebug.md" },
+      ] },
+      { "Databases" = [
+        { "postgresql" = "roles/postgresql.md" },
+      ] },
+      { "Caches and Shared Storage" = [
+        { "memcached" = "roles/memcached.md" },
+        { "redis" = "roles/redis.md" },
+        { "varnish" = "roles/varnish.md" },
+        { "nfs" = "roles/nfs.md" },
+        { "glusterfs" = "roles/glusterfs.md" },
+        { "samba" = "roles/samba.md" },
+      ] },
+      { "Language Runtimes and Tooling" = [
+        { "java" = "roles/java.md" },
+        { "pip" = "roles/pip.md" },
+        { "ruby" = "roles/ruby.md" },
+        { "composer" = "roles/composer.md" },
+        { "drush" = "roles/drush.md" },
+        { "git" = "roles/git.md" },
+        { "kubectl" = "roles/kubectl.md" },
+        { "helm" = "roles/helm.md" },
+        { "mailhog" = "roles/mailhog.md" },
+        { "packer" = "roles/packer.md" },
+        { "postfix" = "roles/postfix.md" },
+        { "supervisor" = "roles/supervisor.md" },
+        { "daemonize" = "roles/daemonize.md" },
+        { "go" = "roles/go.md" },
+        { "exim" = "roles/exim.md" },
+        { "rustup" = "roles/rustup.md" },
+      ] },
+      { "Vendor Repositories and Platforms" = [
+        { "repo_epel" = "roles/repo_epel.md" },
+        { "repo_remi" = "roles/repo_remi.md" },
+        { "docker" = "roles/docker.md" },
+        { "rabbitmq" = "roles/rabbitmq.md" },
+        { "containerd" = "roles/containerd.md" },
+        { "datadog" = "roles/datadog.md" },
+        { "kibana" = "roles/kibana.md" },
+        { "elasticsearch" = "roles/elasticsearch.md" },
+        { "solr" = "roles/solr.md" },
+        { "fluentd" = "roles/fluentd.md" },
+        { "kubernetes" = "roles/kubernetes.md" },
+        { "node_exporter" = "roles/node_exporter.md" },
+        { "aws_inspector" = "roles/aws_inspector.md" },
+        { "munin_node" = "roles/munin_node.md" },
+        { "tailscale" = "roles/tailscale.md" },
+      ] },
+      { "Base System" = [
+        { "hosts" = "roles/hosts.md" },
+        { "swap" = "roles/swap.md" },
+        { "zfs" = "roles/zfs.md" },
+        { "systemd" = "roles/systemd.md" },
+        { "systemd_journald" = "roles/systemd_journald.md" },
+        { "systemd_networkd" = "roles/systemd_networkd.md" },
+        { "nut_client" = "roles/nut_client.md" },
+        { "netplan" = "roles/netplan.md" },
+        { "backup" = "roles/backup.md" },
+        { "logrotate" = "roles/logrotate.md" },
+      ] },
+      { "Security and Certificates" = [
+        { "security" = "roles/security.md" },
+        { "ssh_chroot_jail" = "roles/ssh_chroot_jail.md" },
+        { "clamav" = "roles/clamav.md" },
+        { "firewall" = "roles/firewall.md" },
+        { "certbot" = "roles/certbot.md" },
+        { "step_ca" = "roles/step_ca.md" },
+        { "htpasswd" = "roles/htpasswd.md" },
+        { "fail2ban" = "roles/fail2ban.md" },
+        { "wireguard" = "roles/wireguard.md" },
+      ] },
+      { "Accounts" = [
+        { "users" = "roles/users.md" },
+        { "github_users" = "roles/github_users.md" },
+        { "dotfiles" = "roles/dotfiles.md" },
+      ] },
+      { "Time Synchronisation" = [
+        { "ntp" = "roles/ntp.md" },
+      ] },
+    ] },
+    { "Migrating Ansible roles" = "migrating.md" },
+  ] },
+  { "Articles" = [
+    { "General" = [
+      { "Configuration Management" = "articles/linux.md" },
+      { "Configure a website" = "articles/website.md" },
+      { "Migrating Ansible Roles" = "articles/migrate.md" },
+    ] },
+    { "Connectors" = [
+      { "Docker connector" = "articles/docker_connector.md" },
+    ] },
+    { "Modules" = [
+      { "Alpine" = "articles/alpine.md" },
+      { "Caddy" = "articles/caddy.md" },
+      { "Crontab" = "articles/crontab.md" },
+      { "CrowdSec and WireGuard" = "articles/crowdsec.md" },
+      { "DNF" = "articles/dnf.md" },
+      { "Docker Compose" = "articles/docker_compose_v2.md" },
+      { "Fail2ban" = "articles/fail2ban.md" },
+      { "Files" = "articles/files.md" },
+      { "firewalld" = "articles/firewalld.md" },
+      { "Fluent Bit" = "articles/fluent_bit.md" },
+      { "Incus" = "articles/incus.md" },
+      { "iptables" = "articles/iptables.md" },
+      { "Logrotate" = "articles/logrotate.md" },
+      { "nftables" = "articles/nftables.md" },
+      { "Using Netplan with Python" = "articles/netplan.md" },
+      { "PAM U2F" = "articles/pam_u2f.md" },
+      { "Podman and Quadlet" = "articles/podman.md" },
+      { "Proxmox" = "articles/proxmox.md" },
+      { "Rust" = "articles/rust.md" },
+      { "Step CA" = "articles/step_ca.md" },
+      { "Sysctl" = "articles/sysctl.md" },
+      { "systemd_networkd" = "articles/systemd_networkd.md" },
+      { "Tailscale and WireGuard" = "articles/tailscale.md" },
+      { "Managing Python on servers using Python" = "articles/uv.md" },
+    ] },
+  ] },
+  { "Examples" = [
+    # One page per module directory under examples/modules/, in the same
+    # order as the mkdocstrings paths list above.
+    { "Modules" = [
+      { "apk" = "examples/modules/apk.md" },
+      { "apt" = "examples/modules/apt.md" },
+      { "buildx" = "examples/modules/buildx.md" },
+      { "caddy" = "examples/modules/caddy.md" },
+      { "cargo" = "examples/modules/cargo.md" },
+      { "crontab" = "examples/modules/crontab.md" },
+      { "crowdsec" = "examples/modules/crowdsec.md" },
+      { "dnf" = "examples/modules/dnf.md" },
+      { "docker_compose_v2" = "examples/modules/docker_compose_v2.md" },
+      { "fail2ban" = "examples/modules/fail2ban.md" },
+      { "files" = "examples/modules/files.md" },
+      { "firewalld" = "examples/modules/firewalld.md" },
+      { "flatpak" = "examples/modules/flatpak.md" },
+      { "fluent_bit" = "examples/modules/fluent_bit.md" },
+      { "gem" = "examples/modules/gem.md" },
+      { "git" = "examples/modules/git.md" },
+      { "go" = "examples/modules/go.md" },
+      { "gpg" = "examples/modules/gpg.md" },
+      { "hardware" = "examples/modules/hardware.md" },
+      { "incus" = "examples/modules/incus.md" },
+      { "iptables" = "examples/modules/iptables.md" },
+      { "logrotate" = "examples/modules/logrotate.md" },
+      { "lxc" = "examples/modules/lxc.md" },
+      { "lxd" = "examples/modules/lxd.md" },
+      { "mysql" = "examples/modules/mysql.md" },
+      { "netplan" = "examples/modules/netplan.md" },
+      { "nftables" = "examples/modules/nftables.md" },
+      { "npm" = "examples/modules/npm.md" },
+      { "openrc" = "examples/modules/openrc.md" },
+      { "pam_u2f" = "examples/modules/pam_u2f.md" },
+      { "pip" = "examples/modules/pip.md" },
+      { "pnpm" = "examples/modules/pnpm.md" },
+      { "podman" = "examples/modules/podman.md" },
+      { "postgresql" = "examples/modules/postgresql.md" },
+      { "quadlet" = "examples/modules/quadlet.md" },
+      { "ruff" = "examples/modules/ruff.md" },
+      { "rustup" = "examples/modules/rustup.md" },
+      { "selinux" = "examples/modules/selinux.md" },
+      { "server" = "examples/modules/server.md" },
+      { "snap" = "examples/modules/snap.md" },
+      { "step_ca" = "examples/modules/step_ca.md" },
+      { "sysctl" = "examples/modules/sysctl.md" },
+      { "sysctl_d" = "examples/modules/sysctl_d.md" },
+      { "systemd" = "examples/modules/systemd.md" },
+      { "systemd_journald" = "examples/modules/systemd_journald.md" },
+      { "systemd_networkd" = "examples/modules/systemd_networkd.md" },
+      { "tailscale" = "examples/modules/tailscale.md" },
+      { "ufw" = "examples/modules/ufw.md" },
+      { "uv" = "examples/modules/uv.md" },
+      { "wireguard" = "examples/modules/wireguard.md" },
+      { "zfs" = "examples/modules/zfs.md" },
+    ] },
+    { "Core" = [
+      { "Actions" = "examples/core/actions.md" },
+      { "Composition" = "examples/core/composition.md" },
+      { "Connectors" = "examples/core/connectors.md" },
+      { "Environment" = "examples/core/environment.md" },
+      { "Privilege" = "examples/core/privilege.md" },
+      { "Waves" = "examples/core/waves.md" },
+    ] },
+  ] },
+  { "Test Matrix" = "matrix.md" },
+]
+
+[project.theme]
+name = "material"
+features = [
+  "navigation.instant",
+  "navigation.sections",
+  "navigation.top",
+  "content.code.copy",
+  "content.code.annotate",
+  "search.highlight",
+]
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight = {}
+pymdownx.superfences = {}
+
+[project.plugins.search]
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = [
+  # Besides the installed reemote package, the example scripts are
+  # importable by file name so docs/examples.md can render their
+  # module docstrings (the explanation lives in the example itself).
+  "examples/modules/apk",
+  "examples/modules/apt",
+  "examples/modules/buildx",
+  "examples/modules/caddy",
+  "examples/modules/cargo",
+  "examples/modules/crontab",
+  "examples/modules/crowdsec",
+  "examples/modules/dnf",
+  "examples/modules/docker_compose_v2",
+  "examples/modules/fail2ban",
+  "examples/modules/files",
+  "examples/modules/firewalld",
+  "examples/modules/flatpak",
+  "examples/modules/fluent_bit",
+  "examples/modules/gem",
+  "examples/modules/git",
+  "examples/modules/go",
+  "examples/modules/gpg",
+  "examples/modules/hardware",
+  "examples/modules/incus",
+  "examples/modules/iptables",
+  "examples/modules/logrotate",
+  "examples/modules/lxc",
+  "examples/modules/lxd",
+  "examples/modules/mysql",
+  "examples/modules/netplan",
+  "examples/modules/nftables",
+  "examples/modules/npm",
+  "examples/modules/openrc",
+  "examples/modules/pam_u2f",
+  "examples/modules/pip",
+  "examples/modules/pnpm",
+  "examples/modules/podman",
+  "examples/modules/postgresql",
+  "examples/modules/quadlet",
+  "examples/modules/ruff",
+  "examples/modules/rustup",
+  "examples/modules/selinux",
+  "examples/modules/server",
+  "examples/modules/snap",
+  "examples/modules/step_ca",
+  "examples/modules/sysctl",
+  "examples/modules/sysctl_d",
+  "examples/modules/tailscale",
+  "examples/modules/systemd",
+  "examples/modules/systemd_journald",
+  "examples/modules/systemd_networkd",
+  "examples/modules/ufw",
+  "examples/modules/uv",
+  "examples/modules/wireguard",
+  "examples/modules/zfs",
+  "examples/core/actions",
+  "examples/core/composition",
+  "examples/core/connectors",
+  "examples/core/environment",
+  "examples/core/privilege",
+  "examples/core/waves",
+  # The connector demonstration lives under scripts/ (a namespace
+  # package with no __init__.py); the repo root lets mkdocstrings
+  # resolve it as scripts.docker_files.
+  ".",
+]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+show_root_heading = true
+show_root_toc_entry = true
+heading_level = 2
+show_source = false
+show_if_no_docstring = true
+merge_init_into_class = true
+separate_signature = true
+show_signature_annotations = true
+signature_crossrefs = true
+show_bases = false
+show_symbol_type_heading = true
+  # TypedDict fields and command-descriptor fields are documented
+  # once (in the class docstring's Attributes table / the class
+  # signature); the extension drops their duplicate member entries
+  # by kind, so new entry types need no filter updates.
+extensions = [
+  "scripts/hide_data_fields.py",
+]
+  # Render class/function docstrings, but not the docstrings of
+  # UPPERCASE class constants (e.g. FILENAME_MARKER, COMMAND), which
+  # are implementation detail rather than part of the documented API.
+filters = [
+  "!^_",
+  "!^[A-Z][A-Z0-9_]*$",
+  "!^(parse|parse_.+|process|command|shell|transfer|wait)$", # fact/descriptor plumbing (e.g. DefaultIpv4Address.parse_route), not public API
+  "!^(name|group|args|kwargs)$", # Host/OperationRequest/LogEntry/InventoryEntry plumbing fields
+  "!^(close_wave|mark_unknown)$", # WaveReport driver-internal bookkeeping (signatures reference the private WaveRuntime), not consumer API
+]

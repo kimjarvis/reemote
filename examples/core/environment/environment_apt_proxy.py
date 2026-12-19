@@ -58,13 +58,10 @@ host per family (``one_per_family``), so the log the assertions below pin stays
 one Ubuntu host's worth of commands however many servers the inventory file
 named by ``--inventory`` happens to list.
 
-Like every directory here, the examples assume no supporting software:
-``provision_environment.py`` (imported below for its ``inventory_parser``) is
-an explicit no-op bookend, run before and after a directory sweep with
-``--present True``/``--present False``. This script is the in-memory
-counterpart of ``environment_family_env.py``, which drives the same
-meta-parameter through apt, dnf and apk over SSH; the offline one stays
-runnable anywhere because its point is the rendered command text.
+Like every directory here, the examples assume no supporting software. This
+script is the in-memory counterpart of ``environment_family_env.py``, which
+drives the same meta-parameter through apt, dnf and apk over SSH; the offline
+one stays runnable anywhere because its point is the rendered command text.
 
 Run it with::
 
@@ -73,6 +70,7 @@ Run it with::
 ``--check`` stops after the plan.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -101,15 +99,25 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from tests.simulated_host import SimulatedHost
 
-# The environment provisioning helper sits beside this script; add its directory
-# to sys.path so ``import provision_environment`` resolves whether the example
-# is run by path or imported by the offline example harness. The helper is
-# imported for its ``inventory_parser`` alone -- the provisioning action is a
-# no-op bookend the example never calls.
-_HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
-from provision_environment import inventory_parser
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser for this example's inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 # The proxy the demo host has to reach every archive through. Written as a
 # tuple of pairs rather than a dict: it is a module-level constant that ends up

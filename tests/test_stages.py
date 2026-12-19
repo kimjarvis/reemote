@@ -763,3 +763,38 @@ async def test_the_tree_groups_by_scope_then_wave():
     assert "(root)" in tree  # the root-scoped barrier group
     assert "wave 0" in tree
     assert "barrier: probe" in tree
+
+
+async def test_the_tree_can_hide_resolved_barrier_outcomes():
+    def deploy(host: Host):
+        exists = yield fact(FileExists, "/etc/motd", name="probe")
+        yield op(files.file, name=f"after ({exists})", path="after")
+        yield act(Shell, command="echo hi", name="greet")
+
+    preview, _hosts = await run_waves(
+        INVENTORY,
+        deploy,
+        host_factory=host_factory,
+        dry=True,
+        preview_fact_barriers=True,
+    )
+
+    full = preview.tree()
+    assert "barrier: probe \u2192 True" in full
+    assert "barrier: probe \u2192 False" in full
+
+    hidden = preview.tree(show_outcomes=False)
+    assert hidden == format_waves(preview, show_outcomes=False)
+    assert hidden.splitlines().count("    barrier: probe") == 2
+    # The dry-preview stop marker is not an outcome and is still shown.
+    assert hidden.splitlines().count("    barrier: greet \u2192 unknown until run") == 2
+    assert "probe \u2192 True" not in hidden
+    assert "probe \u2192 False" not in hidden
+
+    applied, _hosts = await run_waves(
+        INVENTORY, deploy, host_factory=host_factory
+    )
+    hidden_applied = applied.tree(show_outcomes=False)
+    assert "barrier: probe" in hidden_applied
+    assert "barrier: greet" in hidden_applied
+    assert "\u2192" not in hidden_applied

@@ -46,9 +46,7 @@ the family's whole nginx install back to its manager, dependencies named:
 naming the metapackage alone leaves the daemon installed. The baseline tools
 and the staging-only debug tools come from the base repositories and are
 deliberately kept -- a removal cannot tell "installed by this run" from
-"shipped with the image". The directory's standalone
-``provision_composition.py`` is the sweep's bookend and has no supporting
-software to install -- each example here installs its own payloads.
+"shipped with the image". Each example here installs its own payloads.
 
 Run it with::
 
@@ -59,6 +57,7 @@ installed-package facts over SSH, so the plan shows the prod environment's
 schedule without sending a single mutating command.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -86,13 +85,25 @@ from reemote import (
     validate_inventory,
 )
 
-# The provisioning helper sits beside this script; add its directory to
-# sys.path so ``import provision_composition`` resolves whether the example is
-# run by path or imported by the offline example harness.
-_HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
-from provision_composition import inventory_parser
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser for this example's inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 # The package manager per OS family, selected from the host's static
 # ``family``: a host is never addressed by a manager it does not have.

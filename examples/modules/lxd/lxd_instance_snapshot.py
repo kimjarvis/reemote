@@ -7,16 +7,18 @@ This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
 (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by the required ``-i``/``--inventory`` argument (e.g.
+   ``inventory.json``) and parse it as JSON -- an inventory is just a list of
+   dictionaries, which is exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError`` naming
+   the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects. Every request is flagged ``sudo=True``, so the ``lxc`` client
    talks to the LXD daemon socket as root -- no password travels through
    operation arguments, plans or logs.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` probes the example bootstrap setup read-only and stops before any
+   change).
 
 ``lxd.instance_snapshot`` reads the ``LxdInstanceSnapshots`` fact: an
 absent snapshot is created (``stateful=True`` includes the runtime
@@ -24,27 +26,31 @@ state), an unwanted one deleted through the ``instance/snapshot`` name
 form (``present=False``). ``restore=True`` is STATELESS and always yields
 ``lxc restore`` -- a restore is an action, not a desired state; stop the
 instance first for a non-stateful restore. The instance must already
-exist (the CLI fails the snapshot at apply time otherwise), so create it
-with ``lxd_instance.py`` first.
+exist (the CLI fails the snapshot at apply time otherwise), so the script
+bootstraps ``web1`` first (see below).
 
 The deploy yields the same create request twice: the second is a
 guaranteed no-op in the apply phase, because the first snapshot is
 visible to it through the fresh per-step fact cache (in the prepare
 phase, where nothing is sent, both plan as changes).
 
-LXD is *not* set up out of the box on either family -- Ubuntu ships it as a
-snap rather than a default install, and Enterprise Linux carries no ``lxd``
-RPM at all, so the RedHat half needs the EPEL ``snapd`` package first -- so
-this example provisions it itself before deploying: ``main`` first awaits
-``provision_lxd`` from the sibling ``provision_lxd.py``, which installs the
-``lxd`` snap with ``snap.package`` (pinned to the ``6/stable`` channel) on
-both families and runs ``lxd init --auto``. Every step is idempotent -- the
-installs on their package facts, the snapd bring-up on its own guards, the
-init on the daemon's already-configured checks -- so the example runs even on
-a host where LXD was never installed, and a re-run leaves an initialized
-daemon untouched. Provisioning also adds the login user to the ``lxd`` group,
-which the unprivileged fact reads need for daemon-socket access; the
-operations themselves ride ``sudo=True`` and need no group membership.
+**Host prerequisite.** This example assumes LXD is already provisioned on the
+hosts and does not provision it: run the standalone sibling
+``provision_lxd.py`` first with ``--inventory inventory.json --present True``
+(the same script with ``--present False`` removes the snap and returns the
+hosts to their pre-provision state). On Ubuntu and RedHat it installs the
+``lxd`` snap (pinned to the ``6/stable`` channel), enables EPEL ``snapd`` and
+its ``/usr/sbin`` wrappers on RedHat, runs ``lxd init --auto`` and adds the
+login user to the ``lxd`` group. The example only imports utility functions
+such as ``inventory_parser`` from that script.
+
+The example first runs a bootstrap deploy that creates the ``web1`` instance
+(``lxd.instance``). With ``--check`` it probes that setup with a dry plan,
+reports hosts where ``web1`` is missing and stops, otherwise printing the guarded
+dry plan without changing any host. After the main deploy a ``finally`` cleanup
+deploy removes the ``snap0`` snapshot and then the ``web1`` instance even when
+the apply failed -- skipped under ``--check``; a cleanup failure does not mask
+an apply failure, and exits non-zero after a successful apply.
 
 Every request carries ``when=is_supported``, the declarative eligibility guard: the
 predicate composes the ``"Ubuntu"`` and ``"RedHat"`` single-family guards, reading only
@@ -53,12 +59,12 @@ entry -- and stays a stable module-level function, so the prepare and apply phas
 the same skip decision. The driver skips a rejected request without materializing it, so on
 hosts outside those two families neither the commands nor the facts behind them run,
 and plan and log render the step as ``[skipped: when guard is_supported]`` in its
-lockstep slot. The inventory is read from ``inventory.json`` in the current working
-directory; edit it there to target your machines.
+lockstep slot. The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); replace it with your own file to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/lxd/lxd_instance_snapshot.py
+    uv run python examples/modules/lxd/lxd_instance_snapshot.py --inventory inventory.json
 """
 
 import asyncio
@@ -88,7 +94,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_lxd import provision_lxd
+from provision_lxd import inventory_parser
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -126,6 +132,26 @@ def is_supported(host: Host) -> bool:
     return is_ubuntu(host) or is_redhat(host)
 
 
+def bootstrap(host: Host) -> Generator[OperationRequest]:
+    """Create the web1 instance the guarded snapshot targets.
+
+    The instance must already exist -- the CLI fails the snapshot at apply time
+    on a missing one -- so ``web1`` is created before the main run.
+    ``lxd.instance`` is idempotent on the ``LxdInstances`` fact, so a sweep that
+    died before cleanup converges without re-creating it; the request carries
+    ``sudo=True`` and ``when=is_supported``.
+    """
+    yield op(
+        lxd.instance,
+        name="Create the example web1 instance",
+        instance="web1",
+        image="ubuntu:24.04",
+        profiles=("default",),
+        sudo=True,
+        when=is_supported,
+    )
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Ensure web1's snap0 snapshot exists, twice.
 
@@ -153,32 +179,98 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-async def main() -> None:
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the snap0 snapshot and then the web1 instance after the main deploy.
+
+    The snapshot goes first while its instance still exists, then the instance;
+    both carry ``present=False``, ``sudo=True`` and the same ``when=is_supported``
+    guard as the deploy.
+    """
+    yield op(
+        lxd.instance_snapshot,
+        name="Remove web1 snap0 snapshot",
+        instance="web1",
+        snapshot="snap0",
+        present=False,
+        sudo=True,
+        when=is_supported,
+    )
+    yield op(
+        lxd.instance,
+        name="Remove web1 instance",
+        instance="web1",
+        present=False,
+        sudo=True,
+        when=is_supported,
+    )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Provision LXD (the snap + ``lxd init --auto``, plus the EPEL snapd
-        # bring-up on RedHat) on the Ubuntu and RedHat hosts before anything
-        # below reads or mutates LXD state, so the example runs even on a host
-        # where LXD was never installed (see provision_lxd.py).
-        print("\n== Provisioning LXD (provision_lxd.py) ==")
-        await provision_lxd(inventory)
+        if args.check:
+            # Read-only preview: probe the bootstrap deploy with a dry plan. The
+            # instance must exist before the guarded snapshot can run, so report
+            # the hosts that need bootstrap instead of creating anything.
+            print("\n== Check (read-only): probing the example setup ==")
+            bootstrap_plans, _, _hosts = await run(inventory, bootstrap, dry=True)
+            print("\n== Bootstrap plan (prepare phase, --dry) ==")
+            print(format_plan(bootstrap_plans))
+            missing = [
+                host_name
+                for host_name, host_plans in bootstrap_plans.items()
+                if any(planned.changed for planned in host_plans)
+            ]
+            if missing:
+                print(
+                    "\nExample instance web1 is not present on "
+                    + ", ".join(missing)
+                    + "; skipping the guarded plan "
+                    "(run without --check to create it)."
+                )
+                return
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Guarded plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+            return
 
-        # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
-        # so the plan reflects each host's real pre-deployment state; no command
-        # that mutates a host is sent.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
-        print("== Plan (prepare phase, --dry) ==")
-        print(format_plan(plans))
-
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        ok = False
+        try:
+            # Create the web1 instance before the snapshot deploy runs (see
+            # bootstrap()).
+            print("\n== Bootstrapping the example instance ==")
+            await run(inventory, bootstrap)
+            # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
+            # so the plan reflects each host's real pre-deployment state; no command
+            # that mutates a host is sent.
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Guarded plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Remove this example's artifacts after both success and failure; a
+            # cleanup error must not replace the apply failure, but exits
+            # non-zero after a successful apply.
+            print("\n== Cleaning up example artifacts ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

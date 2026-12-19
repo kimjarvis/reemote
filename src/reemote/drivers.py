@@ -261,9 +261,14 @@ class WaveReport:
                 report.log.append(record.log)
         return report
 
-    def tree(self) -> str:
-        """The scope/wave tree; a method alias for ``format_waves`` (section 7.2)."""
-        return format_waves(self)
+    def tree(self, *, show_outcomes: bool = True) -> str:
+        """The scope/wave tree; a method alias for ``format_waves`` (section 7.2).
+
+        ``show_outcomes`` is forwarded to :func:`format_waves`; passing
+        ``False`` keeps barrier lines to their labels (an unresolved dry-preview
+        barrier still shows ``unknown until run``).
+        """
+        return format_waves(self, show_outcomes=show_outcomes)
 
 
 async def materialize(
@@ -1503,7 +1508,7 @@ def _collect_preview_barriers(
     return outcome_list
 
 
-def format_waves(report: WaveReport) -> str:
+def format_waves(report: WaveReport, *, show_outcomes: bool = True) -> str:
     """Group records by scope path, then by wave, then delegate per line.
 
     Each ``PlannedOperation`` renders through ``format_plan`` and each
@@ -1511,6 +1516,12 @@ def format_waves(report: WaveReport) -> str:
     what the example prints today; only the indentation and the wave/barrier
     headings are new (design doc section 7.2). A barrier is printed inside the
     wave it closed, after that wave's request lines.
+
+    With ``show_outcomes=False`` a resolved barrier is printed as its label
+    alone (no ``→ outcome`` suffix), keeping fact values and other barrier
+    results out of the default output; an unresolved dry-preview barrier still
+    shows ``unknown until run`` because that marks where the preview stopped.
+    The default ``True`` leaves the tree unchanged.
 
     Scope groups and waves are emitted in first-appearance order, so a composed
     program reads as one contiguous block per role, each in wave order, without
@@ -1532,14 +1543,22 @@ def format_waves(report: WaveReport) -> str:
             lines.append(f"  wave {wave}")
             for record in scoped:
                 if record.wave == wave:
-                    lines.extend(_format_stage_record(record))
+                    lines.extend(
+                        _format_stage_record(
+                            record, show_outcomes=show_outcomes
+                        )
+                    )
     return "\n".join(lines)
 
 
-def _format_stage_record(record: StageRecord) -> list[str]:
+def _format_stage_record(
+    record: StageRecord, *, show_outcomes: bool = True
+) -> list[str]:
     """Render one record as tree lines indented four spaces under its wave."""
     if record.barrier is not None:
         label = _barrier_label(record.barrier)
+        if not show_outcomes and not record.unknown:
+            return [f"    barrier: {label}"]
         return [f"    barrier: {label} \u2192 {_barrier_outcome(record)}"]
     if record.log is not None:
         block = format_log(ApplyReport(log=[record.log]))

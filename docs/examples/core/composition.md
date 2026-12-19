@@ -37,11 +37,8 @@ its docstring names are deliberately kept, because a removal cannot tell
 `composed_family_tag_roles` runs in memory against `SimulatedHost` instead of
 over SSH, selecting `dnf`/`apt`/`apk` roles per family and tag, and leaves no
 host state to undo. The directory carries no supporting software — the scenarios
-drive operations reemote ships, and the payloads are the examples' own subjects —
-so the standalone `provision_composition.py` that bookends the sweep installs
-and removes nothing: it takes the same required `--inventory` and a boolean
-`-p/--present` (True prepares, False unprepares), and both directions print an
-explicit no-op without contacting a host. One teardown step the typed requests
+drive operations reemote ships, and the payloads are the examples' own subjects.
+One teardown step the typed requests
 cannot name lives in `handler_restart`'s own cleanup: `openrc.service` reads its
 running axis from `rc-status <runlevel>`, which lists the services *assigned* to
 a runlevel and not one started ad hoc by `rc-service nginx start`, so a

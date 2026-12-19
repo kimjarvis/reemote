@@ -7,11 +7,11 @@ This is a *usage* example, not part of the library. It reads a single
 **fact** directly over the *real SSH transport* (asyncssh) instead of
 driving the two-phase execution model:
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
@@ -40,27 +40,24 @@ and is *not* exit-masked: a host without the binary raises
 ``CommandNotFoundError`` (a ``CommandError`` subclass), which the guard
 below catches and reports.
 
-The ``iptables`` package provides both the IPv4 and IPv6 binaries, and
-some target hosts ship it while others do not, so ``main`` first awaits
-``provision_iptables`` from the sibling ``provision_iptables.py``, which
-installs the family's own ``iptables`` package (via ``apt``/``dnf``,
-elevated with ``sudo``) idempotently -- provisioning it also
-covers this fact. The Alpine host is left unprovisioned and ungathered:
-``Ip6tablesVersion`` is an unmasked read, and Alpine's kernel has no
-netfilter for the binary to talk to. This is the same two-run split
-``two_deploy_split.py`` demonstrates: a fact that needs prerequisite
-software must be read after that software is installed.
+The ``iptables`` package provides both the IPv4 and IPv6 binaries, and some
+target hosts ship it while others do not. This example assumes iptables and
+ipset are already provisioned on every target host: run the standalone
+``provision_iptables.py --inventory inventory.json --present True`` first.
+This example does not provision iptables itself. The Alpine host has no
+netfilter for the binary to talk to and is never contacted by the guarded
+gather. This example only reads facts and makes no host changes.
 
 Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
 async and driven by ``asyncio.run``.
 
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+The inventory is read from the file named by ``--inventory`` (e.g.
+``inventory.json``); edit it to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/iptables/iptables_ip6tables_version.py
+    uv run python examples/modules/iptables/iptables_ip6tables_version.py --inventory inventory.json
 """
 
 import asyncio
@@ -85,7 +82,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_iptables import provision_iptables
+from provision_iptables import inventory_parser
 
 
 def is_iptables_host(host: Host) -> bool:
@@ -101,21 +98,16 @@ def is_iptables_host(host: Host) -> bool:
     return host.family in ("Ubuntu", "RedHat")
 
 
-async def main() -> None:
+async def main(argv: list[str] | None = None) -> None:
+    args = inventory_parser().parse_args(argv)
+    inventory_path = args.inventory
     hosts: list[Host] = []
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
+        print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Prerequisite run: Ip6tablesVersion shells out to `ip6tables --version`,
-        # an unmasked read that raises CommandNotFoundError on a host without
-        # the binary. Provision iptables first (idempotent, per-family
-        # manager under sudo, Ubuntu and RedHat only) -- the package provides
-        # ip6tables -- so the fact read below succeeds on every host the
-        # guard lets through.
-        await provision_iptables(inventory)
         # Materialize every inventory entry up front, then guard the gather
         # below -- a skipped host never reaches the fan-out at all.
         all_hosts = [Host.from_inventory(entry) for entry in inventory]

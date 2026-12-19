@@ -656,13 +656,13 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # are covered by the static hashability scan above, and the package half of
     # the stream by the live sweep run of the script.
     ("examples/roles/rustup.py", "undo_rustup"),
-    # The classic LXC teardown leads with the container listing, because
-    # ``lxc-snapshot -L`` exits 1 for a container that is not there at all: the
-    # snapshot names it destroys are read from the host, so a break-at-barrier
-    # drain stops before the snapshot and destroy requests. Its op literals are
-    # covered by the static hashability scan above, and the full stream by the
-    # live sweep run of the script.
-    ("examples/modules/lxc/deprovision_lxc.py", "destroy_fixture"),
+    # The classic LXC snapshot cleanup leads with ``Which``/``LxcContainers``/
+    # ``LxcSnapshots`` fact barriers because ``lxc-snapshot`` generates the
+    # snapshot name on the host, so a break-at-barrier drain stops before the
+    # deletion and restart requests. Its op literals are covered by the static
+    # hashability scan above, and the full stream by the live sweep run of the
+    # script.
+    ("examples/modules/lxc/lxc_snapshot.py", "cleanup"),
 }
 
 # The in-memory ``env`` demonstration, named here because the roster test below

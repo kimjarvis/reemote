@@ -242,17 +242,23 @@ database; `mysql_replica.py` writes its replication channel with
 therefore run against a plain MySQL server with no pre-existing session,
 replica configuration or second host.
 
-Every script in that directory also provisions the server it talks to:
-before its own logic it awaits `provision_mysql` from the sibling
-`provision_mysql.py`, which installs the distro `mysql-server` package and
-brings the daemon up on both supported families — the `mysql` unit on
-Ubuntu (deb) and `mysqld` on RedHat (RPM). The Ubuntu demo host's MySQL
-snap is gone, so Ubuntu is provisioned through `apt` like RedHat through
-`dnf`; a host whose snap were still live would have to remove it first,
-since its socket and port collide with the deb's daemon. Hosts in the
-`"Alpine"` family are skipped by each request's `is_mysql_host` guard,
-and after installing the helper runs an idempotent fixture pass that
-ensures the `shop` database, its `orders` table, the `shop_app` user and
-the `shop_readonly` role the examples depend on.
+Every script in that directory assumes the server is present and does not
+provision it: the standalone `provision_mysql.py` is run separately with a
+required `--inventory`/`-i` file and a required `--present`/`-p` boolean
+(`--present True` installs the distro `mysql-server` package and brings
+the daemon up on both supported families — the `mysql` unit on Ubuntu
+(deb) and `mysqld` on RedHat (RPM), loading the `auth_socket` plugin where
+absent — while `--present False` stops and disables the service and
+removes the packages). The Ubuntu demo host's MySQL snap is gone, so
+Ubuntu is provisioned through `apt` like RedHat through `dnf`; a host
+whose snap were still live would have to remove it first, since its socket
+and port collide with the deb's daemon. Every example reads the inventory
+file named by `--inventory` (for example `inventory.json`), validated up
+front with `validate_inventory`, guards its requests with `is_mysql_host`
+(hosts in the `"Alpine"` family are skipped), takes `--check` on the
+operation scripts to stop after the dry plan, and undoes its own artifacts
+after the apply run (operation scripts in a `finally` cleanup deploy, the
+four fixture-reading facts around their gather; the nine plain fact
+scripts are read-only).
 
 --->

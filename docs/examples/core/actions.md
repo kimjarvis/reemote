@@ -9,11 +9,8 @@ on servers outside the deploy model. Every script that reads the shared
 inventory takes a required `--inventory` path (e.g.
 `--inventory inventory.json`, validated up front with `validate_inventory`)
 and runs on **every** family in it — Alpine, Ubuntu and RedHat alike. The
-directory needs no supporting software, so `provision_actions.py` — the
-standalone prerequisite/teardown program the examples import their
-`--inventory` parser from — is a documented no-op: it loads and validates the
-inventory and installs and removes nothing, because the examples undo their
-own changes instead (see the capstone below). `action_shell`,
+directory needs no supporting software: the examples undo their own changes
+instead (see the capstone below). `action_shell`,
 `action_shell_env` and `action_script` carry no guard at all: the commands are
 POSIX and `files.put` rides the connection's scp channel, so there is nothing
 to branch on (the de-guard-by-deletion case). Where a tool really is

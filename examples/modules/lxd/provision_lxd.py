@@ -1,14 +1,26 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision LXD on the demo hosts before the lxd examples run.
+"""Provision or deprovision the LXD snap on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for every script under ``examples/modules/lxd/``: LXD is
-*not* set up out of the box -- on Ubuntu it ships as a snap rather than a
-default install, and on Enterprise Linux it is snap-only -- so each example
-awaits ``provision_lxd`` from this module before it reads or mutates any LXD
-state, and runs even on a host where LXD was never installed.
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+LXD is *not* set up out of the box -- on Ubuntu it ships as a snap rather than
+a default install, and on Enterprise Linux it is snap-only (no ``lxd`` RPM
+exists) -- so the reemote ``lxd`` module drives the ``lxc`` client the snap
+provides rather than installing it.
+
+The other example scripts in this directory assume LXD is already present on
+their hosts and do not call this script to install it; they only import utility
+functions such as :func:`inventory_parser` from here. Run this script
+separately to provision the hosts before the examples, or deprovision them
+afterwards.
+
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions LXD;
+``--present False`` (``-p False``, also accepted as ``-p=False``) uninstalls it
+and returns the hosts to their previous state. This script is responsible only
+for installing and uninstalling supporting software, not for undoing changes
+made by the example scripts: each example removes the artifacts it creates.
 
 Provisioning is the reemote equivalent of these shell commands::
 
@@ -40,18 +52,18 @@ EL9/EL10 host therefore has neither the repository nor the client, so
 (the same two-step the ``ufw`` examples use) and only then one for ``snapd``,
 which resolves once EPEL is enabled; the deploy is guarded ``when=is_redhat``
 and both requests are idempotent on the installed-packages fact. Then
-``SNAP_SETUP_COMMAND`` rides a ``Shell``
-action and does the three things the ``snapd`` RPM leaves to the operator, each
-guarded so a re-run is a no-op: it enables and starts ``snapd.service``/
-``snapd.socket`` (both ship disabled), links ``/snap`` to ``/var/lib/snapd/snap``,
-and drops ``/usr/sbin/lxc``/``/usr/sbin/lxd`` exec wrappers. The wrappers are
-what lets the examples keep flagging ``sudo=True``: Enterprise Linux sudo has
+``SNAP_SETUP_COMMAND`` rides a ``Shell`` action and does the three things the
+``snapd`` RPM leaves to the operator, each guarded so a re-run is a no-op: it
+enables and starts ``snapd.service``/``snapd.socket`` (both ship disabled),
+links ``/snap`` to ``/var/lib/snapd/snap``, and drops ``/usr/sbin/lxc``/
+``/usr/sbin/lxd`` exec wrappers. The wrappers are what lets the examples keep
+flagging ``sudo=True``: Enterprise Linux sudo has
 ``secure_path = /sbin:/bin:/usr/sbin:/usr/bin``, which carries ``/usr/bin/snap``
 but not the snaps' own bin directory, so a bare ``sudo lxc`` would die with
 ``command not found``. Each wrapper ``exec``s the real
 ``/var/lib/snapd/snap/bin/<name>`` -- a symlink is not enough, because the snap
-dispatcher keys on the invoked name. Ubuntu needs none of this: its snapd
-puts ``/snap/bin`` into sudo's ``secure_path`` itself.
+dispatcher keys on the invoked name. Ubuntu needs none of this: its snapd puts
+``/snap/bin`` into sudo's ``secure_path`` itself.
 
 ``lxd init --auto`` and ``usermod -aG lxd`` have no operation counterpart --
 reemote's ``lxd`` module manages instances, images, networks and storage, not
@@ -72,25 +84,48 @@ already a member. It is what the read-only fact gathers need -- they run
 ``lxc`` unprivileged and the daemon socket is group-readable -- and every
 reemote run opens a fresh SSH session, which picks the new group up.
 
-The steps are scoped to the ``"Ubuntu"`` and ``"RedHat"`` families:
-``provision_lxd`` groups the inventory by family before contacting anything, so
-an Alpine host is never materialized or connected. ``install_lxd`` carries
-``when=is_supported`` and ``install_snapd`` ``when=is_redhat`` -- the same
-static guards the sibling examples use -- so both deploys are safe to drive
-against a full inventory as well.
+Deprovisioning reverses the provisioned stack in the opposite order::
 
-The module is importable (``from provision_lxd import provision_lxd``) and
-also runnable on its own to provision the hosts without running an example::
+    sudo sh -c 'gpasswd -d "$SUDO_USER" lxd'          # the group grant
+    sudo snap remove lxd                              # both families' install
+    sudo systemctl disable --now snapd snapd.socket   # RedHat bring-up
+    sudo rm /snap /usr/sbin/lxc /usr/sbin/lxd         # RedHat side effects
+    sudo dnf -y remove snapd epel-release             # RedHat packages
 
-    uv run python examples/modules/lxd/provision_lxd.py
+The teardown starts with the group un-grant -- same elevated ``sh -c`` carrier
+as the grant so ``$SUDO_USER`` resolves to the same login user, but with
+``gpasswd -d`` as the verb -- because the group itself disappears with the snap
+and editing membership afterwards is meaningless. One ``snap.package`` request
+with ``present=False`` then removes the snap; the initialized daemon's whole
+state (pool, profile, ``lxdbr0``) lives under ``/var/snap/lxd`` and is the
+snap's own payload, so the removal is also the ``lxd init`` reversal. Only then
+does RedHat tear its snapd back down: the deploy stops and disables the two
+units, the guarded cleanup action deletes the ``/snap`` symlink and the
+``lxc``/``lxd`` PATH wrappers the bring-up wrote, and the final
+``dnf.packages`` request removes the client and ``epel-release``. Ubuntu keeps
+its base-image snapd.
 
-The basename is deliberately not ``install.py`` or ``provision.py``: the
-flatpak and server example directories already own those module names, and
-the offline example harness imports every example in one process, where a
-reused basename would resolve ``from ... import`` against the wrong
-directory's cached helper.
+The steps are scoped to :data:`SUPPORTED_FAMILIES` (``"Ubuntu"`` and
+``"RedHat"``): both directions group the inventory by family before contacting
+anything, so an Alpine host is never materialized or connected.
+``install_lxd`` carries ``when=is_supported`` and ``install_snapd``
+``when=is_redhat`` -- the same static guards the sibling examples use -- so both
+deploys are safe to drive against a full inventory as well.
+
+The module is both importable and a standalone program. Pass the inventory file
+with ``--inventory`` (``-i``) and the desired state with ``--present`` (``-p``),
+for example::
+
+    uv run python examples/modules/lxd/provision_lxd.py --inventory inventory.json --present True
+
+Use ``--present False`` to deprovision. The basename is deliberately not
+``install.py`` or ``provision.py``: the flatpak and server example directories
+already own those module names, and the offline example harness imports every
+example in one process, where a reused basename would resolve
+``from ... import`` against the wrong directory's cached helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -111,12 +146,13 @@ from reemote import (
     op,
     run,
     snap,
+    systemd,
     validate_inventory,
 )
 
 # The families LXD reaches on the demo inventory. Enterprise Linux carries no
 # lxd RPM, so the RedHat half installs it through the same snap as Ubuntu.
-LXD_FAMILIES = ("Ubuntu", "RedHat")
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
 # The snap that provides LXD itself. A module-level tuple, so the request
 # kwargs stay hashable and identical in the prepare and apply phases.
@@ -153,7 +189,6 @@ INIT_COMMAND = "lxd init --auto"
 # inside the elevated shell rather than the remote login shell.
 GROUP_COMMAND = """sh -c 'usermod -aG lxd "$SUDO_USER"'"""
 
-
 # The RedHat-only snapd bring-up, in one elevated shell so a single round-trip
 # does all three jobs and ``set -e`` reports the first failure. Each step is
 # self-guarding, so a re-run sends nothing that changes the host. The command
@@ -169,6 +204,62 @@ SNAP_SETUP_COMMAND = (
     "chmod 755 \"/usr/sbin/$binary\"; "
     "done'"
 )
+
+# The reversal of GROUP_COMMAND: same elevated ``sh -c`` carrier so
+# ``$SUDO_USER`` resolves to the same login user. The command is
+# ``gpasswd -d`` rather than ``usermod -rG`` -- the form
+# ``examples/modules/incus/provision_incus.py`` and ``examples/roles/docker.py``
+# already use -- because shadow-utils only grew ``-r`` after 4.8.1: Ubuntu
+# 22.04's ``usermod`` answers ``invalid option -- 'r'`` and exits 2, the same
+# usage failure that is indistinguishable from "not a member". The guard is a
+# membership test rather than a bare ``getent group lxd``: the reversal must
+# answer exit 0 whenever there is nothing to undo -- ``$SUDO_USER`` empty (a
+# direct root session), the ``lxd`` group already gone with a snap removed out
+# from under this teardown, or the login user never added. ``id -nG`` lists the
+# user's groups, so ``grep -qw lxd`` runs the un-grant only when the membership
+# genuinely exists.
+GROUP_UNSET_COMMAND = (
+    "sh -c 'if [ -n \"$SUDO_USER\" ] && id -nG \"$SUDO_USER\" 2>/dev/null"
+    " | grep -qw lxd; then gpasswd -d \"$SUDO_USER\" lxd; fi'"
+)
+
+# The RedHat bring-up's hand-made side effects, each guarded on existing: the
+# /snap symlink and the two PATH wrappers. Not package payload, so the RPM
+# removal leaves them; this action follows it.
+SNAP_SIDE_EFFECTS_CLEANUP_COMMAND = (
+    "sh -c 'if [ -L /snap ]; then rm /snap; fi; "
+    "for binary in lxc lxd; do if [ -x \"/usr/sbin/$binary\" ]; then "
+    "rm -f \"/usr/sbin/$binary\"; fi; done'"
+)
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the lxd examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -255,19 +346,60 @@ def install_snapd(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def remove_lxd_snap(host: Host) -> Generator[OperationRequest]:
+    """Remove the lxd snap (fact-gated on SnapPackage)."""
+    yield op(
+        snap.package,
+        name="Remove lxd",
+        packages=LXD_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+
+
+def remove_snapd_dnf(host: Host) -> Generator[OperationRequest]:
+    """RedHat: stop+disable the units, then remove client and EPEL release."""
+    yield op(
+        systemd.service,
+        name="Stop and disable snapd.socket",
+        service="snapd.socket",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        systemd.service,
+        name="Stop and disable snapd",
+        service="snapd",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        dnf.packages,
+        name="Remove snapd and epel-release",
+        packages=SNAPD_PACKAGES + EPEL_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+
+
 async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
     """Fan one elevated ``Shell`` command out over ``entries`` and check it.
 
-    The three non-operation steps share this shape. ``gather_action``
-    re-connects (each deploy closed its hosts) and closes them again when it
-    finishes, so fresh ``Host`` objects are built here. An action's exit
-    status is data, so a non-zero result is raised as a ``CommandError``
-    naming the host and the elevated command; an unreachable host or a
-    rejected sudo credential still raises ``HostConnectionError`` /
-    ``PrivilegeError`` from the fan-out itself.
+    The non-operation steps share this shape. ``gather_action`` re-connects
+    (each deploy closed its hosts) and closes them again when it finishes, so
+    fresh ``Host`` objects are built here. An action's exit status is data, so
+    a non-zero result is raised as a ``CommandError`` naming the host and the
+    elevated command; an unreachable host or a rejected sudo credential still
+    raises ``HostConnectionError`` / ``PrivilegeError`` from the fan-out
+    itself.
     """
     hosts = [Host.from_inventory(entry) for entry in entries]
-    results = await gather_action(hosts, Shell, command=command, sudo=True)
+    try:
+        results = await gather_action(hosts, Shell, command=command, sudo=True)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
     for name, result in results.items():
         if result["exit_status"] != 0:
             raise CommandError(
@@ -281,9 +413,9 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
 async def provision_lxd(inventory: list[dict[str, Any]]) -> None:
     """Provision the lxd snap + an initialized daemon on the supported hosts.
 
-    The shared prerequisite every lxd example awaits before its own logic.
-    Scoped to :data:`LXD_FAMILIES`: the inventory is split by family first, so
-    no other demo host is materialized or contacted. Returns nothing and prints
+    The shared prerequisite for the lxd examples. Scoped to
+    :data:`SUPPORTED_FAMILIES`: the inventory is split by family first, so no
+    other demo host is materialized or contacted. Returns nothing and prints
     nothing -- it is a pure helper; the caller (an example's ``main`` or this
     module's) owns the output.
 
@@ -325,9 +457,48 @@ async def provision_lxd(inventory: list[dict[str, Any]]) -> None:
     await _run_shell(targets, GROUP_COMMAND)
 
 
-async def main() -> None:
+async def deprovision_lxd(inventory: list[dict[str, Any]]) -> None:
+    """Tear the LXD stack back down on the Ubuntu and RedHat hosts.
+
+    The mirror of :func:`provision_lxd` in reverse: un-grant the group, remove
+    the snap on both families, then the RedHat snapd reversal (units, packages,
+    then the guarded side-effect action). Other families are never contacted.
+    Same error contract: ``HostConnectionError`` / ``PrivilegeError`` for
+    transport and escalation failures, ``CommandError`` naming the host for a
+    failing removal or shell.
+    """
+    ubuntu = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    targets = ubuntu + redhat
+    if not targets:
+        return
+
+    # 1. Both families: hand the login user back out of the daemon group while
+    #    the group still exists.
+    await _run_shell(targets, GROUP_UNSET_COMMAND)
+
+    # 2. Both families: the snap itself, daemon state included.
+    await run(targets, remove_lxd_snap)
+
+    # 3. RedHat only: snapd units and packages, then the wrapper/symlink sweep.
+    if redhat:
+        await run(redhat, remove_snapd_dnf)
+        await _run_shell(redhat, SNAP_SIDE_EFFECTS_CLEANUP_COMMAND)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether LXD should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -338,26 +509,31 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    named = {
-        family: [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        for family in LXD_FAMILIES
-    }
-    for family, hosts in named.items():
-        if hosts:
-            print(f"== Provisioning LXD on the {family} hosts: {', '.join(hosts)} ==")
-    if not any(named.values()):
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
-            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision =="
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; "
+            f"nothing to {action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} lxd on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_lxd(inventory)
+        if args.present:
+            await provision_lxd(inventory)
+        else:
+            await deprovision_lxd(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -365,7 +541,10 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== lxd snap installed and the daemon initialized ==")
+    if args.present:
+        print("== lxd snap installed and the daemon initialized ==")
+    else:
+        print("== lxd removed (host back to its pre-provision state) ==")
 
 
 if __name__ == "__main__":

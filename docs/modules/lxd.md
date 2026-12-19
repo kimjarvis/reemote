@@ -156,6 +156,19 @@ action, not a desired state).
 
 ## Example
 
+The supporting software is installed and removed by a standalone
+`provision_lxd.py --inventory inventory.json --present True` (or
+`--present False` to uninstall it): it installs the same `lxd` snap
+(pinned to `6/stable`) on Ubuntu and RedHat — Enterprise Linux carries no
+`lxd` RPM, so the RedHat half installs EPEL's `epel-release` and `snapd`
+first, enables the snapd units, and adds the `/snap` symlink and
+`/usr/sbin` wrappers — runs `lxd init --auto`, and adds the login user to
+the `lxd` group; Alpine (`SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")`) is
+skipped before anything connects. The examples assume LXD is already
+present, only import utility functions from the helper, and read the
+inventory file named by their required `--inventory` argument (validated
+up front with `validate_inventory`).
+
 The read-only fact-gathering scripts `lxd_lxd_containers.py`,
 `lxd_lxd_image_aliases.py`, `lxd_lxd_images.py`,
 `lxd_lxd_instance_config.py`, `lxd_lxd_instance_snapshots.py`,
@@ -178,6 +191,14 @@ The operation scripts (`lxd_container.py`, `lxd_image.py`,
 through the two-phase [`run`][reemote.drivers.run] — a dry-run plan then
 a real apply — over an inventory, yielding the same request twice so the
 second is a guaranteed apply-phase no-op where the operation is
-idempotent.
+idempotent. Each takes `--check` to stop after the dry plan with no host
+changes and removes its own artifacts in a `finally` cleanup deploy: the
+instance-dependent examples (`lxd_instance_state.py`,
+`lxd_instance_config.py`, `lxd_instance_snapshot.py`,
+`lxd_instance_copy.py` and `lxd_storage_volume.py`) bootstrap and remove
+`web1` or the `fast` pool (probing that setup read-only under `--check`),
+`lxd_operation.py` is stateless and creates nothing, `lxd_image_alias.py`
+probes its cached image read-only under `--check`, and the remaining
+examples remove the resource they created.
 
 --->

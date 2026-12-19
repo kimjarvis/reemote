@@ -62,14 +62,14 @@ The variable is read back from the elevated process's own environment, so the
 pass only reports it where the prefix survived the wrap.
 
 The example mutates nothing, so it has no cleanup pass and no ``--check``; it
-needs no supporting software either -- the directory's ``provision_actions.py``
-is a documented no-op.
+needs no supporting software either.
 
 Run it with::
 
     uv run python examples/core/actions/action_shell_sudo.py --inventory inventory.json
 """
 
+import argparse
 import asyncio
 import json
 import os
@@ -86,13 +86,25 @@ from reemote import (
     validate_inventory,
 )
 
-# The provisioning helper sits beside this script; add its directory to
-# sys.path so ``import provision_actions`` resolves whether the example is run
-# by path or imported by the offline example harness.
-_HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
-from provision_actions import inventory_parser
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser for this example's inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 # The escalation each family uses. Ubuntu and RedHat ship ``sudo`` and take the
 # password credential this demo attaches; the demo Alpine hosts are ``doas``-only

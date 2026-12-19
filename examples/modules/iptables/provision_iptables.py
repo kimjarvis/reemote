@@ -1,20 +1,29 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision iptables (and ipset) on the Ubuntu and RedHat demo hosts.
+"""Provision or deprovision iptables and ipset on the demo hosts.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for every script in ``examples/modules/iptables/``: the
-reemote ``iptables`` module drives the ``iptables``/``iptables-save``/
+This is a *usage* example, not part of the library. The supporting software it
+installs is the shared prerequisite for every other script in this directory:
+the reemote ``iptables`` module drives the ``iptables``/``iptables-save``/
 ``iptables-restore``/``ipset`` clients and deliberately does not install them
 (the baseline's ``requires_command`` gating is dropped, so a missing binary
 surfaces as ``CommandNotFoundError`` rather than a silently empty fact), and
-not every target host ships them -- the Ubuntu host lacks ``ipset``. Every
-fact read and every command the examples send would therefore fail before
-doing anything on that host, so this module installs the tooling first -- on
-every host family the examples run against, the ``"Ubuntu"`` and ``"RedHat"``
-families. The ``"Alpine"`` family has no netfilter, so no example runs there
-and this helper contacts no Alpine host at all.
+not every target host ships them -- the Ubuntu host lacks ``ipset``.
+
+The other example scripts in this directory assume iptables and ipset are
+already present on their hosts and do not call this script to install them;
+they only import utility functions such as :func:`inventory_parser` from here.
+Run this script separately to provision the hosts before the examples, or
+deprovision them afterwards.
+
+``--present True`` (``-p True``, also accepted as ``-p=True``) provisions the
+``iptables`` and ``ipset`` packages on the ``"Ubuntu"`` and ``"RedHat"``
+families. ``--present False`` (``-p False``, also accepted as ``-p=False``)
+reverses the transaction, less the one name the keep rule below excludes: the
+teardown removes only ``ipset`` and keeps ``iptables``. The ``"Alpine"``
+family has no netfilter, so no iptables example runs there and this helper
+contacts no Alpine host at all.
 
 Provisioning is the reemote equivalent of one shell command per family::
 
@@ -28,26 +37,54 @@ is idempotent on that manager's installed-packages fact -- a host that already
 has both packages plans no change and sends nothing. The package names are the
 same on both families; only the package manager differs below.
 
-The two deploys carry no ``when`` guard: the family is selected *before* the
-deploy runs, because each needs its own package manager. ``provision_iptables``
-groups the inventory by ``family`` and drives only the matching deploy, so a
-host is contacted exactly once and by the manager that exists on it, and an
-entry of any other family -- an Alpine one -- is left alone entirely. Both
-families elevate with ``sudo``, which writes the package manager's root-owned
-state database.
+Deprovisioning reverses the same transaction with ``present=False``
+(``purge=True`` on apt)::
 
-The module is importable (``from provision_iptables import provision_iptables``)
-and also runnable on its own to provision the hosts without running an example::
+    sudo apt-get purge -y ipset    # Ubuntu
+    sudo dnf -y remove ipset       # RedHat
 
-    uv run python examples/modules/iptables/provision_iptables.py
+One package-scoped difference, following the base-image rule of the sweep
+contract. That rule answers a per-image question -- was this package here before
+this directory ran -- rather than a per-family one, and for ``iptables`` the
+answer is yes on every demo image: the AlmaLinux install-time evidence shows
+``ipset`` arriving with the sweep while ``iptables`` predates it, and the Ubuntu
+images ship the deb carrying the very binary this directory's examples read, so
+a freshly initialised Ubuntu host answers ``/usr/sbin/iptables`` present and
+``ipset`` absent. Provisioning's ``iptables`` half was therefore a fact-gated
+no-op on both families, and purging it would leave the hosts not at but *below*
+their pre-sweep state, taking away a dependency other directories never install:
+podman's netavark reaches for the ``iptables`` binary when it selects the
+iptables firewall driver -- 1.4.0, the Ubuntu 24.04 packaged version, does --
+and a container without it dies in network setup with ``netavark: No such file
+or directory``, and the firewalld examples and ``examples/roles/firewall.py``
+shell the client out directly. Both removal tuples therefore name only
+``ipset``. Neither family's ruleset state needs a step: ``iptables``/``ipset``
+rules live in the kernel, and the examples undo what they add.
 
-The basename is deliberately ``provision_iptables.py`` rather than
-``install.py`` or ``provision.py``: the flatpak and server example directories
-already own those module names, and the offline example harness imports every
-example in one process, where a reused basename would resolve ``from ...
-import`` against the wrong directory's cached helper.
+The deploys carry no ``when`` guard: the family is selected *before* the
+deploy runs, because each needs its own package manager. :func:`provision_iptables`
+and :func:`deprovision_iptables` group the inventory by ``family`` and drive
+only the matching deploy, so a host is contacted exactly once and by the
+manager that exists on it, and an entry of any other family -- an Alpine one --
+is left alone entirely. Both families elevate with ``sudo``, which writes the
+package manager's root-owned state database.
+
+The module is importable (for example ``from provision_iptables import
+inventory_parser``) and also a standalone program. Pass the inventory file
+with ``--inventory`` (``-i``) and the desired state with ``--present``
+(``-p``), for example::
+
+    uv run python examples/modules/iptables/provision_iptables.py --inventory inventory.json --present True
+
+Use ``--present False`` to deprovision. The basename is deliberately
+``provision_iptables.py`` rather than ``install.py`` or ``provision.py``: the
+flatpak and server example directories already own those module names, and the
+offline example harness imports every example in one process, where a reused
+basename would resolve ``from ... import`` against the wrong directory's cached
+helper.
 """
 
+import argparse
 import asyncio
 import json
 import sys
@@ -69,12 +106,57 @@ from reemote import (
     validate_inventory,
 )
 
+# Families the iptables examples cover; an inventory entry of any other family
+# is left alone entirely. Alpine has no netfilter.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+
 # The packages every iptables example needs: the ``iptables``/``ip6tables``
 # binaries (and their ``-save``/``-restore`` wrappers) plus ``ipset`` for the
 # set operation and the ``match_set`` rule. One name on both families; only the
 # package manager differs below. A module-level tuple, so the request kwargs
 # stay hashable and identical in the prepare and apply phases.
 IPTABLES_PACKAGES = ("iptables", "ipset")
+
+# The install-set name every demo image owns, so no family's teardown names it
+# for removal (see the module docstring): purging the ``iptables`` deb or RPM
+# would put a host below its pre-provision state and break netavark's network
+# setup.
+KEEP_PACKAGES = ("iptables",)
+
+# What each family's teardown actually removes: the install set minus the
+# image-owned name, i.e. the ``ipset`` the provisioner really adds.
+REMOVED_PACKAGES = tuple(
+    name for name in IPTABLES_PACKAGES if name not in KEEP_PACKAGES
+)
+
+
+def _existing_file(value: str) -> Path:
+    path = Path(value)
+    if not path.is_file():
+        raise argparse.ArgumentTypeError(f"not a file: {value}")
+    return path
+
+
+def _boolean(value: str) -> bool:
+    lowered = value.lower()
+    if lowered == "true":
+        return True
+    if lowered == "false":
+        return False
+    raise argparse.ArgumentTypeError(f"expected True or False, got: {value}")
+
+
+def inventory_parser() -> argparse.ArgumentParser:
+    """Build the parser shared by the iptables examples for their inventory path."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-i",
+        "--inventory",
+        type=_existing_file,
+        required=True,
+        help="inventory file",
+    )
+    return parser
 
 
 def install_iptables_apt(host: Host) -> Generator[OperationRequest]:
@@ -108,6 +190,29 @@ def install_iptables_dnf(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def remove_ipset_apt(host: Host) -> Generator[OperationRequest]:
+    """Purge the ipset deb (one branch-free, fact-gated request)."""
+    yield op(
+        apt.packages,
+        name="Remove ipset",
+        packages=REMOVED_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+def remove_ipset_dnf(host: Host) -> Generator[OperationRequest]:
+    """Remove the ipset RPM, keeping the image-owned iptables package."""
+    yield op(
+        dnf.packages,
+        name="Remove ipset",
+        packages=REMOVED_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+
+
 # Each inventory family's provisioning deploy -- its package manager, elevated
 # with sudo, frozen into one request each.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
@@ -115,19 +220,25 @@ PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "RedHat": install_iptables_dnf,
 }
 
+# Each family's teardown deploy, keyed exactly like PROVISIONERS: Ubuntu and
+# RedHat only, no Alpine entry.
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": remove_ipset_apt,
+    "RedHat": remove_ipset_dnf,
+}
+
 
 async def provision_iptables(inventory: list[dict[str, Any]]) -> None:
     """Install iptables and ipset on every Ubuntu and RedHat host.
 
-    The shared prerequisite every iptables example awaits before its own logic.
     One ``run`` per family, driven by that family's deploy from
     :data:`PROVISIONERS`: the inventory is grouped by ``family`` first, so no
     host is contacted by a package manager it does not have, and an entry of an
     unknown family is left alone entirely. Returns nothing and prints nothing --
-    it is a pure helper; the caller (an example's ``main`` or this module's)
-    owns the output. Each ``run`` drives its deploy to completion over the real
-    SSH transport and closes the hosts it opened. With no host of a family in
-    the inventory that family's step is skipped.
+    it is a pure helper; the caller owns the output. Each ``run`` drives its
+    deploy to completion over the real SSH transport and closes the hosts it
+    opened. With no host of a family in the inventory that family's step is
+    skipped.
     """
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
@@ -135,9 +246,35 @@ async def provision_iptables(inventory: list[dict[str, Any]]) -> None:
             await run(entries, deploy)
 
 
-async def main() -> None:
+async def deprovision_iptables(inventory: list[dict[str, Any]]) -> None:
+    """Remove the sweep-installed ipset package on supported hosts.
+
+    The mirror of :func:`provision_iptables`: group by ``family``, ``run`` that
+    family's removal deploy from :data:`DEPROVISIONERS`, leave unknown families
+    alone. The two deploys remove the same name, because the other install-set
+    member belongs to every demo image. Returns nothing and prints nothing --
+    it is a pure helper; the caller owns the output. Same error contract as
+    provisioning.
+    """
+    for family, deploy in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument(
+        "-p",
+        "--present",
+        type=_boolean,
+        required=True,
+        help="whether iptables should be present (True) or absent (False)",
+    )
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
         validate_inventory(inventory)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
@@ -148,27 +285,31 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Inventory loaded from inventory.json ==")
+    print(f"== Inventory loaded from {inventory_path} ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    provisioned = False
-    for family in PROVISIONERS:
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
-        if not hosts:
-            continue
-        provisioned = True
-        print(f"== Provisioning iptables on the {family} hosts: {', '.join(hosts)} ==")
-    if not provisioned:
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in SUPPORTED_FAMILIES
+    ]
+    action = "provision" if args.present else "deprovision"
+    if not hosts:
         print(
             "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to "
-            "provision =="
+            f"{action} =="
         )
         return
 
+    print(
+        f"== {'Provisioning' if args.present else 'Deprovisioning'} iptables on: "
+        f"{', '.join(hosts)} =="
+    )
     try:
-        await provision_iptables(inventory)
+        if args.present:
+            await provision_iptables(inventory)
+        else:
+            await deprovision_iptables(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -176,7 +317,13 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== iptables ready (iptables --version runs on the host) ==")
+    if args.present:
+        print("== iptables ready (iptables --version runs on the host) ==")
+    else:
+        print(
+            "== ipset removed, iptables kept (image-owned; "
+            "host back to its pre-provision state) =="
+        )
 
 
 if __name__ == "__main__":

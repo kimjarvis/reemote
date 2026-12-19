@@ -7,16 +7,17 @@ This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
 (asyncssh):
 
-1. Read ``inventory.json`` from the current working directory and parse it as JSON -- an
-   inventory is just a list of dictionaries, which is exactly what JSON expresses --
-   then validate it up front with ``validate_inventory`` so a malformed file fails with
-   an ``InventoryError`` naming the offending entry, *before* any host is materialized
-   or connected.
+1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
+   and parse it as JSON -- an inventory is just a list of dictionaries, which is
+   exactly what JSON expresses -- then validate it up front with
+   ``validate_inventory`` so a malformed file fails with an ``InventoryError``
+   naming the offending entry, *before* any host is materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects. Every request is elevated (``sudo`` -- both target families ship
    it) and carries the ``supports_icmp_matchers`` ``when`` guard: iptables
    mutations need CAP_NET_ADMIN, so the commands ride under root.
-3. Run the prepare phase to get a plan, and the apply phase to execute it.
+3. Run the prepare phase to get a plan, and the apply phase to execute it
+   (``--check`` stops after the plan and makes no host changes).
 
 ICMP is the one matcher class a firewall ruleset cannot do without --
 ping, and on IPv6 the neighbour-discovery and router-advertisement types
@@ -51,25 +52,27 @@ per-step fact cache sees the first ``-A`` and reports the rule exists.
 Adding ACCEPT rules only widens what is allowed -- it never drops the
 deploy's own SSH session -- so this example is safe to run live.
 
-The ``iptables`` binary is not present on every target host -- the Ubuntu
-host ships it but not ``ipset`` -- so ``main`` first awaits
-``provision_iptables`` from the sibling ``provision_iptables.py``, which
-installs the packages through the family's own manager (``apt``/``dnf``)
-under ``sudo``, idempotently before the deploy runs. The iptables facts are
-exit-masked, so the prepare phase reads them cleanly either way.
+This example assumes iptables and ipset are already provisioned on every target
+host: run the standalone ``provision_iptables.py --inventory inventory.json
+--present True`` first. This example does not provision iptables itself. It
+makes its own host changes and undoes them: the cleanup deploy removes the
+IPv4 echo-request rule and the six IPv6 SLAAC/echo rules again with
+``present=False`` (``-D``) in a ``finally``, so the host's ruleset is left as
+found. A cleanup failure is printed on its own and never masks the deploy's
+error.
 
 Every request carries the same ``when`` guard, ``supports_icmp_matchers``:
 the deploy runs on the Ubuntu and pre-EL10 RedHat hosts, while the Alpine
 host has no netfilter and an Enterprise Linux 10 host has no ICMP match
 module; both report a ``[skipped: when guard supports_icmp_matchers]``
 line per request instead -- their plan and log rows stay in lockstep with
-the elevated ``sudo`` the eligible hosts use. The inventory is read
-from ``inventory.json`` in the current working directory; edit it there to
-target your machines.
+the elevated ``sudo`` the eligible hosts use. The inventory is read from the
+file named by ``--inventory`` (e.g. ``inventory.json``); edit it to target
+your machines.
 
 Run it with::
 
-    uv run python examples/modules/iptables/iptables_rule_icmp.py
+    uv run python examples/modules/iptables/iptables_rule_icmp.py --inventory inventory.json
 """
 
 import asyncio
@@ -101,7 +104,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_iptables import provision_iptables
+from provision_iptables import inventory_parser
 
 # The ICMPv6 types SLAAC and ping need, by their symbolic iptables names.
 # Each normalizes to its numeric code (128..136) so the rule converges.
@@ -202,19 +205,50 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             )
 
 
-async def main() -> None:
-    try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
-        print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the ICMP/ICMPv6 rules again (``present=False``).
 
-        # Install iptables/ipset on the Ubuntu and RedHat hosts before the
-        # deploy below reads or mutates firewall state, so the example
-        # runs even on a host that never shipped the tools (the helper
-        # contacts no Alpine host; see provision_iptables.py).
-        print("\n== Provisioning iptables (provision_iptables.py) ==")
-        await provision_iptables(inventory)
+    Removes exactly the rules :func:`deploy` adds -- the IPv4 echo-request
+    rule and the six IPv6 SLAAC/echo rules -- with ``present=False`` so
+    ``iptables.rule`` deletes each with ``-D``; an absent rule is a no-op,
+    so the shared host is left as found even if the deploy never landed it.
+    """
+    yield op(
+        iptables.rule,
+        name="Remove the IPv4 ICMP echo-request rule",
+        chain="INPUT",
+        jump="ACCEPT",
+        present=False,
+        protocol="icmp",
+        icmp_type="echo-request",
+        sudo=True,
+        when=supports_icmp_matchers,
+    )
+    for icmpv6_type in ICMPV6_SLAAC_TYPES:
+        yield op(
+            iptables.rule,
+            name=f"Remove the IPv6 ICMPv6 {icmpv6_type} rule",
+            chain="INPUT",
+            jump="ACCEPT",
+            present=False,
+            version=6,
+            protocol="ipv6-icmp",
+            icmpv6_type=icmpv6_type,
+            sudo=True,
+            when=supports_icmp_matchers,
+        )
+
+
+async def main(argv: list[str] | None = None) -> None:
+    parser = inventory_parser()
+    parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
+    args = parser.parse_args(argv)
+    inventory_path = args.inventory
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        print(f"== Inventory loaded from {inventory_path} ==")
+        print(", ".join(entry["host"] for entry in inventory))
 
         # Control-side probe: Ubuntu hosts serve typed ICMP matches
         # outright; a RedHat host joins only if /etc/os-release reports a
@@ -255,11 +289,29 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        if args.check:
+            return
+
+        ok = False
+        try:
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+            ok = True
+        finally:
+            # Undo this example's host changes whatever happened above (see
+            # cleanup()). A cleanup failure must not replace the deploy's own
+            # error: print it and exit non-zero only when the deploy itself
+            # succeeded.
+            print("\n== Cleanup pass (undo the example) ==")
+            try:
+                await run(inventory, cleanup)
+            except Exception as exc:
+                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                if ok:
+                    raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

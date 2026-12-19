@@ -108,11 +108,17 @@ def inventory_parser() -> argparse.ArgumentParser:
 # record, checkpoint_handler's greeting, control_fetch's key spool and key
 # destinations, dry_one_wave's note, role_outputs_relay's per-family relay
 # markers, run_waves_report's app drop-in and state directory,
-# scope_two_instances' marker, and vars_typed's two port directories.
+# scope_two_instances' marker, and vars_typed's two port directories. The
+# nginx drop-ins live in two directories because the layout is a family
+# fact: ``conf.d`` on Ubuntu and RedHat, ``http.d`` on Alpine, whose stock
+# nginx.conf includes ``conf.d`` outside ``http{}`` -- both spellings are
+# listed so residue is caught whichever family wrote it.
 ARTIFACTS = (
     "/etc/nginx/conf.d/waves-redirect.conf",
+    "/etc/nginx/http.d/waves-redirect.conf",
     "/etc/deployed-nginx-version",
     "/etc/nginx/conf.d/waves-greeting.conf",
+    "/etc/nginx/http.d/waves-greeting.conf",
     "/tmp/waves-demo-keys",
     "/etc/pki/rpm-gpg/RPM-GPG-KEY-waves-demo",
     "/usr/share/keyrings/waves-demo-archive-keyring.gpg",
@@ -122,6 +128,7 @@ ARTIFACTS = (
     "/etc/deployed-relay-redhat",
     "/etc/deployed-relay-alpine",
     "/etc/nginx/conf.d/waves-app.conf",
+    "/etc/nginx/http.d/waves-app.conf",
     "/var/lib/waves-demo",
     "/etc/deployed-scoped-marker",
     "/srv/waves-demo-9443",
