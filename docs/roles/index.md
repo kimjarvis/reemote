@@ -962,6 +962,10 @@ that drives it against `inventory.json` in the current working directory:
 uv run python examples/roles/nfs.py
 ```
 
+The directory's standalone `provision_roles.py` helper is an explicit no-op in
+both directions (`SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")`): each
+role installs its own task list and its runner hands the host back.
+
 Each runner loads and validates the inventory, resolves the role's variables, and
 then runs the deploy twice — a `dry=True` preview, then the apply — printing the
 wave tree after each. A dry pass stops at the first barrier that needs a real

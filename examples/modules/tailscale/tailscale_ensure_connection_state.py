@@ -38,6 +38,7 @@ Run it with::
 
 import asyncio
 import json
+import os
 import sys
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -75,6 +76,46 @@ from provision_tailscale import inventory_parser, privilege_kwargs
 # state of a node that authenticated and was taken down -- is deliberately not
 # in here: ``tailscale up`` reconnects that node by itself.
 INTERACTIVE_LOGIN_STATE = "NeedsLogin"
+
+AUTH_KEY: str | None = os.environ.get("TAILSCALE_AUTH_KEY") or None
+HOSTNAME: str | None = os.environ.get("TAILSCALE_HOSTNAME") or None
+LOGIN_SERVER: str | None = os.environ.get("TAILSCALE_LOGIN_SERVER") or None
+ADVERTISE_TAGS: tuple[str, ...] = tuple(
+    tag.strip()
+    for tag in os.environ.get("TAILSCALE_ADVERTISE_TAGS", "").split(",")
+    if tag.strip()
+)
+
+
+def authenticate(host: Host) -> Generator[OperationRequest]:
+    """Enroll a node that has not yet joined a tailnet, when a key is available."""
+    yield op(
+        tailscale.ensure_authenticated,
+        name="Authenticate Tailscale node",
+        auth_key=AUTH_KEY,
+        hostname=HOSTNAME,
+        login_server=LOGIN_SERVER,
+        advertise_tags=ADVERTISE_TAGS,
+        **privilege_kwargs(host.family),
+    )
+
+
+async def snapshot_backend_states(
+    inventory: list[dict[str, Any]],
+) -> dict[str, str]:
+    """Return each host's Tailscale backend state before connecting it."""
+    hosts = [Host.from_inventory(entry) for entry in inventory]
+    if not hosts:
+        return {}
+    try:
+        statuses = await gather_fact(hosts, tailscale.TailscaleStatus)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    return {
+        name: str(status.get("backend_state", "Unknown"))
+        for name, status in statuses.items()
+    }
+
 
 async def refuse_interactive_login(
     inventory: list[dict[str, Any]],
@@ -171,13 +212,49 @@ async def main(argv: list[str] | None = None) -> None:
         print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        original_states = await refuse_interactive_login(inventory)
+        original_states = await snapshot_backend_states(inventory)
+        logged_out = [
+            entry
+            for entry in inventory
+            if original_states.get(entry["host"]) == INTERACTIVE_LOGIN_STATE
+        ]
+        eligible = inventory
+        if logged_out:
+            if args.check:
+                original_states = await refuse_interactive_login(inventory)
+            elif AUTH_KEY is None:
+                skipped = ", ".join(entry["host"] for entry in logged_out)
+                print(
+                    "\n== Skipping unauthenticated hosts "
+                    f"(no TAILSCALE_AUTH_KEY): {skipped} =="
+                )
+                skip_names = {entry["host"] for entry in logged_out}
+                eligible = [
+                    entry for entry in inventory if entry["host"] not in skip_names
+                ]
+                original_states = {
+                    entry["host"]: original_states[entry["host"]]
+                    for entry in eligible
+                }
+            else:
+                print("\n== Authenticate Tailscale nodes not yet enrolled ==")
+                auth_plans, _, _ = await run(logged_out, authenticate, dry=True)
+                print(format_plan(auth_plans))
+                auth_plans, auth_report, _ = await run(logged_out, authenticate)
+                assert auth_report is not None
+                print(format_log(auth_report))
+                original_states = await snapshot_backend_states(inventory)
+                if any(
+                    state == INTERACTIVE_LOGIN_STATE
+                    for state in original_states.values()
+                ):
+                    original_states = await refuse_interactive_login(inventory)
         restore = build_restore_deploy(original_states)
 
         # --dry: prepare phase only. Facts are gathered over SSH (read-only) so
         # the plan reflects each host's real pre-deployment state; no mutating
         # command is sent.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
+        plans, _, _hosts = await run(eligible, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
@@ -187,7 +264,7 @@ async def main(argv: list[str] | None = None) -> None:
         ok = False
         try:
             # Real run: prepare, then apply in lockstep across hosts over SSH.
-            plans, report, _hosts = await run(inventory, deploy)
+            plans, report, _hosts = await run(eligible, deploy)
             print("\n== Run log (apply phase) ==")
             assert report is not None
             print(format_log(report))
@@ -198,7 +275,7 @@ async def main(argv: list[str] | None = None) -> None:
             # print it and exit non-zero only when the deploy itself succeeded.
             print("\n== Restore pass (undo the example) ==")
             try:
-                await run(inventory, restore)
+                await run(eligible, restore)
             except Exception as exc:
                 print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
                 if ok:

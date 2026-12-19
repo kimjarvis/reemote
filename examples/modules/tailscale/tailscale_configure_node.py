@@ -22,9 +22,11 @@ This example assumes Tailscale is already provisioned on the hosts: run the
 standalone ``provision_tailscale.py --inventory inventory.json --present True``
 first. This example does not provision it; it only imports utility functions
 from that script. The daemon being present is not enough: nodes must already be
-members of the tailnet (see ``tailscale_ensure_authenticated.py``), because
-``tailscale set`` refuses on a node that is not ``Running``. Enabling Tailscale
-SSH can interrupt a management connection carried over Tailscale.
+members of the tailnet, because ``tailscale set`` refuses on a node that is not
+``Running``. When a node is not ``Running`` and ``TAILSCALE_AUTH_KEY`` is set,
+the example authenticates it first; without a key those hosts are skipped.
+Enabling Tailscale SSH can interrupt a management connection carried over
+Tailscale.
 
 Run it with::
 
@@ -33,6 +35,7 @@ Run it with::
 
 import asyncio
 import json
+import os
 import sys
 from collections.abc import Callable, Generator
 from pathlib import Path
@@ -67,6 +70,51 @@ from provision_tailscale import inventory_parser, privilege_kwargs
 # The documentation subnet route, a module-level tuple so the request kwargs
 # stay hashable.
 ROUTES = ("192.0.2.0/24",)
+
+AUTH_KEY: str | None = os.environ.get("TAILSCALE_AUTH_KEY") or None
+HOSTNAME: str | None = os.environ.get("TAILSCALE_HOSTNAME") or None
+LOGIN_SERVER: str | None = os.environ.get("TAILSCALE_LOGIN_SERVER") or None
+ADVERTISE_TAGS: tuple[str, ...] = tuple(
+    tag.strip()
+    for tag in os.environ.get("TAILSCALE_ADVERTISE_TAGS", "").split(",")
+    if tag.strip()
+)
+
+
+def authenticate(host: Host) -> Generator[OperationRequest]:
+    """Enroll a node that is not yet Running, when an auth key is available."""
+    yield op(
+        tailscale.ensure_authenticated,
+        name="Authenticate Tailscale node",
+        auth_key=AUTH_KEY,
+        hostname=HOSTNAME,
+        login_server=LOGIN_SERVER,
+        advertise_tags=ADVERTISE_TAGS,
+        **privilege_kwargs(host.family),
+    )
+
+
+async def snapshot_backend_states(
+    inventory: list[dict[str, Any]],
+) -> dict[str, str]:
+    """Return each host's Tailscale backend state before configuring it."""
+    states: dict[str, str] = {}
+    by_family: dict[str, list[dict[str, Any]]] = {}
+    for entry in inventory:
+        by_family.setdefault(entry["family"], []).append(entry)
+    for family, entries in by_family.items():
+        hosts = [Host.from_inventory(entry) for entry in entries]
+        try:
+            results = await gather_fact(
+                hosts, tailscale.TailscaleStatus, **privilege_kwargs(family)
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for entry in entries:
+            status = results[entry["host"]]
+            states[entry["host"]] = str(status.get("backend_state", "Unknown"))
+    return states
+
 
 async def snapshot_prefs(
     inventory: list[dict[str, Any]],
@@ -189,12 +237,37 @@ async def main(argv: list[str] | None = None) -> None:
         original_prefs = await snapshot_prefs(inventory)
         print("\n== Original preferences (captured for the restore pass) ==")
         print(json.dumps(original_prefs, indent=2))
+
+        states = await snapshot_backend_states(inventory)
+        not_running = [
+            entry for entry in inventory if states.get(entry["host"]) != "Running"
+        ]
+        if not_running and AUTH_KEY and not args.check:
+            print("\n== Authenticate Tailscale nodes not yet Running ==")
+            auth_plans, _, _auth_hosts = await run(not_running, authenticate, dry=True)
+            print(format_plan(auth_plans))
+            auth_plans, auth_report, _auth_hosts = await run(not_running, authenticate)
+            assert auth_report is not None
+            print(format_log(auth_report))
+            not_running = []
+
+        eligible = inventory
+        if not_running:
+            skipped = ", ".join(entry["host"] for entry in not_running)
+            print(
+                f"\n== Skipping unauthenticated hosts (not Running): {skipped} =="
+            )
+            skip_names = {entry["host"] for entry in not_running}
+            eligible = [
+                entry for entry in inventory if entry["host"] not in skip_names
+            ]
+
         restore = build_restore_deploy(original_prefs)
 
         # --dry: prepare phase only. Facts are gathered over SSH (read-only) so
         # the plan reflects each host's real pre-deployment state; no mutating
         # command is sent.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
+        plans, _, _hosts = await run(eligible, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
@@ -204,7 +277,7 @@ async def main(argv: list[str] | None = None) -> None:
         ok = False
         try:
             # Real run: prepare, then apply in lockstep across hosts over SSH.
-            plans, report, _hosts = await run(inventory, deploy)
+            plans, report, _hosts = await run(eligible, deploy)
             print("\n== Run log (apply phase) ==")
             assert report is not None
             print(format_log(report))
@@ -215,7 +288,7 @@ async def main(argv: list[str] | None = None) -> None:
             # non-zero only when the deploy itself succeeded.
             print("\n== Restore pass (undo the example) ==")
             try:
-                await run(inventory, restore)
+                await run(eligible, restore)
             except Exception as exc:
                 print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
                 if ok:

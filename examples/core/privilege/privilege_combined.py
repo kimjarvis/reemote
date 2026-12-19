@@ -69,7 +69,6 @@ Run it with::
 
 import asyncio
 import json
-import os
 import sys
 from collections.abc import Generator
 from pathlib import Path
@@ -98,7 +97,6 @@ if str(_HERE) not in sys.path:
 from provision_privilege import (
     SU_DEMO_HOME,
     SU_DEMO_USER,
-    SU_PASSWORD_ENV,
     inventory_parser,
     su_credential,
 )
@@ -121,7 +119,7 @@ SU_COMBINED_NOTE = f"{SU_DEMO_HOME}/combined-note"
 # ``sudo``'s own default target is root, and the chain wants bare ``sudo`` as
 # its middle link. The deploy script supplies neither the user nor the
 # password -- it only asks for the flags.
-SU_PASSWORD = os.environ.get(SU_PASSWORD_ENV)
+SU_PASSWORD = su_credential()
 PRIVILEGE = {"su_user": SU_DEMO_USER, "su_password": SU_PASSWORD}
 
 

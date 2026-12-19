@@ -84,7 +84,6 @@ Run it with::
 
 import asyncio
 import json
-import os
 import sys
 from collections.abc import Generator
 from pathlib import Path
@@ -113,7 +112,6 @@ if str(_HERE) not in sys.path:
 from provision_privilege import (
     SU_DEMO_HOME,
     SU_DEMO_USER,
-    SU_PASSWORD_ENV,
     inventory_parser,
     su_credential,
 )
@@ -144,7 +142,7 @@ SU_SUDO_NOTE = f"{SU_DEMO_HOME}/sudo-note"
 # into ``sudo -u reemote_su_demo``. One account, two escalators -- and the
 # deploy script supplies neither the users nor the password -- it only asks for
 # the flags.
-SU_PASSWORD = os.environ.get(SU_PASSWORD_ENV)
+SU_PASSWORD = su_credential()
 PRIVILEGE = {
     "sudo_user": SU_DEMO_USER,
     "su_user": SU_DEMO_USER,

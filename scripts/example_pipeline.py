@@ -1,53 +1,48 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the cargo example sequence with a manifest and bounded AI repair.
+"""Shared deterministic pipeline with a manifest and bounded AI repair.
+
+The ``examples.py`` script supplies only its ordered :class:`Step` list; this
+module owns the manifest, the retry budgets, the circuit breaker, the
+``qoder -p`` repair invocation and escalation.
 
 The runner is deterministic: it owns the step order, the retry budgets, the
 state file and the escalation decision. ``qoder -p`` is invoked only after a
 step fails, with a narrow prompt (command, exit code, truncated logs) and only
 the read/edit tools; the runner itself re-runs the step afterwards.
 
-The sequence is seven commands -- provision the cargo wave, run the five cargo
-examples, then deprovision::
-
-    uv run python scripts/examples_cargo.py
-    uv run python scripts/examples_cargo.py --status
-    uv run python scripts/examples_cargo.py --reset
-
-Progress lives in ``scripts/state.json``, keyed by ``run_id`` and ``step_id``
-with ``status``, ``attempt``, timestamps, ``input_digest``, ``output_digest``
-and the truncated stdout/stderr tails. Re-running resumes from the first step
-that has not passed; ``--reset`` discards the manifest and starts a new run.
-
 Guardrails:
 
 * Every repair call is bounded: at most ``max_repairs`` (2) per step and
   ``--max-total-repairs`` (10) across the run. Exhaustion writes an escalation
-  bundle under ``scripts/escalation/`` and stops.
+  bundle under the manifest directory's ``escalation/`` and stops.
 * A circuit breaker hashes ``(step_id, error_signature, diff_hash)``; the same
   failure with the same working-tree diff trips it instead of looping.
 * The repair call is restricted to the read/edit tools (no shell), and the
-  prompt forbids touching tests, schemas, docs or this script.
-* ``--no-repair`` runs the steps without ever invoking the agent.
+  prompt forbids touching tests, schemas, docs or these scripts.
 """
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
-import sys
 import uuid
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MANIFEST = "scripts/state.json"
+DEFAULT_INVENTORY = "inventory.json"
 
 #: Repair invocations allowed across one run unless ``--max-total-repairs``
 #: overrides it.
@@ -58,6 +53,10 @@ REPAIR_TIMEOUT = 600
 
 TAIL_LINES = 80
 TAIL_CHARS = 8000
+
+#: Untracked files larger than this contribute size + mtime to the diff
+#: fingerprint instead of being read in full.
+MAX_HASHED_FILE_BYTES = 1 << 20
 
 _FALLBACKS = {
     "uv": (Path.home() / ".local/bin/uv",),
@@ -83,9 +82,21 @@ class Step:
     max_repairs: int = 2
 
 
-def _uv_step(
+@dataclass(frozen=True)
+class CommandResult:
+    """The outcome of one step command or repair invocation."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+    missing_program: bool = False
+
+
+def uv_step(
     step_id: str,
     script: str,
+    inventory: str,
     *extra: str,
     timeout: int = 600,
 ) -> Step:
@@ -98,52 +109,11 @@ def _uv_step(
             "python",
             script,
             "--inventory",
-            "inventory.json",
+            inventory,
             *extra,
         ),
         timeout=timeout,
     )
-
-
-#: The sequence run in order. Provision may install packages, so it gets the
-#: longer timeout; the examples and deprovision share the default.
-STEPS: tuple[Step, ...] = (
-    _uv_step(
-        "provision-cargo",
-        "examples/waves/cargo/provision.py",
-        "--present",
-        "True",
-        timeout=900,
-    ),
-    _uv_step("cargo-cache-clean", "examples/modules/cargo/cargo_cache_clean.py"),
-    _uv_step(
-        "cargo-cargo-available-version",
-        "examples/modules/cargo/cargo_cargo_available_version.py",
-    ),
-    _uv_step("cargo-cargo-config", "examples/modules/cargo/cargo_cargo_config.py"),
-    _uv_step(
-        "cargo-cargo-packages",
-        "examples/modules/cargo/cargo_cargo_packages.py",
-    ),
-    _uv_step("cargo-packages", "examples/modules/cargo/cargo_packages.py"),
-    _uv_step(
-        "deprovision-cargo",
-        "examples/waves/cargo/provision.py",
-        "--present",
-        "False",
-        timeout=900,
-    ),
-)
-
-
-@dataclass(frozen=True)
-class CommandResult:
-    """The outcome of one step command or repair invocation."""
-
-    returncode: int
-    stdout: str
-    stderr: str
-    timed_out: bool = False
 
 
 def _resolve(program: str) -> str:
@@ -155,15 +125,6 @@ def _resolve(program: str) -> str:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
     raise FileNotFoundError(f"{program} not found on PATH or at a known location")
-
-
-def _as_text(value: str | bytes | None) -> str:
-    """Timeout exceptions may carry bytes even in text mode."""
-    if value is None:
-        return ""
-    if isinstance(value, bytes):
-        return value.decode(errors="replace")
-    return value
 
 
 def _redact(text: str) -> str:
@@ -192,13 +153,30 @@ def _save(manifest: dict, state_path: Path) -> None:
     """Write the manifest atomically: temp file in the same dir, then rename."""
     manifest["updated_at"] = _now()
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = state_path.with_name(state_path.name + ".tmp")
+    tmp = state_path.with_name(f"{state_path.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(manifest, indent=2) + "\n")
     os.replace(tmp, state_path)
 
 
+@contextmanager
+def _manifest_lock(state_path: Path) -> Iterator[None]:
+    """Hold an exclusive advisory lock beside the manifest for one run."""
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = state_path.with_name(state_path.name + ".lock")
+    with lock_path.open("a+") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f"[run] waiting for lock on {lock_path}", flush=True)
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def _new_manifest() -> dict:
-    """A fresh manifest for one run, keyed later by ``agent-step id``."""
+    """A fresh manifest for one run, keyed later by step id."""
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     return {
         "run_id": f"{stamp}-{uuid.uuid4().hex[:8]}",
@@ -211,14 +189,47 @@ def _new_manifest() -> dict:
     }
 
 
-def _step_entry(manifest: dict, step: Step) -> dict:
-    """The manifest entry for ``step``, created with defaults if absent."""
-    defaults = {
+def _read_manifest(state_path: Path) -> dict | None:
+    """Load and normalise the manifest; ``None`` when missing or unreadable."""
+    if not state_path.exists():
+        return None
+    try:
+        manifest = json.loads(state_path.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    steps = manifest.get("steps")
+    if not isinstance(steps, dict):
+        return None
+    manifest["steps"] = {
+        key: value
+        for key, value in steps.items()
+        if isinstance(key, str) and isinstance(value, dict)
+    }
+    manifest.setdefault("run_id", "-")
+    manifest.setdefault("escalation", None)
+    if not isinstance(manifest.get("seen"), list):
+        manifest["seen"] = []
+    if not isinstance(manifest.get("repairs_used"), int):
+        manifest["repairs_used"] = 0
+    return manifest
+
+
+def manifest_unreadable(state_path: Path) -> bool:
+    """Whether a manifest exists on disk but cannot be loaded."""
+    return state_path.exists() and _read_manifest(state_path) is None
+
+
+def _new_entry(step: Step) -> dict:
+    """A fresh manifest entry for ``step``."""
+    return {
         "status": "pending",
         "attempt": 0,
         "started_at": None,
         "ended_at": None,
         "command": list(step.cmd),
+        "inventory_digest": None,
         "exit_code": None,
         "input_digest": None,
         "output_digest": None,
@@ -230,10 +241,65 @@ def _step_entry(manifest: dict, step: Step) -> dict:
         "escalation": None,
         "escalation_reason": None,
     }
+
+
+def _step_entry(manifest: dict, step: Step) -> dict:
+    """The manifest entry for ``step``, created with defaults if absent."""
+    defaults = _new_entry(step)
     entry = manifest["steps"].setdefault(step.id, defaults)
     for key, value in defaults.items():
         entry.setdefault(key, value)
     return entry
+
+
+def _inventory_digest(step: Step) -> str:
+    """Digest of the inventory file named by ``--inventory`` in ``step.cmd``."""
+    digest = hashlib.sha256()
+    cmd = list(step.cmd)
+    if "--inventory" in cmd:
+        index = cmd.index("--inventory")
+        if index + 1 < len(cmd):
+            path = Path(cmd[index + 1])
+            if not path.is_absolute():
+                path = ROOT / path
+            try:
+                digest.update(path.read_bytes())
+            except OSError:
+                digest.update(b"missing")
+    return digest.hexdigest()
+
+
+def _run_command(argv: list[str], timeout: int) -> CommandResult:
+    """Run ``argv`` in ROOT in its own process group; kill the group on timeout."""
+    proc = subprocess.Popen(
+        argv,
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        start_new_session=True,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            stdout, stderr = proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
+            proc.wait()
+            stdout, stderr = "", ""
+        return CommandResult(124, stdout or "", stderr or "", timed_out=True)
+    return CommandResult(proc.returncode, stdout or "", stderr or "")
 
 
 def execute(step: Step) -> CommandResult:
@@ -241,26 +307,16 @@ def execute(step: Step) -> CommandResult:
     try:
         argv = [_resolve(step.cmd[0]), *step.cmd[1:]]
     except FileNotFoundError as exc:
-        return CommandResult(127, "", str(exc))
-    try:
-        proc = subprocess.run(
-            argv,
-            cwd=ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=step.timeout,
-        )
-    except subprocess.TimeoutExpired as exc:
-        stderr = _as_text(exc.stderr) + f"\nTIMEOUT after {step.timeout}s"
+        return CommandResult(127, "", str(exc), missing_program=True)
+    result = _run_command(argv, step.timeout)
+    if result.timed_out:
         return CommandResult(
             124,
-            _as_text(exc.stdout),
-            stderr,
+            result.stdout,
+            result.stderr + f"\nTIMEOUT after {step.timeout}s",
             timed_out=True,
         )
-    return CommandResult(proc.returncode, proc.stdout, proc.stderr)
+    return result
 
 
 def _error_signature(result: CommandResult) -> tuple[str, str]:
@@ -278,39 +334,53 @@ def _error_signature(result: CommandResult) -> tuple[str, str]:
     return hashlib.sha256(payload.encode()).hexdigest()[:16], _redact(chosen)[:300]
 
 
+def _git_bytes(*args: str) -> bytes | None:
+    """Best-effort git stdout; ``None`` when git is missing or fails."""
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=ROOT,
+            check=False,
+            capture_output=True,
+        )
+    except OSError:
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _file_fingerprint(path: Path) -> str:
+    """Content hash of a small file, else its size and mtime."""
+    info = path.stat()
+    if info.st_size > MAX_HASHED_FILE_BYTES:
+        return f"{info.st_size}:{info.st_mtime_ns}"
+    file_digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while chunk := handle.read(65536):
+            file_digest.update(chunk)
+    return file_digest.hexdigest()
+
+
 def _diff_fingerprint() -> str:
     """Digest of the working-tree diff, including untracked file contents.
 
     Feeds the circuit breaker so an oscillating repair (the same error coming
-    back with the same tree) trips instead of looping.
+    back with the same tree) trips instead of looping. Git failures degrade
+    to a fixed marker rather than aborting the run.
     """
-    status = subprocess.run(
-        ["git", "status", "--porcelain=v1", "-z"],
-        cwd=ROOT,
-        capture_output=True,
-        check=True,
-    ).stdout
-    diff = subprocess.run(
-        ["git", "diff", "--no-color"],
-        cwd=ROOT,
-        capture_output=True,
-        check=True,
-    ).stdout
-    untracked = subprocess.run(
-        ["git", "ls-files", "--others", "--exclude-standard", "-z"],
-        cwd=ROOT,
-        capture_output=True,
-        check=True,
-    ).stdout.split(b"\0")
+    status = _git_bytes("status", "--porcelain=v1", "-z")
+    diff = _git_bytes("diff", "--no-color")
+    untracked = _git_bytes("ls-files", "--others", "--exclude-standard", "-z")
     digest = hashlib.sha256()
-    digest.update(status)
-    digest.update(diff)
-    for rel_bytes in sorted(path for path in untracked if path):
-        digest.update(b"\0" + rel_bytes)
-        try:
-            digest.update((ROOT / rel_bytes.decode()).read_bytes())
-        except OSError:
-            digest.update(b"missing")
+    digest.update(status if status is not None else b"status-unavailable")
+    digest.update(b"\0" + (diff if diff is not None else b"diff-unavailable"))
+    if untracked is not None:
+        for rel_bytes in sorted(path for path in untracked.split(b"\0") if path):
+            digest.update(b"\0" + rel_bytes)
+            rel = rel_bytes.decode("utf-8", "surrogateescape")
+            try:
+                digest.update(_file_fingerprint(ROOT / rel).encode())
+            except OSError:
+                digest.update(b"missing")
     return digest.hexdigest()
 
 
@@ -346,8 +416,8 @@ def _repair_prompt(
         "timeout, remote rate limit) or a code/data bug? For transient "
         "failures, edit NOTHING and reply starting with TRANSIENT plus the "
         "recommended retry.\n"
-        "3. For code/data bugs, edit only the cargo module, cargo wave and "
-        "cargo example files under src/reemote/ and examples/. Never modify "
+        "3. For code/data bugs, edit only the module, wave and example files "
+        "relevant to this step under src/reemote/ and examples/. Never modify "
         "tests/, schemas, pyproject.toml, docs/, or scripts/. Never weaken "
         "assertions, hardcode outputs, delete state, or bypass checks.\n"
         "4. Do not run the step command or any mutating host command; the "
@@ -394,20 +464,11 @@ def invoke_repair(
         "-w",
         str(ROOT),
     ]
-    try:
-        proc = subprocess.run(
-            argv,
-            cwd=ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=REPAIR_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired as exc:
-        reply = _tail(_as_text(exc.stdout) + _as_text(exc.stderr), lines=40)
+    result = _run_command(argv, REPAIR_TIMEOUT)
+    if result.timed_out:
+        reply = _tail(result.stdout + result.stderr, lines=40)
         return 124, f"repair agent timed out after {REPAIR_TIMEOUT}s\n{reply}"
-    return proc.returncode, _tail(proc.stdout + proc.stderr, lines=40)
+    return result.returncode, _tail(result.stdout + result.stderr, lines=40)
 
 
 def _write_escalation(
@@ -478,8 +539,10 @@ def _write_escalation(
         "",
         "## Next step",
         "",
-        "Fix the root cause, then re-run `uv run python scripts/examples_cargo.py`",
-        "to resume from the first unfinished step, or `--reset` for a new run.",
+        "Fix the root cause, then restart the module from its provisioning step",
+        "with `uv run python scripts/examples.py --module <name>` (or",
+        "`--module all` to restart every incomplete module), or discard recorded",
+        "status with `--reset <name>` or `--reset all`.",
         "",
     ]
     path.write_text("\n".join(lines))
@@ -522,6 +585,7 @@ def _drive_step(
         entry["started_at"] = _now()
         entry["ended_at"] = None
         entry["command"] = list(step.cmd)
+        entry["inventory_digest"] = _inventory_digest(step)
         command_text = shlex.join(step.cmd)
         entry["input_digest"] = hashlib.sha256(
             command_text.encode()
@@ -544,6 +608,14 @@ def _drive_step(
             entry["status"] = "passed"
             entry["error_signature"] = None
             entry["error_summary"] = ""
+            previous_escalation = entry.get("escalation")
+            entry["escalation"] = None
+            entry["escalation_reason"] = None
+            if (
+                previous_escalation
+                and manifest.get("escalation") == previous_escalation
+            ):
+                manifest["escalation"] = None
             _save(manifest, state_path)
             print(f"[{step.id}] passed (attempt {entry['attempt']})", flush=True)
             return 0
@@ -558,19 +630,15 @@ def _drive_step(
             flush=True,
         )
 
-        seen_key = f"{step.id}|{signature}|{_diff_fingerprint()}"
-        if seen_key in manifest["seen"]:
+        if result.missing_program:
             return _escalate(
                 step,
                 entry,
                 manifest,
                 state_path,
                 result,
-                "circuit breaker: repeated error signature with identical diff",
+                "step program not found (cannot be repaired in code)",
             )
-        manifest["seen"].append(seen_key)
-        _save(manifest, state_path)
-
         if args.no_repair:
             return _escalate(
                 step,
@@ -599,6 +667,17 @@ def _drive_step(
                 f"run repair budget exhausted ({args.max_total_repairs})",
             )
 
+        seen_key = f"{step.id}|{signature}|{_diff_fingerprint()}"
+        if seen_key in manifest["seen"]:
+            return _escalate(
+                step,
+                entry,
+                manifest,
+                state_path,
+                result,
+                "circuit breaker: repeated error signature with identical diff",
+            )
+
         print(f"[{step.id}] invoking repair agent", flush=True)
         repair_rc, repair_reply = invoke_repair(step, entry, result, diagnostic)
         manifest["repairs_used"] += 1
@@ -620,18 +699,101 @@ def _drive_step(
                 result,
                 f"repair agent exited {repair_rc}",
             )
+        manifest["seen"].append(seen_key)
+        _save(manifest, state_path)
 
 
-def run_pipeline(args: argparse.Namespace, state_path: Path) -> int:
+def steps_all_passed(state_path: Path, steps: tuple[Step, ...]) -> bool:
+    """Whether every step is recorded as passed in the manifest."""
+    manifest = _read_manifest(state_path)
+    if manifest is None:
+        return False
+    entries = manifest["steps"]
+    for step in steps:
+        entry = entries.get(step.id)
+        if not isinstance(entry, dict) or entry.get("status") != "passed":
+            return False
+    return True
+
+
+def reset_step_status(
+    state_path: Path,
+    steps: tuple[Step, ...],
+    reason: str,
+    stale_prefixes: tuple[str, ...] = (),
+) -> int:
+    """Drop recorded progress and breaker keys for ``steps`` from the manifest.
+
+    Recorded entries whose id starts with ``stale_prefixes`` and is not in
+    ``steps`` are obsolete for the same scope and are dropped too. Returns the
+    number of step entries removed.
+    """
+    manifest = _read_manifest(state_path)
+    if manifest is None:
+        return 0
+    step_ids = [step.id for step in steps]
+    current = set(step_ids)
+    stale_ids = [
+        step_id
+        for step_id in manifest["steps"]
+        if step_id not in current and step_id.startswith(stale_prefixes)
+    ]
+    removed_ids = [
+        step_id
+        for step_id in [*step_ids, *stale_ids]
+        if step_id in manifest["steps"]
+    ]
+    removed = [manifest["steps"].pop(step_id) for step_id in removed_ids]
+    prefixes = tuple(f"{step_id}|" for step_id in [*step_ids, *stale_ids])
+    manifest["seen"] = [
+        key for key in manifest.get("seen", [])
+        if not key.startswith(prefixes)
+    ]
+    escalated = {entry.get("escalation") for entry in removed}
+    if manifest.get("escalation") in escalated:
+        manifest["escalation"] = None
+    manifest["repairs_used"] = sum(
+        len(entry.get("repairs", []))
+        for entry in manifest["steps"].values()
+    )
+    _save(manifest, state_path)
+    if removed:
+        print(
+            f"[run] reset status for {len(removed)} steps ({reason})",
+            flush=True,
+        )
+    return len(removed)
+
+
+def run_pipeline(
+    args: argparse.Namespace,
+    state_path: Path,
+    steps: tuple[Step, ...],
+    before_step: (
+        Callable[[argparse.Namespace, Path, Step], None] | None
+    ) = None,
+) -> int:
     """Drive the steps in order, resuming a manifest that already exists."""
-    if state_path.exists():
-        manifest = json.loads(state_path.read_text())
+    manifest = _read_manifest(state_path)
+    if manifest is not None:
         print(f"[run] resuming {manifest['run_id']} from {state_path}")
     else:
+        if state_path.exists():
+            print(
+                f"[run] unreadable manifest at {state_path}; starting a new run"
+            )
         manifest = _new_manifest()
         _save(manifest, state_path)
         print(f"[run] started {manifest['run_id']} at {state_path}")
-    for step in STEPS:
+    if not steps:
+        print("[run] nothing to do; all selected steps already passed.")
+        return 0
+    for step in steps:
+        if before_step is not None:
+            before_step(args, state_path, step)
+            refreshed = _read_manifest(state_path)
+            if refreshed is not None:
+                manifest = refreshed
         entry = _step_entry(manifest, step)
         if entry["status"] == "passed":
             print(f"[{step.id}] already passed; skipping", flush=True)
@@ -639,40 +801,68 @@ def run_pipeline(args: argparse.Namespace, state_path: Path) -> int:
         code = _drive_step(step, entry, manifest, state_path, args)
         if code != 0:
             return code
-    print(f"[run] all {len(STEPS)} steps passed.")
+    print(f"[run] all {len(steps)} steps passed.")
     return 0
 
 
-def show_status(state_path: Path) -> int:
-    """Print the manifest's per-step status table and exit code."""
-    if not state_path.exists():
-        print(f"no manifest at {state_path}")
+def show_status(state_path: Path, steps: tuple[Step, ...]) -> int:
+    """Print the status of ``steps`` and return an exit code."""
+    manifest = _read_manifest(state_path)
+    if manifest is None and manifest_unreadable(state_path):
+        print(f"manifest at {state_path} is unreadable")
         return 1
-    manifest = json.loads(state_path.read_text())
-    print(f"run_id: {manifest['run_id']}")
+    if manifest is None:
+        print(f"no manifest at {state_path}")
+        manifest = {
+            "run_id": "-",
+            "repairs_used": 0,
+            "escalation": None,
+            "steps": {},
+        }
+    entries = manifest["steps"]
+    shown_entries = [entries.get(step.id) for step in steps]
+    shown_repairs = sum(
+        len(entry.get("repairs", []))
+        for entry in shown_entries
+        if isinstance(entry, dict)
+    )
+    shown_escalations = sorted(
+        entry.get("escalation")
+        for entry in shown_entries
+        if isinstance(entry, dict) and entry.get("escalation")
+    )
+    escalation = manifest.get("escalation")
+    if escalation not in shown_escalations:
+        escalation = shown_escalations[-1] if shown_escalations else None
+    print(f"run_id: {manifest.get('run_id', '-')}")
     print(f"manifest: {state_path}")
-    print(f"repairs_used: {manifest['repairs_used']}")
-    print(f"escalation: {manifest['escalation'] or '-'}")
+    print(f"repairs_used: {shown_repairs}")
+    print(f"escalation: {escalation or '-'}")
     print()
-    print(f"{'step':<34} {'status':<10} {'attempt':>7} {'exit':>5}  escalation")
-    for step in STEPS:
-        entry = manifest["steps"].get(step.id)
-        if entry is None:
-            print(f"{step.id:<34} {'pending':<10} {0:>7} {'-':>5}  -")
+    step_width = max(34, len("step"), *(len(step.id) for step in steps))
+    print(
+        f"{'step':<{step_width}} {'status':<10} {'attempt':>7} "
+        f"{'exit':>5}  escalation"
+    )
+    for step, entry in zip(steps, shown_entries, strict=True):
+        if not isinstance(entry, dict):
+            print(
+                f"{step.id:<{step_width}} {'pending':<10} {0:>7} {'-':>5}  -"
+            )
             continue
-        exit_code = "-" if entry["exit_code"] is None else str(entry["exit_code"])
+        exit_code = entry.get("exit_code")
+        exit_text = "-" if exit_code is None else str(exit_code)
         print(
-            f"{step.id:<34} {entry['status']:<10} "
-            f"{entry['attempt']:>7} {exit_code:>5}  {entry['escalation'] or '-'}"
+            f"{step.id:<{step_width}} {entry.get('status', 'pending'):<10} "
+            f"{entry.get('attempt', 0):>7} {exit_text:>5}  "
+            f"{entry.get('escalation') or '-'}"
         )
     return 0
 
 
-def parser() -> argparse.ArgumentParser:
-    """The command-line interface."""
-    cli = argparse.ArgumentParser(
-        description="Run the cargo examples with a manifest and bounded repair."
-    )
+def build_parser(description: str) -> argparse.ArgumentParser:
+    """The command-line interface shared by the suite scripts."""
+    cli = argparse.ArgumentParser(description=description)
     cli.add_argument(
         "--manifest",
         default=DEFAULT_MANIFEST,
@@ -680,9 +870,13 @@ def parser() -> argparse.ArgumentParser:
         help=f"state manifest (default: {DEFAULT_MANIFEST})",
     )
     cli.add_argument(
-        "--reset",
-        action="store_true",
-        help="discard the manifest and start a new run",
+        "--inventory",
+        default=DEFAULT_INVENTORY,
+        metavar="PATH",
+        help=(
+            "inventory file passed to every step "
+            f"(default: {DEFAULT_INVENTORY})"
+        ),
     )
     cli.add_argument(
         "--no-repair",
@@ -694,27 +888,53 @@ def parser() -> argparse.ArgumentParser:
         type=int,
         default=MAX_TOTAL_REPAIRS,
         metavar="N",
-        help=f"repair invocations allowed across the run (default: {MAX_TOTAL_REPAIRS})",
-    )
-    cli.add_argument(
-        "--status",
-        action="store_true",
-        help="print the manifest summary and exit",
+        help=(
+            "repair invocations allowed across the run "
+            f"(default: {MAX_TOTAL_REPAIRS})"
+        ),
     )
     return cli
 
 
-def main() -> int:
-    args = parser().parse_args()
+def cli(
+    steps_factory: Callable[[argparse.Namespace], tuple[Step, ...]],
+    description: str,
+    add_arguments: Callable[[argparse.ArgumentParser], None] | None = None,
+    before_run: (
+        Callable[
+            [argparse.Namespace, Path, tuple[Step, ...]],
+            tuple[Step, ...] | None,
+        ]
+        | None
+    ) = None,
+    handle_action: Callable[[argparse.Namespace, Path], int | None] | None = None,
+    before_step: (
+        Callable[[argparse.Namespace, Path, Step], None] | None
+    ) = None,
+    validate_args: (
+        Callable[[argparse.ArgumentParser, argparse.Namespace], None] | None
+    ) = None,
+) -> int:
+    """Parse arguments, build the suite's steps and run or inspect."""
+    parser = build_parser(description)
+    if add_arguments is not None:
+        add_arguments(parser)
+    args = parser.parse_args()
+    if validate_args is not None:
+        validate_args(parser, args)
+    steps = steps_factory(args)
     state_path = Path(args.manifest)
     if not state_path.is_absolute():
         state_path = ROOT / state_path
-    if args.status:
-        return show_status(state_path)
-    if args.reset and state_path.exists():
-        state_path.unlink()
-    return run_pipeline(args, state_path)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+    if getattr(args, "status", None) is not None:
+        return show_status(state_path, steps)
+    with _manifest_lock(state_path):
+        if handle_action is not None:
+            code = handle_action(args, state_path)
+            if code is not None:
+                return code
+        if before_run is not None:
+            selected = before_run(args, state_path, steps)
+            if selected is not None:
+                steps = selected
+        return run_pipeline(args, state_path, steps, before_step)

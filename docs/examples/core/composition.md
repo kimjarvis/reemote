@@ -37,7 +37,9 @@ its docstring names are deliberately kept, because a removal cannot tell
 `composed_family_tag_roles` runs in memory against `SimulatedHost` instead of
 over SSH, selecting `dnf`/`apt`/`apk` roles per family and tag, and leaves no
 host state to undo. The directory carries no supporting software — the scenarios
-drive operations reemote ships, and the payloads are the examples' own subjects.
+drive operations reemote ships, and the payloads are the examples' own subjects —
+and its standalone `provision_composition.py` helper is an explicit no-op in both
+directions (`SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")`).
 One teardown step the typed requests
 cannot name lives in `handler_restart`'s own cleanup: `openrc.service` reads its
 running axis from `rc-status <runlevel>`, which lists the services *assigned* to

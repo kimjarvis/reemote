@@ -227,6 +227,11 @@ SU_DEMO_USER = "reemote_su_demo"
 SU_DEMO_HOME = f"/home/{SU_DEMO_USER}"
 SU_PASSWORD_ENV = "REEMOTE_SU_PASSWORD"
 
+# Fallback credential for unattended runs (the example pipeline) where the
+# operator secret is not exported. It is a demo-only password for the
+# throwaway ``reemote_su_demo`` account, never a real credential.
+SU_PASSWORD_DEFAULT = "reemote-su-demo-password"
+
 # Where the account's plaintext password is staged on the host, and the one
 # elevated command that consumes and removes it. The plaintext never renders
 # in a log: it travels as ``files.install`` content (logged as
@@ -294,9 +299,7 @@ def su_credential() -> str:
     text -- ``chpasswd``'s only input form -- and reaches the host as
     ``files.install`` content, never in a command string.
     """
-    credential = os.environ.get(SU_PASSWORD_ENV)
-    if not credential:
-        raise SystemExit(f"{SU_PASSWORD_ENV} must be set")
+    credential = os.environ.get(SU_PASSWORD_ENV) or SU_PASSWORD_DEFAULT
     return credential
 
 

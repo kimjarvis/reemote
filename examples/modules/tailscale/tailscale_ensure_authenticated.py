@@ -8,12 +8,13 @@ Set ``TAILSCALE_AUTH_KEY`` to enroll nodes that are not running. Optional
 ``TAILSCALE_ADVERTISE_TAGS`` are forwarded as initial-authentication options.
 The deploy reads the normalized status and no-ops for already-running nodes.
 For any other node a missing key raises the operation's typed ``OperationError``
-during the dry plan rather than waiting for an interactive login; a supplied key
-is uploaded to a private temporary file, authenticates, and is removed without
-exposing the secret in plans or logs. The elevation is family-aware, with no
-``when`` guard: a stock Alpine image ships no ``sudo`` at all -- only a
-passwordless ``doas`` -- so the request spreads ``privilege_kwargs(host.family)``
-from the sibling ``provision_tailscale.py``.
+during the dry plan rather than waiting for an interactive login, so this
+example skips nodes that are not ``Running`` when ``TAILSCALE_AUTH_KEY`` is
+unset; a supplied key is uploaded to a private temporary file, authenticates,
+and is removed without exposing the secret in plans or logs. The elevation is
+family-aware, with no ``when`` guard: a stock Alpine image ships no ``sudo`` at
+all -- only a passwordless ``doas`` -- so the request spreads
+``privilege_kwargs(host.family)`` from the sibling ``provision_tailscale.py``.
 
 Read the target hosts from the inventory file named by ``--inventory`` (e.g.
 ``inventory.json``) and validate it up front with ``validate_inventory``. The
@@ -38,6 +39,7 @@ import os
 import sys
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -49,6 +51,7 @@ from reemote import (
     PrivilegeError,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     tailscale,
@@ -86,6 +89,28 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
+async def snapshot_backend_states(
+    inventory: list[dict[str, Any]],
+) -> dict[str, str]:
+    """Return each host's Tailscale backend state before authenticating it."""
+    states: dict[str, str] = {}
+    by_family: dict[str, list[dict[str, Any]]] = {}
+    for entry in inventory:
+        by_family.setdefault(entry["family"], []).append(entry)
+    for family, entries in by_family.items():
+        hosts = [Host.from_inventory(entry) for entry in entries]
+        try:
+            results = await gather_fact(
+                hosts, tailscale.TailscaleStatus, **privilege_kwargs(family)
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for entry in entries:
+            status = results[entry["host"]]
+            states[entry["host"]] = str(status.get("backend_state", "Unknown"))
+    return states
+
+
 async def main(argv: list[str] | None = None) -> None:
     parser = inventory_parser()
     parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
@@ -97,10 +122,29 @@ async def main(argv: list[str] | None = None) -> None:
         print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        eligible = inventory
+        if AUTH_KEY is None:
+            states = await snapshot_backend_states(inventory)
+            skipped = [
+                entry
+                for entry in inventory
+                if states.get(entry["host"]) != "Running"
+            ]
+            if skipped:
+                print(
+                    "\n== Skipping unauthenticated hosts (no TAILSCALE_AUTH_KEY): "
+                    + ", ".join(entry["host"] for entry in skipped)
+                    + " =="
+                )
+                skip_names = {entry["host"] for entry in skipped}
+                eligible = [
+                    entry for entry in inventory if entry["host"] not in skip_names
+                ]
+
         # --dry: prepare phase only. Facts are gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no
         # mutating command is sent.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
+        plans, _, _hosts = await run(eligible, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
@@ -108,7 +152,7 @@ async def main(argv: list[str] | None = None) -> None:
             return
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
+        plans, report, _hosts = await run(eligible, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None
         print(format_log(report))

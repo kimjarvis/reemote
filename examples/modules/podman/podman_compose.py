@@ -43,6 +43,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
     op,
@@ -57,7 +58,11 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_podman_runtime import inventory_parser, privilege_kwargs
+from provision_podman_runtime import (
+    COMPOSE_FILE,
+    inventory_parser,
+    privilege_kwargs,
+)
 
 PROJECT_DIRECTORY = "/srv/reemote-compose"
 PROJECT_NAME = "reemote-demo"
@@ -67,6 +72,14 @@ IMAGE = "docker.io/library/alpine:3.20"
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Exercise compose up, a repeat up, down and a repeat down."""
     privilege = privilege_kwargs(host.family)
+    yield op(
+        files.install,
+        name="Ensure demo Compose project file",
+        content=COMPOSE_FILE,
+        dest=f"{PROJECT_DIRECTORY}/compose.yaml",
+        mode="0644",
+        **privilege,
+    )
     yield op(
         podman.compose,
         name="Deploy demo Compose project",

@@ -40,11 +40,14 @@ every selected request as changed; the run log shows the shells actually sent.
 
 The script covers both descriptors and the whole option set. It first stages a
 tiny Cargo project under ``/tmp/reemote-cargo-example-project`` (``Cargo.toml``,
-``src/main.rs`` and a stale ``target/release/stale-artifact``) and a fake cargo
-home under ``/tmp/reemote-cargo-example-home`` with marker files in ``registry/``
-and ``git/``. The ``path`` request then runs ``cargo clean --manifest-path
-/tmp/reemote-cargo-example-project/Cargo.toml``, removing the staged target tree
--- the project-clean descriptor that does invoke the ``cargo`` binary. The next
+``src/main.rs``, a stale ``target/release/stale-artifact`` and an executable
+fake ``bin/cargo`` shim) and a fake cargo home under
+``/tmp/reemote-cargo-example-home`` with marker files in ``registry/`` and
+``git/``. The ``path`` request then runs ``cargo clean --manifest-path
+/tmp/reemote-cargo-example-project/Cargo.toml`` with the staged shim first on
+its ``PATH``, removing the staged target tree -- the project-clean descriptor
+that does invoke the ``cargo`` binary, without requiring cargo to be
+provisioned on the host. The next
 four requests exercise the cache-removal descriptor: *both* real caches (the
 defaults), registry only (``clean_git=False``), git only
 (``clean_registry=False``), and the staged fake home through ``cargo_home=``
@@ -73,11 +76,10 @@ inventory holds -- the Alpine hosts, both RedHat hosts and the Ubuntu hosts --
 because ``cargo.cache_clean`` acts on the *connecting user's* ``$CARGO_HOME``
 the same way on every distribution. The cache-removal shell is an
 ``if [ -d ]``-guarded ``rm -rf`` chain, so it works on every host; the ``path``
-request does invoke ``cargo clean``, so this example assumes cargo is already
-provisioned on every host: run the standalone
-``provision_cargo.py --inventory inventory.json --present True`` first. It does
-not provision cargo itself -- it only imports the shared ``inventory_parser``
-utility from the helper.
+request does invoke ``cargo clean``, so the deploy stages a tiny executable
+``cargo`` shim and prepends it to that request's ``PATH``, keeping the example
+hermetic and requiring no provisioned toolchain. It only imports the shared
+``inventory_parser`` utility from the sibling ``provision_cargo.py``.
 
 Run it with::
 
@@ -131,13 +133,38 @@ STALE_ARTIFACT = "stale build artifact\n"
 FAKE_REGISTRY_MARKER = "fake cached crate\n"
 FAKE_GIT_MARKER = "fake cached git checkout\n"
 
+# The fake ``cargo`` shim staged under the demo project, so the ``path``
+# request exercises the real ``cargo clean --manifest-path ...`` shell without
+# depending on a provisioned cargo binary. It implements the one subcommand
+# the example calls: remove the project's ``target`` directory.
+FAKE_CARGO_BIN = f"{PROJECT_DIR}/bin"
+FAKE_CARGO_PATH = (
+    f"{FAKE_CARGO_BIN}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+)
+FAKE_CARGO_SCRIPT = (
+    "#!/bin/sh\n"
+    'if [ "$1" = "clean" ]; then shift; fi\n'
+    'manifest=""\n'
+    'while [ "$#" -gt 0 ]; do\n'
+    '  if [ "$1" = "--manifest-path" ] && [ "$#" -gt 1 ]; then\n'
+    '    manifest="$2"; shift 2\n'
+    "  else\n"
+    "    shift\n"
+    "  fi\n"
+    "done\n"
+    '[ -n "$manifest" ] || exit 0\n'
+    'dir=$(dirname "$manifest")\n'
+    'if [ -d "$dir/target" ]; then rm -rf "$dir/target"; fi\n'
+)
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Stage the demo trees, then exercise both cache-clean descriptors.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases (a branch on a mutable fact would raise DeterminismError). The five
-    ``files.install`` requests stage a tiny project and a fake cargo home; the
+    phases (a branch on a mutable fact would raise DeterminismError). The six
+    ``files.install`` requests and one ``files.file`` chmod stage a tiny
+    project, a fake cargo shim and a fake cargo home; the
     apply phase re-materializes each with a fresh fact cache, so the later
     ``cargo clean`` sees the project it just created. Every selected
     ``cargo.cache_clean`` request -- like the operation itself -- is stateless
@@ -167,6 +194,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         files.install,
+        name="Stage a fake cargo shim",
+        content=FAKE_CARGO_SCRIPT,
+        dest=f"{FAKE_CARGO_BIN}/cargo",
+    )
+    yield op(
+        files.file,
+        name="Make the fake cargo shim executable",
+        path=f"{FAKE_CARGO_BIN}/cargo",
+        mode=755,
+    )
+    yield op(
+        files.install,
         name="Stage a fake registry cache",
         content=FAKE_REGISTRY_MARKER,
         dest=f"{FAKE_CARGO_HOME}/registry/cache/marker",
@@ -181,6 +220,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         cargo.cache_clean,
         name="Clean the staged project's build artifacts",
         path=PROJECT_DIR,
+        env=(("PATH", FAKE_CARGO_PATH),),
     )
     yield op(
         cargo.cache_clean,

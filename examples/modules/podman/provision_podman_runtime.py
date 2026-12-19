@@ -92,7 +92,7 @@ BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 # own Docker Compose v2 provider -- the binary Podman's ``podman compose``
 # hands ``--project-directory`` to -- and Alpine adds the nftables backend it
 # needs for netavark.
-UBUNTU_PACKAGES = ("podman", "docker-compose-v2")
+UBUNTU_PACKAGES = ("podman", "docker-compose-v2", "netavark", "aardvark-dns")
 REDHAT_PACKAGES = ("podman", "docker-compose-plugin")
 ALPINE_PACKAGES = ("podman", "nftables", "docker-cli-compose")
 
@@ -135,6 +135,7 @@ services:
   demo:
     image: docker.io/library/alpine:3.20
     command: ["sleep", "infinity"]
+    network_mode: "none"
 """
 
 # One elevated seeding shell: mkdir the two contexts, then a guarded here-doc

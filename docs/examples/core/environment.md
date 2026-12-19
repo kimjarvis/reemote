@@ -26,7 +26,9 @@ command text rather than a credential. See
 The directory assumes no supporting software — the `env` meta-parameter is
 request state, not software, and every scenario drives operations reemote
 already ships — and the examples undo their own changes; every script here
-takes `--inventory inventory.json`.
+takes `--inventory inventory.json`, and its standalone `provision_environment.py`
+helper is an explicit no-op in both directions (`SUPPORTED_FAMILIES =
+("Ubuntu", "RedHat", "Alpine")`).
 
 ## Installing a package through a proxy
 
