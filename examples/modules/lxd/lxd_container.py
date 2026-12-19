@@ -19,10 +19,12 @@ two-phase execution model end to end over a **real SSH transport**
 3. Run the prepare phase to get a plan, and the apply phase to execute it
    (``--check`` stops after the plan).
 
-``lxd.container`` mirrors the baseline's ``lxd.container`` 1:1: same
+``lxd.container`` mirrors the baseline's ``lxd.container``: same
 ``id``/``present``/``image`` options, same ``LxdContainers`` fact read,
 same ``lxc launch <image> <id> < /dev/null`` create shell and the same
-stop-then-delete sequence for a running container. Upstream's documented
+stop-then-delete sequence for a running container (the stop is forced,
+``lxc stop <id> --force``, so a container whose init ignores the
+shutdown signal cannot hang cleanup). Upstream's documented
 limitation stands for THIS operation: it does not check an existing
 container's base image -- ``lxd.instance`` (see ``lxd_instance.py``) is
 the comprehensive successor that reports image drift and manages VMs,
@@ -129,7 +131,7 @@ def is_supported(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure container1 exists from ubuntu:16.04, twice.
+    """Ensure container1 exists from ubuntu:24.04, twice.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
@@ -141,7 +143,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         lxd.container,
         name="Ensure container1",
         id="container1",
-        image="ubuntu:16.04",
+        image="ubuntu:24.04",
         sudo=True,
         when=is_supported,
     )
@@ -149,7 +151,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         lxd.container,
         name="Ensure container1 (again)",
         id="container1",
-        image="ubuntu:16.04",
+        image="ubuntu:24.04",
         sudo=True,
         when=is_supported,
     )

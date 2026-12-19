@@ -122,9 +122,12 @@ command descriptor per mutation — never touching the host itself. Reach
 operations through the namespace (`lxd.instance`), not the top-level
 package.
 
-`lxd.container` keeps the baseline's name, options and shells 1:1 (including
-the stop-then-delete sequence for a running container and its documented
-limitation of not checking an existing container's base image).
+`lxd.container` keeps the baseline's name and options, mirrors the
+`LxdContainers` fact read and the `lxc launch` shell, and keeps the
+stop-then-delete sequence for a running container with a forced stop
+(`lxc stop <id> --force`) so a wedged container cannot hang cleanup —
+plus its documented limitation of not checking an existing container's
+base image.
 
 The thirteen reemote-original operations close the control gaps:
 `lxd.instance` is the comprehensive successor — create containers or VMs

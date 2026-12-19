@@ -92,10 +92,12 @@ remove `web1` or the `fast` pool. Name your own machines in the file passed to
 ## Managing a container (baseline parity)
 
 The container operation: `lxd.container` mirrors the baseline's
-`lxd.container` 1:1 — same `id`/`present`/`image` options, same
+`lxd.container` — same `id`/`present`/`image` options, same
 [`LxdContainers`][reemote.modules.lxd.lxd.LxdContainers] fact read, same
 `lxc launch <image> <id> < /dev/null` create shell and the same
-stop-then-delete sequence for a running container. Upstream's documented
+stop-then-delete sequence for a running container (the stop is forced,
+`lxc stop <id> --force`, so a container whose init ignores the
+shutdown signal cannot hang cleanup). Upstream's documented
 limitation stands for THIS operation: it does not check an existing
 container's base image — `lxd.instance` below is the comprehensive
 successor. The script yields the same create request twice — the second

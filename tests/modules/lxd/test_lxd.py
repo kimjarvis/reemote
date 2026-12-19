@@ -1186,11 +1186,13 @@ async def test_container_op_stops_a_running_container_before_deleting():
     host = SimulatedHost(name="h", lxd_containers=CONTAINERS_FACT)
     ctx, commands = await materialize(host, lxd.container, id="container1", present=False)
     assert ctx.changed
-    # The baseline's stop-then-delete sequence, in order.
+    # Stop-then-delete, in order. The stop is forced so a container whose
+    # init ignores the shutdown signal cannot hang cleanup forever.
     assert commands == [
-        LxdStateCommand(instance="container1", action="stop"),
+        LxdStateCommand(instance="container1", action="stop", force=True),
         LxdDeleteCommand(instance="container1"),
     ]
+    assert commands[0].shell() == "lxc stop container1 --force"
 
 
 async def test_container_op_delete_absent_is_a_noop_and_absorbs_kwargs():

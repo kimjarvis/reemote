@@ -1543,7 +1543,10 @@ async def container(
             ctx.changed = True
             ctx.reason = f"container {id} will be deleted"
             if current.get("status") == "Running":
-                yield LxdStateCommand(instance=id, action="stop")
+                # Forced: a graceful stop waits indefinitely (the CLI's
+                # --timeout defaults to -1) on a container whose init no
+                # longer answers the shutdown signal, wedging cleanup.
+                yield LxdStateCommand(instance=id, action="stop", force=True)
             yield LxdDeleteCommand(instance=id)
         else:
             ctx.reason = f"container {id} does not exist"
