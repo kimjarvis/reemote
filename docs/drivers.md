@@ -215,12 +215,17 @@ The loop drives every host's generator together:
 [`run_waves`][reemote.drivers.run_waves] owns the hosts exactly as `run` does:
 it validates the inventory, materializes the hosts through `host_factory`, and
 closes every connection once in its own `finally`, so a barrier or a role must
-never close one. `dry=True` is a **one-wave** preview — no barrier runs, and the
-first parked barrier is recorded `unknown` and stops the loop, because a
-barrier's outcome may depend on requests that were planned but never applied.
-The same never-send reason is why a dry step materializes in planning mode: an
-operation whose input an earlier request of the deploy stages reports a plan line
-rather than raising, so a spool-then-extract deploy previews in one wave (see
+never close one. `dry=True` is a **one-wave** preview by default — no barrier
+runs, and the first parked barrier is recorded `unknown` and stops the loop,
+because a barrier's outcome may depend on requests that were planned but never
+applied. With `preview_fact_barriers=True` a dry preview also resolves read-only
+[`FactRequest`][reemote.stages.FactRequest] barriers and resumes their hosts, so
+the preview shows the plan after a fact and stops each host at the first barrier
+it cannot resolve without applying (action, checkpoint or control). Facts still
+read pre-apply state, so the preview remains partial. The same never-send reason
+is why a dry step materializes in planning mode: an operation whose input an
+earlier request of the deploy stages reports a plan line rather than raising, so
+a spool-then-extract deploy previews in one wave (see
 [`files.unarchive`](modules/files.md)). A `dry=False` step is strict, and needs
 to be — requests apply one per step, so on the wave path the spool has already
 landed when the extraction reads it.

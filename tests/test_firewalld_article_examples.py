@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from reemote import firewalld, run, run_waves, validate_inventory
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,8 +165,7 @@ def test_article_contract_and_references():
     assert text.index("## Inventory") < text.index("## Runnable examples")
     assert text.index("## Implementation summary") < text.index("## References")
     assert text.rsplit("\n## ", 1)[1].startswith("References")
-    assert re.search(r"^\s+- firewalld: articles/firewalld\.md$",
-                     (ROOT / "mkdocs.yml").read_text(), re.MULTILINE)
+    assert ("firewalld", "articles/firewalld.md") in nav_entries()
     for url in (
         "https://www.redhat.com/en/blog/beginners-guide-firewalld",
         "https://www.redhat.com/en/blog/firewalld-rules-and-scenarios",

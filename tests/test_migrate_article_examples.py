@@ -31,6 +31,7 @@ from reemote import (
 )
 from reemote.drivers import LogEntry
 from reemote.stages import Barrier
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -195,18 +196,29 @@ def test_inventory_index_order_and_navigation(examples):
     positions = [index.index(f"[`{name}`]") for name in indexed_order]
     assert positions == sorted(positions)
 
-    inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is valid: the examples do nothing.
-    assert examples["migrate_article_common"]._load_ubuntu_inventory() == ubuntu
+    # The runners load an Ubuntu-only roster themselves; no shared module-level
+    # INVENTORY attribute is kept on the helper.
     assert not hasattr(examples["migrate_article_common"], "INVENTORY")
 
     article_inventory = json.loads(JSON_FENCE.findall(text)[0])
     assert article_inventory[0]["family"] == "Ubuntu"
-    nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert re.search(
-        r"^\s+- Migrating Ansible Roles: articles/migrate\.md$", nav, re.MULTILINE
-    )
+    assert ("Migrating Ansible Roles", "articles/migrate.md") in nav_entries()
+
+
+def test_migrate_inventory_loader_keeps_only_ubuntu(examples, tmp_path, monkeypatch):
+    common = examples["migrate_article_common"]
+    path = tmp_path / "inventory.json"
+    monkeypatch.setattr(common, "INVENTORY_PATH", path)
+    roster = [
+        {"host": "u1", "family": "Ubuntu", "connection": {}},
+        {"host": "r1", "family": "RedHat", "connection": {}},
+        {"host": "a1", "family": "Alpine", "connection": {}},
+    ]
+    path.write_text(json.dumps(roster), encoding="utf-8")
+    assert common._load_ubuntu_inventory() == [roster[0]]
+    # An inventory with no Ubuntu host is valid: the examples do nothing.
+    path.write_text("[]", encoding="utf-8")
+    assert common._load_ubuntu_inventory() == []
 
 
 def test_lesson_order_matches_the_ubuntu_task_graph():
@@ -608,9 +620,7 @@ async def test_shipped_role_converges_and_gates_handler(examples):
 
 def test_role_variables_are_validated_before_execution(examples):
     module = examples["migrate_role"]
-    deploy = module.build_deploy(
-        examples["migrate_article_common"]._load_ubuntu_inventory()
-    )
+    deploy = module.build_deploy(STAND_IN_INVENTORY)
     assert callable(deploy)
     assert module.OVERRIDES["listen_port"] == 8080
     assert isinstance(module.OVERRIDES["vhosts"], tuple)

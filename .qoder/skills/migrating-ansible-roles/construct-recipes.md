@@ -147,7 +147,7 @@ Watch:
 ## 5. `validate:` hooks on copy/template
 
 Shape: `files.install(validate="nginx -t -c {spool}")` (also `files.transform`,
-`files.download`). One request yields three commands: unprivileged scp to a
+`files.download_url`). One request yields three commands: unprivileged scp to a
 dest-derived `/tmp` spool → validator on the spool (inherits the request's
 elevation) → elevated install. Fail-fast makes it atomic: a non-zero validator
 exit raises `CommandError` **before** the install; dest keeps its old content.
@@ -188,9 +188,9 @@ operation: `server.etc_hosts`. One ini option in one section: `files.ini_option`
 ## 7. `get_url` / `uri` (URL downloads and content-returning GETs)
 
 Model: `repo_epel.py` (a `control(files.fetch_url, …)` barrier feeding a key
-import), `examples/modules/files/files_download.py`.
+import), `examples/modules/files/files_download_url.py`.
 
-- **A download to a host path**: `files.download(url=…, dest=…, mode=…,
+- **A download to a host path**: `files.download_url(url=…, dest=…, mode=…,
   checksum="sha256:<hex>", sudo=True)`. The fetch is **control-side** (opposite
   of Ansible's on-target fetch); text or binary (a non-UTF-8 body installs the
   raw bytes, sha1-idempotent — give the dest a login-readable mode like `0755`).
@@ -205,7 +205,7 @@ import), `examples/modules/files/files_download.py`.
   (which would run once per host).
 
 Watch: `files.fetch_url` is text-only (a binary body raises `ValueError` naming
-`files.download`). A `.rpm`/`.deb` **to install as a package** is `dnf.rpm`/
+`files.download_url`). A `.rpm`/`.deb` **to install as a package** is `dnf.rpm`/
 `apt.deb`; a tarball **to extract** is `files.unarchive(src=<url>, dest=…,
 creates=…)` (the `creates` gate is in-operation). `rpm_key` import is a separate
 `dnf.key(src=io.BytesIO(...), keyid=…)` request — key *content*, never the
@@ -331,7 +331,7 @@ a **new gap** — prove and file it per [gap-analysis.md](gap-analysis.md).
 
 ## 14. Service-owned `0640` config — the read-back is elevated
 
-`files.install`/`transform`/`download` decide idempotence by reading the
+`files.install`/`transform`/`download_url` decide idempotence by reading the
 destination back with `files.FileContents`. The read is **two-tier**: the first
 `cat` rides unprivileged; when the login user cannot read the file (a `0640`/`0600`
 config owned by a service account) it prints an `UNREADABLE` marker and `process`

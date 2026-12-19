@@ -307,16 +307,27 @@ def test_article_relative_links_resolve_to_existing_docs():
         assert (ARTICLE.parent / path).resolve().is_file(), target
 
 
-def test_every_script_selects_only_the_repository_supported_hosts(examples):
-    inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    supported = [
-        entry for entry in inventory if entry["family"] in ("Ubuntu", "RedHat")
-    ]
-    # An inventory with no Ubuntu/RedHat host is valid: the examples do nothing.
+def test_every_script_shares_the_common_supported_inventory_binding(examples):
+    common = examples["caddy_article_common"]
     for name, module in examples.items():
-        assert module.INVENTORY == supported, name
+        assert module.INVENTORY is common.INVENTORY, name
+
+
+def test_caddy_loader_keeps_only_supported_families(examples, tmp_path, monkeypatch):
+    common = examples["caddy_article_common"]
+    path = tmp_path / "inventory.json"
+    monkeypatch.setattr(common, "INVENTORY_PATH", path)
+    roster = [
+        {"host": "u1", "family": "Ubuntu", "connection": {}},
+        {"host": "a1", "family": "Alpine", "connection": {}},
+        {"host": "r1", "family": "RedHat", "connection": {}},
+    ]
+    path.write_text(json.dumps(roster), encoding="utf-8")
+    # An inventory with no Ubuntu/RedHat host is valid: the examples do nothing.
+    assert common._load_supported_inventory() == [roster[0], roster[2]]
     # Alpine is deliberately excluded: caddy.packages raises for that family.
-    assert all(entry["family"] != "Alpine" for entry in examples["install"].INVENTORY)
+    path.write_text(json.dumps([roster[1]]), encoding="utf-8")
+    assert common._load_supported_inventory() == []
 
 
 @pytest.mark.parametrize(

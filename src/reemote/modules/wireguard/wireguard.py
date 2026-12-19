@@ -26,6 +26,7 @@ from typing import Any, TypedDict
 from ...commands import Command, TransferCommand
 from ...core import OpContext
 from ...hosts import Host
+from ...trace import load_fact
 
 _INTERFACE_RE = re.compile(r"[a-zA-Z0-9_.-]{1,15}\Z")
 _PRIVATE_KEY_PLACEHOLDER = "PrivateKey = @REEMOTE_PRIVATE_KEY@"
@@ -652,7 +653,9 @@ class _WireguardKeyFile:
         existing = getattr(host, "existing_files", None)
         remote = getattr(host, "remote_files", None)
         if existing is not None and remote is not None:
-            result = await _WireguardFileMetadata.process(host, _key_path(interface, key_dir))
+            result = await load_fact(
+                _WireguardFileMetadata, host, _key_path(interface, key_dir)
+            )
             data = remote.get(_key_path(interface, key_dir))
             result["valid"] = bool(result["exists"] and data)
             if result["valid"]:

@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from reemote import podman, quadlet, run, run_waves, validate_inventory
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -244,9 +245,7 @@ def test_article_contract_and_navigation():
     assert text.rsplit("\n## ", 1)[1].startswith(
         "References\n\n### Podman and Quadlet background"
     )
-    assert (
-        "- Podman and Quadlet: articles/podman.md" in (ROOT / "mkdocs.yml").read_text()
-    )
+    assert ("Podman and Quadlet", "articles/podman.md") in nav_entries()
     assert "podman-quadlet-basic-usage.7.html" in text
     for target in re.findall(r"\]\(([^)]+)\)", text):
         if "://" not in target and not target.startswith("#"):

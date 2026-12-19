@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from .commands import Command
 from .hosts import Host
+from .trace import load_fact
 
 if TYPE_CHECKING:
     from .stages import StageItem
@@ -405,7 +406,8 @@ class FactCache:
     async def get(self, fact_cls, *args, **kwargs):
         key = (fact_cls, args, tuple(sorted(kwargs.items())))
         if key not in self._data:
-            self._data[key] = await fact_cls.process(self.host, *args, **kwargs)
+            value = await load_fact(fact_cls, self.host, *args, **kwargs)
+            self._data[key] = value
         return self._data[key]
 
 

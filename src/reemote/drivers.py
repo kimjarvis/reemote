@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .actions import _aggregate_action_errors, _deploy_guard, _deploy_phase, _env_prefix
-from .commands import Command, TransferCommand, WaitCommand
+from .commands import Command, TransferCommand, WaitCommand, WaitTimeoutError
 from .core import (
     DeployRequestError,
     FactCache,
@@ -52,6 +52,7 @@ from .core import (
     _unyielded_message,
 )
 from .hosts import (
+    CommandError,
     CommandNotFoundError,
     Host,
     HostConnectionError,
@@ -67,6 +68,7 @@ from .stages import (
     RoleRecursionError,
     StageItem,
 )
+from .trace import emit_command, load_fact
 
 
 class DeterminismError(RuntimeError):
@@ -220,8 +222,10 @@ class WaveReport:
     def mark_unknown(self, wave: int, runtimes: list["WaveRuntime"]) -> None:
         """Record every barrier of ``wave`` as planned-but-not-executed.
 
-        Dry mode stops at the first rendezvous, so each parked barrier and
-        everything after it is unknowable (design doc section 6.3).
+        A dry preview stops a host at the first barrier it cannot resolve
+        (every barrier without ``preview_fact_barriers``, or the first
+        non-fact barrier with it), so that barrier and everything after it on
+        the host is unknowable (design doc section 6.3).
         """
         for rt in runtimes:
             self.records.append(
@@ -341,9 +345,12 @@ async def gather_fact(
     reporting only the first to fail. Any other exception is a genuine error
     and propagates unchanged.
     """
+    async def _load(host: Host) -> Any:
+        return await load_fact(fact_cls, host, *args, **kwargs)
+
     host_list = list(hosts)
     results = await asyncio.gather(
-        *(fact_cls.process(host, *args, **kwargs) for host in host_list),
+        *(_load(host) for host in host_list),
         return_exceptions=True,
     )
     missing: list[CommandNotFoundError] = []
@@ -555,16 +562,61 @@ async def send_command(
     function -- rather than only the flag-on rendering ``format_log`` uses --
     is what keeps the loggable prefix and the wire prefix from diverging: the
     plan/log text and the executed text are built by the same code.
+
+    Every path emits one trace event when a sink is installed: the shell path
+    through the host wrappers, and the simulated, transfer and wait branches
+    directly, so every command kind is visible at ``-vv`` and a failed
+    transfer or timed-out wait emits a failure event (with its command and
+    error output) before re-raising.
     """
     execute = getattr(host, "execute_command", None)
     if execute is not None:
         execute(cmd, sudo=sudo, su=su, doas=doas)
+        emit_command(
+            host.name,
+            command_shell(
+                cmd,
+                sudo=sudo,
+                sudo_user=_privilege_sudo_user(host, sudo),
+                su=su,
+                su_user=_privilege_su_user(host, su),
+                doas=doas,
+                doas_user=_privilege_doas_user(host, doas),
+                env=env,
+            ),
+            exit_status=0,
+        )
         return
     if isinstance(cmd, TransferCommand):
-        await cmd.transfer(host)
+        try:
+            await cmd.transfer(host)
+        except CommandError as exc:
+            emit_command(
+                host.name,
+                exc.command,
+                exit_status=exc.exit_status,
+                stderr=exc.stderr,
+            )
+            raise
+        emit_command(host.name, command_shell(cmd), exit_status=0)
         return
     if isinstance(cmd, WaitCommand):
-        await cmd.wait(host)
+        try:
+            outcome = await cmd.wait(host)
+        except WaitTimeoutError as exc:
+            emit_command(
+                host.name,
+                command_shell(cmd),
+                exit_status=1,
+                stderr=str(exc),
+            )
+            raise
+        emit_command(
+            host.name,
+            command_shell(cmd),
+            exit_status=0,
+            stdout=outcome if isinstance(outcome, str) else "",
+        )
         return
     # flags off -> the plain descriptor shell, with the request's environment
     # prefix; the escalation wrappers are added by run_shell_privileged below.
@@ -986,6 +1038,7 @@ async def run_waves(
     *,
     host_factory: Callable[[dict], Host] = Host.from_inventory,
     dry: bool = False,
+    preview_fact_barriers: bool = False,
 ) -> tuple[WaveReport, list[Host]]:
     """Plan and apply a barrier-aware deploy, one wave per prepare/apply cycle.
 
@@ -1003,16 +1056,24 @@ async def run_waves(
     driver owns those hosts and closes them once in its own ``finally``, so a
     barrier or a role must never close a connection (section 12, rule 4).
 
-    ``dry=True`` is a one-wave preview: no barrier ever runs, and the first
-    parked barrier is recorded ``unknown`` and stops the loop, because a
-    barrier's outcome may depend on requests that were planned but never
-    applied (section 6.3). The same reason makes a dry step a *planning*
-    materialization (issue #73): an operation whose input an earlier request of
-    this deploy stages reports a plan line instead of raising on the host that
-    does not have it yet, so a spool-then-extract deploy previews in one wave.
-    A ``dry=False`` step stays strict, and on the wave path the strict read is
-    not a problem for that shape anyway -- requests apply one per step, so the
-    spool has landed before the extract reads it.
+    ``dry=True`` previews without mutating a host. By default it is a
+    one-wave preview: no barrier ever runs, and the first parked barrier is
+    recorded ``unknown`` and stops the loop, because a barrier's outcome may
+    depend on requests that were planned but never applied (section 6.3).
+    Passing ``preview_fact_barriers=True`` additionally resolves read-only
+    ``FactRequest`` barriers during the preview and resumes their hosts, so
+    the preview has the information a fact provides and stops each host at
+    the first barrier it cannot resolve without applying (an action,
+    checkpoint or control barrier), recording that barrier ``unknown``. Facts
+    still read pre-apply state, so the preview remains partial.
+
+    The same reason makes a dry step a *planning* materialization (issue #73):
+    an operation whose input an earlier request of this deploy stages reports
+    a plan line instead of raising on the host that does not have it yet, so
+    a spool-then-extract deploy previews in one wave. A ``dry=False`` step
+    stays strict, and on the wave path the strict read is not a problem for
+    that shape anyway -- requests apply one per step, so the spool has landed
+    before the extract reads it.
 
     Returns ``(report, hosts)`` so a caller can render ``report.tree()``, fold
     ``report.merged()`` into the familiar ``ApplyReport``, and inspect the final
@@ -1047,12 +1108,47 @@ async def run_waves(
             #    wave, then execute every parked barrier concurrently.
             if all(rt.done or rt.parked is not None for rt in runtimes):
                 parked = [rt for rt in runtimes if rt.parked is not None]
-                if parked and dry:
+                if parked and dry and not preview_fact_barriers:
                     # A barrier's outcome may depend on requests that were
                     # planned but never applied, so the preview stops here.
                     report.mark_unknown(wave, parked)
                     report.close_wave(wave)
                     break
+                if parked and dry:
+                    # A dry preview that resolves facts runs the read-only
+                    # FactRequest barriers and resumes their hosts, so the
+                    # preview can continue; a barrier that may mutate or that
+                    # depends on applied state still stops its host as unknown.
+                    resolvable = [
+                        rt for rt in parked if isinstance(rt.parked, FactRequest)
+                    ]
+                    if not resolvable:
+                        report.mark_unknown(wave, parked)
+                        report.close_wave(wave)
+                        break
+                    blocked = [
+                        rt
+                        for rt in parked
+                        if not isinstance(rt.parked, FactRequest)
+                    ]
+                    outcomes = await asyncio.gather(
+                        *(_run_barrier(rt, report, wave) for rt in resolvable),
+                        return_exceptions=True,
+                    )
+                    values = _collect_preview_barriers(
+                        report, wave, parked, resolvable, outcomes
+                    )
+                    for rt, value in zip(resolvable, values):
+                        rt.pending, rt.parked = value, None
+                    report.close_wave(wave)
+                    wave += 1
+                    blocked_ids = {id(rt) for rt in blocked}
+                    runtimes = [
+                        rt
+                        for rt in runtimes
+                        if id(rt) not in blocked_ids and not rt.done
+                    ]
+                    continue
                 report.close_wave(wave)
                 if parked:
                     outcomes = await asyncio.gather(
@@ -1273,7 +1369,9 @@ async def _run_barrier(rt: WaveRuntime, report: WaveReport, wave: int) -> Any:
     """
     barrier = rt.parked
     if isinstance(barrier, FactRequest):
-        return await barrier.fact_cls.process(rt.host, *barrier.args, **barrier.kwargs)
+        return await load_fact(
+            barrier.fact_cls, rt.host, *barrier.args, **barrier.kwargs
+        )
     if isinstance(barrier, ActionRequest):
         return await barrier.action_cls.process(
             rt.host, *barrier.args, **barrier.kwargs
@@ -1345,6 +1443,52 @@ def _collect_barriers(
     """
     outcome_list = list(outcomes)
     for rt, outcome in zip(parked, outcome_list):
+        if not isinstance(outcome, BaseException):
+            report.records.append(
+                StageRecord(
+                    wave=wave,
+                    scope=rt.parked.scope,
+                    host=rt.host.name,
+                    barrier=rt.parked,
+                    outcome=outcome,
+                )
+            )
+    _aggregate_action_errors(outcome_list)
+    return outcome_list
+
+
+def _collect_preview_barriers(
+    report: WaveReport,
+    wave: int,
+    parked: list[WaveRuntime],
+    resolvable: list[WaveRuntime],
+    outcomes: Iterable[Any],
+) -> list[Any]:
+    """Record a preview rendezvous in host order and return resumed values.
+
+    ``outcomes`` aligns with ``resolvable``, the ``FactRequest`` runtimes in
+    ``parked``. The other parked runtimes stopped the preview at a barrier it
+    cannot resolve without applying, so they are recorded ``unknown``. Records
+    are appended in ``parked`` order so a mixed-host preview keeps the same
+    host and scope order as an apply rendezvous. Fact failures are aggregated
+    and propagate exactly as in ``_collect_barriers``; the report is discarded
+    on a raise.
+    """
+    outcome_list = list(outcomes)
+    resolved = {id(rt): outcome for rt, outcome in zip(resolvable, outcome_list)}
+    for rt in parked:
+        if id(rt) not in resolved:
+            report.records.append(
+                StageRecord(
+                    wave=wave,
+                    scope=rt.parked.scope,
+                    host=rt.host.name,
+                    barrier=rt.parked,
+                    unknown=True,
+                )
+            )
+            continue
+        outcome = resolved[id(rt)]
         if not isinstance(outcome, BaseException):
             report.records.append(
                 StageRecord(

@@ -21,6 +21,7 @@ from typing import Any
 from ...commands import Command, TransferCommand
 from ...core import OpContext
 from ...hosts import Host, PrivilegeUnavailableError
+from ...trace import load_fact
 
 
 def _parse_conf(text: str) -> dict[str, str]:
@@ -256,7 +257,7 @@ class SysctlDropInConfig:
 
     @classmethod
     async def process(cls, host: Host, file_path: str) -> dict[str, str]:
-        content = await _SysctlDropInContent.process(host, file_path)
+        content = await load_fact(_SysctlDropInContent, host, file_path)
         return _parse_conf(content) if content is not None else {}
 
 

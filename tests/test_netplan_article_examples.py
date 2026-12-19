@@ -34,6 +34,7 @@ from reemote.modules.netplan.netplan import (
     NetplanFileUploadCommand,
     NetplanGenerateCommand,
 )
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -210,9 +211,10 @@ def test_title_intro_and_verbatim_canonical_section():
     ):
         assert text.index(earlier) < text.index(later)
     assert text.rsplit("\n## ", 1)[-1].startswith("References")
-    assert "Using Netplan with Python: articles/netplan.md" in (
-        ROOT / "mkdocs.yml"
-    ).read_text()
+    assert (
+        "Using Netplan with Python",
+        "articles/netplan.md",
+    ) in nav_entries()
 
 
 async def test_canonical_fence_runs_dry_then_apply(monkeypatch, capsys):

@@ -19,12 +19,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-import yaml
 
 from reemote import CommandError, dnf, run, validate_inventory
 from reemote.modules.files import files as files_module
 from reemote.modules.files.files import InstallCommand, InstallValidateCommand
 from reemote.modules.systemd.systemd import SystemctlCommand
+from tests.navigation import load_nav
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -173,8 +173,8 @@ def test_canonical_structure_navigation_and_references():
     assert text.index("## Inventory") < text.index("## Runnable example index")
     assert text.index("## Implementation summary") < text.index("## References")
     assert text.rsplit("\n## ", 1)[-1].startswith("References")
-    config = yaml.safe_load((ROOT / "mkdocs.yml").read_text())
-    articles = next(item["Articles"] for item in config["nav"] if "Articles" in item)
+    nav = load_nav()
+    articles = next(item["Articles"] for item in nav if "Articles" in item)
     modules = next(item["Modules"] for item in articles if "Modules" in item)
     assert {"DNF": "articles/dnf.md"} in modules
     for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):

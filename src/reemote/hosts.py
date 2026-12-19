@@ -66,6 +66,7 @@ import contextlib
 import os
 import shlex
 import tempfile
+import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -78,6 +79,21 @@ from pydantic import (
     TypeAdapter,
     ValidationError,
     model_validator,
+)
+
+from .trace import notify_command
+
+# asyncssh's crypto helper references cryptography's deprecated DSA key classes
+# in its type aliases (asyncssh/crypto/misc.py), so cryptography 51+ emits two
+# CryptographyDeprecationWarnings (a UserWarning subclass) the first time
+# asyncssh is imported. The DSA classes are not used by the SSH transport
+# itself, so silence just that warning, keyed to asyncssh's module and message,
+# leaving every other warning intact.
+warnings.filterwarnings(
+    "ignore",
+    message=r"DSA is deprecated",
+    category=UserWarning,
+    module=r"asyncssh\.crypto\.misc",
 )
 
 # asyncssh.connect options forwarded verbatim from an inventory ``connection``
@@ -1031,6 +1047,21 @@ class Host:
             self._conn = None
             raise HostConnectionError([(self.name, address, exc)]) from exc
 
+    async def _run_setup_shell(self, shell: str) -> str:
+        """Run an internal setup helper (the askpass script), untraced.
+
+        Askpass setup is plumbing rather than a deploy command: tracing it
+        would echo the whole generated helper script at ``-vv``/``-vvv``. The
+        non-zero handling matches an unchecked ``run_shell`` -- exit 127
+        raises ``CommandNotFoundError``, any other status returns stdout.
+        """
+        result = await self._run_shell(shell)
+        if result.exit_status == 127:
+            raise CommandNotFoundError(
+                self.name, shell, result.exit_status, result.stderr
+            )
+        return result.stdout or ""
+
     async def run_shell(self, shell: str, *, check: bool = False) -> str:
         """Run one shell command over SSH and return its stdout as text.
 
@@ -1047,6 +1078,7 @@ class Host:
         the 127 in the shell before it reaches here.
         """
         result = await self._run_shell(shell)
+        notify_command(self.name, shell, result)
         if result.exit_status == 127:
             raise CommandNotFoundError(
                 self.name, shell, result.exit_status, result.stderr
@@ -1068,7 +1100,9 @@ class Host:
         library-owned ``Result`` TypedDict so no asyncssh type reaches the
         public API.
         """
-        return await self._run_shell(shell)
+        result = await self._run_shell(shell)
+        notify_command(self.name, shell, result)
+        return result
 
     async def _build_privileged_command(
         self, shell: str, *, sudo: bool = False, su: bool = False, doas: bool = False
@@ -1175,6 +1209,7 @@ class Host:
             shell, sudo=sudo, su=su, doas=doas
         )
         result = await self._run_shell(command)
+        notify_command(self.name, safe, result)
         if result.exit_status != 0:
             failure = CommandError(self.name, safe, result.exit_status, result.stderr)
             if _is_privilege_failure(result.stderr, result.stdout):
@@ -1211,6 +1246,7 @@ class Host:
             shell, sudo=sudo, su=su, doas=doas
         )
         result = await self._run_shell(command)
+        notify_command(self.name, safe, result)
         if result.exit_status != 0 and _is_privilege_failure(
             result.stderr, result.stdout
         ):
@@ -1290,7 +1326,9 @@ class Host:
             return "usable" if self.privilege.get("su_password") else "absent"
         if tool == "sudo" and self.privilege.get("sudo_password"):
             return "usable"
-        result = await self._run_shell(_PRIVILEGE_PROBES[tool])
+        probe = _PRIVILEGE_PROBES[tool]
+        result = await self._run_shell(probe)
+        notify_command(self.name, probe, result)
         if result.exit_status == 0:
             return "usable"
         combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
@@ -1484,7 +1522,7 @@ class Host:
         path = getattr(self, "_askpass_path", None)
         if path:
             return path
-        path = (await self.run_shell(_ASKPASS_SETUP)).strip()
+        path = (await self._run_setup_shell(_ASKPASS_SETUP)).strip()
         if not path:
             raise RuntimeError(f"{self.name}: could not create a sudo askpass helper")
         self._askpass_path = path
@@ -1501,7 +1539,7 @@ class Host:
         path = getattr(self, "_su_askpass_path", None)
         if path:
             return path
-        path = (await self.run_shell(_SU_ASKPASS_SETUP)).strip()
+        path = (await self._run_setup_shell(_SU_ASKPASS_SETUP)).strip()
         if not path:
             raise RuntimeError(f"{self.name}: could not create a su askpass helper")
         self._su_askpass_path = path

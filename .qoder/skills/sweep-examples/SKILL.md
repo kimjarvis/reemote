@@ -1,13 +1,13 @@
 ---
 name: sweep-examples
-description: Run the live example sweep against the demo hosts directory by directory -- either a full sweep of every *.py under examples/, or a partial sweep restricted to an operator-supplied list of directories. Runs after a per-host preflight that verifies connectivity, package-lock state, and outbound egress for every entry in inventory.json, and rebuilds all the hosts via scripts/reinitilize_hosts.py --apply when leaving a directory (a destructive whole-fleet VM wipe budgeted at 30 minutes) followed by a bounded WaitForConnection readiness gate before the next directory starts, a 60-second default per-script timeout and a 300-second budget for known-slow scripts. Requires an open GitHub issue ticket for the sweep; new problems are recorded to the ticket as they are observed, event-driven -- an update is posted only when the sweep has found something new to report, never on a fixed schedule. Use when asked to sweep, re-sweep, or re-run examples (all of them, or a named set of directories) on a host or branch, to clean sweep residue off the demo host, or to refresh the docs/matrix.md test matrix after a sweep (handled by the update-test-matrix skill). A full sweep runs every *.py under examples/ across all five trees (actions, articles, demonstrations, modules, roles); never runs the directories' deprovision_* scripts. In examples/modules/uv every inventory-taking script runs with --inventory inventory.json, provision_uv.py --inventory inventory.json --present True runs first, and provision_uv.py --inventory inventory.json --present False is the directory's teardown.
+description: Run the live example sweep against the demo hosts directory by directory -- either a full sweep of every *.py under examples/, or a partial sweep restricted to an operator-supplied list of directories. Runs after a per-host preflight that verifies connectivity, package-lock state, and outbound egress for every entry in inventory.json, and rebuilds all the hosts via scripts/reinitilize_hosts.py --apply when leaving a directory (a destructive whole-fleet VM wipe budgeted at 30 minutes) followed by a bounded WaitForConnection readiness gate before the next directory starts, a 60-second default per-script timeout and a 300-second budget for known-slow scripts. Requires an open GitHub issue ticket for the sweep; new problems are recorded to the ticket as they are observed, event-driven -- an update is posted only when the sweep has found something new to report, never on a fixed schedule. Use when asked to sweep, re-sweep, or re-run examples (all of them, or a named set of directories) on a host or branch, to clean sweep residue off the demo host, or to refresh the docs/matrix.md test matrix after a sweep (handled by the update-test-matrix skill). A full sweep runs every *.py under examples/ across all four trees (articles, core, modules, roles); never runs the directories' deprovision_* scripts. In examples/modules/uv every inventory-taking script runs with --inventory inventory.json, provision_uv.py --inventory inventory.json --present True runs first, and provision_uv.py --inventory inventory.json --present False is the directory's teardown. The same sequence applies to examples/modules/flatpak with provision_flatpak.py and examples/modules/snap with provision_snap.py. The same sequence applies to examples/core/waves with provision_waves.py, whose both directions are read-only: --present True preflights connectivity and family resolution per host and fails on surviving demo artifact residue, --present False verifies after the sweep that nothing survived. The same sequence applies to examples/core/privilege with provision_privilege.py, whose --present True installs the escalation tooling (sudo plus a root sudoers drop-in on Alpine, doas and its grant on Ubuntu) and the REEMOTE_SU_PASSWORD-carrying reemote_su_demo account, and --present False removes them again.
 ---
 
 # Sweeping the examples with per-directory teardown
 
 The sweep runs in one of two modes. A **full sweep** is the default: the corpus is
-every `*.py` under `examples/` -- all five
-top-level trees (`actions`, `articles`, `demonstrations`, `modules`, `roles`) with
+every `*.py` under `examples/` -- all four
+top-level trees (`articles`, `core`, `modules`, `roles`) with
 no tree treated as optional; the only files not run are non-program assets staged
 into a container (e.g. an application runtime), never an example script. A
 **partial sweep** runs exactly the directories the operator supplies -- verification
@@ -122,15 +122,21 @@ A sweep **requires a GitHub issue ticket** and must not launch without one.
    redirect to a uniquely-named file under `.cache/` and be read back.
 3. Children run `[.venv/bin/python, "-u", script, ...args]` with `cwd=ROOT` so a
    killed child leaves a non-empty log. Pass each script's required flags: every
-   inventory-taking script under `examples/modules/uv` requires
-   `--inventory inventory.json`, and `provision_uv.py` additionally requires
-   `-p`/`--present` (`True` to provision, `False` to tear down).
+   inventory-taking script under `examples/modules/uv`,
+   `examples/modules/flatpak`, `examples/modules/snap`,
+   `examples/core/waves` and `examples/core/privilege` requires
+   `--inventory inventory.json`, and each directory's provisioner additionally
+   requires `-p`/`--present` (`True` to provision, `False` to tear down). The
+   privilege directory also needs `REEMOTE_SU_PASSWORD` exported in the runner
+   environment: the provisioner reads it to set the su demo account's password,
+   and `privilege_su.py` / `privilege_combined.py` exit non-zero naming the
+   variable when it is unset.
 
 ## Directory walk
 
 For a **full sweep**, order the top-level trees so the sweep reaches the whole corpus: `examples/modules/*`
 (alphabetical, but `firewalld` and `selinux` deferred to the end of the modules
-phase), then `examples/actions`, `examples/demonstrations/*`, `examples/articles/*`,
+phase), then `examples/core/*`, `examples/articles/*`,
 `examples/roles` **last**, with `examples/roles/firewall.py` the absolute
 final script (historical SSH lock-out; probe egress right after it). This ordering
 enumerates every tree under `examples/` exactly once -- a run that stops before
@@ -139,7 +145,7 @@ recorded as the full matrix.
 
 For a **partial sweep**, walk only the supplied directories, in the full sweep's
 canonical order (modules alphabetical with `firewalld`/`selinux` deferred, then
-articles, then the rest), skipping nothing inside a listed directory and adding
+core, then articles, then roles), skipping nothing inside a listed directory and adding
 nothing outside it. When a listed directory is article-script-heavy and its scripts
 are apply-gated, launch each script with the flags that make it exercise the hosts
 (`--apply`, plus a dedicated `--inventory` file where the article needs a tagged
@@ -171,10 +177,16 @@ the article itself before building the plan:
   inventory1.json` -- else the loader prints NO_FLEET and every "pass" is vacuous);
   and a step the article only ever previews (a real-key 2FA enrolment that would lock
   the operator out of SSH) must stay preview-only.
-- Run a directory's own narrative cleanup (`*_cleanup.py`, and for
-  `examples/modules/uv` the merged provisioner's
-  `provision_uv.py --inventory inventory.json --present False`) last inside its
-  directory, not in alphabetical position. `*_deprovision.py` scripts stay
+- Run a directory's own narrative cleanup (`*_cleanup.py`, and in
+  `examples/modules/uv` / `examples/modules/flatpak` / `examples/modules/snap` /
+  `examples/core/waves` / `examples/core/privilege` the merged provisioners'
+  `provision_uv.py --inventory
+  inventory.json --present False` / `provision_flatpak.py --inventory
+  inventory.json --present False` / `provision_snap.py --inventory
+  inventory.json --present False` / `provision_waves.py --inventory
+  inventory.json --present False` / `provision_privilege.py --inventory
+  inventory.json --present False`) last inside
+  its directory, not in alphabetical position. `*_deprovision.py` scripts stay
   skipped (see step 2 below).
 - If neither the article page nor the docstrings state an order, fall back to sorting
   by name. Record the derived order (script, flags) in the run's `plan.txt` so a
@@ -184,9 +196,11 @@ Within one directory, in order:
 
 1. Every `*.py` except `deprovision_*` (and `__pycache__`), sorted by name -- except
    in `examples/articles/*` directories, where the scripts run in the narrative order
-   derived above, and in `examples/modules/uv`, which runs its provisioner with
-   required flags (below). `provision_*.py` helpers stay in this set where examples
-   still await them; the uv examples no longer await provisioning inline.
+   derived above, and in `examples/modules/uv`, `examples/modules/flatpak`,
+   `examples/modules/snap`, `examples/core/waves` and `examples/core/privilege`,
+   which run their provisioners with required flags (below). `provision_*.py`
+   helpers stay in this set where examples still await them; the uv, flatpak,
+   snap, waves and privilege examples no longer await provisioning inline.
    **`examples/modules/uv` sequence.** Run
    `provision_uv.py --inventory inventory.json --present True` first to install the
    supporting `uv` tool on the bare hosts. Then run every other example `*.py` in the
@@ -196,12 +210,71 @@ Within one directory, in order:
    directory as its teardown, uninstalling uv and reversing the installer and PATH
    links the provisioner added. Do not omit the flags: a bare uv script exits 2, and
    a sweep must never run the provisioner without `--inventory`/`--present`.
+   **`examples/modules/flatpak` sequence.** Run
+   `provision_flatpak.py --inventory inventory.json --present True` first to install
+   the supporting `flatpak` package and `flathub` remote on the Ubuntu and RedHat
+   hosts. Then run every other example `*.py` in the directory (excluding
+   `provision_flatpak.py` and `__pycache__`) sorted by name -- each with
+   `--inventory inventory.json`. Run
+   `provision_flatpak.py --inventory inventory.json --present False` last inside
+   the directory as its teardown, removing the `flathub` remote and uninstalling
+   flatpak. Do not omit the flags: a bare flatpak script exits 2, and a sweep must
+   never run the provisioner without `--inventory`/`--present`.
+   **`examples/modules/snap` sequence.** Run
+   `provision_snap.py --inventory inventory.json --present True` first to install
+   and enable snapd on the RedHat hosts (EPEL `epel-release` then `snapd`,
+   `snapd`/`snapd.socket` enabled and the `/snap` symlink created); the Ubuntu
+   hosts already ship snapd and the Alpine hosts are skipped as unsupported. Then
+   run every other example `*.py` in the directory (excluding
+   `provision_snap.py` and `__pycache__`) sorted by name -- each with
+   `--inventory inventory.json`. Run
+   `provision_snap.py --inventory inventory.json --present False` last inside
+   the directory as its teardown, stopping and disabling the units, removing
+   `snapd` and `epel-release` and removing the `/snap` symlink. Do not omit the
+   flags: a bare snap script exits 2, and a sweep must never run the provisioner
+   without `--inventory`/`--present`.
+   **`examples/core/waves` sequence.** Run
+   `provision_waves.py --inventory inventory.json --present True` first: the
+   wave examples install their own demo packages (`nginx`, `jq`) and undo them
+   in their own cleanup deploys, so the provisioner installs nothing -- it
+   preflights connectivity and family resolution per host and fails on demo
+   artifact residue from an earlier run. Then run every other example `*.py`
+   in the directory (excluding `provision_waves.py` and `__pycache__`) sorted
+   by name -- each with `--inventory inventory.json`. Run
+   `provision_waves.py --inventory inventory.json --present False` last inside
+   the directory as its teardown, failing if any demo artifact survived. Do
+   not omit the flags: a bare waves script exits 2, and a sweep must never run
+   the provisioner without `--inventory`/`--present`.
+   **`examples/core/privilege` sequence.** Export `REEMOTE_SU_PASSWORD`
+   first: the provisioner's `--present True` sets that password on the
+   `reemote_su_demo` account it creates, and `privilege_su.py` /
+   `privilege_combined.py` exit non-zero naming the variable when it is unset.
+   Run `provision_privilege.py --inventory inventory.json --present True` first
+   to install the supporting escalation tooling: `sudo` on the two Alpine hosts
+   (whose image ships none) together with the `/etc/sudoers.d/reemote-root`
+   drop-in restoring root's stock sudoers grant (cloud-init replaces Alpine's
+   `/etc/sudoers` without it, which breaks the doas-then-sudo chain),
+   `doas` and its `/etc/doas.conf` `permit nopass` grant on the Ubuntu hosts,
+   and the `reemote_su_demo` account on every family. Then run every other
+   example `*.py` in the directory (excluding `provision_privilege.py` and
+   `__pycache__`) sorted by name -- `privilege_combined.py`,
+   `privilege_doas.py`, `privilege_su.py`, `privilege_sudo_pw.py` -- each with
+   `--inventory inventory.json`. Run
+   `provision_privilege.py --inventory inventory.json --present False` last
+   inside the directory as its teardown, removing the account, the Alpine
+   sudoers drop-in and sudo, and Ubuntu's doas grant, package and `opendoas`
+   orphan. Do not omit the flags: a bare privilege script exits 2, and a sweep
+   must never run the provisioner without `--inventory`/`--present`. Each
+   example installs its own vehicle (`nano` plus `/etc/reemote-privilege-demo`,
+   or markers in the account's home) and undoes it in its own `finally`
+   cleanup, so the directory leaves no example residue.
 2. Then the boundary teardown: `scripts/reinitilize_hosts.py --apply` once,
    which destroys each guest at its pinned VMID and rebuilds every host in
    `inventory.json` from its template. This is a destructive whole-fleet VM reset on a
    30-minute budget and needs operator approval. The directory's own `deprovision_*.py`
-   scripts are skipped -- they are never run; for uv, the `--present False` teardown
-   above is a separate script run before this boundary, not a `deprovision_*.py`.
+   scripts are skipped -- they are never run; for uv, flatpak, snap, waves and
+   privilege, the `--present False` teardown above is a separate script run
+   before this boundary, not a `deprovision_*.py`.
 3. Then the **readiness gate**, before the next directory's first script. The reset only
    guarantees `qm start` was issued, so wait for the fleet to answer SSH again with
    `await gather_action(hosts, WaitForConnection, timeout=300, retry=5)` over
@@ -274,15 +347,14 @@ is visible as a stalled heartbeat rather than silence.
   provisioning helpers that
   pull large packages (`modules/mysql/provision_mysql.py`,
   `modules/crowdsec/provision_crowdsec.py`, `modules/incus/provision_incus.py`,
-  `modules/uv/provision_uv.py` when run with
-  `--inventory inventory.json --present True`), plus
-  `modules/flatpak/flatpak_flatpak_package.py` and
-  `modules/flatpak/flatpak_packages.py` -- both await the directory's `install.py`
-  provisioning step, whose cold EL9 `dnf install flatpak` alters 74 packages: on
-  8 Dec `flatpak_flatpak_package.py` was killed at 60.0s inside that pass, and the
-  pair's Ubuntu passes already measured 27.6-33.7s on 5 Dec, past half the default
-  budget. (`modules/flatpak/install.py` stays at the default -- run standalone it is
-  the idempotent no-op once its own examples have installed the closure.)
+  `modules/uv/provision_uv.py`, `modules/flatpak/provision_flatpak.py`,
+  `core/privilege/provision_privilege.py` (cold Ubuntu `opendoas` +
+  `core/privilege`'s Alpine `sudo` apk install and account setup) and
+  `modules/snap/provision_snap.py` when run with `--inventory inventory.json
+  --present True` -- the flatpak cold EL9 `dnf install flatpak` alters 74
+  packages, and on 8 Dec the old in-example provisioning pass was killed at
+  60.0s; the snap helper's cold RedHat `epel-release` + `snapd` install plus
+  unit bring-up belongs in the same budget with `modules/snap/snap_package.py`).
 - A **timeout-killed script is UNCLASSIFIED, not a failure**: solo re-run it
   at 300s before it enters the report tally.
 - **A kill leaves the remote transaction running, and a process group does NOT
@@ -310,8 +382,10 @@ is visible as a stalled heartbeat rather than silence.
     lock table being clear (poll `fuser`/`pgrep -x`, bounded) so the orphan drains
     on its own first.
   - **Prevent the kill in the first place** by giving install-heavy scripts the
-    300s budget -- every first-run `provision_*.py` (for uv, the explicit
-    `provision_uv.py --inventory inventory.json --present True` row) and every
+    300s budget -- every first-run `provision_*.py` (for uv, flatpak, snap and
+    privilege, the explicit `provision_uv.py` / `provision_flatpak.py` /
+    `provision_snap.py` / `provision_privilege.py --inventory inventory.json
+    --present True` rows) and every
     example that drives a large package install (`incus`, `docker`,
     `docker_compose_v2`, `go`, `kubernetes`, `elasticsearch`, `solr`, `rustup`,
     `podman`, `quadlet`, `npm`, `pnpm`) belongs in the known-slow set, since a
@@ -340,9 +414,16 @@ is visible as a stalled heartbeat rather than silence.
 ## Deprovisioning semantics
 
 The directory-boundary teardown is **not** the directories' own `deprovision_*.py`
-scripts, nor (in `examples/modules/uv`) the merged provisioner's
-`provision_uv.py --inventory inventory.json --present False` teardown, which runs
-last inside that directory before the boundary. When leaving a directory -- after
+scripts, nor (in `examples/modules/uv`, `examples/modules/flatpak`,
+`examples/modules/snap`, `examples/core/waves` and `examples/core/privilege`)
+the merged provisioners'
+`provision_uv.py --inventory inventory.json --present False` /
+`provision_flatpak.py --inventory inventory.json --present False` /
+`provision_snap.py --inventory inventory.json --present False` /
+`provision_waves.py --inventory inventory.json --present False` /
+`provision_privilege.py --inventory inventory.json --present False` teardown, which
+runs last inside that directory before the
+boundary. When leaving a directory -- after
 its last example has reported -- run `scripts/reinitilize_hosts.py --apply`, which
 rebuilds the whole demo fleet on the Proxmox node: the destroy phase clears each
 guest's pinned VMID, then the run re-clones every one from its template, grows
@@ -391,18 +472,22 @@ returning all seven hosts to a clean baseline before the next directory runs:
 - **Do not run the `deprovision_*.py` scripts found in the directories.** They are skipped
   in the walk (not executed at the boundary, not imported or awaited by examples); the
   re-initialization rebuild is the only teardown the sweep performs at a boundary. The
-  `examples/modules/uv` provisioner's `--present False` direction is that directory's
-  own narrative teardown, run last inside the directory before the boundary (see
-  **Directory walk**), not a `deprovision_*.py` script.
+  `examples/modules/uv`, `examples/modules/flatpak`, `examples/modules/snap` and
+  `examples/core/privilege` provisioners' `--present False` direction is each
+  directory's own narrative teardown, run last inside the directory before the
+  boundary (see **Directory walk**), not a `deprovision_*.py` script.
 - **The gate re-checks preflight (a) only.** A fresh boot cannot hold an orphan
   `dnf`/`apt` lock, so check (b) is moot after a boundary, and the gate does not re-probe
   egress (c) -- if a download-based row fails immediately after a boundary, re-probe egress
   before attributing it to the example. Because every guest was rebuilt, examples that
   install their own prerequisites (the `provision_*.py` helpers that examples still await
-  inline, and the uv directory's explicit
-  `provision_uv.py --inventory inventory.json --present True` first row) run against a
-  genuinely bare box; that is expected, and a first-row failure there is real, not
-  residue.
+  inline, and the uv, flatpak, snap and privilege directories' explicit
+  `provision_uv.py --inventory inventory.json --present True`,
+  `provision_flatpak.py --inventory inventory.json --present True`,
+  `provision_snap.py --inventory inventory.json --present True` and
+  `provision_privilege.py --inventory inventory.json --present True` first rows) run
+  against a genuinely bare box; that is expected, and a first-row failure there is
+  real, not residue.
 - Idempotence is *not* the goal here: unlike the old package-level deprovisioners, each
   `--apply` deliberately rebuilds the fleet again at every directory exit.
 
@@ -426,10 +511,10 @@ directory leaves behind -- and which the re-initialization must therefore clear 
   drop-in the directory wrote; no package transaction).
 - `examples/modules/caddy/` and `examples/modules/server/` start servers whose
   `:80` state the re-initialization reverts.
-- `examples/actions/` installs nginx through `deploy_action_deploy.py`; the
+- `examples/core/actions/` installs nginx through `deploy_action_deploy.py`; the
   re-initialization stops+disables the unit, deletes the staged `/tmp` payload and
   hands the install set back.
-- `examples/demonstrations/composition/` *starts* nginx -- `handler_restart.py`
+- `examples/core/composition/` *starts* nginx -- `handler_restart.py`
   has `Install demo config` in `NOTIFYING`, so its handler runs
   `systemd.service(running=True)` on a package that was only installed -- so the
   re-initialization takes the unit down, then the drop-in, the staged file and the
@@ -472,7 +557,7 @@ invariant above.
 one stage in that coroutine: a rerun of the role with inverse variables (the
 `github_users` account pass, `swap`/`systemd`/`users`' restoring `run_waves`) or a
 `gather_action` act for a read the library cannot gate (the SELinux
-`semanage permissive -d` of `docker`, `kubernetes`, `zabbix_agent`). A reviewer
+`semanage permissive -d` of `docker` and `kubernetes`). A reviewer
 that finds the module-level `undo_*` deploy and runs only it reports success while
 leaving the account, the domain or the unit behind. Two traps when wrapping a
 deploy for inspection: iterate it with a plain `for`, and every

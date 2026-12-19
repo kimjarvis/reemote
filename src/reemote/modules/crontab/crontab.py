@@ -35,6 +35,7 @@ from typing import Any, TypedDict
 from ...commands import Command, TransferCommand
 from ...core import OpContext
 from ...hosts import Host
+from ...trace import load_fact
 
 #: Marker comment prefix naming an entry (pyinfra's ``# pyinfra-name=`` is
 #: reemote's own ``# reemote-name=``), used as the ``cron_name`` identity.
@@ -587,7 +588,7 @@ class CrontabEntries:
         # ``crontab -l 2>/dev/null || true`` transport both serve this fact
         # unchanged, so there is no second command and no second seam here --
         # only the identity, which the flags carry on to ``Crontab``.
-        return cls.parse(await Crontab.process(host, sudo=sudo, su=su, doas=doas))
+        return cls.parse(await load_fact(Crontab, host, sudo=sudo, su=su, doas=doas))
 
 
 class CronFileEntry(TypedDict):
@@ -784,7 +785,7 @@ class CronFileEntries:
     async def process(
         cls, host: Host, path: str, sudo: bool = False, su: bool = False, doas: bool = False
     ) -> list[CronFileEntry]:
-        text = await CronFile.process(host, path, sudo=sudo, su=su, doas=doas)
+        text = await load_fact(CronFile, host, path, sudo=sudo, su=su, doas=doas)
         return cls.parse(text or "")
 
 

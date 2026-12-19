@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from reemote import Host, OperationRequest, changed_hosts, run, validate_inventory
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -279,18 +280,34 @@ def test_article_inventory_validates_and_loads_every_host(examples):
     assert host.name == "ubuntu"
     assert host.family == "Ubuntu"
 
-    repository = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    # The loader keeps every family -- nothing is filtered out, and an inventory
-    # with no supported host is a valid no-op the runners short-circuit.
+    common = examples["pam_u2f_article_common"]
+    # The loader keeps every family -- every script shares the common roster.
     for name, module in examples.items():
         if hasattr(module, "INVENTORY"):
-            assert module.INVENTORY == repository, name
-    common = examples["pam_u2f_article_common"]
+            assert module.INVENTORY is common.INVENTORY, name
     assert common.BECOME_METHODS == {
         "Ubuntu": "sudo",
         "RedHat": "sudo",
         "Alpine": "doas",
     }
+
+
+def test_pam_u2f_inventory_loader_keeps_every_family(
+    examples, tmp_path, monkeypatch
+):
+    common = examples["pam_u2f_article_common"]
+    path = tmp_path / "inventory.json"
+    monkeypatch.setattr(common, "INVENTORY_PATH", path)
+    roster = [
+        {"host": "u1", "family": "Ubuntu", "connection": {}},
+        {"host": "r1", "family": "RedHat", "connection": {}},
+        {"host": "a1", "family": "Alpine", "connection": {}},
+    ]
+    path.write_text(json.dumps(roster), encoding="utf-8")
+    assert common._load_inventory() == roster
+    # An inventory with no hosts is a valid no-op the runners short-circuit.
+    path.write_text("[]", encoding="utf-8")
+    assert common._load_inventory() == []
 
 
 @pytest.mark.parametrize(
@@ -785,6 +802,5 @@ def test_article_has_no_ansible_references():
     assert "Ansible" not in text  # the article is standalone Python documentation
 
 
-def test_article_is_in_mkdocs_navigation():
-    nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert "- PAM U2F: articles/pam_u2f.md" in nav
+def test_article_is_in_zensical_navigation():
+    assert ("PAM U2F", "articles/pam_u2f.md") in nav_entries()

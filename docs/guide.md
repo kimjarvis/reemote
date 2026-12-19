@@ -557,9 +557,12 @@ Roles compose with `yield from`, optionally wrapped in [`scoped`](stages.md) to 
     barrier**: a barrier's outcome may depend on requests that were planned but
     never applied, so nothing past it can be predicted, and the parked barrier is
     recorded `unknown` rather than run. A role with no barriers previews fully;
-    a role with barriers previews exactly one wave. The `apache` role's dry pass
-    plans the install wave and parks on the `apache -v` barrier — a converged
-    rerun is the honest preview.
+    a role with barriers previews exactly one wave. Passing
+    `preview_fact_barriers=True` lets a dry preview resolve read-only fact
+    barriers and continue, stopping each host at the first barrier it cannot
+    resolve without applying (action, checkpoint or control). The `apache` role's
+    dry pass plans the install wave and parks on the `apache -v` barrier — a
+    converged rerun is the honest preview.
 
 ### Running a deploy
 

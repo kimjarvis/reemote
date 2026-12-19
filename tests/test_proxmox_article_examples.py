@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from reemote.drivers import ApplyReport
+from tests.navigation import nav_targets
 from tests.simulated_host import SimulatedHost
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -34,9 +35,6 @@ EXCERPT = re.compile(
     r"^# (?P<name>[A-Za-z_][A-Za-z0-9_]*)\.py: (?P<what>[^\n]+)$"
 )
 TITLE = "# Automate a Proxmox Lab with Python\n"
-# The navigation label is the site's own choice; the path is what this gate
-# pins, so a relabelled entry still counts as registered.
-NAV = r"^\s+- [^:\n]+: articles/proxmox\.md$"
 
 #: The two fact-only programs this article adds.
 NEW_SCRIPTS = ("qm_inventory", "qm_guest_report")
@@ -442,8 +440,9 @@ def test_the_inventory_fence_is_the_dict_every_script_carries(scripts):
 
 
 def test_navigation_registers_the_article():
-    nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert re.search(NAV, nav, re.MULTILINE)
+    # The navigation label is the site's own choice; the path is what this gate
+    # pins, so a relabelled entry still counts as registered.
+    assert "articles/proxmox.md" in nav_targets()
 
 
 # --- qm_inventory.py, offline ------------------------------------------------

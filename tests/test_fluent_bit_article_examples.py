@@ -25,6 +25,7 @@ from reemote.modules.apt.apt import AptUpdateCommand
 from reemote.modules.files.files import InstallCommand, InstallValidateCommand
 from reemote.modules.fluent_bit.fluent_bit import FluentBitPackageCommand
 from reemote.modules.systemd.systemd import SystemctlCommand
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,7 +194,7 @@ def test_canonical_copy_structure_and_navigation():
     assert text.split("\n## ")[1].startswith("Try the canonical example first")
     assert text.index("## Inventory") < text.index("## Runnable example index")
     assert text.rsplit("\n## ", 1)[-1].startswith("Implementation summary")
-    assert "Fluent Bit: articles/fluent_bit.md" in (ROOT / "mkdocs.yml").read_text()
+    assert ("Fluent Bit", "articles/fluent_bit.md") in nav_entries()
 
 
 async def test_canonical_python_executes_and_matches_transcript(monkeypatch, capsys):

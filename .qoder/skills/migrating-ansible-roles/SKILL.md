@@ -125,7 +125,7 @@ Full detail in [project-surface.md](project-surface.md).
 9. **`run_waves` owns the hosts.** Barriers never close a connection and a role
    must not either; the driver closes every host once in its own `finally`.
 10. **Transfers never elevate**; root-owned writes use the spool-and-install
-    family (`files.install`, `files.transform`, `files.download`, …) with
+    family (`files.install`, `files.transform`, `files.download_url`, …) with
     `sudo=True` on the request. Run-as users/passwords come from the inventory
     `privilege` section, never from an operation.
 11. **A role must not depend on itself** — a `yield from` cycle degrades to a
@@ -392,7 +392,7 @@ be corrected.
 - Stateless operations (`restarted`, `reloaded`, `daemon_reload`, waits,
   `apt.update`, …) always report changed — keep them behind a handler/checkpoint
   or a guard, never unconditional in a converged body.
-- `files.install`/`transform`/`download` idempotence is **content-only** (mode/
+- `files.install`/`transform`/`download_url` idempotence is **content-only** (mode/
   owner drift needs a paired `files.file`), and the text read-back is two-tier
   (unprivileged `cat`, then an elevated re-read when the login user cannot read),
   so a `0640` service-owned file converges too. A **binary** install

@@ -96,10 +96,13 @@ receive their results and a parent captures the child's outputs with
 - **`run_waves` owns the hosts.** Barriers never close a connection, and a role
   must not either; the driver closes every host once in its own `finally`.
 
-A `dry=True` run is a **one-wave** preview: no barrier ever runs, and the first
-parked barrier is recorded `unknown` and stops the loop, because a barrier's
-outcome may depend on requests that were planned but never applied. See
-[`run_waves`][reemote.drivers.run_waves] for the loop, the
+A `dry=True` run is a **one-wave** preview by default: no barrier ever runs,
+and the first parked barrier is recorded `unknown` and stops the loop, because a
+barrier's outcome may depend on requests that were planned but never applied.
+With `preview_fact_barriers=True` a dry preview also resolves read-only
+[`FactRequest`][reemote.stages.FactRequest] barriers and continues, stopping each
+host at the first barrier it cannot resolve without applying (action, checkpoint
+or control). See [`run_waves`][reemote.drivers.run_waves] for the loop, the
 [`WaveReport`][reemote.drivers.WaveReport] it returns and
 [`format_waves`][reemote.drivers.format_waves] that renders it, and the guide's
 [Roles are resumable deploys](guide.md#roles-are-resumable-deploys) for the

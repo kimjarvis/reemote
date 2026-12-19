@@ -37,6 +37,7 @@ from reemote import (
     validate_inventory,
 )
 from reemote.drivers import LogEntry
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -220,14 +221,50 @@ def escalation(request: OperationRequest) -> str:
     )
 
 
-def test_every_script_selects_the_real_ssh_inventory(examples):
-    inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    # The repository inventory spans all three OS families over real SSH hosts,
-    # and the harness loads every one of them -- nothing is filtered by family.
-    assert {entry["family"] for entry in inventory} == {"Ubuntu", "RedHat", "Alpine"}
-    for name, module in examples.items():
-        if name not in {"inventory_data", "app_secrets"}:
-            assert module.INVENTORY == inventory, name
+def test_every_script_shares_the_common_inventory_binding(examples):
+    # The scripts import one shared INVENTORY object; the repository file's
+    # host entries are not this suite's concern. The common alias below is
+    # loaded separately by the fixture, so compare the scripts to each other.
+    shared = [
+        module.INVENTORY
+        for name, module in examples.items()
+        if name not in {"inventory_data", "app_secrets", "linux_article_common"}
+    ]
+    assert shared
+    assert all(inventory is shared[0] for inventory in shared)
+
+
+def test_linux_inventory_loader_keeps_all_families_and_requires_ssh(
+    examples, tmp_path, monkeypatch
+):
+    common = examples["linux_article_common"]
+    path = tmp_path / "inventory.json"
+    monkeypatch.setattr(common, "INVENTORY_PATH", path)
+    roster = [
+        {"host": "u1", "family": "Ubuntu", "connection": {}},
+        {"host": "r1", "family": "RedHat", "connection": {}},
+        {"host": "a1", "family": "Alpine", "connection": {}},
+    ]
+    path.write_text(json.dumps(roster), encoding="utf-8")
+    assert common._load_inventory() == roster
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "host": "container",
+                    "family": "Ubuntu",
+                    "connection": {
+                        "connector": "docker",
+                        "docker_cmd": "docker",
+                        "identifier": "ubuntu:24.04",
+                    },
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="persistent SSH hosts"):
+        common._load_inventory()
 
 
 def test_privilege_kwargs_picks_the_family_escalation_tool(examples):
@@ -699,5 +736,4 @@ def test_article_index_follows_inventory_and_nav_links_linux():
     assert "git clone https://github.com/kimjarvis/reemote.git" in index
     assert "--apply" in index
     assert "--confirm-reboot" in index
-    nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert re.search(r"^\s+- Configuration Management: articles/linux\.md$", nav, re.MULTILINE)
+    assert ("Configuration Management", "articles/linux.md") in nav_entries()

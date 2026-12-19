@@ -34,14 +34,21 @@ Never assume a fixed shape, row count, or section set from an earlier capture.
   example script. At the time of writing there are 84 groups and 7 OS columns
   (`CentOS 9`, `Alma 10.3`, `Alpine 3.22`, `Alpine 3.25`, `Ubuntu 22.04`,
   `Ubuntu 24.04`, `Ubuntu 26.04`); treat the live file as authority.
-  Group order is `actions`, `demonstrations/*`, `modules/*` (alphabetical),
+  Group order is `core/*` (alphabetical), `modules/*` (alphabetical),
   `articles/*`, `roles`; rows within a group are sorted by filename.
 - Each row's first cell is a bold linked filename pointing at
   `https://github.com/kimjarvis/reemote/blob/main/<relpath>`, e.g.
-  `[**action_script.py**](...)`. Where the canonical run needs required
-  arguments, include them in the bold label before `**`, e.g.
+  `[**action_script.py**](...)`. The label is the bare filename -- never append
+  CLI flags or invocation arguments to it, and never create a second row for
+  an invocation variant.
+- **A provisioning script is not an example and never gets a matrix row.** A
+  directory's standalone provisioning helper -- the non-rendered
+  `provision_<module>.py` provision/teardown program that its examples assume
+  was already run (e.g. `examples/modules/uv/provision_uv.py`, invoked with
+  `-i/--inventory` and `-p/--present True|False`) -- is excluded from the row
+  roster even if the sweep ran it. Delete any existing row that links to one,
+  including an invocation-argument label such as
   `[**provision_uv.py --inventory inventory.json --present True**](...)`.
-  Flags are not separate rows.
 - A table's column header belongs to that table; select tables by their own
   header width rather than assuming every table on the page has the same width.
 
@@ -117,15 +124,20 @@ format before parsing; do not blindly trust an older scratch helper.
 - Current roster and valid links: live `examples/**/*.py` plus
   `git ls-tree -r --name-only origin/main -- examples/`. Exclude non-program
   assets staged into containers (e.g.
-  `examples/articles/docker_compose_v2/assets/app/app_runtime.py`). Add rows
-  for examples added since the last capture, delete rows for removed ones; keep
-  one row per script.
+  `examples/articles/docker_compose_v2/assets/app/app_runtime.py`) and exclude
+  standalone provisioning helpers (the non-rendered `provision_<module>.py`
+  provision/teardown program that a directory's examples assume was already
+  run, e.g. `provision_uv.py` -- it is not an example). Add rows for examples
+  added since the last capture, delete rows for removed examples and for such
+  provisioning helpers; keep one row per example script.
 
 ## Full sweep versus partial re-sweep
 
-- **Full sweep** (every `*.py` under all five trees): tables may be rebuilt
+- **Full sweep** (every `*.py` under all four trees): tables may be rebuilt
   from this run, but still regenerate the row set from the current
-  `examples/**/*.py` roster and do not carry old cells over. Stamp
+  `examples/**/*.py` roster, minus non-program assets and standalone
+  provisioning helpers (the non-rendered `provision_<module>.py` programs),
+  and do not carry old cells over. Stamp
   unsupported-family columns with `🚫` from each example's current family guard
   during the rebuild.
 - **Partial/named-directory sweep or resumed run**: fold only into the matching
@@ -213,8 +225,11 @@ One script drives the whole host roster and reports a single exit status, and
   the actual `alpine325`, silently blanking a whole column); log paths may be
   nested while the runner wrote flat names; ledger keys may include CLI flags.
 - Do not add prose, captions, or removed derived sections. Do not create a
-  second row for an invocation variant (`--present False` teardown is not a
-  separate row).
+  second row for an invocation variant, and do not keep or reintroduce a row
+  for a standalone provisioning helper (the non-rendered `provision_<module>.py`
+  program its examples assume was already run): its `--present False` teardown
+  is not an example row either. When a section you are editing still carries
+  such a row (e.g. `examples/modules/uv/provision_uv.py`), delete it.
 
 ## Validation
 
@@ -239,8 +254,11 @@ editing:
    `https://github.com/kimjarvis/reemote/blob/main/`, its path must exist on
    `origin/main` (`git ls-tree -r --name-only origin/main -- examples/`,
    fallback to a cached list only when offline), and the path's basename must
-   match the filename token in the bold label (ignore any invocation args that
-   follow the filename). A link to a script absent from `main` is stale.
+   match the bold label exactly -- no invocation arguments or CLI flags may
+   trail the filename. A link to a script absent from `main` is stale. A row
+   linking to a standalone provisioning helper (e.g.
+   `examples/modules/uv/provision_uv.py`) is invalid and must be deleted, not
+   kept.
 4. **Diff check.** Diff changed rows' cell strings against the previous capture
    (`git diff`, `git show HEAD:docs/matrix.md`) and read the log of every
    changed row. Read a prior fault marker from the page's own cell symbol, not

@@ -436,6 +436,207 @@ async def test_dry_run_with_a_leading_barrier_previews_nothing():
     assert report.merged().log == []
 
 
+async def test_dry_preview_resolves_a_fact_barrier_and_continues_planning():
+    def deploy(host: Host):
+        exists = yield fact(FileExists, "/etc/motd")
+        yield op(files.file, name=f"after fact ({exists})", path="after")
+        yield act(Shell, command="echo hi")
+
+    report, hosts = await run_waves(
+        INVENTORY,
+        deploy,
+        host_factory=host_factory,
+        dry=True,
+        preview_fact_barriers=True,
+    )
+
+    facts = {
+        r.host: r.outcome for r in report.records if isinstance(r.barrier, FactRequest)
+    }
+    assert facts == {"web1": True, "web2": False}
+    assert all(
+        not r.unknown for r in report.records if isinstance(r.barrier, FactRequest)
+    )
+    planned = [r for r in report.records if r.planned is not None]
+    assert sorted((r.host, r.planned.request.name) for r in planned) == [
+        ("web1", "after fact (True)"),
+        ("web2", "after fact (False)"),
+    ]
+    assert all(r.log is None for r in planned)  # planned, not applied
+    unknown = [r for r in report.records if r.unknown]
+    assert len(unknown) == 2  # the action barrier still stops each host
+    assert all(isinstance(r.barrier, ActionRequest) for r in unknown)
+    assert all(r.wave == 1 for r in unknown)
+    for host in hosts:
+        assert host.ran_shells == []
+        assert "after" not in host.existing_files
+    assert report.merged().log == []
+
+
+async def test_dry_preview_resolves_facts_and_stops_other_hosts_at_their_barriers():
+    def deploy(host: Host):
+        if host.name == "web1":
+            yield fact(FileExists, "/etc/motd")
+            yield op(files.file, name="web1 after fact", path="web1-after")
+        else:
+            yield act(Shell, command="echo hi")
+
+    report, hosts = await run_waves(
+        INVENTORY,
+        deploy,
+        host_factory=host_factory,
+        dry=True,
+        preview_fact_barriers=True,
+    )
+
+    web1_barriers = [
+        r for r in report.records if r.host == "web1" and r.barrier is not None
+    ]
+    assert [type(r.barrier) for r in web1_barriers] == [FactRequest]
+    assert web1_barriers[0].outcome is True
+    assert web1_barriers[0].unknown is False
+    planned = [
+        r.planned.request.name
+        for r in report.records
+        if r.host == "web1" and r.planned is not None
+    ]
+    assert planned == ["web1 after fact"]
+    web2_barriers = [
+        r for r in report.records if r.host == "web2" and r.barrier is not None
+    ]
+    assert [type(r.barrier) for r in web2_barriers] == [ActionRequest]
+    assert web2_barriers[0].unknown is True
+    barriers = [r for r in report.records if r.barrier is not None]
+    assert [r.host for r in barriers] == ["web1", "web2"]
+    for host in hosts:
+        assert host.ran_shells == []
+    web1_host = next(host for host in hosts if host.name == "web1")
+    assert "web1-after" not in web1_host.existing_files
+
+
+@pytest.mark.parametrize("fact_host", ["web1", "web2"])
+async def test_dry_preview_records_mixed_barriers_in_host_order(fact_host: str):
+    def deploy(host: Host):
+        if host.name == fact_host:
+            yield fact(FileExists, "/etc/motd")
+        else:
+            yield act(Shell, command="echo hi")
+
+    report, _hosts = await run_waves(
+        INVENTORY,
+        deploy,
+        host_factory=host_factory,
+        dry=True,
+        preview_fact_barriers=True,
+    )
+
+    barriers = [r for r in report.records if r.barrier is not None]
+    assert [r.host for r in barriers] == ["web1", "web2"]
+    assert [type(r.barrier) for r in barriers] == [
+        FactRequest if fact_host == "web1" else ActionRequest,
+        FactRequest if fact_host == "web2" else ActionRequest,
+    ]
+    assert [r.unknown for r in barriers] == [
+        fact_host != "web1",
+        fact_host != "web2",
+    ]
+    fact_record = next(r for r in barriers if isinstance(r.barrier, FactRequest))
+    assert fact_record.outcome is (fact_host == "web1")
+
+
+async def test_dry_preview_records_scoped_mixed_barriers_in_host_order():
+    def fact_program(host: Host):
+        yield fact(FileExists, "/etc/motd")
+
+    def action_program(host: Host):
+        yield act(Shell, command="echo hi")
+
+    def deploy(host: Host):
+        if host.name == "web1":
+            yield from scoped("alpha", fact_program)(host)
+        else:
+            yield from scoped("beta", action_program)(host)
+
+    report, _hosts = await run_waves(
+        INVENTORY,
+        deploy,
+        host_factory=host_factory,
+        dry=True,
+        preview_fact_barriers=True,
+    )
+
+    barriers = [r for r in report.records if r.barrier is not None]
+    assert [(r.host, r.scope) for r in barriers] == [
+        ("web1", ("alpha",)),
+        ("web2", ("beta",)),
+    ]
+    assert report.tree().splitlines()[0] == "alpha"
+
+
+async def test_dry_preview_does_not_run_control_or_checkpoint_barriers():
+    calls: list[str] = []
+
+    async def record(name: str) -> str:
+        calls.append(name)
+        return name
+
+    def deploy(host: Host):
+        yield fact(FileExists, "/etc/motd")
+        yield control(record, host.name)
+        yield checkpoint("done")
+
+    report, _hosts = await run_waves(
+        INVENTORY,
+        deploy,
+        host_factory=host_factory,
+        dry=True,
+        preview_fact_barriers=True,
+    )
+
+    assert calls == []
+    controls = [r for r in report.records if isinstance(r.barrier, ControlRequest)]
+    assert len(controls) == 2
+    assert all(r.unknown for r in controls)
+    # The control barrier stops each host, so the checkpoint is never reached.
+    assert not any(isinstance(r.barrier, CheckpointRequest) for r in report.records)
+
+
+async def test_dry_preview_stops_at_a_checkpoint_barrier():
+    def deploy(host: Host):
+        yield checkpoint("done")
+        yield fact(FileExists, "/etc/motd")
+
+    report, _hosts = await run_waves(
+        INVENTORY,
+        deploy,
+        host_factory=host_factory,
+        dry=True,
+        preview_fact_barriers=True,
+    )
+
+    assert [type(r.barrier) for r in report.records] == [
+        CheckpointRequest,
+        CheckpointRequest,
+    ]
+    assert all(r.unknown for r in report.records)
+
+
+async def test_dry_preview_fact_failure_propagates():
+    def deploy(host: Host):
+        yield fact(_DownFact)
+
+    with pytest.raises(HostConnectionError) as excinfo:
+        await run_waves(
+            INVENTORY,
+            deploy,
+            host_factory=host_factory,
+            dry=True,
+            preview_fact_barriers=True,
+        )
+
+    assert set(excinfo.value.host_names) == {"web1", "web2"}
+
+
 # --- contract guards ----------------------------------------------------------
 
 

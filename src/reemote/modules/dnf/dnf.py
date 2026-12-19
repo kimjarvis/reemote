@@ -136,6 +136,7 @@ from urllib.parse import urlparse
 from ...commands import Command, TransferCommand
 from ...core import OpContext
 from ...hosts import Host
+from ...trace import load_fact
 
 # --- Facts -------------------------------------------------------------------
 
@@ -457,7 +458,7 @@ class DnfUpgradable:
             return []
         installed = {
             entry["name"]: entry["versions"]
-            for entry in await DnfPackages.process(host)
+            for entry in await load_fact(DnfPackages, host)
         }
         result: list[DnfPackageUpgrade] = []
         for upgrade in upgrades:

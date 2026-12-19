@@ -22,6 +22,7 @@ import pytest
 from reemote import Host, Shell, run, run_waves, validate_inventory
 from reemote.modules.dnf.dnf import DnfInstallCommand
 from reemote.modules.systemd.systemd import SystemctlCommand
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -241,10 +242,7 @@ def test_canonical_section_verbatim_and_structure():
     )
     assert article.index("## Inventory") < article.index("## Runnable example index")
     assert article.rsplit("\n## ", 1)[-1].startswith("Implementation summary")
-    assert (
-        "CrowdSec and WireGuard: articles/crowdsec.md"
-        in (ROOT / "mkdocs.yml").read_text()
-    )
+    assert ("CrowdSec and WireGuard", "articles/crowdsec.md") in nav_entries()
 
 
 async def test_canonical_fence_executes_preview_then_apply(monkeypatch, capsys):

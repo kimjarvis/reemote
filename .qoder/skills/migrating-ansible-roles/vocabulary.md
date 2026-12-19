@@ -32,10 +32,10 @@ barrier-free form for a standalone `run()` program, not for a role body.
 | `rpm_key` | `dnf.key` | same stream contract; pin `keyid=` for idempotence — the import checks the `RpmGpgKeys` rpm keyring and no-ops when the key is present; without `keyid` it stays stateless |
 | `apt_repository` | `apt.repo` (one-line), `apt.sources_file` (deb822), `apt.ppa` | all take `update_cache=True`; `apt.repo(present=False)` with no `filename` removes the line from **every** line-based sources file that holds it (recipe 12b semantics); a `filename` scopes to one file; a deb822-only match needs `apt.sources_file(present=False)` |
 | `deb822_repository` | `apt.sources_file` | deb822 `.sources` parity; `signed_by` takes an existing keyring **path** or an **http(s) key URL** — the URL form fetches the ASCII-armored key control-side and installs `/etc/apt/keyrings/<filename>.asc` (`0644`) itself, rewriting `Signed-By:`; armored-only (a binary body raises `ValueError`); `present=False` removes the sources + keyrings without fetching |
-| `yum_repository` | `dnf.repo` | single `[section]`; multi-section `.repo` → `files.download`/`files.install` the whole file. No cache-refresh parameter — follow a change with a scoped `dnf.makecache(repos=…)` |
+| `yum_repository` | `dnf.repo` | single `[section]`; multi-section `.repo` → `files.download_url`/`files.install` the whole file. No cache-refresh parameter — follow a change with a scoped `dnf.makecache(repos=…)` |
 | `apk` repositories | `apk.repository` | path-aware presence |
 | `apt deb=…` / local `.deb` | `apt.deb` | URL `src` rejected — fetch control-side |
-| `yum name=….rpm` | `dnf.rpm` | URL `src` rejected — install an `.rpm` already staged on the host (repo_epel stages it with `files.download` first) |
+| `yum name=….rpm` | `dnf.rpm` | URL `src` rejected — install an `.rpm` already staged on the host (repo_epel stages it with `files.download_url` first) |
 | `apt_mark` / `dpkg_selections` (hold) | `apt.mark` | hold/unhold |
 | `apk hold` / world | `apk.hold`, `apk.virtual` | |
 | `yum autoremove` / `apt autoremove` | `dnf` (verify) / `apt.auto_remove`, `apk.autoremove` | |
@@ -65,8 +65,8 @@ barrier-free form for a standalone `run()` program, not for a role body.
 | `file state=directory` | `files.directory` | |
 | `file state=link/hard` | `files.link` | owns no `mode` — a Linux symlink's own mode is always `0777` and meaningless (apache D4) |
 | `file attributes=…` (chattr) | `files.flags` | immutable etc. |
-| `get_url` (text) | `files.download` | recipe 7; control-side fetch, checksum-pin |
-| `get_url` (binary) | `files.download` | a non-UTF-8 body installs the raw bytes via `files.install(content=<bytes>)`, sha1-idempotent (a launcher `.phar` at `0755`); a `.rpm`/`.deb` **to install** → `dnf.rpm`/`apt.deb`; a tarball **to extract** → `files.unarchive(src=<url>)` |
+| `get_url` (text) | `files.download_url` | recipe 7; control-side fetch, checksum-pin |
+| `get_url` (binary) | `files.download_url` | a non-UTF-8 body installs the raw bytes via `files.install(content=<bytes>)`, sha1-idempotent (a launcher `.phar` at `0755`); a `.rpm`/`.deb` **to install** → `dnf.rpm`/`apt.deb`; a tarball **to extract** → `files.unarchive(src=<url>)` |
 | `fetch` | `files.get(src=…, dest=<per-host IO sink>)` | remote→control |
 | `stat` | `files.File`, `FileExists`, `FileLink`, `Md5File`/`Sha256File`/`Sha384File` | via a `fact` barrier; a **privileged** path needs an `act(Shell, "test -e", sudo=True)` probe (recipe 10) |
 | `slurp` | `files.FileContents` (a `fact` barrier) or `files.get` | |
@@ -142,7 +142,7 @@ barrier-free form for a standalone `run()` program, not for a role body.
 | `wait_for` service active | `server.wait_service(service=…)` | |
 | `wait_for_connection` | `act(WaitForConnection, …)` barrier | fatal `ConnectionTimeoutError` on exhaustion |
 | `wait_for path=/timeout=` (other) | workaround: poll a fact in the body, or a `server.wait` request | only port/service waits are first-class |
-| `uri` (GET, `return_content`) | `files.fetch_url(url, checksum=…)` | a control-side GET **helper**, not an operation — reach it with a `control(files.fetch_url, url)` barrier (per-host input) or `await` it in an `async def` factory (inventory-wide); text-only (binary → `files.download`/`files.install`); on-target HTTP → an `act(Shell, …)` barrier. The op-level POST/headers surface stays deliberately unimplemented |
+| `uri` (GET, `return_content`) | `files.fetch_url(url, checksum=…)` | a control-side GET **helper**, not an operation — reach it with a `control(files.fetch_url, url)` barrier (per-host input) or `await` it in an `async def` factory (inventory-wide); text-only (binary → `files.download_url`/`files.install`); on-target HTTP → an `act(Shell, …)` barrier. The op-level POST/headers surface stays deliberately unimplemented |
 | `expect` | **GAP** | no interactive-command primitive |
 
 ## Version control, databases, containers, keys

@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from reemote import Host, InventoryError, Result, run, validate_inventory
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -181,14 +182,10 @@ def test_index_inventory_references_and_navigation(examples):
         assert domain in text
     for attribution in ("oneuptime", "neverkevic"):
         assert attribution.lower() not in text.lower(), attribution
-    assert "- Fail2ban: articles/fail2ban.md" in (ROOT / "mkdocs.yml").read_text()
-    ubuntu = [
-        entry
-        for entry in json.loads((ROOT / "inventory.json").read_text())
-        if entry["family"] == "Ubuntu"
-    ]
-    for module in examples.values():
-        assert module.INVENTORY == ubuntu
+    assert ("Fail2ban", "articles/fail2ban.md") in nav_entries()
+    common = examples["fail2ban_article_common"]
+    for name, module in examples.items():
+        assert module.INVENTORY is common.INVENTORY, name
 
 
 @pytest.mark.parametrize("name", NAMES[1:])
@@ -214,6 +211,18 @@ def test_inventory_allows_empty_selection_and_rejects_containers(
     # An inventory with no Ubuntu host is a valid no-op, not an error.
     path.write_text("[]")
     assert common.load_inventory() == []
+    path.write_text(
+        json.dumps(
+            [
+                {"host": "u1", "family": "Ubuntu", "connection": {}},
+                {"host": "r1", "family": "RedHat", "connection": {}},
+                {"host": "a1", "family": "Alpine", "connection": {}},
+            ]
+        )
+    )
+    assert common.load_inventory() == [
+        {"host": "u1", "family": "Ubuntu", "connection": {}}
+    ]
     path.write_text(
         json.dumps(
             [

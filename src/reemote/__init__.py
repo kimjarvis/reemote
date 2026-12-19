@@ -21,6 +21,12 @@ and returns a ``Result`` per host, ``Script`` (also reachable as
 ``server.script``) runs a script file already staged on the host, and
 ``WaitForConnection`` waits for hosts to become reachable again
 (e.g. after a reboot) or raises a fatal ``ConnectionTimeoutError``.
+
+Callers that want to observe execution can install a trace callback
+for the duration of a run with ``trace_events``; it receives a
+``CommandTrace`` for each command a host runs (shell commands, transfers
+and waits) and a ``FactTrace`` for each fact load (nested and
+directly-read facts included).
 """
 
 from .actions import (
@@ -1188,6 +1194,7 @@ from .stages import (
     fact,
     scoped,
 )
+from .trace import CommandTrace, FactTrace, TraceEvent, trace_events
 
 
 def hello() -> str:
@@ -1304,6 +1311,7 @@ __all__ = [
     "Command",
     "CommandError",
     "CommandNotFoundError",
+    "CommandTrace",
     "ComposeCommand",
     "ComposeProjectServices",
     "ComposeProjects",
@@ -1401,6 +1409,7 @@ __all__ = [
     "EtcHostsUploadCommand",
     "FactCache",
     "FactRequest",
+    "FactTrace",
     "Fail2banBannedIps",
     "Fail2banJailStatus",
     "Fail2banJailStatusInfo",
@@ -2096,6 +2105,7 @@ __all__ = [
     "Timezone",
     "ToolInfo",
     "Tools",
+    "TraceEvent",
     "TransferCommand",
     "UfwApplications",
     "UfwDefaultPolicyCommand",
@@ -2234,6 +2244,7 @@ __all__ = [
     "systemd_journald",
     "systemd_networkd",
     "tailscale",
+    "trace_events",
     "ufw",
     "uv",
     "validate_inventory",

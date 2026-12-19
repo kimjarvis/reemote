@@ -74,10 +74,12 @@ class FactRequest:
     # host runs its own fact concurrently at the rendezvous, reproducing
     # ``gather_fact``'s fan-out without a host set (design doc section 4.1).
     #
-    # A fact is a **read**; it is executed, never simulated.  ``dry`` stops
-    # before the first barrier, so no fact runs there.  No ``FactCache`` is
-    # involved -- a barrier is an explicit, fresh read, not an operation's
-    # internal materialization-time read.
+    # A fact is a **read**; it is executed, never simulated.  A dry preview
+    # stops before the first barrier by default, so no fact runs there; with
+    # ``preview_fact_barriers=True`` it resolves fact barriers (and only fact
+    # barriers) so the preview can continue.  No ``FactCache`` is involved -- a
+    # barrier is an explicit, fresh read, not an operation's internal
+    # materialization-time read.
 
 
     fact_cls: type

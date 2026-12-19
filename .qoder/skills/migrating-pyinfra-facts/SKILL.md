@@ -250,3 +250,5 @@ uv run --group docs mkdocs build # docs render (site/ is generated output)
   simulated state must use the normalized form.
 - A wait on a new fact (`WaitForFactCommand`) requires a matching branch in
   `SimulatedHost.check_wait`; an unsupported fact there is a hard error.
+
+

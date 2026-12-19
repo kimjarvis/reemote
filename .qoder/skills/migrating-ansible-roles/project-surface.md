@@ -542,7 +542,7 @@ gate it behind a `dnf check-update` probe (`act` barrier) if the role needs
 `update_cache=True`; `apt.repo(present=False)` removes the line from every
 line-based sources file; `apt.sources_file(signed_by=<http(s) URL>)` fetches and
 installs the armored key itself. `dnf.key(keyid=…)` and `gpg.import_key(dest=…,
-keyid=…)` are fingerprint-idempotent. `files.download`/`install` take text or
+keyid=…)` are fingerprint-idempotent. `files.download_url`/`install` take text or
 binary content; `files.unarchive(creates=…)` gates in-operation; `files.copy` is
 full remote-src parity; `files.move` is stateless. `dnf.repo`/`dnf.key`/`apt.key`/
 `gpg.key` reject URL/filename `src` — key content arrives as a control-side IO
@@ -572,12 +572,12 @@ exit, fail-fast) · `CommandNotFoundError` (127) · `HostConnectionError` ·
   Their tests: `tests/roles/test_{apache,repo_epel,php}.py` +
   `tests/roles/test_exports.py`.
 - Barrier-free `run()` idioms (for standalone programs, not roles) live under
-  `examples/demonstrations/composition/` (`handler_restart.py`,
+  `examples/core/composition/` (`handler_restart.py`,
   `two_deploy_split.py`, `conf_d_cleanup.py`, the `composed_*.py` set) and
-  `examples/actions/`. `docs/migrating.md` teaches these; a role translates them
+  `examples/core/actions/`. `docs/migrating.md` teaches these; a role translates them
   into barriers per [construct-recipes.md](construct-recipes.md).
 - Per-operation examples: `examples/modules/<mod>/` (e.g.
-  `files/files_transform.py`, `files/files_block.py`, `files/files_download.py`,
+  `files/files_transform.py`, `files/files_block.py`, `files/files_download_url.py`,
   `gpg/gpg_import_key.py`).
 
 ## Environment and gates

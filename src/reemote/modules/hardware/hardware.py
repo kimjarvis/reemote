@@ -51,6 +51,7 @@ from collections.abc import Iterable
 from typing import Any, NotRequired, TypedDict, cast
 
 from ...hosts import Host
+from ...trace import load_fact
 
 # The row regex: device, blocks, used, available, a 1-3 digit
 # percentage and the mount point. Rows whose device or mount point carries a
@@ -1767,7 +1768,7 @@ class DefaultIpv4Address:
         if route is None:
             return None
         interface, gateway = route
-        device = (await NetworkDevices.process(host)).get(interface)
+        device = (await load_fact(NetworkDevices, host)).get(interface)
         ipv4 = device.get("ipv4") if device is not None else None
         info: DefaultIpv4AddressInfo = {
             "address": ipv4["address"] if ipv4 is not None else None,

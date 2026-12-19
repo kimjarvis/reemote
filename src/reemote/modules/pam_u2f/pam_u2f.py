@@ -20,6 +20,7 @@ from typing import Any
 from ...commands import Command, TransferCommand
 from ...core import OpContext, OperationError
 from ...hosts import Host, PrivilegeUnavailableError
+from ...trace import load_fact
 
 _CONFIG_PATH = "/etc/security/pam_u2f.conf"
 _MAPPINGS_PATH = "/etc/u2f_mappings"
@@ -342,7 +343,7 @@ class PamU2fConfig:
         su: bool = False,
         doas: bool = False,
     ) -> dict[str, str]:
-        content = await _PamU2fFile.process(host, path, sudo=sudo, su=su, doas=doas)
+        content = await load_fact(_PamU2fFile, host, path, sudo=sudo, su=su, doas=doas)
         return cls.parse((content or "").splitlines())
 
 
@@ -394,7 +395,7 @@ class PamU2fMappings:
         su: bool = False,
         doas: bool = False,
     ) -> dict[str, list[str]]:
-        content = await _PamU2fFile.process(host, authfile, sudo=sudo, su=su, doas=doas)
+        content = await load_fact(_PamU2fFile, host, authfile, sudo=sudo, su=su, doas=doas)
         return cls.parse((content or "").splitlines())
 
 
@@ -450,7 +451,7 @@ class PamServiceU2fRule:
         doas: bool = False,
     ) -> bool:
         path = _service_path(service, pam_dir)
-        content = await _PamU2fFile.process(host, path, sudo=sudo, su=su, doas=doas)
+        content = await load_fact(_PamU2fFile, host, path, sudo=sudo, su=su, doas=doas)
         return cls.parse((content or "").splitlines())
 
 
@@ -623,11 +624,11 @@ async def configure_pam_u2f(
     # deterministically and spooled before an elevated root:root 0644 install.
     _validate_config(settings)
     content = _render_config(settings)
-    current = await _PamU2fFile.process(
-        ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    current = await load_fact(
+        _PamU2fFile, ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
-    metadata = await _PamU2fMetadata.process(
-        ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    metadata = await load_fact(
+        _PamU2fMetadata, ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if current == content:
         if metadata == (0o644, "root", "root"):
@@ -694,11 +695,11 @@ async def sync_u2f_mappings(
     if permissions & 0o137:
         raise ValueError("U2F mapping mode must not grant execute or other permissions")
     content = _render_mappings(user_mappings)
-    current = await _PamU2fFile.process(
-        ctx.host, authfile, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    current = await load_fact(
+        _PamU2fFile, ctx.host, authfile, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
-    metadata = await _PamU2fMetadata.process(
-        ctx.host, authfile, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    metadata = await load_fact(
+        _PamU2fMetadata, ctx.host, authfile, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if current == content:
         if metadata == (permissions, "root", "root"):
@@ -770,15 +771,15 @@ async def enable_pam_u2f_service(
     _validate_service(service)
     _validate_rule(rule)
     path = _service_path(service, pam_dir)
-    current = await _PamU2fFile.process(
-        ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    current = await load_fact(
+        _PamU2fFile, ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if current is None:
         raise OperationError(
             f"PAM service file does not exist on {ctx.host.name}: {path}"
         )
-    metadata = await _PamU2fMetadata.process(
-        ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    metadata = await load_fact(
+        _PamU2fMetadata, ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if PamServiceU2fRule.parse(current.splitlines()):
         if metadata == (0o644, "root", "root"):

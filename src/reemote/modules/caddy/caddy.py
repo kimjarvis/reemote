@@ -24,6 +24,7 @@ from typing import Any, TypedDict
 from ...commands import Command, TransferCommand
 from ...core import OpContext
 from ...hosts import CommandNotFoundError, Host
+from ...trace import load_fact
 from ..apt.apt import AptPackages, AptUpgradable
 from ..dnf.dnf import DnfPackages, DnfUpgradable
 from ..files.files import File, FileContents
@@ -149,7 +150,7 @@ class CaddyConfig:
     # root-owned configuration read in reemote.
     @classmethod
     async def process(cls, host: Host, path: str = "/etc/caddy/Caddyfile") -> str | None:
-        return await FileContents.process(host, path)
+        return await load_fact(FileContents, host, path)
 
 
 class CaddyConfigValidation:
@@ -261,7 +262,7 @@ class CaddyServiceState:
     async def process(
         cls, host: Host, service: str = "caddy.service"
     ) -> str | None:
-        return await SystemdServiceState.process(host, unit_name(service))
+        return await load_fact(SystemdServiceState, host, unit_name(service))
 
 
 class CaddyServiceEnabled:
@@ -291,7 +292,7 @@ class CaddyServiceEnabled:
 
     @classmethod
     async def process(cls, host: Host, service: str = "caddy.service") -> bool:
-        return await SystemdServiceEnabled.process(host, unit_name(service))
+        return await load_fact(SystemdServiceEnabled, host, unit_name(service))
 
 
 # --- Operations --------------------------------------------------------------

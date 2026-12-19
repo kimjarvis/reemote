@@ -42,6 +42,7 @@ from reemote.modules.systemd_networkd.systemd_networkd import (
     NetworkdFileRemoveCommand,
     NetworkdFileUploadCommand,
 )
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -269,9 +270,10 @@ def test_title_intro_and_verbatim_canonical_section():
     found = re.findall(r"^## (.+)$", text, re.MULTILINE)
     assert found == list(HEADINGS)
     assert text.rsplit("\n## ", 1)[-1].startswith("References")
-    assert "- systemd_networkd: articles/systemd_networkd.md" in (
-        ROOT / "mkdocs.yml"
-    ).read_text()
+    assert (
+        "systemd_networkd",
+        "articles/systemd_networkd.md",
+    ) in nav_entries()
 
 
 async def test_canonical_fence_runs_dry_then_apply(monkeypatch, capsys):

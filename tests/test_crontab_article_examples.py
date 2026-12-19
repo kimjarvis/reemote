@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from reemote import Host, OperationRequest, run, validate_inventory
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -245,16 +246,28 @@ def test_article_inventory_validates_and_loads_every_host(examples):
     assert host.name == "ubuntu"
     assert host.family == "Ubuntu"
 
-    repository = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    # Nothing is filtered out by family: every host in the roster takes part.
-    # A roster with no hosts at all is valid: the examples do nothing.
+    common = examples["crontab_article_common"]
+    # Nothing is filtered out by family: every script shares the common roster.
     for name, module in examples.items():
-        assert module.INVENTORY == repository, name
-    assert examples["crontab_article_common"].FAMILIES == (
+        assert module.INVENTORY is common.INVENTORY, name
+    assert common.FAMILIES == (
         "Ubuntu",
         "RedHat",
         "Alpine",
     )
+
+
+def test_crontab_inventory_loader_keeps_every_family(
+    examples, tmp_path, monkeypatch
+):
+    common = examples["crontab_article_common"]
+    path = tmp_path / "inventory.json"
+    monkeypatch.setattr(common, "INVENTORY_PATH", path)
+    path.write_text(json.dumps(MIXED_INVENTORY), encoding="utf-8")
+    assert common._load_inventory() == MIXED_INVENTORY
+    # A roster with no hosts at all is valid: the examples do nothing.
+    path.write_text("[]", encoding="utf-8")
+    assert common._load_inventory() == []
 
 
 @pytest.mark.parametrize(
@@ -849,6 +862,5 @@ def test_article_covers_crontab_references():
     assert "state=disabled" not in text
 
 
-def test_article_is_in_mkdocs_navigation():
-    nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert "- Crontab: articles/crontab.md" in nav
+def test_article_is_in_zensical_navigation():
+    assert ("Crontab", "articles/crontab.md") in nav_entries()

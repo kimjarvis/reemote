@@ -8,14 +8,14 @@ Every fact entry type (``ApkPackageInfo``, ``AptKey``, ``BlockDevice``,
 in the class docstring's Google ``Attributes:`` table. Rendering the fields
 again as member entries only duplicates that prose, so this extension drops
 them by *kind* at collection time -- no per-field name filters in
-``mkdocs.yml`` are needed, and a new entry type is covered automatically.
+``zensical.toml`` are needed, and a new entry type is covered automatically.
 
 The same applies to the internal command descriptors (``Command``
 subclasses such as ``DnfInstallCommand``): their dataclass fields already
 show in the class signature, so the member entries are dropped too.
 
 Registered through the Python handler's ``extensions`` option in
-``mkdocs.yml``; griffe loads the file by path and instantiates the
+``zensical.toml``; griffe loads the file by path and instantiates the
 ``Extension`` subclass it finds.
 """
 

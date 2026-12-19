@@ -27,6 +27,7 @@ from reemote import (
     run,
     run_waves,
 )
+from tests.navigation import nav_entries
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTICLE = ROOT / "docs/articles/docker_connector.md"
@@ -235,7 +236,7 @@ def test_article_structure_and_canonical_section_are_preserved():
     assert all(term in intro for term in ("Reemote", "SSH connector", "Docker connector"))
     assert TEXT.index("## Inventory for real SSH hosts") < TEXT.index("## Inline example index")
     assert TEXT.rsplit("\n## ", 1)[1].startswith("References")
-    assert "Docker connector: articles/docker_connector.md" in (ROOT / "mkdocs.yml").read_text()
+    assert ("Docker connector", "articles/docker_connector.md") in nav_entries()
     assert not (ROOT / "examples/articles/docker_connector").exists()
     assert len(PYTHON) == 4 and len(BASH) == 8 and len(TRANSCRIPTS) == 2
     assert {language for language, _ in FENCES} == {"python", "json", "bash", "text"}

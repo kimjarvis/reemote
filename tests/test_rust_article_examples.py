@@ -34,6 +34,7 @@ from reemote import (
 from reemote.modules.files import FileExists
 from reemote.roles.rustup import CARGO_BIN, RUSTUP_BIN
 from reemote.stages import Barrier
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -232,7 +233,7 @@ def test_every_article_script_matches_its_runnable_file(examples):
         assert examples[name].INVENTORY is examples["rust_article_common"].INVENTORY
 
 
-def test_inventory_index_order_navigation_and_real_host_selection(examples):
+def test_inventory_index_order_and_navigation(examples):
     text = ARTICLE.read_text(encoding="utf-8")
     inventory_heading = "## Inventory for SSH connections to Rust hosts"
     examples_heading = "## Runnable examples for the Rust inventory hosts"
@@ -240,27 +241,6 @@ def test_inventory_index_order_navigation_and_real_host_selection(examples):
     index = section(text, examples_heading)
     assert "git clone https://github.com/kimjarvis/reemote.git" in index
     assert "--apply" in index
-
-    inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    expected = [
-        {
-            **entry,
-            "connection": {
-                key: value
-                for key, value in entry["connection"].items()
-                if key != "known_hosts" or value is not None
-            },
-        }
-        for entry in inventory
-        if entry["family"] in ("Ubuntu", "RedHat")
-    ]
-    for module in examples.values():
-        assert module.INVENTORY == expected
-        assert all(
-            "known_hosts" not in entry["connection"]
-            or entry["connection"]["known_hosts"] is not None
-            for entry in module.INVENTORY
-        )
 
     ordered = [f"{name}.py" for name in SCRIPT_NAMES]
     positions = [index.index(f"[`{name}`]") for name in ordered]
@@ -273,13 +253,59 @@ def test_inventory_index_order_navigation_and_real_host_selection(examples):
     assert all(
         "known_hosts" not in entry["connection"] for entry in article_inventory
     )
-    # The article documents the families the examples route; the live roster
-    # may hold a subset of those hosts, or none of them.
-    assert {entry["family"] for entry in article_inventory} >= {
-        entry["family"] for entry in expected
-    }
-    nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert re.search(r"^\s+- Rust: articles/rust\.md$", nav, re.MULTILINE)
+    # The article documents only the families the examples route.
+    assert {entry["family"] for entry in article_inventory} <= {"Ubuntu", "RedHat"}
+    assert ("Rust", "articles/rust.md") in nav_entries()
+
+
+def test_inventory_loader_filters_families_and_strips_null_known_hosts(
+    examples, tmp_path, monkeypatch
+):
+    common = examples["rust_article_common"]
+    path = tmp_path / "inventory.json"
+    monkeypatch.setattr(common, "INVENTORY_PATH", path)
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "host": "u1",
+                    "family": "Ubuntu",
+                    "connection": {"address": "192.0.2.10", "known_hosts": None},
+                },
+                {
+                    "host": "a1",
+                    "family": "Alpine",
+                    "connection": {"address": "192.0.2.12"},
+                },
+                {
+                    "host": "r1",
+                    "family": "RedHat",
+                    "connection": {
+                        "address": "192.0.2.11",
+                        "known_hosts": "~/.ssh/reemote_known_hosts",
+                    },
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert common._load_rust_inventory() == [
+        {
+            "host": "u1",
+            "family": "Ubuntu",
+            "connection": {"address": "192.0.2.10"},
+        },
+        {
+            "host": "r1",
+            "family": "RedHat",
+            "connection": {
+                "address": "192.0.2.11",
+                "known_hosts": "~/.ssh/reemote_known_hosts",
+            },
+        },
+    ]
+    path.write_text("[]", encoding="utf-8")
+    assert common._load_rust_inventory() == []
 
 
 def test_inventory_loader_preserves_host_key_verification(examples):

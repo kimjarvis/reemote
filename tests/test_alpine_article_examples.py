@@ -43,26 +43,15 @@ def examples():
         sys.path.remove(str(EXAMPLE_DIR))
 
 
-def repository_alpine_inventory() -> list[dict]:
-    """The Alpine entries in the repository inventory -- possibly none."""
-    inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    return [entry for entry in inventory if entry["family"] == "Alpine"]
-
-
-# A stand-in entry lets the offline request tests run when the inventory holds
-# no Alpine host; which hosts an example selects stays governed by the file.
+# A stand-in entry lets the offline request tests run without inspecting the
+# repository inventory; loader selection is proved separately on synthetic data.
 STAND_IN = [{"host": "alpine", "family": "Alpine", "connection": {}}]
 
 
 @pytest.fixture(scope="module")
-def alpine_inventory():
-    return repository_alpine_inventory() or STAND_IN
-
-
-@pytest.fixture(scope="module")
-def host(alpine_inventory):
+def host():
     """A lazily connected Host value; constructing it sends no command."""
-    return Host.from_inventory(alpine_inventory[0])
+    return Host.from_inventory(STAND_IN[0])
 
 
 def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
@@ -78,10 +67,31 @@ def request_names(requests: list[OperationRequest]) -> set[str]:
     return {request.name for request in requests}
 
 
-def test_every_example_selects_only_the_repository_alpine_hosts(examples):
-    alpine = repository_alpine_inventory()
+def test_every_example_shares_the_common_alpine_inventory_binding(examples):
+    common = examples["alpine_article_common"]
     for name, module in examples.items():
-        assert module.INVENTORY == alpine, name
+        assert module.INVENTORY is common.INVENTORY, name
+
+
+def test_alpine_loader_keeps_only_alpine_hosts(examples, tmp_path, monkeypatch):
+    common = examples["alpine_article_common"]
+    path = tmp_path / "inventory.json"
+    monkeypatch.setattr(common, "INVENTORY_PATH", path)
+    path.write_text(
+        json.dumps(
+            [
+                {"host": "u1", "family": "Ubuntu", "connection": {}},
+                {"host": "a1", "family": "Alpine", "connection": {}},
+                {"host": "r1", "family": "RedHat", "connection": {}},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    assert common._load_alpine_inventory() == [
+        {"host": "a1", "family": "Alpine", "connection": {}}
+    ]
+    path.write_text(json.dumps([]), encoding="utf-8")
+    assert common._load_alpine_inventory() == []
 
 
 def test_privileged_examples_mark_every_request_for_doas(examples, host):

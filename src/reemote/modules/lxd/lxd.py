@@ -69,6 +69,7 @@ from urllib.parse import quote
 from ...commands import Command, WaitCommand, WaitTimeoutError
 from ...core import OpContext, OperationError
 from ...hosts import Host
+from ...trace import load_fact
 
 
 def _parse_json(output: Iterable[str]) -> Any:
@@ -2981,7 +2982,7 @@ class LxdOperationWaitCommand(WaitCommand):
     async def wait(self, host: Host) -> str:
         """Poll the operation list until the id disappears or time out.
 
-        Reads ``LxdOperations.process`` directly (never a FactCache,
+        Reads ``LxdOperations`` through ``load_fact`` (never a FactCache,
         which would pin the first value); the deadline is checked after
         each poll, so an already-finished operation succeeds at once.
         """
@@ -2990,7 +2991,7 @@ class LxdOperationWaitCommand(WaitCommand):
         polls = 0
         while True:
             polls += 1
-            operations = await LxdOperations.process(host, remote=self.remote)
+            operations = await load_fact(LxdOperations, host, remote=self.remote)
             if all(entry.get("id") != self.operation_id for entry in operations):
                 return f"operation {self.operation_id} finished after {polls} poll(s)"
             if loop.time() >= deadline:

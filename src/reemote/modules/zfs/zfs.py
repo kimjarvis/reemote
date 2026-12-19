@@ -20,6 +20,7 @@ from typing import Any
 from ...commands import Command
 from ...core import OpContext
 from ...hosts import Host
+from ...trace import load_fact
 
 # --- Facts -------------------------------------------------------------------
 
@@ -189,7 +190,7 @@ class ZfsFilesystems:
 
     @classmethod
     async def process(cls, host: Host) -> dict[str, dict[str, str]]:
-        return _dataset_type_mapping(await ZfsDatasets.process(host), "filesystem")
+        return _dataset_type_mapping(await load_fact(ZfsDatasets, host), "filesystem")
 
 
 class ZfsSnapshots:
@@ -222,7 +223,7 @@ class ZfsSnapshots:
 
     @classmethod
     async def process(cls, host: Host) -> dict[str, dict[str, str]]:
-        return _dataset_type_mapping(await ZfsDatasets.process(host), "snapshot")
+        return _dataset_type_mapping(await load_fact(ZfsDatasets, host), "snapshot")
 
 
 class ZfsVolumes:
@@ -255,7 +256,7 @@ class ZfsVolumes:
 
     @classmethod
     async def process(cls, host: Host) -> dict[str, dict[str, str]]:
-        return _dataset_type_mapping(await ZfsDatasets.process(host), "volume")
+        return _dataset_type_mapping(await load_fact(ZfsDatasets, host), "volume")
 
 
 # --- Operations --------------------------------------------------------------

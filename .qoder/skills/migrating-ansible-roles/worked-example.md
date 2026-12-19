@@ -806,7 +806,7 @@ docstring and the docs page's §8):
   returns `ApacheOutputs` on every path (including the family-guard early
   return) so a caller can `out = yield from scoped("apache", apache(v))(host)`.
 - **`include_vars` OS dispatch** (recipe 3), **build-from-source** as an
-  `act(Shell)` barrier (recipe 8), **`get_url`** as `files.download` /
+  `act(Shell)` barrier (recipe 8), **`get_url`** as `files.download_url` /
   `control(files.fetch_url)` (recipe 7), **loops over lists-of-dicts** (flatten
   to tuples). See [construct-recipes.md](construct-recipes.md).
 - **F-String templating with no extra.** `php` renders its templates as plain

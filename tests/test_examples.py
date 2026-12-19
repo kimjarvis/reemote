@@ -686,9 +686,17 @@ OFFLINE_EXAMPLES = (
 )
 
 
+# A synthetic one-host-per-family roster for the inventory-reading offline
+# examples: no test examines the repository's inventory.json hosts.
+OFFLINE_INVENTORY = [
+    {"host": "u1", "family": "Ubuntu", "connection": {}},
+    {"host": "r1", "family": "RedHat", "connection": {}},
+    {"host": "a1", "family": "Alpine", "connection": {}},
+]
+
 # Extra CLI arguments an offline example requires. Every inventory-reading
-# example takes a required ``--inventory`` path; the ones run end to end here
-# get the repository root's ``inventory.json``, which is what a reader passes.
+# example takes a required ``--inventory`` path; the end-to-end test writes a
+# temporary copy of OFFLINE_INVENTORY there rather than reading the repo file.
 OFFLINE_EXAMPLE_ARGS: dict[str, list[str]] = {
     "examples/core/composition/composed_family_tag_roles.py": [
         "--inventory",
@@ -981,19 +989,14 @@ def deploy_entrypoints(tree: ast.Module) -> list[tuple[str, str]]:
     return entrypoints
 
 
-def smoke_host(module):
-    """A host for the example's own first inventory entry.
+def smoke_host(_module):
+    """A deterministic stand-in host for offline request building.
 
     ``Host.from_inventory`` only validates and stores the entry: the asyncssh
     connection is opened lazily on the first command, and building a request
-    sends none. An inventory that holds nothing for the example still gets a
-    family-bearing stand-in, so a family dispatch inside the example resolves.
+    sends none. This stand-in ignores ``module.INVENTORY`` so no test examines
+    or depends on the repository inventory's host entries.
     """
-    inventory = getattr(module, "INVENTORY", None)
-    if isinstance(inventory, (list, tuple)) and inventory:
-        entry = inventory[0]
-        if isinstance(entry, dict):
-            return Host.from_inventory(entry)
     return Host(name="web1", family="Ubuntu")
 
 
@@ -1492,20 +1495,27 @@ def test_fenced_run_commands_go_through_uv():
 
 
 @pytest.mark.parametrize("script", OFFLINE_EXAMPLES)
-def test_offline_example_runs_end_to_end(script: str):
+def test_offline_example_runs_end_to_end(script: str, tmp_path: pathlib.Path):
     """Network-free examples run for real, so their whole path is covered.
 
     ``composed_family_tag_roles`` and ``environment_apt_proxy`` inject the test
     framework's ``SimulatedHost`` via ``run``'s ``host_factory``,
     ``action_in_deploy_guard`` aborts during prepare before any transport
     opens and ``action_wait_for_connection`` overrides ``connect`` on stand-in
-    hosts, so none contacts a host. The first two still read the inventory file
-    named by ``--inventory`` for their host list, which is why the apt-proxy
-    demo's counts are pinned to its own selection below.
+    hosts, so none contacts a host. The inventory-reading examples are handed a
+    synthetic stand-in roster in a temporary directory, never the repository's
+    ``inventory.json``.
     """
+    (tmp_path / "inventory.json").write_text(
+        json.dumps(OFFLINE_INVENTORY), encoding="utf-8"
+    )
     completed = subprocess.run(
-        [sys.executable, script, *OFFLINE_EXAMPLE_ARGS.get(script, [])],
-        cwd=REPO_ROOT,
+        [
+            sys.executable,
+            str(REPO_ROOT / script),
+            *OFFLINE_EXAMPLE_ARGS.get(script, []),
+        ],
+        cwd=tmp_path,
         capture_output=True,
         text=True,
         check=False,

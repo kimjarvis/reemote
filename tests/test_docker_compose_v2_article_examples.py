@@ -43,6 +43,7 @@ from reemote.modules.docker_compose_v2 import (
     ComposeServiceExecCommand,
 )
 from reemote.roles.docker import DOCKER_KEY_ID, derive_packages
+from tests.navigation import load_nav
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -378,10 +379,9 @@ def test_inventory_is_real_ssh_and_family_filtered(examples, tmp_path):
     assert Host.from_inventory(inventory[0]).family == "Ubuntu"
     assert inventory[0]["connection"]["address"] == "192.168.0.251"
     assert "known_hosts" not in inventory[0]["connection"]
-    repository = json.loads((ROOT / "inventory.json").read_text())
-    assert common.INVENTORY == [
-        item for item in repository if item["family"] in common.SUPPORTED_FAMILIES
-    ]
+    for name, module in examples.items():
+        if hasattr(module, "INVENTORY"):
+            assert module.INVENTORY is common.INVENTORY, name
     path = tmp_path / "inventory.json"
     # An inventory that holds no supported host is a valid no-op, not an error.
     path.write_text(
@@ -1372,8 +1372,7 @@ def test_article_links_navigation_and_configuration_fences():
     for target in re.findall(r"\]\(([^)]+)\)", text):
         if target.startswith("../"):
             assert (ARTICLE.parent / target.split("#", 1)[0]).is_file(), target
-    config = yaml.safe_load((ROOT / "mkdocs.yml").read_text())
-    articles = [entry["Articles"] for entry in config["nav"] if "Articles" in entry]
+    articles = [entry["Articles"] for entry in load_nav() if "Articles" in entry]
     assert len(articles) == 1
 
     def leaves(entries):

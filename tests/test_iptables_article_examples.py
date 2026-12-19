@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from reemote import iptables, run, run_waves, validate_inventory
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -167,8 +168,7 @@ def test_article_contract_references_and_navigation():
     assert text.index("## Inventory") < text.index("## Runnable examples")
     assert text.index("## Implementation summary") < text.index("## References")
     assert text.rsplit("\n## ", 1)[1].startswith("References\n\n### iptables background")
-    assert re.search(r"^\s+- iptables: articles/iptables\.md$",
-                     (ROOT / "mkdocs.yml").read_text(), re.MULTILINE)
+    assert ("iptables", "articles/iptables.md") in nav_entries()
     for url in ("https://www.baeldung.com/linux/iptables-intro",
                 "https://www.redhat.com/en/blog/iptables",
                 "https://opensource.com/article/18/9/linux-iptables-firewalld"):

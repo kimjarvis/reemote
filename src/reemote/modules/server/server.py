@@ -186,6 +186,7 @@ import distro
 from ...commands import Command, TransferCommand, WaitCommand, WaitTimeoutError
 from ...core import OpContext, OperationError
 from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
+from ...trace import load_fact
 from ..systemd.systemd import (
     SystemctlCommand,
     SystemdServiceEnabled,
@@ -2527,7 +2528,7 @@ class LinuxName:
         # Delegation picks the transport: LinuxDistribution.process reads the
         # linux_distribution SimulatedHost seam or dumps the /etc/*-release
         # files over asyncssh; this fact only projects the name out.
-        info = await LinuxDistribution.process(host)
+        info = await load_fact(LinuxDistribution, host)
         return info["name"]
 
 
@@ -2969,7 +2970,7 @@ class Port:
             return PortInfo(listening=False, process=None, pid=None)
         # Real transport: the Which fact picks the tool (the baseline reads it
         # inside command()); the output is then parsed the same way.
-        has_ss = bool(await Which.process(host, "ss"))
+        has_ss = bool(await load_fact(Which, host, "ss"))
         tool = cls._tool(has_ss)
         stdout = await host.run_shell(cls.command(tool, port, protocol))
         return cls.parse(stdout.splitlines(), tool)
@@ -3262,9 +3263,9 @@ class TcpEndpoint:
             return TcpEndpointInfo(reachable=False)
         # Real transport: the Which fact picks the probe tool, then the answer
         # line is parsed the same way.
-        has_bash = bool(await Which.process(host, "bash"))
+        has_bash = bool(await load_fact(Which, host, "bash"))
         tool = cls._tool(has_bash)
-        if tool == "nc" and not await Which.process(host, "nc"):
+        if tool == "nc" and not await load_fact(Which, host, "nc"):
             raise CommandNotFoundError(
                 host.name,
                 cls.command(address, port, "bash"),
@@ -3471,7 +3472,7 @@ class Processes:
             return {proc_pid: dict(info) for proc_pid, info in processes.items()}
         # Real transport: the Which fact picks the shell (the baseline reads it
         # inside command()), then the ps output is parsed the same way.
-        busybox = bool(await Which.process(host, "busybox"))
+        busybox = bool(await load_fact(Which, host, "busybox"))
         stdout = await host.run_shell(cls.command(busybox, pid))
         return cls.parse(stdout.splitlines(), busybox)
 
@@ -8084,8 +8085,9 @@ class WaitForFactCommand(WaitCommand):
     async def wait(self, host: Host) -> str:
         """Poll ``fact_cls`` on ``host`` until the predicate holds.
 
-        The fact is read through ``fact_cls.process`` directly, never through
-        the per-step ``FactCache``: the cache would pin the first value and
+        The fact is read through ``load_fact`` (which calls
+        ``fact_cls.process`` directly), never through the per-step
+        ``FactCache``: the cache would pin the first value and
         the loop would never observe a change. The deadline is checked
         *after* each poll, so a zero timeout still polls once (an
         already-met condition always succeeds) and ``asyncio.sleep`` only
@@ -8097,7 +8099,7 @@ class WaitForFactCommand(WaitCommand):
         polls = 0
         while True:
             polls += 1
-            value = await self.fact_cls.process(host, *self.args, **kwargs)
+            value = await load_fact(self.fact_cls, host, *self.args, **kwargs)
             if self.predicate(value):
                 return f"condition met after {polls} poll(s)"
             if loop.time() >= deadline:

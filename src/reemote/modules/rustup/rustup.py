@@ -36,6 +36,7 @@ from typing import Any, ClassVar, TypedDict
 from ...commands import Command
 from ...core import OpContext
 from ...hosts import Host
+from ...trace import load_fact
 
 # --- Shared helpers ----------------------------------------------------------
 
@@ -298,7 +299,7 @@ class RustupDefaultToolchain:
 
     @classmethod
     async def process(cls, host: Host, rustup_home: str | None = None) -> str | None:
-        toolchains = await RustupToolchains.process(host, rustup_home)
+        toolchains = await load_fact(RustupToolchains, host, rustup_home)
         for name, info in toolchains.items():
             if info["default"]:
                 return name

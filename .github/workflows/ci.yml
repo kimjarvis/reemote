@@ -37,7 +37,5 @@ jobs:
       - name: Pytest
         run: uv run pytest -q
 
-      - name: Strict mkdocs build
-        env:
-          NO_MKDOCS_2_WARNING: "1"
-        run: uv run mkdocs build --strict
+      - name: Strict zensical build
+        run: uv run zensical build --strict

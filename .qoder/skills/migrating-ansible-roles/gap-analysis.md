@@ -26,7 +26,7 @@ against the documented deliberate boundaries ("What Reemote is not" in
 The Phase 2 table is the contract with the user: nothing in the role is invisible.
 
 - One row per Ansible task; split compound tasks (`get_url` + `rpm_key` = two
-  rows: `files.download` + `dnf.key`).
+  rows: `files.download_url` + `dnf.key`).
 - Non-task rows too: defaults/vars precedence, handler fan-in, loops, `become`,
   tags, `serial`, check-mode expectations, opt-in branches.
 - Status vocabulary is fixed: **covered** / **barrier** / **recipe** /

@@ -32,6 +32,7 @@ from reemote.modules.files.files import (
     RemoveTreeCommand,
     _install_spool_path,
 )
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -202,7 +203,7 @@ def test_article_structure_canonical_inventory_navigation_and_references():
     assert text.index("## Implementation summary") < text.index("## References")
     assert text.rsplit("\n## ", 1)[-1].startswith("References")
     assert "### Files module background" in text
-    assert "Files: articles/files.md" in (ROOT / "mkdocs.yml").read_text()
+    assert ("Files", "articles/files.md") in nav_entries()
     for domain in ("gnu.org", "docs.python.org", "jinja.palletsprojects.com"):
         assert domain in text
     for source in ("spacelift", "ricetheme", "dev.to", "labex"):

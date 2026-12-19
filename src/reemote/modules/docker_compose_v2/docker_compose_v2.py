@@ -22,6 +22,7 @@ from typing import Any
 from ...commands import Command, WaitCommand, WaitTimeoutError
 from ...core import OpContext, OperationError
 from ...hosts import CommandNotFoundError, Host
+from ...trace import load_fact
 
 
 def _compose_command(compose_command: str) -> str:
@@ -591,7 +592,8 @@ class ComposeUpCheckCommand(WaitCommand):
         polls = 0
         while True:
             polls += 1
-            rows = await ComposeProjectServices.process(
+            rows = await load_fact(
+                ComposeProjectServices,
                 host,
                 self.project_directory,
                 self.files,

@@ -22,6 +22,7 @@ import pytest
 from reemote import Host, OperationRequest, run, uv, validate_inventory
 from reemote.modules.files.files import RemoveTreeCommand
 from reemote.modules.snap.snap import SnapInstallCommand
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,9 +146,7 @@ def test_article_contract_links_and_navigation():
     assert text.index("## Implementation summary") < text.index("## References")
     assert text.rsplit("\n## ", 1)[1].startswith("References")
     assert "### uv module background" in text
-    assert (
-        "        - Managing Python on servers using Python: articles/uv.md"
-    ) in (ROOT / "mkdocs.yml").read_text()
+    assert ("Managing Python on servers using Python", "articles/uv.md") in nav_entries()
     assert "docs.astral.sh/uv/" in text
     assert "TheRealBecks" not in text and "uv-ansible-example" not in text
     assert ":::example:" not in text and ":::canonical:::" not in text

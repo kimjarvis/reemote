@@ -31,6 +31,7 @@ from reemote.modules.incus.incus import (
     IncusStateCommand,
     IncusStorageCreateCommand,
 )
+from tests.navigation import nav_entries
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -277,7 +278,7 @@ def test_canonical_copy_structure_and_navigation():
     assert text.index("## Inventory") < text.index("## Runnable example index")
     assert text.index("## Runnable example index") < text.index("## Implementation")
     assert text.rsplit("\n## ", 1)[-1].startswith("Implementation summary")
-    assert "Incus: articles/incus.md" in (ROOT / "mkdocs.yml").read_text()
+    assert ("Incus", "articles/incus.md") in nav_entries()
 
 
 async def test_canonical_python_executes_and_matches_transcript(monkeypatch, capsys):
