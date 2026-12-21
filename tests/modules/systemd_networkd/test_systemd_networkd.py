@@ -881,7 +881,7 @@ async def test_deploy_plans_then_applies_then_noops():
 
     _plans, report, _hosts = await run(INVENTORY, deploy_all, host_factory=factory)
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     spool = _spool_path(UNIT_PATH)
     assert f"$ sudo sh -c 'mkdir -p /etc/systemd/network && cp {spool} " in log
     assert "$ sudo networkctl up eth0" in log
@@ -892,7 +892,7 @@ async def test_deploy_plans_then_applies_then_noops():
 
     plans2, report2, _hosts = await run(INVENTORY, deploy_all, host_factory=factory)
     assert [entry.changed for entry in plans2["node"]] == [False, False, True]
-    log2 = format_log(report2)
+    log2 = format_log(report2, show_commands=True)
     assert "networkctl up" not in log2
     assert log2.count("$ sudo networkctl reload") == 1
 
@@ -924,7 +924,7 @@ async def test_install_then_remove_cycle_sees_its_own_mutation():
     # Prepare reads pre-deployment state: there is nothing to remove yet.
     assert plans["node"][1].changed is False
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo rm -f /etc/systemd/network/20-eth0.network" in log
     assert UNIT_PATH not in host.remote_files
     assert host.file_stats.get(UNIT_PATH) is None

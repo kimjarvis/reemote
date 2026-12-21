@@ -391,7 +391,7 @@ async def test_short_label_derives_both_spellings_from_the_running_name():
     report = await run_role(inventory, hosts_map)
     host = hosts_map["centos"]
 
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     assert "barrier: Hostname \u2192" in tree
     assert "barrier: Fqdn \u2192" not in tree
     body = host.remote_files[HOSTS_PATH].decode("utf-8")
@@ -417,7 +417,7 @@ async def test_short_kernel_name_falls_back_to_the_fqdn_read():
     report = await run_role(inventory, hosts_map)
     host = hosts_map["centos"]
 
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     assert "barrier: Hostname \u2192" in tree
     assert "barrier: Fqdn \u2192" in tree
     body = host.remote_files[HOSTS_PATH].decode("utf-8")
@@ -447,8 +447,8 @@ async def test_running_name_fact_is_skipped_when_the_names_are_explicit():
     assert not [r for r in host_records(report, "centos") if r.barrier]
     body = hosts_map["centos"].remote_files[HOSTS_PATH].decode("utf-8")
     assert "10.9.8.7 db.example.com\n" in body
-    assert "Hostname" not in report.tree()
-    assert "Fqdn" not in report.tree()
+    assert "Hostname" not in report.tree(show_commands=True)
+    assert "Fqdn" not in report.tree(show_commands=True)
 
 
 def test_off_family_host_emits_nothing():
@@ -489,7 +489,7 @@ async def test_escalation_tool_defaults_per_family():
         inventory = make_family_inventory(family, name)
         hosts_map = make_hosts(inventory)
         report = await run_role(inventory, hosts_map)
-        trees[family] = report.tree()
+        trees[family] = report.tree(show_commands=True)
 
     for family, tool in (("Ubuntu", "sudo"), ("RedHat", "sudo"), ("Alpine", "doas -n")):
         tree = trees[family]
@@ -516,7 +516,7 @@ async def test_metadata_companion_elevates_with_the_same_tool():
     inventory = make_family_inventory("Alpine", "alpine")
     hosts_map = make_hosts(inventory, converged=True, mode=600)
     report = await run_role(inventory, hosts_map)
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
 
     assert "$ doas -n chmod 644 /etc/hostname" in tree
     assert "$ doas -n chmod 644 /etc/hosts" in tree
@@ -528,7 +528,7 @@ async def test_become_method_override_reaches_every_request():
     inventory = make_family_inventory("Alpine", "alpine", become_method="sudo")
     hosts_map = make_hosts(inventory)
     report = await run_role(inventory, hosts_map)
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
 
     assert "$ sudo sh -c 'mkdir -p /etc && cp" in tree
     assert "$ doas" not in tree
@@ -543,7 +543,7 @@ async def test_become_method_none_asks_for_no_privilege():
     inventory = make_inventory(become_method="none")
     hosts_map = make_hosts(inventory)
     report = await run_role(inventory, hosts_map)
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
 
     assert "$ sh -c 'mkdir -p /etc && cp" in tree
     assert "$ sudo" not in tree
@@ -612,7 +612,7 @@ async def test_dry_preview_parks_at_the_barrier():
     assert report.merged().log == []
     assert host.remote_files == {}
     assert host.existing_files == set()
-    assert "barrier: DefaultIpv4Address \u2192 unknown until run" in report.tree()
+    assert "barrier: DefaultIpv4Address \u2192 unknown until run" in report.tree(show_commands=True)
 
 
 # --- metadata drift (deviation D8) ----------------------------------------------
@@ -688,7 +688,7 @@ async def test_hosts_content_override_skips_the_barrier():
     assert not [r for r in host_records(report, TARGET) if r.barrier]
     assert hosts_map[TARGET].remote_files[HOSTS_PATH] == b"10.0.0.1 custom\n"
     # The override wave starts at wave 0 -- the tree has no barrier wave.
-    assert "barrier" not in report.tree()
+    assert "barrier" not in report.tree(show_commands=True)
 
 
 # --- the fail-fast gate -----------------------------------------------------------
@@ -949,12 +949,12 @@ async def test_tree_snapshot():
     hosts_map = make_hosts(inventory)
     first = await run_role(inventory, hosts_map)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts_map)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
     override_inv = make_inventory(hosts_content="10.0.0.1 custom\n")
     override_hosts = make_hosts(override_inv)
     override = await run_role(override_inv, override_hosts)
-    assert override.tree() == OVERRIDE_TREE
+    assert override.tree(show_commands=True) == OVERRIDE_TREE

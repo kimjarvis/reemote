@@ -1941,7 +1941,7 @@ async def test_ufw_baseline_end_to_end():
     assert [p.changed for p in plans["h"]] == [True, True, True, True]
     report = await run_apply(runtimes, plans=plans)
     assert [entry.changed for entry in report.log] == [True, False, True, True]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo ufw --force enable" in log
     assert (
         "$ sudo ufw allow in proto tcp from any to any port 22 comment 'Allow SSH'"
@@ -1984,7 +1984,7 @@ async def test_rule_delete_end_to_end():
     (entry,) = report.log
     assert entry.changed
     assert "$ sudo ufw delete allow in proto tcp from any to any port 22" in (
-        format_log(report)
+        format_log(report, show_commands=True)
     )
     assert host.ufw_rules == []
     _runtimes, plans2 = await run_prepare([host], cleanup_deploy)
@@ -2020,7 +2020,7 @@ async def test_rule_source_port_and_route_interfaces_end_to_end():
     assert [plan.changed for plan in plans["h"]] == [True, True]
     report = await run_apply(runtimes, plans=plans)
     assert [entry.changed for entry in report.log] == [True, True]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert (
         "$ sudo ufw allow in proto udp from any port 1024 to any port 53" in log
     )
@@ -2050,7 +2050,7 @@ async def test_reset_end_to_end_stays_stateless():
     runtimes, plans = await run_prepare([host], reset_deploy)
     assert plans["h"][0].changed
     report = await run_apply(runtimes, plans=plans)
-    assert "$ sudo ufw --force reset" in format_log(report)
+    assert "$ sudo ufw --force reset" in format_log(report, show_commands=True)
     assert host.ufw_rules == []
     assert host.ufw_status["active"] is False
     _runtimes, plans2 = await run_prepare([host], reset_deploy)

@@ -244,7 +244,7 @@ async def test_first_pass_installs_and_starts_the_service():
 
     # No RedHat-only package and no dnf call on the Debian path.
     assert host.packages == {}
-    assert "dnf" not in report.tree()
+    assert "dnf" not in report.tree(show_commands=True)
 
     assert [e.name for e in changed_entries(report)] == [INSTALL_DEBIAN, SERVICE_TASK]
 
@@ -283,7 +283,7 @@ async def test_dead_handler_appears_on_neither_pass():
     second = await run_role(inventory, hosts)
 
     for report in (first, second):
-        assert DEAD_HANDLER not in report.tree()
+        assert DEAD_HANDLER not in report.tree(show_commands=True)
         assert [e.name for e in report.merged().log if e.name.endswith("(handler)")] == []
         assert not any("notify" in str(barrier).lower() for barrier in barriers(report))
 
@@ -301,7 +301,7 @@ async def test_a_running_daemon_is_not_restarted_by_the_install():
 
     assert changed_entries(report) == []
     assert hosts["ubuntu"].services == {"smbd.service": "active"}
-    assert "restart" not in report.tree().lower()
+    assert "restart" not in report.tree(show_commands=True).lower()
 
 
 # --- the upstream lists and unit names (deviation D1) -------------------------
@@ -344,7 +344,7 @@ async def test_no_cache_refresh_ahead_of_the_install():
     names = [entry.name for entry in report.merged().log if entry.host == "ubuntu"]
     assert len(names) == 2
     assert "Update apt cache" not in names
-    assert "apt-get update" not in report.tree()
+    assert "apt-get update" not in report.tree(show_commands=True)
 
 
 async def test_no_family_reads_the_distribution():
@@ -382,9 +382,9 @@ async def test_daemon_override_renames_the_unit():
     report = await run_role(inventory, hosts)
 
     assert request_kwargs(report, SERVICE_TASK)["service"] == "nmb"
-    assert "smbd" not in report.tree()
+    assert "smbd" not in report.tree(show_commands=True)
     assert hosts["ubuntu"].services == {"nmb.service": "active"}
-    assert report.tree() == DAEMON_OVERRIDE_TREE
+    assert report.tree(show_commands=True) == DAEMON_OVERRIDE_TREE
 
 
 def test_absent_role_mapping_keeps_the_family_default():
@@ -458,8 +458,8 @@ async def test_suse_branch_is_absent_by_construction():
     rh_hosts = make_redhat_hosts(rh)
     redhat_report = await run_role(rh, rh_hosts)
 
-    assert "Suse" not in report.tree()
-    assert "Suse" not in redhat_report.tree()
+    assert "Suse" not in report.tree(show_commands=True)
+    assert "Suse" not in redhat_report.tree(show_commands=True)
     assert "Suse" not in TARGET_FAMILIES
     assert INSTALL_REDHAT == "Ensure Samba-related packages are installed (RedHat)."
 
@@ -534,7 +534,7 @@ async def test_redhat_has_no_repository_scope():
 
     assert "enable_repos" not in kwargs
     assert "repos" not in kwargs
-    assert f"{DNF_INSTALL} {' '.join(REDHAT_PACKAGES)}" in report.tree()
+    assert f"{DNF_INSTALL} {' '.join(REDHAT_PACKAGES)}" in report.tree(show_commands=True)
 
 
 async def test_redhat_daemon_override_renames_the_unit():
@@ -557,7 +557,7 @@ async def test_redhat_second_pass_changes_nothing():
     assert changed_entries(report) == []
     assert waves(report, "rocky") == [0]
     assert barriers(report, "rocky") == []
-    assert report.tree() == RH_CONVERGED_TREE
+    assert report.tree(show_commands=True) == RH_CONVERGED_TREE
 
 
 # --- idempotence and the dry preview ------------------------------------------
@@ -573,7 +573,7 @@ async def test_second_pass_changes_nothing():
     assert changed_entries(report) == []
     assert entry_named(report, INSTALL_DEBIAN).changed is False
     assert entry_named(report, SERVICE_TASK).changed is False
-    assert report.tree() == CONVERGED_TREE
+    assert report.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_installed_host_only_starts_the_service():
@@ -589,7 +589,7 @@ async def test_installed_host_only_starts_the_service():
     report = await run_role(inventory, hosts)
 
     assert changed_entries(report) == [entry_named(report, SERVICE_TASK)]
-    assert report.tree() == INSTALLED_SERVICE_STOPPED_TREE
+    assert report.tree(show_commands=True) == INSTALLED_SERVICE_STOPPED_TREE
 
 
 async def test_running_unit_without_packages_changes_only_the_install():
@@ -611,7 +611,7 @@ async def test_running_unit_without_packages_changes_only_the_install():
     report = await run_role(inventory, hosts)
 
     assert changed_entries(report) == [entry_named(report, INSTALL_DEBIAN)]
-    assert report.tree() == POSTINST_STARTED_TREE
+    assert report.tree(show_commands=True) == POSTINST_STARTED_TREE
     # Nothing is restarted or re-enabled behind the unit's back, and the extra
     # ``nmb.service`` the packages brought up is left alone (no ``Also=``
     # management -- the role names one unit, exactly like upstream).
@@ -621,7 +621,7 @@ async def test_running_unit_without_packages_changes_only_the_install():
     # And the rerun after that install converges on the ordinary second tree.
     report = await run_role(inventory, hosts)
     assert changed_entries(report) == []
-    assert report.tree() == CONVERGED_TREE
+    assert report.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_dry_preview_plans_both_requests_and_changes_nothing():
@@ -635,7 +635,7 @@ async def test_dry_preview_plans_both_requests_and_changes_nothing():
     report = await run_role(inventory, hosts, dry=True)
     host = hosts["ubuntu"]
 
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
     assert host.apt_packages == {}
     assert host.services == {}
     assert host.enabled_services == set()
@@ -716,7 +716,7 @@ async def test_composing_role_captures_no_outputs():
 
     assert captured == {"ubuntu": None, "web1": None}
     # The scope label reaches the report tree, the log names do not change.
-    assert "samba" in report.tree()
+    assert "samba" in report.tree(show_commands=True)
     assert entry_named(report, SERVICE_TASK).changed
 
 
@@ -792,15 +792,15 @@ async def test_tree_snapshot():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
     inventory = make_redhat_inventory()
     hosts = make_redhat_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == RH_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == RH_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == RH_CONVERGED_TREE
+    assert second.tree(show_commands=True) == RH_CONVERGED_TREE

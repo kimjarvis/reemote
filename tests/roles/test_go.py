@@ -501,7 +501,7 @@ async def test_download_dest_override_relocates_the_archive(canned_fetch):
 
     report = await run_role(inventory, hosts)
     assert hosts["ubuntu"].remote_files["/opt/gocache/" + TARBALL] == FAKE_TARBALL
-    assert plan.staged in report.tree()
+    assert plan.staged in report.tree(show_commands=True)
 
 
 async def test_download_url_override_replaces_the_formula(canned_fetch):
@@ -523,7 +523,7 @@ async def test_null_checksum_drops_the_pin(canned_fetch):
 
     report = await run_role(inventory, hosts)
     assert changed_names(report) == [DOWNLOAD_NAME, EXTRACT_NAME, PROFILE_NAME]
-    assert "sha256" not in report.tree()
+    assert "sha256" not in report.tree(show_commands=True)
 
 
 async def test_checksum_mismatch_aborts_before_writing_anything(canned_fetch):
@@ -569,7 +569,7 @@ async def test_redhat_stream_is_identical_to_ubuntus(canned_fetch):
     rocky_report = await run_role(rocky_inv, rocky_hosts)
 
     def neutralize(report: Any, name: str) -> list[str]:
-        return [line.replace(f"{name}:", "target:") for line in report.tree().splitlines()]
+        return [line.replace(f"{name}:", "target:") for line in report.tree(show_commands=True).splitlines()]
 
     assert neutralize(ubuntu_report, "ubuntu") == neutralize(rocky_report, "rocky")
 
@@ -580,7 +580,7 @@ async def test_no_package_manager_command_runs(canned_fetch):
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     for verb in ("apt", "dnf", "yum", "apk"):
         assert verb not in tree
 
@@ -688,7 +688,7 @@ async def test_dry_tree_snapshot(canned_fetch):
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts, dry=True)
 
-    assert report.tree() == DRY_TREE
+    assert report.tree(show_commands=True) == DRY_TREE
 
 
 async def test_dry_pass_writes_nothing(canned_fetch):
@@ -708,7 +708,7 @@ async def test_fresh_tree_snapshot(canned_fetch):
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert report.tree() == FRESH_TREE
+    assert report.tree(show_commands=True) == FRESH_TREE
 
 
 async def test_converged_tree_snapshot(canned_fetch):
@@ -723,7 +723,7 @@ async def test_converged_tree_snapshot(canned_fetch):
     await run_role(inventory, hosts)
     second = await run_role(inventory, hosts)
 
-    assert second.tree() == RERUN_TREE
+    assert second.tree(show_commands=True) == RERUN_TREE
 
 
 async def test_redhat_fresh_tree_snapshot(canned_fetch):
@@ -732,7 +732,7 @@ async def test_redhat_fresh_tree_snapshot(canned_fetch):
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert report.tree() == REDHAT_FRESH_TREE
+    assert report.tree(show_commands=True) == REDHAT_FRESH_TREE
 
 
 async def test_stale_fresh_tree_snapshot(canned_fetch):
@@ -742,7 +742,7 @@ async def test_stale_fresh_tree_snapshot(canned_fetch):
     plant_go(hosts["rocky"], STALE)
     report = await run_role(inventory, hosts, installed=STALE)
 
-    assert report.tree() == STALE_FRESH_TREE
+    assert report.tree(show_commands=True) == STALE_FRESH_TREE
 
 
 async def test_stale_rerun_tree_snapshot(canned_fetch):
@@ -753,7 +753,7 @@ async def test_stale_rerun_tree_snapshot(canned_fetch):
     await run_role(inventory, hosts, installed=STALE)
     second = await run_role(inventory, hosts)
 
-    assert second.tree() == STALE_RERUN_TREE
+    assert second.tree(show_commands=True) == STALE_RERUN_TREE
 
 
 # --- pure helpers ----------------------------------------------------------------

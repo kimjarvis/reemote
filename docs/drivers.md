@@ -246,7 +246,10 @@ so existing consumers work unchanged, and
 [`format_waves`][reemote.drivers.format_waves] (aliased as `WaveReport.tree()`)
 renders the scope/wave tree, each request line byte-identical to what
 [`format_plan`][reemote.drivers.format_plan] and
-[`format_log`][reemote.drivers.format_log] print today. Pass `show_outcomes=False` (to either) to keep resolved
+[`format_log`][reemote.drivers.format_log] print today.
+`WaveReport.results()` renders the apply-phase results summary table through
+[`format_results`][reemote.drivers.format_results], returning an empty string
+for a dry preview, which has no applied entries. Pass `show_outcomes=False` (to either) to keep resolved
 barrier lines to their labels -- an unresolved dry-preview barrier still
 reads `unknown until run`. Barrier failures reuse
 the action aggregator, so a connection, timeout or privilege error across
@@ -269,6 +272,8 @@ several parked hosts merges into one aggregate naming every affected host.
         - send_command
         - format_plan
         - format_log
+        - format_results
+        - format_table
         - format_waves
         - ApplyReport
         - WaveReport

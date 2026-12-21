@@ -720,7 +720,7 @@ async def test_snap_package_end_to_end_install_then_noop():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (SnapInstallCommand(packages=("vlc",)),)
-    assert "$ sudo snap install vlc --channel=latest/stable" in format_log(report)
+    assert "$ sudo snap install vlc --channel=latest/stable" in format_log(report, show_commands=True)
     assert host.snap_package_info["vlc"]["channel"] == "latest/stable"
     _runtimes, plans2 = await run_prepare([host], install_deploy)
     assert not plans2["h"][0].changed
@@ -745,7 +745,7 @@ async def test_snap_package_end_to_end_channel_switch_then_noop():
     runtimes, plans = await run_prepare([host], edge_deploy)
     assert plans["h"][0].changed
     report = await run_apply(runtimes, plans=plans)
-    assert "$ sudo snap refresh lxd --channel=latest/edge" in format_log(report)
+    assert "$ sudo snap refresh lxd --channel=latest/edge" in format_log(report, show_commands=True)
     assert host.snap_package_info["lxd"]["channel"] == "latest/edge"
     _runtimes, plans2 = await run_prepare([host], edge_deploy)
     assert not plans2["h"][0].changed
@@ -769,7 +769,7 @@ async def test_snap_package_end_to_end_remove_then_noop():
     runtimes, plans = await run_prepare([host], remove_deploy)
     assert plans["h"][0].changed
     report = await run_apply(runtimes, plans=plans)
-    assert "$ sudo snap remove vlc" in format_log(report)
+    assert "$ sudo snap remove vlc" in format_log(report, show_commands=True)
     assert host.snap_package_info == {}
     _runtimes, plans2 = await run_prepare([host], remove_deploy)
     assert not plans2["h"][0].changed

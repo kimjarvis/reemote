@@ -2227,7 +2227,7 @@ async def test_mysql_database_end_to_end_create_then_noop():
     (entry,) = report.log
     assert entry.changed
     assert "shop" in host.mysql_databases
-    assert "$ sudo mysql -Be 'CREATE DATABASE `shop`'" in format_log(report)
+    assert "$ sudo mysql -Be 'CREATE DATABASE `shop`'" in format_log(report, show_commands=True)
 
     _plans2, report2, _hosts2 = await run(
         [{"host": "h", "family": "Ubuntu", "connection": {}}], deploy, host_factory=factory

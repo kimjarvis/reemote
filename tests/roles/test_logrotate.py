@@ -667,7 +667,7 @@ async def test_dry_preview_plans_the_wave_and_applies_nothing():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts, dry=True)
 
-    assert "Install logrotate" in report.tree()
+    assert "Install logrotate" in report.tree(show_commands=True)
     assert CONFIG_PATH not in hosts["ubuntu"].remote_files
     assert hosts["ubuntu"].apt_packages == {}
 
@@ -704,7 +704,7 @@ async def test_first_pass_tree_is_stable():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == RERUN_TREE
+    assert second.tree(show_commands=True) == RERUN_TREE

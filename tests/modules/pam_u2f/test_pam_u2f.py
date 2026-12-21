@@ -450,7 +450,7 @@ async def test_run_prepare_apply_dry_and_second_pass_convergence():
     runtimes, plans = await run_prepare([host], deploy_node)
     assert all("Protect sudo" in line for line in format_plan(plans).splitlines() if "Protect sudo" in line)
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "sudo sh -c" in log and "apt-get install" in log
     assert CREDENTIAL not in log and CREDENTIAL not in format_plan(plans)
     assert host.pam_u2f_installed

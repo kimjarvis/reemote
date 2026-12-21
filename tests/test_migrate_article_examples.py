@@ -281,7 +281,7 @@ async def test_runner_previews_before_opt_in(examples, monkeypatch, runner, uses
         common, "_load_ubuntu_inventory", lambda: STAND_IN_INVENTORY
     )
     calls = []
-    report = SimpleNamespace(tree=lambda: "tree")
+    report = SimpleNamespace(tree=lambda **kwargs: "tree")
 
     async def fake_run(inventory, deploy, *, dry=False):
         calls.append((dry, deploy))
@@ -294,7 +294,9 @@ async def test_runner_previews_before_opt_in(examples, monkeypatch, runner, uses
     monkeypatch.setattr(common, "run", fake_run)
     monkeypatch.setattr(common, "run_waves", fake_waves)
     monkeypatch.setattr(common, "format_plan", lambda plans: "plan")
-    monkeypatch.setattr(common, "format_log", lambda result: "log")
+    monkeypatch.setattr(
+        common, "format_log", lambda result, **kwargs: "log"
+    )
     execute = getattr(common, runner)
 
     def empty(host):

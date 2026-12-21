@@ -298,7 +298,7 @@ async def test_a_deploy_threads_the_request_env_to_the_transport():
     # The plan line names no commands at all, so it carries no env; the run log
     # shows the executed rendering, values included (they are command text).
     assert format_plan(plans) == "web1: Install nginx            [changed: install nginx]"
-    assert format_log(report) == (
+    assert format_log(report, show_commands=True) == (
         "web1: Install nginx            [changed: install nginx]\n"
         "    $ env http_proxy=http://proxy.example:3128 "
         "https_proxy=http://proxy.example:3128 apt-get install -y nginx"
@@ -320,7 +320,7 @@ async def test_the_log_renders_what_the_transport_ran_under_sudo():
 
     _plans, report, hosts = await run(inventory, deploy, host_factory=recording_factory)
     wire = hosts[0].shells[0]
-    logged = format_log(report).splitlines()[1].removeprefix("    $ ")
+    logged = format_log(report, show_commands=True).splitlines()[1].removeprefix("    $ ")
     assert wire == logged
 
 
@@ -339,7 +339,7 @@ def test_format_log_renders_the_entry_env():
             )
         ]
     )
-    assert format_log(report) == (
+    assert format_log(report, show_commands=True) == (
         "web1: Install nginx            [changed: install nginx]\n"
         "    $ sudo -u ops env http_proxy=http://proxy.example:3128 "
         "https_proxy=http://proxy.example:3128 apt-get install -y nginx"
@@ -371,7 +371,7 @@ async def test_env_is_inert_on_the_simulated_path():
     # The entry still carries the request's env, and the log renders the
     # prefix the real transport would have run.
     assert report.log[0].env == PROXY
-    assert "env http_proxy=" in format_log(report)
+    assert "env http_proxy=" in format_log(report, show_commands=True)
     assert "nginx" in host.apt_packages
 
     # Re-running the identical deploy accounts for the env in both phases, so

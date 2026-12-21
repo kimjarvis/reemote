@@ -491,11 +491,11 @@ async def test_freshclam_gate_only_rides_the_pass_that_installed():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
     assert hosts["ubuntu"].ran_shells == [FRESHCLAM_SHELL]
-    assert "packages installed → 1 host notified" in first.tree()
+    assert "packages installed → 1 host notified" in first.tree(show_commands=True)
 
     second = await run_role(inventory, hosts)
     assert hosts["ubuntu"].ran_shells == [FRESHCLAM_SHELL]  # no re-run
-    assert "packages installed → 0 hosts notified" in second.tree()
+    assert "packages installed → 0 hosts notified" in second.tree(show_commands=True)
     assert not has_entry(second, HANDLER_NAME)
 
 
@@ -742,7 +742,7 @@ async def test_second_pass_changes_nothing():
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_dry_preview_stops_at_the_install_checkpoint():
@@ -764,7 +764,7 @@ async def test_dry_preview_stops_at_the_install_checkpoint():
     assert host.ran_shells == []
     assert clamd_text(host) == CLAMD_SEED
     assert host.services == {}
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 # --- the pure helpers ---------------------------------------------------------
@@ -984,7 +984,7 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
     assert barrier_kinds(first) == [
         ("checkpoint", "packages installed"),
         ("act", FRESHCLAM_NAME),
@@ -993,7 +993,7 @@ async def test_tree_snapshot():
     assert waves(first) == [0, 1, 2, 3]
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 # --- the RedHat path (setup-RedHat.yml, D8) -----------------------------------
@@ -1107,7 +1107,7 @@ async def test_rocky_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == RH_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == RH_FIRST_PASS_TREE
     assert barrier_kinds(first, "rocky") == [
         ("checkpoint", "packages installed"),
         ("act", FRESHCLAM_NAME),
@@ -1117,7 +1117,7 @@ async def test_rocky_tree_snapshot():
     assert waves(first, "rocky") == [0, 1, 2, 3, 4]
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == RH_CONVERGED_TREE
+    assert second.tree(show_commands=True) == RH_CONVERGED_TREE
     assert waves(second, "rocky") == [0, 1, 2]
     assert changed_entries(second) == []
 
@@ -1134,11 +1134,11 @@ async def test_rocky_reload_rides_only_the_unit_change():
     first = await run_role(inventory, hosts)
 
     assert entry_named(first, RELOAD_NAME, "rocky").changed
-    assert "unit installed → 1 host notified" in first.tree()
+    assert "unit installed → 1 host notified" in first.tree(show_commands=True)
 
     second = await run_role(inventory, hosts)
     assert not has_entry(second, RELOAD_NAME, "rocky")
-    assert "unit installed → 0 hosts notified" in second.tree()
+    assert "unit installed → 0 hosts notified" in second.tree(show_commands=True)
 
 
 async def test_rocky_preinstalled_skips_freshclam_but_still_installs_the_unit():
@@ -1188,7 +1188,7 @@ async def test_rocky_unit_drift_reloads_and_stops():
     entry = entry_named(report, RELOAD_NAME, "rocky")
     assert entry.changed
     assert entry.reason == "daemon-reload; clamd-freshclam.service running, will stop"
-    assert "$ sudo systemctl stop clamd-freshclam.service" in report.tree()
+    assert "$ sudo systemctl stop clamd-freshclam.service" in report.tree(show_commands=True)
     assert host.remote_files[FRESHCLAM_UNIT_PATH] == FRESHCLAM_UNIT.encode()
 
     # Stopped by the reload task, then started by the service task below it.
@@ -1199,7 +1199,7 @@ async def test_rocky_unit_drift_reloads_and_stops():
     )
 
     # A drifted unit converges into the ordinary converged stream.
-    assert (await run_role(inventory, hosts)).tree() == RH_CONVERGED_TREE
+    assert (await run_role(inventory, hosts)).tree(show_commands=True) == RH_CONVERGED_TREE
 
 
 async def test_rocky_dry_preview_stops_at_the_install_checkpoint():
@@ -1215,7 +1215,7 @@ async def test_rocky_dry_preview_stops_at_the_install_checkpoint():
     assert host.ran_shells == []
     assert FRESHCLAM_UNIT_PATH not in host.remote_files
     assert scan_text(host) == SCAN_SEED
-    assert report.tree() == RH_DRY_TREE
+    assert report.tree(show_commands=True) == RH_DRY_TREE
 
 
 async def test_rocky_freshclam_edits_use_the_redhat_path():

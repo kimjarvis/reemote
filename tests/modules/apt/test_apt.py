@@ -2531,7 +2531,7 @@ async def test_apt_deb_end_to_end_install_then_noop():
     assert entry.changed
     assert entry.commands == tuple(INSTALL_COMMANDS)
     assert host.apt_packages == {DEB_FILE_NAME: [DEB_FILE_VERSION]}
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"sudo {DPKG_INSTALL_SHELL}" in log
     assert f"sudo {APT_INSTALL_FIX_SHELL}" in log
 
@@ -2893,7 +2893,7 @@ async def test_apt_dist_upgrade_end_to_end_upgrade_then_noop():
     assert entry.changed
     assert entry.commands == (AptDistUpgradeCommand(),)
     assert host.apt_packages == {"vim": ["2:9.1-2"]}
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"sudo {DIST_UPGRADE_SHELL}" in log
 
     _plans2, report2, _hosts2 = await run(
@@ -3030,7 +3030,7 @@ async def test_apt_auto_remove_end_to_end_remove_then_noop():
     assert entry.changed
     assert entry.commands == (AptAutoRemoveCommand(),)
     assert host.apt_packages == {}
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"sudo {AUTOREMOVE_SHELL}" in log
 
     _plans2, report2, _hosts2 = await run(
@@ -3072,7 +3072,7 @@ async def test_apt_dist_upgrade_then_auto_remove_in_one_deploy():
     assert host.apt_packages == {"vim": ["2:9.1-2"]}
     assert host.apt_upgradable == []
     assert host.apt_autoremovable == []
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.index(f"sudo {DIST_UPGRADE_SHELL}") < log.index(f"sudo {AUTOREMOVE_SHELL}")
 
 
@@ -3742,7 +3742,7 @@ async def test_apt_key_end_to_end_installs_over_run():
     )
     assert host.remote_files[KEYRING_DEST] == GPG_KEY_BYTES
     assert KEY_SPOOL not in host.remote_files
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ scp <stream> -> {KEY_SPOOL}" in log
     assert "    $ sudo sh -c " in log
 
@@ -4217,7 +4217,7 @@ async def test_apt_mark_end_to_end_hold_then_noop():
         {"name": "docker-ce", "versions": []},
         {"name": "linux-image-generic", "versions": []},
     ]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"sudo {HOLD_SHELL}" in log
 
 
@@ -4248,7 +4248,7 @@ async def test_apt_mark_hold_then_unhold_in_one_deploy():
     assert unhold.changed
     assert unhold.commands == (AptMarkUnholdCommand(packages=("docker-ce",)),)
     assert host.apt_held_packages == []
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.index("sudo apt-mark hold docker-ce") < log.index(f"sudo {UNHOLD_SHELL}")
 
 
@@ -5076,7 +5076,7 @@ async def test_apt_packages_end_to_end_install_then_noop():
         AptInstallCommand(packages=("asterisk", "vim")),
     )
     assert host.apt_packages == {"asterisk": [""], "vim": [""]}
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "sudo apt-get update" in log
     assert f"sudo {APT_GET_PREFIX}install asterisk vim" in log
 
@@ -5154,7 +5154,7 @@ async def test_apt_packages_glob_pin_end_to_end_converges():
     (entry2,) = report2.log
     assert entry2.changed
     assert entry2.commands == (AptInstallCommand(packages=("nodejs=16.*",)),)
-    log = format_log(report2)
+    log = format_log(report2, show_commands=True)
     assert f"sudo {APT_GET_PREFIX}install 'nodejs=16.*'" in log
 
     _plans3, report3, _hosts3 = await run(
@@ -5193,7 +5193,7 @@ async def test_apt_packages_default_release_end_to_end_then_noop():
     assert entry.commands == (
         AptInstallCommand(packages=("nginx",), default_release="bookworm"),
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"sudo {APT_GET_PREFIX}install -t bookworm nginx" in log
 
     _plans2, report2, _hosts2 = await run(
@@ -5228,7 +5228,7 @@ async def test_apt_packages_upgrade_end_to_end_then_noop():
     assert entry.changed
     assert entry.commands == (AptUpgradeCommand(),)
     assert host.apt_packages == {"vim": ["2:9.1-2"]}
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"sudo {APT_GET_PREFIX}upgrade" in log
 
     _plans2, report2, _hosts2 = await run(
@@ -5620,7 +5620,7 @@ async def test_apt_update_end_to_end_stays_non_idempotent():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (AptUpdateCommand(),)
-    assert "$ sudo apt-get update" in format_log(report)
+    assert "$ sudo apt-get update" in format_log(report, show_commands=True)
 
     _plans2, report2, _hosts2 = await run(
         [{"host": "h", "family": "Ubuntu", "connection": {}}], update_deploy, host_factory=factory
@@ -5781,7 +5781,7 @@ async def test_apt_upgrade_end_to_end_upgrade_then_noop():
     assert entry.changed
     assert entry.commands == (AptUpgradeCommand(),)
     assert host.apt_packages == {"vim": ["2:9.1-2"]}
-    assert f"$ sudo {APT_GET_PREFIX}upgrade" in format_log(report)
+    assert f"$ sudo {APT_GET_PREFIX}upgrade" in format_log(report, show_commands=True)
 
     _plans2, report2, _hosts2 = await run(
         [{"host": "h", "family": "Ubuntu", "connection": {}}], upgrade_deploy, host_factory=factory
@@ -5813,7 +5813,7 @@ async def test_apt_update_then_upgrade_in_one_deploy():
     assert update_entry.commands == (AptUpdateCommand(),)
     assert upgrade_entry.commands == (AptUpgradeCommand(),)
     assert host.apt_packages == {"vim": ["2:9.1-2"]}
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.index("$ sudo apt-get update") < log.index(
         f"$ sudo {APT_GET_PREFIX}upgrade"
     )
@@ -6010,7 +6010,7 @@ async def test_apt_ppa_end_to_end_over_run():
     assert entry.changed
     assert entry.commands == (AptPpaCommand(src=PPA_SRC),)
     assert host.apt_sources == [PPA_SOURCE]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ sudo {PPA_ADD_SHELL}" in log
 
     # Idempotent: a second run reads the now-configured source and is a no-op.
@@ -6550,7 +6550,7 @@ async def test_apt_repo_end_to_end_add_then_noop():
     assert entry.commands == (upload, install)
     assert host.remote_files[SOURCES_LIST] == f"{REPO_SRC}\n".encode()
     assert host.apt_sources == [REPO_SOURCE]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The transfer rides unprivileged scp; only the install elevates.
     assert f"    $ scp <apt sources> -> {REPO_SPOOL}" in log
     assert f"    $ sudo {install.shell()}" in log
@@ -6604,7 +6604,7 @@ async def test_apt_repo_end_to_end_filename_then_remove():
     # goes (issue #120) -- one elevated ``rm -f``, no spool pair, no stub.
     assert entry2.commands == (AptSourcesFileRemoveCommand(path=LISTS_PATH),)
     (remove,) = entry2.commands
-    assert f"$ sudo {remove.shell()}" in format_log(report2)
+    assert f"$ sudo {remove.shell()}" in format_log(report2, show_commands=True)
     assert LISTS_PATH not in host.remote_files
     assert LISTS_PATH not in host.existing_files
     assert host.apt_sources == []
@@ -7276,7 +7276,7 @@ async def test_apt_sources_file_end_to_end_write_then_noop():
     assert host.remote_files[DOCKER_DEST] == DOCKER_CONTENT.encode()
     assert SOURCES_SPOOL not in host.remote_files
     assert host.apt_sources == [DOCKER_SOURCE]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ scp <deb822 sources> -> {SOURCES_SPOOL}" in log
     assert "    $ sudo sh -c " in log
 
@@ -7396,7 +7396,7 @@ async def test_apt_sources_file_write_then_remove_in_one_deploy():
     assert write.changed
     assert remove.changed
     assert remove.commands == (AptSourcesFileRemoveCommand(path=DOCKER_DEST),)
-    assert f"$ sudo rm -f {DOCKER_DEST}" in format_log(report)
+    assert f"$ sudo rm -f {DOCKER_DEST}" in format_log(report, show_commands=True)
     assert host.remote_files == {}
     assert host.existing_files == set()
     assert host.apt_sources == []
@@ -7587,7 +7587,7 @@ async def test_apt_repo_update_cache_end_to_end_then_noop():
     )
     assert host.apt_sources == [REPO_SOURCE]
     assert host.apt_update_stamp is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ scp <apt sources> -> {REPO_SPOOL}" in log
     assert "    $ sudo apt-get update" in log
 
@@ -7928,7 +7928,7 @@ async def test_apt_deb_update_cache_end_to_end_then_noop():
     assert entry.commands == (*INSTALL_COMMANDS, AptUpdateCommand())
     assert host.apt_packages == {DEB_FILE_NAME: [DEB_FILE_VERSION]}
     assert host.apt_update_stamp is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"sudo {DPKG_INSTALL_SHELL}" in log
     assert "sudo apt-get update" in log
 
@@ -8342,7 +8342,7 @@ async def test_apt_sources_file_url_signed_by_end_to_end_write_then_noop(
     )
     assert host.remote_files[KEYRING] == KEY_BYTES
     assert host.apt_sources == [URL_DOCKER_SOURCE]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ scp <deb822 sources> -> {KEY_SPOOL_ASC}" in log
     assert f"    $ scp <deb822 sources> -> {SOURCES_SPOOL}" in log
     assert "    $ sudo sh -c " in log
@@ -8443,7 +8443,7 @@ async def test_apt_sources_file_url_signed_by_write_then_remove_in_one_deploy(
         AptSourcesFileRemoveCommand(path=DOCKER_DEST),
         AptSourcesFileRemoveCommand(path=KEYRING),
     )
-    assert f"$ sudo rm -f {KEYRING}" in format_log(report)
+    assert f"$ sudo rm -f {KEYRING}" in format_log(report, show_commands=True)
     assert host.remote_files == {}
     assert host.existing_files == set()
     assert host.apt_sources == []

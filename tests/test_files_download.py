@@ -710,7 +710,7 @@ async def test_download_end_to_end_plan_log_and_second_no_op():
     assert host.remote_files == {DEST: DATA}
     assert host.file_stats[DEST] == dict(STATS)
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ sudo sh -c 'curl -sSLf {URL} -o {SPOOL}" in log
     assert f"$ sudo sh -c '(( sha256sum {SPOOL} 2> /dev/null" in log
     assert f"$ sudo mv {SPOOL} {DEST}" in log
@@ -751,7 +751,7 @@ async def test_download_end_to_end_applies_the_requested_owner():
     assert hosts[0].file_stats[DEST]["user"] == "www"
     assert hosts[0].file_stats[DEST]["group"] == "www"
     assert hosts[0].file_stats[DEST]["mode"] == 640
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ sudo chown www:www {DEST}" in log
     assert f"$ sudo chmod 640 {DEST}" in log
 

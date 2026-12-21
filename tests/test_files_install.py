@@ -481,7 +481,7 @@ async def test_install_end_to_end_plan_log_and_second_no_op():
     # The content landed at dest and the spool was cleaned up.
     assert hosts[0].remote_files == {DEST: CONTENT.encode()}
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <files install> -> {SPOOL}" in log
     assert "$ sudo sh -c 'mkdir -p /etc && cp" in log
 
@@ -573,7 +573,7 @@ async def test_install_with_owner_end_to_end():
     assert hosts[0].file_stats[DEST]["group"] == "dd-agent"
     assert hosts[0].file_stats[DEST]["mode"] == 640
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"chown dd-agent:dd-agent {DEST}" in log
     assert "chmod 640 " in log
 
@@ -720,7 +720,7 @@ async def test_install_validate_end_to_end_lands_and_logs_in_order():
     ]
     assert hosts[0].remote_files == {DEST: CONTENT.encode()}
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <files install> -> {SPOOL}" in log
     assert f"$ sudo nginx -t -c {SPOOL}" in log
     assert "$ sudo sh -c 'mkdir -p /etc && cp" in log
@@ -1030,7 +1030,7 @@ async def test_install_binary_end_to_end_plan_log_and_second_no_op():
     host = hosts[0]
     assert host.remote_files == {BINARY_DEST: BINARY_CONTENT}
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <files install> -> {BINARY_SPOOL}" in log
     assert "$ sudo sh -c 'mkdir -p /usr/local/bin && cp" in log
 

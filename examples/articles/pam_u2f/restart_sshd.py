@@ -85,7 +85,7 @@ async def main() -> None:
 
     _, report, _hosts = await run(INVENTORY, enable_sshd_deploy)
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
 
     notified = changed_hosts(report, CHANGED_NAMES)
     if not notified:
@@ -94,7 +94,7 @@ async def main() -> None:
 
     _, restart_report, _ = await run(INVENTORY, lambda host: restart(host, notified))
     assert restart_report is not None
-    print(format_log(restart_report))
+    print(format_log(restart_report, show_commands=True))
 
 
 if __name__ == "__main__":

@@ -519,7 +519,7 @@ async def test_copy_end_to_end_elevated_plan_and_log():
     assert "will copy /tmp/hosts into /etc" in format_plan(plans)
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo cp -r -f /tmp/hosts /etc" in log
 
     # The copy landed at /etc/hosts and the spool file stayed in /tmp.
@@ -601,7 +601,7 @@ async def test_rename_copy_converges_in_one_request_then_no_ops():
     assert f"will copy {MODULE_SRC} to {MODULE_DEST}" in format_plan(plans)
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ sudo cp -r -f {MODULE_SRC} {MODULE_DEST}" in log
     assert f"$ sudo chown root:root {MODULE_DEST}" in log
     assert f"$ sudo chmod 644 {MODULE_DEST}" in log
@@ -643,7 +643,7 @@ async def test_overwrite_copy_converges_content_drift_then_no_ops():
     (planned,) = plans["web1"]
     assert planned.changed
     assert report is not None
-    assert f"$ sudo cp -r -f {MODULE_SRC} {MODULE_DEST}" in format_log(report)
+    assert f"$ sudo cp -r -f {MODULE_SRC} {MODULE_DEST}" in format_log(report, show_commands=True)
     assert host.remote_files[MODULE_DEST] == b"built module v1\n"
 
     # Third pass: converged again -> no-op.

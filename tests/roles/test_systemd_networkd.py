@@ -399,7 +399,7 @@ async def test_first_pass_installs_and_writes_units():
     assert host.services["systemd-resolved.service"] == "active"
 
     # The notifying writes are the changed entries; the checkpoint found one host.
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
     for name in (*UBUNTU_INSTALL_NAMES, DIRECTORY_NAME, RESOLVED_NAME, NETDEV_REQUEST):
         assert name in entry_names(report, "ubuntu")
         assert entry_named(report, name).changed
@@ -528,7 +528,7 @@ async def test_second_pass_changes_nothing():
     assert changed_entries(second) == []
     # The converged rerun notifies nobody, so the handler wave -- initramfs
     # included -- holds nothing: no probe barrier, no command.
-    assert "configure done → 0 hosts notified" in second.tree()
+    assert "configure done → 0 hosts notified" in second.tree(show_commands=True)
     assert hosts["ubuntu"].ran_shells == [CONTAINER_PROBE, UBUNTU_UPDATE]
 
 

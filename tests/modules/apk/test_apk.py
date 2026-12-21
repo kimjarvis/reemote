@@ -1368,7 +1368,7 @@ async def test_apk_packages_glob_pin_end_to_end_converges():
     (entry2,) = report2.log
     assert entry2.changed
     assert entry2.commands == (ApkInstallCommand(packages=("nodejs=16.*",)),)
-    log = format_log(report2)
+    log = format_log(report2, show_commands=True)
     assert "sudo apk add 'nodejs~16.'" in log
 
     _plans3, report3, _hosts3 = await run(
@@ -1599,7 +1599,7 @@ async def test_apk_packages_modifiers_end_to_end_under_sudo():
     assert entry.commands == (
         ApkInstallCommand(packages=("nginx",), no_cache=True, no_scripts=True),
     )
-    assert "$ sudo apk add --no-cache --no-scripts nginx" in format_log(report)
+    assert "$ sudo apk add --no-cache --no-scripts nginx" in format_log(report, show_commands=True)
     assert host.apk_packages == {"nginx": [""]}
     # A second prepare sees the package: no change, flags or not.
     _runtimes, plans2 = await run_prepare([host], install_deploy)
@@ -1652,7 +1652,7 @@ async def test_apk_packages_end_to_end_install_then_noop():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (ApkInstallCommand(packages=("nginx",)),)
-    assert "$ sudo apk add nginx" in format_log(report)
+    assert "$ sudo apk add nginx" in format_log(report, show_commands=True)
     assert host.apk_packages == {"nginx": [""]}
     # A second prepare sees the name installed: no change.
     _runtimes, plans2 = await run_prepare([host], install_deploy)
@@ -1888,7 +1888,7 @@ async def test_apk_virtual_end_to_end_create_then_noop():
     assert entry.commands == (
         ApkVirtualCommand(tag="build-deps", packages=("gcc", "musl-dev"), present=True),
     )
-    assert "$ sudo apk add -t build-deps gcc musl-dev" in format_log(report)
+    assert "$ sudo apk add -t build-deps gcc musl-dev" in format_log(report, show_commands=True)
     assert host.apk_explicit_packages == [_world("build-deps")]
     # A second prepare sees the tag in the world: no change.
     _runtimes, plans2 = await run_prepare([host], create_deploy)
@@ -1930,7 +1930,7 @@ async def test_apk_virtual_end_to_end_create_then_remove_cycle():
     # Apply recreates the cache per step: the create ran, so the remove step now
     # sees the tag present and removes it.
     assert remove_entry.changed
-    assert "$ sudo apk del build-deps" in format_log(report)
+    assert "$ sudo apk del build-deps" in format_log(report, show_commands=True)
     assert host.apk_explicit_packages == []
 
 
@@ -2236,7 +2236,7 @@ async def test_apk_hold_end_to_end_hold_then_noop():
     assert entry.commands == (
         ApkHoldCommand(packages=("curl=8.14.0-r0",), present=True),
     )
-    assert "$ sudo apk add curl=8.14.0-r0" in format_log(report)
+    assert "$ sudo apk add curl=8.14.0-r0" in format_log(report, show_commands=True)
     assert host.apk_held_packages == [_held("curl", "=8.14.0-r0")]
     # A second prepare sees the pin: no change.
     _runtimes, plans2 = await run_prepare([host], hold_deploy)
@@ -2613,7 +2613,7 @@ async def test_apk_autoremove_end_to_end_purge_then_noop():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (ApkPurgeCommand(),)
-    assert "$ sudo apk add --purge" in format_log(report)
+    assert "$ sudo apk add --purge" in format_log(report, show_commands=True)
     assert host.apk_autoremovable == []
     assert host.apk_packages == {"busybox": ["1.36.1-r29"]}
     # A second prepare sees nothing to purge.
@@ -3083,7 +3083,7 @@ async def test_apk_repository_end_to_end_add_then_noop_under_doas():
     upload = ApkRepoUploadCommand(content=f"{COMMUNITY_URL}\n", dest=REPO_SPOOL)
     install = ApkRepoInstallCommand(spool=REPO_SPOOL, dest=REPOS_PATH)
     assert entry.commands == (upload, install)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The transfer rides unprivileged scp; only the install elevates.
     assert f"    $ scp <apk repositories> -> {REPO_SPOOL}" in log
     assert f"    $ doas -n {install.shell()}" in log
@@ -3213,7 +3213,7 @@ async def test_apk_update_end_to_end_elevates_with_doas():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (ApkUpdateCommand(),)
-    assert "$ doas -n apk update" in format_log(report)
+    assert "$ doas -n apk update" in format_log(report, show_commands=True)
 
 
 async def test_apk_update_dry_run_does_not_send():
@@ -3499,7 +3499,7 @@ async def test_apk_upgrade_repeat_in_one_deploy_converges_under_doas():
     assert not second.changed
     assert second.commands == ()
     assert second.reason == "apk upgrade skipped, no changes would be performed"
-    assert "$ doas -n apk upgrade" in format_log(report)
+    assert "$ doas -n apk upgrade" in format_log(report, show_commands=True)
     assert host.apk_upgradable == []
     assert host.apk_packages == {"curl": ["8.0.1-r0"]}
 

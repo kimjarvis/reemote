@@ -903,7 +903,7 @@ async def test_rustup_toolchains_end_to_end_converges():
     _plans, report, _hosts = await run(
         INVENTORY, toolchains_deploy, host_factory=factory
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ rustup toolchain install stable nightly --profile=minimal" in log
     assert "$ rustup default stable" in log
     assert host.rustup_toolchains == {

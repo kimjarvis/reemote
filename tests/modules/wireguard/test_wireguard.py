@@ -1118,7 +1118,7 @@ async def test_run_prepare_apply_dry_and_second_pass_convergence():
     text = format_plan(plans)
     assert "Install WireGuard" in text and "Configure wg0" in text
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     private = host.remote_files["/etc/wireguard/wg0.key"].decode().strip()
     assert f"PrivateKey = {private}\n" in host.remote_files["/etc/wireguard/wg0.conf"].decode()
     assert len(base64.b64decode(private, validate=True)) == 32

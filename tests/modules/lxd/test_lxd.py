@@ -2467,7 +2467,7 @@ async def test_lxd_instance_end_to_end_create_then_noop():
     assert entry.changed
     assert host.lxd_instances[0]["name"] == "web1"
     assert "$ sudo lxc launch ubuntu:24.04 web1 --project default < /dev/null" in (
-        format_log(report)
+        format_log(report, show_commands=True)
     )
 
     _plans2, report2, _hosts2 = await run(

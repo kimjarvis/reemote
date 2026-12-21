@@ -1014,7 +1014,7 @@ async def test_go_packages_end_to_end_install_then_noop():
     assert host.go_packages == {}  # a dry run sends nothing
 
     _plans, report, _hosts = await run(INVENTORY, install_deploy, host_factory=factory)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ go install github.com/foo/bar@v1.2.3" in log
     assert "$ go install honnef.co/go/tools/cmd/staticcheck@latest" in log
     assert host.go_packages == {
@@ -1025,7 +1025,7 @@ async def test_go_packages_end_to_end_install_then_noop():
     plans2, report2, _hosts = await run(INVENTORY, install_deploy, host_factory=factory)
     assert not plans2["h"][0].changed
     assert plans2["h"][0].reason == "all packages present"
-    log2 = format_log(report2)
+    log2 = format_log(report2, show_commands=True)
     assert "[no change: all packages present]" in log2
     assert "$ " not in log2
 
@@ -1099,7 +1099,7 @@ async def test_go_packages_end_to_end_removal_cycle():
     assert not plans["h"][1].changed
     assert plans["h"][1].reason == "no packages to remove"
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ go install github.com/foo/bar@latest" in log
     assert (
         "$ BINDIR=$(go env GOBIN); "
@@ -1137,7 +1137,7 @@ async def test_go_packages_latest_converges_across_runs():
     plans2, report2, _hosts2 = await run(INVENTORY, update_deploy, host_factory=factory)
     assert not plans2["h"][0].changed
     assert plans2["h"][0].reason == "all packages present"
-    assert "$ " not in format_log(report2)
+    assert "$ " not in format_log(report2, show_commands=True)
 
 
 async def test_go_packages_latest_multi_module_two_pass_converges():
@@ -2188,17 +2188,17 @@ async def test_go_env_end_to_end_set_then_unset_cycle():
     assert host.go_env == {}  # a dry run sends nothing
 
     _plans, report, _hosts = await run(INVENTORY, env_deploy, host_factory=factory)
-    assert "$ go env -w GOPROXY=off" in format_log(report)
+    assert "$ go env -w GOPROXY=off" in format_log(report, show_commands=True)
     assert host.go_env == {"GOPROXY": "off"}
 
     plans2, report2, _hosts2 = await run(INVENTORY, env_deploy, host_factory=factory)
     assert not plans2["h"][0].changed
-    assert "[no change: settings already in place]" in format_log(report2)
+    assert "[no change: settings already in place]" in format_log(report2, show_commands=True)
 
     _plans3, report3, _hosts3 = await run(
         INVENTORY, env_unset_deploy, host_factory=factory
     )
-    assert "$ go env -u GOPROXY" in format_log(report3)
+    assert "$ go env -u GOPROXY" in format_log(report3, show_commands=True)
     assert host.go_env == {}
 
 
@@ -2218,10 +2218,10 @@ async def test_go_cache_clean_end_to_end_always_fires():
     assert plans["h"][0].reason == "clean build cache"
 
     _plans, report, _hosts = await run(INVENTORY, clean_deploy, host_factory=factory)
-    assert "$ go clean -cache" in format_log(report)
+    assert "$ go clean -cache" in format_log(report, show_commands=True)
     plans2, report2, _hosts2 = await run(INVENTORY, clean_deploy, host_factory=factory)
     assert plans2["h"][0].changed
-    assert "$ go clean -cache" in format_log(report2)
+    assert "$ go clean -cache" in format_log(report2, show_commands=True)
 
 
 async def test_go_build_end_to_end_build_then_noop():
@@ -2244,14 +2244,14 @@ async def test_go_build_end_to_end_build_then_noop():
     _plans, report, _hosts = await run(INVENTORY, build_deploy, host_factory=factory)
     assert (
         "$ sh -c 'mkdir -p /out/bin && cd /srv/app && "
-        "go build -o /out/bin/app .'" in format_log(report)
+        "go build -o /out/bin/app .'" in format_log(report, show_commands=True)
     )
     assert host.go_binaries["/out/bin/app"]["go_version"] == "go1.23.4"
 
     plans2, report2, _hosts2 = await run(INVENTORY, build_deploy, host_factory=factory)
     assert not plans2["h"][0].changed
     assert "[no change: /out/bin/app already built with the current toolchain]" in (
-        format_log(report2)
+        format_log(report2, show_commands=True)
     )
 
 

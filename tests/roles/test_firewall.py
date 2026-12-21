@@ -504,7 +504,7 @@ async def test_only_a_changed_notifying_request_queues_the_handler():
     assert entry_named(report, "Set firewall script mode").changed
     assert host.file_stats[FIREWALL_SCRIPT]["mode"] == 744
     assert entry_named(report, HANDLER_NAME).changed
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
 
     third = await run_role(inventory, hosts)
     assert changed_entries(third) == []
@@ -530,7 +530,7 @@ async def test_the_unit_file_change_restarts_only_via_daemon_reload():
     assert [e.name for e in report.merged().log if e.name.endswith("(handler)")] == []
     service_reason = entry_named(report, "Configure the firewall service").reason
     assert "daemon-reload" in service_reason
-    assert "sudo systemctl daemon-reload" in report.tree()
+    assert "sudo systemctl daemon-reload" in report.tree(show_commands=True)
 
     third = await run_role(inventory, hosts)
     assert changed_entries(third) == []
@@ -555,7 +555,7 @@ async def test_converged_host_gets_no_handler_record():
     ]
     assert waves(second) == [0, 1]
     assert [e.name for e in second.merged().log if e.name.endswith("(handler)")] == []
-    assert "configure done → 0 hosts notified" in second.tree()
+    assert "configure done → 0 hosts notified" in second.tree(show_commands=True)
 
 
 # --- convergence --------------------------------------------------------------
@@ -569,7 +569,7 @@ async def test_second_pass_changes_nothing():
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
     # The gate fact is re-read every pass (a barrier is a real read), but the
     # flush it gates ran exactly once across both passes.
     assert hosts["ubuntu"].ran_shells == [FLUSH]
@@ -593,7 +593,7 @@ async def test_dry_preview_stops_at_the_gate_barrier():
     assert host.apt_packages == {}
     assert host.remote_files == {}
     assert host.services == {}
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 # --- the variables ------------------------------------------------------------
@@ -649,7 +649,7 @@ async def test_inert_variables_still_bind():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert report.tree() == FIRST_PASS_TREE
+    assert report.tree(show_commands=True) == FIRST_PASS_TREE
 
 
 async def test_custom_template_is_read_controller_side(tmp_path):
@@ -874,7 +874,7 @@ async def test_composing_role_captures_no_outputs():
 
     assert captured == {"ubuntu": None, "web1": None}
     # The scope label reaches the report tree, the log names do not change.
-    assert "firewall" in report.tree()
+    assert "firewall" in report.tree(show_commands=True)
     assert entry_named(report, HANDLER_NAME).changed
 
 
@@ -936,7 +936,7 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE

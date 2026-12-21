@@ -955,7 +955,7 @@ async def test_runs_across_hosts_in_lockstep():
     assert "Backup /etc weekly" in format_plan(plans)
     assert report is not None
     assert [e.name for e in report.log] == ["Backup /etc weekly"] * 2
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The transfer is unprivileged (no sudo); the install elevates.
     assert log.count(f"scp <crontab> -> {spool}") == 2
     assert log.count(f"$ sudo sh -c 'crontab {spool} && rm -rf ") == 2

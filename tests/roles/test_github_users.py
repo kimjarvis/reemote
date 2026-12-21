@@ -576,7 +576,7 @@ async def test_alpine_busybox_host_needs_no_shadow(canned_keys):
     ]
     assert _request_waves(report, "alpine") == {0, 1}
 
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     # Creation is one ``adduser -D`` per account; ``create_home=True`` means no
     # ``-H``, and the family default shell still lands in ``-s`` (D2).
     assert "$ doas -n adduser -D -h /home/alice -s /bin/sh alice" in tree
@@ -618,7 +618,7 @@ async def test_escalation_tool_defaults_per_family(canned_keys):
         )
         hosts = make_hosts(inventory)
         report = await run_role(inventory, hosts)
-        trees[family] = report.tree()
+        trees[family] = report.tree(show_commands=True)
 
     for family, tool in (
         ("Ubuntu", "sudo"),
@@ -647,7 +647,7 @@ async def test_become_method_override_reaches_every_request(canned_keys):
     )
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
 
     assert "$ sudo useradd -d /home/alice -s /bin/sh -m alice" in tree
     assert "$ sudo userdel carol" in tree
@@ -667,7 +667,7 @@ async def test_become_method_none_asks_for_no_privilege(canned_keys):
     )
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
 
     assert "$ useradd -d /home/alice -s /bin/bash -m alice" in tree
     assert "$ userdel carol" in tree
@@ -887,10 +887,10 @@ async def test_tree_snapshot(canned_keys):
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
     dry = await run_role(inventory, make_hosts(inventory), dry=True)
-    assert dry.tree() == DRY_TREE
+    assert dry.tree(show_commands=True) == DRY_TREE

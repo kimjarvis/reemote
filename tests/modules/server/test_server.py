@@ -3945,7 +3945,7 @@ async def test_group_runs_across_hosts_in_lockstep():
         "Create lusers system group",
         "Create lusers system group",
     ]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo groupadd docker" in log
     assert "$ sudo groupadd -r lusers --gid 1500" in log
     for host in hosts:
@@ -4177,7 +4177,7 @@ async def test_group_busybox_applies_then_idempotent():
     runtimes, plans = await run_prepare([host], ensure)
     assert [p.changed for p in plans["h"]] == [True, True]
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo addgroup -S -g 1500 developers" in log
     assert "$ sudo delgroup wheel" in log
     assert host.os_groups == ["developers"]
@@ -4593,7 +4593,7 @@ async def test_userdel_r_applies_then_idempotent():
     assert [p.changed for p in plans["h"]] == [True]
     report = await run_apply(runtimes, plans=plans)
     assert [e.changed for e in report.log] == [True]
-    assert "$ sudo userdel -r legacy" in format_log(report)
+    assert "$ sudo userdel -r legacy" in format_log(report, show_commands=True)
     assert "legacy" not in host.os_users
     assert "/home/legacy" not in host.directory_stats
     assert "/home/legacy/.bashrc" not in host.remote_files
@@ -4814,7 +4814,7 @@ async def test_user_empty_values_apply_then_idempotent():
     assert [p.changed for p in plans["h"]] == [True]
     report = await run_apply(runtimes, plans=plans)
     assert [e.changed for e in report.log] == [True]
-    assert "$ sudo usermod -G '' -c '' deploy" in format_log(report)
+    assert "$ sudo usermod -G '' -c '' deploy" in format_log(report, show_commands=True)
     assert host.os_users["deploy"]["groups"] == []
     assert host.os_users["deploy"]["comment"] is None
     # The apply cleared both fields, so a fresh prepare sees the account
@@ -4957,7 +4957,7 @@ async def test_user_runs_across_hosts_in_lockstep():
         "Remove the legacy user",
         "Remove the legacy user",
     ]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo useradd -d /srv/deploy -s /bin/bash -g web -G wheel -M deploy" in log
     assert "$ sudo mkdir -p /srv/deploy" in log
     assert "$ sudo chown deploy:web /srv/deploy" in log
@@ -5322,7 +5322,7 @@ async def test_user_busybox_applies_then_idempotent():
     runtimes, plans = await run_prepare([host], ensure)
     assert [p.changed for p in plans["h"]] == [True, True]
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # create_home defaults to False, so the applet carries -H (the shadow
     # path's -M equivalent); ensure_home then mkdirs/chowns the home.
     assert "$ sudo adduser -D -h /home/deploy -s /bin/sh -H deploy" in log
@@ -5519,7 +5519,7 @@ async def test_hostname_runs_across_hosts_in_lockstep():
     ]
     assert report is not None
     assert [e.name for e in report.log] == ["Set hostname", "Set hostname"]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The elevated shells land in the log, one per host.
     assert "$ sudo hostnamectl set-hostname web1.example.com" in log
     assert "$ sudo hostnamectl set-hostname web2.example.com" in log
@@ -5537,7 +5537,7 @@ async def test_hostname_without_hostnamectl_runs_the_bare_command():
         INVENTORY, set_hostnames, host_factory=legacy_factory
     )
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo hostname web1.example.com" in log
     assert "$ sudo hostname web2.example.com" in log
     for host in hosts:
@@ -5711,7 +5711,7 @@ async def test_kill_runs_across_hosts_in_lockstep():
     ]
     assert report is not None
     assert [e.name for e in report.log] == ["Kill worker", "Kill worker"]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The elevated shells land in the log, one per host.
     assert log.count("$ sudo kill -TERM 1234") == 2
     for host in hosts:
@@ -6020,7 +6020,7 @@ async def test_modprobe_runs_across_hosts_in_lockstep():
         "Load loop and brd modules",
         "Load loop and brd modules",
     ]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo modprobe -a floppy" in log
     assert "$ sudo modprobe -a brd" in log
     assert "modprobe -a loop" not in log  # the loaded module is never re-loaded
@@ -6366,7 +6366,7 @@ async def test_mount_runs_across_hosts_in_lockstep():
         "Unmount scratch filesystem",
         "Unmount scratch filesystem",
     ]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo mount -t ext4 -o rw /dev/sdb1 /data" in log
     assert "$ sudo umount /scratch" in log
     for host in hosts:
@@ -6420,7 +6420,7 @@ async def test_mount_then_remount_sees_the_fresh_per_step_cache():
     # pre-deployment state.
     assert [p.changed for p in plans["h"]] == [True, True]
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo mount -t ext4 -o rw /dev/sdb1 /data" in log
     # Apply's per-step cache sees the first mount, so the second request
     # remounts with the missing option instead of mounting again.
@@ -6635,7 +6635,7 @@ async def test_timezone_runs_across_hosts_in_lockstep():
     ]
     assert report is not None
     assert [e.name for e in report.log] == ["Set timezone", "Set timezone"]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The elevated shell lands in the log, one per host.
     assert "$ sudo timedatectl set-timezone Europe/Amsterdam" in log
     for host in hosts:
@@ -6879,7 +6879,7 @@ async def test_wait_service_runs_after_start_across_hosts():
     assert report is not None
     for host in hosts:
         assert host.services == {"httpd.service": "active"}
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo systemctl start httpd.service" in log
     assert (
         "$ wait for SystemdServiceState('httpd.service') <is_active> "
@@ -7031,7 +7031,7 @@ async def test_wait_service_inactive_runs_after_a_nonblocking_stop():
     # The simulated stop drove the unit down before the wait ran its one poll.
     for host in hosts:
         assert host.services == {"httpd.service": "inactive"}
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo systemctl --no-block stop httpd.service" in log
     assert "$ sudo systemctl --no-block disable httpd.service" in log
     assert (
@@ -7312,7 +7312,7 @@ async def test_wait_runs_across_hosts_in_lockstep():
     assert [e.name for e in report.log] == ["Wait for :8080", "Wait for :8080"]
     assert (
         "$ wait for Port(8080, 'tcp') <is_listening> every 1.0s up to 5.0s"
-        in format_log(report)
+        in format_log(report, show_commands=True)
     )
 
 
@@ -8349,7 +8349,7 @@ async def test_user_authorized_keys_end_to_end_creates_then_noops():
     assert [p.changed for p in plans["web1"]] == [True]
     (entry,) = report.log[0:1]
     assert entry.changed
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo mkdir -p /home/someuser/.ssh" in log
     assert "$ sudo chmod 700 /home/someuser/.ssh" in log
     assert f"sudo chown {UA_USER}:{UA_USER} /home/someuser/.ssh" in log
@@ -9155,7 +9155,7 @@ async def test_ssh_keypair_end_to_end_creates_then_noops():
     assert [p.changed for p in plans["web1"]] == [True]
     (entry,) = report.log[0:1]
     assert entry.changed
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo mkdir -p /home/someuser/.ssh" in log
     assert "$ sudo chmod 700 /home/someuser/.ssh" in log
     assert f"sudo chown {KP_USER}:{KP_USER} /home/someuser/.ssh" in log
@@ -9709,7 +9709,7 @@ async def test_etc_hosts_end_to_end_creates_then_noops():
     assert [p.changed for p in plans["web1"]] == [True]
     (entry,) = report.log[0:1]
     assert entry.changed
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # Two privilege levels in one request: the scp half stays unprivileged
     # even under sudo=True, only the install shell elevates. The hosts text
     # rides the scp payload, so it never appears as a shell command.
@@ -10342,7 +10342,7 @@ async def test_fstab_end_to_end_creates_then_noops():
     assert [p.changed for p in plans["web1"]] == [True]
     (entry,) = report.log[0:1]
     assert entry.changed
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # Two privilege levels in one request: the scp half stays unprivileged
     # even under sudo=True, only the install shell elevates. The fstab text
     # rides the scp payload, so it never appears as a shell command.
@@ -10734,7 +10734,7 @@ async def test_locale_runs_across_hosts_in_lockstep():
     assert [p.changed for p in plans["web2"]] == [True]
     assert report is not None
     assert [e.name for e in report.log] == ["Enable French", "Enable French"]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # Two privilege levels in one request, one of each per host: the scp
     # half stays unprivileged even under sudo=True, only the install shell
     # and the regeneration elevate. The file text rides the scp payload,
@@ -11201,7 +11201,7 @@ async def test_security_limit_runs_across_hosts_in_lockstep():
         "Set nofile limit for all users",
         "Set nofile limit for all users",
     ]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # Two privilege levels in one request, one of each per host: the scp
     # half stays unprivileged even under sudo=True, only the install shell
     # elevates. The file text rides the scp payload, so it never appears in
@@ -11537,7 +11537,7 @@ async def test_wait_url_runs_end_to_end_across_hosts():
         ),
     ]
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert (
         f"$ wait for HttpEndpoint({URL!r}) <EndpointReady> every 2.0s up to 60.0s"
         in log
@@ -11883,7 +11883,7 @@ async def test_wait_with_host_runs_end_to_end_across_hosts():
         f"web2: {label:<24} [changed: {reason}]",
     ]
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert (
         f"$ wait for TcpEndpoint({PEER!r}, {PEER_PORT}) <is_reachable> "
         "every 1.0s up to 30.0s" in log
@@ -11941,7 +11941,7 @@ async def test_wait_can_poll_a_port_on_one_host_and_an_endpoint_on_another():
     )
     assert [p.changed for p in plans["web1"]] == [True, True]
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ wait for Port(8080, 'tcp') <is_listening> every 1.0s up to 5.0s" in log
     assert (
         f"$ wait for TcpEndpoint({PEER!r}, {PEER_PORT}) <is_reachable> "

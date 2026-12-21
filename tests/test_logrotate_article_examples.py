@@ -598,7 +598,9 @@ async def test_common_execute_previews_before_explicit_apply(examples, monkeypat
 
     monkeypatch.setattr(common, "run", fake_run)
     monkeypatch.setattr(common, "format_plan", lambda plans: "plan")
-    monkeypatch.setattr(common, "format_log", lambda result: "log")
+    monkeypatch.setattr(
+        common, "format_log", lambda result, **kwargs: "log"
+    )
 
     def empty_deploy(host):
         yield from ()

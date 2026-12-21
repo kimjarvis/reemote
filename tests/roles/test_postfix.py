@@ -761,7 +761,7 @@ async def test_dry_preview_parks_at_the_checkpoint():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts, dry=True)
 
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     assert "barrier: configure done → unknown until run" in tree
     assert waves(report, "ubuntu") == [0]
     assert request_names(report, "ubuntu") == [
@@ -949,11 +949,11 @@ async def test_ubuntu_tree_snapshot():
     inventory, hosts = _single_host("ubuntu")
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == UBUNTU_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == UBUNTU_FIRST_PASS_TREE
     assert waves(first, "ubuntu") == [0, 1]
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == UBUNTU_CONVERGED_TREE
+    assert second.tree(show_commands=True) == UBUNTU_CONVERGED_TREE
     assert waves(second, "ubuntu") == [0]
     assert changed_entries(second) == []
 
@@ -963,10 +963,10 @@ async def test_rocky_tree_snapshot():
     inventory, hosts = _single_host("rocky")
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == ROCKY_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == ROCKY_FIRST_PASS_TREE
     assert waves(first, "rocky") == [0, 1]
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == ROCKY_CONVERGED_TREE
+    assert second.tree(show_commands=True) == ROCKY_CONVERGED_TREE
     assert waves(second, "rocky") == [0]
     assert changed_entries(second) == []

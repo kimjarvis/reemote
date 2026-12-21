@@ -419,8 +419,8 @@ async def test_end_to_end_create_configure_then_repeat_is_noop():
     assert report is not None
     assert host.elevated_lxc_containers["web"]["state"] == "RUNNING"
     assert host.elevated_lxc_configs["web"] == {"lxc.env": "A=B"}
-    assert "$ sudo lxc-start -n web" in format_log(report)
-    assert "scp LXC config ->" in format_log(report)
+    assert "$ sudo lxc-start -n web" in format_log(report, show_commands=True)
+    assert "scp LXC config ->" in format_log(report, show_commands=True)
     plans, report, _ = await run(inventory, deploy, host_factory=lambda entry: host)
     assert not plans["node"][0].changed
     assert report is not None

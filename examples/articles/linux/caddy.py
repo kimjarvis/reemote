@@ -126,7 +126,7 @@ async def main() -> None:
             INVENTORY, build_restart(changed)
         )
         assert restart_report is not None
-        print(format_log(restart_report))
+        print(format_log(restart_report, show_commands=True))
     else:
         print("Caddy unchanged; no restart needed")
 

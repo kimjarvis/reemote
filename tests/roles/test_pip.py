@@ -285,7 +285,7 @@ async def test_dry_preview_parks_at_the_barrier():
     assert host.pip_packages == {}
     assert host.apt_packages.get("python3-pip") is None
     assert host.remote_files == before  # the seeded marker untouched, nothing removed
-    assert "barrier: PythonVersion → unknown until run" in report.tree()
+    assert "barrier: PythonVersion → unknown until run" in report.tree(show_commands=True)
 
 
 # --- the marker path follows the interpreter barrier --------------------------
@@ -516,7 +516,7 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE

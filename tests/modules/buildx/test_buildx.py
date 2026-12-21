@@ -587,7 +587,7 @@ async def test_end_to_end_dry_run_plan_apply_and_noop():
 
     runtimes, plans = await run_prepare([host], deploy)
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo docker buildx create --name multiarch --driver docker-container --bootstrap" in log
     assert "$ sudo docker buildx use multiarch" in log
     assert "$ sudo docker buildx build --builder multiarch -t app:1 --load /srv/app" in log

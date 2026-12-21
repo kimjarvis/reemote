@@ -801,7 +801,7 @@ async def test_deploy_runs_across_hosts_in_lockstep():
         "Apply netplan",
         "Apply netplan",
     ]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The transfer is unprivileged (no sudo); install/generate/apply elevate.
     assert log.count(f"scp <netplan conf> -> {_SPOOL}") == 2
     assert log.count(f"$ sudo sh -c 'mkdir -p /etc/netplan && cp {_SPOOL}") == 2
@@ -843,7 +843,7 @@ async def test_apply_try_window_reaches_the_transport():
     plans, report, _hosts = await run(inventory, try_window, host_factory=empty_factory)
     (planned,) = plans["web1"]
     assert command_shell(planned.commands[0]) == "netplan try --timeout 45"
-    assert "$ sudo netplan try --timeout 45" in format_log(report)
+    assert "$ sudo netplan try --timeout 45" in format_log(report, show_commands=True)
 
 
 async def test_config_branching_on_live_state_raises_determinism_error():

@@ -615,7 +615,7 @@ async def test_flatpak_packages_end_to_end_install_then_noop():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (FlatpakInstallCommand(packages=("org.videolan.VLC",)),)
-    assert "$ sudo flatpak install --system --noninteractive org.videolan.VLC" in format_log(report)
+    assert "$ sudo flatpak install --system --noninteractive org.videolan.VLC" in format_log(report, show_commands=True)
     assert host.flatpak_package_info["org.videolan.VLC"]["id"] == "org.videolan.VLC"
     _runtimes, plans2 = await run_prepare([host], install_deploy)
     assert not plans2["h"][0].changed
@@ -639,7 +639,7 @@ async def test_flatpak_packages_end_to_end_remove_then_noop():
     runtimes, plans = await run_prepare([host], remove_deploy)
     assert plans["h"][0].changed
     report = await run_apply(runtimes, plans=plans)
-    assert "$ sudo flatpak uninstall --system --noninteractive org.videolan.VLC" in format_log(report)
+    assert "$ sudo flatpak uninstall --system --noninteractive org.videolan.VLC" in format_log(report, show_commands=True)
     assert host.flatpak_package_info == {}
     _runtimes, plans2 = await run_prepare([host], remove_deploy)
     assert not plans2["h"][0].changed
@@ -980,7 +980,7 @@ async def test_flatpak_scoped_install_end_to_end_then_noop(method):
     prefix = "sudo " if method == "system" else ""
     assert (
         f"$ {prefix}flatpak install {scope} --noninteractive org.videolan.VLC"
-        in format_log(report)
+        in format_log(report, show_commands=True)
     )
     _runtimes, plans2 = await run_prepare([host], install_deploy)
     assert not plans2["h"][0].changed

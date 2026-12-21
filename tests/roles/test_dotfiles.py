@@ -510,7 +510,7 @@ async def test_composing_role_captures_no_outputs():
     report, _hosts = await run_waves(inventory, parent, host_factory=factory)
 
     assert captured == {"ubuntu": None, "web1": None}
-    assert "dotfiles" in report.tree()
+    assert "dotfiles" in report.tree(show_commands=True)
     assert host_log(report, "ubuntu")[CLONE_NAME].changed
 
 
@@ -585,20 +585,20 @@ async def test_tree_snapshot_both_families():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == UBUNTU_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == UBUNTU_FIRST_PASS_TREE
 
     bridge(hosts)
     second = await run_role(inventory, hosts)
-    assert second.tree() == UBUNTU_CONVERGED_TREE
+    assert second.tree(show_commands=True) == UBUNTU_CONVERGED_TREE
 
     rh_inventory = make_redhat_inventory()
     rh_hosts = make_hosts(rh_inventory)
     rh_first = await run_role(rh_inventory, rh_hosts)
-    assert rh_first.tree() == ROCKY_FIRST_PASS_TREE
+    assert rh_first.tree(show_commands=True) == ROCKY_FIRST_PASS_TREE
 
     bridge(rh_hosts)
     rh_second = await run_role(rh_inventory, rh_hosts)
-    assert rh_second.tree() == ROCKY_CONVERGED_TREE
+    assert rh_second.tree(show_commands=True) == ROCKY_CONVERGED_TREE
 
 
 async def test_tree_snapshot_dry_preview():
@@ -607,6 +607,6 @@ async def test_tree_snapshot_dry_preview():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts, dry=True)
 
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
     # The Alpine host published nothing on any pass, dry included.
-    assert "web1" not in report.tree()
+    assert "web1" not in report.tree(show_commands=True)

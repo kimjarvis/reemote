@@ -1361,7 +1361,7 @@ async def test_end_to_end_provisioning_converges_on_the_second_run():
     plans, report, _ = await run(inventory, create, host_factory=lambda entry: host)
     assert [plan.changed for plan in plans["node"]] == [True]
     assert (
-        "$ sudo qm create 100 --name web-01 --memory 2048 --cores 2" in format_log(report)
+        "$ sudo qm create 100 --name web-01 --memory 2048 --cores 2" in format_log(report, show_commands=True)
     )
     plans, report, _ = await run(inventory, attach, host_factory=lambda entry: host)
     assert [plan.changed for plan in plans["node"]] == [True]
@@ -1375,7 +1375,7 @@ async def test_end_to_end_provisioning_converges_on_the_second_run():
     assert "tags" not in config
     assert host.elevated_qemu_vm_snapshots[100] == ["base"]
     assert host.elevated_qemu_vms[100] == row("web-01", "running", 2048.0, 48.0)
-    assert "$ sudo qm disk resize 100 scsi0 +16G" in format_log(report)
+    assert "$ sudo qm disk resize 100 scsi0 +16G" in format_log(report, show_commands=True)
 
     plans, report, _ = await run(inventory, manage, host_factory=lambda entry: host)
     assert not any(plan.changed for plan in plans["node"])

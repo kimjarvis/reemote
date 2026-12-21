@@ -255,14 +255,14 @@ async def test_stream_is_one_checkpoint_and_a_command_handler_wave():
         (1, ("act", HANDLER_NAME)),
     ]
     assert _request_waves(report) == {0}
-    assert "exports done → 1 host notified" in report.tree()
-    assert f"barrier: {HANDLER_NAME} →" in report.tree()
+    assert "exports done → 1 host notified" in report.tree(show_commands=True)
+    assert f"barrier: {HANDLER_NAME} →" in report.tree(show_commands=True)
 
     # The rerun re-derives the checkpoint, notifies nobody, so the act is gone.
     second = await run_role(inventory, hosts)
     assert _barrier_shape(second) == [(0, ("checkpoint", "exports done"))]
     assert _request_waves(second) == {0}
-    assert "exports done → 0 hosts notified" in second.tree()
+    assert "exports done → 0 hosts notified" in second.tree(show_commands=True)
 
 
 async def test_only_the_notified_host_yields_the_handler_act():
@@ -401,7 +401,7 @@ async def test_dry_preview_plans_the_requests_and_parks_at_the_checkpoint():
     assert _barrier_shape(report) == [(0, ("checkpoint", "exports done"))]
     assert _request_waves(report) == set()
     assert report.merged().log == []
-    assert "exports done → unknown until run" in report.tree()
+    assert "exports done → unknown until run" in report.tree(show_commands=True)
 
 
 async def test_second_pass_is_a_noop_with_no_handler_act():

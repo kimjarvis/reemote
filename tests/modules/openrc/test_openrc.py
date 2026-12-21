@@ -1258,7 +1258,7 @@ async def test_openrc_service_end_to_end_start_then_noop_under_doas():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (RcServiceCommand(service="nginx", action="start"),)
-    assert "$ doas -n rc-service nginx start" in format_log(report)
+    assert "$ doas -n rc-service nginx start" in format_log(report, show_commands=True)
     assert host.openrc_service_states == {"default": {"nginx": "started"}}
     # A second prepare sees the service running: no change.
     _runtimes, plans2 = await run_prepare([host], start_deploy)
@@ -1284,7 +1284,7 @@ async def test_openrc_service_end_to_end_restarts_a_crashed_service():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.commands == (RcServiceCommand(service="nginx", action="restart"),)
-    assert "$ doas -n rc-service nginx restart" in format_log(report)
+    assert "$ doas -n rc-service nginx restart" in format_log(report, show_commands=True)
     assert host.openrc_service_states == {"default": {"nginx": "started"}}
     _runtimes, plans2 = await run_prepare([host], start_deploy)
     assert not plans2["h"][0].changed
@@ -1312,7 +1312,7 @@ async def test_openrc_service_end_to_end_enable_then_noop():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.commands == (RcUpdateCommand(service="nginx", present=True),)
-    assert "$ doas -n rc-update add nginx default" in format_log(report)
+    assert "$ doas -n rc-update add nginx default" in format_log(report, show_commands=True)
     assert host.openrc_runlevels == {"default": ["nginx"]}
     _runtimes, plans2 = await run_prepare([host], enable_deploy)
     assert not plans2["h"][0].changed
@@ -1381,7 +1381,7 @@ async def test_openrc_runlevel_end_to_end_add_then_noop():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.commands == (RcUpdateCommand(service="cron", present=True),)
-    assert "$ doas -n rc-update add cron default" in format_log(report)
+    assert "$ doas -n rc-update add cron default" in format_log(report, show_commands=True)
     assert host.openrc_runlevels == {"default": ["cron"]}
     _runtimes, plans2 = await run_prepare([host], add_deploy)
     assert not plans2["h"][0].changed
@@ -1414,7 +1414,7 @@ async def test_openrc_custom_runlevel_end_to_end_create_stack_then_noop():
         RunlevelCommand(runlevel="async", present=True),
         RcUpdateCommand(service="async", runlevel="default", stack=True),
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ doas -n mkdir -p /etc/runlevels/async" in log
     assert "$ doas -n rc-update -s add async default" in log
     assert host.openrc_runlevels == {"default": ["async"], "async": []}
@@ -1449,7 +1449,7 @@ async def test_openrc_custom_runlevel_end_to_end_stacked_removal():
         RcUpdateCommand(service="async", runlevel="default", present=False, stack=True),
         RunlevelCommand(runlevel="async", present=False),
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ doas -n rc-update -s del async default" in log
     assert "$ doas -n rm -rf /etc/runlevels/async" in log
     assert host.openrc_runlevels == {"default": ["sshd"]}
@@ -1958,7 +1958,7 @@ async def test_config_end_to_end_set_then_noop_under_doas():
         ),
         OpenrcConfigInstallCommand(spool=spool, dest="/etc/rc.conf"),
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # Two privilege levels in one request: the transfer never elevates.
     assert f"$ scp <openrc config> -> {spool}" in log
     assert "$ doas -n sh -c 'mkdir -p /etc && cp " in log
@@ -2034,7 +2034,7 @@ async def test_config_end_to_end_conf_d_service_scope():
     runtimes, plans = await run_prepare([host], sshd_deploy)
     assert plans["h"][0].changed
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ doas -n sh -c 'mkdir -p /etc/conf.d && cp " in log
     assert host.remote_files["/etc/conf.d/sshd"] == b'sshd_opts="-4"\n'
     assert "/etc/conf.d/sshd" in host.existing_files

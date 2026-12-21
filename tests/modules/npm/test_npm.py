@@ -1565,7 +1565,7 @@ async def test_npm_packages_end_to_end_install_then_noop():
     assert host.npm_packages == {}  # a dry run sends nothing
 
     _plans, report, _hosts = await run(INVENTORY, install_deploy, host_factory=factory)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert (
         "$ sudo NPM_CONFIG_PREFIX=/usr/local/lib/npm "
         "npm install -g jslint@0.9.3 node-sass" in log
@@ -1578,7 +1578,7 @@ async def test_npm_packages_end_to_end_install_then_noop():
     plans2, report2, _hosts = await run(INVENTORY, install_deploy, host_factory=factory)
     assert not plans2["h"][0].changed
     assert plans2["h"][0].reason == "all packages present"
-    log2 = format_log(report2)
+    log2 = format_log(report2, show_commands=True)
     assert "[no change: all packages present]" in log2
     assert "$ " not in log2
 
@@ -1602,7 +1602,7 @@ async def test_npm_packages_end_to_end_removal_cycle():
     assert not plans["h"][1].changed
     assert plans["h"][1].reason == "no packages to remove"
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ npm install -g react" in log
     assert "$ npm uninstall -g react" in log
     assert host.npm_packages == {"global": {}}
@@ -1631,7 +1631,7 @@ async def test_npm_packages_end_to_end_pinned_removal_uninstalls():
     assert not plans["h"][1].changed
     assert plans["h"][1].reason == "no packages to remove"
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ npm install -g react@18.2.0" in log
     assert "$ npm uninstall -g react" in log
     assert host.npm_packages == {"global": {}}
@@ -1668,7 +1668,7 @@ async def test_npm_packages_end_to_end_project_scope_with_manifest():
     # install the apply phase will not need.
     assert plans["h"][1].changed
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ cd /srv/app && npm install" in log
     # The scoped request re-materialized against the manifest's tree: nothing
     # left to install, so its shell never appears.

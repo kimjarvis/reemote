@@ -74,7 +74,7 @@ async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
         _plans, report, _hosts = await run(inventory, deploy)
         assert report is not None
         print("\n== Applied ==")
-        print(format_log(report))
+        print(format_log(report, show_commands=True))
         return report
     except (OSError, json.JSONDecodeError, InventoryError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
@@ -115,13 +115,13 @@ async def _execute_waves(
             return None
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== One-wave preview (read-only) ==")
-        print(report.tree())
+        print(report.tree(show_commands=True))
         if not apply_changes:
             print("\nPreview only; pass --apply to change the host.")
             return None
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Applied ==")
-        print(report.tree())
+        print(report.tree(show_commands=True))
         return report
     except (OSError, json.JSONDecodeError, InventoryError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)

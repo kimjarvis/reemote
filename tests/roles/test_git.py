@@ -435,7 +435,7 @@ def test_tree_snapshots():
         dry = await run_role(
             dry_inventory, make_hosts(dry_inventory), dry=True
         )
-        return first.tree(), converged.tree(), dry.tree()
+        return first.tree(show_commands=True), converged.tree(show_commands=True), dry.tree(show_commands=True)
 
     import asyncio
 

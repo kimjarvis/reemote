@@ -2310,7 +2310,7 @@ async def test_uv_tools_update_shell_end_to_end_skips_an_unconfigurable_shell():
     runtimes, plans = await run_prepare([host], shell_deploy)
     assert not plans["h"][0].changed
     report = await run_apply(runtimes, plans=plans)
-    assert "$ uv tool update-shell" not in format_log(report)
+    assert "$ uv tool update-shell" not in format_log(report, show_commands=True)
     assert host.os_env["PATH"] == "/bin"
     assert host.uv_shell_configured is False
     _runtimes, plans2 = await run_prepare([host], shell_deploy)
@@ -2767,7 +2767,7 @@ async def test_uv_packages_glob_pin_end_to_end_converges():
     report = await run_apply(runtimes2, plans=plans2)
     (entry,) = report.log
     assert entry.commands == (UvPipInstallCommand(packages=("six==1.16.*",)),)
-    assert "$ sudo uv pip install --no-progress 'six==1.16.*'" in format_log(report)
+    assert "$ sudo uv pip install --no-progress 'six==1.16.*'" in format_log(report, show_commands=True)
     assert other.uv_packages == {"six": "1.16.*"}
     _runtimes, plans3 = await run_prepare([other], glob_deploy)
     assert not plans3["h"][0].changed
@@ -2796,7 +2796,7 @@ async def test_uv_packages_end_to_end_install_then_noop():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (UvPipInstallCommand(packages=("six==1.16.0",)),)
-    assert "$ sudo uv pip install --no-progress six==1.16.0" in format_log(report)
+    assert "$ sudo uv pip install --no-progress six==1.16.0" in format_log(report, show_commands=True)
     assert host.uv_packages == {"six": "1.16.0"}
     _runtimes, plans2 = await run_prepare([host], install_deploy)
     assert not plans2["h"][0].changed
@@ -2821,7 +2821,7 @@ async def test_uv_packages_end_to_end_install_then_remove_cycle():
     assert plans["h"][0].changed
     assert not plans["h"][1].changed  # prepare reads pre-deployment state
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ uv pip install --no-progress six==1.16.0" in log
     assert "$ uv pip uninstall --no-progress six" in log
     assert host.uv_packages == {}
@@ -2838,7 +2838,7 @@ async def test_uv_venv_end_to_end_create_then_noop():
     runtimes, plans = await run_prepare([host], venv_deploy)
     assert plans["h"][0].changed
     report = await run_apply(runtimes, plans=plans)
-    assert "$ uv venv /srv/app/.venv" in format_log(report)
+    assert "$ uv venv /srv/app/.venv" in format_log(report, show_commands=True)
     assert host.uv_venvs == {"/srv/app/.venv"}
     _runtimes, plans2 = await run_prepare([host], venv_deploy)
     assert not plans2["h"][0].changed
@@ -2859,7 +2859,7 @@ async def test_uv_tools_update_shell_end_to_end_converges():
     runtimes, plans = await run_prepare([host], shell_deploy)
     assert plans["h"][0].changed
     report = await run_apply(runtimes, plans=plans)
-    assert "$ uv tool update-shell" in format_log(report)
+    assert "$ uv tool update-shell" in format_log(report, show_commands=True)
     _runtimes, plans2 = await run_prepare([host], shell_deploy)
     assert not plans2["h"][0].changed
     assert plans2["h"][0].reason == "/home/u/.local/bin is already on the PATH"
@@ -2876,7 +2876,7 @@ async def test_uv_tools_end_to_end_install_then_remove_cycle():
     host = SimulatedHost(name="h")
     runtimes, plans = await run_prepare([host], cycle_deploy)
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ uv tool install --no-progress ruff" in log
     assert "$ uv tool uninstall --no-progress ruff" in log
     assert host.uv_tools == {}
@@ -2955,7 +2955,7 @@ async def test_uv_packages_end_to_end_scopes_to_a_named_venv():
     report = await run_apply(runtimes, plans=plans)
     assert (
         "$ uv pip install --no-progress --python /srv/app/.venv six==1.16.0"
-        in format_log(report)
+        in format_log(report, show_commands=True)
     )
     _runtimes, plans2 = await run_prepare([host], scoped_deploy)
     assert not plans2["h"][0].changed
@@ -2979,6 +2979,6 @@ async def test_uv_tools_end_to_end_declare_an_isolated_environment():
     report = await run_apply(runtimes, plans=plans)
     assert (
         "$ uv tool install --no-progress --python 3.12 --with ansible-core "
-        "pyinfra==3.5.1" in format_log(report)
+        "pyinfra==3.5.1" in format_log(report, show_commands=True)
     )
     assert host.uv_tools["pyinfra"]["version"] == "3.5.1"

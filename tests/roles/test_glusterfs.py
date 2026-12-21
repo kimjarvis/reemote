@@ -272,7 +272,7 @@ async def test_one_checkpoint_two_waves():
         "CheckpointRequest"
     ]
     assert waves(report) == [0, 1]
-    assert "setup done → 1 host notified" in report.tree()
+    assert "setup done → 1 host notified" in report.tree(show_commands=True)
 
     ordered = [entry.name for entry in report.merged().log if entry.host == "ubuntu"]
     assert ordered == [
@@ -302,7 +302,7 @@ async def test_reinstall_removal_only_rides_the_pass_that_added_the_ppa():
 
     second = await run_role(inventory, hosts)
     assert not has_entry(second, REINSTALL_NAME)
-    assert "setup done → 0 hosts notified" in second.tree()
+    assert "setup done → 0 hosts notified" in second.tree(show_commands=True)
 
 
 async def test_ppa_use_false_skips_the_ppa_and_the_removal():
@@ -401,7 +401,7 @@ async def test_second_pass_changes_nothing():
     # The checkpoint still closes wave 0 (it is a read of the wave's real
     # outcomes), but the reinstall request is gone and the second wave carries
     # only no-change lines.
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_dry_preview_stops_at_the_setup_checkpoint():
@@ -422,7 +422,7 @@ async def test_dry_preview_stops_at_the_setup_checkpoint():
     assert host.apt_sources == []
     assert host.apt_update_stamp is None
     assert host.services == {}
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 # --- the variables model ------------------------------------------------------
@@ -458,7 +458,7 @@ async def test_inert_knobs_change_no_request():
     pinned_hosts = make_hosts(pinned)
     second = await run_role(pinned, pinned_hosts)
 
-    assert second.tree() == baseline.tree()
+    assert second.tree(show_commands=True) == baseline.tree(show_commands=True)
 
 
 def test_inventory_binds_the_prefixed_variables():
@@ -530,7 +530,7 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE

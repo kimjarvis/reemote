@@ -166,14 +166,14 @@ async def main(argv=None):
         return
     if args.apply:
         print("\n== Wave tree (apply phase) ==")
-        print(report.tree())
+        print(report.tree(show_commands=True))
         print(
             "== docker compose v2 ready (the role installed Docker CE and started "
             "the daemon) =="
         )
     else:
         print("\n== Wave tree (dry preview, parked at the first fact barrier) ==")
-        print(report.tree())
+        print(report.tree(show_commands=True))
         print("Preview only; pass --apply to install Docker on these hosts.")
 
 

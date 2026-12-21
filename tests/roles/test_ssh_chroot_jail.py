@@ -843,7 +843,7 @@ async def test_dry_preview_stops_at_the_device_listing():
 
     report = await run_role(inventory, hosts, dry=True)
 
-    assert "unknown until run" in report.tree()
+    assert "unknown until run" in report.tree(show_commands=True)
     # Wave 0 was planned and never applied: no package, no directory, no write.
     assert jail_dirs(ubuntu) == []
     assert ubuntu.apt_packages == {}

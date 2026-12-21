@@ -300,7 +300,7 @@ async def test_handler_only_rides_the_pass_that_changed_a_link():
 
     second = await run_role(inventory, hosts)
     assert not has_entry(second, RESTART_NAME)
-    assert RESTART_NAME not in second.tree()
+    assert RESTART_NAME not in second.tree(show_commands=True)
     assert waves(second) == [0]
 
 
@@ -333,7 +333,7 @@ async def test_restart_state_selects_the_handler_verb(restart_state, handler_nam
     report = await run_role(inventory, hosts)
 
     assert has_entry(report, handler_name)
-    assert handler_name in report.tree()
+    assert handler_name in report.tree(show_commands=True)
 
 
 # --- the variables -------------------------------------------------------------
@@ -403,7 +403,7 @@ async def test_second_pass_changes_nothing():
     assert changed_entries(second) == []
     # The checkpoint still closes wave 0 (it is a read of the wave's real
     # outcomes), but it names nobody and the handler wave disappears.
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_dry_preview_stops_at_the_checkpoint():
@@ -422,7 +422,7 @@ async def test_dry_preview_stops_at_the_checkpoint():
     assert report.merged().log == []
     assert host.links == {}
     assert host.link_stats == {}
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 # --- the variables model -------------------------------------------------------
@@ -496,7 +496,7 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE

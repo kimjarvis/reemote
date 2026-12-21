@@ -387,7 +387,12 @@ async def test_sub_deploy_meta_parameters_flow_into_plan_and_log():
     entry = report.log[0]
     assert entry.name == "httpd: Install httpd"
     assert entry.sudo is True
-    assert "$ sudo dnf install -y httpd" in format_log(report)
+    assert "$ sudo dnf install -y httpd" in format_log(
+        report, show_commands=True
+    )
+    hidden = format_log(report)
+    assert "$" not in hidden
+    assert "httpd: Install httpd" in hidden
 
 
 async def test_forced_elevation_with_opt_out_flows_into_the_log():
@@ -411,7 +416,7 @@ async def test_forced_elevation_with_opt_out_flows_into_the_log():
     assert by_name["explicit"].sudo is True
     assert by_name["opted-out"].sudo is False
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo dnf install -y curl" in log
     assert "$ sudo dnf install -y git" in log
     assert "$ dnf install -y vim" in log
@@ -437,5 +442,7 @@ async def test_doas_meta_parameter_flows_into_plan_and_log():
     assert entry.doas is True
     assert entry.sudo is False
     assert entry.su is False
-    assert "$ doas -n dnf install -y httpd" in format_log(report)
+    assert "$ doas -n dnf install -y httpd" in format_log(
+        report, show_commands=True
+    )
     assert hosts[0].packages == {"httpd": [""]}

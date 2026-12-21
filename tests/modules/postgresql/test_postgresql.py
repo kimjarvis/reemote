@@ -4018,7 +4018,7 @@ async def test_postgresql_role_end_to_end_create_then_noop():
     (entry,) = report.log
     assert entry.changed
     assert "app" in host.postgres_roles
-    assert "$ sudo psql -Ac 'CREATE ROLE \"app\"" in format_log(report)
+    assert "$ sudo psql -Ac 'CREATE ROLE \"app\"" in format_log(report, show_commands=True)
 
     _plans2, report2, _hosts2 = await run(
         [{"host": "h", "family": "Ubuntu", "connection": {}}], deploy, host_factory=factory

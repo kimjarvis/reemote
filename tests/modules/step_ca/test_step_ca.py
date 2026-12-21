@@ -666,7 +666,7 @@ async def test_end_to_end_dry_run_apply_and_repeat_noop():
     _, report, _ = await run(inventory, deploy, host_factory=lambda entry: host)
     assert report is not None
     assert await StepCaInitialized.process(host)
-    assert "$ sudo " in format_log(report)
+    assert "$ sudo " in format_log(report, show_commands=True)
 
     def configure(_host: Host) -> Generator[OperationRequest]:
         yield op(step_ca.configure_service, name="Service", sudo=True)

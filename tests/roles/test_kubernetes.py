@@ -530,8 +530,8 @@ async def test_converged_control_plane_collapses_to_six_barriers(fetches):
     # barrier-only.
     assert _request_waves(second) == {0, 2, 4}
     assert HANDLER_NAME not in host_log(second, "ubuntu")
-    assert first.tree().count("wave ") == 8
-    assert second.tree().count("wave ") == 6
+    assert first.tree(show_commands=True).count("wave ") == 8
+    assert second.tree(show_commands=True).count("wave ") == 6
 
 
 async def test_wave_orders_reproduce_the_task_order(fetches):
@@ -708,7 +708,7 @@ async def test_dry_preview_plans_setup_and_parks_at_the_probe(fetches):
     assert host.apt_packages == {}
     assert host.remote_files == {}
     assert host.ran_shells == []
-    assert "Add Kubernetes repository" in report.tree()
+    assert "Add Kubernetes repository" in report.tree(show_commands=True)
 
 
 # --- the gated branches ---------------------------------------------------------
@@ -840,7 +840,7 @@ async def test_node_second_pass_skips_the_join(fetches):
 
     second = await run_role(inventory, hosts)
     assert changed_names(second, "ubuntu") == []
-    assert NODE_JOIN_SHELL not in second.tree()
+    assert NODE_JOIN_SHELL not in second.tree(show_commands=True)
     assert [kind for _, kind in _barrier_shape(second)] == [
         ("act", "Check whether running inside docker"),
         ("checkpoint", "install done"),
@@ -1046,7 +1046,7 @@ async def test_composing_program_captures_the_outputs(fetches):
         join_command=JOIN_OUT.strip(), initialized=False
     )
     assert captured["web1"] == KubernetesOutputs()
-    assert "kubernetes" in report.tree()
+    assert "kubernetes" in report.tree(show_commands=True)
 
 
 # --- tree snapshots ------------------------------------------------------------
@@ -1342,14 +1342,14 @@ async def test_ubuntu_tree_snapshot(fetches):
     hosts = make_hosts(inventory)
 
     dry = await run_role(inventory, hosts, dry=True)
-    assert dry.tree() == UBUNTU_DRY_TREE
+    assert dry.tree(show_commands=True) == UBUNTU_DRY_TREE
 
     first = await run_role(inventory, hosts)
-    assert first.tree() == UBUNTU_FIRST_TREE
+    assert first.tree(show_commands=True) == UBUNTU_FIRST_TREE
 
     bridge(hosts["ubuntu"])
     second = await run_role(inventory, hosts)
-    assert second.tree() == UBUNTU_SECOND_TREE
+    assert second.tree(show_commands=True) == UBUNTU_SECOND_TREE
 
 
 async def test_redhat_tree_snapshot(fetches):
@@ -1363,15 +1363,15 @@ async def test_redhat_tree_snapshot(fetches):
     hosts = make_hosts(inventory, seed_redhat)
 
     dry = await run_role(inventory, hosts, dry=True)
-    assert dry.tree() == REDHAT_DRY_TREE
+    assert dry.tree(show_commands=True) == REDHAT_DRY_TREE
 
     first = await run_role(inventory, hosts)
-    assert first.tree() == REDHAT_FIRST_TREE
+    assert first.tree(show_commands=True) == REDHAT_FIRST_TREE
 
     bridge(hosts["rocky1"])
     bridge_keyid(hosts["rocky1"])
     second = await run_role(inventory, hosts)
-    assert second.tree() == REDHAT_SECOND_TREE
+    assert second.tree(show_commands=True) == REDHAT_SECOND_TREE
 
 
 async def test_node_tree_snapshot(fetches):
@@ -1380,4 +1380,4 @@ async def test_node_tree_snapshot(fetches):
     hosts = make_hosts(inventory)
 
     report = await run_role(inventory, hosts)
-    assert report.tree() == NODE_FIRST_TREE
+    assert report.tree(show_commands=True) == NODE_FIRST_TREE

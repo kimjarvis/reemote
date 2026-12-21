@@ -95,7 +95,7 @@ async def test_get_downloads_when_dest_is_empty(dest_stream):
         plans
     )
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp {REMOTE_SRC} -> <stream>" in log
 
 

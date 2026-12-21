@@ -349,7 +349,7 @@ async def test_ensure_twice_plan_and_apply_log():
     assert hosts[0].remote_files == {
         REMOTE_PATH: (block_text("please add this") + "before this\n").encode()
     }
-    assert f"$ scp <stream> -> {REMOTE_PATH}" in format_log(report)
+    assert f"$ scp <stream> -> {REMOTE_PATH}" in format_log(report, show_commands=True)
 
 
 async def test_removal_run_end_to_end():

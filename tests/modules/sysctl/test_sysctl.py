@@ -1212,7 +1212,7 @@ async def test_setting_runs_across_hosts_in_lockstep():
     assert "Tune swappiness" in format_plan(plans)
     assert report is not None
     assert [e.name for e in report.log] == ["Tune swappiness", "Tune swappiness"]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The transfer is unprivileged (no sudo); runtime/install/reload elevate.
     assert log.count(f"scp <sysctl conf> -> {_CONF_SPOOL}") == 2
     assert log.count("$ sudo sysctl -w vm.swappiness=10") == 2
@@ -1247,7 +1247,7 @@ async def test_conf_runs_across_hosts_and_the_reload_applies():
     plans, report, hosts = await run(INVENTORY, install_conf, host_factory=empty_factory)
     assert [p.changed for p in plans["web1"]] == [True]
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo sysctl -p /etc/sysctl.d/99-reemote.conf") == 2
     for host in hosts:
         assert host.remote_files[_DROPIN_PATH] == _CONF_CONTENT.encode()

@@ -650,7 +650,7 @@ async def test_dry_preview_stops_at_the_probe_barrier():
     assert host.ran_shells == []
     assert host.apt_packages == {}
     assert WG0_CONF not in host.remote_files
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     assert "Update apt cache" in tree
     assert "Ensure WireGuard is installed on Debian" in tree
 

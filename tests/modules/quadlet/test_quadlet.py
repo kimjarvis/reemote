@@ -911,7 +911,7 @@ async def test_quadlet_unit_end_to_end_plan_apply_and_noop():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.changed
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo sh -c 'mkdir -p /etc/containers/systemd" in log
     assert "$ sudo systemctl daemon-reload" in log
     assert host.quadlet_units["nginx.container"]["type"] == "container"

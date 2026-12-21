@@ -114,12 +114,12 @@ async def execute(inventory, deploy, *, apply_changes, needs_iptables=True):
         await preflight(inventory)
     preview, _ = await run_waves(inventory, deploy, dry=True)
     print("== Preview ==")
-    print(preview.tree())
+    print(preview.tree(show_commands=True))
     print("A wave preview stops at its first barrier; later work is unknown.")
     if not apply_changes:
         print("Preview only; pass --apply to change the hosts.")
         return None
     report, _ = await run_waves(inventory, deploy)
     print("== Applied ==")
-    print(report.tree())
+    print(report.tree(show_commands=True))
     return report

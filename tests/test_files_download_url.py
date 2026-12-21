@@ -323,7 +323,7 @@ async def test_download_binary_end_to_end_second_run_no_op(monkeypatch):
     assert host.file_stats[phar_dest]["mode"] == 755
     assert host.file_stats[phar_dest]["user"] == "root"
 
-    log = format_log(first)
+    log = format_log(first, show_commands=True)
     assert f"$ scp <files install> -> {phar_spool}" in log
     assert "$ sudo sh -c 'mkdir -p /usr/local/bin && cp" in log
     assert "chmod 755 " in log
@@ -462,7 +462,7 @@ async def test_download_end_to_end_plan_log_and_second_no_op(canned_fetch):
     # The fetched content landed at dest and the spool was cleaned up.
     assert hosts[0].remote_files == {DEST: DATA}
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <files install> -> {SPOOL}" in log
     assert "$ sudo sh -c 'mkdir -p /etc/yum.repos.d && cp" in log
 
@@ -549,5 +549,5 @@ async def test_download_with_owner_end_to_end(canned_fetch):
     assert hosts[0].file_stats[DEST]["group"] == "www"
     assert hosts[0].file_stats[DEST]["mode"] == 644
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"chown www:www {DEST}" in log

@@ -330,7 +330,7 @@ async def test_apply_run_plans_and_runs_the_elevated_sysctl():
     assert "will set sysctl fs.file-max to 100000" in format_plan(plans)
 
     assert report is not None
-    assert "$ sudo sysctl fs.file-max=100000" in format_log(report)
+    assert "$ sudo sysctl fs.file-max=100000" in format_log(report, show_commands=True)
     # The simulated StringCommand has no in-memory effect; the persist
     # file is untouched until run 3 installs the spool.
     assert hosts[0].sysctls[KEY] == 90000
@@ -356,7 +356,7 @@ async def test_spool_run_plan_and_apply_log():
     assert f"content {SPOOL_PATH} is absent" in format_plan(plans)
 
     assert report is not None
-    assert "$ scp <stream> -> /tmp/sysctl.conf" in format_log(report)
+    assert "$ scp <stream> -> /tmp/sysctl.conf" in format_log(report, show_commands=True)
     assert hosts[0].remote_files[SPOOL_PATH] == DESIRED.encode()
     # The root-owned original is untouched until run 3 installs the spool.
     assert hosts[0].remote_files[CONF_PATH] == CONF_CONTENT.encode()
@@ -369,7 +369,7 @@ async def test_full_recipe_spans_three_runs_and_closes_both_gates():
     )
     host = hosts[0]
     assert report is not None
-    assert "$ sudo sysctl fs.file-max=100000" in format_log(report)
+    assert "$ sudo sysctl fs.file-max=100000" in format_log(report, show_commands=True)
 
     # Run 2: the edit creates the writable spool file (unprivileged scp).
     _plans, _report, _hosts = await run(
@@ -384,7 +384,7 @@ async def test_full_recipe_spans_three_runs_and_closes_both_gates():
         INVENTORY, server_sysctl.install, host_factory=lambda entry: host
     )
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo rm -rf /etc/sysctl.conf" in log
     assert "$ sudo mv /tmp/sysctl.conf /etc" in log
     assert [entry.name for entry in report.log] == ["Install sysctl.conf"]

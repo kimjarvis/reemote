@@ -2234,7 +2234,7 @@ async def test_dnf_packages_allowerasing_flows_through_run_and_format_log():
         DnfInstallCommand(packages=("flatpak",), allowerasing=True),
     )
     assert host.packages == {"flatpak": [""]}
-    assert "$ sudo dnf install -y --allowerasing flatpak" in format_log(report)
+    assert "$ sudo dnf install -y --allowerasing flatpak" in format_log(report, show_commands=True)
 
 
 async def test_dnf_packages_extra_uninstall_args():
@@ -3659,7 +3659,7 @@ async def test_dnf_packages_glob_pin_end_to_end_converges():
     (entry2,) = report2.log
     assert entry2.changed
     assert entry2.commands == (DnfInstallCommand(packages=("nodejs=16.*",)),)
-    log = format_log(report2)
+    log = format_log(report2, show_commands=True)
     assert "sudo dnf install -y 'nodejs-16.*'" in log
 
     _plans3, report3, _hosts3 = await run(
@@ -3856,7 +3856,7 @@ async def test_dnf_options_flow_through_run_and_format_log():
         DnfInstallCommand(packages=("nginx",)),
     )
     assert host.packages == {"nginx": [""]}
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ dnf clean all" in log
     assert "$ dnf update -y" in log
     assert "$ dnf install -y nginx" in log
@@ -4157,7 +4157,7 @@ async def test_dnf_packages_virtual_provides_converge_through_run():
     assert not entry.changed
     assert entry.commands == ()
     assert host.packages == EL9_CLAMAV_PACKAGES
-    assert "$ dnf install" not in format_log(report)
+    assert "$ dnf install" not in format_log(report, show_commands=True)
 
 
 # --- dnf.repo operation (baseline parity) --------------------------------------
@@ -4384,7 +4384,7 @@ async def test_dnf_repo_end_to_end_write_then_noop():
     )
     assert host.remote_files[DOCKER_REPO_PATH] == DOCKER_REPO_CONTENT.encode()
     assert REPO_SPOOL not in host.remote_files  # install cleaned the spool
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ scp <repo file> -> {REPO_SPOOL}" in log
     assert "    $ sudo sh -c " in log
 
@@ -4901,7 +4901,7 @@ async def test_dnf_cache_ops_after_repo_write_in_one_deploy():
     assert makecache_entry.changed
     assert makecache_entry.commands == (DnfMakecacheCommand(repos=("DockerCE",)),)
     assert host.remote_files[DOCKER_REPO_PATH] == DOCKER_REPO_CONTENT.encode()
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "    $ sudo dnf clean metadata '--disablerepo=*' --enablerepo=DockerCE" in log
     assert "    $ sudo dnf -y makecache '--disablerepo=*' --enablerepo=DockerCE" in log
 
@@ -5069,7 +5069,7 @@ async def test_dnf_rpm_end_to_end_install_then_noop():
     assert entry.changed
     assert entry.commands == (RpmInstallCommand(src=RPM_FILE_PATH),)
     assert host.rpm_packages == {RPM_FILE_NAME: RPM_FILE_VERSION}
-    assert f"sudo rpm -i {RPM_FILE_PATH}" in format_log(report)
+    assert f"sudo rpm -i {RPM_FILE_PATH}" in format_log(report, show_commands=True)
 
     _plans2, report2, _hosts2 = await run(
         [{"host": "h", "family": "RedHat", "connection": {}}], rpm_deploy, host_factory=factory
@@ -5520,7 +5520,7 @@ async def test_dnf_key_end_to_end_imports_over_run():
     )
     assert host.imported_keys == {GPG_KEY_BYTES}
     assert KEY_SPOOL not in host.remote_files
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ scp <stream> -> {KEY_SPOOL}" in log
     assert "    $ sudo sh -c " in log
 
@@ -5761,7 +5761,7 @@ async def test_dnf_key_remove_end_to_end_over_run():
     assert host.rpm_gpg_keys == []
     # In the prepare phase nothing is sent, so both requests plan as changes.
     assert all(planned.changed for planned in plans["h"])
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "    $ sudo rpm -e gpg-pubkey-4172a230-53a0b1c2" in log
 
 
@@ -6123,7 +6123,7 @@ async def test_dnf_module_end_to_end_enable_then_noop():
     )
     assert host.enabled_modules == {MODULE_NAME: MODULE_STREAM}
     assert (
-        f"sudo dnf module enable -y {MODULE_NAME}:{MODULE_STREAM}" in format_log(report)
+        f"sudo dnf module enable -y {MODULE_NAME}:{MODULE_STREAM}" in format_log(report, show_commands=True)
     )
 
     _plans2, report2, _hosts2 = await run(
@@ -6460,7 +6460,7 @@ async def test_dnf_group_end_to_end_install_then_noop():
     assert host.installed_groups == {GROUP_NAME}
     assert (
         "sudo dnf group install -y --setopt=group_package_types=mandatory "
-        f"'{GROUP_NAME}'" in format_log(report)
+        f"'{GROUP_NAME}'" in format_log(report, show_commands=True)
     )
 
     _plans2, report2, _hosts2 = await run(
@@ -6547,7 +6547,7 @@ async def test_dnf_group_end_to_end_remove_drops_group_packages():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (DnfGroupRemoveCommand(group=GROUP_NAME),)
-    assert f"sudo dnf group remove -y '{GROUP_NAME}'" in format_log(report)
+    assert f"sudo dnf group remove -y '{GROUP_NAME}'" in format_log(report, show_commands=True)
     assert host.installed_groups == set()
     assert await DnfPackages.process(host) == [{"name": "bash", "versions": ["5.1.8"]}]
 
@@ -6590,7 +6590,7 @@ async def test_dnf_group_end_to_end_mark_remove_keeps_group_packages():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (DnfGroupMarkRemoveCommand(group=GROUP_NAME),)
-    assert f"sudo dnf group mark remove -y '{GROUP_NAME}'" in format_log(report)
+    assert f"sudo dnf group mark remove -y '{GROUP_NAME}'" in format_log(report, show_commands=True)
     assert host.installed_groups == set()
     assert await DnfPackages.process(host) == [
         {"name": "bash", "versions": ["5.1.8"]},
@@ -6667,7 +6667,7 @@ async def test_dnf_update_end_to_end_over_run():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (DnfUpdateCommand(),)
-    assert "$ sudo dnf update -y" in format_log(report)
+    assert "$ sudo dnf update -y" in format_log(report, show_commands=True)
 
 
 async def test_dnf_update_dry_run_plans_without_sending():
@@ -6901,7 +6901,7 @@ async def test_sudo_flag_flows_into_the_apply_log():
     # The simulated seam ignores privilege (nginx is still installed), but the
     # rendered log shows the elevated shell that would go over SSH.
     assert _hosts[0].packages == {"nginx": [""]}
-    assert "sudo dnf install -y nginx" in format_log(report)
+    assert "sudo dnf install -y nginx" in format_log(report, show_commands=True)
 
 
 async def test_sudo_user_from_privilege_flows_into_the_apply_log():
@@ -6918,7 +6918,7 @@ async def test_sudo_user_from_privilege_flows_into_the_apply_log():
     )
     (entry,) = report.log
     assert entry.sudo_user == "deploy"
-    assert "sudo -u deploy dnf install -y nginx" in format_log(report)
+    assert "sudo -u deploy dnf install -y nginx" in format_log(report, show_commands=True)
 
 
 async def test_sudo_password_never_appears_in_the_apply_log():
@@ -6940,7 +6940,7 @@ async def test_sudo_password_never_appears_in_the_apply_log():
         sudo_deploy,
         host_factory=SimulatedHost.from_inventory,
     )
-    rendered = format_log(report)
+    rendered = format_log(report, show_commands=True)
     assert "s3cr3t" not in rendered
     assert "sudo -u deploy dnf install -y nginx" in rendered
 
@@ -6960,7 +6960,7 @@ async def test_su_user_from_privilege_flows_into_the_apply_log():
     (entry,) = report.log
     assert entry.su is True
     assert entry.su_user == "deploy"
-    assert "su deploy -c 'dnf install -y nginx'" in format_log(report)
+    assert "su deploy -c 'dnf install -y nginx'" in format_log(report, show_commands=True)
 
 
 async def test_su_password_never_appears_in_the_apply_log():
@@ -6979,7 +6979,7 @@ async def test_su_password_never_appears_in_the_apply_log():
         su_deploy,
         host_factory=SimulatedHost.from_inventory,
     )
-    rendered = format_log(report)
+    rendered = format_log(report, show_commands=True)
     assert "s3cr3t" not in rendered
     assert "su deploy -c 'dnf install -y nginx'" in rendered
 

@@ -1805,7 +1805,7 @@ async def test_gem_packages_end_to_end_install_then_noop():
     assert host.gem_packages == {}  # a dry run sends nothing
 
     _plans, report, _hosts = await run(INVENTORY, install_deploy, host_factory=factory)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert (
         "$ sudo gem install --norc --no-user-install --no-document rails:7.1.0 rspec"
         in log
@@ -1815,7 +1815,7 @@ async def test_gem_packages_end_to_end_install_then_noop():
     plans2, report2, _hosts = await run(INVENTORY, install_deploy, host_factory=factory)
     assert not plans2["h"][0].changed
     assert plans2["h"][0].reason == "all packages present"
-    log2 = format_log(report2)
+    log2 = format_log(report2, show_commands=True)
     assert "[no change: all packages present]" in log2
     assert "$ " not in log2
 
@@ -1837,7 +1837,7 @@ async def test_gem_packages_end_to_end_removal_cycle():
     assert not plans["h"][1].changed
     assert plans["h"][1].reason == "no packages to remove"
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ gem install --norc --no-user-install --no-document rails" in log
     assert "$ gem uninstall --norc --no-user-install -a -x -I rails" in log
     assert host.gem_packages == {"system": {}}

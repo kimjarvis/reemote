@@ -2220,7 +2220,7 @@ async def test_boolean_end_to_end_change_then_noop():
             boolean="httpd_can_network_connect", value="on", persistent=True
         ),
     )
-    assert "$ sudo setsebool -P httpd_can_network_connect on" in format_log(report)
+    assert "$ sudo setsebool -P httpd_can_network_connect on" in format_log(report, show_commands=True)
     assert host.selinux_booleans == {"httpd_can_network_connect": True}
     _runtimes, plans2 = await run_prepare([host], boolean_deploy)
     assert not plans2["h"][0].changed
@@ -2242,7 +2242,7 @@ async def test_mode_end_to_end_switch_then_noop():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.commands == (SetenforceCommand(mode="permissive"),)
-    assert "$ sudo setenforce 0" in format_log(report)
+    assert "$ sudo setenforce 0" in format_log(report, show_commands=True)
     assert host.selinux_mode == ModeInfo(
         mode="permissive", config_mode="enforcing", policy="targeted"
     )
@@ -2273,7 +2273,7 @@ async def test_port_end_to_end_add_then_noop():
     assert entry.commands == (
         SemanagePortCommand(protocol="tcp", port=8080, se_type="http_port_t"),
     )
-    assert "$ sudo semanage port -a -t http_port_t -p tcp 8080" in format_log(report)
+    assert "$ sudo semanage port -a -t http_port_t -p tcp 8080" in format_log(report, show_commands=True)
     assert host.selinux_ports == {"tcp": {8080: "http_port_t"}}
     _runtimes, plans2 = await run_prepare([host], port_deploy)
     assert not plans2["h"][0].changed
@@ -2301,7 +2301,7 @@ async def test_login_end_to_end_map_then_noop():
     assert entry.commands == (
         SemanageLoginCommand(login="deploy", seuser="staff_u", mls_range="s0"),
     )
-    assert "$ sudo semanage login -a -s staff_u -r s0 deploy" in format_log(report)
+    assert "$ sudo semanage login -a -s staff_u -r s0 deploy" in format_log(report, show_commands=True)
     assert host.selinux_logins == {
         "deploy": SeLogin(seuser="staff_u", mls_range="s0", service="*")
     }
@@ -2333,7 +2333,7 @@ async def test_module_end_to_end_install_then_disable_then_noop():
     assert entry.commands == (
         SemoduleInstallCommand(source="/root/myhttpd.pp", priority=400),
     )
-    assert "$ sudo semodule -X 400 -i /root/myhttpd.pp" in format_log(report)
+    assert "$ sudo semodule -X 400 -i /root/myhttpd.pp" in format_log(report, show_commands=True)
     assert host.selinux_modules == [
         Module(name="myhttpd", priority=400, format="pp", enabled=True)
     ]
@@ -2388,7 +2388,7 @@ async def test_mapping_then_restorecon_end_to_end_composition():
     assert plans["h"][1].changed
     report = await run_apply(runtimes, plans=plans)
     assert len(report.log) == 2
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo semanage fcontext -a -t httpd_sys_content_t '/web(/.*)?'" in log
     assert "$ sudo restorecon -R /web" in log
     assert host.selinux_file_contexts["/web/index.html"] == _mapping_context(
@@ -2421,7 +2421,7 @@ async def test_permissive_domain_end_to_end_add_then_noop():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.commands == (SemanagePermissiveCommand(domain="cupsd_t", present=True),)
-    assert "$ sudo semanage permissive -a cupsd_t" in format_log(report)
+    assert "$ sudo semanage permissive -a cupsd_t" in format_log(report, show_commands=True)
     assert host.selinux_permissive_domains == ["cupsd_t"]
     _runtimes, plans2 = await run_prepare([host], permissive_deploy)
     assert not plans2["h"][0].changed
@@ -2441,7 +2441,7 @@ async def test_autorelabel_end_to_end_flag_then_noop():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.commands == (AutorelabelCommand(),)
-    assert "$ sudo touch /.autorelabel" in format_log(report)
+    assert "$ sudo touch /.autorelabel" in format_log(report, show_commands=True)
     assert AUTORELABEL_PATH in host.existing_files
     _runtimes, plans2 = await run_prepare([host], relabel_deploy)
     assert not plans2["h"][0].changed
@@ -2965,7 +2965,7 @@ async def test_config_end_to_end_change_then_noop():
         ),
         SelinuxConfigInstallCommand(spool=spool, dest=CONFIG_PATH),
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <selinux config> -> {spool}" in log
     assert "$ sudo sh -c" in log
     assert host.remote_files[CONFIG_PATH] == entry.commands[0].content.encode()

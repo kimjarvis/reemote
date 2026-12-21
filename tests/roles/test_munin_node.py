@@ -1391,10 +1391,10 @@ async def test_tree_snapshot():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_dry_preview_tree():
@@ -1402,7 +1402,7 @@ async def test_dry_preview_tree():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts, dry=True)
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 async def test_rich_tree_snapshot(canned_fetch):
@@ -1415,7 +1415,7 @@ async def test_rich_tree_snapshot(canned_fetch):
     inventory = make_inventory(**RICH)
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == RICH_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == RICH_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == RICH_CONVERGED_TREE
+    assert second.tree(show_commands=True) == RICH_CONVERGED_TREE

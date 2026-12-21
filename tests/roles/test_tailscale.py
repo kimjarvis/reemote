@@ -367,7 +367,7 @@ async def test_dry_preview_applies_nothing():
     assert host.apt_packages == {}
     assert host.services == {}
     assert host.elevated_tailscale_status["backend_state"] == "Stopped"
-    assert "barrier: LinuxDistribution → unknown until run" in report.tree()
+    assert "barrier: LinuxDistribution → unknown until run" in report.tree(show_commands=True)
 
 
 # --- fail-fast: a connect with no auth key raises before any request ----------
@@ -400,7 +400,7 @@ async def test_wave_tree_and_secret_never_logged():
     inventory = make_inventory(family="Ubuntu", auth_key=AUTH_KEY)
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    tree = first.tree()
+    tree = first.tree(show_commands=True)
 
     assert "  wave 0\n" in tree and "  wave 1\n" in tree
     assert "  wave 2\n" not in tree  # no third wave: one barrier, one request wave
@@ -411,7 +411,7 @@ async def test_wave_tree_and_secret_never_logged():
     assert "[changed:" in tree
 
     second = await run_role(inventory, hosts)
-    assert "[changed:" not in second.tree()
+    assert "[changed:" not in second.tree(show_commands=True)
 
 
 # --- the pure half, unit-tested directly --------------------------------------

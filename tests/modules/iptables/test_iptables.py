@@ -2936,7 +2936,7 @@ async def test_rule_end_to_end_add_then_noop():
     (entry,) = report.log
     assert entry.changed
     assert "$ sudo iptables -t filter -A INPUT -p tcp --dport 22 -j ACCEPT" in format_log(
-        report
+        report, show_commands=True
     )
     assert host.iptables_rules["filter"][0]["jump"] == "ACCEPT"
     _runtimes, plans2 = await run_prepare([host], ssh_deploy)
@@ -2976,7 +2976,7 @@ async def test_rule_end_to_end_wait_true_add_then_noop():
     )
     assert (
         "$ sudo iptables -t filter -A INPUT -w -p tcp --dport 22 -j ACCEPT"
-        in format_log(report)
+        in format_log(report, show_commands=True)
     )
     assert host.iptables_rules["filter"][0]["jump"] == "ACCEPT"
     _runtimes, plans2 = await run_prepare([host], ssh_deploy)
@@ -3010,7 +3010,7 @@ async def test_firewall_composition_end_to_end():
     assert [p.changed for p in plans["h"]] == [True, True, True]
     report = await run_apply(runtimes, plans=plans)
     assert len(report.log) == 3
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo iptables -t filter -N LOG_DROP" in log
     assert (
         "$ sudo iptables -t filter -A LOG_DROP -m limit --limit 10/min "
@@ -3055,7 +3055,7 @@ async def test_restore_end_to_end_bulk_recipe():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.commands == (IptablesRestoreCommand(path="/tmp/rules.v4"),)
-    assert "$ sudo sh -c 'iptables-restore < /tmp/rules.v4'" in format_log(report)
+    assert "$ sudo sh -c 'iptables-restore < /tmp/rules.v4'" in format_log(report, show_commands=True)
     assert host.iptables_chains["filter"]["INPUT"] == "DROP"
     assert len(host.iptables_rules["filter"]) == 1
     _runtimes, plans2 = await run_prepare([host], bulk_deploy)
@@ -3095,7 +3095,7 @@ async def test_restore_end_to_end_wait_true_restore_then_noop():
     assert entry.commands == (
         IptablesRestoreCommand(path="/tmp/rules.v4", wait=True),
     )
-    assert "$ sudo sh -c 'iptables-restore -w < /tmp/rules.v4'" in format_log(report)
+    assert "$ sudo sh -c 'iptables-restore -w < /tmp/rules.v4'" in format_log(report, show_commands=True)
     assert host.iptables_chains["filter"]["INPUT"] == "DROP"
     assert len(host.iptables_rules["filter"]) == 1
     _runtimes, plans2 = await run_prepare([host], bulk_deploy)
@@ -3122,7 +3122,7 @@ async def test_ipset_end_to_end_create_then_noop():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert len(entry.commands) == 3
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo ipset create blacklist hash:ip -exist" in log
     assert "$ sudo ipset add blacklist 10.0.0.5 -exist" in log
     assert host.ipsets["blacklist"]["members"] == ["10.0.0.5", "192.168.100.5"]

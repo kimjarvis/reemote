@@ -381,7 +381,7 @@ async def test_bare_defaults_emit_no_records():
     report = await run_role(inventory, hosts)
 
     assert report.records == []
-    assert report.tree() == ""
+    assert report.tree(show_commands=True) == ""
     assert hosts["ubuntu"].ran_shells == []
 
 
@@ -498,11 +498,11 @@ async def test_second_pass_changes_nothing_but_reruns_the_command():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == UBUNTU_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == UBUNTU_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert second.tree() == UBUNTU_CONVERGED_TREE
+    assert second.tree(show_commands=True) == UBUNTU_CONVERGED_TREE
     assert all(isinstance(b, ActionRequest) for b in barriers(second))
 
 
@@ -517,7 +517,7 @@ async def test_dry_preview_parks_at_the_first_action_barrier():
     host = hosts["ubuntu"]
     report = await run_role(inventory, hosts, dry=True)
 
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
     assert host.apt_packages == {}
     assert host.ran_shells == []
     assert barrier_names(report) == [REDIS_BARRIER]
@@ -625,7 +625,7 @@ async def test_composing_role_captures_no_outputs():
     report, _hosts = await run_waves(inventory, parent, host_factory=factory)
 
     assert captured == {"ubuntu": None, "web1": None}
-    assert "php_pecl" in report.tree()
+    assert "php_pecl" in report.tree(show_commands=True)
     assert entry_named(report, INSTALL_NAME).changed
 
 
@@ -671,12 +671,12 @@ async def test_tree_snapshot_both_families():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == UBUNTU_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == UBUNTU_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == UBUNTU_CONVERGED_TREE
+    assert second.tree(show_commands=True) == UBUNTU_CONVERGED_TREE
 
     inventory = make_redhat_inventory()
     hosts = make_redhat_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == ROCKY_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == ROCKY_FIRST_PASS_TREE

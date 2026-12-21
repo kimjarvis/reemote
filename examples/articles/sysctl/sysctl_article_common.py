@@ -87,5 +87,5 @@ async def execute(inventory, deploy, *, apply_changes):
     _, report, _ = await run(inventory, deploy)
     assert report is not None
     print("== Applied ==")
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
     return report

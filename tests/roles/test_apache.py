@@ -516,7 +516,7 @@ async def test_only_a_changed_notifying_request_queues_the_handler():
     assert entry_named(report, "Set Apache ports.conf mode").changed
     assert host.file_stats[PORTS_CONF]["mode"] == 644
     assert entry_named(report, HANDLER_NAME).changed
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
 
     third = await run_role(inventory, hosts)
     assert changed_entries(third) == []
@@ -541,7 +541,7 @@ async def test_converged_host_gets_no_handler_record():
     ]
     assert waves(second) == [0, 1]
     assert [e.name for e in second.merged().log if e.name.endswith("(handler)")] == []
-    assert "configure done → 0 hosts notified" in second.tree()
+    assert "configure done → 0 hosts notified" in second.tree(show_commands=True)
 
 
 # --- convergence --------------------------------------------------------------
@@ -555,7 +555,7 @@ async def test_second_pass_changes_nothing():
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
     # The probe still runs once per pass: a barrier is a real read, not a cached
     # plan value from the first pass.
     assert hosts["ubuntu"].ran_shells == [PROBE, PROBE]
@@ -581,7 +581,7 @@ async def test_dry_preview_stops_at_the_probe_barrier():
     assert VHOSTS_FILE not in host.remote_files
     assert DEFAULT_VHOST_LINK in host.links
     assert host.services == {}
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 # --- the SSL branch -----------------------------------------------------------
@@ -837,7 +837,7 @@ async def test_inert_variables_still_bind():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert report.tree() == FIRST_PASS_TREE
+    assert report.tree(show_commands=True) == FIRST_PASS_TREE
 
 
 # --- the RedHat family --------------------------------------------------------
@@ -1464,7 +1464,7 @@ async def test_composing_role_captures_the_outputs():
     assert captured["web1"] == ApacheOutputs(version="")
     assert captured["ubuntu"].service == "apache2"
     # The scope label reaches the report tree, the log names do not change.
-    assert "apache" in report.tree()
+    assert "apache" in report.tree(show_commands=True)
     assert entry_named(report, HANDLER_NAME).changed
 
 
@@ -1544,10 +1544,10 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 # Pinned from a real simulated RedHat run, same convention as the trees above:
@@ -1618,7 +1618,7 @@ async def test_redhat_tree_snapshot():
     hosts = make_redhat_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == RH_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == RH_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == RH_CONVERGED_TREE
+    assert second.tree(show_commands=True) == RH_CONVERGED_TREE

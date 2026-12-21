@@ -413,8 +413,8 @@ async def test_two_checkpoints_three_changed_hosts_reads():
     ]
     # The setup checkpoint named the host (the PPA changed); the configure
     # checkpoint named it too (config files changed).
-    assert "setup done → 1 host notified" in report.tree()
-    assert "configure done → 1 host notified" in report.tree()
+    assert "setup done → 1 host notified" in report.tree(show_commands=True)
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
 
 
 async def test_the_cpu_fact_closes_the_install_wave():
@@ -462,7 +462,7 @@ async def test_validate_hook_guards_the_config_install():
         "nginx -t -c {spool}"
     )
     # The validator runs against the spool before the elevated install lands it.
-    assert f"sudo nginx -t -c {CONF_SPOOL}" in report.tree()
+    assert f"sudo nginx -t -c {CONF_SPOOL}" in report.tree(show_commands=True)
 
 
 # --- the family guard ---------------------------------------------------------
@@ -506,7 +506,7 @@ async def test_reinstall_removal_only_rides_the_pass_that_added_the_ppa():
 
     second = await run_role(inventory, hosts)
     assert not has_entry(second, REINSTALL_NAME)
-    assert "setup done → 0 hosts notified" in second.tree()
+    assert "setup done → 0 hosts notified" in second.tree(show_commands=True)
 
 
 async def test_default_path_skips_the_ppa_and_the_restart_handler():
@@ -586,7 +586,7 @@ async def test_second_pass_changes_nothing():
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
     # The handler wave disappears entirely: no notified host, no request, no wave.
     assert waves(second) == [0, 1, 2]
     assert [
@@ -615,7 +615,7 @@ async def test_dry_preview_stops_at_the_setup_checkpoint():
     assert EXAMPLE_VHOST not in host.remote_files
     assert DEFAULT_VHOST in host.links
     assert host.services == {}
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 # --- the validate abort -------------------------------------------------------
@@ -872,7 +872,7 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE

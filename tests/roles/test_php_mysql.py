@@ -396,7 +396,7 @@ async def test_redhat_enablerepo_becomes_dnf_enable_repos():
     report = await run_role(inventory, hosts)
 
     assert request_kwargs(report, INSTALL_REDHAT)["enable_repos"] == ("remi", "epel")
-    assert "--enablerepo=remi --enablerepo=epel" in report.tree()
+    assert "--enablerepo=remi --enablerepo=epel" in report.tree(show_commands=True)
 
 
 async def test_enablerepo_is_inert_on_ubuntu():
@@ -406,7 +406,7 @@ async def test_enablerepo_is_inert_on_ubuntu():
     report = await run_role(inventory, hosts)
 
     assert "enable_repos" not in request_kwargs(report, INSTALL_DEBIAN)
-    assert "remi" not in report.tree()
+    assert "remi" not in report.tree(show_commands=True)
 
 
 async def test_redhat_second_pass_changes_nothing():
@@ -418,7 +418,7 @@ async def test_redhat_second_pass_changes_nothing():
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert second.tree() == RH_CONVERGED_TREE
+    assert second.tree(show_commands=True) == RH_CONVERGED_TREE
 
 
 # --- the handler gates --------------------------------------------------------
@@ -493,11 +493,11 @@ async def test_only_a_changed_notifying_request_queues_the_handlers():
 
     report = await run_role(inventory, hosts)
     assert entry_named(report, INSTALL_DEBIAN).changed
-    assert "install done → 1 host notified" in report.tree()
+    assert "install done → 1 host notified" in report.tree(show_commands=True)
 
     third = await run_role(inventory, hosts)
     assert changed_entries(third) == []
-    assert "install done → 0 hosts notified" in third.tree()
+    assert "install done → 0 hosts notified" in third.tree(show_commands=True)
 
 
 async def test_converged_host_gets_no_handler_record():
@@ -532,7 +532,7 @@ async def test_second_pass_changes_nothing():
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
     # The distribution barrier is a real read on every pass, not a cached plan.
     assert [type(b).__name__ for b in barriers(second)] == [
         "FactRequest",
@@ -556,7 +556,7 @@ async def test_dry_preview_stops_at_the_distribution_barrier():
     assert report.merged().log == []
     assert host.apt_packages == {}
     assert host.services == {}
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 # --- the variables model ------------------------------------------------------
@@ -636,7 +636,7 @@ async def test_composing_role_captures_no_outputs():
 
     assert captured == {"ubuntu": None, "web1": None}
     # The scope label reaches the report tree, the log names do not change.
-    assert "php_mysql" in report.tree()
+    assert "php_mysql" in report.tree(show_commands=True)
     assert entry_named(report, WEBSERVER_HANDLER).changed
 
 
@@ -696,15 +696,15 @@ async def test_tree_snapshot():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
     inventory = make_redhat_inventory()
     hosts = make_redhat_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == RH_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == RH_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == RH_CONVERGED_TREE
+    assert second.tree(show_commands=True) == RH_CONVERGED_TREE

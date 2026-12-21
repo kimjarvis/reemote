@@ -695,7 +695,7 @@ async def test_second_pass_changes_nothing_fetches_nothing(canned_fetch):
         PROBE_NAME,
         CREATE_NAME,
     ]
-    assert "0 hosts notified" in second.tree()
+    assert "0 hosts notified" in second.tree(show_commands=True)
     assert HANDLER_NAME not in {entry.name for entry in second.merged().log}
 
 
@@ -713,7 +713,7 @@ async def test_existing_core_skips_the_directory_and_create_chain(canned_fetch):
 
     report = await run_role(inventory, hosts)
 
-    assert DIR_NAME not in report.tree()
+    assert DIR_NAME not in report.tree(show_commands=True)
     assert CREATE_NAME not in barrier_names(report)
     assert f"{plan.home}/data/collection1" not in host.directory_stats
     assert host.ran_shells[-1] == rm_shell(plan)
@@ -750,8 +750,8 @@ async def test_redhat_first_pass_runs_the_wrapper_and_workaround(canned_fetch):
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert STOP_NAME not in second.tree()
-    assert RELOAD_NAME not in second.tree()
+    assert STOP_NAME not in second.tree(show_commands=True)
+    assert RELOAD_NAME not in second.tree(show_commands=True)
 
 
 async def test_rhel8_takes_the_pre_nine_wrapper_pair(canned_fetch):
@@ -782,8 +782,8 @@ async def test_create_user_false_skips_the_accounts():
 
     report = await run_role(inventory, hosts)
 
-    assert GROUP_NAME not in report.tree()
-    assert USER_NAME not in report.tree()
+    assert GROUP_NAME not in report.tree(show_commands=True)
+    assert USER_NAME not in report.tree(show_commands=True)
     assert hosts["ubuntu"].os_groups == []
 
 
@@ -793,7 +793,7 @@ async def test_service_manage_false_skips_the_service_request():
 
     report = await run_role(inventory, hosts)
 
-    assert SERVICE_NAME not in report.tree()
+    assert SERVICE_NAME not in report.tree(show_commands=True)
     # The restart handler still *starts* the service on the changed pass, but
     # nothing enables it on boot -- that was the skipped request's job.
     assert hosts["ubuntu"].enabled_services == set()
@@ -806,7 +806,7 @@ async def test_restart_handler_enabled_false_never_restarts(canned_fetch):
 
     report = await run_role(inventory, hosts)
 
-    assert HANDLER_NAME not in report.tree()
+    assert HANDLER_NAME not in report.tree(show_commands=True)
 
 
 async def test_empty_cores_skip_the_probe_whole():
@@ -829,7 +829,7 @@ async def test_remove_cruft_adds_the_two_declarative_removals():
     report = await run_role(inventory, hosts)
 
     for name in CRUFT_NAMES:
-        assert name in report.tree()
+        assert name in report.tree(show_commands=True)
     assert request_kwargs(report, CRUFT_NAMES[0])["path"] == "/opt/solr/docs"
     assert request_kwargs(report, CRUFT_NAMES[1])["path"] == "/opt/solr/example"
     assert request_kwargs(report, CRUFT_NAMES[0])["present"] is False
@@ -929,7 +929,7 @@ async def test_dry_preview_parks_on_the_distribution_read():
     assert host.apt_packages == {}
     assert host.ran_shells == []
     assert barrier_names(report) == ["LinuxDistribution"]
-    assert "unknown until run" in report.tree()
+    assert "unknown until run" in report.tree(show_commands=True)
 
 
 # --- tree snapshots (captured from a real probe run, never hand-written) ------
@@ -1076,7 +1076,7 @@ async def test_ubuntu_first_tree_snapshot(canned_fetch):
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert report.tree() == UBUNTU_FIRST_TREE
+    assert report.tree(show_commands=True) == UBUNTU_FIRST_TREE
 
 
 async def test_ubuntu_converged_tree_snapshot(canned_fetch):
@@ -1092,7 +1092,7 @@ async def test_ubuntu_converged_tree_snapshot(canned_fetch):
     await run_role(inventory, hosts)
     second = await run_role(inventory, hosts)
 
-    assert second.tree() == UBUNTU_SECOND_TREE
+    assert second.tree(show_commands=True) == UBUNTU_SECOND_TREE
 
 
 async def test_ubuntu_dry_tree_snapshot():
@@ -1101,7 +1101,7 @@ async def test_ubuntu_dry_tree_snapshot():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts, dry=True)
 
-    assert report.tree() == UBUNTU_DRY_TREE
+    assert report.tree(show_commands=True) == UBUNTU_DRY_TREE
 
 
 async def test_redhat_first_tree_snapshot(canned_fetch):
@@ -1110,4 +1110,4 @@ async def test_redhat_first_tree_snapshot(canned_fetch):
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert report.tree() == REDHAT_FIRST_TREE
+    assert report.tree(show_commands=True) == REDHAT_FIRST_TREE

@@ -428,7 +428,7 @@ async def test_dry_preview_fetches_nothing_and_applies_nothing(canned_fetch, rpm
     assert host.existing_files == set()
     assert host.rpm_packages == {}
     assert host.rpm_gpg_keys == []
-    assert "barrier: LinuxDistribution \u2192 unknown until run" in report.tree()
+    assert "barrier: LinuxDistribution \u2192 unknown until run" in report.tree(show_commands=True)
 
 
 # --- the keyid gate --------------------------------------------------------------
@@ -620,7 +620,7 @@ async def test_tree_snapshot(canned_fetch, rpm_payload):
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE

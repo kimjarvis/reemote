@@ -1883,7 +1883,7 @@ async def test_port_end_to_end_add_then_noop():
             zone="public", kind="port", value="8080/tcp", permanent=False
         ),
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo firewall-cmd --permanent --zone=public --add-port=8080/tcp" in log
     assert "$ sudo firewall-cmd --zone=public --add-port=8080/tcp" in log
     assert host.firewalld_permanent_zones["public"]["ports"] == ["8080/tcp"]
@@ -1915,7 +1915,7 @@ async def test_zone_boolean_end_to_end_change_then_noop(
         descriptor(zone="public", enabled=True, permanent=True),
         descriptor(zone="public", enabled=True, permanent=False),
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ sudo firewall-cmd --permanent --zone=public {flag}" in log
     assert f"$ sudo firewall-cmd --zone=public {flag}" in log
     assert host.firewalld_permanent_zones["public"][field] is True
@@ -1948,7 +1948,7 @@ async def test_zone_then_reload_composition():
     assert plans["h"][0].changed
     assert plans["h"][1].changed
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo firewall-cmd --permanent --new-zone=dmz" in log
     assert "$ sudo firewall-cmd --permanent --zone=dmz --set-target=DROP" in log
     assert "$ sudo firewall-cmd --reload" in log
@@ -2012,7 +2012,7 @@ async def test_membership_runs_across_hosts_in_lockstep():
         "web2: Enable http              [changed: service http will be added to zone public (permanent); service http will be added to zone public (runtime)]",
     ]
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo firewall-cmd --permanent --zone=public --add-service=http") == 2
     assert log.count("$ sudo firewall-cmd --zone=public --add-service=http") == 2
     for host in hosts:

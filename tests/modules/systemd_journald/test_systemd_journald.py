@@ -611,7 +611,7 @@ async def test_config_end_to_end_lockstep_dry_and_second_pass_noop():
         "Configure again",
         "Configure again",
     ]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo systemctl restart systemd-journald.service") == 2
     assert "Configure journald" in format_plan(plans)
     for host in hosts:
@@ -630,7 +630,7 @@ async def test_persistent_apply_log_shows_the_repair_inside_one_sudo():
     """The apply log renders the elevation the transport actually sends."""
     _plans, report, _hosts = await run(INVENTORY, persist, host_factory=empty_factory)
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ sudo sh -c {shlex.quote(DIRECTORY_REPAIR)}" in log
     assert "$ sudo mkdir -p /var/log/journal && " not in log
 

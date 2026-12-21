@@ -12,7 +12,7 @@ mechanics (lockstep steps, per-host asymmetry, wave numbering), ``dry`` mode
 (plan-not-apply, the first barrier marked ``unknown``), the contract guards
 (wrong item, unyielded barrier, self-recursion, ``compose``/``sub_deploy``
 rejecting a barrier), error aggregation and propagation, and the ``WaveReport``
-shape (``merged``/``tree``/empty).
+shape (``merged``/``tree``/``results``/empty).
 """
 
 import dataclasses
@@ -30,6 +30,7 @@ from reemote import (
     FileExists,
     Host,
     HostConnectionError,
+    LogEntry,
     OperationError,
     OperationRequest,
     RoleRecursionError,
@@ -42,6 +43,7 @@ from reemote import (
     control,
     fact,
     files,
+    format_results,
     format_waves,
     op,
     run_waves,
@@ -734,6 +736,7 @@ async def test_an_empty_deploy_emits_no_waves():
     assert report.wave_ids == []
     assert report.merged().log == []
     assert report.tree() == ""
+    assert report.results() == ""
 
 
 async def test_merged_folds_every_applied_entry_in_wave_order():
@@ -798,3 +801,67 @@ async def test_the_tree_can_hide_resolved_barrier_outcomes():
     assert "barrier: probe" in hidden_applied
     assert "barrier: greet" in hidden_applied
     assert "\u2192" not in hidden_applied
+
+
+async def test_the_tree_omits_generated_commands_by_default():
+    def deploy(host: Host):
+        yield op(files.file, name="Write config", path="config")
+
+    report, _hosts = await run_waves(INVENTORY, deploy, host_factory=host_factory)
+
+    hidden = report.tree()
+    assert hidden == format_waves(report)
+    assert "$ " not in hidden
+    assert "Write config" in hidden
+
+    full = report.tree(show_commands=True)
+    assert full == format_waves(report, show_commands=True)
+    assert "$ " in full
+    assert "Write config" in full
+
+
+async def test_results_summarises_applied_entries_and_is_empty_when_dry():
+    def deploy(host: Host):
+        yield op(files.file, name="Write config", path="config")
+
+    preview, _hosts = await run_waves(
+        INVENTORY, deploy, host_factory=host_factory, dry=True
+    )
+    assert preview.results() == ""
+
+    report, _hosts = await run_waves(INVENTORY, deploy, host_factory=host_factory)
+    results = report.results()
+    assert results == format_results(report.merged())
+    lines = results.splitlines()
+    assert lines[0].split() == ["Operation", "Hosts", "Success", "No", "Change"]
+    assert lines[1].split() == ["Write", "config", "2", "2", "-"]
+    assert lines[2].split() == ["Grand", "total", "2", "2", "-"]
+
+
+def test_format_results_counts_entries_and_renders_empty_as_blank():
+    report = ApplyReport(
+        log=[
+            LogEntry(host="web1", name="Write config", changed=True, reason=""),
+            LogEntry(host="web1", name="Write config", changed=False, reason=""),
+            LogEntry(
+                host="web2",
+                name="Write config",
+                changed=False,
+                reason="guard",
+                skipped=True,
+            ),
+        ]
+    )
+    lines = format_results(report).splitlines()
+    assert lines[0].split() == [
+        "Operation",
+        "Hosts",
+        "Success",
+        "No",
+        "Change",
+        "Skipped",
+    ]
+    # Hosts counts entries: web1 appears twice, so 3 entries across 2 hosts.
+    assert lines[1].split() == ["Write", "config", "3", "1", "1", "1"]
+    assert lines[2].split() == ["Grand", "total", "3", "1", "1", "1"]
+    assert format_results(ApplyReport()) == ""

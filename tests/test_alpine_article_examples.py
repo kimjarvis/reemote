@@ -150,7 +150,9 @@ async def test_execute_previews_first_and_applies_only_after_opt_in(
 
     monkeypatch.setattr(common, "run", fake_run)
     monkeypatch.setattr(common, "format_plan", lambda plans: "plan")
-    monkeypatch.setattr(common, "format_log", lambda result: "log")
+    monkeypatch.setattr(
+        common, "format_log", lambda result, **kwargs: "log"
+    )
 
     def empty_deploy(host):
         yield from ()

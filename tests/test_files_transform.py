@@ -290,7 +290,7 @@ async def test_transform_end_to_end_plan_log_and_second_no_op():
     # The transformed content landed at dest and the spool was cleaned up.
     assert hosts[0].remote_files == {DEST: f"{MARKER}\n".encode()}
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <files install> -> {SPOOL}" in log
     assert "$ sudo sh -c 'mkdir -p /etc && cp" in log
 
@@ -347,6 +347,6 @@ async def test_transform_with_owner_end_to_end():
     assert hosts[0].file_stats[DEST]["group"] == "www"
     assert hosts[0].file_stats[DEST]["mode"] == 640
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"chown www:www {DEST}" in log
     assert "chmod 640 " in log

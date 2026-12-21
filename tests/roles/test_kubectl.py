@@ -312,7 +312,7 @@ async def test_escalation_tool_defaults_per_family(canned_fetch):
     ):
         inventory = make_family_inventory(family, name, checksums=OVERRIDE)
         hosts = make_hosts(inventory)
-        trees[family] = (await run_role(inventory, hosts)).tree()
+        trees[family] = (await run_role(inventory, hosts)).tree(show_commands=True)
 
     for family, tool in (("Ubuntu", "sudo"), ("RedHat", "sudo"), ("Alpine", "doas -n")):
         tree = trees[family]
@@ -336,9 +336,9 @@ async def test_become_method_override_reaches_every_request(canned_fetch):
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert f"$ sudo mkdir -p {INSTALL_DIR}" in report.tree()
-    assert f"$ sudo ln -s {EXE} {LINK}" in report.tree()
-    assert "$ doas" not in report.tree()
+    assert f"$ sudo mkdir -p {INSTALL_DIR}" in report.tree(show_commands=True)
+    assert f"$ sudo ln -s {EXE} {LINK}" in report.tree(show_commands=True)
+    assert "$ doas" not in report.tree(show_commands=True)
     # Only the tool was overridden; the installed binary is the same pin.
     assert hosts["alpine"].remote_files[EXE] == FAKE_BINARY
 
@@ -348,7 +348,7 @@ async def test_become_method_none_asks_for_no_privilege(canned_fetch):
     inventory = make_inventory(checksums=OVERRIDE, become_method="none")
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
 
     assert f"$ mkdir -p {INSTALL_DIR}" in tree
     assert f"$ ln -s {EXE} {LINK}" in tree

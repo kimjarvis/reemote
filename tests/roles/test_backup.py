@@ -536,7 +536,7 @@ async def test_converged_host_key_reports_no_change():
     second = await run_role(inventory, hosts)
 
     assert not changed_entries(second)
-    assert second.tree() == KNOWN_HOSTS_CONVERGED_TREE
+    assert second.tree(show_commands=True) == KNOWN_HOSTS_CONVERGED_TREE
 
 
 async def test_mode_drift_is_converged_by_the_companion():
@@ -591,7 +591,7 @@ async def test_alpine_host_emits_nothing_at_all():
     report = await run_role(inventory, hosts)
 
     assert request_names(report, "db1") == []
-    assert "db1" not in report.tree()
+    assert "db1" not in report.tree(show_commands=True)
     assert hosts["db1"].directory_stats == {}
     assert hosts["db1"].crontab_text == ""
 
@@ -719,10 +719,10 @@ async def test_tree_snapshot_ubuntu():
     inventory = make_inventory(drop=("rocky",))
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == UBUNTU_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == UBUNTU_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == UBUNTU_CONVERGED_TREE
+    assert second.tree(show_commands=True) == UBUNTU_CONVERGED_TREE
     assert not changed_entries(second)
 
 
@@ -731,10 +731,10 @@ async def test_tree_snapshot_redhat():
     inventory = make_inventory(drop=("ubuntu",))
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == ROCKY_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == ROCKY_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == ROCKY_CONVERGED_TREE
+    assert second.tree(show_commands=True) == ROCKY_CONVERGED_TREE
     assert not changed_entries(second)
 
 
@@ -745,10 +745,10 @@ async def test_tree_snapshot_host_key():
     )
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == KNOWN_HOSTS_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == KNOWN_HOSTS_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == KNOWN_HOSTS_CONVERGED_TREE
+    assert second.tree(show_commands=True) == KNOWN_HOSTS_CONVERGED_TREE
 
 
 async def test_tree_snapshot_root_backup_user():
@@ -756,7 +756,7 @@ async def test_tree_snapshot_root_backup_user():
     inventory = make_inventory(drop=("rocky",), user="root")
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
-    assert report.tree() == ROOT_USER_FIRST_PASS_TREE
+    assert report.tree(show_commands=True) == ROOT_USER_FIRST_PASS_TREE
 
 
 async def test_tree_snapshot_dry_preview():
@@ -765,7 +765,7 @@ async def test_tree_snapshot_dry_preview():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts, dry=True)
 
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
     # Every request is *planned* and none is applied: the dry pass carries no
     # log entries at all, which is why the tree's lines are the planned reasons.
     assert not changed_entries(report)

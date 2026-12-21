@@ -356,7 +356,7 @@ async def test_flags_end_to_end_elevated_plan_and_log():
     assert f"flags i not set, will set on {PATH}" in format_plan(plans)
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ sudo chattr +i {PATH}" in log
 
     assert hosts[0].file_flags[PATH] == {"a", "i"}
@@ -440,7 +440,7 @@ async def test_converge_example_rerun_is_all_no_op():
     host = hosts[0]
     assert report is not None
     assert [p.changed for p in plans["web1"]] == [True, True]
-    log1 = format_log(report)
+    log1 = format_log(report, show_commands=True)
     assert f"$ chmod {example.DESIRED_MODE} {marker}" in log1
     assert f"$ sudo chattr +i {marker}" in log1
     # The converged end state is readable straight off the seams.
@@ -456,7 +456,7 @@ async def test_converge_example_rerun_is_all_no_op():
     assert [p.changed for p in plans["web1"]] == [False, False]
     assert report is not None
     assert not report.changed
-    log2 = format_log(report)
+    log2 = format_log(report, show_commands=True)
     assert "chmod" not in log2
     assert "chattr" not in log2
     assert f"'{marker}' already has 'i' set" in log2

@@ -87,7 +87,7 @@ async def test_put_uploads_when_remote_is_absent(src_stream):
 
     assert f"file {REMOTE_DEST} missing or differs" in format_plan(plans)
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <stream> -> {REMOTE_DEST}" in log
 
 

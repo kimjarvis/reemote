@@ -85,7 +85,7 @@ async def main():
     _, report, _ = await run(INVENTORY, deploy)
     print("\n== Applied ==")
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
 
 
 asyncio.run(main())
@@ -238,7 +238,7 @@ def bootstrap(host):
 async def main():
     _, report, hosts = await run(conn("alpine:3.20"), bootstrap)
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
     print("BASE_IMAGE=" + hosts[0].image_id)
 
 
@@ -444,7 +444,7 @@ async def main():
     _, report, _ = await run(INVENTORY, deploy)
     print("== Applied ==")
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
 
 
 if __name__ == "__main__":
@@ -536,7 +536,7 @@ async def main():
                 INVENTORY, lambda host: restart(host, notified)
             )
             assert report is not None
-            print(format_log(report))
+            print(format_log(report, show_commands=True))
     else:
         print("SSH configuration unchanged; no restart needed")
 

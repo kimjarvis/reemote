@@ -314,7 +314,7 @@ async def test_dry_preview_parks_at_the_barrier():
     assert hosts["web1"].packages == {}
     assert changed_entries(report) == []
     # The dry preview parks at the FileExists barrier on both target hosts.
-    assert report.tree().count("barrier: FileExists → unknown until run") == 2
+    assert report.tree(show_commands=True).count("barrier: FileExists → unknown until run") == 2
 
 
 # --- the withheld binary defers wave 1 to the next invocation -------------------

@@ -681,10 +681,10 @@ async def test_tree_snapshot(canned_fetch, installer_effect):
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 PROXY_HANDLER_TAIL = """    ubuntu: Restart awsagent (handler) [changed: awsagent.service already running; awsagent.service will restart]
@@ -701,7 +701,7 @@ async def test_proxy_tree_shares_the_service_wave(canned_fetch, installer_effect
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     assert tree.endswith(PROXY_HANDLER_TAIL)
     # The wave the handler sits in is the last one opened -- wave 3, the
     # service's -- and no fifth wave exists.

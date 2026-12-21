@@ -780,7 +780,7 @@ async def test_transform_writes_the_mode_it_asserts():
 
     upsmon = request(report, UPSMON_NAME)
     assert upsmon.kwargs["mode"] == CONFIG_MODE
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     assert "chmod 640 /etc/nut/upsmon.conf" in tree
     assert not entry_named(report, UPSMON_MODE_NAME).changed
     assert not entry_named(report, NUT_MODE_NAME).changed
@@ -934,7 +934,7 @@ async def test_dry_preview_parks_at_the_checkpoint():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts, dry=True)
 
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     assert "barrier: configure done → unknown until run" in tree
     assert waves(report, "ubuntu") == [0]
     assert request_names(report, "ubuntu") == [
@@ -999,7 +999,7 @@ async def test_the_password_never_leaves_the_file_body():
     assert b"MONITOR nut-server@127.0.0.1 1 observer s3cr3t-value secondary" in (
         upsmon_of(hosts["ubuntu"])
     )
-    assert "s3cr3t-value" not in report.tree()
+    assert "s3cr3t-value" not in report.tree(show_commands=True)
     for name in request_names(report, "ubuntu"):
         assert "s3cr3t-value" not in name
 
@@ -1116,11 +1116,11 @@ async def test_ubuntu_tree_snapshot():
     inventory, hosts = _single_host("ubuntu")
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == UBUNTU_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == UBUNTU_FIRST_PASS_TREE
     assert waves(first, "ubuntu") == [0, 1]
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == UBUNTU_CONVERGED_TREE
+    assert second.tree(show_commands=True) == UBUNTU_CONVERGED_TREE
     assert waves(second, "ubuntu") == [0]
     assert changed_entries(second) == []
 
@@ -1130,10 +1130,10 @@ async def test_rocky_tree_snapshot():
     inventory, hosts = _single_host("rocky")
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == ROCKY_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == ROCKY_FIRST_PASS_TREE
     assert waves(first, "rocky") == [0, 1]
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == ROCKY_CONVERGED_TREE
+    assert second.tree(show_commands=True) == ROCKY_CONVERGED_TREE
     assert waves(second, "rocky") == [0]
     assert changed_entries(second) == []

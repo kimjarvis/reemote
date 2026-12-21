@@ -384,7 +384,7 @@ async def test_restart_handler_sleep_splits_the_logged_commands():
     )
 
     assert handler_report is not None
-    log = format_log(handler_report)
+    log = format_log(handler_report, show_commands=True)
     assert "$ sudo systemctl stop nginx.service" in log
     assert "$ sudo sleep 5" in log
     assert "$ sudo systemctl start nginx.service" in log
@@ -414,7 +414,7 @@ async def test_daemon_reload_handler_reloads_then_converges():
         INVENTORY, restart, host_factory=persistent_factory
     )
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo systemctl daemon-reload") == 2
     assert log.count("$ sudo systemctl restart firewall.service") == 2
 
@@ -422,7 +422,7 @@ async def test_daemon_reload_handler_reloads_then_converges():
         INVENTORY, restart, host_factory=persistent_factory
     )
     assert second is not None
-    second_log = format_log(second)
+    second_log = format_log(second, show_commands=True)
     # The gated reload converged; the stateless restart verb still fires.
     assert "daemon-reload" not in second_log
     assert second_log.count("$ sudo systemctl restart firewall.service") == 2
@@ -463,7 +463,7 @@ async def test_daemon_reload_handler_reloads_for_a_shadowing_override():
         INVENTORY, restart, host_factory=persistent_factory
     )
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo systemctl daemon-reload") == 2
     assert log.count("$ sudo systemctl restart varnish.service") == 2
     for host in seeded.values():
@@ -477,7 +477,7 @@ async def test_daemon_reload_handler_reloads_for_a_shadowing_override():
         INVENTORY, restart, host_factory=persistent_factory
     )
     assert second is not None
-    assert "daemon-reload" not in format_log(second)
+    assert "daemon-reload" not in format_log(second, show_commands=True)
 
 
 async def test_handler_dry_run_is_an_honest_preview():

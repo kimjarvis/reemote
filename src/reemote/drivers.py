@@ -31,7 +31,7 @@ whole prepare/apply path is therefore awaited end to end.
 import asyncio
 import inspect
 import shlex
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -261,14 +261,30 @@ class WaveReport:
                 report.log.append(record.log)
         return report
 
-    def tree(self, *, show_outcomes: bool = True) -> str:
+    def tree(
+        self, *, show_outcomes: bool = True, show_commands: bool = False
+    ) -> str:
         """The scope/wave tree; a method alias for ``format_waves`` (section 7.2).
 
         ``show_outcomes`` is forwarded to :func:`format_waves`; passing
         ``False`` keeps barrier lines to their labels (an unresolved dry-preview
-        barrier still shows ``unknown until run``).
+        barrier still shows ``unknown until run``). ``show_commands=True``
+        includes the indented ``$ command`` lines under applied steps; the
+        default omits them.
         """
-        return format_waves(self, show_outcomes=show_outcomes)
+        return format_waves(
+            self, show_outcomes=show_outcomes, show_commands=show_commands
+        )
+
+    def results(self) -> str:
+        """The apply-phase results summary table, or ``""`` when nothing applied.
+
+        A dry preview has no applied ``LogEntry`` records, so there is nothing
+        to summarise and the empty string is returned; only an applied report
+        produces a table. The table itself is rendered by
+        :func:`format_results` from :meth:`merged`.
+        """
+        return format_results(self.merged())
 
 
 async def materialize(
@@ -954,16 +970,19 @@ def format_plan(plans: dict[str, list[PlannedOperation]]) -> str:
     return "\n".join(lines)
 
 
-def format_log(report: ApplyReport) -> str:
-    """Render the apply-phase run log, including generated commands.
+def format_log(report: ApplyReport, *, show_commands: bool = False) -> str:
+    """Render the apply-phase run log, optionally including generated commands.
 
-    Each command line is the same ``command_shell`` rendering the transport was
-    handed, so the privilege prefixes and the request's ``env K=V ...`` prefix
-    appear exactly as executed. That is deliberate and it is why an ``env``
-    value is *not* redacted here: like the actions' ``env`` (issue #4) it is
-    ordinary command text, whereas a credential is never command text --
-    ``sudo``/``su`` passwords stay in the askpass plumbing that this rendering
-    deliberately does not see.
+    With ``show_commands=True`` each changed entry is followed by an indented
+    ``$ command`` line per generated command. Each command line is the same
+    ``command_shell`` rendering the transport was handed, so the privilege
+    prefixes and the request's ``env K=V ...`` prefix appear exactly as
+    executed. That is deliberate and it is why an ``env`` value is *not*
+    redacted here: like the actions' ``env`` (issue #4) it is ordinary command
+    text, whereas a credential is never command text -- ``sudo``/``su``
+    passwords stay in the askpass plumbing that this rendering deliberately
+    does not see. With ``show_commands=False`` (the default) only the per-host
+    outcome lines are rendered.
     """
     lines = []
     for entry in report.log:
@@ -971,13 +990,119 @@ def format_log(report: ApplyReport) -> str:
             lines.append(f"{entry.host}: {entry.name:<24} [skipped: {entry.reason}]")
         elif entry.changed:
             lines.append(f"{entry.host}: {entry.name:<24} [changed: {entry.reason}]")
-            for cmd in entry.commands:
-                lines.append(
-                    f"    $ {command_shell(cmd, entry.sudo, sudo_user=entry.sudo_user, su=entry.su, su_user=entry.su_user, doas=entry.doas, doas_user=entry.doas_user, env=entry.env)}"
-                )
+            if show_commands:
+                for cmd in entry.commands:
+                    lines.append(
+                        f"    $ {command_shell(cmd, entry.sudo, sudo_user=entry.sudo_user, su=entry.su, su_user=entry.su_user, doas=entry.doas, doas_user=entry.doas_user, env=entry.env)}"
+                    )
         else:
             lines.append(f"{entry.host}: {entry.name:<24} [no change: {entry.reason}]")
     return "\n".join(lines)
+
+
+_EMPTY_CELL = "-"
+_TABLE_INDENT = "    "
+
+
+def format_table(
+    headers: Sequence[str],
+    rows: Iterable[Sequence[str]],
+    *,
+    indent: str = _TABLE_INDENT,
+) -> str:
+    """Render ``rows`` as a plain fixed-width table under ``headers``.
+
+    Every column is padded to its widest cell plus four trailing spaces (the
+    pyinfra table spacing), and the last column's padding is stripped so lines
+    have no trailing whitespace. No colour or ANSI escapes are emitted.
+    """
+    all_rows = [list(headers)] + [list(row) for row in rows]
+    widths = [0] * len(headers)
+    for row in all_rows:
+        for index, cell in enumerate(row):
+            widths[index] = max(widths[index], len(cell))
+    widths = [width + 4 for width in widths]
+    lines = []
+    for row in all_rows:
+        line = "".join(
+            cell.ljust(widths[index]) for index, cell in enumerate(row)
+        )
+        lines.append(f"{indent}{line.rstrip()}")
+    return "\n".join(lines)
+
+
+def format_results(report: ApplyReport) -> str:
+    """Render an ``ApplyReport`` as a results summary table.
+
+    One row per operation name in first-appearance order with ``Hosts``,
+    ``Success`` and ``No Change`` counts, a ``Skipped`` column only when an
+    entry was guard-skipped, and a ``Grand total`` row. Zero counts render as
+    ``-``. ``Hosts`` counts log entries, so a repeated operation on one host
+    counts once per execution and ``Success`` + ``No Change`` + ``Skipped``
+    always equals ``Hosts``.
+
+    Failure aborts the run before a report is produced, so there is no
+    ``Error`` column. An empty report (e.g. a dry preview, which has no
+    applied ``LogEntry`` records) renders as the empty string.
+    """
+    if not report.log:
+        return ""
+    groups: dict[str, dict[str, int]] = {}
+    for entry in report.log:
+        counts = groups.get(entry.name)
+        if counts is None:
+            counts = {
+                "hosts": 0,
+                "success": 0,
+                "no_change": 0,
+                "skipped": 0,
+            }
+            groups[entry.name] = counts
+        counts["hosts"] += 1
+        if entry.skipped:
+            counts["skipped"] += 1
+        elif entry.changed:
+            counts["success"] += 1
+        else:
+            counts["no_change"] += 1
+
+    include_skipped = any(counts["skipped"] for counts in groups.values())
+    headers = ["Operation", "Hosts", "Success", "No Change"]
+    if include_skipped:
+        headers.append("Skipped")
+
+    totals = {
+        key: sum(counts[key] for counts in groups.values())
+        for key in ("hosts", "success", "no_change", "skipped")
+    }
+
+    rows: list[list[str]] = []
+    for name, counts in groups.items():
+        row = [
+            name,
+            _count_cell(counts["hosts"]),
+            _count_cell(counts["success"]),
+            _count_cell(counts["no_change"]),
+        ]
+        if include_skipped:
+            row.append(_count_cell(counts["skipped"]))
+        rows.append(row)
+
+    total_row = [
+        "Grand total",
+        _count_cell(totals["hosts"]),
+        _count_cell(totals["success"]),
+        _count_cell(totals["no_change"]),
+    ]
+    if include_skipped:
+        total_row.append(_count_cell(totals["skipped"]))
+    rows.append(total_row)
+
+    return format_table(headers, rows)
+
+
+def _count_cell(value: int) -> str:
+    return str(value) if value else _EMPTY_CELL
 
 
 async def run(
@@ -1508,7 +1633,12 @@ def _collect_preview_barriers(
     return outcome_list
 
 
-def format_waves(report: WaveReport, *, show_outcomes: bool = True) -> str:
+def format_waves(
+    report: WaveReport,
+    *,
+    show_outcomes: bool = True,
+    show_commands: bool = False,
+) -> str:
     """Group records by scope path, then by wave, then delegate per line.
 
     Each ``PlannedOperation`` renders through ``format_plan`` and each
@@ -1521,7 +1651,9 @@ def format_waves(report: WaveReport, *, show_outcomes: bool = True) -> str:
     alone (no ``→ outcome`` suffix), keeping fact values and other barrier
     results out of the default output; an unresolved dry-preview barrier still
     shows ``unknown until run`` because that marks where the preview stopped.
-    The default ``True`` leaves the tree unchanged.
+    With ``show_commands=True`` the indented ``$ command`` lines under applied
+    steps are included; the default omits them while keeping the per-host
+    outcome lines.
 
     Scope groups and waves are emitted in first-appearance order, so a composed
     program reads as one contiguous block per role, each in wave order, without
@@ -1545,14 +1677,19 @@ def format_waves(report: WaveReport, *, show_outcomes: bool = True) -> str:
                 if record.wave == wave:
                     lines.extend(
                         _format_stage_record(
-                            record, show_outcomes=show_outcomes
+                            record,
+                            show_outcomes=show_outcomes,
+                            show_commands=show_commands,
                         )
                     )
     return "\n".join(lines)
 
 
 def _format_stage_record(
-    record: StageRecord, *, show_outcomes: bool = True
+    record: StageRecord,
+    *,
+    show_outcomes: bool = True,
+    show_commands: bool = False,
 ) -> list[str]:
     """Render one record as tree lines indented four spaces under its wave."""
     if record.barrier is not None:
@@ -1561,7 +1698,9 @@ def _format_stage_record(
             return [f"    barrier: {label}"]
         return [f"    barrier: {label} \u2192 {_barrier_outcome(record)}"]
     if record.log is not None:
-        block = format_log(ApplyReport(log=[record.log]))
+        block = format_log(
+            ApplyReport(log=[record.log]), show_commands=show_commands
+        )
     elif record.planned is not None:
         block = format_plan({record.host: [record.planned]})
     else:
@@ -1608,6 +1747,8 @@ __all__ = [
     "command_shell",
     "format_log",
     "format_plan",
+    "format_results",
+    "format_table",
     "format_waves",
     "gather_fact",
     "materialize",

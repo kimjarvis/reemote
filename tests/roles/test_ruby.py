@@ -531,7 +531,7 @@ async def test_dry_preview_parks_at_the_barrier():
     assert planned_waves(report) == {0}
     assert planned_waves(report, "centos") == {0}
     assert request_waves(report) == set()
-    assert report.tree().count("barrier: FileExists → unknown until run") == 2
+    assert report.tree(show_commands=True).count("barrier: FileExists → unknown until run") == 2
     assert changed_entries(report) == []
     assert host.apt_packages.get("ruby-full") is None
     assert host.gem_packages == {}
@@ -890,12 +890,12 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory, gem_bin_present=False)
 
     first = await run_role(inventory, hosts)
-    assert first.tree() == PROVISION_TREE
+    assert first.tree(show_commands=True) == PROVISION_TREE
 
     for name in ("web1", "centos"):
         hosts[name].existing_files.add(GEM_BIN)
     second = await run_role(inventory, hosts)
-    assert second.tree() == GEM_PASS_TREE
+    assert second.tree(show_commands=True) == GEM_PASS_TREE
 
     third = await run_role(inventory, hosts)
-    assert third.tree() == CONVERGED_TREE
+    assert third.tree(show_commands=True) == CONVERGED_TREE

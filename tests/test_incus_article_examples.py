@@ -533,7 +533,9 @@ async def test_execute_provisions_before_the_preview(examples, monkeypatch):
     monkeypatch.setattr(common, "ensure_incus", fake_provision)
     monkeypatch.setattr(common, "run", fake_run)
     monkeypatch.setattr(common, "format_plan", lambda plans: "plan")
-    monkeypatch.setattr(common, "format_log", lambda result: "log")
+    monkeypatch.setattr(
+        common, "format_log", lambda result, **kwargs: "log"
+    )
 
     def empty_deploy(host):
         yield from ()

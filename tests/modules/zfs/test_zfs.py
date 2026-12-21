@@ -836,7 +836,7 @@ async def test_two_pass_clone_example_converges():
     )
     assert all(plan.changed for plan in plans["h"])
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo zfs snap tank/home@old" in log
     assert "$ sudo zfs clone tank/home@old tank/clone" in log
     _runtimes, plans2 = await run_prepare(hosts, deploy)
@@ -1111,7 +1111,7 @@ async def test_two_pass_runs_converge_for_every_operation(
     ))
     assert plans["h"][0].changed
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo zfs " in log
     assert format_plan(plans).count("Manage ZFS object") == 1
     _runtimes, plans2 = await run_prepare(hosts, deploy)

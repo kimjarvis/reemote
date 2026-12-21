@@ -68,7 +68,7 @@ async def main():
     _, report, _ = await run(INVENTORY, deploy)
     print("\n== Applied ==")
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
 
 
 asyncio.run(main())
@@ -171,7 +171,7 @@ async def execute(deploy, *, apply_changes=False, inventory=None):
         return None
     _, report, _ = await run(targets, deploy)
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
     return report
 ```
 

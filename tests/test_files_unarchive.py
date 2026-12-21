@@ -691,7 +691,7 @@ async def test_unarchive_end_to_end_plan_log_and_second_no_op(canned_fetch):
     assert CREATES in hosts[0].existing_files
     assert SPOOL not in hosts[0].remote_files
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <files unarchive> -> {SPOOL}" in log
     assert f"$ sudo mkdir -p {DEST}" in log
     assert f"$ sudo tar -xz -f {SPOOL} -C {DEST}" in log
@@ -775,7 +775,7 @@ async def test_unarchive_remote_src_end_to_end():
     )
     assert report is not None
     assert report.log[0].changed
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ sudo tar -xz -f {REMOTE_SRC} -C {DEST}" in log
     assert f"$ sudo chown -R www:www {DEST}" in log
     assert host.file_stats[REMOTE_SRC] == REMOTE_STATS  # the archive stays
@@ -807,7 +807,7 @@ async def test_unarchive_mode_end_to_end_converges_the_tree(canned_fetch):
     )
     assert report is not None
     assert report.log[0].changed
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ sudo tar -xz -f {SPOOL} -C {DEST}" in log
     assert f"$ sudo chown -R www:www {DEST}" in log
     assert f"$ sudo chmod -R 755 {DEST}" in log
@@ -912,5 +912,5 @@ async def test_spool_then_extract_previews_and_applies_in_one_wave():
     host = hosts[0]
     _, extract_record = report.records
     assert f"will extract {REMOTE_SRC} into {DEST}" in extract_record.planned.reason
-    assert f"$ sudo tar -xz -f {REMOTE_SRC} -C {DEST}" in format_log(report.merged())
+    assert f"$ sudo tar -xz -f {REMOTE_SRC} -C {DEST}" in format_log(report.merged(), show_commands=True)
     assert CREATES in host.existing_files

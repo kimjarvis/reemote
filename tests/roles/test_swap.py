@@ -464,7 +464,7 @@ async def test_second_pass_changes_nothing():
     # all: the build chain is not merely idempotent, it is absent.
     assert host.ran_shells == [DD_SHELL, MKSWAP_SHELL, SWAPON_SHELL]
     assert waves(second) == [0, 1]
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_existing_correctly_sized_file_is_never_touched():
@@ -773,7 +773,7 @@ async def test_dry_preview_stops_at_the_stat_barrier():
     assert host.swap_enabled is False
     assert SWAP_PATH not in host.file_stats
     assert fstab_text(host) == BASE_FSTAB
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 # --- the commands are fail-fast ------------------------------------------------
@@ -984,7 +984,7 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE

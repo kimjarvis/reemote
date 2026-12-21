@@ -38,7 +38,7 @@ async def main() -> None:
             INVENTORY, lambda host: reload_nginx(host, changed)
         )
         assert reload_report is not None
-        print(format_log(reload_report))
+        print(format_log(reload_report, show_commands=True))
     else:
         print("nginx unchanged; no reload needed")
 

@@ -564,7 +564,9 @@ async def test_shared_runner_previews_before_explicit_apply(examples, monkeypatc
 
     monkeypatch.setattr(common, "run", fake_run)
     monkeypatch.setattr(common, "format_plan", lambda _plans: "plan")
-    monkeypatch.setattr(common, "format_log", lambda _report: "log")
+    monkeypatch.setattr(
+        common, "format_log", lambda _report, **kwargs: "log"
+    )
     monkeypatch.setattr(common, "INVENTORY", STAND_IN_INVENTORY)
 
     def deploy(_host):
@@ -669,7 +671,7 @@ async def test_extend_rustup_awaits_the_rustup_provisioner(examples, monkeypatch
 async def test_wave_runner_previews_before_explicit_apply(examples, monkeypatch):
     common = examples["rust_article_common"]
     calls = []
-    report = types.SimpleNamespace(tree=lambda: "tree")
+    report = types.SimpleNamespace(tree=lambda **kwargs: "tree")
 
     async def fake_run_waves(inventory, deploy, dry=False):
         calls.append((inventory, deploy, dry))

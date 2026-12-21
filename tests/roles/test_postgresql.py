@@ -765,8 +765,8 @@ async def test_the_handler_runs_in_pass_a_before_the_data_plane():
     assert entries_named(report_a, HANDLER_NAME)
     assert entries_named(report_a, HANDLER_NAME, "ubuntu")
     assert not entries_named(report_b, HANDLER_NAME)
-    assert "initialize done → 2 hosts notified" in report_a.tree()
-    assert "configure done → 2 hosts notified" in report_a.tree()
+    assert "initialize done → 2 hosts notified" in report_a.tree(show_commands=True)
+    assert "configure done → 2 hosts notified" in report_a.tree(show_commands=True)
 
 
 async def test_off_target_host_emits_nothing_in_either_pass():
@@ -791,7 +791,7 @@ async def test_off_target_host_emits_nothing_in_either_pass():
     assert skipped.locales == []
     assert skipped.postgres_roles == {}
     assert skipped.ran_shells == []
-    assert "alpine" not in report_a.tree()
+    assert "alpine" not in report_a.tree(show_commands=True)
 
 
 # --- convergence --------------------------------------------------------------
@@ -825,7 +825,7 @@ async def test_second_pass_changes_nothing():
         type(b).__name__ for b in barriers(second_a)
     ]
     assert not entries_named(second_a, HANDLER_NAME)
-    assert "configure done → 0 hosts notified" in second_a.tree()
+    assert "configure done → 0 hosts notified" in second_a.tree(show_commands=True)
 
 
 async def test_preinitialized_cluster_skips_initdb():
@@ -883,7 +883,7 @@ async def test_dry_preview_mutates_nothing():
     assert ubuntu.apt_packages == {}
     assert ubuntu.locales == []
     assert ubuntu.remote_files == {LOCALE_GEN_PATH: LOCALE_GEN_TEXT.encode()}
-    assert "unknown until run" in report_a.tree()
+    assert "unknown until run" in report_a.tree(show_commands=True)
 
 
 # --- the FIPS auth-method ternary (#30) ---------------------------------------
@@ -1536,9 +1536,9 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
 
     first_a, first_b = await run_role(inventory, hosts)
-    assert first_a.tree() == PASS_A_FIRST_TREE
-    assert first_b.tree() == PASS_B_FIRST_TREE
+    assert first_a.tree(show_commands=True) == PASS_A_FIRST_TREE
+    assert first_b.tree(show_commands=True) == PASS_B_FIRST_TREE
 
     second_a, second_b = await run_role(inventory, hosts)
-    assert second_a.tree() == PASS_A_CONVERGED_TREE
-    assert second_b.tree() == PASS_B_CONVERGED_TREE
+    assert second_a.tree(show_commands=True) == PASS_A_CONVERGED_TREE
+    assert second_b.tree(show_commands=True) == PASS_B_CONVERGED_TREE

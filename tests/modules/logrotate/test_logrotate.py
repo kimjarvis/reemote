@@ -485,7 +485,7 @@ async def test_end_to_end_dry_run_apply_and_repeat_noop():
     assert CONFIG_PATH in host.remote_files
     assert host.services["logrotate.timer"] == "active"
     assert "logrotate.timer" in host.enabled_services
-    assert "$ sudo " in format_log(report)
+    assert "$ sudo " in format_log(report, show_commands=True)
 
     plans, report, _ = await run(inventory, deploy, host_factory=lambda entry: host)
     assert report is not None

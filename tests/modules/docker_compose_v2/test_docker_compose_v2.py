@@ -707,7 +707,7 @@ async def test_end_to_end_lifecycle_and_waits():
 
     host.docker_compose_services[("/srv/app", (), "app")] = SERVICES
     _, report, _ = await run(inventory, deploy, host_factory=lambda _: host)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "docker compose --project-directory /srv/app --project-name app up -d" in log
     assert "condition met" not in log
     assert host.docker_compose_projects[0]["Name"] == "app"

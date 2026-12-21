@@ -2153,7 +2153,7 @@ async def test_gpg_key_end_to_end_installs_over_run():
     assert host.remote_files[KEYRING_DEST] == GPG_KEY_BYTES
     assert KEY_SPOOL not in host.remote_files
     assert KEYRING_DEST in host.existing_files
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ scp <stream> -> {KEY_SPOOL}" in log
     assert "    $ sudo sh -c " in log
     plan = format_plan(plans)
@@ -2205,7 +2205,7 @@ async def test_gpg_key_end_to_end_removal_over_run():
     assert not second.changed
     assert KEYRING_DEST not in host.existing_files
     assert KEYRING_DEST not in host.remote_files
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ sudo rm -f {KEYRING_DEST}" in log
 
 
@@ -2354,7 +2354,7 @@ async def test_gpg_dearmor_end_to_end_over_run():
     assert entry.commands == (GpgDearmorCommand(src=DEARMOR_SRC, dest=DEARMOR_DEST),)
     assert host.remote_files[DEARMOR_DEST] == GPG_KEY_BYTES
     assert f"    $ {GpgDearmorCommand(src=DEARMOR_SRC, dest=DEARMOR_DEST).shell()}" in (
-        format_log(report)
+        format_log(report, show_commands=True)
     )
 
 
@@ -2540,7 +2540,7 @@ async def test_gpg_import_key_end_to_end_second_import_with_keyid_is_noop():
     assert first.changed
     assert not second.changed
     assert second.reason == f"GPG key {fingerprint} already imported"
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ scp <stream> -> {IMPORT_SPOOL}" in log
 
 
@@ -2843,7 +2843,7 @@ async def test_gpg_import_key_dest_end_to_end_second_import_is_noop():
     assert not second.changed
     assert second.reason == f"GPG key {fingerprint} already imported into {KEYRING_DEST}"
     assert host.remote_files[KEYRING_DEST] == GPG_KEY_BYTES
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"    $ scp <stream> -> {KEYRING_IMPORT_SPOOL}" in log
     assert "sudo sh -c " in log
 
@@ -2967,7 +2967,7 @@ async def test_gpg_export_key_end_to_end_over_run():
     assert first.changed
     assert second.changed  # stateless: no idempotence to observe
     assert EXPORT_DEST in host.remote_files
-    assert "    $ sudo sh -c " in format_log(report)
+    assert "    $ sudo sh -c " in format_log(report, show_commands=True)
 
 
 async def test_gpg_export_key_dry_run_sends_nothing():
@@ -3115,7 +3115,7 @@ async def test_gpg_delete_key_end_to_end_second_delete_is_noop():
     assert host.gpg_keys == []
     assert (
         f"    $ sudo gpg --batch --yes --delete-keys {VENDOR_KEY['fingerprint']}"
-        in format_log(report)
+        in format_log(report, show_commands=True)
     )
 
 
@@ -3563,7 +3563,7 @@ async def test_gpg_refresh_keys_end_to_end_over_run():
     first, second = report.log
     assert first.changed
     assert second.changed
-    assert "    $ sudo gpg --batch --refresh-keys ABCDEF12" in format_log(report)
+    assert "    $ sudo gpg --batch --refresh-keys ABCDEF12" in format_log(report, show_commands=True)
 
 
 async def test_gpg_refresh_keys_dry_run_sends_nothing():

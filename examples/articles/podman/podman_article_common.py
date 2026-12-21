@@ -206,12 +206,12 @@ async def execute(
 
     preview, _ = await run_waves(selected, configured, dry=True)
     print("== Preview ==")
-    print(preview.tree())
+    print(preview.tree(show_commands=True))
     print("A wave preview stops at the first barrier; later work is unknown.")
     if not apply_changes:
         print("Preview only; pass --apply to change the hosts.")
         return None
     report, _ = await run_waves(selected, configured)
     print("== Applied ==")
-    print(report.tree())
+    print(report.tree(show_commands=True))
     return report

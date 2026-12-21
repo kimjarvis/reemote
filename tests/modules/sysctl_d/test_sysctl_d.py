@@ -555,7 +555,7 @@ async def test_run_prepare_and_apply_show_lockstep_idempotence():
     assert format_plan(plans).count("[changed:") == 2
     plans, report, _ = await run(inventory, deploy, host_factory=lambda entry: host)
     assert report is not None
-    assert format_log(report).count("already up to date") == 1
+    assert format_log(report, show_commands=True).count("already up to date") == 1
     assert host.sysctls["vm.swappiness"] == 10
     assert host.remote_files[PATH].decode().endswith("vm.swappiness = 10\n")
 

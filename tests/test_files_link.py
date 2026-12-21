@@ -775,7 +775,7 @@ async def test_link_end_to_end_elevated_plan_and_log():
     assert "will create" in format_plan(plans)
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo mkdir -p /srv" in log
     assert "$ sudo chown www:www /srv" in log
     assert "$ sudo ln -s /srv/target /srv/link" in log
@@ -820,7 +820,7 @@ async def test_link_repeat_is_a_no_op_in_the_apply_log():
     assert all(planned.changed for planned in plans["web1"])
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ ln -s /srv/target /srv/link") == 1
     assert not report.log[1].changed
 
@@ -851,7 +851,7 @@ async def test_link_hard_link_repeat_is_a_no_op_in_the_apply_log():
     assert all(planned.changed for planned in plans["web1"])
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # Step one creates the missing parent and links once; step two is the
     # no-op the wrong-type False answers make possible.
     assert log.count("$ mkdir -p /srv") == 1
@@ -886,7 +886,7 @@ async def test_link_repoint_end_to_end():
     assert plans["web1"][0].changed
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ rm -f /srv/link" in log
     assert "$ ln -s /srv/new /srv/link" in log
     assert hosts[0].link_stats["/srv/link"]["link_target"] == "/srv/new"
@@ -918,7 +918,7 @@ async def test_link_remove_end_to_end():
     assert plans["web1"][0].changed
 
     assert report is not None
-    assert "$ sudo rm -f /etc/nginx/sites-enabled/default" in format_log(report)
+    assert "$ sudo rm -f /etc/nginx/sites-enabled/default" in format_log(report, show_commands=True)
     assert hosts[0].links == {}
     assert hosts[0].link_stats == {}
 

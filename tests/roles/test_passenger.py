@@ -678,7 +678,7 @@ async def test_handler_restarts_nginx_only_when_notified(rig, canned_fetch):
     assert hosts["ubuntu"].services["nginx.service"] == "active"
 
     # The handler's request is the role's ``state=restarted``, not a start.
-    assert "$ sudo systemctl restart nginx.service" in first.tree()
+    assert "$ sudo systemctl restart nginx.service" in first.tree(show_commands=True)
 
 
 async def test_every_request_runs_elevated(rig, canned_fetch):
@@ -714,7 +714,7 @@ async def test_second_pass_changes_nothing(rig, canned_fetch):
     # re-installed, and the index is not refreshed again.
     assert canned_fetch == [KEYSERVER_URL]
     assert hosts["ubuntu"].apt_update_stamp is not None
-    tree = second.tree()
+    tree = second.tree(show_commands=True)
     assert "already in an apt keyring" in tree
     assert "$ sudo apt-get update" not in tree
 
@@ -1085,11 +1085,11 @@ async def test_tree_snapshot(rig, canned_fetch):
     """
     inventory, hosts = rig
     first = await run_role(inventory, hosts)
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     settle(hosts["ubuntu"])
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_dry_preview_stops_at_the_first_barrier(rig, canned_fetch):
@@ -1099,6 +1099,6 @@ async def test_dry_preview_stops_at_the_first_barrier(rig, canned_fetch):
 
     report = await run_role(inventory, hosts, dry=True)
 
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
     assert canned_fetch == []
     assert hosts["ubuntu"].remote_files == before

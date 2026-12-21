@@ -675,9 +675,9 @@ async def test_the_three_checkpoints_read_three_different_reports():
     assert changed_hosts(cleanup_rep, PACKAGE_GATE_NAMES) == frozenset()
     assert changed_hosts(configure_rep, CLEANUP_HANDLER_NAMES) == frozenset()
 
-    assert "install done → 1 host notified" in report.tree()
-    assert "cleanup done → 1 host notified" in report.tree()
-    assert "configure done → 1 host notified" in report.tree()
+    assert "install done → 1 host notified" in report.tree(show_commands=True)
+    assert "cleanup done → 1 host notified" in report.tree(show_commands=True)
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
     assert handler_names(report) == [APACHE_HANDLER, FPM_HANDLER]
 
 
@@ -700,9 +700,9 @@ async def test_install_only_change_still_notifies():
     outside = [e.name for e in changed_entries(report) if not e.name.endswith("(handler)")]
     assert outside == [install.name]
     assert [e for e in report.merged().log if e.name in CLEANUP_NAMES] == []
-    assert "install done → 1 host notified" in report.tree()
-    assert "cleanup done → 0 hosts notified" in report.tree()
-    assert "configure done → 0 hosts notified" in report.tree()
+    assert "install done → 1 host notified" in report.tree(show_commands=True)
+    assert "cleanup done → 0 hosts notified" in report.tree(show_commands=True)
+    assert "configure done → 0 hosts notified" in report.tree(show_commands=True)
     assert handler_names(report) == [APACHE_HANDLER, FPM_HANDLER]
 
 
@@ -724,9 +724,9 @@ async def test_configure_only_change_still_notifies():
 
     assert not entry_named(report, "Ensure PHP packages are installed").changed
     assert [e for e in report.merged().log if e.name in CLEANUP_NAMES] == []
-    assert "install done → 0 hosts notified" in report.tree()
-    assert "cleanup done → 0 hosts notified" in report.tree()
-    assert "configure done → 1 host notified" in report.tree()
+    assert "install done → 0 hosts notified" in report.tree(show_commands=True)
+    assert "cleanup done → 0 hosts notified" in report.tree(show_commands=True)
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
     ini_entries = entries_named(report, "Place PHP configuration file in place")
     assert [e.changed for e in ini_entries] == [False, False, True]
     assert handler_names(report) == [APACHE_HANDLER, FPM_HANDLER]
@@ -776,10 +776,10 @@ async def test_pool_change_alone_queues_only_the_fpm_handler():
     report = await run_role(inventory, hosts)
 
     assert entry_named(report, "Create fpm pools").changed
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
     assert handler_names(report) == [FPM_HANDLER]
     assert not any(e.name.startswith("Restart apache2") for e in report.merged().log)
-    assert "Restart apache2" not in report.tree()
+    assert "Restart apache2" not in report.tree(show_commands=True)
 
 
 # --- the package-change gate --------------------------------------------------
@@ -806,7 +806,7 @@ async def test_packaged_cleanup_runs_only_on_a_changed_install():
 
     assert entries_named(second, CLEANUP_NAMES[0]) == []
     assert entries_named(second, CLEANUP_NAMES[1]) == []
-    assert "cleanup done → 0 hosts notified" in second.tree()
+    assert "cleanup done → 0 hosts notified" in second.tree(show_commands=True)
     # The checkpoint still sits in its own wave, gate or no gate.
     assert [record.wave for record in checkpoint_records(second)] == [1, 2, 10]
 
@@ -879,7 +879,7 @@ async def test_fpm_disabled_drops_the_requests_but_not_the_pool_read():
 
     assert [type(b).__name__ for b in barriers(report)] == BASE_BARRIERS
     assert waves(report) == list(range(12))
-    assert "barrier: FileExists" in report.tree()
+    assert "barrier: FileExists" in report.tree(show_commands=True)
     assert entries_named(report, "Create fpm pools") == []
     assert entries_named(report, POOL_SERVICE) == []
     # The read answered True for the seeded ``pool.d``, so there is no create
@@ -942,7 +942,7 @@ async def test_present_pool_directory_skips_the_create_request():
     report = await run_role(inventory, hosts)
 
     assert entries_named(report, POOL_DIR_REQUEST) == []
-    assert "barrier: FileExists → True" in report.tree()
+    assert "barrier: FileExists → True" in report.tree(show_commands=True)
 
 
 @pytest.mark.parametrize(
@@ -1001,7 +1001,7 @@ async def test_enable_webserver_false_drops_the_chain_but_not_the_pool():
     report = await run_role(inventory, hosts)
 
     assert entry_named(report, "Place PHP configuration file in place").changed
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
     assert handler_names(report) == [FPM_HANDLER]
 
 
@@ -1027,7 +1027,7 @@ async def test_second_pass_changes_nothing():
     assert waves(second) == list(range(11))
     assert [type(b).__name__ for b in barriers(second)] == BASE_BARRIERS
     assert handler_names(second) == []
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_dry_preview_stops_at_the_distribution_barrier():
@@ -1045,7 +1045,7 @@ async def test_dry_preview_stops_at_the_distribution_barrier():
     report = await run_role(inventory, hosts, dry=True)
 
     assert report.merged().log == []
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
     assert host.ran_shells == []
     assert host.apt_packages == {}
     assert host.apt_update_stamp is None
@@ -1088,7 +1088,7 @@ async def test_a_composing_role_captures_the_relay():
         | changed_hosts(configure_rep, CONFIGURE_HANDLER_NAMES)
     )
     assert {barrier.scope for barrier in barriers(report)} == {("php",)}
-    assert report.tree() == FIRST_PASS_TREE.replace("(root)", "php", 1)
+    assert report.tree(show_commands=True) == FIRST_PASS_TREE.replace("(root)", "php", 1)
 
 
 # --- the branches the variables select ---------------------------------------
@@ -1275,7 +1275,7 @@ async def test_use_managed_ini_false_writes_no_php_ini():
     assert entries_named(report, "Place PHP configuration file in place") == []
     assert f"{C_CLI}/php.ini" not in hosts["ubuntu"].remote_files
     assert len(entries_named(report, "Ensure OpCache config file is present")) == 3
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
 
 
 async def test_disabling_apc_switches_the_install_to_a_removal():
@@ -1339,7 +1339,7 @@ async def test_explicit_pools_are_the_template_contexts_themselves():
     assert "pm.max_requests = 500" in cron
     # The default www pool is not managed on this pass: the seeded file survives.
     assert text(host, POOL_FILE) == "[www]\nlisten = 127.0.0.1:9000\npm = dynamic\n"
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
 
 
 # --- the pure helpers (the half of phase 4 the driver never sees) --------------
@@ -1886,10 +1886,10 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 # --- the RedHat arm (vars/RedHat.yml, unversioned) -----------------------------
@@ -2104,7 +2104,7 @@ async def test_redhat_second_pass_converges():
     second = await run_role(inventory, hosts)
 
     assert changed_entries(second) == []
-    assert "configure done \u2192 0 hosts notified" in second.tree()
+    assert "configure done \u2192 0 hosts notified" in second.tree(show_commands=True)
 
 
 def test_resolve_php_takes_the_redhat_branch():

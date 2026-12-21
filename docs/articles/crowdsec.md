@@ -70,7 +70,7 @@ async def main():
     _, report, _ = await run(INVENTORY, deploy)
     print("\n== Applied ==")
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
 
 
 asyncio.run(main())

@@ -379,7 +379,7 @@ async def test_daemon_reload_only_rides_the_wave_that_wrote_a_unit(canned_fetch)
     assert hosts["ubuntu"].systemd_reload_pending == set()  # consumed in-wave
 
     second = await run_role(inventory, hosts)
-    assert "daemon-reload" not in second.tree()
+    assert "daemon-reload" not in second.tree(show_commands=True)
     assert "mailhog.service already running" in entry_named(
         second, SERVICE_NAME
     ).reason
@@ -660,16 +660,16 @@ async def test_tree_snapshot(canned_fetch):
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
     assert [type(b).__name__ for b in barriers(first)] == ["FactRequest"]
     assert all(isinstance(b, FactRequest) for b in barriers(first))
     assert waves(first) == [0, 1]
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
     dry = await run_role(make_inventory(), make_hosts(make_inventory()), dry=True)
-    assert dry.tree() == DRY_PREVIEW_TREE
+    assert dry.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 def test_binaries_are_distinctly_canned():

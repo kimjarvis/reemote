@@ -515,7 +515,7 @@ async def test_run_dry_apply_and_second_step_noop_logs():
     assert "add decision for ip:192.0.2.10" in format_plan(plans)
     assert host.crowdsec_decisions == []
     _, report, _ = await run(inventory, deploy, host_factory=lambda _: host)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "sudo cscli decisions add --ip 192.0.2.10" in log
     assert "already present" in log
     assert "scp machine password" in log

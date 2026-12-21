@@ -173,7 +173,7 @@ async def execute(inventory, deploy, *, apply_changes):
         print(NO_FLEET)
         return None
     preview, _ = await run_waves(inventory, deploy, dry=True)
-    print(preview.tree())
+    print(preview.tree(show_commands=True))
     print(
         "Preview stops at the first barrier; later actions and waves are not previewed."
     )
@@ -181,7 +181,7 @@ async def execute(inventory, deploy, *, apply_changes):
         print("Preview only; pass --apply to change the hosts.")
         return None
     report, _ = await run_waves(inventory, deploy)
-    print(report.tree())
+    print(report.tree(show_commands=True))
     return report
 
 

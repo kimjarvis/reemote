@@ -568,7 +568,7 @@ async def test_incus_stopped_end_to_end_uses_init_and_stays_stopped():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.changed
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo incus init images:debian/13 app01" in log
     assert "incus launch" not in log
     assert "incus stop" not in log
@@ -601,7 +601,7 @@ async def test_incus_end_to_end_plan_apply_log_and_second_pass_noop():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.changed
-    assert "$ sudo incus launch images:debian/13 app01" in format_log(report)
+    assert "$ sudo incus launch images:debian/13 app01" in format_log(report, show_commands=True)
     assert host.elevated_incus_instances["app01"]["status"] == "Running"
 
     _runtimes, plans = await run_prepare([host], deploy)

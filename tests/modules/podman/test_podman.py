@@ -1262,7 +1262,7 @@ async def test_podman_container_end_to_end_dry_run_plan_apply_and_noop():
         PodmanContainerCommand(action="create", container="app", image="nginx:alpine"),
         PodmanContainerCommand(action="start", container="app"),
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo podman container create --name app nginx:alpine" in log
     assert "$ sudo podman container start app" in log
     assert host.elevated_podman_containers[0]["State"] == "running"
@@ -1291,7 +1291,7 @@ async def test_podman_stateless_operations_execute_in_lockstep_order():
     host = SimulatedHost(name="h")
     runtimes, plans = await run_prepare([host], deploy)
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.index("$ podman system prune") < log.index("$ podman exec app true")
 
 

@@ -1471,7 +1471,7 @@ async def test_service_runs_across_hosts_in_lockstep():
     ]
     assert report is not None
     assert [e.name for e in report.log] == ["Manage httpd", "Manage httpd"]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo systemctl start httpd.service") == 2
     assert log.count("$ sudo systemctl enable httpd.service") == 2
     for host in hosts:
@@ -1497,7 +1497,7 @@ async def test_service_sleep_restart_runs_across_hosts_in_lockstep():
 
     _plans, report, hosts = await run(INVENTORY, restart, host_factory=running_factory)
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo systemctl stop httpd.service") == 2
     assert log.count("$ sudo sleep 5") == 2
     assert log.count("$ sudo systemctl start httpd.service") == 2
@@ -1554,7 +1554,7 @@ async def test_service_running_none_e2e_plans_and_applies_no_start_or_stop():
             assert entry.changed
             assert [cmd.action for cmd in entry.commands] == ["disable"]
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo systemctl disable httpd.service") == 2
     assert "systemctl start" not in log
     assert "systemctl stop" not in log
@@ -1603,7 +1603,7 @@ async def test_service_snapshot_factory_runs_deterministically():
     plans, report, hosts = await run(INVENTORY, deploy, host_factory=factory)
     assert report is not None
     assert [p.request.name for p in plans["web1"]] == ["Reload httpd"]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo systemctl reload httpd.service") == 2
     for host in hosts:
         assert host.services == {"httpd.service": "active"}
@@ -3110,7 +3110,7 @@ async def test_dropin_runs_across_hosts_in_lockstep():
     assert [p.changed for p in plans["web2"]] == [True]
     assert report is not None
     assert [e.name for e in report.log] == ["Override httpd", "Override httpd"]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The transfer is unprivileged (no sudo); the install + reload are elevated.
     assert log.count(f"scp <systemd conf> -> {_DROPIN_SPOOL}") == 2
     assert log.count("$ sudo sh -c 'mkdir -p /etc/systemd/system/httpd.service.d") == 2
@@ -3174,7 +3174,7 @@ async def test_timer_runs_across_hosts_in_lockstep():
         "Install backup timer",
         "Install backup timer",
     ]
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count(f"scp <systemd conf> -> {_TIMER_SPOOL}") == 2
     assert log.count("$ sudo sh -c 'mkdir -p /etc/systemd/system") == 2
     assert log.count("$ sudo systemctl daemon-reload") == 2
@@ -3201,7 +3201,7 @@ async def test_mask_runs_elevated_in_lockstep():
 
     _plans, report, hosts = await run(INVENTORY, mask_httpd, host_factory=factory)
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sudo systemctl mask httpd.service") == 2
     for host in hosts:
         assert host.systemd_unit_files["httpd.service"]["state"] == "masked"

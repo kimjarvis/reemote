@@ -411,7 +411,7 @@ async def test_move_end_to_end_elevated_plan_and_log():
     assert "will remove first" in format_plan(plans)
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo rm -rf /etc/hosts" in log
     assert "$ sudo mv /tmp/hosts /etc" in log
 
@@ -460,7 +460,7 @@ async def test_rename_move_end_to_end_with_metadata():
     assert "will move /tmp/hosts to /etc/hosts.managed" in format_plan(plans)
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo mv /tmp/hosts /etc/hosts.managed" in log
     assert "$ sudo chown root:root /etc/hosts.managed" in log
     assert "$ sudo chmod 644 /etc/hosts.managed" in log
@@ -534,7 +534,7 @@ async def test_edit_then_move_recipe_spans_two_runs():
         INVENTORY, install_deploy, host_factory=lambda entry: host
     )
     assert report is not None
-    assert "$ sudo mv /tmp/hosts /etc" in format_log(report)
+    assert "$ sudo mv /tmp/hosts /etc" in format_log(report, show_commands=True)
     assert host.remote_files == {"/etc/hosts": desired_hosts(None).encode()}
     assert "/tmp/hosts" not in host.file_stats
 

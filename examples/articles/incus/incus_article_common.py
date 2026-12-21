@@ -147,7 +147,7 @@ async def execute(inventory, deploy, *, apply_changes, provision=True):
         _, report, _ = await run(inventory, deploy)
         assert report is not None
         print("== Applied ==")
-        print(format_log(report))
+        print(format_log(report, show_commands=True))
         return report
     except (OSError, json.JSONDecodeError, InventoryError) as exc:
         # The inventory file is missing, unreadable, not JSON or malformed; the

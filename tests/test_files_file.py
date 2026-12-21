@@ -575,7 +575,7 @@ async def test_file_end_to_end_elevated_plan_and_log():
     assert "will create" in format_plan(plans)
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo mkdir -p /srv/app" in log
     assert "$ sudo chown www:www /srv/app" in log
     assert "$ sudo touch /srv/app/marker" in log
@@ -623,7 +623,7 @@ async def test_file_repeat_is_a_no_op_in_the_apply_log():
     assert all(planned.changed for planned in plans["web1"])
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ touch /srv/marker") == 1
     assert log.count("$ chmod 640 /srv/marker") == 1
     assert not report.log[1].changed
@@ -642,7 +642,7 @@ async def test_file_touch_option_repeats_in_the_apply_log():
     _plans, report, hosts = await run(INVENTORY, deploy, host_factory=empty_factory)
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ touch /srv/marker") == 2
     assert report.log[1].changed
     assert hosts[0].file_stats == {
@@ -676,7 +676,7 @@ async def test_file_remove_end_to_end():
     assert plans["web1"][0].changed
 
     assert report is not None
-    assert "$ sudo rm -f /etc/httpd/conf.d/welcome.conf" in format_log(report)
+    assert "$ sudo rm -f /etc/httpd/conf.d/welcome.conf" in format_log(report, show_commands=True)
     assert hosts[0].file_stats == {}
     assert hosts[0].existing_files == set()
 

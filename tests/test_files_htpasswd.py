@@ -510,7 +510,7 @@ async def test_htpasswd_end_to_end_plan_log_and_second_no_op():
     assert hosts[0].file_stats[HT_FILE]["user"] == "root"
     assert not [p for p in hosts[0].remote_files if p.startswith("/tmp/reemote-install")]
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <files install> -> {SPOOL}" in log
     assert f"$ sudo sh -c 'mkdir -p /etc/apache2 && cp {SPOOL} {HT_FILE}" in log
     assert f"chown root:www-data {HT_FILE} && chmod 640 {HT_FILE}" in log
@@ -523,7 +523,7 @@ async def test_htpasswd_never_renders_a_secret():
     plans, report, _hosts = await run(
         INVENTORY, htpasswd_deploy(), host_factory=SimulatedHost.from_inventory
     )
-    rendered = format_plan(plans) + format_log(report)
+    rendered = format_plan(plans) + format_log(report, show_commands=True)
     for secret in (PASS_ALICE, PASS_BOB, "$apr1$"):
         assert secret not in rendered
 

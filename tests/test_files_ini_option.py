@@ -467,7 +467,7 @@ async def test_ini_option_end_to_end_plan_log_and_second_no_op():
     # Only the [epel] enabled line changed; the spool was cleaned up.
     assert hosts[0].remote_files == {DEST: EPEL_ENABLED.encode()}
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <files install> -> {SPOOL}" in log
     assert "$ sudo sh -c 'mkdir -p /etc/yum.repos.d && cp" in log
 
@@ -491,4 +491,4 @@ async def test_ini_option_mode_converges_on_the_write():
     )
     assert report is not None
     assert hosts[0].file_stats[DEST]["mode"] == 644
-    assert "chmod 644 " in format_log(report)
+    assert "chmod 644 " in format_log(report, show_commands=True)

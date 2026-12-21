@@ -683,7 +683,7 @@ async def test_ruff_end_to_end_dry_apply_and_converged_noop():
     _plans, report, _hosts = await run(
         INVENTORY, quality_deploy, host_factory=factory
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ uv tool install --force ruff==0.8.2" in log
     assert "$ cd /srv/app && ruff check --fix --select F401 src" in log
     assert "$ cd /srv/app && ruff format src" in log
@@ -695,7 +695,7 @@ async def test_ruff_end_to_end_dry_apply_and_converged_noop():
         INVENTORY, quality_deploy, host_factory=factory
     )
     assert [entry.changed for entry in plans2["h"]] == [False, False, False]
-    assert "$ " not in format_log(report2)
+    assert "$ " not in format_log(report2, show_commands=True)
 
 
 async def test_ruff_fix_twice_shows_per_step_fresh_cache_noop():
@@ -708,7 +708,7 @@ async def test_ruff_fix_twice_shows_per_step_fresh_cache_noop():
     assert [entry.changed for entry in plans["h"]] == [True, True]
     report = await run_apply(runtimes, plans=plans)
     assert [entry.changed for entry in report.log] == [True, False]
-    assert "$ ruff check --fix ." in format_log(report)
+    assert "$ ruff check --fix ." in format_log(report, show_commands=True)
 
 
 # --- Exports -----------------------------------------------------------------

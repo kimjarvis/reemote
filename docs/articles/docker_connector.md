@@ -70,7 +70,7 @@ async def main():
     _, report, _ = await run(INVENTORY, deploy)
     print("\n== Applied ==")
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
 
 
 asyncio.run(main())
@@ -324,7 +324,7 @@ async def main():
     _, report, _ = await run(INVENTORY, deploy)
     print("\n== Applied ==")
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
 
 
 asyncio.run(main())
@@ -374,7 +374,7 @@ def deploy(host):
 
 async def main():
     report, hosts = await run_waves(INVENTORY, deploy)
-    print(format_log(report.merged()))
+    print(format_log(report.merged(), show_commands=True))
     print("Committed image:", hosts[0].image_id)
 
 

@@ -431,7 +431,7 @@ async def test_first_pass_creates_the_file():
     second = await run_role(inventory, hosts)
     # The random salts did not churn: verify-then-keep reproduced every line.
     assert changed_entries(second) == []
-    assert second.tree().count("barrier: FileContents") == 1
+    assert second.tree(show_commands=True).count("barrier: FileContents") == 1
 
 
 async def test_second_pass_after_a_drifted_hash_converges_once():
@@ -548,7 +548,7 @@ async def test_dry_preview_reads_nothing_and_applies_nothing():
     assert host.apt_packages == {}
     assert host.remote_files == {}
     assert HT_FILE not in host.existing_files
-    assert "barrier: FileContents \u2192 unknown until run" in report.tree()
+    assert "barrier: FileContents \u2192 unknown until run" in report.tree(show_commands=True)
 
 
 async def test_secrets_never_render_in_request_lines():
@@ -606,12 +606,12 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     rerun_inventory = make_inventory([cred(), bob_cred()])
     rerun_hosts = make_hosts(rerun_inventory, seed=SEED_TEXT)
     converged = await run_role(rerun_inventory, rerun_hosts)
-    assert converged.tree() == CONVERGED_TREE
+    assert converged.tree(show_commands=True) == CONVERGED_TREE
 
 
 # --- the RedHat family --------------------------------------------------------
@@ -697,7 +697,7 @@ async def test_redhat_first_pass_installs_httpd_tools_with_dnf():
     assert entry_named(report, PACKAGES_NAME, REDHAT_TARGET).changed
     assert "httpd-tools" in host.packages
     assert host.apt_packages == {}
-    assert "sudo dnf install -y httpd-tools" in report.tree()
+    assert "sudo dnf install -y httpd-tools" in report.tree(show_commands=True)
 
     lines = host.remote_files[REDHAT_FILE].decode("utf-8").splitlines()
     assert [line.split(":", 1)[0] for line in lines] == [ALICE, BOB]
@@ -790,9 +790,9 @@ async def test_redhat_tree_snapshot():
     inventory = make_redhat_inventory(creds)
     hosts = make_redhat_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == REDHAT_FIRST_TREE
+    assert first.tree(show_commands=True) == REDHAT_FIRST_TREE
 
     rerun = make_redhat_inventory(creds)
     rerun_hosts = make_redhat_hosts(rerun, seed=SEED_TEXT)
     converged = await run_role(rerun, rerun_hosts)
-    assert converged.tree() == REDHAT_CONVERGED_TREE
+    assert converged.tree(show_commands=True) == REDHAT_CONVERGED_TREE

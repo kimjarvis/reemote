@@ -1059,7 +1059,7 @@ async def test_pnpm_packages_end_to_end_dry_run_install_and_second_pass_noop():
     assert host.elevated_pnpm_packages == {}
 
     _plans, report, _hosts = await run(INVENTORY, deploy, host_factory=factory)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo pnpm --global add typescript@5.4.5 cowsay" in log
     assert host.pnpm_packages == {}
     assert host.elevated_pnpm_packages == {
@@ -1071,7 +1071,7 @@ async def test_pnpm_packages_end_to_end_dry_run_install_and_second_pass_noop():
 
     plans2, report2, _hosts = await run(INVENTORY, deploy, host_factory=factory)
     assert not plans2["h"][0].changed
-    log2 = format_log(report2)
+    log2 = format_log(report2, show_commands=True)
     assert "[no change: packages already in requested state]" in log2
     assert "$ " not in log2
 
@@ -1090,7 +1090,7 @@ async def test_pnpm_install_and_run_end_to_end_use_fresh_fact_caches():
     assert plans["h"][0].changed
     assert plans["h"][1].changed  # prepare reuses its pre-deployment fact cache
     assert plans["h"][2].changed  # run is stateless
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sh -c 'cd /opt/app && pnpm install'") == 1
     assert "$ sh -c 'cd /opt/app && pnpm run build'" in log
     assert host.pnpm_modules_up_to_date["/opt/app"] is True
@@ -1176,7 +1176,7 @@ async def test_pnpm_update_end_to_end_dry_run_and_second_pass_noop():
     )
     assert plans["h"][0].changed
     assert plans["h"][1].changed  # prepare shares the pre-deployment fact cache
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ sh -c 'cd /opt/app && pnpm update --latest'") == 1
     assert "[no change: packages in /opt/app are up to date]" in log
     assert host.pnpm_packages["directory=/opt/app"]["react"] == ["19.0.0"]
@@ -1204,7 +1204,7 @@ async def test_elevated_project_commands_end_to_end_render_complete_shell():
     _plans, report, _hosts = await run(
         INVENTORY, deploy, host_factory=lambda entry: host
     )
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo sh -c 'cd /root/app && pnpm install'" in log
     assert "$ sudo sh -c 'cd /root/app && pnpm run build'" in log
     assert "$ sudo sh -c 'cd /root/app && pnpm update --latest'" in log

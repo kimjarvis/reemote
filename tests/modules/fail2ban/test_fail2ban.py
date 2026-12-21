@@ -332,7 +332,7 @@ async def test_ban_operations_converge_and_update_status():
     assert host.elevated_fail2ban_jail_status["sshd"]["currently_banned"] == 0
     assert host.elevated_fail2ban_jail_status["sshd"]["total_banned"] == 1
     assert host.fail2ban_banned_ips == {}
-    assert "$ sudo fail2ban-client set sshd banip 192.0.2.1" in format_log(report)
+    assert "$ sudo fail2ban-client set sshd banip 192.0.2.1" in format_log(report, show_commands=True)
 
 
 async def test_elevated_operation_reads_root_store_not_login_store():
@@ -361,7 +361,7 @@ async def test_reload_apply_logs_scoped_sudo_command():
 
     _plans, report, _ = await run(INVENTORY, deploy, host_factory=SimulatedHost.from_inventory)
     assert report is not None
-    assert "$ sudo fail2ban-client reload sshd" in format_log(report)
+    assert "$ sudo fail2ban-client reload sshd" in format_log(report, show_commands=True)
 
 
 async def test_dry_run_never_mutates_state():

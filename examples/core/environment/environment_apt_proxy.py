@@ -264,9 +264,9 @@ async def main(argv: list[str] | None = None) -> None:
     _plans, report, hosts = await run(inventory, deploy, host_factory=simulated_factory)
     print("\n== Run log (apply phase) ==")
     assert report is not None
-    print(format_log(report))
+    print(format_log(report, show_commands=True))
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     # The request stores the pairs sorted, so the prefix follows that order.
     proxy = " ".join(f"{key}={value}" for key, value in sorted(APT_PROXY))
     # Only the Ubuntu host runs anything: its three proxied commands (the

@@ -67,7 +67,7 @@ async def main() -> None:
             INVENTORY, lambda host: reload_nginx(host, changed_nginx)
         )
         assert reload_report is not None
-        print(format_log(reload_report))
+        print(format_log(reload_report, show_commands=True))
 
     changed_app = app_changed(report)
     if changed_app:
@@ -75,7 +75,7 @@ async def main() -> None:
             INVENTORY, lambda host: restart_app(host, changed_app)
         )
         assert restart_report is not None
-        print(format_log(restart_report))
+        print(format_log(restart_report, show_commands=True))
 
 
 if __name__ == "__main__":

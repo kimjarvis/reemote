@@ -67,7 +67,7 @@ async def execute(inventory, stages, *, apply_changes):
             _, report, _ = await run(inventory, deploy)
             assert report is not None
             print(f"== Applied: {label} ==")
-            print(format_log(report))
+            print(format_log(report, show_commands=True))
             reports.append(report)
         elif any(step.changed for steps in plans.values() for step in steps):
             print("Preview stops here; later stages need this state. Pass --apply to proceed.")

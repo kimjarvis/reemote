@@ -835,7 +835,7 @@ async def test_pip_packages_glob_pin_end_to_end_converges():
     (entry,) = report.log
     assert entry.changed
     assert entry.commands == (PipInstallCommand(pip="pip", packages=("six==1.16.*",)),)
-    assert "$ sudo pip install 'six==1.16.*'" in format_log(report)
+    assert "$ sudo pip install 'six==1.16.*'" in format_log(report, show_commands=True)
     assert other.pip_packages == {"six": "1.16.0"}
     _runtimes, plans3 = await run_prepare([other], glob_deploy)
     assert not plans3["h"][0].changed
@@ -1234,7 +1234,7 @@ async def test_pip_packages_end_to_end_install_then_noop():
     assert entry.commands == (
         PipInstallCommand(pip="pip", packages=("six==1.16.0",)),
     )
-    assert "$ sudo pip install six==1.16.0" in format_log(report)
+    assert "$ sudo pip install six==1.16.0" in format_log(report, show_commands=True)
     assert host.pip_packages == {"six": "1.16.0"}
     _runtimes, plans2 = await run_prepare([host], install_deploy)
     assert not plans2["h"][0].changed
@@ -1264,7 +1264,7 @@ async def test_pip_packages_end_to_end_install_then_remove_cycle():
     assert not plans["h"][1].changed
     assert plans["h"][1].reason == "no packages to remove"
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ pip install six==1.16.0" in log
     # The removal re-materializes against the mutated state and does run.
     assert "$ pip uninstall --yes six" in log
@@ -1288,7 +1288,7 @@ async def test_pip_packages_forcereinstall_end_to_end_always_changes():
     runtimes, plans = await run_prepare([host], force_deploy)
     assert plans["h"][0].changed
     report = await run_apply(runtimes, plans=plans)
-    assert "$ pip install --force-reinstall six==1.16.0" in format_log(report)
+    assert "$ pip install --force-reinstall six==1.16.0" in format_log(report, show_commands=True)
     assert host.pip_packages == {"six": "1.16.0"}
     _runtimes, plans2 = await run_prepare([host], force_deploy)
     assert plans2["h"][0].changed
@@ -1647,7 +1647,7 @@ async def test_pip_venv_end_to_end_create_then_noop():
     assert entry.commands == (
         PipVenvCreateCommand(path="/tmp/venv", python="python3.12"),
     )
-    assert "$ sudo python3.12 -m venv /tmp/venv" in format_log(report)
+    assert "$ sudo python3.12 -m venv /tmp/venv" in format_log(report, show_commands=True)
     assert host.virtualenv_python_versions == {"/tmp/venv": _version(3, 12, 1)}
     _runtimes, plans2 = await run_prepare([host], create_deploy)
     assert not plans2["h"][0].changed
@@ -1678,7 +1678,7 @@ async def test_pip_venv_end_to_end_mismatch_recreate_cycle():
         PipVenvCreateCommand(path="/tmp/venv", python="python3.12"),
     )
     report = await run_apply(runtimes, plans=plans)
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ python -m venv /tmp/venv" in log
     # The rebase re-materializes against the tree step 1 created -- on the
     # 3.11 base its own interpreter reports -- finds the 3.12 request a

@@ -437,7 +437,7 @@ async def test_directory_end_to_end_elevated_plan_and_log():
     assert "will create" in format_plan(plans)
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo mkdir -p /srv/web" in log
     assert "$ sudo chmod 750 /srv/web" in log
     assert "$ sudo chown www:www /srv/web" in log
@@ -464,7 +464,7 @@ async def test_directory_repeat_is_a_no_op_in_the_apply_log():
     assert all(planned.changed for planned in plans["web1"])
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert log.count("$ mkdir -p /srv/web") == 1
     assert not report.log[1].changed
 
@@ -491,7 +491,7 @@ async def test_directory_force_end_to_end():
     assert plans["web1"][0].changed
 
     assert report is not None
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert "$ sudo rm -rf /srv/web" in log
     assert "$ sudo mkdir -p /srv/web" in log
     assert hosts[0].file_stats == {}

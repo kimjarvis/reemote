@@ -565,7 +565,7 @@ async def test_one_checkpoint_three_changed_hosts_reads():
         RESTART_HANDLER,
         RELOAD_HANDLER,
     ]
-    assert "configure done → 2 hosts notified" in report.tree()
+    assert "configure done → 2 hosts notified" in report.tree(show_commands=True)
 
 
 def test_the_two_families_differ_only_where_upstream_does():
@@ -649,7 +649,7 @@ async def test_sshd_edit_carries_the_validate_hook():
         "validate"
     ] == "sshd -T -f {spool}"
     # The validator runs against the spool before the elevated install lands it.
-    assert f"sudo sshd -T -f {SSHD_SPOOL}" in report.tree()
+    assert f"sudo sshd -T -f {SSHD_SPOOL}" in report.tree(show_commands=True)
 
 
 async def test_sudoers_edit_reads_and_validates_elevated():
@@ -667,8 +667,8 @@ async def test_sudoers_edit_reads_and_validates_elevated():
     assert request_kwargs(report, sudoers_edit_name("passwordless", "runner"))[
         "mode"
     ] == "0440"
-    assert f"sudo visudo -cf {SUDOERS_SPOOL}" in report.tree()
-    assert f"chmod 440 {SUDOERS_PATH}" in report.tree()
+    assert f"sudo visudo -cf {SUDOERS_SPOOL}" in report.tree(show_commands=True)
+    assert f"chmod 440 {SUDOERS_PATH}" in report.tree(show_commands=True)
 
 
 # --- the family guard ---------------------------------------------------------
@@ -721,7 +721,7 @@ async def test_sudoers_change_alone_notifies_nothing():
     # contains a sudoers name -- no handler request, no handler wave.
     assert handler_names(second) == []
     assert waves(second) == [0]
-    assert "Reload fail2ban (handler)" not in second.tree()
+    assert "Reload fail2ban (handler)" not in second.tree(show_commands=True)
 
 
 async def test_jail_change_alone_reloads_only_fail2ban():
@@ -792,7 +792,7 @@ async def test_started_handler_state_maps_to_the_running_action():
 
     assert handler_names(report) == [DAEMON_HANDLER, START_HANDLER, RELOAD_HANDLER]
     assert not entry_named(report, START_HANDLER).changed
-    assert "systemctl restart ssh.service" not in report.tree()
+    assert "systemctl restart ssh.service" not in report.tree(show_commands=True)
 
 
 # --- the gated-off task files -------------------------------------------------
@@ -849,9 +849,9 @@ async def test_stopping_the_daemon_state_stops_the_unit():
     assert request_kwargs(report, "Ensure SSH daemon is running.")["running"] is False
     # The task itself stops the (already stopped) unit and reports no change; the
     # notified restart handler is what brings it back up.
-    assert "ssh.service already stopped" in report.tree()
+    assert "ssh.service already stopped" in report.tree(show_commands=True)
     assert handler_names(report) == [DAEMON_HANDLER, RESTART_HANDLER, RELOAD_HANDLER]
-    assert "sudo systemctl start ssh.service" in report.tree()
+    assert "sudo systemctl start ssh.service" in report.tree(show_commands=True)
     assert hosts["ubuntu"].services["ssh.service"] == "active"
 
 
@@ -866,7 +866,7 @@ async def test_second_pass_changes_nothing():
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
     # The handler wave disappears entirely: no notified host, no request, no wave.
     assert waves(second) == [0]
     assert handler_names(second) == []
@@ -891,7 +891,7 @@ async def test_dry_preview_stops_at_the_configure_checkpoint():
     assert host.remote_files[SUDOERS_PATH] == STOCK_SUDOERS
     assert JAIL_LOCAL_PATH not in host.remote_files
     assert host.services == {}
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 # --- the validate abort -------------------------------------------------------
@@ -1488,7 +1488,7 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE

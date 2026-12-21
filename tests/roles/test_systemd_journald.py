@@ -396,7 +396,7 @@ async def test_second_pass_changes_nothing():
     # The handler wave is the one that disappears: nothing notified, no records.
     assert waves(second) == [0, 1]
     assert [name for name in names(second) if name in HANDLER_NAMES] == []
-    assert "configure done → 0 hosts notified" in second.tree()
+    assert "configure done → 0 hosts notified" in second.tree(show_commands=True)
     # The tmpfiles barrier is a real read, not a cached plan value: it runs
     # again, and again changes nothing in the report (it is not a request).
     assert hosts["ubuntu"].ran_shells == [VOLATILE_TMPFILES, VOLATILE_TMPFILES]

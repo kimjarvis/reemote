@@ -625,7 +625,7 @@ async def test_dry_preview_parks_on_the_probe(rig):
     assert host.apt_packages == {}
     assert host.ran_shells == []
     assert host.directory_stats == {WORKSPACE: {"mode": 700, "user": "root", "group": "root"}}
-    tree = report.tree()
+    tree = report.tree(show_commands=True)
     assert TOOLCHAIN_NAME in tree
     assert SETUP_NAME in tree
     assert BUILD_NAME not in tree
@@ -760,7 +760,7 @@ async def test_fresh_tree_snapshot(rig, canned_fetch):
     inventory, hosts = rig
     report = await run_role(inventory, hosts)
 
-    assert report.tree() == FRESH_TREE
+    assert report.tree(show_commands=True) == FRESH_TREE
 
 
 async def test_converged_tree_snapshot(rig, canned_fetch):
@@ -773,7 +773,7 @@ async def test_converged_tree_snapshot(rig, canned_fetch):
     await run_role(inventory, hosts)
     second = await run_role(inventory, hosts)
 
-    assert second.tree() == RERUN_TREE
+    assert second.tree(show_commands=True) == RERUN_TREE
 
 
 async def test_dry_tree_snapshot(rig):
@@ -781,4 +781,4 @@ async def test_dry_tree_snapshot(rig):
     inventory, hosts = rig
     report = await run_role(inventory, hosts, dry=True)
 
-    assert report.tree() == DRY_TREE
+    assert report.tree(show_commands=True) == DRY_TREE

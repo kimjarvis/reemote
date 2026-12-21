@@ -552,7 +552,7 @@ async def test_second_pass_changes_nothing():
     ]
     assert waves(second) == [0, 1]
     assert [e.name for e in second.merged().log if e.name.endswith("(handler)")] == []
-    assert "configure done → 0 hosts notified" in second.tree()
+    assert "configure done → 0 hosts notified" in second.tree(show_commands=True)
 
 
 async def test_mode_drift_alone_still_notifies():
@@ -569,7 +569,7 @@ async def test_mode_drift_alone_still_notifies():
     assert entry_named(report, f"Set {JAIL_LOCAL} mode").changed
     assert host.file_stats[JAIL_LOCAL]["mode"] == 640
     assert entry_named(report, HANDLER_NAME).changed
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
 
     third = await run_role(inventory, hosts)
     assert changed_entries(third) == []
@@ -589,7 +589,7 @@ async def test_auth_log_drift_changes_the_host_but_notifies_nobody():
     assert host.file_stats[AUTH_LOG]["mode"] == 640
     # The wave *did* change a host (the tree line counts any change), but the
     # changed name is outside the notifying set, so no handler request follows.
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
     assert [e.name for e in report.merged().log if e.name.endswith("(handler)")] == []
 
 
@@ -637,8 +637,8 @@ async def test_dry_preview_with_sender_plans_but_applies_nothing():
     assert host.apt_packages == {}
     assert FAIL2BAN_LOCAL not in host.remote_files
     assert host.services == {}
-    assert "Install fail2ban" in report.tree()
-    assert "configure done → unknown until run" in report.tree()
+    assert "Install fail2ban" in report.tree(show_commands=True)
+    assert "configure done → unknown until run" in report.tree(show_commands=True)
 
 
 # --- plan-tree snapshot -------------------------------------------------------
@@ -726,10 +726,10 @@ async def test_first_pass_tree_is_stable():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_dry_preview_tree():
@@ -738,4 +738,4 @@ async def test_dry_preview_tree():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts, dry=True)
 
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE

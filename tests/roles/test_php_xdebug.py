@@ -697,7 +697,7 @@ async def test_only_php_drifting_restarts_the_webserver_once(rig, canned_fetch):
 
     assert changed_hosts(xdebug_checkpoint.outcome, WEBSERVER_NOTIFY_NAMES) == frozenset()
     assert changed_hosts(xdebug_checkpoint.outcome, FPM_NOTIFY_NAMES) == frozenset()
-    assert f"barrier: {XDEBUG_CHECKPOINT} → 0 hosts notified" in report.tree()
+    assert f"barrier: {XDEBUG_CHECKPOINT} → 0 hosts notified" in report.tree(show_commands=True)
     # The build did not run again: the planted module is still there.
     assert host.ran_shells == [BUILD_SHELL]
     assert canned_fetch == [URL]
@@ -737,10 +737,10 @@ async def test_second_pass_changes_nothing_and_queues_no_handler(rig, canned_fet
     assert canned_fetch == [URL], "the creates gate must skip the second fetch"
     assert hosts["ubuntu"].ran_shells == [BUILD_SHELL], "the build runs exactly once"
     assert handler_names(second) == []
-    assert f"barrier: {XDEBUG_CHECKPOINT} → 0 hosts notified" in second.tree()
+    assert f"barrier: {XDEBUG_CHECKPOINT} → 0 hosts notified" in second.tree(show_commands=True)
     # The handler waves vanished from the tree; the barrier sequence is otherwise
     # identical, minus the action the gate skipped.
-    assert XDEBUG_CHECKPOINT in second.tree()
+    assert XDEBUG_CHECKPOINT in second.tree(show_commands=True)
     assert "ActionRequest" not in [
         type(record.barrier).__name__ for record in host_records(second)
     ]
@@ -753,7 +753,7 @@ async def test_dry_preview_stops_at_the_dependency_barrier(rig):
 
     report = await run_role(inventory, hosts, dry=True)
 
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
     assert host.remote_files == {}
     assert host.apt_packages == {}
     assert host.ran_shells == []
@@ -1255,7 +1255,7 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE

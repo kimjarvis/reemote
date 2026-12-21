@@ -230,7 +230,7 @@ async def execute(
         _plans, report, _hosts = await run(INVENTORY, deploy)
         print("\n== Applied ==")
         assert report is not None
-        print(format_log(report))
+        print(format_log(report, show_commands=True))
         return report
     except (OSError, json.JSONDecodeError, InventoryError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)

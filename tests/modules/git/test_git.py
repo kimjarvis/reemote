@@ -1308,7 +1308,7 @@ async def test_git_config_end_to_end_set_then_noop():
     assert entry.changed
     assert entry.commands == (GitConfigCommand(key="user.name", value="kim"),)
     assert host.git_configs == {"global": {"user.name": ["kim"]}}
-    assert "$ git config --global user.name kim" in format_log(report)
+    assert "$ git config --global user.name kim" in format_log(report, show_commands=True)
 
     _plans2, report2, _hosts2 = await run(
         [{"host": "h", "family": "Ubuntu", "connection": {}}], deploy, host_factory=factory
@@ -1359,7 +1359,7 @@ async def test_git_config_privilege_sudo_flows_into_the_log():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.changed
-    assert "$ sudo git config --system log.date iso" in format_log(report)
+    assert "$ sudo git config --system log.date iso" in format_log(report, show_commands=True)
     assert host.git_configs == {"system": {"log.date": ["iso"]}}
 
 
@@ -1693,7 +1693,7 @@ async def test_git_worktree_end_to_end_add_then_noop():
         GitWorktreeAddCommand(repo="/srv/app", worktree="/srv/wt"),
     )
     assert host.directory_stats["/srv/wt"] == {"mode": 755}
-    assert "$ cd /srv/app && git worktree add /srv/wt" in format_log(report)
+    assert "$ cd /srv/app && git worktree add /srv/wt" in format_log(report, show_commands=True)
 
     _plans2, report2, _hosts2 = await run(
         [{"host": "h", "family": "Ubuntu", "connection": {}}], deploy, host_factory=factory
@@ -1752,7 +1752,7 @@ async def test_git_worktree_privilege_sudo_flows_into_the_log():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.changed
-    assert "$ sudo cd /srv/app && git worktree add /srv/wt" in format_log(report)
+    assert "$ sudo cd /srv/app && git worktree add /srv/wt" in format_log(report, show_commands=True)
     assert host.directory_stats["/srv/wt"] == {"mode": 755}
 
 
@@ -2389,7 +2389,7 @@ async def test_git_repo_end_to_end_clone_then_noop():
         GitCloneCommand(src="myrepo", dest="/home/myrepo", branch="mybranch"),
     )
     assert host.directory_stats["/home/myrepo/.git"] == {"mode": 755}
-    assert "$ git clone myrepo --branch mybranch /home/myrepo" in format_log(report)
+    assert "$ git clone myrepo --branch mybranch /home/myrepo" in format_log(report, show_commands=True)
 
     _plans2, report2, _hosts2 = await run(
         [{"host": "h", "family": "Ubuntu", "connection": {}}], deploy, host_factory=factory
@@ -2481,5 +2481,5 @@ async def test_git_repo_privilege_sudo_flows_into_the_log():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.changed
-    assert "$ sudo git clone myrepo /srv/app" in format_log(report)
+    assert "$ sudo git clone myrepo /srv/app" in format_log(report, show_commands=True)
     assert host.directory_stats["/srv/app/.git"] == {"mode": 755}

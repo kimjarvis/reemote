@@ -272,7 +272,7 @@ async def test_first_pass_installs_the_package_and_runs_the_handler():
 
     # The install changed, so the checkpoint notified and the webserver handler ran.
     assert entry_named(report, INSTALL_DEBIAN).changed
-    assert f"{APT_INSTALL} {DEBIAN_PACKAGE}" in report.tree()
+    assert f"{APT_INSTALL} {DEBIAN_PACKAGE}" in report.tree(show_commands=True)
     assert entry_named(report, WEBSERVER_HANDLER).changed
     assert host.services["apache2.service"] == "active"
     assert [e.name for e in changed_entries(report)] == [INSTALL_DEBIAN, WEBSERVER_HANDLER]
@@ -352,7 +352,7 @@ async def test_package_override_wins():
     assert entry_named(report, INSTALL_DEBIAN).changed
     # ...but the webserver gate closed, so no handler line exists at all.
     assert [e.name for e in report.merged().log if e.name.endswith("(handler)")] == []
-    assert report.tree() == PACKAGE_OVERRIDE_TREE
+    assert report.tree(show_commands=True) == PACKAGE_OVERRIDE_TREE
 
 
 async def test_enablerepo_is_inert_on_ubuntu():
@@ -362,7 +362,7 @@ async def test_enablerepo_is_inert_on_ubuntu():
     report = await run_role(inventory, hosts)
 
     assert "enable_repos" not in request_kwargs(report, INSTALL_DEBIAN)
-    assert "remi" not in report.tree()
+    assert "remi" not in report.tree(show_commands=True)
 
 
 # --- the family guard ---------------------------------------------------------
@@ -473,7 +473,7 @@ async def test_redhat_first_pass_installs_with_the_default_repo():
     assert entry_named(report, REDHAT_WEBSERVER_HANDLER, "rocky").changed
     ordered = [entry.name for entry in report.merged().log if entry.host == "rocky"]
     assert ordered == [INSTALL_REDHAT, REDHAT_WEBSERVER_HANDLER]
-    assert report.tree() == RH_FIRST_PASS_TREE
+    assert report.tree(show_commands=True) == RH_FIRST_PASS_TREE
 
 
 async def test_redhat_enablerepo_defaults_to_epel():
@@ -493,7 +493,7 @@ async def test_redhat_enablerepo_defaults_to_epel():
     report = await run_role(inventory, hosts)
 
     assert request_kwargs(report, INSTALL_REDHAT)["enable_repos"] == ("epel",)
-    assert f"{DNF_INSTALL} --enablerepo=epel {REDHAT_PACKAGE}" in report.tree()
+    assert f"{DNF_INSTALL} --enablerepo=epel {REDHAT_PACKAGE}" in report.tree(show_commands=True)
 
 
 async def test_redhat_empty_enablerepo_drops_the_flag():
@@ -503,8 +503,8 @@ async def test_redhat_empty_enablerepo_drops_the_flag():
     report = await run_role(inventory, hosts)
 
     assert request_kwargs(report, INSTALL_REDHAT)["enable_repos"] == ()
-    assert f"{DNF_INSTALL} {REDHAT_PACKAGE}" in report.tree()
-    assert "--enablerepo" not in report.tree()
+    assert f"{DNF_INSTALL} {REDHAT_PACKAGE}" in report.tree(show_commands=True)
+    assert "--enablerepo" not in report.tree(show_commands=True)
 
 
 async def test_redhat_multi_repo_enablerepo_renders_one_flag_per_id():
@@ -514,7 +514,7 @@ async def test_redhat_multi_repo_enablerepo_renders_one_flag_per_id():
     report = await run_role(inventory, hosts)
 
     assert request_kwargs(report, INSTALL_REDHAT)["enable_repos"] == ("remi", "epel")
-    assert "--enablerepo=remi --enablerepo=epel" in report.tree()
+    assert "--enablerepo=remi --enablerepo=epel" in report.tree(show_commands=True)
 
 
 async def test_el10_drops_the_repository_scope_by_default():
@@ -532,8 +532,8 @@ async def test_el10_drops_the_repository_scope_by_default():
     report = await run_role(inventory, hosts)
 
     assert request_kwargs(report, INSTALL_REDHAT)["enable_repos"] == ()
-    assert f"{DNF_INSTALL} {REDHAT_PACKAGE_EL10}" in report.tree()
-    assert "--enablerepo" not in report.tree()
+    assert f"{DNF_INSTALL} {REDHAT_PACKAGE_EL10}" in report.tree(show_commands=True)
+    assert "--enablerepo" not in report.tree(show_commands=True)
 
     inventory = make_redhat_inventory(enablerepo="remi")
     hosts = make_redhat_hosts(inventory, redhat=ALMALINUX_10)
@@ -629,7 +629,7 @@ async def test_el10_redhat_host_installs_the_redis6_series():
     assert REDHAT_PACKAGE not in host.packages
     assert host.apt_packages == {}
     assert waves(report, "rocky") == [0, 1, 2]
-    assert report.tree() == RH_EL10_FIRST_PASS_TREE
+    assert report.tree(show_commands=True) == RH_EL10_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
@@ -649,7 +649,7 @@ async def test_redhat_second_pass_changes_nothing():
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
     assert hosts["rocky"].ran_shells == []
-    assert second.tree() == RH_CONVERGED_TREE
+    assert second.tree(show_commands=True) == RH_CONVERGED_TREE
 
 
 # --- the handler gates --------------------------------------------------------
@@ -751,11 +751,11 @@ async def test_only_a_changed_notifying_request_queues_the_handlers():
 
     report = await run_role(inventory, hosts)
     assert entry_named(report, INSTALL_DEBIAN).changed
-    assert "install done → 1 host notified" in report.tree()
+    assert "install done → 1 host notified" in report.tree(show_commands=True)
 
     third = await run_role(inventory, hosts)
     assert changed_entries(third) == []
-    assert "install done → 0 hosts notified" in third.tree()
+    assert "install done → 0 hosts notified" in third.tree(show_commands=True)
 
 
 async def test_converged_host_gets_no_handler_record():
@@ -786,7 +786,7 @@ async def test_second_pass_changes_nothing():
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
     # The distribution barrier is a real read on every pass, not a cached plan.
     assert [type(b).__name__ for b in barriers(second)] == ["FactRequest", "CheckpointRequest"]
 
@@ -808,7 +808,7 @@ async def test_dry_preview_stops_at_the_distribution_barrier():
     assert report.merged().log == []
     assert host.apt_packages == {}
     assert host.services == {}
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 async def test_dry_preview_installs_nothing_on_redhat():
@@ -821,7 +821,7 @@ async def test_dry_preview_installs_nothing_on_redhat():
 
     assert host.packages == {}
     assert host.ran_shells == []
-    assert "Install PhpRedis extension (RedHat)." not in report.tree()
+    assert "Install PhpRedis extension (RedHat)." not in report.tree(show_commands=True)
 
 
 # --- the scoped-out build-from-source branch (deviation D4) -------------------
@@ -947,7 +947,7 @@ async def test_composing_role_captures_no_outputs():
 
     assert captured == {"ubuntu": None, "web1": None}
     # The scope label reaches the report tree, the log names do not change.
-    assert "php_redis" in report.tree()
+    assert "php_redis" in report.tree(show_commands=True)
     assert entry_named(report, WEBSERVER_HANDLER).changed
 
 
@@ -1029,15 +1029,15 @@ async def test_tree_snapshot():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
     inventory = make_redhat_inventory()
     hosts = make_redhat_hosts(inventory)
     first = await run_role(inventory, hosts)
-    assert first.tree() == RH_FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == RH_FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == RH_CONVERGED_TREE
+    assert second.tree(show_commands=True) == RH_CONVERGED_TREE

@@ -330,7 +330,7 @@ async def test_first_pass_installs_backs_up_writes_and_applies():
         CONFIG_NAME,
         CLEANUP_NAME,
     ]
-    assert "configure done → 1 host notified" in report.tree()
+    assert "configure done → 1 host notified" in report.tree(show_commands=True)
 
 
 async def test_rerun_only_repeats_the_transient_backup_pair():
@@ -357,7 +357,7 @@ async def test_rerun_only_repeats_the_transient_backup_pair():
     # The tree's notified count is the wave's *any-change* summary -- the
     # transient backup still shows there. The role's own gate is CONFIG_NAME,
     # and the absent third-wave actions above are what prove it selected nobody.
-    assert "configure done \u2192 1 host notified" in second.tree()
+    assert "configure done \u2192 1 host notified" in second.tree(show_commands=True)
 
     third = await run_role(inventory, hosts)
     assert [e.name for e in changed_entries(third)] == [BACKUP_NAME, CLEANUP_NAME]
@@ -394,7 +394,7 @@ async def test_dry_preview_parks_at_the_backup_barrier():
     assert host.apt_packages == {}
     assert CONFIG_PATH not in host.remote_files
     assert host.ran_shells == []
-    assert "unknown until run" in report.tree()
+    assert "unknown until run" in report.tree(show_commands=True)
 
 
 # --- the rollback branch --------------------------------------------------------
@@ -455,7 +455,7 @@ async def test_no_recovery_converges_completely():
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert "configure done → 0 hosts notified" in second.tree()
+    assert "configure done → 0 hosts notified" in second.tree(show_commands=True)
 
 
 async def test_apply_false_skips_the_apply_on_both_modes():
@@ -562,7 +562,7 @@ async def test_inert_variables_change_nothing():
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert report.tree() == baseline.tree()
+    assert report.tree(show_commands=True) == baseline.tree(show_commands=True)
 
 
 # --- the RedHat family -------------------------------------------------------------

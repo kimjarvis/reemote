@@ -375,7 +375,7 @@ async def test_second_edit_is_a_no_op_in_the_apply_log():
     # The upload landed in the simulated remote filesystem.
     assert hosts[0].remote_files == {REMOTE_PATH: b"# managed by reemote\n"}
 
-    log = format_log(report)
+    log = format_log(report, show_commands=True)
     assert f"$ scp <stream> -> {REMOTE_PATH}" in log
 
 

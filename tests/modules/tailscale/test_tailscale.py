@@ -546,7 +546,7 @@ async def test_authenticate_apply_plan_and_log_never_expose_key():
 
     plans, report, hosts = await run(INVENTORY, deploy, host_factory=factory)
     assert report is not None
-    rendered = format_plan(plans) + format_log(report)
+    rendered = format_plan(plans) + format_log(report, show_commands=True)
     assert "top-secret" not in rendered
     assert "$ scp <tailscale auth key>" in rendered
     assert "$ sudo sh -c" in rendered
@@ -949,7 +949,7 @@ async def test_forwarding_apply_converges_and_logs_sudo():
     assert report is not None
     assert [entry.changed for entry in report.log] == [True, False]
     assert host.sysctls == {"net.ipv4.ip_forward": 1}
-    assert "$ sudo sysctl -w net.ipv4.ip_forward=1" in format_log(report)
+    assert "$ sudo sysctl -w net.ipv4.ip_forward=1" in format_log(report, show_commands=True)
 
 
 # --- Public surface and request validation ------------------------------------

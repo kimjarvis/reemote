@@ -905,7 +905,7 @@ async def test_dry_preview_stops_at_the_first_barrier():
 
     assert waves(report) == [0]
     assert [type(b).__name__ for b in barriers(report)] == ["CheckpointRequest"]
-    assert "configure done → unknown until run" in report.tree()
+    assert "configure done → unknown until run" in report.tree(show_commands=True)
     assert changed_entries(report) == []
     assert hosts["ubuntu"].remote_files == {}
     assert hosts["ubuntu"].services == {}
@@ -1218,7 +1218,7 @@ async def test_composing_role_captures_nothing_but_still_works():
     report, _hosts = await run_waves(inventory, parent, host_factory=factory)
 
     assert captured == {"ubuntu": None, "web1": None, "db1": None}
-    assert "systemd" in report.tree()
+    assert "systemd" in report.tree(show_commands=True)
     assert entry_named(report, HANDLER_NAMES[0]).changed
 
 
@@ -1426,17 +1426,17 @@ async def test_tree_snapshot():
     hosts = make_hosts(inventory)
     first = await run_role(inventory, hosts)
 
-    assert first.tree() == FIRST_PASS_TREE
+    assert first.tree(show_commands=True) == FIRST_PASS_TREE
 
     second = await run_role(inventory, hosts)
-    assert second.tree() == CONVERGED_TREE
+    assert second.tree(show_commands=True) == CONVERGED_TREE
 
 
 async def test_dry_tree_snapshot():
     inventory = make_inventory()
     report = await run_role(inventory, make_hosts(inventory), dry=True)
 
-    assert report.tree() == DRY_PREVIEW_TREE
+    assert report.tree(show_commands=True) == DRY_PREVIEW_TREE
 
 
 async def test_uninstall_tree_snapshot():
@@ -1445,7 +1445,7 @@ async def test_uninstall_tree_snapshot():
     await run_role(inventory, hosts)
 
     report = await run_role(make_inventory(perform_uninstall=True), hosts)
-    assert report.tree() == UNINSTALL_TREE
+    assert report.tree(show_commands=True) == UNINSTALL_TREE
 
 
 async def test_user_unit_tree_snapshot():
@@ -1458,4 +1458,4 @@ async def test_user_unit_tree_snapshot():
     inventory = make_inventory(unit_config=[*UNITS, USER_ENTRY])
     report = await run_role(inventory, make_hosts(inventory))
 
-    assert report.tree() == USER_PASS_TREE
+    assert report.tree(show_commands=True) == USER_PASS_TREE
