@@ -1,0 +1,9 @@
+command: cat -- /etc/apk/world 2>/dev/null || true
+output:
+- redis@edge=7.2.5-r0
+- curl=8.14.0-r0
+fact:
+- name: redis
+  version: =7.2.5-r0
+- name: curl
+  version: =8.14.0-r0

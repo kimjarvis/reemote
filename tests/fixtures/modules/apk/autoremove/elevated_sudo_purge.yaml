@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _sudo: true
+facts:
+  apk.ApkAutoremovablePackages:
+  - name: curl
+    version: 8.14.0-r0
+commands:
+- sudo apk add --purge
+reason: 'purgable packages will be removed: curl'

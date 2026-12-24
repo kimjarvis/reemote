@@ -1,0 +1,12 @@
+kwargs:
+  src: '@testing https://dl-cdn.alpinelinux.org/alpine/edge/testing'
+  present: false
+facts:
+  apk.ApkRepositories:
+  - url: https://dl-cdn.alpinelinux.org/alpine/edge/testing
+    tag: testing
+  apk.ApkRepositoriesFile path=/etc/apk/repositories: |
+    @testing  https://dl-cdn.alpinelinux.org/alpine/edge/testing
+commands: []
+reason: apk repo "@testing https://dl-cdn.alpinelinux.org/alpine/edge/testing" is
+  not configured in /etc/apk/repositories

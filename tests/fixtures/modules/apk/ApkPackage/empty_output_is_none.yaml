@@ -1,0 +1,5 @@
+arg:
+- nope
+command: apk info -a nope 2>/dev/null || true
+output: ''
+fact: null

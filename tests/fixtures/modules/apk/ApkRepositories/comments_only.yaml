@@ -1,0 +1,5 @@
+command: cat -- /etc/apk/repositories 2>/dev/null || true
+output: |+
+  # only a comment
+
+fact: []

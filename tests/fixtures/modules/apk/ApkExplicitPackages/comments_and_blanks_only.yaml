@@ -1,0 +1,5 @@
+command: cat -- /etc/apk/world 2>/dev/null || true
+output: |+
+  # nothing requested
+
+fact: []

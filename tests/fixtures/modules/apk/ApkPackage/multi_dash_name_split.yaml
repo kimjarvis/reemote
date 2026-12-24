@@ -1,0 +1,15 @@
+arg:
+- alpine-baselayout-data
+command: apk info -a alpine-baselayout-data 2>/dev/null || true
+output: |
+  alpine-baselayout-data-3.6.5-r0 Description:
+  Alpine base dir structure
+fact:
+  name: alpine-baselayout-data
+  version: 3.6.5-r0
+  description: Alpine base dir structure
+  url: ''
+  license: ''
+  size: 0
+  depends: []
+  provides: []

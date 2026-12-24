@@ -1,0 +1,12 @@
+elevated: true
+kwargs:
+  _sudo: true
+  packages:
+  - nginx
+  no_cache: true
+  no_scripts: true
+facts:
+  apk.ApkInstalledPackages: []
+commands:
+- sudo apk add --no-cache --no-scripts nginx
+reason: 1 package(s) to install

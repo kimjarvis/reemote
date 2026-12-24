@@ -1,0 +1,5 @@
+command: apk upgrade --simulate
+output:
+- (1/1) Upgrading
+- 'OK: 0 B in 1 packages'
+fact: null

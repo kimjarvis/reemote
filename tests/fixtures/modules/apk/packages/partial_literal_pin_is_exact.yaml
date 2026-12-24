@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - nodejs=16
+facts:
+  apk.ApkInstalledPackages:
+  - name: nodejs
+    version: 16.20.2-r0
+commands:
+- apk add nodejs=16
+reason: 1 package(s) to install

@@ -1,0 +1,13 @@
+elevated: true
+kwargs:
+  _su: true
+  packages:
+  - curl
+  present: false
+facts:
+  apk.ApkHeldPackages:
+  - name: curl
+    version: =8.14.0-r0
+commands:
+- su -c 'apk add curl'
+reason: 1 package(s) to unhold

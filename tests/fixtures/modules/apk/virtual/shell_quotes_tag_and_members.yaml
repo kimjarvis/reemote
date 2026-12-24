@@ -1,0 +1,9 @@
+kwargs:
+  tag: build deps;touch /tmp/pwned
+  packages:
+  - gcc`reboot`
+facts:
+  apk.ApkExplicitPackages: []
+commands:
+- apk add -t 'build deps;touch /tmp/pwned' 'gcc`reboot`'
+reason: virtual package build deps;touch /tmp/pwned will be created with 1 package(s)

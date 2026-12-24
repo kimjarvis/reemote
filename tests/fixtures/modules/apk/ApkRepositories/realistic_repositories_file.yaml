@@ -1,0 +1,15 @@
+command: cat -- /etc/apk/repositories 2>/dev/null || true
+output: |
+  # Alpine package repositories
+  https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+  https://dl-cdn.alpinelinux.org/alpine/v3.19/community
+
+  # additional testing repository
+  @testing https://dl-cdn.alpinelinux.org/alpine/edge/testing
+fact:
+- url: https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+  tag: ''
+- url: https://dl-cdn.alpinelinux.org/alpine/v3.19/community
+  tag: ''
+- url: https://dl-cdn.alpinelinux.org/alpine/edge/testing
+  tag: testing

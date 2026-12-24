@@ -1,0 +1,17 @@
+arg:
+- musl
+command: apk info -a musl 2>/dev/null || true
+output: |
+  musl-1.2.5-r0 Description:
+  libc
+  musl-1.2.5-r0 Installed size:
+  not-a-number
+fact:
+  name: musl
+  version: 1.2.5-r0
+  description: libc
+  url: ''
+  license: ''
+  size: 0
+  depends: []
+  provides: []

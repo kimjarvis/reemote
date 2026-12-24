@@ -1,0 +1,14 @@
+command: apk upgrade --simulate
+output:
+- (1/2) Installing new-package
+- (2/2) Removing old-package
+- 'OK: 0 B in 2 packages'
+fact:
+- name: new-package
+  action: install
+  installed: null
+  candidate: null
+- name: old-package
+  action: remove
+  installed: null
+  candidate: null

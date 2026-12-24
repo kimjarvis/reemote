@@ -1,0 +1,9 @@
+arg:
+- /etc/apk/repo si
+command: test -e '/etc/apk/repo si' && { printf '#reemote-apkrepositories\n'; cat
+  -- '/etc/apk/repo si'; }
+output: |
+  #reemote-apkrepositories
+  https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+fact: |
+  https://dl-cdn.alpinelinux.org/alpine/v3.19/main

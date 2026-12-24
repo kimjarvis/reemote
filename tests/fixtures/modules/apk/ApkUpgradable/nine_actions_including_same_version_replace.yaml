@@ -1,0 +1,49 @@
+command: apk upgrade --simulate
+output: |
+  ( 1/20) Upgrading curl (8.0.0-r0 -> 8.0.1-r0)
+  (2/20) Downgrading downgraded (2.0-r0 -> 1.0-r0)
+  (3/20) Installing new-package (1.2.3-r0)
+  (4/20) Removing old-package (1.0-r0)
+  (5/20) Purging orphan (0.9-r0)
+  (6/20) Replacing replacement (1.0-r0 -> 1.0-r1)
+  (7/20) Replacing same-version-replacement (1.0-r0)
+  (8/20) Reinstalling same (1.0-r0)
+  (9/20) Updating pinning curl@edge (8.0.1-r0)
+  OK: 10 MiB in 20 packages
+fact:
+- name: curl
+  action: upgrade
+  installed: 8.0.0-r0
+  candidate: 8.0.1-r0
+- name: curl@edge
+  action: update_pinning
+  installed: 8.0.1-r0
+  candidate: 8.0.1-r0
+- name: downgraded
+  action: downgrade
+  installed: 2.0-r0
+  candidate: 1.0-r0
+- name: new-package
+  action: install
+  installed: null
+  candidate: 1.2.3-r0
+- name: old-package
+  action: remove
+  installed: 1.0-r0
+  candidate: null
+- name: orphan
+  action: purge
+  installed: 0.9-r0
+  candidate: null
+- name: replacement
+  action: replace
+  installed: 1.0-r0
+  candidate: 1.0-r1
+- name: same
+  action: reinstall
+  installed: 1.0-r0
+  candidate: 1.0-r0
+- name: same-version-replacement
+  action: replace
+  installed: 1.0-r0
+  candidate: 1.0-r0

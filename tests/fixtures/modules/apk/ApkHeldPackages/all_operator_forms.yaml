@@ -1,0 +1,18 @@
+command: cat -- /etc/apk/world 2>/dev/null || true
+output:
+- a=1.0-r0
+- b<2.0-r0
+- c>~3.0-r0
+- d~4.0
+- e@edge=5.0-r0
+fact:
+- name: a
+  version: =1.0-r0
+- name: b
+  version: <2.0-r0
+- name: c
+  version: '>~3.0-r0'
+- name: d
+  version: ~4.0
+- name: e
+  version: =5.0-r0

@@ -1,0 +1,8 @@
+kwargs:
+  packages:
+  - nginx;touch /tmp/pwned
+facts:
+  apk.ApkInstalledPackages: []
+commands:
+- apk add 'nginx;touch /tmp/pwned'
+reason: 1 package(s) to install

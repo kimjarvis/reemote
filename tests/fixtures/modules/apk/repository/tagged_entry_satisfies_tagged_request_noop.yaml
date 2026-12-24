@@ -1,0 +1,8 @@
+kwargs:
+  src: '@testing https://dl-cdn.alpinelinux.org/alpine/edge/testing'
+facts:
+  apk.ApkRepositories:
+  - url: https://dl-cdn.alpinelinux.org/alpine/edge/testing
+    tag: testing
+commands: []
+reason: apk repo "@testing https://dl-cdn.alpinelinux.org/alpine/edge/testing" exists

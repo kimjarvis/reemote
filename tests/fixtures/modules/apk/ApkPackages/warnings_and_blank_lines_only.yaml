@@ -1,0 +1,6 @@
+command: apk list --installed
+output: |+
+  WARNING: Ignoring APKINDEX.00740ba1.tar.gz: No such file or directory
+
+
+fact: []

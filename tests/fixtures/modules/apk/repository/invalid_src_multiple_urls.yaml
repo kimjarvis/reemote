@@ -1,0 +1,6 @@
+args:
+- https://dl-cdn.alpinelinux.org/alpine/v3.19/main https://dl-cdn.alpinelinux.org/alpine/v3.19/community
+exception:
+  name: ValueError
+  message: 'not an apk repository line: ''https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+    https://dl-cdn.alpinelinux.org/alpine/v3.19/community'''

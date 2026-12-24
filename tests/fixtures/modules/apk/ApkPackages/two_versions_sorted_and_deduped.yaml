@@ -1,0 +1,10 @@
+command: apk list --installed
+output:
+- musl-1.2.5-r0 x86_64 {musl} (MIT) [installed]
+- musl-1.1.22-r3 x86_64 {musl} (MIT) [installed]
+- musl-1.2.5-r0 x86_64 {musl} (MIT) [installed]
+fact:
+- name: musl
+  version: 1.1.22-r3
+- name: musl
+  version: 1.2.5-r0

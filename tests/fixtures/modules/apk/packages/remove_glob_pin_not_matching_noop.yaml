@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - nodejs=16.*
+  present: false
+facts:
+  apk.ApkInstalledPackages:
+  - name: nodejs
+    version: 18.20.4-r0
+commands: []
+reason: no packages to remove

@@ -1,0 +1,17 @@
+command: cat -- /etc/apk/world 2>/dev/null || true
+output: |
+  # explicitly requested packages
+  alpine-baselayout
+  alpine-keys
+  apk-tools
+  busybox
+  ca-certificates
+  curl=8.14.0-r0
+  nginx@edge
+  openssh>~9.7_p1-r4
+  !legacy-package
+fact:
+- name: curl
+  version: =8.14.0-r0
+- name: openssh
+  version: '>~9.7_p1-r4'

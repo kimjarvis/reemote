@@ -1,0 +1,13 @@
+kwargs:
+  packages:
+  - nginx
+  present: false
+  no_cache: true
+  no_scripts: true
+facts:
+  apk.ApkInstalledPackages:
+  - name: nginx
+    version: 1.23.0-r0
+commands:
+- apk del nginx
+reason: 1 package(s) to remove

@@ -1,0 +1,4 @@
+command: apk upgrade --simulate
+output:
+- 'WARNING: repository unavailable'
+fact: null

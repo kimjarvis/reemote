@@ -1,0 +1,11 @@
+arg:
+  available: true
+command: apk upgrade --available --simulate
+output:
+- (1/1) Upgrading curl (8.0.0-r0 -> 8.0.1-r0)
+- 'OK: 1 MiB in 1 packages'
+fact:
+- name: curl
+  action: upgrade
+  installed: 8.0.0-r0
+  candidate: 8.0.1-r0

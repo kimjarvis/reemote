@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - foo=1.0=2
+facts:
+  apk.ApkInstalledPackages:
+  - name: foo=1.0
+    version: '2'
+commands: []
+reason: all packages present

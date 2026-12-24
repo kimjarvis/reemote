@@ -1,0 +1,12 @@
+command: cat -- /etc/apk/world 2>/dev/null || true
+output:
+- '@edge'
+- =1.2.3-r0
+- '>='
+- busybox
+- musl=1.2.5-r0
+fact:
+- name: busybox
+  version: ''
+- name: musl
+  version: =1.2.5-r0

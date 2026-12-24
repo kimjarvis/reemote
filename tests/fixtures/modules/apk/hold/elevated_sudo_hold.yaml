@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  _sudo: true
+  packages:
+  - curl
+  version: 8.14.0-r0
+facts:
+  apk.ApkHeldPackages: []
+commands:
+- sudo apk add curl=8.14.0-r0
+reason: 1 package(s) to hold

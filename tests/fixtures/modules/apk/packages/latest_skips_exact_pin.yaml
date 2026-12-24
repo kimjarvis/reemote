@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - nginx=1.23.0-r0
+  latest: true
+facts:
+  apk.ApkInstalledPackages:
+  - name: nginx
+    version: 1.23.0-r0
+commands: []
+reason: all packages present

@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - zlib
+  - curl
+  - nginx
+  version: 1.0-r0
+facts:
+  apk.ApkHeldPackages: []
+commands:
+- apk add zlib=1.0-r0 curl=1.0-r0 nginx=1.0-r0
+reason: 3 package(s) to hold

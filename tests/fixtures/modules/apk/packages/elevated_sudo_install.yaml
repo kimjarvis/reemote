@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _sudo: true
+  packages:
+  - nginx
+facts:
+  apk.ApkInstalledPackages: []
+commands:
+- sudo apk add nginx
+reason: 1 package(s) to install

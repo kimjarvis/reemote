@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  _sudo: true
+  tag: build-deps
+  packages:
+  - gcc
+facts:
+  apk.ApkExplicitPackages: []
+commands:
+- sudo apk add -t build-deps gcc
+reason: virtual package build-deps will be created with 1 package(s)

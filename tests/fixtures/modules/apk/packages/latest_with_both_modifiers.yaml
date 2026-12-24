@@ -1,0 +1,15 @@
+kwargs:
+  packages:
+  - nginx
+  - vim
+  latest: true
+  no_cache: true
+  no_scripts: true
+facts:
+  apk.ApkInstalledPackages:
+  - name: nginx
+    version: 1.23.0-r0
+commands:
+- apk add --no-cache --no-scripts vim
+- apk upgrade --no-cache --no-scripts nginx
+reason: 1 package(s) to install; 1 package(s) to upgrade

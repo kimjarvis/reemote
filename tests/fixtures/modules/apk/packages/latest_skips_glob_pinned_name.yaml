@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - nodejs=16.*
+  latest: true
+facts:
+  apk.ApkInstalledPackages:
+  - name: nodejs
+    version: 16.19.0-r0
+commands: []
+reason: all packages present

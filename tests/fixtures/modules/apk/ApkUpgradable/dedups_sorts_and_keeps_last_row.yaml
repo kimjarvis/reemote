@@ -1,0 +1,16 @@
+command: apk upgrade --simulate
+output:
+- 'WARNING: Ignoring APKINDEX.tar.gz: No such file or directory'
+- (1/3) Upgrading zeta (1.0-r0 -> 1.1-r0)
+- (2/3) Installing alpha (2.0-r0)
+- ( 3/3) Upgrading zeta (1.0-r0 -> 1.2-r0)
+- 'OK: 1 MiB in 3 packages'
+fact:
+- name: alpha
+  action: install
+  installed: null
+  candidate: 2.0-r0
+- name: zeta
+  action: upgrade
+  installed: 1.0-r0
+  candidate: 1.2-r0

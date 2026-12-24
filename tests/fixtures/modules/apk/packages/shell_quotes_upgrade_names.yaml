@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - nginx;touch /tmp/pwned
+  latest: true
+facts:
+  apk.ApkInstalledPackages:
+  - name: nginx;touch /tmp/pwned
+    version: 1.0-r0
+commands:
+- apk upgrade 'nginx;touch /tmp/pwned'
+reason: 1 package(s) to upgrade

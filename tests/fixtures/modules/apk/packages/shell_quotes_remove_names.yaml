@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - nginx;touch /tmp/pwned
+  present: false
+facts:
+  apk.ApkInstalledPackages:
+  - name: nginx;touch /tmp/pwned
+    version: 1.0-r0
+commands:
+- apk del 'nginx;touch /tmp/pwned'
+reason: 1 package(s) to remove

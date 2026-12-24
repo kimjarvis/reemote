@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - nginx
+  no_scripts: true
+facts:
+  apk.ApkInstalledPackages: []
+commands:
+- apk add --no-scripts nginx
+reason: 1 package(s) to install

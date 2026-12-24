@@ -1,0 +1,11 @@
+command: cat -- /etc/apk/repositories 2>/dev/null || true
+output:
+- '@onlytag'
+- https://a.example.com/v1 https://b.example.com/v2
+- https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+- '  @edge  https://dl-cdn.alpinelinux.org/alpine/edge/community'
+fact:
+- url: https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+  tag: ''
+- url: https://dl-cdn.alpinelinux.org/alpine/edge/community
+  tag: edge
