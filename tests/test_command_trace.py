@@ -24,16 +24,17 @@ from reemote import (
     CommandError,
     CommandNotFoundError,
     CommandTrace,
-    FactRequest,
     FactTrace,
     FileExists,
     Host,
     PrivilegeError,
     Shell,
     act,
-    fact as fact_barrier,
     run_waves,
     trace_events,
+)
+from reemote import (
+    fact as fact_barrier,
 )
 from reemote.actions import gather_action
 from reemote.commands import (
@@ -49,13 +50,12 @@ from reemote.modules.docker_compose_v2.docker_compose_v2 import (
     ComposeProjectServices,
     ComposeUpCheckCommand,
 )
-from reemote.modules.lxd.lxd import LxdOperationWaitCommand, LxdOperations
+from reemote.modules.lxd.lxd import LxdOperations, LxdOperationWaitCommand
 from reemote.modules.server.server import WaitForFactCommand
 from reemote.trace import (
     fact_name,
     load_fact,
     notify_command,
-    notify_fact_loaded,
 )
 from tests.simulated_host import SimulatedHost
 
@@ -189,10 +189,9 @@ async def test_trace_callback_propagates_into_gathered_tasks():
 async def test_trace_events_restores_on_exception():
     events: list[object] = []
 
-    with pytest.raises(RuntimeError, match="boom"):
-        with trace_events(events.append):
-            notify_command("web1", "echo one", None)
-            raise RuntimeError("boom")
+    with pytest.raises(RuntimeError, match="boom"), trace_events(events.append):
+        notify_command("web1", "echo one", None)
+        raise RuntimeError("boom")
 
     notify_command("web1", "echo two", None)
     assert [event.command for event in events] == ["echo one"]
@@ -205,9 +204,8 @@ async def test_trace_events_restores_sink_when_callback_raises():
         raise RuntimeError("sink failed")
 
     with trace_events(outer.append):
-        with pytest.raises(RuntimeError, match="sink failed"):
-            with trace_events(boom):
-                notify_command("web1", "echo one", None)
+        with pytest.raises(RuntimeError, match="sink failed"), trace_events(boom):
+            notify_command("web1", "echo one", None)
         notify_command("web1", "echo two", None)
 
     assert [event.command for event in outer] == ["echo two"]
@@ -255,9 +253,8 @@ async def test_run_shell_traces_failed_command_before_raising():
     events: list[object] = []
     host = _ShellHost(exit_status=1, stderr="boom")
 
-    with trace_events(events.append):
-        with pytest.raises(CommandError) as excinfo:
-            await host.run_shell("false", check=True)
+    with trace_events(events.append), pytest.raises(CommandError) as excinfo:
+        await host.run_shell("false", check=True)
 
     assert excinfo.value.exit_status == 1
     assert events == [
@@ -271,9 +268,8 @@ async def test_run_shell_traces_command_not_found_before_raising():
     events: list[object] = []
     host = _ShellHost(exit_status=127, stderr="sh: nope: not found")
 
-    with trace_events(events.append):
-        with pytest.raises(CommandNotFoundError):
-            await host.run_shell("nope")
+    with trace_events(events.append), pytest.raises(CommandNotFoundError):
+        await host.run_shell("nope")
 
     assert events == [
         CommandTrace(
@@ -328,9 +324,8 @@ async def test_privilege_error_still_traces_credential_free_command():
     )
     host.privilege = {"sudo_password": "s3cret"}
 
-    with trace_events(events.append):
-        with pytest.raises(PrivilegeError):
-            await host.run_shell_privileged("id -u", sudo=True)
+    with trace_events(events.append), pytest.raises(PrivilegeError):
+        await host.run_shell_privileged("id -u", sudo=True)
 
     assert events == [
         CommandTrace(
@@ -379,9 +374,10 @@ async def test_fact_cache_emits_no_fact_trace_when_process_raises():
     events: list[object] = []
     cache = FactCache(_ShellHost(), "prepare")
 
-    with trace_events(events.append):
-        with pytest.raises(RuntimeError, match="fact failed"):
-            await cache.get(_FailingFact)
+    with trace_events(events.append), pytest.raises(
+        RuntimeError, match="fact failed"
+    ):
+        await cache.get(_FailingFact)
 
     assert events == []
 
@@ -404,9 +400,10 @@ async def test_gather_fact_does_not_trace_a_failing_host():
     events: list[object] = []
     hosts = [_ShellHost("alpha"), _ShellHost("beta")]
 
-    with trace_events(events.append):
-        with pytest.raises(RuntimeError, match="fact failed"):
-            await gather_fact(hosts, _FailingFact)
+    with trace_events(events.append), pytest.raises(
+        RuntimeError, match="fact failed"
+    ):
+        await gather_fact(hosts, _FailingFact)
 
     assert events == []
 
@@ -498,9 +495,10 @@ async def test_nested_fact_load_traces_inner_and_outer_facts():
 async def test_load_fact_emits_no_trace_when_process_raises():
     events: list[object] = []
 
-    with trace_events(events.append):
-        with pytest.raises(RuntimeError, match="fact failed"):
-            await load_fact(_FailingFact, _ShellHost())
+    with trace_events(events.append), pytest.raises(
+        RuntimeError, match="fact failed"
+    ):
+        await load_fact(_FailingFact, _ShellHost())
 
     assert events == []
 
@@ -588,9 +586,8 @@ async def test_send_command_traces_failed_transfer_before_raising():
         "web1", "scp /tmp/local remote:/tmp/remote", 1, "Permission denied"
     )
 
-    with trace_events(events.append):
-        with pytest.raises(CommandError) as excinfo:
-            await send_command(_ShellHost(), _TransferFails(error))
+    with trace_events(events.append), pytest.raises(CommandError) as excinfo:
+        await send_command(_ShellHost(), _TransferFails(error))
 
     assert excinfo.value is error
     assert events == [
@@ -625,9 +622,8 @@ async def test_send_command_traces_wait_timeout_before_raising():
     events: list[object] = []
     error = WaitTimeoutError("host web1: wait for demo -- condition not met")
 
-    with trace_events(events.append):
-        with pytest.raises(WaitTimeoutError) as excinfo:
-            await send_command(_ShellHost(), _WaitTimesOut(error))
+    with trace_events(events.append), pytest.raises(WaitTimeoutError) as excinfo:
+        await send_command(_ShellHost(), _WaitTimesOut(error))
 
     assert excinfo.value is error
     assert events == [
@@ -658,9 +654,8 @@ async def test_lxd_operation_wait_timeout_emits_fact_trace_per_poll():
     host = SimulatedHost(name="web1", lxd_operations=[{"id": "op1"}])
     cmd = LxdOperationWaitCommand(operation_id="op1", timeout=0.0, interval=0.0)
 
-    with trace_events(events.append):
-        with pytest.raises(WaitTimeoutError):
-            await cmd.wait(host)
+    with trace_events(events.append), pytest.raises(WaitTimeoutError):
+        await cmd.wait(host)
 
     assert events == [FactTrace(host="web1", fact=fact_name(LxdOperations))]
 
