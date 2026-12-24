@@ -318,6 +318,36 @@ class Shell:
             stderr=_as_text(raw.stderr),
         )
 
+    @classmethod
+    def preview_result(
+        cls,
+        *,
+        command: str,
+        env: Mapping[str, str] | None = None,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> Result:
+        """Return the stand-in ``Result`` a full preview assumes for this command.
+
+        A synchronous, pure, host-free hook called by
+        :func:`~reemote.drivers.run_waves` when a ``preview_barriers=True``
+        dry preview crosses an ``act(Shell, ...)`` barrier. Nothing connects to
+        a host, no command is sent, and :meth:`process` is never called. The
+        signature mirrors :meth:`process` without ``host`` so a barrier's
+        arguments are accepted verbatim and ignored.
+
+        Returns:
+            ``Result(exit_status=0, stdout="", stderr="")`` -- an assumed
+            success with empty output. The preview takes the exit-0 branch and
+            marks every downstream step and barrier ``estimated``. At ``-v``
+            (``show_outcomes=True``), custom ``control`` ``preview=`` values
+            and custom action stand-ins render as ``assumed <repr> (not run)``
+            (``assumed exit <code> (not run)`` when ``exit_status`` is present),
+            so choose non-secret stand-in values.
+        """
+        return Result(exit_status=0, stdout="", stderr="")
+
 
 class Script:
     """Run an existing script file on a host and return its ``Result``.
@@ -441,6 +471,39 @@ class Script:
             host, command=command, env=env, sudo=sudo, su=su, doas=doas
         )
 
+    @classmethod
+    def preview_result(
+        cls,
+        *,
+        path: str,
+        args: Iterable[str] = (),
+        interpreter: str | None = None,
+        env: Mapping[str, str] | None = None,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> Result:
+        """Return the stand-in ``Result`` a full preview assumes for this script.
+
+        A synchronous, pure, host-free hook called by
+        :func:`~reemote.drivers.run_waves` when a ``preview_barriers=True``
+        dry preview crosses an ``act(Script, ...)`` barrier. Nothing connects
+        to a host, the script file is not inspected or executed, and
+        :meth:`process` is never called. The signature mirrors :meth:`process`
+        without ``host`` so a barrier's arguments are accepted verbatim and
+        ignored.
+
+        Returns:
+            ``Result(exit_status=0, stdout="", stderr="")`` -- an assumed
+            success with empty output. The preview takes the exit-0 branch and
+            marks every downstream step and barrier ``estimated``. At ``-v``
+            (``show_outcomes=True``), custom ``control`` ``preview=`` values
+            and custom action stand-ins render as ``assumed <repr> (not run)``
+            (``assumed exit <code> (not run)`` when ``exit_status`` is present),
+            so choose non-secret stand-in values.
+        """
+        return Result(exit_status=0, stdout="", stderr="")
+
 
 class WaitForConnection:
     """Wait until a host accepts an SSH connection again, or time out fatally.
@@ -542,6 +605,32 @@ class WaitForConnection:
                     [(host.name, timeout, last_error)]
                 ) from last_error
             await asyncio.sleep(min(retry, remaining))
+
+    @classmethod
+    def preview_result(
+        cls,
+        *,
+        timeout: float = 300.0,
+        retry: float = 5.0,
+    ) -> None:
+        """Return the stand-in outcome a full preview assumes for this wait.
+
+        A synchronous, pure, host-free hook called by
+        :func:`~reemote.drivers.run_waves` when a ``preview_barriers=True``
+        dry preview crosses an ``act(WaitForConnection, ...)`` barrier. Nothing
+        connects to a host and :meth:`process` is never called. The signature
+        mirrors :meth:`process` without ``host`` so a barrier's arguments are
+        accepted verbatim and ignored.
+
+        Returns:
+            ``None`` -- the same value a successful :meth:`process` returns,
+            so the preview assumes the host came back reachable. At ``-v``
+            (``show_outcomes=True``), custom ``control`` ``preview=`` values
+            and custom action stand-ins render as ``assumed <repr> (not run)``
+            (``assumed exit <code> (not run)`` when ``exit_status`` is present),
+            so choose non-secret stand-in values.
+        """
+        return
 
 
 def _select_hosts(

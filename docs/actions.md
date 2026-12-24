@@ -47,6 +47,23 @@ for name, result in results.items():
     print(name, result["exit_status"], result["stdout"])
 ```
 
+## Preview stand-ins
+
+In a full dry preview (`run_waves(..., dry=True, preview_barriers=True)`), an
+`act` barrier is resolved without running the action. `run_waves` calls the
+action class's `preview_result` classmethod -- synchronous, pure and host-free,
+with the barrier's arguments but no `host` -- and never calls `process`.
+[`Shell`][reemote.actions.Shell] and [`Script`][reemote.actions.Script] assume
+an exit-0 result with empty `stdout` and `stderr`;
+[`WaitForConnection`][reemote.actions.WaitForConnection] assumes `None`. A
+custom action that does not define `preview_result`, or whose hook raises, stays
+`unknown` and drops only its host from the preview. Resolved stand-ins are
+recorded `assumed`, with downstream steps and barriers marked `estimated`: a
+`Shell`/`Script` stand-in renders `assumed exit 0 (not run)`, and any other
+stand-in (including a custom `control(..., preview=...)` value) renders
+`assumed <repr> (not run)` when outcomes are shown (`-v` in the CLI) -- keep
+custom stand-ins non-secret for that reason.
+
 ## The Result object
 
 [`Result`][reemote.actions.Result] is a tiny library-owned `TypedDict`:

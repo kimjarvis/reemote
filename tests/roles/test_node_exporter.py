@@ -44,7 +44,12 @@ from typing import Any
 
 import pytest
 
-from reemote import run_waves
+from reemote import (
+    ActionRequest,
+    ControlRequest,
+    FactRequest,
+    run_waves,
+)
 from reemote.modules.files import files as files_module
 from reemote.roles import NodeExporterVars, node_exporter
 from reemote.roles.node_exporter import (
@@ -220,6 +225,7 @@ async def run_role(
     hosts: dict[str, SimulatedHost],
     *,
     dry: bool = False,
+    preview_barriers: bool = False,
 ) -> Any:
     """Resolve variables, re-bridge the probe seam, and run one wave pass."""
     v = resolve_vars(NodeExporterVars, "node_exporter", inventory)
@@ -233,7 +239,11 @@ async def run_role(
 
     deploy = node_exporter(v)  # a plain factory: called, not awaited
     report, _hosts = await run_waves(
-        inventory, deploy, host_factory=factory, dry=dry
+        inventory,
+        deploy,
+        host_factory=factory,
+        dry=dry,
+        preview_barriers=preview_barriers,
     )
     return report
 
@@ -574,6 +584,62 @@ async def test_dry_preview_mutates_nothing(canned_fetch):
     assert host.directory_stats == before_dirs
     assert host.os_users == {}
     assert host.services == {}
+
+
+async def test_full_preview_uses_json_and_action_stand_ins(canned_fetch):
+    """Audit group 2: the ``latest`` JSON control stand-in passes through."""
+    inventory = make_inventory(version="latest")
+    hosts = make_hosts(inventory)
+    host = hosts["ubuntu"]
+
+    report = await run_role(inventory, hosts, dry=True, preview_barriers=True)
+
+    # The control never fetches the API; the resolved 1.0.0 tarball URL is the
+    # only control-side read the planning ``files.unarchive`` still performs.
+    assert canned_fetch == [download_url_for("1.0.0", ARCH)]
+    assert not any(r.truncated for r in report.records)
+    assert not any(r.unknown for r in report.records)
+    assert report.merged().log == []
+    assert host.remote_files == {}
+    assert host.os_users == {}
+    assert host.services == {}
+    assert host.ran_shells == []
+
+    actions = [
+        r for r in report.records if isinstance(r.barrier, ActionRequest)
+    ]
+    assert [(r.host, r.assumed, r.estimated, r.outcome) for r in actions] == [
+        (
+            "ubuntu",
+            True,
+            False,
+            {"exit_status": 0, "stdout": "", "stderr": ""},
+        )
+    ]
+    controls = [
+        r for r in report.records if isinstance(r.barrier, ControlRequest)
+    ]
+    assert [(r.assumed, r.estimated, r.outcome) for r in controls] == [
+        (True, True, '{"tag_name": "v1.0.0"}')
+    ]
+    planned = [
+        (r.planned.request.name, r.estimated)
+        for r in report.records
+        if r.planned is not None and r.host == "ubuntu"
+    ]
+    assert {name for name, _ in planned} >= {
+        UNARCHIVE_NAME,
+        MOVE_NAME,
+        USER_NAME,
+        UNIT_NAME,
+        SERVICE_NAME,
+    }
+    assert all(estimated for _, estimated in planned)
+    facts = [r for r in report.records if isinstance(r.barrier, FactRequest)]
+    assert facts
+    assert all(r.estimated and not r.assumed for r in facts)
+    # The off-family host never enters the stream.
+    assert not any(r.host == "web1" for r in report.records)
 
 
 # --- the pure helpers, unit-tested directly -------------------------------------------

@@ -1176,6 +1176,11 @@ from .modules.zfs.zfs import (
     ZfsSnapshots,
     ZfsVolumes,
 )
+from .plan import (
+    PLAN_SCHEMA,
+    execution_plan,
+    format_execution_plan,
+)
 from .rolevars import (
     RoleVarsError,
     VarsSet,
@@ -1204,6 +1209,7 @@ def hello() -> str:
 
 
 __all__ = [
+    "PLAN_SCHEMA",
     "ActionInDeployError",
     "ActionRequest",
     "ApkAutoremovablePackages",
@@ -2188,12 +2194,14 @@ __all__ = [
     "crowdsec",
     "dnf",
     "docker_compose_v2",
+    "execution_plan",
     "fact",
     "fail2ban",
     "files",
     "firewalld",
     "flatpak",
     "fluent_bit",
+    "format_execution_plan",
     "format_log",
     "format_plan",
     "format_results",

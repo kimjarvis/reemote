@@ -995,7 +995,7 @@ async def test_dry_preview_stops_at_first_install_fact_barrier(family):
     assert records[0].barrier.name == config["fact_name"]
 
 
-async def test_dry_preview_resolves_install_facts_and_stops_at_loop_action():
+async def test_dry_preview_resolves_install_facts_and_assumes_loop_action():
     inventory = make_inventory("Ubuntu")
     host = make_host(inventory[0])
 
@@ -1004,7 +1004,7 @@ async def test_dry_preview_resolves_install_facts_and_stops_at_loop_action():
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=True,
+        preview_barriers=True,
     )
 
     fact_records = [
@@ -1021,11 +1021,25 @@ async def test_dry_preview_resolves_install_facts_and_stops_at_loop_action():
         "Record the server provisioning delta",
         "Ensure mount point /data",
         "Ensure mount point /scratch",
+        "Install lsb-release, locales and curl",
+        "Install kmod",
+        "Install nginx",
     ]
     assert [plan.request.func for plan in planned] == [
         files.install,
         files.directory,
         files.directory,
+        apt.packages,
+        apt.packages,
+        apt.packages,
+    ]
+    assert [record.estimated for record in host_records(report) if record.planned] == [
+        False,
+        False,
+        False,
+        True,
+        True,
+        True,
     ]
     action_records = [
         record
@@ -1033,7 +1047,15 @@ async def test_dry_preview_resolves_install_facts_and_stops_at_loop_action():
         if isinstance(record.barrier, ActionRequest)
     ]
     assert len(action_records) == 1
-    assert action_records[0].unknown is True
+    assert action_records[0].unknown is False
+    assert action_records[0].assumed is True
+    assert action_records[0].estimated is False
+    assert action_records[0].outcome == {
+        "exit_status": 0,
+        "stdout": "",
+        "stderr": "",
+    }
+    assert action_records[0].barrier.name == "Provision the loop-backed mount storage"
     assert (
         action_records[0].barrier.kwargs["command"]
         == provision_module.loop_command("Ubuntu")

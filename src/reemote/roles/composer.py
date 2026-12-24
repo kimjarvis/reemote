@@ -390,13 +390,18 @@ def download_installer(settings: ComposerSettings, signature: str) -> Deploy:
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
+        # In a full preview the signature control resumes with its ``preview=""``
+        # stand-in (the fetch never runs), and an empty signature cannot pin
+        # bytes; omit the pin for that preview request. A real apply resumes with
+        # the fetched hex digest and pins ``sha384:<signature>`` as before.
+        checksum = f"sha384:{signature}" if signature else None
         yield op(
             files.download_url,
             name="Download Composer installer.",
             url=INSTALLER_URL,
             dest=INSTALLER_PATH,
             mode="0755",
-            checksum=f"sha384:{signature}",
+            checksum=checksum,
         )
 
     return deploy
@@ -545,7 +550,9 @@ def composer(v: VarsSet[ComposerVars]) -> Deploy:
             # constant but the *need* is per-host, so it cannot move into an
             # ``async def`` factory without fetching for hosts that already have
             # composer. The barrier returns the signature text.
-            signature = (yield control(files.fetch_url, SIGNATURE_URL)).strip()
+            signature = (
+                yield control(files.fetch_url, SIGNATURE_URL, preview="")
+            ).strip()
             # The download request is applied in the wave the installer action
             # closes, so the installer file exists before the action runs.
             yield from download_installer(settings, signature)(host)

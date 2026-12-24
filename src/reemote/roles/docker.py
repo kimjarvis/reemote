@@ -1029,7 +1029,7 @@ def docker(v: VarsSet[DockerVars]) -> Deploy:
                 # the armored key's text, never a stream, so a journal could
                 # serialise it; the stream is built here, once, in this single
                 # pass.
-                key_text = yield control(files.fetch_url, plan.gpg_key_url)
+                key_text = yield control(files.fetch_url, plan.gpg_key_url, preview="")
                 key_stream = io.BytesIO(key_text.encode("utf-8"))
 
         # The setup wave, family's own branch, then the packages -- no barrier

@@ -684,7 +684,7 @@ def install(plan: ElasticsearchPlan) -> Deploy:
             # setup-RedHat.yml task 1: rpm_key of the armored Elastic key into
             # the rpm keyring (D9: control-side fetch, pinned short id so the
             # import converges through RpmGpgKeys).
-            key_text = yield control(files.fetch_url, KEY_URL)
+            key_text = yield control(files.fetch_url, KEY_URL, preview="")
             yield op(
                 dnf.key,
                 name="Add Elasticsearch GPG key",

@@ -488,7 +488,7 @@ def redhat_setup(plan: RabbitmqPlan) -> Deploy:
             present=True,
             sudo=True,
         )
-        key_text = yield control(files.fetch_url, plan.rpm_gpg_url)
+        key_text = yield control(files.fetch_url, plan.rpm_gpg_url, preview="")
         # Built here, once per host, in the driver's single pass: a stream is
         # hashable but identity-compared, and module level would share one
         # consumed stream across hosts (model rule 3, D5).

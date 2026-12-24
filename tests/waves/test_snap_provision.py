@@ -667,7 +667,7 @@ async def test_dry_preview_present_stops_at_dnf_fact_barrier():
     assert report.records[0].barrier.fact_cls is dnf.DnfPackages
 
 
-async def test_dry_preview_present_resolves_fact_and_plans_until_shell():
+async def test_dry_preview_present_resolves_fact_and_assumes_shell():
     inventory = make_inventory()
     host = make_host(inventory[0])
 
@@ -676,7 +676,7 @@ async def test_dry_preview_present_resolves_fact_and_plans_until_shell():
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=True,
+        preview_barriers=True,
     )
 
     assert host.packages == {}
@@ -710,7 +710,14 @@ async def test_dry_preview_present_resolves_fact_and_plans_until_shell():
         if isinstance(record.barrier, ActionRequest)
     ]
     assert len(action_records) == 1
-    assert action_records[0].unknown is True
+    assert action_records[0].unknown is False
+    assert action_records[0].assumed is True
+    assert action_records[0].estimated is False
+    assert action_records[0].outcome == {
+        "exit_status": 0,
+        "stdout": "",
+        "stderr": "",
+    }
     assert action_records[0].barrier.kwargs["command"] == SNAP_SETUP_COMMAND
 
 
@@ -742,7 +749,7 @@ async def test_dry_preview_deprovision_stops_at_first_marker_fact():
     assert planned_requests(report) == []
 
 
-async def test_dry_preview_deprovision_resolves_markers_and_plans_until_cleanup():
+async def test_dry_preview_deprovision_resolves_markers_and_assumes_cleanup():
     inventory = make_inventory()
     host = make_host(
         inventory[0],
@@ -756,7 +763,7 @@ async def test_dry_preview_deprovision_resolves_markers_and_plans_until_cleanup(
         provision_wave(provision_vars(inventory, False)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=True,
+        preview_barriers=True,
     )
 
     assert host.packages == {"epel-release": ["10.0"], "snapd": ["2.66"]}
@@ -786,7 +793,14 @@ async def test_dry_preview_deprovision_resolves_markers_and_plans_until_cleanup(
         if isinstance(record.barrier, ActionRequest)
     ]
     assert len(action_records) == 1
-    assert action_records[0].unknown is True
+    assert action_records[0].unknown is False
+    assert action_records[0].assumed is True
+    assert action_records[0].estimated is False
+    assert action_records[0].outcome == {
+        "exit_status": 0,
+        "stdout": "",
+        "stderr": "",
+    }
     assert (
         action_records[0].barrier.kwargs["command"] == SNAP_LINK_CLEANUP_COMMAND
     )

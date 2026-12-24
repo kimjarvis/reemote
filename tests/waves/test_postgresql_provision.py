@@ -783,6 +783,58 @@ async def test_dry_preview_stops_at_redhat_probe_barrier():
     assert barrier.kwargs.get("sudo", False) is True
 
 
+async def test_full_preview_redhat_skips_dnf_module_without_truncating():
+    """F7: the assumed empty module table plans packages + service, no module."""
+    inventory = make_inventory("RedHat")
+    host = make_host(inventory[0])
+
+    report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True)),
+        host_factory=lambda entry: host,
+        dry=True,
+        preview_barriers=True,
+    )
+
+    assert host.packages == {}
+    assert host.enabled_modules == {}
+    assert host.ran_shells == []
+    assert not any(record.truncated for record in report.records)
+    assert not any(record.unknown for record in report.records)
+    planned_records = [record for record in report.records if record.planned]
+    assert [record.planned.request.name for record in planned_records] == [
+        "Install postgresql-server and postgresql-contrib",
+        "Start and enable postgresql",
+    ]
+    assert [record.planned.request.func for record in planned_records] == [
+        dnf.packages,
+        systemd.service,
+    ]
+    assert [record.estimated for record in planned_records] == [True, True]
+    actions = [
+        record
+        for record in host_records(report)
+        if isinstance(record.barrier, ActionRequest)
+    ]
+    assert [
+        (record.barrier.name, record.assumed, record.estimated, record.outcome)
+        for record in actions
+    ] == [
+        (
+            "List postgresql module streams",
+            True,
+            False,
+            {"exit_status": 0, "stdout": "", "stderr": ""},
+        ),
+        (
+            "Initialize the PostgreSQL cluster",
+            True,
+            True,
+            {"exit_status": 0, "stdout": "", "stderr": ""},
+        ),
+    ]
+
+
 @pytest.mark.parametrize("family", ["Archlinux", "Debian"])
 def test_family_guard_returns_before_first_yield(family):
     deploy = provision_wave(provision_vars(make_inventory(), True))

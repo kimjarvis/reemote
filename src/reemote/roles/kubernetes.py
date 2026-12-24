@@ -545,7 +545,7 @@ def setup_repositories(v: KubernetesVars, family: str = "Ubuntu") -> Deploy:
         gpgkey = redhat_gpg_key_url(v)
 
         def deploy(host: Host) -> Generator[StageItem, Any]:
-            key_text = yield control(files.fetch_url, gpgkey)
+            key_text = yield control(files.fetch_url, gpgkey, preview="")
             yield op(
                 dnf.repo,
                 name="Ensure Kubernetes repository exists",

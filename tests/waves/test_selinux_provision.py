@@ -459,7 +459,7 @@ async def test_dry_preview_resolves_fact_and_plans_install_and_marker():
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=True,
+        preview_barriers=True,
     )
 
     assert host.packages == {}

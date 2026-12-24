@@ -776,10 +776,7 @@ def test_model_is_frozen_and_rejects_unknown_fields():
         DockerComposeV2ProvisionVars(extra_field=True)  # type: ignore[call-arg]
 
 
-@pytest.mark.parametrize("preview_fact_barriers", [False, True])
-async def test_dry_preview_stops_at_first_action_barrier_without_applying(
-    preview_fact_barriers,
-):
+async def test_dry_preview_stops_at_first_action_barrier_without_preview_barriers():
     inventory = make_inventory("Ubuntu")
     host = make_host(inventory[0])
 
@@ -788,7 +785,7 @@ async def test_dry_preview_stops_at_first_action_barrier_without_applying(
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=preview_fact_barriers,
+        preview_barriers=False,
     )
 
     assert host.apt_packages == {}
@@ -806,6 +803,60 @@ async def test_dry_preview_stops_at_first_action_barrier_without_applying(
     assert barrier.barrier.kwargs["command"] == STORAGE_STATE_RECORD_COMMAND
     assert barrier.barrier.kwargs.get("sudo") is True
     assert "doas" not in barrier.barrier.kwargs
+
+
+async def test_dry_preview_assumes_action_barriers_and_plans_downstream():
+    inventory = make_inventory("Ubuntu")
+    host = make_host(inventory[0])
+
+    report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True)),
+        host_factory=lambda entry: host,
+        dry=True,
+        preview_barriers=True,
+    )
+
+    assert host.apt_packages == {}
+    assert host.services == {}
+    assert host.enabled_services == set()
+    assert host.ran_shells == []
+    assert report.merged().log == []
+    planned = [record for record in host_records(report) if record.planned]
+    assert [record.planned.request.name for record in planned] == [
+        "Install Docker Engine, Compose v2 and Buildx",
+        "Start and enable the Docker daemon",
+    ]
+    assert [record.planned.request.func for record in planned] == [
+        apt.packages,
+        systemd.service,
+    ]
+    assert [record.estimated for record in planned] == [True, True]
+    assert_shell_barriers(
+        report,
+        [
+            (STORAGE_STATE_RECORD_COMMAND, "sudo"),
+            (PROJECT_STATE_RECORD_COMMAND, "sudo"),
+            (SEED_PROJECT_COMMAND, "sudo"),
+        ],
+    )
+    action_records = [
+        record
+        for record in host_records(report)
+        if isinstance(record.barrier, ActionRequest)
+    ]
+    assert [record.barrier.name for record in action_records] == [
+        "Record Docker storage state",
+        "Record the demo project state",
+        "Seed the demo Compose project",
+    ]
+    assert [record.estimated for record in action_records] == [False, True, True]
+    assert all(
+        record.assumed is True
+        and record.unknown is False
+        and record.outcome == {"exit_status": 0, "stdout": "", "stderr": ""}
+        for record in action_records
+    )
 
 
 @pytest.mark.parametrize("present", [True, False])

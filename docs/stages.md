@@ -99,14 +99,36 @@ receive their results and a parent captures the child's outputs with
 A `dry=True` run is a **one-wave** preview by default: no barrier ever runs,
 and the first parked barrier is recorded `unknown` and stops the loop, because a
 barrier's outcome may depend on requests that were planned but never applied.
-With `preview_fact_barriers=True` a dry preview also resolves read-only
-[`FactRequest`][reemote.stages.FactRequest] barriers and continues, stopping each
-host at the first barrier it cannot resolve without applying (action, checkpoint
-or control). See [`run_waves`][reemote.drivers.run_waves] for the loop, the
+That conservative default is unchanged. With `preview_barriers=True` a full dry
+preview resolves read-only
+[`FactRequest`][reemote.stages.FactRequest] barriers, derives
+[`CheckpointRequest`][reemote.stages.CheckpointRequest] results from the report
+slice, and synthesizes stand-ins for action and control barriers, resuming
+those hosts without IO. An [`ActionRequest`][reemote.stages.ActionRequest]
+calls its action class's synchronous, pure, host-free `preview_result` hook
+(never `process`): `Shell` and `Script` assume exit 0 with empty output and
+`WaitForConnection` assumes `None`; a custom action without the hook, or whose
+hook raises, is recorded `unknown` and drops only its host. A
+[`ControlRequest`][reemote.stages.ControlRequest] resumes with its `preview`
+field and never calls or awaits `func`. Resolved stand-ins are recorded
+`assumed`, marking their host assumed so later steps and barriers are
+`estimated`. See [`run_waves`][reemote.drivers.run_waves] for the loop, the
 [`WaveReport`][reemote.drivers.WaveReport] it returns and
 [`format_waves`][reemote.drivers.format_waves] that renders it, and the guide's
 [Roles are resumable deploys](guide.md#roles-are-resumable-deploys) for the
 narrative.
+
+For a control barrier, `control(func, *args, ..., preview=value)` documents the
+stand-in explicitly. `preview` is a **reserved keyword** consumed by the
+constructor: it is never forwarded to `func`, whose own keyword arguments keep
+travelling through `**kwargs`. It defaults to `None`, so a control whose body
+can consume `None` needs nothing extra; a body that calls `.encode()` or
+`.strip()` on the result should pass a shape-valid, non-secret stand-in (for
+example `preview=""` as in
+[`control_fetch.py`](examples/core/waves.md#a-control-fetch-whose-input-comes-from-a-fact)).
+With outcomes shown (`-v` in the CLI), an assumed control entry renders its
+stand-in with `repr`, so choose values safe to print. A control yielded through
+`scoped` keeps both its `preview` value and its stamped `scope`.
 
 ::: reemote.stages
     options:
@@ -121,8 +143,9 @@ narrative.
         - ControlRequest
         - RoleRecursionError
       # Render each barrier's signature and docstring only; the frozen dataclass
-      # fields (fact_cls, action_cls, func, scope, name, args, kwargs) are already
-      # described in the class signature and are not part of the documented API.
+      # fields (fact_cls, action_cls, func, scope, name, args, kwargs, preview) are
+      # already described in the class signature and are not part of the
+      # documented API.
       filters:
         - "!^_"
-        - "!^(fact_cls|action_cls|func|scope|name|args|kwargs)$"
+        - "!^(fact_cls|action_cls|func|scope|name|args|kwargs|preview)$"

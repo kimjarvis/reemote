@@ -505,7 +505,10 @@ def github_users(v: VarsSet[GithubUsersVars]) -> Deploy:
             # outside the inventory, and it takes per-host variable state, so it
             # runs on the controller (D3). One barrier for the whole list.
             bundles = yield control(
-                fetch_github_keys, plan.key_urls, name="Fetch GitHub public keys"
+                fetch_github_keys,
+                plan.key_urls,
+                name="Fetch GitHub public keys",
+                preview=tuple(() for _ in plan.accounts),
             )
             # Wave 1: tasks 2 and 3 in task order. The driver applies each
             # request before pulling the next, so no further barrier is

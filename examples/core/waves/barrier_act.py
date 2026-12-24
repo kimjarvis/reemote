@@ -27,6 +27,13 @@ Because the two probes read *live* host state, the barrier is load-bearing:
 the second probe would be a lie if it ran before the install applied, and
 ``run_waves``'s one-request-per-step ordering is what makes it honest.
 
+In a full dry preview (``run_waves(..., dry=True, preview_barriers=True)``) the
+``Shell`` barriers do not run: ``Shell.preview_result`` assumes exit 0 with
+empty output, so the first probe reads as not installed, the second reports no
+parseable version, and the version-gated record is omitted from the plan. The
+install step is planned and marked ``(estimated)`` and both probe lines are
+``(assumed)``; only a real apply runs the probes and records the version.
+
 The example undoes itself: a cleanup deploy in a ``finally`` removes the
 version record and uninstalls the demo package again, on every family.
 

@@ -589,13 +589,25 @@ def step_ca(v: VarsSet[StepCaVars]) -> Deploy:
             # ``delegate_to: localhost`` + ``run_once`` as a per-host control read
             # (deviation D2); the resolved version is a local name, never a
             # rewritten host fact.
-            api_text = yield control(files.fetch_url, CA_RELEASE_API_URL)
+            api_text = yield control(
+                files.fetch_url,
+                CA_RELEASE_API_URL,
+                preview='{"tag_name": "v1.0.0"}',
+            )
             version = parse_release_tag(api_text)
 
         # Derive both digests control-side from the published checksum files
         # (deviation D3); fetch_url returns the file body as text on the controller.
-        ca_checksums = yield control(files.fetch_url, ca_checksums_url(version))
-        cli_checksums = yield control(files.fetch_url, cli_checksums_url(version))
+        ca_checksums = yield control(
+            files.fetch_url,
+            ca_checksums_url(version),
+            preview=f"{'0' * 64}  {ca_archive_name(version, hv.arch)}\n",
+        )
+        cli_checksums = yield control(
+            files.fetch_url,
+            cli_checksums_url(version),
+            preview=f"{'0' * 64}  {cli_archive_name(version, hv.arch)}\n",
+        )
         ca_sha256 = parse_checksums(ca_checksums, ca_archive_name(version, hv.arch))
         cli_sha256 = parse_checksums(cli_checksums, cli_archive_name(version, hv.arch))
 

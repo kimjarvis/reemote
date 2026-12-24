@@ -655,7 +655,7 @@ def passenger(v: VarsSet[PassengerVars]) -> Deploy:
         # returns text so a journal can serialise it; the stream is built here,
         # once, in this single pass -- a module-level stream would be consumed by
         # the first host.
-        key_text = yield control(files.fetch_url, KEYSERVER_URL)
+        key_text = yield control(files.fetch_url, KEYSERVER_URL, preview="")
 
         # Wave 2: the repository block and the packages, sharing the wave the
         # CPU read below closes.

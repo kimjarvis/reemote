@@ -76,9 +76,9 @@ class FactRequest:
     #
     # A fact is a **read**; it is executed, never simulated.  A dry preview
     # stops before the first barrier by default, so no fact runs there; with
-    # ``preview_fact_barriers=True`` it resolves fact barriers (and only fact
-    # barriers) so the preview can continue.  No ``FactCache`` is involved -- a
-    # barrier is an explicit, fresh read, not an operation's internal
+    # ``preview_barriers=True`` it resolves fact barriers (and derives
+    # checkpoints) so the preview can continue.  No ``FactCache`` is involved --
+    # a barrier is an explicit, fresh read, not an operation's internal
     # materialization-time read.
 
 
@@ -174,6 +174,10 @@ class ControlRequest:
         kwargs: Keyword arguments forwarded to ``func``.
         name: Human-readable label for the report tree.
         scope: Report path set by :func:`scoped`; never reaches a host.
+        preview: Stand-in value a full dry preview resumes the body with
+            instead of calling ``func``. Defaults to ``None``. It is never
+            forwarded to ``func``; set it with the reserved ``preview``
+            keyword of :func:`control`.
     """
 
     # The driver executes ``await func(*args, **kwargs)`` on the **controller**,
@@ -193,6 +197,7 @@ class ControlRequest:
     kwargs: dict[str, Any] = field(default_factory=dict)
     name: str = ""
     scope: tuple[str, ...] = ()
+    preview: Any = None
 
     def __post_init__(self):
         object.__setattr__(self, "args", tuple(self.args))
@@ -293,6 +298,7 @@ def control(
     *args: Any,
     name: str = "",
     scope: tuple[str, ...] = (),
+    preview: Any = None,
     **kwargs: Any,
 ) -> ControlRequest:
     """Build a :class:`ControlRequest` barrier.
@@ -303,11 +309,23 @@ def control(
     per-host state; IO that is identical for the whole inventory belongs in an
     ``async def`` factory instead.
 
+    ``preview`` is a reserved keyword consumed by this constructor: it is the
+    stand-in value a full dry preview resumes the body with instead of calling
+    ``func`` (default ``None``), and is never forwarded to ``func``. Pick a
+    stand-in the body can consume without failing and free of secrets, since
+    ``-v`` renders it with ``repr``. A control yielded through :func:`scoped`
+    keeps both its ``preview`` and its stamped ``scope``.
+
     Every call is charged to the deploy body's built-versus-yielded counter,
     exactly as :func:`~reemote.core.op` charges requests.
     """
     request = ControlRequest(
-        func=func, args=args, kwargs=kwargs, name=name, scope=scope
+        func=func,
+        args=args,
+        kwargs=kwargs,
+        name=name,
+        scope=scope,
+        preview=preview,
     )
     _charge_built()
     return request

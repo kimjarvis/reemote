@@ -36,7 +36,14 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
-from .actions import _aggregate_action_errors, _deploy_guard, _deploy_phase, _env_prefix
+from .actions import (
+    ActionInDeployError,
+    ConnectionTimeoutError,
+    _aggregate_action_errors,
+    _deploy_guard,
+    _deploy_phase,
+    _env_prefix,
+)
 from .commands import Command, TransferCommand, WaitCommand, WaitTimeoutError
 from .core import (
     DeployRequestError,
@@ -45,6 +52,7 @@ from .core import (
     OpContext,
     OperationError,
     OperationRequest,
+    UnhashableArgumentError,
     _account_request,
     _lost_requests,
     _RequestCounter,
@@ -56,7 +64,9 @@ from .hosts import (
     CommandNotFoundError,
     Host,
     HostConnectionError,
+    InventoryError,
     PrivilegeError,
+    PrivilegeUnavailableError,
     validate_inventory,
 )
 from .stages import (
@@ -69,6 +79,34 @@ from .stages import (
     StageItem,
 )
 from .trace import emit_command, load_fact
+
+# Failures that still abort a full dry preview even after a host has crossed
+# an assumed barrier (design doc section 6, F4). Everything else raised by a
+# resume (``_pull``) or step materialization (``_step``) on such a host
+# truncates only that host. ``PrivilegeUnavailableError`` and
+# ``UnhashableArgumentError`` subclass ``RuntimeError``/``TypeError`` rather
+# than ``PrivilegeError``/``DeployRequestError``, so they are named explicitly.
+_PREVIEW_FATAL_ERRORS = (
+    HostConnectionError,
+    CommandError,
+    ConnectionTimeoutError,
+    WaitTimeoutError,
+    PrivilegeError,
+    PrivilegeUnavailableError,
+    InventoryError,
+    DeployRequestError,
+    UnhashableArgumentError,
+    RoleRecursionError,
+    OperationError,
+    ActionInDeployError,
+)
+
+# Fact barriers after an assumption use the same list minus ``CommandError``
+# (and so ``CommandNotFoundError``): a missing binary an assumed install would
+# have provided truncates only that host (design doc section 6, F6).
+_PREVIEW_FACT_FATAL_ERRORS = tuple(
+    error for error in _PREVIEW_FATAL_ERRORS if error is not CommandError
+)
 
 
 class DeterminismError(RuntimeError):
@@ -156,6 +194,11 @@ class WaveRuntime:
     is the request waiting to be stepped this iteration; ``parked`` is the
     barrier the generator yielded, held until every active host has parked and
     the rendezvous runs them all.
+
+    ``assumed`` records that a derived or synthesized barrier was resolved for
+    this host, so later steps and barriers on it are stamped ``estimated``;
+    ``stopped`` marks a host removed from the loop (dropped at an unresolvable
+    barrier, or truncated after an assumption).
     """
 
     host: Host
@@ -166,6 +209,8 @@ class WaveRuntime:
     pulled: OperationRequest | None = None  # request to plan/apply this step
     done: bool = False  # the generator returned; the host leaves the loop
     result: Any = None  # the generator's return value (a role's outputs)
+    assumed: bool = False  # a derived/synthesized barrier set this host's guess
+    stopped: bool = False  # the host left the loop (dropped or truncated)
     counter: _RequestCounter = field(default_factory=_RequestCounter)
 
 
@@ -187,6 +232,15 @@ class StageRecord:
     ``unknown`` marks a barrier dry mode parked on but never ran; it is a flag
     rather than a sentinel ``outcome`` because a fact or control callable may
     legitimately return ``None`` (design doc section 6.3).
+
+    The pass-through preview (design doc section 6) adds three markers, all
+    inert outside a ``preview_barriers`` dry run: ``assumed`` is set on a
+    barrier record whose outcome was derived or synthesized rather than
+    observed (an action/control stand-in, or a derived checkpoint); ``estimated``
+    is set on a step or barrier record reached downstream of an earlier assumed
+    barrier on the same host; ``truncated`` names, on a terminal record carrying
+    no ``planned``/``log``/``barrier``, why that host's preview stopped after an
+    assumption.
     """
 
     wave: int
@@ -197,6 +251,9 @@ class StageRecord:
     barrier: Barrier | None = None
     outcome: Any = None
     unknown: bool = False
+    assumed: bool = False
+    estimated: bool = False
+    truncated: str = ""
 
 
 @dataclass
@@ -206,13 +263,18 @@ class WaveReport:
     ``records`` is the flat execution log of the run (steps then barriers,
     wave by wave); ``wave_ids`` lists the waves that actually recorded
     something, so an empty role emits nothing (design doc section 5.7).
-    ``merged()`` folds every applied entry back into a plain ``ApplyReport`` --
-    the analogue of ``run()``'s report -- so ``changed_hosts`` and any existing
-    consumer work unchanged.
+    ``dry`` and ``preview_barriers`` record how the report was produced, both
+    set by ``run_waves``: ``preview_barriers`` is true only for a full dry
+    preview (``dry and preview_barriers``), so an apply report is never
+    mislabelled. ``merged()`` folds every applied entry back into a plain
+    ``ApplyReport`` -- the analogue of ``run()``'s report -- so
+    ``changed_hosts`` and any existing consumer work unchanged.
     """
 
     records: list[StageRecord] = field(default_factory=list)
     wave_ids: list[int] = field(default_factory=list)
+    dry: bool = False
+    preview_barriers: bool = False
 
     def close_wave(self, wave: int) -> None:
         """Record ``wave`` as closed, but only if it produced any record."""
@@ -222,10 +284,12 @@ class WaveReport:
     def mark_unknown(self, wave: int, runtimes: list["WaveRuntime"]) -> None:
         """Record every barrier of ``wave`` as planned-but-not-executed.
 
-        A dry preview stops a host at the first barrier it cannot resolve
-        (every barrier without ``preview_fact_barriers``, or the first
-        non-fact barrier with it), so that barrier and everything after it on
-        the host is unknowable (design doc section 6.3).
+        A conservative dry preview (``preview_barriers=False``) stops the loop
+        at the first parked barrier, so that barrier and everything after it on
+        each host is unknowable (design doc section 6.3). A full preview still
+        records an act or control barrier ``unknown`` when it cannot resolve it
+        without IO, but does so per host through ``_resolve_preview_barriers``
+        rather than stopping the whole loop.
         """
         for rt in runtimes:
             self.records.append(
@@ -244,13 +308,37 @@ class WaveReport:
         This is the checkpoint-facing slice: a ``CheckpointRequest`` sends it
         back as its barrier result, so ``changed_hosts`` reads only the entries
         the checkpoint's own role emitted (design doc sections 4.3, 7.3).
+
+        A dry preview applies nothing, so its step records carry a
+        ``PlannedOperation`` and no ``LogEntry``. To keep a preview checkpoint
+        seeing the same ``changed_hosts`` an apply pass would produce, a dry
+        step contributes a ``LogEntry`` synthesized from its planned operation
+        (including a ``when``-skipped one, design doc section 6, F1/F2). Those
+        synthesized entries live only in the value returned here; they are never
+        appended to ``records``, so ``merged()`` and ``results()`` stay free of
+        applied entries for a dry report. Barrier records (``planned`` is
+        ``None``) and records from another wave or outside the ``scope`` prefix
+        are ignored.
         """
         report = ApplyReport()
         for record in self.records:
-            if record.wave != wave or record.log is None:
+            if record.wave != wave or record.scope[: len(scope)] != scope:
                 continue
-            if record.scope[: len(scope)] == scope:
+            if record.log is not None:
                 report.log.append(record.log)
+            elif record.planned is not None:
+                planned = record.planned
+                report.log.append(
+                    LogEntry(
+                        host=record.host,
+                        name=planned.request.name
+                        or planned.request.func.__name__,
+                        changed=planned.changed,
+                        reason=planned.reason,
+                        skipped=planned.skipped,
+                        scope=record.scope,
+                    )
+                )
         return report
 
     def merged(self) -> ApplyReport:
@@ -279,9 +367,10 @@ class WaveReport:
     def results(self) -> str:
         """The apply-phase results summary table, or ``""`` when nothing applied.
 
-        A dry preview has no applied ``LogEntry`` records, so there is nothing
-        to summarise and the empty string is returned; only an applied report
-        produces a table. The table itself is rendered by
+        A dry preview applies nothing: every step record carries a
+        ``PlannedOperation`` and no ``LogEntry``, so ``merged()`` is empty and
+        the empty string is returned (design doc section 6, F1). Only an applied
+        report produces a table. The table itself is rendered by
         :func:`format_results` from :meth:`merged`.
         """
         return format_results(self.merged())
@@ -1168,7 +1257,8 @@ async def run_waves(
     *,
     host_factory: Callable[[dict], Host] = Host.from_inventory,
     dry: bool = False,
-    preview_fact_barriers: bool = False,
+    preview_barriers: bool = False,
+    preview_fact_barriers: bool | None = None,
 ) -> tuple[WaveReport, list[Host]]:
     """Plan and apply a barrier-aware deploy, one wave per prepare/apply cycle.
 
@@ -1190,12 +1280,23 @@ async def run_waves(
     one-wave preview: no barrier ever runs, and the first parked barrier is
     recorded ``unknown`` and stops the loop, because a barrier's outcome may
     depend on requests that were planned but never applied (section 6.3).
-    Passing ``preview_fact_barriers=True`` additionally resolves read-only
-    ``FactRequest`` barriers during the preview and resumes their hosts, so
-    the preview has the information a fact provides and stops each host at
-    the first barrier it cannot resolve without applying (an action,
-    checkpoint or control barrier), recording that barrier ``unknown``. Facts
-    still read pre-apply state, so the preview remains partial.
+    Passing ``preview_barriers=True`` (or the transitional alias
+    ``preview_fact_barriers=True``) resolves read-only ``FactRequest`` barriers
+    during the preview, derives ``CheckpointRequest`` results from the report
+    slice, and synthesizes ``ActionRequest`` and ``ControlRequest`` stand-ins
+    -- an action's synchronous, host-free ``preview_result`` hook (no action
+    ``process`` runs) and a control's ``preview`` value (its ``func`` is never
+    called), resuming those hosts. An action class without a
+    ``preview_result`` hook, or one whose hook raises, is recorded ``unknown``
+    and drops only its host. Facts still read pre-apply state and assumed
+    outcomes see a planned rather than an applied wave, so the preview is
+    best-effort. ``preview_barriers`` affects only ``dry=True``; apply ignores
+    it. Once a host has crossed an assumed barrier in a full preview, a
+    non-fatal error in its body, step or fact read truncates only that host --
+    it stops with a terminal truncation record while the other hosts finish;
+    transport, timeout, privilege, inventory, request-contract and driver
+    errors stay fatal, and a step's ``PrivilegeError`` is collected and
+    aggregated across hosts (design doc section 6, F4-F6).
 
     The same reason makes a dry step a *planning* materialization (issue #73):
     an operation whose input an earlier request of this deploy stages reports
@@ -1211,72 +1312,84 @@ async def run_waves(
     run actions and await control-side IO, all asynchronously.
     """
     validate_inventory(inventory)
+    preview_barriers = preview_barriers or bool(preview_fact_barriers)
     hosts = [host_factory(entry) for entry in inventory]
     report = WaveReport()
+    report.dry = dry
+    report.preview_barriers = bool(dry and preview_barriers)
+    contain = report.preview_barriers
     try:
         runtimes = [WaveRuntime(h, deploy_func(h)) for h in hosts]
         wave = 0
 
         while runtimes:
             # 1. Pull one item per free host. A host is free unless it is
-            #    parked on a barrier or has finished.
+            #    parked on a barrier, stopped or has finished.
             for rt in runtimes:
-                if rt.parked is None and not rt.done:
-                    _pull(rt)
+                if rt.parked is None and not (rt.done or rt.stopped):
+                    _pull_contained(rt, report, wave, contain=contain)
 
             # 2. Plan and apply this step's requests, one per host, in lockstep.
-            stepped = [rt for rt in runtimes if rt.pulled is not None]
+            stepped = [
+                rt
+                for rt in runtimes
+                if rt.pulled is not None and not rt.stopped
+            ]
             if stepped:
                 outcomes = await asyncio.gather(
                     *(_step(rt, dry) for rt in stepped), return_exceptions=True
                 )
-                _collect_steps(report, wave, stepped, outcomes)
+                _collect_steps(report, wave, stepped, outcomes, contain=contain)
                 for rt in stepped:
                     rt.pulled = None
+            # A finished, dropped or truncated host leaves the active set so
+            # no later pull, step or rendezvous touches it.
+            runtimes = [rt for rt in runtimes if not (rt.done or rt.stopped)]
 
-            # 3. Rendezvous: every active host is parked or done. Close the
-            #    wave, then execute every parked barrier concurrently.
-            if all(rt.done or rt.parked is not None for rt in runtimes):
-                parked = [rt for rt in runtimes if rt.parked is not None]
-                if parked and dry and not preview_fact_barriers:
+            # 3. Rendezvous: every active host is parked (or the active set is
+            #    empty, which still closes the wave so its records land in
+            #    wave_ids). Execute every parked barrier concurrently.
+            if all(rt.parked is not None for rt in runtimes):
+                parked = list(runtimes)
+                if parked and dry and not preview_barriers:
                     # A barrier's outcome may depend on requests that were
                     # planned but never applied, so the preview stops here.
                     report.mark_unknown(wave, parked)
+                    for rt in parked:
+                        rt.stopped = True
+                        _close_generator(rt)
                     report.close_wave(wave)
                     break
                 if parked and dry:
-                    # A dry preview that resolves facts runs the read-only
-                    # FactRequest barriers and resumes their hosts, so the
-                    # preview can continue; a barrier that may mutate or that
-                    # depends on applied state still stops its host as unknown.
+                    # A full preview resolves read-only fact barriers and
+                    # derives checkpoint results from the report slice, then
+                    # in _resolve_preview_barriers synthesizes action/control
+                    # stand-ins without IO; an action with no usable preview
+                    # hook is recorded unknown and drops only its host.
                     resolvable = [
-                        rt for rt in parked if isinstance(rt.parked, FactRequest)
-                    ]
-                    if not resolvable:
-                        report.mark_unknown(wave, parked)
-                        report.close_wave(wave)
-                        break
-                    blocked = [
                         rt
                         for rt in parked
-                        if not isinstance(rt.parked, FactRequest)
+                        if isinstance(
+                            rt.parked, (FactRequest, CheckpointRequest)
+                        )
                     ]
                     outcomes = await asyncio.gather(
                         *(_run_barrier(rt, report, wave) for rt in resolvable),
                         return_exceptions=True,
                     )
-                    values = _collect_preview_barriers(
+                    dropped = _resolve_preview_barriers(
                         report, wave, parked, resolvable, outcomes
                     )
-                    for rt, value in zip(resolvable, values):
-                        rt.pending, rt.parked = value, None
+                    for rt in dropped:
+                        _close_generator(rt)
                     report.close_wave(wave)
                     wave += 1
-                    blocked_ids = {id(rt) for rt in blocked}
+                    dropped_ids = {id(rt) for rt in dropped}
                     runtimes = [
                         rt
                         for rt in runtimes
-                        if id(rt) not in blocked_ids and not rt.done
+                        if id(rt) not in dropped_ids
+                        and not (rt.done or rt.stopped)
                     ]
                     continue
                 report.close_wave(wave)
@@ -1293,8 +1406,7 @@ async def run_waves(
                     for rt, value in zip(parked, values):
                         rt.pending, rt.parked = value, None
                     wave += 1
-
-            runtimes = [rt for rt in runtimes if not rt.done]
+                runtimes = [rt for rt in runtimes if not (rt.done or rt.stopped)]
     finally:
         # The driver owns the hosts: run()'s finally, moved here.
         for host in hosts:
@@ -1302,6 +1414,62 @@ async def run_waves(
             if aclose is not None:
                 await aclose()
     return report, hosts
+
+
+def _pull_contained(
+    rt: WaveRuntime, report: WaveReport, wave: int, *, contain: bool
+) -> None:
+    """Resume one host's generator, truncating a preview failure if allowed.
+
+    Containment is active only when ``contain`` is true (a full dry preview),
+    the host has already crossed an assumed barrier (``rt.assumed``) and the
+    exception is not in ``_PREVIEW_FATAL_ERRORS`` (design doc section 6,
+    F4). The exception has already unwound the generator and run its
+    ``finally`` blocks; the runtime is marked stopped so no later pull, step
+    or rendezvous touches it, and its terminal truncation record is appended.
+    Every other exception propagates unchanged.
+    """
+    try:
+        _pull(rt)
+    except Exception as exc:
+        if not (
+            contain
+            and rt.assumed
+            and not isinstance(exc, _PREVIEW_FATAL_ERRORS)
+        ):
+            raise
+        _truncate_preview(report, wave, rt, exc)
+
+
+def _truncate_preview(
+    report: WaveReport, wave: int, rt: WaveRuntime, exc: BaseException
+) -> None:
+    """Stop ``rt`` after an assumption and append its terminal record.
+
+    The reason is ``TypeName: message`` with newlines flattened to spaces,
+    formatted once here so the text tree and the plan JSON agree. The
+    record's scope is the last scope recorded for this host (root when none),
+    keeping the stop line grouped with the role that failed (design doc
+    section 6, F5).
+    """
+    reason = " ".join(f"{type(exc).__name__}: {exc}".splitlines())
+    rt.stopped = True
+    report.records.append(
+        StageRecord(
+            wave=wave,
+            scope=_last_scope(report, rt.host.name),
+            host=rt.host.name,
+            truncated=reason,
+        )
+    )
+
+
+def _last_scope(report: WaveReport, host_name: str) -> tuple[str, ...]:
+    """The last scope recorded for ``host_name``, or root ``()`` if none."""
+    for record in reversed(report.records):
+        if record.host == host_name:
+            return record.scope
+    return ()
 
 
 def _pull(rt: WaveRuntime) -> None:
@@ -1417,17 +1585,23 @@ async def _step(
     request = rt.pulled
     guard = request.when_failure(rt.host)
     if guard is not None:
-        # A skipped request is logged, not omitted: _apply_host_step returns a
-        # skipped LogEntry today and format_log renders it as [skipped: ...].
+        # A skipped request is logged, not omitted in apply mode: format_log
+        # renders it as [skipped: ...]. In dry mode it is only planned (its
+        # ``log`` stays ``None`` like every other dry path), and a preview
+        # checkpoint reconstructs the entry from the planned op through the
+        # ``apply_report`` dry fallback (design doc section 6, F1).
         reason = f"when guard {guard.__name__}"
+        planned = PlannedOperation(
+            request=request,
+            changed=False,
+            reason=reason,
+            commands=(),
+            skipped=True,
+        )
+        if dry:
+            return planned, None
         return (
-            PlannedOperation(
-                request=request,
-                changed=False,
-                reason=reason,
-                commands=(),
-                skipped=True,
-            ),
+            planned,
             LogEntry(
                 host=rt.host.name,
                 name=request.name or request.func.__name__,
@@ -1518,21 +1692,38 @@ def _collect_steps(
     wave: int,
     stepped: list[WaveRuntime],
     outcomes: Iterable[Any],
+    *,
+    contain: bool = False,
 ) -> None:
     """Record one lockstep step: a plan line and a log line per host.
 
     ``asyncio.gather`` returns in input order, so zipping ``stepped`` with
     ``outcomes`` keeps the report host-ordered and gives each record its host
     name (needed to render a dry plan line, whose ``log`` is ``None``).
-    ``PrivilegeError`` is aggregated across the step's hosts exactly as
-    ``run_apply`` does; anything else aborts at once, so a ``CommandError`` or a
-    bug still stops the run (design doc section 5.6).
+    ``PrivilegeError`` outcomes are collected first and aggregated after the
+    loop, on assumed and unassumed hosts alike (design doc section 5.6); a
+    non-contained error on another host in the same loop raises first.
+    In a full preview, any other non-fatal error on an assumed host truncates
+    only that host: its suspended generator is closed by the guarded helper,
+    a terminal truncation record replaces the failed step, and the loop
+    continues (design doc section 6, F4). Every other exception still aborts
+    at once, so a ``CommandError``, contract bug or apply failure stops the
+    run. A step on a host reached downstream of a derived or synthesized
+    barrier is stamped ``estimated`` from the runtime's ``assumed`` flag.
     """
     privilege: list[PrivilegeError] = []
     for rt, outcome in zip(stepped, outcomes):
         if isinstance(outcome, BaseException):
             if isinstance(outcome, PrivilegeError):
                 privilege.append(outcome)
+            elif (
+                contain
+                and rt.assumed
+                and isinstance(outcome, Exception)
+                and not isinstance(outcome, _PREVIEW_FATAL_ERRORS)
+            ):
+                _truncate_preview(report, wave, rt, outcome)
+                _close_generator(rt)
             else:
                 raise outcome
             continue
@@ -1544,6 +1735,7 @@ def _collect_steps(
                 host=rt.host.name,
                 planned=planned,
                 log=log,
+                estimated=rt.assumed,
             )
         )
     if privilege:
@@ -1587,50 +1779,153 @@ def _collect_barriers(
     return outcome_list
 
 
-def _collect_preview_barriers(
+def _close_generator(rt: WaveRuntime) -> None:
+    """Close a dropped runtime's suspended generator inside the deploy guard.
+
+    Closing a suspended generator runs its ``finally`` blocks. Holding
+    ``_deploy_guard()`` means a ``finally`` that calls ``gather_action`` hits
+    ``ActionInDeployError`` (before spawning an un-awaited coroutine). Any
+    ``Exception`` raised by cleanup -- ``RuntimeError`` from a yielding
+    ``finally`` that ignores ``GeneratorExit``, ``ActionInDeployError``, or
+    another error from ``finally`` itself -- is swallowed so one host's
+    cleanup can neither abort a containment or drop path nor skip closing the
+    remaining suspended generators. ``BaseException`` (``KeyboardInterrupt``,
+    ``SystemExit``) still propagates. A generator that already unwound by
+    raising out of ``_pull`` has run its ``finally`` already, so the close is a
+    no-op (design doc section 6, F4).
+    """
+    with _deploy_guard():
+        try:
+            rt.gen.close()
+        except Exception:  # noqa: S110, BLE001 -- best-effort close, never abort
+            pass
+
+
+def _resolve_preview_barriers(
     report: WaveReport,
     wave: int,
     parked: list[WaveRuntime],
     resolvable: list[WaveRuntime],
     outcomes: Iterable[Any],
-) -> list[Any]:
-    """Record a preview rendezvous in host order and return resumed values.
+) -> list[WaveRuntime]:
+    """Record a full-preview rendezvous in host order and resume its hosts.
 
-    ``outcomes`` aligns with ``resolvable``, the ``FactRequest`` runtimes in
-    ``parked``. The other parked runtimes stopped the preview at a barrier it
-    cannot resolve without applying, so they are recorded ``unknown``. Records
-    are appended in ``parked`` order so a mixed-host preview keeps the same
-    host and scope order as an apply rendezvous. Fact failures are aggregated
-    and propagate exactly as in ``_collect_barriers``; the report is discarded
-    on a raise.
+    ``outcomes`` aligns with ``resolvable``, the parked runtimes whose barrier
+    needs an async read -- a ``FactRequest`` read via ``_run_barrier`` or a
+    ``CheckpointRequest`` derived from the report slice. Action and control
+    barriers are synthesized synchronously here without IO: an
+    ``ActionRequest`` calls its action's pure, host-free
+    ``preview_result(*args, **kwargs)`` hook (never ``process``), and a
+    ``ControlRequest`` uses its ``preview`` field directly (never calling or
+    awaiting ``func``). Derived checkpoints, action stand-ins and control
+    stand-ins are recorded ``assumed=True`` and mark their host assumed so
+    downstream steps and barriers are stamped ``estimated``; a fact is
+    recorded as observed. Every barrier's ``estimated`` flag is its host's
+    ``assumed`` state captured at the start of this rendezvous -- before a
+    barrier here sets it -- so the first assumed barrier on a host is not
+    itself estimated while a later one is (design doc section 6, F5).
+
+    A barrier that cannot be resolved is recorded ``unknown``, marked stopped
+    and returned so the caller can close its suspended generator and drop only
+    that host, with no truncation record. That covers an ``ActionRequest``
+    whose class lacks a ``preview_result`` hook or whose hook raises an
+    ``Exception`` (design doc section 6, F10).
+
+    Fact failures are partitioned per runtime (design doc section 6, F6). On a
+    host that has already crossed an assumed barrier, a non-fatal fact error
+    (a ``CommandError``/``CommandNotFoundError``, not in
+    ``_PREVIEW_FACT_FATAL_ERRORS``) truncates only that host: its terminal
+    truncation record replaces the barrier record and its suspended generator
+    is not resumed. Every other failure -- any fact failure on an unassumed
+    host, and fatal fact failures on an assumed one -- goes to
+    ``_aggregate_action_errors`` and propagates with the usual precedence.
+    Records are appended in ``parked`` order so a mixed-host preview keeps
+    host and scope order; the report is discarded on a raise.
     """
     outcome_list = list(outcomes)
     resolved = {id(rt): outcome for rt, outcome in zip(resolvable, outcome_list)}
+    was_assumed = {id(rt): rt.assumed for rt in parked}
+    dropped: list[WaveRuntime] = []
+    failures: list[BaseException] = []
+    to_resume: dict[int, Any] = {}
     for rt in parked:
-        if id(rt) not in resolved:
+        barrier = rt.parked
+        assumed_before = was_assumed[id(rt)]
+        if isinstance(barrier, ActionRequest):
+            try:
+                outcome = barrier.action_cls.preview_result(
+                    *barrier.args, **barrier.kwargs
+                )
+            except Exception:  # noqa: BLE001 -- hook failure is unresolvable
+                # Hookless or failing hook: unresolvable without IO, so drop
+                # only this host with an unknown barrier (no truncation).
+                report.records.append(
+                    StageRecord(
+                        wave=wave,
+                        scope=barrier.scope,
+                        host=rt.host.name,
+                        barrier=barrier,
+                        unknown=True,
+                        estimated=assumed_before,
+                    )
+                )
+                rt.stopped = True
+                dropped.append(rt)
+                continue
+            assumed = True
+        elif isinstance(barrier, ControlRequest):
+            outcome = barrier.preview
+            assumed = True
+        elif id(rt) in resolved:
+            outcome = resolved[id(rt)]
+            if isinstance(outcome, BaseException):
+                if (
+                    isinstance(barrier, FactRequest)
+                    and assumed_before
+                    and isinstance(outcome, Exception)
+                    and not isinstance(outcome, _PREVIEW_FACT_FATAL_ERRORS)
+                ):
+                    _truncate_preview(report, wave, rt, outcome)
+                    dropped.append(rt)
+                else:
+                    failures.append(outcome)
+                continue
+            assumed = isinstance(barrier, CheckpointRequest)
+        else:
+            # Neither gathered (fact/checkpoint) nor a stand-in barrier.
             report.records.append(
                 StageRecord(
                     wave=wave,
-                    scope=rt.parked.scope,
+                    scope=barrier.scope,
                     host=rt.host.name,
-                    barrier=rt.parked,
+                    barrier=barrier,
                     unknown=True,
+                    estimated=assumed_before,
                 )
             )
+            rt.stopped = True
+            dropped.append(rt)
             continue
-        outcome = resolved[id(rt)]
-        if not isinstance(outcome, BaseException):
-            report.records.append(
-                StageRecord(
-                    wave=wave,
-                    scope=rt.parked.scope,
-                    host=rt.host.name,
-                    barrier=rt.parked,
-                    outcome=outcome,
-                )
+        report.records.append(
+            StageRecord(
+                wave=wave,
+                scope=barrier.scope,
+                host=rt.host.name,
+                barrier=barrier,
+                outcome=outcome,
+                assumed=assumed,
+                estimated=assumed_before,
             )
-    _aggregate_action_errors(outcome_list)
-    return outcome_list
+        )
+        to_resume[id(rt)] = outcome
+        if assumed:
+            rt.assumed = True
+    _aggregate_action_errors(failures)
+    for rt in parked:
+        if id(rt) in to_resume and not rt.stopped:
+            rt.pending = to_resume[id(rt)]
+            rt.parked = None
+    return dropped
 
 
 def format_waves(
@@ -1651,8 +1946,11 @@ def format_waves(
     alone (no ``→ outcome`` suffix), keeping fact values and other barrier
     results out of the default output; an unresolved dry-preview barrier still
     shows ``unknown until run`` because that marks where the preview stopped.
-    With ``show_commands=True`` the indented ``$ command`` lines under applied
-    steps are included; the default omits them while keeping the per-host
+    A pass-through preview appends ``(assumed)``/``(estimated)`` markers and a
+    truncation line (design doc section 6, F8); those markers, like ``unknown
+    until run``, are never hidden by ``show_outcomes=False``. With
+    ``show_commands=True`` the indented ``$ command`` lines under applied steps
+    are included; the default omits them while keeping the per-host
     outcome lines.
 
     Scope groups and waves are emitted in first-appearance order, so a composed
@@ -1691,21 +1989,56 @@ def _format_stage_record(
     show_outcomes: bool = True,
     show_commands: bool = False,
 ) -> list[str]:
-    """Render one record as tree lines indented four spaces under its wave."""
+    """Render one record as tree lines indented four spaces under its wave.
+
+    A pass-through preview marks its lines (design doc section 6, F8): a step
+    or barrier reached after an assumption appends `` (estimated)``, an assumed
+    barrier adds `` (assumed)``, and a terminal record whose only field is
+    ``truncated`` renders the stop line. None of these markers is hidden when
+    ``show_outcomes`` is off -- they mark where the preview becomes a guess, not
+    an outcome value.
+    """
     if record.barrier is not None:
-        label = _barrier_label(record.barrier)
-        if not show_outcomes and not record.unknown:
-            return [f"    barrier: {label}"]
-        return [f"    barrier: {label} \u2192 {_barrier_outcome(record)}"]
+        return _format_barrier_record(record, show_outcomes=show_outcomes)
     if record.log is not None:
         block = format_log(
             ApplyReport(log=[record.log]), show_commands=show_commands
         )
     elif record.planned is not None:
         block = format_plan({record.host: [record.planned]})
+    elif record.truncated:
+        return [f"    preview stopped after assumed barrier: {record.truncated}"]
     else:
         return []
-    return [f"    {line}" for line in block.splitlines()]
+    lines = [f"    {line}" for line in block.splitlines()]
+    if record.estimated and lines:
+        lines[0] = f"{lines[0]} (estimated)"
+    return lines
+
+
+def _format_barrier_record(record: StageRecord, *, show_outcomes: bool) -> list[str]:
+    """Render a barrier line, honouring the preview markers (design doc section 6, F8).
+
+    An unresolved dry-preview barrier always shows ``unknown until run`` at both
+    verbosity levels. With ``show_outcomes`` off a resolved or assumed barrier
+    keeps just its label plus the ``(assumed)``/``(estimated)`` markers; with it
+    on the arrow form appends ``_barrier_outcome`` and the ``(estimated)``
+    marker (the ``(assumed)`` marker is folded into the outcome text there).
+    """
+    label = _barrier_label(record.barrier)
+    if record.unknown:
+        return [f"    barrier: {label} \u2192 unknown until run"]
+    if not show_outcomes:
+        line = f"    barrier: {label}"
+        if record.assumed:
+            line += " (assumed)"
+        if record.estimated:
+            line += " (estimated)"
+        return [line]
+    line = f"    barrier: {label} \u2192 {_barrier_outcome(record)}"
+    if record.estimated:
+        line += " (estimated)"
+    return [line]
 
 
 def _barrier_label(barrier: Barrier) -> str:
@@ -1724,7 +2057,15 @@ def _barrier_label(barrier: Barrier) -> str:
 
 
 def _barrier_outcome(record: StageRecord) -> str:
-    """The right-hand side of a barrier line: its result, or a dry-mode note."""
+    """The right-hand side of a barrier line: its result, or a dry-mode note.
+
+    A pass-through preview describes an assumed barrier instead of a bare value
+    (design doc section 6, F8): a derived checkpoint reads ``would notify N
+    host(s) (assumed)``, a ``Shell``/``Script`` stand-in (a ``Result`` mapping)
+    reads ``assumed exit <code> (not run)``, and any other assumed action or
+    control stand-in reads ``assumed <repr> (not run)``. A resolved barrier
+    keeps the existing formatting.
+    """
     if record.unknown:
         return "unknown until run"
     outcome = record.outcome
@@ -1732,7 +2073,18 @@ def _barrier_outcome(record: StageRecord) -> str:
         outcome, ApplyReport
     ):
         notified = len({entry.host for entry in outcome.log if entry.changed})
-        return f"{notified} host{'s' if notified != 1 else ''} notified"
+        plural = "hosts" if notified != 1 else "host"
+        if record.assumed:
+            return f"would notify {notified} {plural} (assumed)"
+        return f"{notified} {plural} notified"
+    if record.assumed:
+        if (
+            isinstance(record.barrier, ActionRequest)
+            and isinstance(outcome, Mapping)
+            and "exit_status" in outcome
+        ):
+            return f"assumed exit {outcome['exit_status']} (not run)"
+        return f"assumed {outcome!r} (not run)"
     return outcome if isinstance(outcome, str) else repr(outcome)
 
 

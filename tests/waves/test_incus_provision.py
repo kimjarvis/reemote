@@ -1330,7 +1330,7 @@ async def test_dry_preview_stops_at_ubuntu_fact_barrier():
     assert report.records[0].barrier.fact_cls is server.LinuxDistribution
 
 
-async def test_dry_preview_resolves_ubuntu_fact_and_stops_at_action_barrier():
+async def test_dry_preview_resolves_ubuntu_fact_and_assumes_action_barriers():
     inventory = make_inventory()
     host = make_host(inventory[0])
 
@@ -1339,7 +1339,7 @@ async def test_dry_preview_resolves_ubuntu_fact_and_stops_at_action_barrier():
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=True,
+        preview_barriers=True,
     )
 
     fact_records = [
@@ -1360,9 +1360,34 @@ async def test_dry_preview_resolves_ubuntu_fact_and_stops_at_action_barrier():
         for record in host_records(report)
         if isinstance(record.barrier, ActionRequest)
     ]
-    assert len(action_records) == 1
-    assert action_records[0].unknown is True
+    assert [record.barrier.name for record in action_records] == [
+        "Probe the Incus daemon",
+        "Probe bridge support",
+        "Initialize the Incus daemon",
+        "Ensure the default profile root device",
+        "Grant the admin socket group to the login user",
+        "Give root a subordinate-ID range",
+    ]
+    assert all(
+        record.assumed is True
+        and record.unknown is False
+        and record.outcome == {"exit_status": 0, "stdout": "", "stderr": ""}
+        for record in action_records
+    )
+    assert [record.estimated for record in action_records] == [
+        False,
+        True,
+        True,
+        True,
+        True,
+        True,
+    ]
     assert action_records[0].barrier.kwargs["command"] == INIT_PROBE_COMMAND
+    assert action_records[1].barrier.kwargs["command"] == BRIDGE_PROBE_COMMAND
+    assert [record.estimated for record in host_records(report) if record.planned] == [
+        False,
+        False,
+    ]
     assert host.apt_packages == {}
     assert host.services == {}
     assert host.ran_shells == []

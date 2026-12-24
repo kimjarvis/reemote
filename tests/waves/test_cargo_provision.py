@@ -431,7 +431,7 @@ async def test_dry_preview_stops_at_ubuntu_fact_barrier():
     assert report.records[0].barrier.fact_cls is server.LinuxDistribution
 
 
-async def test_dry_preview_resolves_fact_and_stops_at_action_barrier():
+async def test_dry_preview_resolves_fact_and_assumes_action_barriers():
     inventory = make_inventory()
     host = make_host(inventory[0], major="24.04")
 
@@ -440,7 +440,7 @@ async def test_dry_preview_resolves_fact_and_stops_at_action_barrier():
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=True,
+        preview_barriers=True,
     )
 
     fact_records = [
@@ -458,9 +458,19 @@ async def test_dry_preview_resolves_fact_and_stops_at_action_barrier():
         for record in host_records(report)
         if isinstance(record.barrier, ActionRequest)
     ]
-    assert len(action_records) == 1
-    assert action_records[0].unknown is True
+    assert [record.barrier.name for record in action_records] == [
+        "Disable rustup self-update",
+        "Select default Rust toolchain",
+    ]
+    assert all(
+        record.assumed is True
+        and record.unknown is False
+        and record.outcome == {"exit_status": 0, "stdout": "", "stderr": ""}
+        for record in action_records
+    )
+    assert [record.estimated for record in action_records] == [False, True]
     assert action_records[0].barrier.kwargs["command"] == SELF_UPDATE_COMMAND
+    assert action_records[1].barrier.kwargs["command"] == DEFAULT_TOOLCHAIN_COMMAND
     assert host.apt_packages == {}
     assert host.ran_shells == []
     assert report.merged().log == []

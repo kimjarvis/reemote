@@ -752,7 +752,11 @@ def caddy(v: VarsSet[CaddyVars]) -> Deploy:
         # github-url.yml: an empty version means the newest release.
         version = hv.version
         if not version:
-            api = yield control(files.fetch_url, LATEST_RELEASE_API_URL)
+            api = yield control(
+                files.fetch_url,
+                LATEST_RELEASE_API_URL,
+                preview='{"tag_name": "v2.0.0"}',
+            )
             version = parse_release_tag(api)
 
         # D3: the update probe decides whether the download half runs at all.
@@ -771,7 +775,9 @@ def caddy(v: VarsSet[CaddyVars]) -> Deploy:
         if need_download:
             archive = f"caddy_{version}_{hv.os}_{arch}.tar.gz"
             text = yield control(
-                files.fetch_url, checksum_url(version, hv.os)
+                files.fetch_url,
+                checksum_url(version, hv.os),
+                preview=f"{'0' * 128}  caddy_{version}_{hv.os}_{arch}.tar.gz\n",
             )
             checksum = parse_checksum(text, archive)
 

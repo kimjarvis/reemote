@@ -530,7 +530,11 @@ def node_exporter(v: VarsSet[NodeExporterVars]) -> Deploy:
             # ``delegate_to: localhost`` + ``run_once`` as a per-host control
             # read (deviation D2); the resolved version is a local name, never a
             # rewritten host fact (deviation D3).
-            api_text = yield control(files.fetch_url, RELEASE_API_URL)
+            api_text = yield control(
+                files.fetch_url,
+                RELEASE_API_URL,
+                preview='{"tag_name": "v1.0.0"}',
+            )
             version = parse_release_tag(api_text)
 
         # Tasks 3 and 4's shared ``when``: the probe's stdout either lacks the

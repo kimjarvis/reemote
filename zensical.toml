@@ -21,6 +21,7 @@ nav = [
       { "Handlers" = "handlers.md" },
       { "Stages" = "stages.md" },
       { "Drivers" = "drivers.md" },
+      { "Plan" = "plan.md" },
       { "Core" = "core.md" },
       { "Commands" = "commands.md" },
       { "Hosts" = "hosts.md" },

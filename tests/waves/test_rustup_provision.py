@@ -658,7 +658,7 @@ async def test_dry_preview_stops_at_ubuntu_fact_barrier():
     assert report.records[0].barrier.fact_cls is server.LinuxDistribution
 
 
-async def test_dry_preview_resolves_fact_and_stops_at_action_barrier():
+async def test_dry_preview_resolves_fact_and_assumes_action_barrier():
     inventory = make_inventory()
     host = make_host(inventory[0], major="24.04")
 
@@ -667,7 +667,7 @@ async def test_dry_preview_resolves_fact_and_stops_at_action_barrier():
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=True,
+        preview_barriers=True,
     )
 
     fact_records = [
@@ -686,7 +686,14 @@ async def test_dry_preview_resolves_fact_and_stops_at_action_barrier():
         if isinstance(record.barrier, ActionRequest)
     ]
     assert len(action_records) == 1
-    assert action_records[0].unknown is True
+    assert action_records[0].unknown is False
+    assert action_records[0].assumed is True
+    assert action_records[0].estimated is False
+    assert action_records[0].outcome == {
+        "exit_status": 0,
+        "stdout": "",
+        "stderr": "",
+    }
     assert action_records[0].barrier.kwargs["command"] == SELF_UPDATE_COMMAND
     assert host.apt_packages == {}
     assert host.ran_shells == []

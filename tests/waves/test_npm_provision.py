@@ -374,6 +374,42 @@ async def test_dry_preview_plans_ubuntu_install_and_stops_at_probe_barrier():
     assert report.merged().log == []
 
 
+async def test_full_preview_ubuntu_over_reports_install_npm():
+    """F7: the assumed empty probe output plans ``Install npm`` as well."""
+    inventory = make_inventory()
+    host = make_host(inventory[0])
+
+    report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True)),
+        host_factory=lambda entry: host,
+        dry=True,
+        preview_barriers=True,
+    )
+
+    assert host.apt_packages == {}
+    assert host.ran_shells == []
+    assert not any(record.truncated for record in report.records)
+    assert not any(record.unknown for record in report.records)
+    planned_records = [record for record in report.records if record.planned]
+    assert [record.planned.request.name for record in planned_records] == [
+        "Install nodejs",
+        "Install npm",
+    ]
+    assert [record.planned.request.func for record in planned_records] == [
+        apt.packages,
+        apt.packages,
+    ]
+    assert [record.estimated for record in planned_records] == [False, True]
+    barriers = [record for record in host_records(report) if record.barrier]
+    assert len(barriers) == 1
+    assert barriers[0].assumed is True
+    assert barriers[0].estimated is False
+    assert isinstance(barriers[0].barrier, ActionRequest)
+    assert barriers[0].barrier.kwargs["command"] == NPM_PROBE_COMMAND
+    assert barriers[0].outcome == {"exit_status": 0, "stdout": "", "stderr": ""}
+
+
 async def test_dry_preview_shows_redhat_package_plan_without_applying():
     inventory = make_inventory("RedHat")
     host = make_host(inventory[0])

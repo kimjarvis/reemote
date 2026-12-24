@@ -262,7 +262,7 @@ def repo_remi(v: VarsSet[RemiVars]) -> Deploy:
             # so it cannot move into an ``async def`` factory. The barrier
             # returns the text, never the stream, so a journal could serialise
             # it; the stream is built here, once, in this single pass.
-            key_text = yield control(files.fetch_url, plan.key_url)
+            key_text = yield control(files.fetch_url, plan.key_url, preview="")
             key_stream = io.BytesIO(key_text.encode("utf-8"))
 
         yield from install(plan, key_id, key_stream, repo_exists)(host)

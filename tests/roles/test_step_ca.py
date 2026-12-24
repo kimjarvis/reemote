@@ -32,7 +32,7 @@ from typing import Any
 
 import pytest
 
-from reemote import run_waves
+from reemote import CheckpointRequest, ControlRequest, run_waves
 from reemote.modules.files import files as files_module
 from reemote.roles import StepCaVars, step_ca
 from reemote.roles.step_ca import (
@@ -164,6 +164,7 @@ async def run_role(
     hosts: dict[str, SimulatedHost],
     *,
     dry: bool = False,
+    preview_barriers: bool = False,
 ) -> Any:
     """Resolve variables and run one wave pass against the persistent hosts."""
     v = resolve_vars(StepCaVars, "step_ca", inventory)
@@ -173,7 +174,13 @@ async def run_role(
         return hosts[entry["host"]]
 
     deploy = step_ca(v)  # a plain factory: called, not awaited
-    report, _hosts = await run_waves(inventory, deploy, host_factory=factory, dry=dry)
+    report, _hosts = await run_waves(
+        inventory,
+        deploy,
+        host_factory=factory,
+        dry=dry,
+        preview_barriers=preview_barriers,
+    )
     return report
 
 
@@ -369,6 +376,68 @@ async def test_dry_preview_mutates_nothing(canned_fetch):
     assert host.os_users == {}
     assert host.step_versions == {}
     assert host.services == {}
+
+
+async def test_full_preview_uses_json_and_checksum_stand_ins(canned_fetch):
+    """Audit group 2/3: the JSON tag and both derived checksum rows parse."""
+    inventory = make_inventory(version="latest")
+    hosts = make_hosts(inventory)
+    host = hosts["ca01"]
+
+    report = await run_role(inventory, hosts, dry=True, preview_barriers=True)
+
+    assert canned_fetch == []
+    assert not any(r.truncated for r in report.records)
+    assert not any(r.unknown for r in report.records)
+    assert report.merged().log == []
+    assert host.remote_files == {}
+    assert host.os_users == {}
+    assert host.step_versions == {}
+    assert host.services == {}
+    assert host.ran_shells == []
+
+    controls = [
+        r for r in report.records if isinstance(r.barrier, ControlRequest)
+    ]
+    assert [(r.wave, r.assumed, r.estimated, r.outcome) for r in controls] == [
+        (0, True, False, '{"tag_name": "v1.0.0"}'),
+        (
+            1,
+            True,
+            True,
+            f"{'0' * 64}  {ca_archive_name('1.0.0', ARCH)}\n",
+        ),
+        (
+            2,
+            True,
+            True,
+            f"{'0' * 64}  {cli_archive_name('1.0.0', ARCH)}\n",
+        ),
+    ]
+    planned = [
+        (r.planned.request.name, r.estimated)
+        for r in report.records
+        if r.planned is not None
+    ]
+    assert planned == [
+        (PREREQ_NAME, False),
+        (USER_NAME, False),
+        (INSTALL_NAME, True),
+        (PASSWORD_NAME, True),
+        (DIRS_NAME, True),
+        (LINK_NAME, True),
+        (INIT_NAME, True),
+        (SERVICE_NAME, True),
+        (HANDLER_NAME, True),
+    ]
+    checkpoints = [
+        r for r in report.records if isinstance(r.barrier, CheckpointRequest)
+    ]
+    assert len(checkpoints) == 1
+    assert checkpoints[0].assumed is True
+    assert checkpoints[0].estimated is True
+    # The Alpine host never enters the stream.
+    assert not any(r.host == "legacy-db" for r in report.records)
 
 
 # --- the pure helpers, unit-tested directly ---------------------------------------

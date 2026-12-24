@@ -558,11 +558,38 @@ Roles compose with `yield from`, optionally wrapped in [`scoped`](stages.md) to 
     never applied, so nothing past it can be predicted, and the parked barrier is
     recorded `unknown` rather than run. A role with no barriers previews fully;
     a role with barriers previews exactly one wave. Passing
-    `preview_fact_barriers=True` lets a dry preview resolve read-only fact
-    barriers and continue, stopping each host at the first barrier it cannot
-    resolve without applying (action, checkpoint or control). The `apache` role's
-    dry pass plans the install wave and parks on the `apache -v` barrier — a
-    converged rerun is the honest preview.
+    `preview_barriers=True` lets a full dry preview resolve read-only fact
+    barriers, derive checkpoint results and synthesize stand-ins for action and
+    control barriers so those hosts continue. An action barrier takes its action
+    class's `preview_result` hook (`Shell`/`Script` assume exit 0 with empty
+    output, `WaitForConnection` assumes `None`; a custom action without one, or
+    whose hook raises, stays `unknown` and drops only its host) and a control
+    barrier resumes with its `preview=` value (default `None`) without calling
+    or awaiting the function. Resolved stand-ins are recorded `(assumed)` and
+    later steps and barriers `(estimated)`; the preview still never runs an
+    action or awaits a control. The `apache` role's dry pass plans the install
+    wave and parks on the `apache -v` barrier — unknown by default, or resumed
+    with the empty-output stand-in when `preview_barriers=True`, with following
+    steps marked `(estimated)` — so a converged rerun is the honest preview.
+
+    Once a host has crossed an assumed barrier in such a preview, a non-fatal
+    error in its body, a step, or a fact read truncates only that host (a
+    terminal `preview stopped after assumed barrier: ...` record) while the
+    other hosts finish. A body error has already unwound the generator and run
+    its `finally`; a generator still suspended after a failed step or fact read
+    is closed under the deploy guard, with cleanup exceptions swallowed. The
+    fatal set for pulls and steps is `HostConnectionError`, `CommandError`
+    (covering `CommandNotFoundError`), `ConnectionTimeoutError`,
+    `WaitTimeoutError`, `PrivilegeError`, `PrivilegeUnavailableError`,
+    `InventoryError`, `DeployRequestError`, `UnhashableArgumentError`,
+    `RoleRecursionError`, `OperationError` and `ActionInDeployError`; a fact
+    read after an assumption differs only in treating `CommandError` as
+    truncating rather than fatal. A step's `PrivilegeError` is collected first
+    and aggregated across hosts after the step loop on assumed and unassumed
+    hosts alike, unless a non-contained error on another host in the same step
+    raises before the loop finishes. Containment applies only to `dry=True`
+    with `preview_barriers=True`: apply mode and the conservative one-wave
+    default still raise every error as before.
 
 ### Running a deploy
 

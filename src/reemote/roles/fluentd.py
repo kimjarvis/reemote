@@ -514,7 +514,7 @@ def configure(plan: FluentdPlan, version: int) -> Deploy:
         if host.family == "RedHat":
             # setup-RedHat.yml task 1: rpm_key of the armored td-agent key into
             # the rpm keyring (D4: control-side fetch, pinned short id).
-            key_text = yield control(files.fetch_url, KEY_URL)
+            key_text = yield control(files.fetch_url, KEY_URL, preview="")
             yield op(
                 dnf.key,
                 name="Add td-agent GPG key",

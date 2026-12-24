@@ -968,11 +968,12 @@ role installs its own task list and its runner hands the host back.
 
 Each runner loads and validates the inventory, resolves the role's variables, and
 then runs the deploy twice — a `dry=True` preview, then the apply — printing the
-wave tree after each. A dry pass stops at the first barrier that needs a real
-report, so a checkpoint parks the run exactly where the notification read belongs
-(`run_waves` still connects: a `fact` barrier is a read, not a proposal). Running
-the program a second time against a converged host is the honest preview: every
-line reports no change, no handler is queued, and the handler wave disappears.
+wave tree after each. The default `dry=True` pass is the conservative one-wave
+preview: it stops at the first parked barrier, so a checkpoint parks the run
+exactly where the notification read belongs (steps before it still read facts
+over the host connection, but no barrier runs). Running the program a second
+time against a converged host is the honest preview: every line reports no
+change, no handler is queued, and the handler wave disappears.
 
 The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another

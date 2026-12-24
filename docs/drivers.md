@@ -218,11 +218,53 @@ closes every connection once in its own `finally`, so a barrier or a role must
 never close one. `dry=True` is a **one-wave** preview by default — no barrier
 runs, and the first parked barrier is recorded `unknown` and stops the loop,
 because a barrier's outcome may depend on requests that were planned but never
-applied. With `preview_fact_barriers=True` a dry preview also resolves read-only
-[`FactRequest`][reemote.stages.FactRequest] barriers and resumes their hosts, so
-the preview shows the plan after a fact and stops each host at the first barrier
-it cannot resolve without applying (action, checkpoint or control). Facts still
-read pre-apply state, so the preview remains partial. The same never-send reason
+applied. That conservative default is unchanged. With `preview_barriers=True` a
+full dry preview resolves read-only
+[`FactRequest`][reemote.stages.FactRequest] barriers, derives
+[`CheckpointRequest`][reemote.stages.CheckpointRequest] results from the report
+slice, and synthesizes stand-ins for action and control barriers, resuming
+those hosts without IO. An [`ActionRequest`][reemote.stages.ActionRequest]
+uses its action class's synchronous, pure, host-free `preview_result` hook
+(never `process`): [`Shell`][reemote.actions.Shell] and
+[`Script`][reemote.actions.Script] assume exit 0 with empty output, and
+[`WaitForConnection`][reemote.actions.WaitForConnection] assumes `None`. A
+custom action without the hook, or whose hook raises, is recorded `unknown` and
+drops only its host with no truncation record. A
+[`ControlRequest`][reemote.stages.ControlRequest] resumes with its `preview`
+field (default `None`) and never calls or awaits `func`. Every resolved stand-in
+is recorded `assumed` and marks its host assumed, so later steps and barriers
+are marked `estimated`; the mark comes from the rendezvous-start state, so the
+first assumed barrier on a host is `assumed` but not `estimated`. In text
+output a `Shell`/`Script` stand-in renders `assumed exit 0 (not run)` and any
+other assumed action or control stand-in renders `assumed <repr> (not run)`
+(with outcomes shown, `-v` in the CLI), so keep custom control previews free of
+secrets. Facts still read pre-apply state and a derived checkpoint sees planned
+rather than applied work, so the preview remains partial. `preview_barriers`
+affects only `dry=True`; apply ignores it.
+
+Once a host in a full preview has crossed an assumed barrier (a derived
+checkpoint, or a synthesized action/control stand-in), a non-fatal error in its
+body, step materialization or a post-assumption fact read no longer aborts the
+whole preview: only that host is truncated and a terminal truncation record
+carrying the flattened `TypeName: message` reason is appended, while the other
+hosts finish. A body error has already unwound the generator and run its
+`finally`; a generator left suspended at a failed step or a failed fact read
+is closed under the deploy guard, with any cleanup exception swallowed. The
+fatal set for pulls and steps after an assumption is `HostConnectionError`,
+`CommandError` (covering `CommandNotFoundError`), `ConnectionTimeoutError`,
+`WaitTimeoutError`, `PrivilegeError`, `PrivilegeUnavailableError`,
+`InventoryError`, `DeployRequestError`, `UnhashableArgumentError`,
+`RoleRecursionError`, `OperationError` and `ActionInDeployError`; a fact read
+after an assumption uses the same set **minus `CommandError`**, because a tool
+or file an assumed action would have created may be absent. A step's
+`PrivilegeError` is collected first and aggregated across hosts after the
+step loop, on assumed and unassumed hosts alike — raised as the aggregate
+unless a non-contained step error on another host in the same step raises
+before the loop finishes. Containment is gated on `dry=True` with
+`preview_barriers=True`: apply mode and the conservative one-wave `dry=True`
+default keep raising every error as before.
+
+The same never-send reason
 is why a dry step materializes in planning mode: an operation whose input an
 earlier request of the deploy stages reports a plan line rather than raising, so
 a spool-then-extract deploy previews in one wave (see
@@ -233,9 +275,12 @@ landed when the extraction reads it.
 The result is a [`WaveReport`][reemote.drivers.WaveReport]: a flat list of
 [`StageRecord`][reemote.drivers.StageRecord]s (one per step or barrier, each
 carrying its `wave` number and `scope` path) plus the `wave_ids` that actually
-recorded something. A step record holds the
+recorded something, and the `dry`/`preview_barriers` flags that say how it was
+produced. A step record holds the
 [`PlannedOperation`][reemote.drivers.PlannedOperation] it computed and the
-[`LogEntry`][reemote.drivers.LogEntry] it produced (`None` in dry mode); a
+[`LogEntry`][reemote.drivers.LogEntry] it produced (`None` in dry mode — a dry
+record's `log` stays `None` even though `apply_report` synthesizes `LogEntry`
+values inside the slice it returns for a checkpoint); a
 barrier record holds the barrier and its `outcome`.
 `WaveReport.apply_report(wave, scope)` slices one wave's applied entries to a
 scope prefix — the value a [`checkpoint`](stages.md) sends back,
@@ -254,6 +299,10 @@ barrier lines to their labels -- an unresolved dry-preview barrier still
 reads `unknown until run`. Barrier failures reuse
 the action aggregator, so a connection, timeout or privilege error across
 several parked hosts merges into one aggregate naming every affected host.
+Fact failures after an assumed barrier in a full preview follow the
+containment rule above instead. To serialize the report as machine-readable
+JSON, see the [plan](plan.md) page and
+[`format_execution_plan`][reemote.plan.format_execution_plan].
 
 ## Reference
 

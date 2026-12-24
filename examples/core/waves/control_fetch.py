@@ -19,6 +19,14 @@ its own ``io.BytesIO`` — built inside, once, because the wave loop has a
 single pass and a module-level stream would be handed out consumed to every
 host after the first.
 
+In a full dry preview (``run_waves(..., dry=True, preview_barriers=True)``) the
+``control`` barrier never awaits ``fetch_key``: it resumes the body with its
+``preview=""`` stand-in, so the empty text still builds the ``io.BytesIO`` and
+the later ``files.put``/``files.install`` steps are planned and marked
+``(estimated)``. ``preview`` is a reserved keyword of ``control`` and is never
+forwarded to ``fetch_key``; a control left at the default ``preview=None``
+would resume with ``None`` and truncate only that host on ``None.encode()``.
+
 The stream runs over SSH against the inventory hosts. The ``fact`` barrier
 reads the real ``LinuxDistribution`` from each host, whose ``family`` is the
 *fact's* answer — ``"Debian"`` on the Ubuntu inventory entries, not
@@ -137,7 +145,13 @@ def deploy(host: Host) -> Generator[StageItem]:
     # The control barrier: an await *on the controller* whose input is this
     # host's fact result -- the shape that cannot move into an async factory
     # without pinning one URL for every host. It returns str, not a stream.
-    key_text = yield control(fetch_key, url, name="Fetch archive key")
+    # The preview stand-in is empty text: a dry preview never awaits
+    # ``fetch_key``, so the body resumes with ``""`` and the files.put and
+    # files.install lines below still plan instead of truncating on
+    # ``None.encode()``.
+    key_text = yield control(
+        fetch_key, url, name="Fetch archive key", preview=""
+    )
 
     # Built here, in the single pass, per host: a module-level stream would be
     # rewound-to-empty for every host after the first (the §6.2 inversion).

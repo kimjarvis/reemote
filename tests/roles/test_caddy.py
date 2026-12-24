@@ -58,6 +58,7 @@ from reemote.roles.caddy import (
     version_command,
 )
 from reemote.rolevars import resolve_vars
+from reemote.stages import ActionRequest, ControlRequest, FactRequest
 from tests.simulated_host import SimulatedHost
 
 VERSION = "2.8.4"
@@ -227,6 +228,7 @@ async def run_role(
     hosts: dict[str, SimulatedHost],
     *,
     dry: bool = False,
+    preview_barriers: bool = False,
 ) -> Any:
     """Resolve variables, re-bridge the shell/probe seams, and run one wave pass."""
     v = resolve_vars(CaddyVars, "caddy", inventory)
@@ -240,7 +242,11 @@ async def run_role(
 
     deploy = caddy(v)  # a plain factory: called, not awaited
     report, _hosts = await run_waves(
-        inventory, deploy, host_factory=factory, dry=dry
+        inventory,
+        deploy,
+        host_factory=factory,
+        dry=dry,
+        preview_barriers=preview_barriers,
     )
     return report
 
@@ -502,6 +508,58 @@ async def test_dry_preview_mutates_nothing(canned_fetch):
     assert host.directory_stats == before_dirs
     assert host.os_users == {}
     assert host.services == {}
+
+
+async def test_full_preview_truncates_on_empty_systemd_version(canned_fetch):
+    """Known per-host truncation: the assumed probe's empty stdout stops caddy.
+
+    ``parse_systemd_version`` raises on the empty ``Shell`` stand-in before
+    either ``preview=`` control is reached; containment records the truncation
+    on this host only and the parser is not weakened.
+    """
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    host = hosts["ubuntu"]
+    before_dirs = dict(host.directory_stats)
+
+    report = await run_role(inventory, hosts, dry=True, preview_barriers=True)
+
+    # No control fetch runs: the truncation happens before both control sites.
+    assert canned_fetch == []
+    truncated = [r for r in report.records if r.truncated]
+    assert [(r.host, r.truncated) for r in truncated] == [
+        ("ubuntu", "ValueError: could not parse a systemd version from ''")
+    ]
+    record = truncated[0]
+    assert record.barrier is None and record.planned is None and record.log is None
+    assert not any(r.unknown for r in report.records)
+    assert not any(
+        isinstance(r.barrier, ControlRequest) for r in report.records
+    )
+
+    facts = [r for r in report.records if isinstance(r.barrier, FactRequest)]
+    assert [(r.outcome, r.assumed, r.estimated, r.unknown) for r in facts] == [
+        ("x86_64", False, False, False)
+    ]
+    actions = [r for r in report.records if isinstance(r.barrier, ActionRequest)]
+    assert [
+        (r.barrier.name, r.assumed, r.estimated, r.outcome) for r in actions
+    ] == [
+        (
+            "Get the systemd version.",
+            True,
+            False,
+            {"exit_status": 0, "stdout": "", "stderr": ""},
+        )
+    ]
+    assert report.merged().log == []
+    assert host.remote_files == {}
+    assert host.file_stats == {}
+    assert host.directory_stats == before_dirs
+    assert host.os_users == {}
+    assert host.services == {}
+    assert host.ran_shells == []
+    assert not any(r.host == "web1" for r in report.records)
 
 
 # --- the pure helpers, unit-tested directly -----------------------------------------

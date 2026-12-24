@@ -747,8 +747,8 @@ def containerd(v: VarsSet[ContainerdVars]) -> Deploy:
         # in this single pass (D4), and the repo text is toggled before it is
         # installed (D5/D6).
         if plan.family == "RedHat":
-            key_text = yield control(files.fetch_url, plan.yum_gpg_key)
-            repo_text = yield control(files.fetch_url, plan.yum_repo_url)
+            key_text = yield control(files.fetch_url, plan.yum_gpg_key, preview="")
+            repo_text = yield control(files.fetch_url, plan.yum_repo_url, preview="")
             yield from redhat_setup(
                 plan, io.BytesIO(key_text.encode("utf-8")), repo_text
             )(host)

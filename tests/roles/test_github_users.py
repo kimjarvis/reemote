@@ -220,6 +220,7 @@ async def run_role(
     hosts: dict[str, SimulatedHost],
     *,
     dry: bool = False,
+    preview_barriers: bool = False,
 ) -> Any:
     """Resolve variables, build the sync factory's deploy, and run one wave pass."""
     v = resolve_vars(GithubUsersVars, "github_users", inventory)
@@ -230,7 +231,13 @@ async def run_role(
 
     # A plain (non-async) factory: called, not awaited.
     deploy = github_users(v)
-    report, _hosts = await run_waves(inventory, deploy, host_factory=factory, dry=dry)
+    report, _hosts = await run_waves(
+        inventory,
+        deploy,
+        host_factory=factory,
+        dry=dry,
+        preview_barriers=preview_barriers,
+    )
     return report
 
 
@@ -394,6 +401,45 @@ async def test_dry_preview_plans_the_creations_and_fetches_nothing(canned_keys):
     assert planned == {0}
     assert _request_waves(report) == set()
     assert _barrier_shape(report) == [(0, ("control", "Fetch GitHub public keys"))]
+
+
+async def test_full_preview_passes_arity_matched_key_bundles(canned_keys):
+    """Audit group 4: the empty-tuple preview matches ``zip(..., strict=True)``."""
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    host = hosts["ubuntu"]
+
+    report = await run_role(inventory, hosts, dry=True, preview_barriers=True)
+
+    assert canned_keys == []
+    assert not any(r.truncated for r in report.records)
+    assert not any(r.unknown for r in report.records)
+    assert report.merged().log == []
+    assert "alice" not in host.os_users
+    assert "carol" in host.os_users
+    assert host.authorized_keys == {
+        CAROL_KEYS_FILE: ["ssh-rsa AAAAAcarol carol@laptop"]
+    }
+
+    controls = [
+        r for r in report.records if isinstance(r.barrier, ControlRequest)
+    ]
+    assert len(controls) == 1
+    assert controls[0].assumed is True
+    assert controls[0].estimated is False
+    assert controls[0].outcome == ((), ())
+    planned = [
+        (r.planned.request.name, r.estimated)
+        for r in report.records
+        if r.planned is not None
+    ]
+    assert planned == [
+        ("GitHub user present (alice)", False),
+        ("GitHub user present (bob)", False),
+        ("GitHub authorized keys (alice)", True),
+        ("GitHub authorized keys (bob)", True),
+        (ABSENT_NAME, True),
+    ]
 
 
 # --- the two authorized_key modes ---------------------------------------------

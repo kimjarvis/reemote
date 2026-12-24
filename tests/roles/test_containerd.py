@@ -503,7 +503,11 @@ def make_redhat_hosts(
 
 
 async def run_role(
-    inventory: list[dict], hosts: dict[str, SimulatedHost], *, dry: bool = False
+    inventory: list[dict],
+    hosts: dict[str, SimulatedHost],
+    *,
+    dry: bool = False,
+    preview_barriers: bool = False,
 ):
     """Resolve variables, build the sync factory's deploy, and run one wave pass."""
     v = resolve_vars(ContainerdVars, "containerd", inventory)
@@ -514,7 +518,13 @@ async def run_role(
 
     # A plain (non-async) factory: called, not awaited.
     deploy = containerd(v)
-    report, _hosts = await run_waves(inventory, deploy, host_factory=factory, dry=dry)
+    report, _hosts = await run_waves(
+        inventory,
+        deploy,
+        host_factory=factory,
+        dry=dry,
+        preview_barriers=preview_barriers,
+    )
     return report
 
 
@@ -656,6 +666,72 @@ async def test_redhat_stream_adds_the_two_control_barriers(url_fetch):
     second = await run_role(inventory, hosts)
     assert _barrier_shape(second, "rocky") == _barrier_shape(report, "rocky")
     assert url_fetch == [YUM_KEY_URL, YUM_REPO_URL] * 2
+
+
+async def test_full_preview_uses_empty_text_stand_ins_on_redhat(url_fetch):
+    """Audit group 1: the empty key/repo stand-ins pass through cleanly.
+
+    ``preview=""`` feeds ``key_text.encode("utf-8")`` and
+    ``apply_nightly_enabled("")``; both are preview-only stand-ins, so the
+    whole RedHat stream plans downstream requests with ``estimated=True`` and
+    no host state changes.
+    """
+    inventory = make_redhat_inventory()
+    hosts = make_redhat_hosts(inventory)
+    host = hosts["rocky"]
+
+    report = await run_role(inventory, hosts, dry=True, preview_barriers=True)
+
+    # Neither control fetch ran; both resume with the empty stand-in.
+    assert url_fetch == []
+    assert not any(r.truncated for r in report.records)
+    assert not any(r.unknown for r in report.records)
+    assert report.merged().log == []
+    assert host.remote_files == {}
+    assert host.packages == {}
+    assert host.ran_shells == []
+
+    controls = [
+        r for r in report.records if isinstance(r.barrier, ControlRequest)
+    ]
+    assert [(r.host, r.assumed, r.estimated, r.outcome) for r in controls] == [
+        ("rocky", True, False, ""),
+        ("rocky", True, True, ""),
+    ]
+    assert [r.barrier.preview for r in controls] == ["", ""]
+    actions = [r for r in report.records if isinstance(r.barrier, ActionRequest)]
+    assert [
+        (r.barrier.name, r.assumed, r.estimated, r.outcome) for r in actions
+    ] == [
+        (
+            "Get defaults from containerd.",
+            True,
+            True,
+            {"exit_status": 0, "stdout": "", "stderr": ""},
+        )
+    ]
+    planned = [
+        (r.planned.request.name, r.estimated)
+        for r in report.records
+        if r.planned is not None and r.host == "rocky"
+    ]
+    assert planned == [
+        ("Add Docker GPG key.", True),
+        ("Add Docker repository.", True),
+        ("Ensure container-selinux is installed.", True),
+        ("Ensure containerd is installed.", True),
+        ("Ensure containerd is started and enabled at boot.", True),
+        ("Ensure containerd config directory exists.", True),
+        ("Copy config.toml to /etc/containerd", True),
+        ("Restart containerd (handler)", True),
+    ]
+    checkpoint = next(
+        r for r in report.records if isinstance(r.barrier, CheckpointRequest)
+    )
+    assert checkpoint.assumed and checkpoint.estimated
+    facts = [r for r in report.records if isinstance(r.barrier, FactRequest)]
+    assert facts and all(not r.assumed and not r.estimated for r in facts)
+    assert not any(r.host == "web1" for r in report.records)
 
 
 async def test_off_target_host_is_never_touched(key_fetch):

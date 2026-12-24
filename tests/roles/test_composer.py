@@ -61,6 +61,7 @@ from reemote.roles.composer import (
     resolve_settings,
 )
 from reemote.rolevars import resolve_vars
+from reemote.stages import ActionRequest, ControlRequest, FactRequest
 from tests.simulated_host import SimulatedHost
 
 DEST = "/usr/local/bin/composer"
@@ -235,6 +236,7 @@ async def run_role(
     hosts: dict[str, ComposerSimulatedHost],
     *,
     dry: bool = False,
+    preview_barriers: bool = False,
 ) -> Any:
     """Resolve variables, build the sync factory's deploy, and run one wave pass."""
     v = resolve_vars(ComposerVars, "composer", inventory)
@@ -246,7 +248,11 @@ async def run_role(
     # A plain (non-async) factory: called, not awaited.
     deploy = composer(v)
     report, _hosts = await run_waves(
-        inventory, deploy, host_factory=factory, dry=dry
+        inventory,
+        deploy,
+        host_factory=factory,
+        dry=dry,
+        preview_barriers=preview_barriers,
     )
     return report
 
@@ -349,6 +355,55 @@ async def test_dry_preview_mutates_nothing(canned_fetch):
     assert host.file_stats == {}
     assert host.directory_stats == before_dirs
     assert host.ran_shells == []
+
+
+async def test_full_preview_uses_empty_signature_stand_in(canned_fetch):
+    """Audit group 1: the ``preview=""`` signature passes through cleanly."""
+    inventory = make_inventory(global_packages=PACKAGES)
+    hosts = make_hosts(inventory)
+    host = hosts["ubuntu"]
+    before_dirs = dict(host.directory_stats)
+
+    report = await run_role(inventory, hosts, dry=True, preview_barriers=True)
+
+    # The control never fetches the signature; the installer download is the
+    # only control-side read planning still performs.
+    assert canned_fetch == [INSTALLER_URL]
+    assert not any(r.truncated for r in report.records)
+    assert not any(r.unknown for r in report.records)
+    assert report.merged().log == []
+    assert host.remote_files == {}
+    assert host.file_stats == {}
+    assert host.directory_stats == before_dirs
+    assert host.ran_shells == []
+
+    controls = [
+        r for r in report.records if isinstance(r.barrier, ControlRequest)
+    ]
+    assert [(r.assumed, r.estimated, r.outcome) for r in controls] == [
+        (True, False, "")
+    ]
+    assert controls[0].barrier.preview == ""
+    actions = [r for r in report.records if isinstance(r.barrier, ActionRequest)]
+    assert [(r.assumed, r.estimated, r.outcome) for r in actions] == [
+        (True, True, {"exit_status": 0, "stdout": "", "stderr": ""}),
+        (True, True, {"exit_status": 0, "stdout": "", "stderr": ""}),
+    ]
+    planned = [
+        (r.planned.request.name, r.estimated)
+        for r in report.records
+        if r.planned is not None and r.host == "ubuntu"
+    ]
+    assert planned == [
+        ("Download Composer installer.", True),
+        ("Move Composer into globally-accessible location.", True),
+        ("Remove the staged composer.phar from /tmp.", True),
+        ("Ensure composer directory exists.", True),
+        ("Add composer home bin directory to global $PATH.", True),
+    ]
+    facts = [r for r in report.records if isinstance(r.barrier, FactRequest)]
+    assert facts and all(not r.assumed and not r.estimated for r in facts)
+    assert not any(r.host == "web1" for r in report.records)
 
 
 # --- the optional auth.json branch ---------------------------------------------

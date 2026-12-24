@@ -576,7 +576,7 @@ async def test_dry_preview_resolves_client_barrier_before_planning_plugin(client
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=True,
+        preview_barriers=True,
     )
 
     fact_records = [
@@ -629,7 +629,7 @@ async def test_dry_preview_resolves_redhat_fact_and_plans_el10():
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
-        preview_fact_barriers=True,
+        preview_barriers=True,
     )
 
     fact_records = [
