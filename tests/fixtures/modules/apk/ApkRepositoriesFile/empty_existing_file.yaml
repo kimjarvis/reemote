@@ -1,0 +1,7 @@
+arg:
+- /etc/apk/repositories
+command: test -e /etc/apk/repositories && { printf '#reemote-apkrepositories\n'; cat -- /etc/apk/repositories;
+  }
+output: |
+  #reemote-apkrepositories
+fact: ''

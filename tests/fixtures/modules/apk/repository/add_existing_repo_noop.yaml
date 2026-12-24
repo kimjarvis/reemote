@@ -1,0 +1,8 @@
+args:
+- https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+facts:
+  apk.ApkRepositories:
+  - url: https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+    tag: ''
+commands: []
+reason: apk repo "https://dl-cdn.alpinelinux.org/alpine/v3.19/main" exists

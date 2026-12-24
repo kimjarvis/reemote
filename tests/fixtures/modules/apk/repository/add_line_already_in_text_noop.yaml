@@ -1,0 +1,9 @@
+args:
+- https://dl-cdn.alpinelinux.org/alpine/v3.19/community
+facts:
+  apk.ApkRepositories: []
+  apk.ApkRepositoriesFile path=/etc/apk/repositories: |
+    # disabled mirror https://dl-cdn.alpinelinux.org/alpine/v3.19/community
+    https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+commands: []
+reason: apk repo "https://dl-cdn.alpinelinux.org/alpine/v3.19/community" is already listed in /etc/apk/repositories

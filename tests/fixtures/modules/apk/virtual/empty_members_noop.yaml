@@ -1,0 +1,7 @@
+kwargs:
+  tag: empty-group
+  packages: []
+facts:
+  apk.ApkExplicitPackages: []
+commands: []
+reason: no packages requested for virtual package empty-group

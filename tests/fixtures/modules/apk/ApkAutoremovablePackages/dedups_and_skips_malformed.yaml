@@ -1,0 +1,11 @@
+command: apk add --purge --simulate 2>/dev/null
+output:
+- Purging noindex-1.0-r0
+- (1/4) Purging noversion
+- (2/4) Installing foo-1.0-r0
+- (3/4) Purging zlib-1.2.11-r1
+- (4/4) Purging zlib-1.2.11-r1
+- 'OK: 1 MiB in 10 packages'
+fact:
+- name: zlib
+  version: 1.2.11-r1

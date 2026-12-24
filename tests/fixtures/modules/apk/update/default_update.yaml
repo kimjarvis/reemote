@@ -1,0 +1,3 @@
+commands:
+- apk update
+reason: apk update

@@ -1,0 +1,5 @@
+command: apk add --purge --simulate 2>/dev/null
+output:
+- 0 packages to purge, 0 new, 0 upgraded
+- 'OK: 500 MiB in 100 packages'
+fact: []

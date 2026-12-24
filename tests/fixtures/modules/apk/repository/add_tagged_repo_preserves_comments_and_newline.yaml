@@ -1,0 +1,20 @@
+kwargs:
+  src: '@testing https://dl-cdn.alpinelinux.org/alpine/edge/testing'
+facts:
+  apk.ApkRepositories:
+  - url: https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+    tag: ''
+  apk.ApkRepositoriesFile path=/etc/apk/repositories: |-
+    # mirror
+    https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+commands:
+- command_type: ApkRepoUploadCommand
+  content: |
+    # mirror
+    https://dl-cdn.alpinelinux.org/alpine/v3.19/main
+    @testing https://dl-cdn.alpinelinux.org/alpine/edge/testing
+  dest: /tmp/reemote-apk-repo-a25d3bdd8abda5d6/repositories
+- sh -c 'mkdir -p /etc/apk && cp /tmp/reemote-apk-repo-a25d3bdd8abda5d6/repositories /etc/apk/repositories
+  && chmod 0644 /etc/apk/repositories && rm -rf /tmp/reemote-apk-repo-a25d3bdd8abda5d6'
+reason: apk repo "@testing https://dl-cdn.alpinelinux.org/alpine/edge/testing" missing, will be added
+  to /etc/apk/repositories

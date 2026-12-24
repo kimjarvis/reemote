@@ -1,0 +1,7 @@
+kwargs:
+  packages: curl
+  present: false
+facts:
+  apk.ApkHeldPackages: []
+commands: []
+reason: no held packages to unhold

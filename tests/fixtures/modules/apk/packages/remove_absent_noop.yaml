@@ -1,0 +1,7 @@
+kwargs:
+  packages: curl
+  present: false
+facts:
+  apk.ApkInstalledPackages: []
+commands: []
+reason: no packages to remove

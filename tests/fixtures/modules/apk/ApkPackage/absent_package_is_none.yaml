@@ -1,0 +1,6 @@
+arg:
+  package: no-such-pkg
+command: apk info -a no-such-pkg 2>/dev/null || true
+output: |
+  WARNING: Ignoring APKINDEX.00740ba1.tar.gz: No such file or directory
+fact: null

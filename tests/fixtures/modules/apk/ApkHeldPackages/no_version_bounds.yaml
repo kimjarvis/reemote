@@ -1,0 +1,7 @@
+command: cat -- /etc/apk/world 2>/dev/null || true
+output:
+- busybox
+- nginx@edge
+- '!conflict=1.0-r0'
+- '# comment'
+fact: []

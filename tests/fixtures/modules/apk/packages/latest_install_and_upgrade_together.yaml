@@ -1,0 +1,14 @@
+kwargs:
+  packages:
+  - curl
+  - wget
+  latest: true
+  no_cache: true
+facts:
+  apk.ApkInstalledPackages:
+  - name: curl
+    version: 8.13.0-r0
+commands:
+- apk add --no-cache wget
+- apk upgrade --no-cache curl
+reason: 1 package(s) to install; 1 package(s) to upgrade

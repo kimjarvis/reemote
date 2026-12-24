@@ -1,0 +1,6 @@
+arg:
+  path: /etc/apk/absent-repositories
+command: test -e /etc/apk/absent-repositories && { printf '#reemote-apkrepositories\n'; cat -- /etc/apk/absent-repositories;
+  }
+output: ''
+fact: null

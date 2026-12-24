@@ -1,10 +1,45 @@
 {
   "facts": {
+    "apk.ApkAutoremovablePackages": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native fact (no upstream pyinfra counterpart); parses 'apk add --purge --simulate 2>/dev/null' Purging rows into sorted list[ApkPackageVersion]. Fixtures added in Phase 4 expansion."
+    },
+    "apk.ApkExplicitPackages": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native fact reading /etc/apk/world into sorted list[ApkPackageVersion] with version constraint verbatim and @tag dropped. Fixtures added in Phase 4 expansion."
+    },
+    "apk.ApkHeldPackages": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native fact returning version-bounded /etc/apk/world lines as list[ApkPackageVersion] in file order (last bound per name). Fixtures added in Phase 4 expansion."
+    },
+    "apk.ApkPackage": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native fact running 'apk info -a <package>' into ApkPackageInfo (None when absent). Fixtures added in Phase 4 expansion."
+    },
     "apk.ApkPackages": {
       "status": "alias",
       "target": "apk.ApkInstalledPackages",
       "family": "Alpine",
       "note": "Renamed to ApkInstalledPackages; same 'apk list --installed' command; fact shape is sorted list[ApkPackageVersion] instead of {name: [versions]}; requires_command dropped (no command-existence gate in reemote)."
+    },
+    "apk.ApkRepositories": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native fact parsing /etc/apk/repositories into file-order list[ApkRepository] ({url, tag}). Fixtures added in Phase 4 expansion."
+    },
+    "apk.ApkRepositoriesFile": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native raw-content fact (str | None) for /etc/apk/repositories behind #reemote-apkrepositories marker. Fixtures added in Phase 4 expansion."
+    },
+    "apk.ApkUpgradable": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native read-only simulation fact ('apk upgrade [flags] --simulate') returning list[ApkPackageUpgrade] or None on untrusted plan. Fixtures added in Phase 4 expansion."
     },
     "apt.AptHeldPackages": {
       "status": "disabled",
@@ -840,6 +875,16 @@
     }
   },
   "operations": {
+    "apk.autoremove": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native op (apk add --purge) gated by ApkAutoremovablePackages. Added in Phase 4 expansion."
+    },
+    "apk.hold": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native op pinning/releasing /etc/apk/world version bounds via ApkHeldPackages/ApkInstalledPackages. Added in Phase 4 expansion."
+    },
     "apk.packages": {
       "status": "enabled",
       "family": "Alpine",
@@ -849,10 +894,25 @@
       ],
       "note": "Reads apk.ApkInstalledPackages (list[ApkPackageVersion]). pyinfra update/upgrade kwargs are deliberately dropped (whole-system update/upgrade live in apk.update and apk.upgrade); tested via allowed_dropped_kwargs."
     },
+    "apk.repository": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native spool-and-install op for /etc/apk/repositories using ApkRepositories + ApkRepositoriesFile; asserts TransferCommand normalization. Added in Phase 4 expansion."
+    },
+    "apk.update": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native stateless index refresh op (no upstream apk.update fixture dir in pyinfra). Added in Phase 4 expansion."
+    },
     "apk.upgrade": {
       "status": "enabled",
       "family": "Alpine",
       "note": "Gated by apk.ApkUpgradable fact stub keyed by canonical kwargs_str (positional args from ctx.facts.get(ApkUpgradable, available, no_cache, no_scripts))."
+    },
+    "apk.virtual": {
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Reemote-native virtual package group op (apk add -t / apk del) gated by ApkExplicitPackages. Added in Phase 4 expansion."
     },
     "apt.deb": {
       "status": "disabled",

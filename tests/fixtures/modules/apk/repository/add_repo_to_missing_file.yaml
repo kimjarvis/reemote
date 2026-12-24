@@ -1,0 +1,13 @@
+args:
+- https://dl-cdn.alpinelinux.org/alpine/v3.19/community
+facts:
+  apk.ApkRepositories: []
+  apk.ApkRepositoriesFile path=/etc/apk/repositories: null
+commands:
+- command_type: ApkRepoUploadCommand
+  content: |
+    https://dl-cdn.alpinelinux.org/alpine/v3.19/community
+  dest: /tmp/reemote-apk-repo-a25d3bdd8abda5d6/repositories
+- sh -c 'mkdir -p /etc/apk && cp /tmp/reemote-apk-repo-a25d3bdd8abda5d6/repositories /etc/apk/repositories
+  && chmod 0644 /etc/apk/repositories && rm -rf /tmp/reemote-apk-repo-a25d3bdd8abda5d6'
+reason: apk repo "https://dl-cdn.alpinelinux.org/alpine/v3.19/community" missing, will be added to /etc/apk/repositories

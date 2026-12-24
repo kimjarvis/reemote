@@ -1,0 +1,48 @@
+arg:
+  available: true
+  no_cache: true
+  no_scripts: true
+command: apk upgrade --available --no-cache --no-scripts --simulate
+output:
+- ( 1/9) Upgrading curl (8.0.0-r0 -> 8.0.1-r0)
+- (2/9) Downgrading downgraded (2.0-r0 -> 1.0-r0)
+- (3/9) Installing new-package (1.2.3-r0)
+- (4/9) Removing old-package (1.0-r0)
+- (5/9) Purging orphan (0.9-r0)
+- (6/9) Replacing replacement (1.0-r0 -> 1.0-r1)
+- (7/9) Reinstalling same (1.0-r0)
+- (8/9) Updating pinning curl@edge (8.0.1-r0)
+- 'OK: 10 MiB in 20 packages'
+fact:
+- name: curl
+  action: upgrade
+  installed: 8.0.0-r0
+  candidate: 8.0.1-r0
+- name: curl@edge
+  action: update_pinning
+  installed: 8.0.1-r0
+  candidate: 8.0.1-r0
+- name: downgraded
+  action: downgrade
+  installed: 2.0-r0
+  candidate: 1.0-r0
+- name: new-package
+  action: install
+  installed: null
+  candidate: 1.2.3-r0
+- name: old-package
+  action: remove
+  installed: 1.0-r0
+  candidate: null
+- name: orphan
+  action: purge
+  installed: 0.9-r0
+  candidate: null
+- name: replacement
+  action: replace
+  installed: 1.0-r0
+  candidate: 1.0-r1
+- name: same
+  action: reinstall
+  installed: 1.0-r0
+  candidate: 1.0-r0

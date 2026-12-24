@@ -1,0 +1,19 @@
+command: cat -- /etc/apk/world 2>/dev/null || true
+output:
+- '# world file'
+- ''
+- busybox
+- curl=8.14.0-r0
+- nginx@edge=1.26.0-r0
+- nodejs@edge
+- '!iptables'
+- curl=8.14.0-r0
+fact:
+- name: busybox
+  version: ''
+- name: curl
+  version: =8.14.0-r0
+- name: nginx
+  version: =1.26.0-r0
+- name: nodejs
+  version: ''

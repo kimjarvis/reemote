@@ -1,0 +1,5 @@
+command: apk upgrade --simulate
+output:
+- (1/1) Future action curl (1.0-r0)
+- 'OK: 0 B in 1 packages'
+fact: null

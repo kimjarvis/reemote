@@ -1,0 +1,15 @@
+arg:
+- busybox
+command: apk info -a busybox 2>/dev/null || true
+output:
+- 'busybox-1.36.1-r29 Description:'
+- Size optimized toolbox
+fact:
+  name: busybox
+  version: 1.36.1-r29
+  description: Size optimized toolbox
+  url: ''
+  license: ''
+  size: 0
+  depends: []
+  provides: []

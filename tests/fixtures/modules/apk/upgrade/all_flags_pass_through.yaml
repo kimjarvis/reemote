@@ -1,0 +1,13 @@
+kwargs:
+  available: true
+  no_cache: true
+  no_scripts: true
+facts:
+  apk.ApkUpgradable available=True, no_cache=True, no_scripts=True:
+  - name: curl
+    action: upgrade
+    installed: 8.13.0-r0
+    candidate: 8.14.0-r0
+commands:
+- apk upgrade --available --no-cache --no-scripts
+reason: apk upgrade will change packages

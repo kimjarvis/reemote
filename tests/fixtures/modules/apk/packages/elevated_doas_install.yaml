@@ -1,0 +1,10 @@
+kwargs:
+  _doas: true
+  packages:
+  - curl
+facts:
+  apk.ApkInstalledPackages: []
+elevated: true
+commands:
+- doas -n apk add curl
+reason: 1 package(s) to install

@@ -1,0 +1,7 @@
+kwargs:
+  tag: build-deps
+  present: false
+facts:
+  apk.ApkExplicitPackages: []
+commands: []
+reason: virtual package build-deps not present

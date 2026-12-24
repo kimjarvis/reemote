@@ -1,0 +1,8 @@
+kwargs:
+  tag: tools
+  packages: htop
+facts:
+  apk.ApkExplicitPackages: []
+commands:
+- apk add -t tools htop
+reason: virtual package tools will be created with 1 package(s)

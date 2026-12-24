@@ -1,0 +1,10 @@
+kwargs:
+  tag: build-deps
+  present: false
+facts:
+  apk.ApkExplicitPackages:
+  - name: build-deps
+    version: ''
+commands:
+- apk del build-deps
+reason: virtual package build-deps will be removed

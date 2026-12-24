@@ -1,0 +1,9 @@
+args:
+- - nodejs=16*
+facts:
+  apk.ApkInstalledPackages:
+  - name: nodejs
+    version: 18.2.0-r0
+commands:
+- apk add 'nodejs~16'
+reason: 1 package(s) to install

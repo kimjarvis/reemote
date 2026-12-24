@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - curl
+  - missing-pkg
+facts:
+  apk.ApkHeldPackages: []
+  apk.ApkInstalledPackages:
+  - name: curl
+    version: 8.14.0-r0
+commands:
+- apk add curl=8.14.0-r0
+reason: 1 package(s) to hold; 1 package(s) not installed and no version given

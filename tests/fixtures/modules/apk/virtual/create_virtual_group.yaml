@@ -1,0 +1,12 @@
+kwargs:
+  tag: build-deps
+  packages:
+  - gcc
+  - musl-dev
+facts:
+  apk.ApkExplicitPackages:
+  - name: busybox
+    version: ''
+commands:
+- apk add -t build-deps gcc musl-dev
+reason: virtual package build-deps will be created with 2 package(s)

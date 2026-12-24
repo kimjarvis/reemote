@@ -1,0 +1,5 @@
+kwargs:
+  no_cache: true
+commands:
+- apk update --no-cache
+reason: apk update

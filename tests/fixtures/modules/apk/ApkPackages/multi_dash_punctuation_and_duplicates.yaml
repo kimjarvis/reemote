@@ -1,0 +1,11 @@
+command: apk list --installed
+output:
+- libstdc++-13.2.1_git20240309-r0 x86_64 {libstdc++} (GPL-2.0-or-later) [installed]
+- alpine-baselayout-data-3.6.5-r0 x86_64 {alpine-baselayout} (GPL-2.0-only) [installed]
+- alpine-baselayout-data-3.6.5-r0 x86_64 {alpine-baselayout} (GPL-2.0-only) [installed]
+- noise line without version
+fact:
+- name: alpine-baselayout-data
+  version: 3.6.5-r0
+- name: libstdc++
+  version: 13.2.1_git20240309-r0

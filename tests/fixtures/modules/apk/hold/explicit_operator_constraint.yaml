@@ -1,0 +1,8 @@
+kwargs:
+  packages: openssh
+  version: ~9.7
+facts:
+  apk.ApkHeldPackages: []
+commands:
+- apk add 'openssh~9.7'
+reason: 1 package(s) to hold

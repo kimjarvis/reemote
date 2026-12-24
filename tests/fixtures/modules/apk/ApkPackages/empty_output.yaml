@@ -1,0 +1,3 @@
+command: apk list --installed
+output: []
+fact: []

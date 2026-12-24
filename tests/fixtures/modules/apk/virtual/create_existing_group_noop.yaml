@@ -1,0 +1,10 @@
+kwargs:
+  tag: build-deps
+  packages:
+  - gcc
+facts:
+  apk.ApkExplicitPackages:
+  - name: build-deps
+    version: ''
+commands: []
+reason: virtual package build-deps already present
