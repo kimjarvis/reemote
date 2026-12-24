@@ -1,0 +1,24 @@
+{
+    "args": [
+        [
+            "elasticquery==1.1",
+            "flask",
+            "test==1.1"
+        ]
+    ],
+    "kwargs": {
+        "virtualenv": "testdir",
+        "virtualenv_kwargs": {
+            "site_packages": true
+        }
+    },
+    "facts": {
+        "files.File": {
+            "path=testdir/bin/activate": null
+        }
+    },
+    "commands": [
+        "virtualenv --system-site-packages testdir",
+        "testdir/bin/pip install elasticquery==1.1 flask test==1.1"
+    ]
+}

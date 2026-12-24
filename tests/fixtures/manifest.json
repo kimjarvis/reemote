@@ -1,18 +1,1590 @@
 {
   "facts": {
+    "apk.ApkPackages": {
+      "status": "disabled",
+      "reason": "reemote.modules.apk has no fact class ApkPackages"
+    },
+    "apt.AptHeldPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.AptKeys": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.AptPackageProvides": {
+      "status": "disabled",
+      "reason": "reemote.modules.apt has no fact class AptPackageProvides"
+    },
+    "apt.AptPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.AptSources": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.SimulateOperationWillChange": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "brew.BrewCasks": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "brew.BrewPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "brew.BrewTaps": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "brew.BrewTrusted": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "brew.BrewVersion": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "bsdinit.RcdEnabled": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.bsdinit is not implemented in reemote"
+    },
+    "bsdinit.RcdStatus": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.bsdinit is not implemented in reemote"
+    },
+    "bsdinit.ServiceEnabled": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.bsdinit is not implemented in reemote"
+    },
+    "cargo.CargoPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "choco.ChocoPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.choco is not implemented in reemote"
+    },
+    "choco.ChocoVersion": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.choco is not implemented in reemote"
+    },
+    "crontab.Crontab": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "deb.DebPackage": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.deb is not implemented in reemote"
+    },
+    "deb.DebPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.deb is not implemented in reemote"
+    },
+    "dnf.DnfDisabledModules": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "dnf.DnfEnabledModules": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "dnf.DnfRepositories": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "docker.DockerAuths": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainer": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainerEnvs": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainerFsChanges": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainerLabels": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainerMounts": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainerNetworks": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainerPorts": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainerProcesses": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainerStats": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerContainers": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerImageHistory": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerImageLabels": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerImageLayers": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerImages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerNetworkLabels": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerPlugin": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerPlugins": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerVersion": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.DockerVolumeLabels": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "efibootmgr.EFIBootMgr": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.efibootmgr is not implemented in reemote"
+    },
+    "files.Block": {
+      "status": "disabled",
+      "reason": "reemote.modules.files has no fact class Block"
+    },
+    "files.Directory": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.File": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.FileContents": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.FindDirectories": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.FindFiles": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.FindInFile": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.FindLinks": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.Flags": {
+      "status": "disabled",
+      "reason": "reemote.modules.files has no fact class Flags"
+    },
+    "files.Link": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.Md5File": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.SameFile": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.Sha1File": {
+      "status": "disabled",
+      "reason": "reemote.modules.files has no fact class Sha1File"
+    },
+    "files.Sha256File": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.Sha384File": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "flatpak.FlatpakPackage": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "flatpak.FlatpakPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "freebsd.PkgPackage": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd is not implemented in reemote"
+    },
+    "freebsd.ServiceScript": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd is not implemented in reemote"
+    },
+    "freebsd.ServiceStatus": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd is not implemented in reemote"
+    },
+    "freebsd.Sysrc": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd is not implemented in reemote"
+    },
+    "gem.GemPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "git.GitBranch": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "git.GitConfig": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "git.GitLocalCommit": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "git.GitRemoteBranchCommit": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "git.GitTag": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "git.GitTrackingBranch": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "go.GoPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "gpg.GpgKey": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "gpg.GpgKeyrings": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "gpg.GpgKeys": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "gpg.GpgSecretKeys": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "hardware.BlockDevices": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "hardware.CpuInfo": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "hardware.Cpus": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "hardware.Ipv4Addresses": {
+      "status": "disabled",
+      "reason": "reemote.modules.hardware has no fact class Ipv4Addresses"
+    },
+    "hardware.Ipv4Addrs": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "hardware.Ipv6Addresses": {
+      "status": "disabled",
+      "reason": "reemote.modules.hardware has no fact class Ipv6Addresses"
+    },
+    "hardware.Ipv6Addrs": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "hardware.Memory": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "hardware.NetworkDevices": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "iptables.Ip6tablesChains": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "iptables.Ip6tablesRules": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "iptables.IptablesChains": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "iptables.IptablesRules": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "launchd.LaunchdStatus": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.launchd is not implemented in reemote"
+    },
+    "lxd.LxdContainers": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "mysql.MysqlDatabases": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "mysql.MysqlUserGrants": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "mysql.MysqlUsers": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "nix.NixChannels": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nix is not implemented in reemote"
+    },
+    "nix.NixProfileElements": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nix is not implemented in reemote"
+    },
+    "nix.NixProfilePackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nix is not implemented in reemote"
+    },
+    "nixos.NixosCurrentSystem": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nixos is not implemented in reemote"
+    },
+    "nixos.NixosGenerations": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nixos is not implemented in reemote"
+    },
+    "nixos.NixosVersion": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nixos is not implemented in reemote"
+    },
+    "npm.NpmPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "openrc.OpenrcEnabled": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "openrc.OpenrcStatus": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "opkg.OpkgConf": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.opkg is not implemented in reemote"
+    },
+    "opkg.OpkgFeeds": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.opkg is not implemented in reemote"
+    },
+    "opkg.OpkgInstallableArchitectures": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.opkg is not implemented in reemote"
+    },
+    "opkg.OpkgPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.opkg is not implemented in reemote"
+    },
+    "opkg.OpkgUpgradeablePackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.opkg is not implemented in reemote"
+    },
+    "pacman.PacmanInstalledGroups": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pacman is not implemented in reemote"
+    },
+    "pacman.PacmanPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pacman is not implemented in reemote"
+    },
+    "pacman.PacmanUnpackGroup": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pacman is not implemented in reemote"
+    },
+    "pip.Pip3Packages": {
+      "status": "disabled",
+      "reason": "reemote.modules.pip has no fact class Pip3Packages"
+    },
+    "pip.PipPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "pip.PythonVersion": {
+      "status": "disabled",
+      "reason": "reemote.modules.pip has no fact class PythonVersion"
+    },
+    "pipx.PipxEnvironment": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pipx is not implemented in reemote"
+    },
+    "pipx.PipxPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pipx is not implemented in reemote"
+    },
+    "pkg.PkgPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pkg is not implemented in reemote"
+    },
+    "pkgin.PkginPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pkgin is not implemented in reemote"
+    },
+    "pnpm.PnpmModulesUpToDate": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "pnpm.PnpmPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "pnpm.PnpmVersion": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "podman.PodmanImages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "podman.PodmanNetworks": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "podman.PodmanPods": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "podman.PodmanPs": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "podman.PodmanQuadlets": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "podman.PodmanSystemInfo": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "podman.PodmanVolumes": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "postgresql.PostgresqlDatabases": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "postgresql.PostgresqlRoles": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "rpm.RpmPackage": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.rpm is not implemented in reemote"
+    },
+    "rpm.RpmPackageProvides": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.rpm is not implemented in reemote"
+    },
+    "rpm.RpmPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.rpm is not implemented in reemote"
+    },
+    "runit.RunitManaged": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.runit is not implemented in reemote"
+    },
+    "runit.RunitStatus": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.runit is not implemented in reemote"
+    },
+    "selinux.FileContext": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "selinux.FileContextMapping": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "selinux.SEBoolean": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "selinux.SEPort": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "selinux.SEPorts": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Arch": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.AuthorizedKeys": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Command": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class Command"
+    },
+    "server.Date": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.EtcHosts": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Groups": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.HasGui": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Home": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Hostname": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.KernelModules": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Last": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Lastb": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class Lastb"
+    },
+    "server.LinuxDistribution": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.LinuxGui": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.LinuxName": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.LoadAverage": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class LoadAverage"
+    },
     "server.Locales": {
       "status": "enabled",
       "note": "baseline tests/facts/server.Locales was a stray file; converted to a directory. Command whitespace adjusted from 'locale -a ' to 'locale -a' to match reemote Locales.COMMAND."
+    },
+    "server.LsbRelease": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Mounts": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Os": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class Os"
+    },
+    "server.OsVersion": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class OsVersion"
+    },
+    "server.Port": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Ports": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class Ports"
+    },
+    "server.Processes": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.RebootRequired": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class RebootRequired"
+    },
+    "server.SecurityLimits": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class SecurityLimits"
+    },
+    "server.Selinux": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class Selinux"
+    },
+    "server.Sysctl": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class Sysctl"
+    },
+    "server.Timezone": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.TmpDir": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no fact class TmpDir"
+    },
+    "server.Uptime": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Users": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.Which": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "snap.SnapPackage": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "snap.SnapPackages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "supervisorctl.SupervisorctlPid": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "supervisorctl.SupervisorctlPids": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "supervisorctl.SupervisorctlStatus": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "systemd.SystemdEnabled": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "systemd.SystemdStatus": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "sysvinit.InitdStatus": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.sysvinit is not implemented in reemote"
+    },
+    "upstart.UpstartStatus": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.upstart is not implemented in reemote"
+    },
+    "uv.UvAvailablePythonsByImplementation": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvAvailablePythonsByImplementation"
+    },
+    "uv.UvAvailablePythonsByVersion": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvAvailablePythonsByVersion"
+    },
+    "uv.UvInstalledPythonsByImplementation": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvInstalledPythonsByImplementation"
+    },
+    "uv.UvInstalledPythonsByVersion": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvInstalledPythonsByVersion"
+    },
+    "uv.UvPipPackages": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvPipPackages"
+    },
+    "uv.UvPythonDir": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvPythonDir"
+    },
+    "uv.UvPythonVersion": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvPythonVersion"
+    },
+    "uv.UvSemanticVersion": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvSemanticVersion"
+    },
+    "uv.UvShell": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvShell"
+    },
+    "uv.UvToolBinDir": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvToolBinDir"
+    },
+    "uv.UvToolDir": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvToolDir"
+    },
+    "uv.UvToolEntrypoints": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvToolEntrypoints"
+    },
+    "uv.UvToolShellConfigured": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvToolShellConfigured"
+    },
+    "uv.UvTools": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvTools"
+    },
+    "uv.UvVersion": {
+      "status": "disabled",
+      "reason": "reemote.modules.uv has no fact class UvVersion"
+    },
+    "vzctl.OpenvzContainers": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.vzctl is not implemented in reemote"
+    },
+    "xbps.XbpsPackages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.xbps is not implemented in reemote"
+    },
+    "xbps.XbpsSelfUpdate": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.xbps is not implemented in reemote"
+    },
+    "yum.YumRepositories": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.yum is not implemented in reemote"
+    },
+    "zfs.Datasets": {
+      "status": "disabled",
+      "reason": "reemote.modules.zfs has no fact class Datasets"
+    },
+    "zfs.Filesystems": {
+      "status": "disabled",
+      "reason": "reemote.modules.zfs has no fact class Filesystems"
+    },
+    "zfs.Pools": {
+      "status": "disabled",
+      "reason": "reemote.modules.zfs has no fact class Pools"
+    },
+    "zfs.Snapshots": {
+      "status": "disabled",
+      "reason": "reemote.modules.zfs has no fact class Snapshots"
+    },
+    "zfs.Volumes": {
+      "status": "disabled",
+      "reason": "reemote.modules.zfs has no fact class Volumes"
+    },
+    "zypper.ZypperRepositories": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.zypper is not implemented in reemote"
     }
   },
   "operations": {
+    "apk.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apk.upgrade": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.deb": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.dist_upgrade": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.hold": {
+      "status": "disabled",
+      "reason": "reemote.modules.apt has no operation hold"
+    },
+    "apt.key": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.ppa": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.repo": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.sources_file": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.update": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.upgrade": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "brew.cask_upgrade": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "brew.casks": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "brew.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "brew.tap": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "brew.trust": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "brew.upgrade": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.brew is not implemented in reemote"
+    },
+    "bsdinit.service": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.bsdinit is not implemented in reemote"
+    },
+    "cargo.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "choco.install": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.choco is not implemented in reemote"
+    },
+    "choco.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.choco is not implemented in reemote"
+    },
+    "crontab.crontab": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "dnf.key": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "dnf.module": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "dnf.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "dnf.repo": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "dnf.rpm": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "docker.build": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.compose": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.container": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.container_exec": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.image": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.login": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.logout": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.network": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.plugin": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.prune": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "docker.volume": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.docker is not implemented in reemote"
+    },
+    "files.block": {
+      "status": "disabled",
+      "reason": "reemote.modules.files has no operation block"
+    },
+    "files.copy": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.directory": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.download": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
     "files.file": {
       "status": "enabled",
       "note": "smoke slice from baseline tests/operations/files.file; rewritten to YAML with reemote facts and reasons"
     },
+    "files.flags": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.get": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.line": {
+      "status": "disabled",
+      "reason": "reemote.modules.files has no operation line"
+    },
+    "files.link": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "files.move": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
     "files.put": {
       "status": "enabled",
       "note": "smoke slice using io: streams and reemote PutCommand normalization"
+    },
+    "files.rename": {
+      "status": "disabled",
+      "reason": "reemote.modules.files has no operation rename"
+    },
+    "files.replace": {
+      "status": "disabled",
+      "reason": "reemote.modules.files has no operation replace"
+    },
+    "files.sync": {
+      "status": "disabled",
+      "reason": "reemote.modules.files has no operation sync"
+    },
+    "files.template": {
+      "status": "disabled",
+      "reason": "reemote.modules.files has no operation template"
+    },
+    "files.unarchive": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "flatpak.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "freebsd.freebsd_update.update": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd.freebsd_update is not implemented in reemote"
+    },
+    "freebsd.pkg.autoremove": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd.pkg is not implemented in reemote"
+    },
+    "freebsd.pkg.clean": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd.pkg is not implemented in reemote"
+    },
+    "freebsd.pkg.install": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd.pkg is not implemented in reemote"
+    },
+    "freebsd.pkg.remove": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd.pkg is not implemented in reemote"
+    },
+    "freebsd.pkg.update": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd.pkg is not implemented in reemote"
+    },
+    "freebsd.pkg.upgrade": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd.pkg is not implemented in reemote"
+    },
+    "freebsd.service.service": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd.service is not implemented in reemote"
+    },
+    "freebsd.sysrc.sysrc": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.freebsd.sysrc is not implemented in reemote"
+    },
+    "gem.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "git.bare_repo": {
+      "status": "disabled",
+      "reason": "reemote.modules.git has no operation bare_repo"
+    },
+    "git.config": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "git.repo": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "git.worktree": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "go.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "gpg.dearmor": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "gpg.key": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "iptables.chain": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "iptables.rule": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "launchd.service": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.launchd is not implemented in reemote"
+    },
+    "lxd.container": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "mysql.database": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "mysql.dump": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "mysql.load": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "mysql.privileges": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "mysql.sql": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "mysql.user": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "nix.channel": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nix is not implemented in reemote"
+    },
+    "nix.gc": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nix is not implemented in reemote"
+    },
+    "nix.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nix is not implemented in reemote"
+    },
+    "nix.update": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nix is not implemented in reemote"
+    },
+    "nix.upgrade": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nix is not implemented in reemote"
+    },
+    "nixos.delete_generations": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nixos is not implemented in reemote"
+    },
+    "nixos.rebuild": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nixos is not implemented in reemote"
+    },
+    "nixos.rollback": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.nixos is not implemented in reemote"
+    },
+    "npm.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "openrc.service": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "opkg.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.opkg is not implemented in reemote"
+    },
+    "opkg.update": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.opkg is not implemented in reemote"
+    },
+    "pacman.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pacman is not implemented in reemote"
+    },
+    "pip.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "pip.venv": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "pip.virtualenv": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "pipx.ensure_path": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pipx is not implemented in reemote"
+    },
+    "pipx.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pipx is not implemented in reemote"
+    },
+    "pipx.upgrade_all": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pipx is not implemented in reemote"
+    },
+    "pkg.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pkg is not implemented in reemote"
+    },
+    "pkg.update": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pkg is not implemented in reemote"
+    },
+    "pkg.upgrade": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pkg is not implemented in reemote"
+    },
+    "pkgin.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.pkgin is not implemented in reemote"
+    },
+    "pnpm.install": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "pnpm.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "pnpm.run": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "postgresql.database": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "postgresql.dump": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "postgresql.load": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "postgresql.role": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "postgresql.sql": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "puppet.agent": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.puppet is not implemented in reemote"
+    },
+    "python.call": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.python is not implemented in reemote"
+    },
+    "python.raise_exception": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.python is not implemented in reemote"
+    },
+    "runit.manage": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.runit is not implemented in reemote"
+    },
+    "runit.service": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.runit is not implemented in reemote"
+    },
+    "selinux.boolean": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "selinux.file_context": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "selinux.file_context_mapping": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "selinux.port": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.etc_hosts": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.group": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.hostname": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.kill": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.locale": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.modprobe": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.mount": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.packages": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no operation packages"
+    },
+    "server.reboot": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no operation reboot"
+    },
+    "server.script": {
+      "status": "disabled",
+      "reason": "reemote.modules.server.script is not a async-generator operation (not runnable by fixture loader)"
+    },
+    "server.script_template": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no operation script_template"
+    },
+    "server.security_limit": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.service": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.shell": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no operation shell"
+    },
+    "server.sysctl": {
+      "status": "disabled",
+      "reason": "reemote.modules.server has no operation sysctl"
+    },
+    "server.timezone": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.user": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.user_authorized_keys": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "server.wait": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "snap.package": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "ssh.command": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.ssh is not implemented in reemote"
+    },
+    "ssh.download": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.ssh is not implemented in reemote"
+    },
+    "ssh.keyscan": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.ssh is not implemented in reemote"
+    },
+    "ssh.upload": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.ssh is not implemented in reemote"
+    },
+    "supervisorctl.add": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "supervisorctl.clear": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "supervisorctl.process": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "supervisorctl.reload": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "supervisorctl.remove": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "supervisorctl.reread": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "supervisorctl.signal": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "supervisorctl.update": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.supervisorctl is not implemented in reemote"
+    },
+    "systemd.service": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "sysvinit.enable": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.sysvinit is not implemented in reemote"
+    },
+    "sysvinit.service": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.sysvinit is not implemented in reemote"
+    },
+    "upstart.service": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.upstart is not implemented in reemote"
+    },
+    "uv.packages": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "uv.pythons": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "uv.tools": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "uv.tools_update_shell": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "uv.tools_upgrade_all": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "uv.venv": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "vzctl.create": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.vzctl is not implemented in reemote"
+    },
+    "vzctl.delete": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.vzctl is not implemented in reemote"
+    },
+    "vzctl.mount": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.vzctl is not implemented in reemote"
+    },
+    "vzctl.restart": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.vzctl is not implemented in reemote"
+    },
+    "vzctl.set": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.vzctl is not implemented in reemote"
+    },
+    "vzctl.start": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.vzctl is not implemented in reemote"
+    },
+    "vzctl.stop": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.vzctl is not implemented in reemote"
+    },
+    "vzctl.unmount": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.vzctl is not implemented in reemote"
+    },
+    "xbps.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.xbps is not implemented in reemote"
+    },
+    "xbps.upgrade": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.xbps is not implemented in reemote"
+    },
+    "yum.key": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.yum is not implemented in reemote"
+    },
+    "yum.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.yum is not implemented in reemote"
+    },
+    "yum.repo": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.yum is not implemented in reemote"
+    },
+    "yum.rpm": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.yum is not implemented in reemote"
+    },
+    "zfs.dataset": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "zfs.filesystem": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "zfs.snapshot": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "zfs.volume": {
+      "status": "disabled",
+      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "zypper.key": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.zypper is not implemented in reemote"
+    },
+    "zypper.packages": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.zypper is not implemented in reemote"
+    },
+    "zypper.repo": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.zypper is not implemented in reemote"
+    },
+    "zypper.rpm": {
+      "status": "disabled",
+      "reason": "namespace reemote.modules.zypper is not implemented in reemote"
     }
   }
 }
