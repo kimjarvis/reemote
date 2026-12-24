@@ -1,0 +1,18 @@
+{
+  "facts": {
+    "server.Locales": {
+      "status": "enabled",
+      "note": "baseline tests/facts/server.Locales was a stray file; converted to a directory. Command whitespace adjusted from 'locale -a ' to 'locale -a' to match reemote Locales.COMMAND."
+    }
+  },
+  "operations": {
+    "files.file": {
+      "status": "enabled",
+      "note": "smoke slice from baseline tests/operations/files.file; rewritten to YAML with reemote facts and reasons"
+    },
+    "files.put": {
+      "status": "enabled",
+      "note": "smoke slice using io: streams and reemote PutCommand normalization"
+    }
+  }
+}

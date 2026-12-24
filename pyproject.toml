@@ -62,7 +62,11 @@ asyncio_mode = "auto"
 # Linked git worktrees (wt-*/) live inside this directory and would otherwise
 # be collected, colliding with tests/ on module names and aborting collection.
 testpaths = ["tests"]
-norecursedirs = ["wt-*", ".venv", "site", "dist"]
+# "tests/fixtures" is excluded during incremental fixture bring-up; run those
+# loaders by explicit path. Remove it once the enabled fixture suite is green.
+norecursedirs = ["wt-*", ".venv", "site", "dist", "tests/fixtures"]
+# Keep pytest from treating the fixture TestGenerator metaclass as a test class.
+python_classes = "Test* !TestGenerator"
 
 [build-system]
 requires = ["uv_build>=0.9.22,<0.10.0"]
@@ -84,8 +88,16 @@ dev = [
     # not a runtime dependency of the library itself -- template-rendering roles
     # opt in through ``reemote[templates]``.
     "jinja2>=3.1.6",
+    # Fixture harness for tests/fixtures/modules/. Installed from the git source
+    # below; use a local editable install in the working venv before pushing
+    # reemote-testing. Never commit a ../reemote-testing path source: CI checks
+    # out only this repository.
+    "reemote-testing>=0.1.0",
 ]
 docs = [
     "mkdocstrings[python]>=1.0.8",
     "ruff>=0.9.0",  # used by mkdocstrings to format rendered signatures
 ]
+
+[tool.uv.sources]
+reemote-testing = { git = "https://github.com/kimjarvis/reemote-testing.git", tag = "v0.1.0" }
