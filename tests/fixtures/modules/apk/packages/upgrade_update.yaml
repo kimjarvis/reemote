@@ -1,0 +1,11 @@
+args:
+- curl
+kwargs:
+  update: true
+  upgrade: true
+facts:
+  apk.ApkInstalledPackages:
+  - name: curl
+    version: 1.0-r0
+commands: []
+reason: all packages present

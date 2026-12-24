@@ -1,8 +1,10 @@
 {
   "facts": {
     "apk.ApkPackages": {
-      "status": "disabled",
-      "reason": "reemote.modules.apk has no fact class ApkPackages"
+      "status": "alias",
+      "target": "apk.ApkInstalledPackages",
+      "family": "Alpine",
+      "note": "Renamed to ApkInstalledPackages; same 'apk list --installed' command; fact shape is sorted list[ApkPackageVersion] instead of {name: [versions]}; requires_command dropped (no command-existence gate in reemote)."
     },
     "apt.AptHeldPackages": {
       "status": "disabled",
@@ -839,12 +841,18 @@
   },
   "operations": {
     "apk.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "family": "Alpine",
+      "allowed_dropped_kwargs": [
+        "update",
+        "upgrade"
+      ],
+      "note": "Reads apk.ApkInstalledPackages (list[ApkPackageVersion]). pyinfra update/upgrade kwargs are deliberately dropped (whole-system update/upgrade live in apk.update and apk.upgrade); tested via allowed_dropped_kwargs."
     },
     "apk.upgrade": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "family": "Alpine",
+      "note": "Gated by apk.ApkUpgradable fact stub keyed by canonical kwargs_str (positional args from ctx.facts.get(ApkUpgradable, available, no_cache, no_scripts))."
     },
     "apt.deb": {
       "status": "disabled",

@@ -1,0 +1,6 @@
+args: []
+facts:
+  apk.ApkUpgradable available=False, no_cache=False, no_scripts=False: null
+commands:
+- apk upgrade
+reason: apk upgrade simulation failed, will run anyway

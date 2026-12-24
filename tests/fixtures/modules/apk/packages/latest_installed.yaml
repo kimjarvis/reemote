@@ -1,0 +1,11 @@
+args:
+- curl
+kwargs:
+  latest: true
+facts:
+  apk.ApkInstalledPackages:
+  - name: curl
+    version: 8.14.0-r0
+commands:
+- apk upgrade curl
+reason: 1 package(s) to upgrade

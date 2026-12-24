@@ -1,0 +1,7 @@
+args:
+- curl
+facts:
+  apk.ApkInstalledPackages: []
+commands:
+- apk add curl
+reason: 1 package(s) to install

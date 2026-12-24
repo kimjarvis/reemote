@@ -1,0 +1,8 @@
+args:
+- curl
+facts:
+  apk.ApkInstalledPackages:
+  - name: curl
+    version: 8.14.0-r0
+commands: []
+reason: all packages present

@@ -1,0 +1,23 @@
+command: apk list --installed
+output:
+- 'WARNING: Ignoring APKINDEX.00740ba1.tar.gz: No such file or directory'
+- 'WARNING: Ignoring APKINDEX.d8b2a6f4.tar.gz: No such file or directory'
+- musl-1.1.22-r3 x86_64 {musl} (MIT) [installed]
+- zlib-1.2.11-r1 x86_64 {zlib} (zlib) [installed]
+- apk-tools-2.10.4-r2 x86_64 {apk-tools} (GPL2) [installed]
+- musl-utils-1.1.22-r3 x86_64 {musl} (MIT BSD GPL2+) [installed]
+- iproute2-5.17.0-r0 x86_64 {iproute2} (GPL-2.0-or-later) [installed]
+- linux-firmware-rtl_nic-20220509-r1 x86_64 {linux-firmware} (custom:multiple) [installed]
+fact:
+- name: apk-tools
+  version: 2.10.4-r2
+- name: iproute2
+  version: 5.17.0-r0
+- name: linux-firmware-rtl_nic
+  version: 20220509-r1
+- name: musl
+  version: 1.1.22-r3
+- name: musl-utils
+  version: 1.1.22-r3
+- name: zlib
+  version: 1.2.11-r1

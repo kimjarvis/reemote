@@ -1,0 +1,8 @@
+args:
+- - nodejs=20*
+facts:
+  apk.ApkInstalledPackages:
+  - name: nodejs
+    version: 20.18.1-r0
+commands: []
+reason: all packages present

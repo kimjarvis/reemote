@@ -1,0 +1,12 @@
+args:
+- - curl
+  - i-dont-exist
+kwargs:
+  present: false
+facts:
+  apk.ApkInstalledPackages:
+  - name: curl
+    version: 1.0-r0
+commands:
+- apk del curl
+reason: 1 package(s) to remove

@@ -1,0 +1,5 @@
+args: []
+facts:
+  apk.ApkUpgradable available=False, no_cache=False, no_scripts=False: []
+commands: []
+reason: apk upgrade skipped, no changes would be performed
