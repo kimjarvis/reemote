@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
-"""Fixture operation tests generated from tests/fixtures/operations/."""
+"""Fixture operation tests generated from tests/fixtures/modules/<module>/."""
 
 import json
 import re
@@ -10,11 +10,13 @@ from pathlib import Path
 from reemote_testing.operations import make_operation_tests
 
 OPS_BASE_IMPORT_PATH = "reemote.modules"
-FIXTURES_ROOT = Path(__file__).resolve().parent.parent
-OPS_TESTS_BASE_FOLDER = FIXTURES_ROOT / "operations"
-MANIFEST = json.loads(
+MODULES_DATA_FOLDER = Path(__file__).resolve().parent
+FIXTURES_ROOT = MODULES_DATA_FOLDER.parent
+_MANIFEST_DOC = json.loads(
     (FIXTURES_ROOT / "manifest.json").read_text(encoding="utf-8")
-)["operations"]
+)
+MANIFEST = _MANIFEST_DOC["operations"]
+OTHER_MANIFEST = _MANIFEST_DOC["facts"]
 
 _VALID_STATUSES = {"enabled", "alias", "disabled"}
 
@@ -41,16 +43,55 @@ def _validate_manifest(entries):
         raise RuntimeError("Invalid manifest entries:\n" + "\n".join(problems))
 
 
-operation_dirs = sorted(
-    p.name for p in OPS_TESTS_BASE_FOLDER.iterdir() if p.is_dir()
-)
-if set(operation_dirs) != set(MANIFEST):
-    raise RuntimeError(
-        f"manifest/operations mismatch: "
-        f"missing={set(operation_dirs) - set(MANIFEST)}, "
-        f"extra={set(MANIFEST) - set(operation_dirs)}"
-    )
 _validate_manifest(MANIFEST)
+
+
+def _discover_fixture_dirs(modules_folder: Path) -> dict[str, Path]:
+    """Map '<module>.<attr>' keys to flat per-module fixture folders."""
+    found: dict[str, Path] = {}
+    for module_dir in sorted(modules_folder.iterdir()):
+        if not module_dir.is_dir() or module_dir.name == "__pycache__":
+            continue
+        stray_files = [p.name for p in module_dir.iterdir() if p.is_file()]
+        if stray_files:
+            raise RuntimeError(
+                f"unexpected files in module folder {module_dir}: {stray_files}"
+            )
+        for fixture_dir in sorted(module_dir.iterdir()):
+            if not fixture_dir.is_dir() or fixture_dir.name == "__pycache__":
+                continue
+            key = f"{module_dir.name}.{fixture_dir.name}"
+            if key in found:
+                raise RuntimeError(f"duplicate fixture folder key {key!r}")
+            found[key] = fixture_dir
+    return found
+
+
+def _check_manifest_matches_disk(
+    fact_manifest: dict,
+    operation_manifest: dict,
+    modules_folder: Path,
+) -> dict[str, Path]:
+    collision = set(fact_manifest) & set(operation_manifest)
+    if collision:
+        raise RuntimeError(
+            "fact and operation entries share a flat fixture folder: "
+            f"{sorted(collision)}"
+        )
+    found = _discover_fixture_dirs(modules_folder)
+    expected = set(fact_manifest) | set(operation_manifest)
+    if set(found) != expected:
+        raise RuntimeError(
+            "manifest/fixtures mismatch: "
+            f"missing_on_disk={sorted(expected - set(found))}, "
+            f"unclassified_on_disk={sorted(set(found) - expected)}"
+        )
+    return found
+
+
+_fixture_dirs = _check_manifest_matches_disk(
+    MANIFEST, OTHER_MANIFEST, MODULES_DATA_FOLDER
+)
 
 
 def _disabled_case(reason: str):
@@ -61,7 +102,7 @@ def _disabled_case(reason: str):
     return TestDisabled
 
 
-for operation_name in operation_dirs:
+for operation_name in sorted(MANIFEST):
     entry = MANIFEST[operation_name]
     cls_name = "TestOp_" + re.sub(r"\W", "_", operation_name)
     if entry["status"] == "disabled":
@@ -70,7 +111,7 @@ for operation_name in operation_dirs:
         cls = make_operation_tests(
             OPS_BASE_IMPORT_PATH,
             operation_name,
-            OPS_TESTS_BASE_FOLDER / operation_name,
+            _fixture_dirs[operation_name],
             target_name=entry.get("target"),
             family=entry.get("family", "Ubuntu"),
             allowed_dropped_kwargs=entry.get("allowed_dropped_kwargs", ()),
