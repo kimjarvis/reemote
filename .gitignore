@@ -1,6 +1,3 @@
-*_inventory.json
-design/
-*.log
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -253,3 +250,9 @@ __marimo__/
 /.*.out
 /.*.sh
 /h-chroot-jailq
+
+# Pipeline state, lock/temp files and escalation bundles from scripts/examples.py.
+/scripts/state.json
+/scripts/state.json.*
+/scripts/escalation/
+
