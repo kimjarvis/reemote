@@ -1,0 +1,11 @@
+# Reviewed live scenario for server.LinuxDistribution (read-only fact).
+description: >-
+  server.LinuxDistribution reports name Alpine, family Alpine, and
+  release_meta ID=alpine on Alpine hosts.
+tier: isolated
+families: [Alpine]
+expect:
+  contains:
+    name: Alpine
+    family: Alpine
+    release_meta: {ID: alpine}

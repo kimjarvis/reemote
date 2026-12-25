@@ -1,0 +1,33 @@
+description: Live scenario for apk.packages from staged seed apk/packages/add_packages.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/packages/add_packages.yaml
+args:
+- tree
+kwargs: {}
+requires_egress: true
+doas: true
+timeout: 300
+expect:
+  changed: true
+  shell:
+  - cmd: apk info -e tree
+    exit_status: 0
+setup:
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+teardown:
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+notes: Positional packages arg borrowed from seed; package name curl -> tree (dependency-free, clean removal).

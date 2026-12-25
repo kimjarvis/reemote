@@ -1,0 +1,94 @@
+kwargs:
+  tag: reemote-absent-vg
+  present: false
+  _doas: true
+facts:
+  apk.ApkExplicitPackages:
+  - name: alpine-base
+    version: ''
+  - name: chrony
+    version: ''
+  - name: cloud-init
+    version: ''
+  - name: dhcpcd
+    version: ''
+  - name: doas
+    version: ''
+  - name: dosfstools
+    version: ''
+  - name: e2fsprogs
+    version: ''
+  - name: e2fsprogs-extra
+    version: ''
+  - name: limine-bios
+    version: ''
+  - name: limine-bios-updater
+    version: ''
+  - name: limine-efi-updater
+    version: ''
+  - name: limine-efi-x86_64
+    version: ''
+  - name: limine-tool
+    version: ''
+  - name: linux-virt
+    version: ''
+  - name: mount
+    version: ''
+  - name: nvme-cli
+    version: ''
+  - name: openssh
+    version: ''
+  - name: openssh-server-pam
+    version: ''
+  - name: sgdisk
+    version: ''
+  - name: tzdata
+    version: ''
+shell_results:
+  cat -- /etc/apk/world 2>/dev/null || true:
+    exit_status: 0
+    stdout: 'alpine-base
+
+      chrony
+
+      cloud-init
+
+      dhcpcd
+
+      doas
+
+      dosfstools
+
+      e2fsprogs
+
+      e2fsprogs-extra
+
+      limine-bios
+
+      limine-bios-updater
+
+      limine-efi-updater
+
+      limine-efi-x86_64
+
+      limine-tool
+
+      linux-virt
+
+      mount
+
+      nvme-cli
+
+      openssh
+
+      openssh-server-pam
+
+      sgdisk
+
+      tzdata
+
+      '
+    stderr: ''
+commands: []
+elevated: true
+reason: virtual package reemote-absent-vg not present

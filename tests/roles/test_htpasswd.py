@@ -16,7 +16,7 @@ The hashing itself lives in the operation the role used to work around, so
 these tests exercise the role's *composition* of it (``merge_credentials``
 over ``files.htpasswd_entry``) and only call ``files.htpasswd_hash`` /
 ``files.htpasswd_verify`` to state expectations; the primitives' own vectors
-are pinned in ``tests/test_files_htpasswd.py``.
+are pinned in ``tests/core/test_files_htpasswd.py``.
 
 The seams the role consults are the ordinary files ones:
 
@@ -79,7 +79,7 @@ PASS_BOB = "bob-password-2"
 # Fixed-hash literals for the two schemes, so a converged seed is a verbatim
 # string. Generated with the operation's own helpers (salt ``Qux7Yh3z`` and a
 # base64 SHA-1); the algorithms are pinned against openssl/perl vectors in
-# tests/test_files_htpasswd.py below.
+# tests/core/test_files_htpasswd.py below.
 ALICE_HASH = "$apr1$Qux7Yh3z$Y0pHsg2yeq6DVprpMeCMb0"
 BOB_HASH = "{SHA}/EjZqc5FO6inlw9PI4BynEAxq9I="
 SEED_TEXT = f"{ALICE}:{ALICE_HASH}\n{BOB}:{BOB_HASH}\n"

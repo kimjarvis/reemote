@@ -157,7 +157,7 @@ Run a read-only preview from the repository root:
 uv run python examples/articles/linux/packages.py
 ```
 
-Every Python example is exercised offline by `tests/test_linux_article_examples.py`; the suite simulates the hosts and never contacts the inventory. The configuration snippets are also parsed and validated there.
+Every Python example is exercised offline by `tests/articles/test_linux_article_examples.py`; the suite simulates the hosts and never contacts the inventory. The configuration snippets are also parsed and validated there.
 
 ## Inventory, Operations, and Facts
 
@@ -432,10 +432,10 @@ The canonical container example is copied verbatim from the Alpine article and i
 Run the focused offline checks with:
 
 ```bash
-uv run pytest tests/test_linux_article_examples.py
+uv run pytest tests/articles/test_linux_article_examples.py
 ```
 
-The tests build and hash every request, run the package and file deploys to convergence in memory, check preview/apply ordering and reboot safeguards, verify fact and action cleanup, and parse the inventory and SOPS configuration snippets. `tests/test_examples.py` additionally scans every new example for mutable operation arguments and checks sibling imports.
+The tests build and hash every request, run the package and file deploys to convergence in memory, check preview/apply ordering and reboot safeguards, verify fact and action cleanup, and parse the inventory and SOPS configuration snippets. `tests/core/test_examples.py` additionally scans every new example for mutable operation arguments and checks sibling imports.
 
 For a live convergence check, preview first and apply only after reviewing the plan:
 

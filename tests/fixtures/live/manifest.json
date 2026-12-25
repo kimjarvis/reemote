@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "facts": {
+    "apk.ApkAutoremovablePackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apk.ApkExplicitPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apk.ApkHeldPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apk.ApkInstalledPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apk.ApkPackage": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apk.ApkRepositories": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apk.ApkRepositoriesFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apk.ApkUpgradable": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apt.AptPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "crontab.Crontab": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.DnfPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.File": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FileContents": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.LinuxDistribution": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    }
+  },
+  "operations": {
+    "apk.autoremove": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apk.hold": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apk.packages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apk.update": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apk.virtual": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.packages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "crontab.crontab": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "dnf.packages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "files.directory": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.file": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.put": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    }
+  }
+}

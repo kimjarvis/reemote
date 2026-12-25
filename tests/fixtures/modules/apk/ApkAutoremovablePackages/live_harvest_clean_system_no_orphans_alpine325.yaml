@@ -1,0 +1,5 @@
+command: apk add --purge --simulate 2>/dev/null
+output: 'OK: 131.6 MiB in 207 packages
+
+  '
+fact: []

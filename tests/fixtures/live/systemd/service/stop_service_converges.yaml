@@ -1,0 +1,37 @@
+# Reviewed live scenario from systemd.service seed inputs (system-wide).
+description: >-
+  systemd.service stops a dedicated throwaway systemd unit started by setup,
+  observes inactive via SystemdStatus, and is idempotent on pass 2.
+  Teardown removes the unit file.
+tier: system-wide
+families: [Ubuntu, RedHat]
+sudo: true
+setup:
+  - shell: "printf '%s\\n' '[Unit]' 'Description=reemote live stop test' '[Service]' 'Type=simple' 'ExecStart=/bin/sleep 300' > '${RUN_DIR}/reemote-live-stop.service'"
+  - shell: "install -m 0644 '${RUN_DIR}/reemote-live-stop.service' /etc/systemd/system/reemote-live-stop.service"
+    sudo: true
+  - shell: "systemctl daemon-reload"
+    sudo: true
+  - shell: "systemctl start reemote-live-stop.service"
+    sudo: true
+kwargs:
+  service: "reemote-live-stop.service"
+  running: false
+expect:
+  changed: true
+  facts:
+    - fact: systemd.SystemdStatus
+      arg: {services: "reemote-live-stop.service"}
+      contains: {"reemote-live-stop.service": false}
+  shell:
+    - cmd: "test \"$(systemctl is-active reemote-live-stop.service 2>/dev/null || true)\" = inactive"
+      exit_status: 0
+idempotence: true
+teardown:
+  - shell: "systemctl stop reemote-live-stop.service"
+    sudo: true
+    check: false
+  - shell: "rm -f /etc/systemd/system/reemote-live-stop.service"
+    sudo: true
+  - shell: "systemctl daemon-reload"
+    sudo: true

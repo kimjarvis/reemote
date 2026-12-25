@@ -1,0 +1,550 @@
+arg:
+  available: true
+command: apk upgrade --available --simulate
+output: '( 1/90) Upgrading busybox (1.38.0-r9 -> 1.38.0-r13)
+
+  ( 2/90) Upgrading busybox-binsh (1.38.0-r9 -> 1.38.0-r13)
+
+  ( 3/90) Upgrading mdev-conf (4.11-r0 -> 4.11.2-r0)
+
+  ( 4/90) Upgrading busybox-mdev-openrc (1.38.0-r9 -> 1.38.0-r13)
+
+  ( 5/90) Upgrading alpine-release (3.25.0-r0 -> 3.25.1-r0)
+
+  ( 6/90) Upgrading ssl_client (1.38.0-r9 -> 1.38.0-r13)
+
+  ( 7/90) Upgrading libapk (3.0.11-r0 -> 3.0.15-r0)
+
+  ( 8/90) Upgrading apk-tools (3.0.11-r0 -> 3.0.15-r0)
+
+  ( 9/90) Upgrading busybox-openrc (1.38.0-r9 -> 1.38.0-r13)
+
+  (10/90) Upgrading busybox-suid (1.38.0-r9 -> 1.38.0-r13)
+
+  (11/90) Upgrading alpine-base (3.25.0-r0 -> 3.25.1-r0)
+
+  (12/90) Upgrading libseccomp (2.6.1-r0 -> 2.6.2-r0)
+
+  (13/90) Upgrading libffi (3.8.2-r1 -> 3.8.3-r0)
+
+  (14/90) Upgrading xz-libs (5.8.4-r0 -> 5.8.5-r0)
+
+  (15/90) Upgrading sqlite-libs (3.54.1-r0 -> 3.54.1-r1)
+
+  (16/90) Upgrading python3 (3.14.10-r1 -> 3.14.11-r0)
+
+  (17/90) Upgrading python3-pycache-pyc0 (3.14.10-r1 -> 3.14.11-r0)
+
+  (18/90) Upgrading pyc (3.14.10-r1 -> 3.14.11-r0)
+
+  (19/90) Upgrading cloud-init-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (20/90) Upgrading python3-pyc (3.14.10-r1 -> 3.14.11-r0)
+
+  (21/90) Upgrading shadow (4.20.4-r1 -> 4.20.5-r0)
+
+  (22/90) Upgrading cloud-init-datasource-akamai (26.2-r2 -> 26.2.1-r0)
+
+  (23/90) Upgrading cloud-init-datasource-akamai-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (24/90) Upgrading cloud-init-datasource-aliyun (26.2-r2 -> 26.2.1-r0)
+
+  (25/90) Upgrading cloud-init-datasource-aliyun-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (26/90) Upgrading cloud-init-datasource-altcloud (26.2-r2 -> 26.2.1-r0)
+
+  (27/90) Upgrading cloud-init-datasource-altcloud-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (28/90) Upgrading cloud-init-datasource-azure (26.2-r2 -> 26.2.1-r0)
+
+  (29/90) Upgrading cloud-init-datasource-azure-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (30/90) Upgrading cloud-init-datasource-bigstep (26.2-r2 -> 26.2.1-r0)
+
+  (31/90) Upgrading cloud-init-datasource-bigstep-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (32/90) Upgrading cloud-init-datasource-cloudcix (26.2-r2 -> 26.2.1-r0)
+
+  (33/90) Upgrading cloud-init-datasource-cloudcix-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (34/90) Upgrading cloud-init-datasource-cloudsigma (26.2-r2 -> 26.2.1-r0)
+
+  (35/90) Upgrading cloud-init-datasource-cloudsigma-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (36/90) Upgrading cloud-init-datasource-cloudstack (26.2-r2 -> 26.2.1-r0)
+
+  (37/90) Upgrading cloud-init-datasource-cloudstack-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (38/90) Upgrading cloud-init-datasource-configdrive (26.2-r2 -> 26.2.1-r0)
+
+  (39/90) Upgrading cloud-init-datasource-configdrive-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (40/90) Upgrading cloud-init-datasource-digitalocean (26.2-r2 -> 26.2.1-r0)
+
+  (41/90) Upgrading cloud-init-datasource-digitalocean-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (42/90) Upgrading cloud-init-datasource-ec2 (26.2-r2 -> 26.2.1-r0)
+
+  (43/90) Upgrading cloud-init-datasource-ec2-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (44/90) Upgrading cloud-init-datasource-exoscale (26.2-r2 -> 26.2.1-r0)
+
+  (45/90) Upgrading cloud-init-datasource-exoscale-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (46/90) Upgrading cloud-init-datasource-gce (26.2-r2 -> 26.2.1-r0)
+
+  (47/90) Upgrading cloud-init-datasource-gce-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (48/90) Upgrading cloud-init-datasource-hetzner (26.2-r2 -> 26.2.1-r0)
+
+  (49/90) Upgrading cloud-init-datasource-hetzner-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (50/90) Upgrading cloud-init-datasource-ibmcloud (26.2-r2 -> 26.2.1-r0)
+
+  (51/90) Upgrading cloud-init-datasource-ibmcloud-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (52/90) Upgrading cloud-init-datasource-lxd (26.2-r2 -> 26.2.1-r0)
+
+  (53/90) Upgrading cloud-init-datasource-lxd-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (54/90) Upgrading cloud-init-datasource-maas (26.2-r2 -> 26.2.1-r0)
+
+  (55/90) Upgrading cloud-init-datasource-maas-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (56/90) Upgrading cloud-init-datasource-nocloud (26.2-r2 -> 26.2.1-r0)
+
+  (57/90) Upgrading cloud-init-datasource-nocloud-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (58/90) Upgrading cloud-init-datasource-nwcs (26.2-r2 -> 26.2.1-r0)
+
+  (59/90) Upgrading cloud-init-datasource-nwcs-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (60/90) Upgrading cloud-init-datasource-opennebula (26.2-r2 -> 26.2.1-r0)
+
+  (61/90) Upgrading cloud-init-datasource-opennebula-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (62/90) Upgrading cloud-init-datasource-openstack (26.2-r2 -> 26.2.1-r0)
+
+  (63/90) Upgrading cloud-init-datasource-openstack-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (64/90) Upgrading cloud-init-datasource-oracle (26.2-r2 -> 26.2.1-r0)
+
+  (65/90) Upgrading cloud-init-datasource-oracle-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (66/90) Upgrading cloud-init-datasource-ovf (26.2-r2 -> 26.2.1-r0)
+
+  (67/90) Upgrading cloud-init-datasource-ovf-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (68/90) Upgrading cloud-init-datasource-rbx (26.2-r2 -> 26.2.1-r0)
+
+  (69/90) Upgrading cloud-init-datasource-rbx-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (70/90) Upgrading cloud-init-datasource-scaleway (26.2-r2 -> 26.2.1-r0)
+
+  (71/90) Upgrading cloud-init-datasource-scaleway-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (72/90) Upgrading cloud-init-datasource-smartos (26.2-r2 -> 26.2.1-r0)
+
+  (73/90) Upgrading cloud-init-datasource-smartos-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (74/90) Upgrading cloud-init-datasource-upcloud (26.2-r2 -> 26.2.1-r0)
+
+  (75/90) Upgrading cloud-init-datasource-upcloud-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (76/90) Upgrading cloud-init-datasource-vmware (26.2-r2 -> 26.2.1-r0)
+
+  (77/90) Upgrading cloud-init-datasource-vmware-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (78/90) Upgrading cloud-init-datasource-vultr (26.2-r2 -> 26.2.1-r0)
+
+  (79/90) Upgrading cloud-init-datasource-vultr-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (80/90) Upgrading cloud-init-datasource-wsl (26.2-r2 -> 26.2.1-r0)
+
+  (81/90) Upgrading cloud-init-datasource-wsl-pyc (26.2-r2 -> 26.2.1-r0)
+
+  (82/90) Upgrading cloud-init-datasources (26.2-r2 -> 26.2.1-r0)
+
+  (83/90) Upgrading cloud-init (26.2-r2 -> 26.2.1-r0)
+
+  (84/90) Upgrading cloud-init-openrc (26.2-r2 -> 26.2.1-r0)
+
+  (85/90) Upgrading limine-bios (12.11.3-r0 -> 12.12.0-r0)
+
+  (86/90) Upgrading limine-tool (12.11.3-r0 -> 12.12.0-r0)
+
+  (87/90) Upgrading limine-bios-updater (12.11.3-r0 -> 12.12.0-r0)
+
+  (88/90) Upgrading limine-efi-updater (12.11.3-r0 -> 12.12.0-r0)
+
+  (89/90) Upgrading limine-efi-x86_64 (12.11.3-r0 -> 12.12.0-r0)
+
+  (90/90) Upgrading linux-virt (7.3.7-r1 -> 7.3.11-r0)
+
+  OK: 132.2 MiB in 207 packages
+
+  '
+stderr: 'WARNING: This simulation might not reliable as a preupgrade is available.
+
+  '
+fact:
+- name: alpine-base
+  action: upgrade
+  installed: 3.25.0-r0
+  candidate: 3.25.1-r0
+- name: alpine-release
+  action: upgrade
+  installed: 3.25.0-r0
+  candidate: 3.25.1-r0
+- name: apk-tools
+  action: upgrade
+  installed: 3.0.11-r0
+  candidate: 3.0.15-r0
+- name: busybox
+  action: upgrade
+  installed: 1.38.0-r9
+  candidate: 1.38.0-r13
+- name: busybox-binsh
+  action: upgrade
+  installed: 1.38.0-r9
+  candidate: 1.38.0-r13
+- name: busybox-mdev-openrc
+  action: upgrade
+  installed: 1.38.0-r9
+  candidate: 1.38.0-r13
+- name: busybox-openrc
+  action: upgrade
+  installed: 1.38.0-r9
+  candidate: 1.38.0-r13
+- name: busybox-suid
+  action: upgrade
+  installed: 1.38.0-r9
+  candidate: 1.38.0-r13
+- name: cloud-init
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-akamai
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-akamai-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-aliyun
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-aliyun-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-altcloud
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-altcloud-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-azure
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-azure-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-bigstep
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-bigstep-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudcix
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudcix-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudsigma
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudsigma-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudstack
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudstack-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-configdrive
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-configdrive-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-digitalocean
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-digitalocean-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ec2
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ec2-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-exoscale
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-exoscale-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-gce
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-gce-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-hetzner
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-hetzner-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ibmcloud
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ibmcloud-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-lxd
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-lxd-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-maas
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-maas-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-nocloud
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-nocloud-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-nwcs
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-nwcs-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-opennebula
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-opennebula-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-openstack
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-openstack-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-oracle
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-oracle-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ovf
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ovf-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-rbx
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-rbx-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-scaleway
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-scaleway-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-smartos
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-smartos-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-upcloud
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-upcloud-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-vmware
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-vmware-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-vultr
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-vultr-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-wsl
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-wsl-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasources
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-openrc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-pyc
+  action: upgrade
+  installed: 26.2-r2
+  candidate: 26.2.1-r0
+- name: libapk
+  action: upgrade
+  installed: 3.0.11-r0
+  candidate: 3.0.15-r0
+- name: libffi
+  action: upgrade
+  installed: 3.8.2-r1
+  candidate: 3.8.3-r0
+- name: libseccomp
+  action: upgrade
+  installed: 2.6.1-r0
+  candidate: 2.6.2-r0
+- name: limine-bios
+  action: upgrade
+  installed: 12.11.3-r0
+  candidate: 12.12.0-r0
+- name: limine-bios-updater
+  action: upgrade
+  installed: 12.11.3-r0
+  candidate: 12.12.0-r0
+- name: limine-efi-updater
+  action: upgrade
+  installed: 12.11.3-r0
+  candidate: 12.12.0-r0
+- name: limine-efi-x86_64
+  action: upgrade
+  installed: 12.11.3-r0
+  candidate: 12.12.0-r0
+- name: limine-tool
+  action: upgrade
+  installed: 12.11.3-r0
+  candidate: 12.12.0-r0
+- name: linux-virt
+  action: upgrade
+  installed: 7.3.7-r1
+  candidate: 7.3.11-r0
+- name: mdev-conf
+  action: upgrade
+  installed: 4.11-r0
+  candidate: 4.11.2-r0
+- name: pyc
+  action: upgrade
+  installed: 3.14.10-r1
+  candidate: 3.14.11-r0
+- name: python3
+  action: upgrade
+  installed: 3.14.10-r1
+  candidate: 3.14.11-r0
+- name: python3-pyc
+  action: upgrade
+  installed: 3.14.10-r1
+  candidate: 3.14.11-r0
+- name: python3-pycache-pyc0
+  action: upgrade
+  installed: 3.14.10-r1
+  candidate: 3.14.11-r0
+- name: shadow
+  action: upgrade
+  installed: 4.20.4-r1
+  candidate: 4.20.5-r0
+- name: sqlite-libs
+  action: upgrade
+  installed: 3.54.1-r0
+  candidate: 3.54.1-r1
+- name: ssl_client
+  action: upgrade
+  installed: 1.38.0-r9
+  candidate: 1.38.0-r13
+- name: xz-libs
+  action: upgrade
+  installed: 5.8.4-r0
+  candidate: 5.8.5-r0

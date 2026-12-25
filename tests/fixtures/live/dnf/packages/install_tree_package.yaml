@@ -1,0 +1,29 @@
+# Reviewed live scenario from dnf.packages seed inputs (system-wide, flagged only).
+description: >-
+  dnf.packages installs "tree" from baseos (pre-removed in setup), converges
+  on pass 2, and removes it in teardown. Requires sudo and dnf repo egress.
+tier: system-wide
+families: [RedHat]
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+  - op: dnf.packages
+    sudo: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+kwargs:
+  packages: [tree]
+  present: true
+expect:
+  changed: true
+  shell:
+    - cmd: "rpm -q tree"
+      exit_status: 0
+      stdout_contains: "tree-"
+idempotence: true
+teardown:
+  - op: dnf.packages
+    sudo: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}

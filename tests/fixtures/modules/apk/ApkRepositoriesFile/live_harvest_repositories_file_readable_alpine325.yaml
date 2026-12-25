@@ -1,0 +1,19 @@
+arg:
+  path: /etc/apk/repositories
+command: test -e /etc/apk/repositories && { printf '#reemote-apkrepositories\n'; cat -- /etc/apk/repositories; }
+output: '#reemote-apkrepositories
+
+  https://cdn.alpinelinux.org/v3.25/main
+
+  https://cdn.alpinelinux.org/v3.25/community
+
+  #https://cdn.alpinelinux.org/v3.25/testing
+
+  '
+fact: 'https://cdn.alpinelinux.org/v3.25/main
+
+  https://cdn.alpinelinux.org/v3.25/community
+
+  #https://cdn.alpinelinux.org/v3.25/testing
+
+  '

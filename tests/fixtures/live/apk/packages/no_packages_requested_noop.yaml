@@ -1,0 +1,12 @@
+description: Live scenario for apk.packages from staged seed apk/packages/no_packages_requested_noop.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/packages/no_packages_requested_noop.yaml
+args: []
+kwargs: {}
+doas: true
+timeout: 300
+expect:
+  changed: false
+expect_no_commands: true

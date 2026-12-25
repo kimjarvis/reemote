@@ -951,10 +951,10 @@ uv run python examples/articles/files/files_cleanup.py --apply
 uv run python examples/articles/files/files_inspect.py
 ```
 
-The companion [`pytest suite`](https://github.com/kimjarvis/reemote/blob/main/tests/test_files_article_examples.py) exercises the canonical fence and every SSH example without connecting to real hosts. It compares the article's scripts with their runnable files, tests previews and repeated applies against persistent simulated state, checks metadata repair and transform preservation, validates the Jinja output, covers inspection and cleanup, and checks failure paths. Run it with:
+The companion [`pytest suite`](https://github.com/kimjarvis/reemote/blob/main/tests/articles/test_files_article_examples.py) exercises the canonical fence and every SSH example without connecting to real hosts. It compares the article's scripts with their runnable files, tests previews and repeated applies against persistent simulated state, checks metadata repair and transform preservation, validates the Jinja output, covers inspection and cleanup, and checks failure paths. Run it with:
 
 ```bash
-uv run pytest tests/test_files_article_examples.py
+uv run pytest tests/articles/test_files_article_examples.py
 ```
 
 The offline suite is not evidence that a particular live host is reachable or has the right privilege policy. The runnable SSH examples provide the corresponding real-host exercise, with read-back checks instead of relying only on a successful command exit.

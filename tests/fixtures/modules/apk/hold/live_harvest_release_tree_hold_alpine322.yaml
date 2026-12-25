@@ -1,0 +1,54 @@
+kwargs:
+  packages:
+  - tree
+  present: false
+  _doas: true
+facts:
+  apk.ApkHeldPackages:
+  - name: tree
+    version: =2.2.1-r0
+shell_results:
+  cat -- /etc/apk/world 2>/dev/null || true:
+    exit_status: 0
+    stdout: 'alpine-base
+
+      chrony
+
+      cloud-init
+
+      dhcpcd
+
+      doas
+
+      e2fsprogs
+
+      e2fsprogs-extra
+
+      linux-virt
+
+      mount
+
+      nvme-cli
+
+      openssh
+
+      openssh-server-pam
+
+      syslinux
+
+      tree=2.2.1-r0
+
+      tzdata
+
+      '
+    stderr: ''
+  doas -n apk add tree:
+    exit_status: 0
+    stdout: 'OK: 133 MiB in 148 packages
+
+      '
+    stderr: ''
+commands:
+- doas -n apk add tree
+elevated: true
+reason: 1 package(s) to unhold

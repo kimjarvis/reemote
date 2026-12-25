@@ -309,7 +309,7 @@ With unchanged inputs and host state, this repeat sends no mutating deployment c
 The offline suite executes the canonical snippet, every indexed example and these exact workflow sequences on persistent simulated hosts. It covers preview safety, per-family provisioning and escalation, initialization probing, additive reconciliation, power semantics, inspection cleanup and second-pass convergence:
 
 ```bash
-uv run pytest tests/test_incus_article_examples.py
+uv run pytest tests/articles/test_incus_article_examples.py
 ```
 
 Simulation does not run a real Incus daemon or prove image availability. The indexed scripts are the real-host counterparts, and the Ubuntu path was verified live against an Ubuntu 24.04 host running Incus 6.0 LTS: each example's preview, apply and convergent second pass produced the commands described above. The RedHat and Alpine halves reuse those families' own provisioning route from [`examples/modules/incus/`](https://github.com/kimjarvis/reemote/tree/main/examples/modules/incus/), whose scripts run against the corresponding demo hosts.

@@ -1,0 +1,24 @@
+# Reviewed live scenario for crontab.Crontab (read-only fact on user crontab).
+description: >-
+  crontab.Crontab observes a named marker entry installed into the login
+  user's own crontab by setup; teardown removes only that marker entry.
+tier: isolated
+families: [Ubuntu, RedHat, Alpine]
+setup:
+  - op: crontab.crontab
+    kwargs:
+      command: "echo lf-crontab-fact"
+      cron_name: "lf-crontab-fact"
+      minute: "23"
+expect:
+  shell:
+    - cmd: "crontab -l | grep -F '# reemote-name=lf-crontab-fact'"
+      exit_status: 0
+      stdout_contains: "# reemote-name=lf-crontab-fact"
+teardown:
+  - op: crontab.crontab
+    kwargs:
+      command: "echo lf-crontab-fact"
+      cron_name: "lf-crontab-fact"
+      minute: "23"
+      present: false

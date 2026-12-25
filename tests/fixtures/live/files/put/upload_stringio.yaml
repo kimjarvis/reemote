@@ -1,0 +1,14 @@
+description: >-
+  files.put uploads a StringIO stream over unprivileged scp to ${RUN_DIR},
+  and a second upload of identical sha1 reports changed=False.
+tier: isolated
+expect:
+  changed: true
+  shell:
+    - cmd: "cat '${RUN_DIR}/greeting.txt'"
+      exit_status: 0
+      stdout_contains: "hello from live fixture"
+kwargs:
+  src: "io:hello from live fixture"
+  dest: "${RUN_DIR}/greeting.txt"
+idempotence: true

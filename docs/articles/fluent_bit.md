@@ -361,7 +361,7 @@ With unchanged inputs and host state, this repeat should send no mutating deploy
 The offline suite executes the canonical snippet, every indexed example and these exact workflow sequences on persistent simulated hosts. It covers preview safety, family selection, the per-family vendor repository lanes, configuration-validation failure, service semantics, inspection cleanup and second-pass convergence:
 
 ```bash
-uv run pytest tests/test_fluent_bit_article_examples.py
+uv run pytest tests/articles/test_fluent_bit_article_examples.py
 ```
 
 Simulation does not run a real Fluent Bit parser or prove vendor package availability. The indexed scripts provide the real-host counterparts: inspect their previews, apply to your lab, and check the journal and facts there. No new live-host verification is implied by the inherited canonical transcript above.

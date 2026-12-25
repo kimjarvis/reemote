@@ -1,0 +1,40 @@
+# Reviewed live scenario from systemd.service seed inputs (system-wide).
+# Uses a dedicated throwaway unit file rather than touching real services.
+description: >-
+  systemd.service starts a dedicated throwaway systemd unit installed by
+  setup, observes active via SystemdStatus and systemctl is-active, and is
+  idempotent on pass 2. Teardown stops and deletes the unit file.
+tier: system-wide
+families: [Ubuntu, RedHat]
+sudo: true
+setup:
+  - shell: "printf '%s\\n' '[Unit]' 'Description=reemote live start test' '[Service]' 'Type=simple' 'ExecStart=/bin/sleep 300' > '${RUN_DIR}/reemote-live-start.service'"
+  - shell: "install -m 0644 '${RUN_DIR}/reemote-live-start.service' /etc/systemd/system/reemote-live-start.service"
+    sudo: true
+  - shell: "systemctl daemon-reload"
+    sudo: true
+  - shell: "systemctl stop reemote-live-start.service"
+    sudo: true
+    check: false
+kwargs:
+  service: "reemote-live-start.service"
+  running: true
+expect:
+  changed: true
+  facts:
+    - fact: systemd.SystemdStatus
+      arg: {services: "reemote-live-start.service"}
+      contains: {"reemote-live-start.service": true}
+  shell:
+    - cmd: "systemctl is-active reemote-live-start.service"
+      exit_status: 0
+      stdout_contains: "active"
+idempotence: true
+teardown:
+  - shell: "systemctl stop reemote-live-start.service"
+    sudo: true
+    check: false
+  - shell: "rm -f /etc/systemd/system/reemote-live-start.service"
+    sudo: true
+  - shell: "systemctl daemon-reload"
+    sudo: true

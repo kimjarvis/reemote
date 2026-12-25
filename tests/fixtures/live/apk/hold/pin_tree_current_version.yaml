@@ -1,0 +1,42 @@
+description: Live scenario for apk.hold from staged seed apk/hold/pin_to_newest_installed_version.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/hold/pin_to_newest_installed_version.yaml
+args: []
+kwargs:
+  packages:
+  - tree
+requires_egress: true
+doas: true
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: apk.ApkHeldPackages
+    contains:
+    - name: tree
+setup:
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: true
+  timeout: 300
+teardown:
+- op: apk.hold
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+notes: Omitted version pins to installed version (from seed pin_to_newest_installed_version); curl -> tree.

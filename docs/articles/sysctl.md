@@ -1092,7 +1092,7 @@ The line removal is still a whole-file rewrite through the same spool — the op
 The focused pytest suite imports every script, validates the inventory it reads, runs each deploy twice against a persistent simulated host, replays the sequences below and checks that the article's Python fences match the runnable files:
 
 ```bash
-uv run pytest -q tests/test_sysctl_article_examples.py
+uv run pytest -q tests/articles/test_sysctl_article_examples.py
 ```
 
 For the inventory hosts, preview every script first, then apply the configuration examples in this order:

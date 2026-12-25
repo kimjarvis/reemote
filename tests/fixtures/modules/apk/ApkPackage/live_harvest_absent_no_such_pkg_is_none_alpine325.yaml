@@ -1,0 +1,5 @@
+arg:
+  package: no-such-pkg
+command: apk info -a no-such-pkg 2>/dev/null || true
+output: ''
+fact: null

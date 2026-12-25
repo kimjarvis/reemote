@@ -1,0 +1,35 @@
+# Reviewed live scenario from crontab.crontab seed inputs.
+# tier: system-wide per conservative module classification; runs unprivileged
+# against the login user's own crontab and removes its marker in teardown.
+description: >-
+  crontab.crontab adds a named cron entry (# reemote-name=lf-cron-add) to the
+  login user's crontab and is idempotent on pass 2. Teardown removes it.
+tier: system-wide
+families: [Ubuntu, RedHat, Alpine]
+setup:
+  - op: crontab.crontab
+    kwargs:
+      command: "echo lf-cron-add"
+      cron_name: "lf-cron-add"
+      minute: "11"
+      present: false
+kwargs:
+  command: "echo lf-cron-add"
+  cron_name: "lf-cron-add"
+  minute: "11"
+expect:
+  changed: true
+  shell:
+    - cmd: "crontab -l | grep -F '# reemote-name=lf-cron-add'"
+      exit_status: 0
+    - cmd: "crontab -l | grep -F 'echo lf-cron-add'"
+      exit_status: 0
+      stdout_contains: "echo lf-cron-add"
+idempotence: true
+teardown:
+  - op: crontab.crontab
+    kwargs:
+      command: "echo lf-cron-add"
+      cron_name: "lf-cron-add"
+      minute: "11"
+      present: false

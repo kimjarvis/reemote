@@ -381,10 +381,10 @@ It exposes the steps as Python [`OperationRequest`](https://reemote.org/core/) o
 The canonical container example is copied verbatim from the Alpine article and exercised offline with simulated Docker hosts. The SSH examples select the repository's Ubuntu and RedHat inventory entries, but pytest substitutes `SimulatedHost`; the regular suite opens no network connection.
 
 ```bash
-uv run pytest tests/test_caddy_article_examples.py
+uv run pytest tests/articles/test_caddy_article_examples.py
 ```
 
-The tests build and hash every request, run the package, file, Caddyfile, and service deploys to convergence in memory, check preview/apply ordering and HTTPS argument safeguards, verify the generated backend and unit, and parse the inventory and article snippets. `tests/test_examples.py` additionally scans every new example for mutable operation arguments and checks sibling imports.
+The tests build and hash every request, run the package, file, Caddyfile, and service deploys to convergence in memory, check preview/apply ordering and HTTPS argument safeguards, verify the generated backend and unit, and parse the inventory and article snippets. `tests/core/test_examples.py` additionally scans every new example for mutable operation arguments and checks sibling imports.
 
 For a live convergence check, preview first and apply only after reviewing the plan:
 

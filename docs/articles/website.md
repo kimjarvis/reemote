@@ -174,7 +174,7 @@ uv run python examples/articles/website/hello.py
 uv run python examples/articles/website/nginx.py --apply
 ```
 
-`tests/test_website_article_examples.py` imports every script, exercises its deploy pieces against `SimulatedHost`, and checks the article's configuration fences. The regular suite opens no network connection. The scripts themselves are real-host programs: their previews gather live facts over SSH, and `--apply` makes the reviewed changes.
+`tests/articles/test_website_article_examples.py` imports every script, exercises its deploy pieces against `SimulatedHost`, and checks the article's configuration fences. The regular suite opens no network connection. The scripts themselves are real-host programs: their previews gather live facts over SSH, and `--apply` makes the reviewed changes.
 
 ## Operations and facts
 
@@ -358,7 +358,7 @@ Use a domain that really points at your server. A reserved documentation domain 
 Run the focused offline checks with:
 
 ```bash
-uv run pytest tests/test_website_article_examples.py tests/test_examples.py
+uv run pytest tests/articles/test_website_article_examples.py tests/core/test_examples.py
 ```
 
 The tests build and hash every request, run complete static and application deploys to convergence with `SimulatedHost`, verify preview/apply ordering and secret handling, and check that reloads and restarts target only changed hosts. They also exercise each script's main flow, compare article code fences with the runnable source, parse the inventory, and require every runnable example to appear in the index. The same deploys are then replayed against an Enterprise Linux stand-in: the suite asserts that the dnf and SELinux requests are guarded to `is_redhat` and never touch apt state, that the plan names the `conf.d` drop-in instead of a `sites-enabled` pair, and that a converged RedHat run reports exactly one change — the deliberate `restorecon` relabel.

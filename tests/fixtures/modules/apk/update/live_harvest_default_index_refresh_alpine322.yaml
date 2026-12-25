@@ -1,0 +1,18 @@
+kwargs:
+  _doas: true
+facts: {}
+shell_results:
+  doas -n apk update:
+    exit_status: 0
+    stdout: 'v3.22.8-176-gc975fdd547f [https://dl-cdn.alpinelinux.org/alpine/v3.22/main]
+
+      v3.22.8-171-g7732e484bba [https://dl-cdn.alpinelinux.org/alpine/v3.22/community]
+
+      OK: 26421 distinct packages available
+
+      '
+    stderr: ''
+commands:
+- doas -n apk update
+elevated: true
+reason: apk update

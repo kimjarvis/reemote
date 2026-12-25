@@ -475,8 +475,8 @@ A larger application baseline can compose the earlier EPEL monitoring recipe wit
 The offline suite imports the real scripts, runs their entrypoints with simulated hosts, executes the canonical fence and checks the article excerpts against their source functions:
 
 ```bash
-uv run pytest -q tests/test_dnf_article_examples.py
-uv run pytest -q tests/modules/dnf tests/test_examples.py tests/test_fact_call_arity.py
+uv run pytest -q tests/articles/test_dnf_article_examples.py
+uv run pytest -q tests/modules/dnf tests/core/test_examples.py tests/core/test_fact_call_arity.py
 ```
 
 It covers installation/removal, exact and glob pins, opt-in downgrades, both group-removal modes, repository scoping, vendor-file preservation, pending upgrades, deliberately stateless maintenance, both RPM sources, checksum/validation failures, stream eligibility, service ordering, connection cleanup and preview-only defaults. These tests do not emulate a real dependency solver, validate an RPM signature cryptographically or guarantee today's repository availability.

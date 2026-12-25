@@ -1,0 +1,35 @@
+description: Live scenario for apk.packages from staged seed apk/packages/no_cache_install.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/packages/no_cache_install.yaml
+args: []
+kwargs:
+  packages:
+  - tree
+  no_cache: true
+requires_egress: true
+doas: true
+timeout: 300
+expect:
+  changed: true
+  shell:
+  - cmd: apk info -e tree
+    exit_status: 0
+setup:
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+teardown:
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+notes: 'no_cache: true borrowed from seed; package name nginx -> tree.'

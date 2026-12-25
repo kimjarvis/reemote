@@ -1,0 +1,11 @@
+# Reviewed live scenario for apt.AptPackages (read-only fact).
+description: >-
+  apt.AptPackages lists bash among installed dpkg packages on Ubuntu hosts.
+tier: isolated
+families: [Ubuntu]
+expect:
+  contains:
+    - {name: bash}
+  shell:
+    - cmd: "dpkg -s bash >/dev/null"
+      exit_status: 0

@@ -1,0 +1,11 @@
+# Reviewed live scenario for server.LinuxDistribution (read-only fact).
+description: >-
+  server.LinuxDistribution reports family "Debian" (reemote's ID_TO_FAMILY
+  mapping for Ubuntu) and release_meta ID=ubuntu on Ubuntu hosts.
+tier: isolated
+families: [Ubuntu]
+expect:
+  contains:
+    name: Ubuntu
+    family: Debian
+    release_meta: {ID: ubuntu}

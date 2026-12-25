@@ -411,7 +411,7 @@ When a jail is quiet, verify that its service is emitting the expected records a
 The focused suite imports all six real-host scripts and their shared helper, exercises the deploys through `SimulatedHost`, and checks the article's canonical copy and code excerpts:
 
 ```bash
-uv run pytest -q tests/test_fail2ban_article_examples.py
+uv run pytest -q tests/articles/test_fail2ban_article_examples.py
 ```
 
 Coverage includes inventory selection, hashable/elevated requests, dry-run non-mutation, package/file/service convergence, optional-jail enable/disable behavior, validation failures that prevent activation, changed-host reloads, forced activation recovery, filter fixtures, fact cleanup and repeated ban/unban behavior. Offline simulation does not certify the target's journal, nginx log format or firewall kernel; example 4 supplies the real-host regex check and example 5 supplies runtime visibility.

@@ -83,7 +83,7 @@ ones (`PostgresqlDefaultPrivileges`, `PostgresqlExtensions`, `PostgresqlIndexes`
 `psql_database="postgres"`.
 
 The scripts are compile-checked and exercised offline by
-`tests/test_examples.py`. To aim them at your own machines, pass your own file to
+`tests/core/test_examples.py`. To aim them at your own machines, pass your own file to
 `--inventory` (for example `--inventory inventory.json`) naming hosts whose family is
 `"Ubuntu"`, `"RedHat"` or `"Alpine"`; run `provision_postgresql.py --inventory
 inventory.json --present True` first to install and start the server.

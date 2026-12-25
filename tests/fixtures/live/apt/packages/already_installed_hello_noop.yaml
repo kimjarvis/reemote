@@ -1,0 +1,29 @@
+# Reviewed live scenario from apt.packages seed inputs (system-wide, flagged only).
+description: >-
+  apt.packages on an already-installed "hello" package reports changed=false
+  and yields/sends no commands on both passes (setup installs it first).
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs: {packages: [hello], present: true}
+kwargs:
+  packages: [hello]
+  present: true
+expect:
+  changed: false
+  shell:
+    - cmd: "dpkg -s hello >/dev/null"
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs: {packages: [hello], present: false}

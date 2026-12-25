@@ -1,0 +1,9 @@
+# Reviewed live scenario for systemd.SystemdEnabled (read-only fact).
+description: >-
+  systemd.SystemdEnabled reports systemd-journald.service enabled on systemd
+  hosts (Ubuntu/RedHat; Alpine uses OpenRC so is excluded via families).
+tier: isolated
+families: [Ubuntu, RedHat]
+arg: {services: systemd-journald.service}
+expect:
+  contains: {systemd-journald.service: true}

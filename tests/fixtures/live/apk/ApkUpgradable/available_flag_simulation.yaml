@@ -1,0 +1,12 @@
+description: Live scenario for apk.ApkUpgradable from staged seed apk/ApkUpgradable/available_flag_command.yaml.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/ApkUpgradable/available_flag_command.yaml
+arg:
+  available: true
+expect:
+  allow_none: true
+  shell:
+  - cmd: apk upgrade --simulate 2>/dev/null | tail -n 1 | grep -q OK
+    exit_status: 0

@@ -965,7 +965,7 @@ The removal only ever targets the named files — it is not a sweep of `/etc/log
 The focused pytest suite imports every script, validates its inventory and requests, runs each deploy twice on a persistent simulated host, replays the documented sequences and checks that the article's Python fences match the runnable files:
 
 ```bash
-uv run pytest -q tests/test_logrotate_article_examples.py
+uv run pytest -q tests/articles/test_logrotate_article_examples.py
 ```
 
 For the real hosts, preview every script first, then apply the configuration examples in this order:

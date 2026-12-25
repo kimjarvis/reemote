@@ -3764,7 +3764,7 @@ async def ini_option(
 # dependency (asyncssh/distro/pydantic only), the stdlib ``crypt`` module is
 # gone in Python 3.13+, and an htpasswd file stores plain hash *text* -- the
 # target never runs a hashing program, it just serves the bytes. Each scheme is
-# pinned against a reference implementation in ``tests/test_files_htpasswd.py``:
+# pinned against a reference implementation in ``tests/core/test_files_htpasswd.py``:
 # ``$apr1$``/``$1$`` against ``openssl passwd``, ``{SHA}`` against
 # ``base64(sha1)``, ``$2y$`` against the C ``bcrypt`` package's output, and
 # traditional DES against ``perl -e 'print crypt($p, $s)'``. The tables are

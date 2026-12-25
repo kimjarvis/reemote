@@ -97,7 +97,7 @@ cleanup pass; the four fixture-reading facts described above bootstrap
 before the gather and clean up in a `finally`.
 
 The scripts are compile-checked and exercised offline by
-`tests/test_examples.py`. To aim them at your own machines, pass your own
+`tests/core/test_examples.py`. To aim them at your own machines, pass your own
 file to `--inventory` (for example `--inventory inventory.json`) naming
 hosts whose family is `"Ubuntu"` or `"RedHat"`; run `provision_mysql.py
 --inventory inventory.json --present True` first to install and start the

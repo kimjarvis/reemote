@@ -577,7 +577,7 @@ The file writes are idempotent. The compile-and-run operation is intentionally s
 The pytest suite imports the actual files from `examples/articles/rust/`, checks their requests and runs the file and role examples against `SimulatedHost`. It also verifies that the canonical section is copied verbatim from the Alpine article and that every article script has a matching runnable file. No test opens an SSH connection or downloads a crate.
 
 ```bash
-uv run pytest tests/test_rust_article_examples.py
+uv run pytest tests/articles/test_rust_article_examples.py
 ```
 
 Against the real inventory, preview each script before applying it. Run the provisioning scripts twice: their stateful requests should converge. The WebAssembly target should be added once, and the two Cargo crates should compile once. `run_program.py` remains an explicit execution step, so its stateless operation runs on every invocation by design.

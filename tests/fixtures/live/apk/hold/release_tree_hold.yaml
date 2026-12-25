@@ -1,0 +1,49 @@
+description: Live scenario for apk.hold from staged seed apk/hold/release_hold.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/hold/release_hold.yaml
+args: []
+kwargs:
+  packages:
+  - tree
+  present: false
+requires_egress: true
+doas: true
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: apk.ApkHeldPackages
+    equals: []
+setup:
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: true
+  timeout: 300
+- op: apk.hold
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: true
+  timeout: 300
+teardown:
+- op: apk.hold
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+notes: Release-hold inputs from seed release_hold.yaml; curl/unheld -> installed tree pre-held in setup.

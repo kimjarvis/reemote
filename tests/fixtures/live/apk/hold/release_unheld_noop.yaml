@@ -1,0 +1,15 @@
+description: Live scenario for apk.hold from staged seed apk/hold/release_unheld_noop.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/hold/release_unheld_noop.yaml
+args: []
+kwargs:
+  packages: tree
+  present: false
+doas: true
+timeout: 300
+expect:
+  changed: false
+expect_no_commands: true
+notes: Single-string packages from seed release_unheld_noop.yaml; curl -> tree (unheld -> no-op).

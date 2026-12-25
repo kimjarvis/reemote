@@ -1,0 +1,25 @@
+# Reviewed live scenario adapted from borrowed files.file seeds (mode change).
+description: >-
+  files.file tightens an existing regular file from 0644 to 0600 under
+  ${RUN_DIR} (File fact mode is octal-as-int 600) and is a no-op on pass 2.
+tier: isolated
+families: [Ubuntu, RedHat, Alpine]
+seeded_from: "offline input pattern: tests/fixtures/modules/files/file/ (mode variant)"
+setup:
+  - shell: "mkdir -p -- '${RUN_DIR}'"
+  - op: files.file
+    kwargs:
+      path: "${RUN_DIR}/mode600.txt"
+      present: true
+      mode: "0644"
+kwargs:
+  path: "${RUN_DIR}/mode600.txt"
+  present: true
+  mode: "0600"
+expect:
+  changed: true
+  facts:
+    - fact: files.File
+      arg: "${RUN_DIR}/mode600.txt"
+      contains: {mode: 600}
+idempotence: true

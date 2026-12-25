@@ -1,0 +1,23 @@
+# Reviewed live scenario borrowed from offline files.directory inputs.
+description: >-
+  files.directory creates a 0750 directory under ${RUN_DIR} and converges on
+  pass 2. Reviewer downgraded tier to isolated: path is strictly inside the
+  per-case run directory and touches no global state.
+tier: isolated
+families: [Ubuntu, RedHat, Alpine]
+seeded_from: "offline input pattern: tests/fixtures/modules/files/directory/"
+setup:
+  - shell: "mkdir -p -- '${RUN_DIR}'"
+kwargs:
+  path: "${RUN_DIR}/workdir"
+  present: true
+  mode: "0750"
+expect:
+  changed: true
+  shell:
+    - cmd: "test -d '${RUN_DIR}/workdir'"
+      exit_status: 0
+    - cmd: "stat -c %a '${RUN_DIR}/workdir'"
+      exit_status: 0
+      stdout_contains: "750"
+idempotence: true

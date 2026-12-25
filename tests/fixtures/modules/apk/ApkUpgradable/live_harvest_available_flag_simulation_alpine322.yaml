@@ -1,0 +1,586 @@
+arg:
+  available: true
+command: apk upgrade --available --simulate
+output: '(1/96) Upgrading busybox (1.37.0-r20 -> 1.37.0-r24)
+
+  (2/96) Upgrading busybox-binsh (1.37.0-r20 -> 1.37.0-r24)
+
+  (3/96) Upgrading mdev-conf (4.8-r0 -> 4.8-r1)
+
+  (4/96) Upgrading busybox-mdev-openrc (1.37.0-r20 -> 1.37.0-r24)
+
+  (5/96) Upgrading libcrypto3 (3.5.9-r0 -> 3.5.10-r0)
+
+  (6/96) Upgrading libssl3 (3.5.9-r0 -> 3.5.10-r0)
+
+  (7/96) Upgrading ssl_client (1.37.0-r20 -> 1.37.0-r24)
+
+  (8/96) Upgrading zlib (1.3.2-r1 -> 1.4-r0)
+
+  (9/96) Upgrading libapk2 (2.14.13-r0 -> 2.14.15-r0)
+
+  (10/96) Upgrading apk-tools (2.14.13-r0 -> 2.14.15-r0)
+
+  (11/96) Upgrading busybox-openrc (1.37.0-r20 -> 1.37.0-r24)
+
+  (12/96) Upgrading busybox-suid (1.37.0-r20 -> 1.37.0-r24)
+
+  (13/96) Upgrading libffi (3.4.8-r0 -> 3.8.3-r0)
+
+  (14/96) Upgrading gnutls (3.8.13-r0 -> 3.8.14-r0)
+
+  (15/96) Upgrading libseccomp (2.6.1-r0 -> 2.6.2-r0)
+
+  (16/96) Installing dmidecode (3.6-r0)
+
+  (17/96) Upgrading zstd-libs (1.5.7-r0 -> 1.6.0-r1)
+
+  (18/96) Upgrading libexpat (2.10.0-r0 -> 2.11.0-r0)
+
+  (19/96) Upgrading xz-libs (5.8.4-r0 -> 5.8.5-r0)
+
+  (20/96) Upgrading sqlite-libs (3.49.2-r1 -> 3.49.2-r2)
+
+  (21/96) Upgrading linux-pam (1.7.0-r4 -> 1.7.1-r0)
+
+  (22/96) Installing cloud-init-datasource-akamai (26.2.1-r0)
+
+  (23/96) Installing cloud-init-datasource-akamai-pyc (26.2.1-r0)
+
+  (24/96) Installing cloud-init-datasource-aliyun (26.2.1-r0)
+
+  (25/96) Installing cloud-init-datasource-aliyun-pyc (26.2.1-r0)
+
+  (26/96) Installing cloud-init-datasource-altcloud (26.2.1-r0)
+
+  (27/96) Installing cloud-init-datasource-altcloud-pyc (26.2.1-r0)
+
+  (28/96) Installing cloud-init-datasource-azure (26.2.1-r0)
+
+  (29/96) Installing cloud-init-datasource-azure-pyc (26.2.1-r0)
+
+  (30/96) Installing cloud-init-datasource-bigstep (26.2.1-r0)
+
+  (31/96) Installing cloud-init-datasource-bigstep-pyc (26.2.1-r0)
+
+  (32/96) Installing cloud-init-datasource-cloudcix (26.2.1-r0)
+
+  (33/96) Installing cloud-init-datasource-cloudcix-pyc (26.2.1-r0)
+
+  (34/96) Installing cloud-init-datasource-cloudsigma (26.2.1-r0)
+
+  (35/96) Installing cloud-init-datasource-cloudsigma-pyc (26.2.1-r0)
+
+  (36/96) Installing cloud-init-datasource-cloudstack (26.2.1-r0)
+
+  (37/96) Installing cloud-init-datasource-cloudstack-pyc (26.2.1-r0)
+
+  (38/96) Installing cloud-init-datasource-configdrive (26.2.1-r0)
+
+  (39/96) Installing cloud-init-datasource-configdrive-pyc (26.2.1-r0)
+
+  (40/96) Installing cloud-init-datasource-digitalocean (26.2.1-r0)
+
+  (41/96) Installing cloud-init-datasource-digitalocean-pyc (26.2.1-r0)
+
+  (42/96) Installing cloud-init-datasource-ec2 (26.2.1-r0)
+
+  (43/96) Installing cloud-init-datasource-ec2-pyc (26.2.1-r0)
+
+  (44/96) Installing cloud-init-datasource-exoscale (26.2.1-r0)
+
+  (45/96) Installing cloud-init-datasource-exoscale-pyc (26.2.1-r0)
+
+  (46/96) Installing cloud-init-datasource-gce (26.2.1-r0)
+
+  (47/96) Installing cloud-init-datasource-gce-pyc (26.2.1-r0)
+
+  (48/96) Installing cloud-init-datasource-hetzner (26.2.1-r0)
+
+  (49/96) Installing cloud-init-datasource-hetzner-pyc (26.2.1-r0)
+
+  (50/96) Installing cloud-init-datasource-ibmcloud (26.2.1-r0)
+
+  (51/96) Installing cloud-init-datasource-ibmcloud-pyc (26.2.1-r0)
+
+  (52/96) Installing cloud-init-datasource-lxd (26.2.1-r0)
+
+  (53/96) Installing cloud-init-datasource-lxd-pyc (26.2.1-r0)
+
+  (54/96) Installing cloud-init-datasource-maas (26.2.1-r0)
+
+  (55/96) Installing cloud-init-datasource-maas-pyc (26.2.1-r0)
+
+  (56/96) Installing cloud-init-datasource-nocloud (26.2.1-r0)
+
+  (57/96) Installing cloud-init-datasource-nocloud-pyc (26.2.1-r0)
+
+  (58/96) Installing cloud-init-datasource-nwcs (26.2.1-r0)
+
+  (59/96) Installing cloud-init-datasource-nwcs-pyc (26.2.1-r0)
+
+  (60/96) Installing cloud-init-datasource-opennebula (26.2.1-r0)
+
+  (61/96) Installing cloud-init-datasource-opennebula-pyc (26.2.1-r0)
+
+  (62/96) Installing cloud-init-datasource-openstack (26.2.1-r0)
+
+  (63/96) Installing cloud-init-datasource-openstack-pyc (26.2.1-r0)
+
+  (64/96) Installing cloud-init-datasource-oracle (26.2.1-r0)
+
+  (65/96) Installing cloud-init-datasource-oracle-pyc (26.2.1-r0)
+
+  (66/96) Installing cloud-init-datasource-ovf (26.2.1-r0)
+
+  (67/96) Installing cloud-init-datasource-ovf-pyc (26.2.1-r0)
+
+  (68/96) Installing cloud-init-datasource-rbx (26.2.1-r0)
+
+  (69/96) Installing cloud-init-datasource-rbx-pyc (26.2.1-r0)
+
+  (70/96) Installing cloud-init-datasource-scaleway (26.2.1-r0)
+
+  (71/96) Installing cloud-init-datasource-scaleway-pyc (26.2.1-r0)
+
+  (72/96) Installing cloud-init-datasource-smartos (26.2.1-r0)
+
+  (73/96) Installing cloud-init-datasource-smartos-pyc (26.2.1-r0)
+
+  (74/96) Installing cloud-init-datasource-upcloud (26.2.1-r0)
+
+  (75/96) Installing cloud-init-datasource-upcloud-pyc (26.2.1-r0)
+
+  (76/96) Installing cloud-init-datasource-vmware (26.2.1-r0)
+
+  (77/96) Installing cloud-init-datasource-vmware-pyc (26.2.1-r0)
+
+  (78/96) Installing cloud-init-datasource-vultr (26.2.1-r0)
+
+  (79/96) Installing cloud-init-datasource-vultr-pyc (26.2.1-r0)
+
+  (80/96) Installing cloud-init-datasource-wsl (26.2.1-r0)
+
+  (81/96) Installing cloud-init-datasource-wsl-pyc (26.2.1-r0)
+
+  (82/96) Installing cloud-init-datasources (26.2.1-r0)
+
+  (83/96) Installing virt-what (1.27-r0)
+
+  (84/96) Upgrading cloud-init-pyc (24.3.1-r2 -> 26.2.1-r0)
+
+  (85/96) Upgrading cloud-init (24.3.1-r2 -> 26.2.1-r0)
+
+  (86/96) Upgrading cloud-init-openrc (24.3.1-r2 -> 26.2.1-r0)
+
+  (87/96) Upgrading linux-virt (6.12.115-r0 -> 6.12.123-r0)
+
+  (88/96) Upgrading openssh-keygen (10.0_p1-r11 -> 10.0_p1-r12)
+
+  (89/96) Upgrading openssh-client-common (10.0_p1-r11 -> 10.0_p1-r12)
+
+  (90/96) Upgrading openssh-client-default (10.0_p1-r11 -> 10.0_p1-r12)
+
+  (91/96) Upgrading openssh-sftp-server (10.0_p1-r11 -> 10.0_p1-r12)
+
+  (92/96) Upgrading openssh-server-common (10.0_p1-r11 -> 10.0_p1-r12)
+
+  (93/96) Upgrading openssh-server-common-openrc (10.0_p1-r11 -> 10.0_p1-r12)
+
+  (94/96) Upgrading openssh-server (10.0_p1-r11 -> 10.0_p1-r12)
+
+  (95/96) Upgrading openssh (10.0_p1-r11 -> 10.0_p1-r12)
+
+  (96/96) Upgrading openssh-server-pam (10.0_p1-r11 -> 10.0_p1-r12)
+
+  OK: 134 MiB in 210 packages
+
+  '
+stderr: 'WARNING: This simulation is not reliable as apk-tools upgrade is available.
+
+  '
+fact:
+- name: apk-tools
+  action: upgrade
+  installed: 2.14.13-r0
+  candidate: 2.14.15-r0
+- name: busybox
+  action: upgrade
+  installed: 1.37.0-r20
+  candidate: 1.37.0-r24
+- name: busybox-binsh
+  action: upgrade
+  installed: 1.37.0-r20
+  candidate: 1.37.0-r24
+- name: busybox-mdev-openrc
+  action: upgrade
+  installed: 1.37.0-r20
+  candidate: 1.37.0-r24
+- name: busybox-openrc
+  action: upgrade
+  installed: 1.37.0-r20
+  candidate: 1.37.0-r24
+- name: busybox-suid
+  action: upgrade
+  installed: 1.37.0-r20
+  candidate: 1.37.0-r24
+- name: cloud-init
+  action: upgrade
+  installed: 24.3.1-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-akamai
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-akamai-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-aliyun
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-aliyun-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-altcloud
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-altcloud-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-azure
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-azure-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-bigstep
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-bigstep-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudcix
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudcix-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudsigma
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudsigma-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudstack
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-cloudstack-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-configdrive
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-configdrive-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-digitalocean
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-digitalocean-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ec2
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ec2-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-exoscale
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-exoscale-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-gce
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-gce-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-hetzner
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-hetzner-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ibmcloud
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ibmcloud-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-lxd
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-lxd-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-maas
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-maas-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-nocloud
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-nocloud-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-nwcs
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-nwcs-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-opennebula
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-opennebula-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-openstack
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-openstack-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-oracle
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-oracle-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ovf
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-ovf-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-rbx
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-rbx-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-scaleway
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-scaleway-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-smartos
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-smartos-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-upcloud
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-upcloud-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-vmware
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-vmware-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-vultr
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-vultr-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-wsl
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasource-wsl-pyc
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-datasources
+  action: install
+  installed: null
+  candidate: 26.2.1-r0
+- name: cloud-init-openrc
+  action: upgrade
+  installed: 24.3.1-r2
+  candidate: 26.2.1-r0
+- name: cloud-init-pyc
+  action: upgrade
+  installed: 24.3.1-r2
+  candidate: 26.2.1-r0
+- name: dmidecode
+  action: install
+  installed: null
+  candidate: 3.6-r0
+- name: gnutls
+  action: upgrade
+  installed: 3.8.13-r0
+  candidate: 3.8.14-r0
+- name: libapk2
+  action: upgrade
+  installed: 2.14.13-r0
+  candidate: 2.14.15-r0
+- name: libcrypto3
+  action: upgrade
+  installed: 3.5.9-r0
+  candidate: 3.5.10-r0
+- name: libexpat
+  action: upgrade
+  installed: 2.10.0-r0
+  candidate: 2.11.0-r0
+- name: libffi
+  action: upgrade
+  installed: 3.4.8-r0
+  candidate: 3.8.3-r0
+- name: libseccomp
+  action: upgrade
+  installed: 2.6.1-r0
+  candidate: 2.6.2-r0
+- name: libssl3
+  action: upgrade
+  installed: 3.5.9-r0
+  candidate: 3.5.10-r0
+- name: linux-pam
+  action: upgrade
+  installed: 1.7.0-r4
+  candidate: 1.7.1-r0
+- name: linux-virt
+  action: upgrade
+  installed: 6.12.115-r0
+  candidate: 6.12.123-r0
+- name: mdev-conf
+  action: upgrade
+  installed: 4.8-r0
+  candidate: 4.8-r1
+- name: openssh
+  action: upgrade
+  installed: 10.0_p1-r11
+  candidate: 10.0_p1-r12
+- name: openssh-client-common
+  action: upgrade
+  installed: 10.0_p1-r11
+  candidate: 10.0_p1-r12
+- name: openssh-client-default
+  action: upgrade
+  installed: 10.0_p1-r11
+  candidate: 10.0_p1-r12
+- name: openssh-keygen
+  action: upgrade
+  installed: 10.0_p1-r11
+  candidate: 10.0_p1-r12
+- name: openssh-server
+  action: upgrade
+  installed: 10.0_p1-r11
+  candidate: 10.0_p1-r12
+- name: openssh-server-common
+  action: upgrade
+  installed: 10.0_p1-r11
+  candidate: 10.0_p1-r12
+- name: openssh-server-common-openrc
+  action: upgrade
+  installed: 10.0_p1-r11
+  candidate: 10.0_p1-r12
+- name: openssh-server-pam
+  action: upgrade
+  installed: 10.0_p1-r11
+  candidate: 10.0_p1-r12
+- name: openssh-sftp-server
+  action: upgrade
+  installed: 10.0_p1-r11
+  candidate: 10.0_p1-r12
+- name: sqlite-libs
+  action: upgrade
+  installed: 3.49.2-r1
+  candidate: 3.49.2-r2
+- name: ssl_client
+  action: upgrade
+  installed: 1.37.0-r20
+  candidate: 1.37.0-r24
+- name: virt-what
+  action: install
+  installed: null
+  candidate: 1.27-r0
+- name: xz-libs
+  action: upgrade
+  installed: 5.8.4-r0
+  candidate: 5.8.5-r0
+- name: zlib
+  action: upgrade
+  installed: 1.3.2-r1
+  candidate: 1.4-r0
+- name: zstd-libs
+  action: upgrade
+  installed: 1.5.7-r0
+  candidate: 1.6.0-r1

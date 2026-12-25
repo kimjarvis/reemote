@@ -1,0 +1,40 @@
+description: Live scenario for apk.virtual from staged seed apk/virtual/create_virtual_group.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/virtual/create_virtual_group.yaml
+args: []
+kwargs:
+  tag: reemote-live-vg
+  packages:
+  - tree
+requires_egress: true
+doas: true
+timeout: 300
+expect:
+  changed: true
+setup:
+- op: apk.virtual
+  doas: true
+  kwargs:
+    tag: reemote-live-vg
+    present: false
+  timeout: 300
+teardown:
+- op: apk.virtual
+  doas: true
+  kwargs:
+    tag: reemote-live-vg
+    packages:
+    - tree
+    present: false
+  timeout: 300
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+notes: Virtual-group shape from create_virtual_group seed; build-deps/gcc/musl-dev -> lightweight tag reemote-live-vg
+  with tree.

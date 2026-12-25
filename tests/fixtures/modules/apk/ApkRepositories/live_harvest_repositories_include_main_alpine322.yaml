@@ -1,0 +1,13 @@
+command: cat -- /etc/apk/repositories 2>/dev/null || true
+output: 'https://dl-cdn.alpinelinux.org/alpine/v3.22/main
+
+  https://dl-cdn.alpinelinux.org/alpine/v3.22/community
+
+  #https://dl-cdn.alpinelinux.org/alpine/v3.22/testing
+
+  '
+fact:
+- url: https://dl-cdn.alpinelinux.org/alpine/v3.22/main
+  tag: ''
+- url: https://dl-cdn.alpinelinux.org/alpine/v3.22/community
+  tag: ''

@@ -1,0 +1,11 @@
+# Reviewed live scenario for dnf.DnfPackages (read-only fact).
+description: >-
+  dnf.DnfPackages lists bash among installed rpm packages on RedHat hosts.
+tier: isolated
+families: [RedHat]
+expect:
+  contains:
+    - {name: bash}
+  shell:
+    - cmd: "rpm -q bash >/dev/null"
+      exit_status: 0

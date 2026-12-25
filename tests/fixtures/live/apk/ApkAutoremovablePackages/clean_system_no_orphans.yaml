@@ -1,0 +1,10 @@
+description: Live scenario for apk.ApkAutoremovablePackages from staged seed apk/ApkAutoremovablePackages/nothing_purgable.yaml.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/ApkAutoremovablePackages/nothing_purgable.yaml
+expect:
+  fact: []
+  shell:
+  - cmd: test -r /etc/apk/world
+    exit_status: 0

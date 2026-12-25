@@ -1,0 +1,16 @@
+description: >-
+  files.FileContents returns the exact text of a real file written by setup,
+  verified against an independent cat oracle.
+tier: isolated
+setup:
+  - op: files.put
+    kwargs:
+      src: "io:line one\nline two\n"
+      dest: "${RUN_DIR}/contents.txt"
+arg: "${RUN_DIR}/contents.txt"
+expect:
+  fact: "line one\nline two\n"
+  shell:
+    - cmd: "cat '${RUN_DIR}/contents.txt'"
+      exit_status: 0
+      stdout_contains: "line two"

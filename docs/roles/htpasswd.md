@@ -55,7 +55,7 @@ The hashing lives in the operation, not the role: pure standard-library Python
 for `$apr1$` (Apache's MD5-crypt), `$1$`, `{SHA}`, `$2y$` bcrypt and traditional
 DES, each verified against a reference implementation — `openssl passwd`, the
 system's `crypt()` and the OpenBSD bcrypt digest (the pinning lives in
-`tests/test_files_htpasswd.py`).
+`tests/core/test_files_htpasswd.py`).
 
 ## 2. Install
 

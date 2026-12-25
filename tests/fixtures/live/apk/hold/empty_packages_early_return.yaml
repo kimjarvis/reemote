@@ -1,0 +1,13 @@
+description: Live scenario for apk.hold from staged seed apk/hold/empty_packages_early_return.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/hold/empty_packages_early_return.yaml
+args: []
+kwargs:
+  packages: []
+doas: true
+timeout: 300
+expect:
+  changed: false
+expect_no_commands: true

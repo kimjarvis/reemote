@@ -1,0 +1,18 @@
+# Reviewed live scenario borrowed from offline files.directory inputs.
+description: >-
+  files.directory present=false removes an empty directory under ${RUN_DIR}
+  and reports changed=false on pass 2. Path touches only ${RUN_DIR}.
+tier: isolated
+families: [Ubuntu, RedHat, Alpine]
+seeded_from: "offline input pattern: tests/fixtures/modules/files/directory/"
+setup:
+  - shell: "mkdir -p -- '${RUN_DIR}/emptydir'"
+kwargs:
+  path: "${RUN_DIR}/emptydir"
+  present: false
+expect:
+  changed: true
+  shell:
+    - cmd: "test ! -e '${RUN_DIR}/emptydir'"
+      exit_status: 0
+idempotence: true

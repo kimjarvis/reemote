@@ -1,0 +1,11 @@
+# Reviewed live scenario for server.LinuxDistribution (read-only fact).
+description: >-
+  server.LinuxDistribution reports family RedHat on RHEL-derived hosts; distro
+  name is intentionally not asserted because AlmaLinux/Rocky/RHEL differ.
+tier: isolated
+families: [RedHat]
+expect:
+  contains: {family: RedHat}
+  shell:
+    - cmd: "grep -q '^ID=' /etc/os-release"
+      exit_status: 0

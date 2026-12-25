@@ -1,0 +1,17 @@
+description: >-
+  files.File returns octal-int mode 644 and byte size 18 for a file created by
+  setup, with volatile timestamps and login-dependent owner omitted.
+tier: isolated
+setup:
+  - op: files.file
+    kwargs:
+      path: "${RUN_DIR}/meta.txt"
+      present: true
+      mode: "0644"
+  - shell: "printf 'line one\\nline two\\n' > '${RUN_DIR}/meta.txt'"
+arg: "${RUN_DIR}/meta.txt"
+expect:
+  contains: {mode: 644, size: 18}
+  shell:
+    - cmd: "test -f '${RUN_DIR}/meta.txt'"
+      exit_status: 0

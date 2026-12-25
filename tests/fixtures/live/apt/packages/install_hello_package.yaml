@@ -1,0 +1,29 @@
+# Reviewed live scenario from apt.packages seed inputs (system-wide, flagged only).
+description: >-
+  apt.packages installs the tiny main-repo package "hello" (pre-removed in
+  setup so pass 1 changes state), converges on pass 2, and is purged/removed
+  again in teardown. Requires sudo and outbound apt repository access.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs: {packages: [hello], present: false}
+kwargs:
+  packages: [hello]
+  present: true
+expect:
+  changed: true
+  shell:
+    - cmd: "dpkg -s hello >/dev/null"
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs: {packages: [hello], present: false}

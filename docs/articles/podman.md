@@ -151,7 +151,7 @@ cd reemote
 uv sync --group dev
 ```
 
-The complete SSH programs are in [`examples/articles/podman/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/podman/). The deployment excerpts below omit imports and CLI plumbing; run the linked files, not the excerpts in isolation. Every indexed program is exercised by [`test_podman_article_examples.py`](https://github.com/kimjarvis/reemote/blob/main/tests/test_podman_article_examples.py).
+The complete SSH programs are in [`examples/articles/podman/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/podman/). The deployment excerpts below omit imports and CLI plumbing; run the linked files, not the excerpts in isolation. Every indexed program is exercised by [`test_podman_article_examples.py`](https://github.com/kimjarvis/reemote/blob/main/tests/articles/test_podman_article_examples.py).
 
 | Example | Purpose |
 | --- | --- |
@@ -531,8 +531,8 @@ Do not use `podman.prune` as a substitute on a shared account. Similarly, `quadl
 The pytest suite runs the canonical code fence and every SSH example through Reemote's real drivers with persistent simulated hosts. It checks the verbatim quickstart, excerpt/script agreement, inventory selection, CLI help, preview safety, repeat applies, privilege scope, build inputs, rootless source content, validation ordering, restart decisions, inspection errors and cleanup boundaries. It also checks that failures close connections and that unsupported host families do not mutate state.
 
 ```bash
-uv run pytest -q tests/test_podman_article_examples.py tests/modules/podman tests/modules/quadlet
-uv run ruff check examples/articles/podman tests/test_podman_article_examples.py
+uv run pytest -q tests/articles/test_podman_article_examples.py tests/modules/podman tests/modules/quadlet
+uv run ruff check examples/articles/podman tests/articles/test_podman_article_examples.py
 ```
 
 Generator and HTTP responses are explicit offline fixtures; the simulator does not run systemd, nginx or an OCI runtime. Those tests prove orchestration and failure handling, not compatibility with every distribution package, real image availability, subordinate-ID setup or startup after reboot. Use the real-host `--check` workflow for application verification after applying to your own inventory.

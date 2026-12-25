@@ -1,0 +1,54 @@
+kwargs:
+  packages: tree
+  present: false
+  _doas: true
+facts:
+  apk.ApkHeldPackages: []
+shell_results:
+  cat -- /etc/apk/world 2>/dev/null || true:
+    exit_status: 0
+    stdout: 'alpine-base
+
+      chrony
+
+      cloud-init
+
+      dhcpcd
+
+      doas
+
+      dosfstools
+
+      e2fsprogs
+
+      e2fsprogs-extra
+
+      limine-bios
+
+      limine-bios-updater
+
+      limine-efi-updater
+
+      limine-efi-x86_64
+
+      limine-tool
+
+      linux-virt
+
+      mount
+
+      nvme-cli
+
+      openssh
+
+      openssh-server-pam
+
+      sgdisk
+
+      tzdata
+
+      '
+    stderr: ''
+commands: []
+elevated: true
+reason: no held packages to unhold

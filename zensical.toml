@@ -309,6 +309,7 @@ nav = [
     ] },
   ] },
   { "Test Matrix" = "matrix.md" },
+  { "Live Fixtures" = "live-fixtures.md" },
 ]
 
 [project.theme]

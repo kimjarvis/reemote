@@ -1,0 +1,29 @@
+# Reviewed live scenario from apk.packages seed inputs (system-wide, flagged only).
+description: >-
+  apk.packages on an already-installed "tree" package (elevated via doas)
+  reports changed=false and yields/sends no commands on both passes.
+tier: system-wide
+families: [Alpine]
+doas: true
+requires_egress: true
+timeout: 300
+setup:
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: true}
+kwargs:
+  packages: [tree]
+  present: true
+expect:
+  changed: false
+  shell:
+    - cmd: "apk info -e tree"
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}

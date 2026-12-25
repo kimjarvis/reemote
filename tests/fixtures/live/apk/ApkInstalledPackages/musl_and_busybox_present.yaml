@@ -1,0 +1,9 @@
+description: Live scenario for apk.ApkInstalledPackages from staged seed apk/ApkInstalledPackages/packages.yaml.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/ApkPackages/packages.yaml
+expect:
+  contains:
+  - name: musl
+  - name: busybox

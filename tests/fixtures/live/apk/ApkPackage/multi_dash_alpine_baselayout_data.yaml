@@ -1,0 +1,10 @@
+description: Live scenario for apk.ApkPackage from staged seed apk/ApkPackage/multi_dash_name_split.yaml.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/ApkPackage/multi_dash_name_split.yaml
+arg:
+- alpine-baselayout-data
+expect:
+  contains:
+    name: alpine-baselayout-data

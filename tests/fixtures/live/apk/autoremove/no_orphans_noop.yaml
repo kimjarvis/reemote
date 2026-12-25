@@ -1,0 +1,12 @@
+description: Live scenario for apk.autoremove from staged seed apk/autoremove/no_orphans_noop.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/autoremove/no_orphans_noop.yaml
+args: []
+kwargs: {}
+doas: true
+timeout: 300
+expect:
+  changed: false
+expect_no_commands: true

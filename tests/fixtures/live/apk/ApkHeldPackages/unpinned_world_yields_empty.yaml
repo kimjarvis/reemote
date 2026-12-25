@@ -1,0 +1,10 @@
+description: Live scenario for apk.ApkHeldPackages from staged seed apk/ApkHeldPackages/no_version_bounds.yaml.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/ApkHeldPackages/no_version_bounds.yaml
+expect:
+  fact: []
+  shell:
+  - cmd: test -s /etc/apk/world
+    exit_status: 0

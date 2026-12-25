@@ -1,0 +1,18 @@
+kwargs:
+  _doas: true
+facts: {}
+shell_results:
+  doas -n apk update:
+    exit_status: 0
+    stdout: 'v3.25.1-124-gbda7dadb872 [https://cdn.alpinelinux.org/v3.25/main]
+
+      v3.25.1-131-g62d3348bd86 [https://cdn.alpinelinux.org/v3.25/community]
+
+      OK: 28735 distinct packages available
+
+      '
+    stderr: ''
+commands:
+- doas -n apk update
+elevated: true
+reason: apk update

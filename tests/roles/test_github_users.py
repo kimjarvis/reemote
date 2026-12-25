@@ -568,7 +568,7 @@ async def test_alpine_host_runs_the_same_stream(canned_keys):
     second pass. What it cannot show is the tool the elevated *read* picks:
     :class:`~tests.simulated_host.SimulatedHost` answers that read from its
     seeded stats instead of running anything, so the choice itself (deviation
-    D10, resolved by issue #78) is pinned by ``tests/test_privilege_auto.py``,
+    D10, resolved by issue #78) is pinned by ``tests/core/test_privilege_auto.py``,
     which drives the real ``Host.privilege_method`` selection.
     """
     inventory = make_family_inventory(

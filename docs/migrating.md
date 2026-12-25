@@ -479,7 +479,7 @@ unhashable and raises
 [`UnhashableArgumentError`][reemote.core.UnhashableArgumentError] at the `op()`
 line. The only legal spelling would be a flat tuple of `(key, value)` pairs with
 immutable values, which cannot express the structures a real template loops
-over. The example suite enforces this statically: `tests/test_examples.py`
+over. The example suite enforces this statically: `tests/core/test_examples.py`
 rejects any mutable container literal handed to `op(...)`.
 
 **2. There is no way to inject a host fact into a render inside a `run()`

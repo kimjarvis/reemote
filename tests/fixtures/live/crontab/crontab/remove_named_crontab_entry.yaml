@@ -1,0 +1,31 @@
+# Reviewed live scenario from crontab.crontab seed inputs.
+description: >-
+  crontab.crontab present=false removes a named entry pre-installed by setup
+  into the login user's crontab, and is a no-op on pass 2. Teardown is a
+  best-effort idempotent remove of the same entry.
+tier: system-wide
+families: [Ubuntu, RedHat, Alpine]
+setup:
+  - op: crontab.crontab
+    kwargs:
+      command: "echo lf-cron-rm"
+      cron_name: "lf-cron-rm"
+      minute: "12"
+kwargs:
+  command: "echo lf-cron-rm"
+  cron_name: "lf-cron-rm"
+  minute: "12"
+  present: false
+expect:
+  changed: true
+  shell:
+    - cmd: "if crontab -l 2>/dev/null | grep -F '# reemote-name=lf-cron-rm'; then exit 1; else exit 0; fi"
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: crontab.crontab
+    kwargs:
+      command: "echo lf-cron-rm"
+      cron_name: "lf-cron-rm"
+      minute: "12"
+      present: false

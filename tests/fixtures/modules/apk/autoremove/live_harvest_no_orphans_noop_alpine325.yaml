@@ -1,0 +1,14 @@
+kwargs:
+  _doas: true
+facts:
+  apk.ApkAutoremovablePackages: []
+shell_results:
+  apk add --purge --simulate 2>/dev/null:
+    exit_status: 0
+    stdout: 'OK: 131.6 MiB in 207 packages
+
+      '
+    stderr: ''
+commands: []
+elevated: true
+reason: no purgable packages

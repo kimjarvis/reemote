@@ -1,0 +1,22 @@
+description: >-
+  files.file creates a regular file with mode 0644 under the run directory
+  (mode compare matches File fact's octal int 644) and is a no-op on pass 2.
+tier: isolated
+families: [Ubuntu, RedHat, Alpine]
+setup:
+  - shell: "mkdir -p -- '${RUN_DIR}'"
+kwargs:
+  path: "${RUN_DIR}/hello.txt"
+  present: true
+  mode: "0644"
+expect:
+  changed: true
+  facts:
+    - fact: files.File
+      arg: "${RUN_DIR}/hello.txt"
+      contains: {mode: 644}
+  shell:
+    - cmd: "test -f '${RUN_DIR}/hello.txt'"
+      exit_status: 0
+idempotence: true
+# Deliberately omit `user` from contains: the login user varies by inventory.

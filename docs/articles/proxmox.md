@@ -763,7 +763,7 @@ uv run python scripts/reinitilize_dev_hosts.py --apply --guest dev-alma10
 Every runnable example in this article is exercised offline. The focused suite imports the four scripts by name, drives the two read-only programs through a simulated host, checks that every excerpt in this page really is a verbatim extract of the script it names, and that the inventory fence is the dict all four scripts carry:
 
 ```bash
-uv run pytest -q tests/test_proxmox_article_examples.py
+uv run pytest -q tests/articles/test_proxmox_article_examples.py
 ```
 
 The simulated host answers the `qemu_*` facts directly, so the suite proves the reporting logic, the remote-guest rule and the `--check` gate without an SSH connection or a Proxmox node. The mutating scripts have their own suites, and both were applied against the node described here.

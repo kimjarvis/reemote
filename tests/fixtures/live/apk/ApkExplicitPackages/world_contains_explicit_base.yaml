@@ -1,0 +1,9 @@
+description: Live scenario for apk.ApkExplicitPackages from staged seed apk/ApkExplicitPackages/realistic_world_file.yaml.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/ApkExplicitPackages/realistic_world_file.yaml
+expect:
+  contains:
+  - name: alpine-base
+  - name: openssh

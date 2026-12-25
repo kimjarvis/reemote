@@ -1050,7 +1050,7 @@ Each nested deploy keeps its own guards and per-family escalation, so composing 
 The focused pytest suite imports every script, validates its inventory and requests, and applies the installing, configuring, mapping, enabling, exempting, rolling-back and combined deploys twice each against one persistent `SimulatedHost`, asserting the second pass reports no change:
 
 ```bash
-uv run pytest -q tests/test_pam_u2f_article_examples.py
+uv run pytest -q tests/articles/test_pam_u2f_article_examples.py
 ```
 
 For the real Ubuntu host, preview every script first, then apply this order; every step should already be converged when it is repeated:

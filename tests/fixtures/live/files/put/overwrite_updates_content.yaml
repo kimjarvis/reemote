@@ -1,0 +1,22 @@
+# Reviewed live scenario adapted from borrowed files.put seeds.
+description: >-
+  files.put replaces an existing file's content via unprivileged scp and is
+  idempotent when the sha1 of the StringIO stream already matches on host.
+tier: isolated
+families: [Ubuntu, RedHat, Alpine]
+setup:
+  - shell: "mkdir -p -- '${RUN_DIR}'"
+  - op: files.put
+    kwargs:
+      src: "io:before overwrite"
+      dest: "${RUN_DIR}/overwrite.txt"
+kwargs:
+  src: "io:after overwrite payload"
+  dest: "${RUN_DIR}/overwrite.txt"
+expect:
+  changed: true
+  shell:
+    - cmd: "cat '${RUN_DIR}/overwrite.txt'"
+      exit_status: 0
+      stdout_contains: "after overwrite payload"
+idempotence: true

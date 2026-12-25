@@ -1,0 +1,13 @@
+description: Live scenario for apk.ApkPackage from staged seed apk/ApkPackage/absent_package_is_none.yaml.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/ApkPackage/absent_package_is_none.yaml
+arg:
+  package: no-such-pkg
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: apk info -e no-such-pkg
+    exit_status: 1

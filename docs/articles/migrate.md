@@ -902,7 +902,7 @@ On Ubuntu, the role's stream is installation, the version-probe barrier, configu
 A migration is not complete when its happy path runs once. Each example has offline pytest coverage that builds its real requests and drives stateful examples through Reemote's execution engine against `SimulatedHost`. No test contacts the inventory hosts.
 
 ```bash
-uv run pytest tests/test_migrate_article_examples.py -q
+uv run pytest tests/articles/test_migrate_article_examples.py -q
 ```
 
 The tests check request names, operation selection, elevation, immutable arguments, rendered content, transform fixpoints, handler gating, probe parsing and convergence. The final role is also exercised twice against the same persistent simulated hosts: the first pass changes state and queues a restart; the second changes nothing and has no handler wave.

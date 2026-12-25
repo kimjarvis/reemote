@@ -1,0 +1,18 @@
+description: Live scenario for apk.update from staged seed apk/update/default_update.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/update/default_update.yaml
+args: []
+kwargs: {}
+requires_egress: true
+doas: true
+timeout: 300
+expect:
+  changed: true
+  shell:
+  - cmd: ls /var/cache/apk | grep -q '^APKINDEX'
+    exit_status: 0
+idempotence: false
+notes: Default index refresh from seed default_update. Stateless apk update always reports changed=True on pass
+  2.

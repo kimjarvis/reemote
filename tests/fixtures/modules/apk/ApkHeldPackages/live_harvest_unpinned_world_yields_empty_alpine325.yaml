@@ -1,0 +1,43 @@
+command: cat -- /etc/apk/world 2>/dev/null || true
+output: 'alpine-base
+
+  chrony
+
+  cloud-init
+
+  dhcpcd
+
+  doas
+
+  dosfstools
+
+  e2fsprogs
+
+  e2fsprogs-extra
+
+  limine-bios
+
+  limine-bios-updater
+
+  limine-efi-updater
+
+  limine-efi-x86_64
+
+  limine-tool
+
+  linux-virt
+
+  mount
+
+  nvme-cli
+
+  openssh
+
+  openssh-server-pam
+
+  sgdisk
+
+  tzdata
+
+  '
+fact: []

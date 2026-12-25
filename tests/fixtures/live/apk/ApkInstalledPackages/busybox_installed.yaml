@@ -1,0 +1,12 @@
+# Reviewed live scenario for apk.ApkInstalledPackages (read-only fact).
+description: >-
+  apk.ApkInstalledPackages lists busybox among installed apk packages on
+  Alpine hosts (busybox is part of the Alpine base system).
+tier: isolated
+families: [Alpine]
+expect:
+  contains:
+    - {name: busybox}
+  shell:
+    - cmd: "apk info -e busybox"
+      exit_status: 0

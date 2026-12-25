@@ -753,7 +753,7 @@ dev = [
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-asyncio", specifier = ">=1.4.0" },
     { name = "pyyaml", specifier = ">=6.0.2" },
-    { name = "reemote-testing", git = "https://github.com/kimjarvis/reemote-testing.git?tag=v0.1.1" },
+    { name = "reemote-testing", git = "https://github.com/kimjarvis/reemote-testing.git?tag=v0.4.0" },
     { name = "ruff", specifier = ">=0.17.2" },
 ]
 docs = [
@@ -763,8 +763,8 @@ docs = [
 
 [[package]]
 name = "reemote-testing"
-version = "0.1.1"
-source = { git = "https://github.com/kimjarvis/reemote-testing.git?tag=v0.1.1#0085dbe909ab371665d518fa83290364d709203e" }
+version = "0.4.0"
+source = { git = "https://github.com/kimjarvis/reemote-testing.git?tag=v0.4.0#37930fcff7cb0b9c1e61d54c51686e2a53a244d0" }
 dependencies = [
     { name = "freezegun" },
     { name = "pyyaml" },

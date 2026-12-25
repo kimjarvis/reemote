@@ -1,0 +1,9 @@
+description: Live scenario for apk.ApkRepositories from staged seed apk/ApkRepositories/realistic_repositories_file.yaml.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/ApkRepositories/realistic_repositories_file.yaml
+expect:
+  shell:
+  - cmd: grep -E '^https?://[^ ]+/main$' /etc/apk/repositories | grep -q .
+    exit_status: 0

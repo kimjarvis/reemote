@@ -289,7 +289,7 @@ keys-…` unprivileged on all four. Rerunning against the three `sudo` hosts
 reported every line as `no change` with no `$` line at all. The Alpine rerun
 first aborted with `exit 127 / sh: sudo: not found` from that read-back, which
 is what surfaced issue #78; the read now probes the host and takes `doas` there
-(D10), a choice `tests/test_privilege_auto.py` pins offline.
+(D10), a choice `tests/core/test_privilege_auto.py` pins offline.
 
 ## 8. Deliberate deviations from the Ansible role
 

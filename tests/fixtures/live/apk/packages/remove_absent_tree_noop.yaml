@@ -1,0 +1,23 @@
+description: Live scenario for apk.packages from staged seed apk/packages/remove_absent_noop.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/packages/remove_absent_noop.yaml
+args: []
+kwargs:
+  packages: tree
+  present: false
+doas: true
+timeout: 300
+expect:
+  changed: false
+expect_no_commands: true
+setup:
+- op: apk.packages
+  doas: true
+  kwargs:
+    packages:
+    - tree
+    present: false
+  timeout: 300
+notes: Single-string packages input from seed; curl -> tree. Asserts absent removal is a no-op.

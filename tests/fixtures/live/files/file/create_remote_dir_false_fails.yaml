@@ -1,0 +1,13 @@
+description: >-
+  files.file with create_remote_dir=False on a missing parent directory raises
+  CommandError on the transport apply phase.
+tier: isolated
+setup:
+  - shell: "mkdir -p -- '${RUN_DIR}'"
+kwargs:
+  path: "${RUN_DIR}/missing-subdir/file.txt"
+  present: true
+  create_remote_dir: false
+expect_exception:
+  name: CommandError
+  phase: apply

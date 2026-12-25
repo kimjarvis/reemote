@@ -1,0 +1,29 @@
+# Reviewed live scenario from apk.packages seed inputs (system-wide, flagged only).
+# Alpine has doas rather than sudo on minimal images, so elevation uses doas.
+description: >-
+  apk.packages installs "tree" from main (pre-removed in setup) via doas,
+  converges on pass 2, and removes it in teardown. Flagged system-wide only.
+tier: system-wide
+families: [Alpine]
+doas: true
+requires_egress: true
+timeout: 300
+setup:
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+kwargs:
+  packages: [tree]
+  present: true
+expect:
+  changed: true
+  shell:
+    - cmd: "apk info -e tree"
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}

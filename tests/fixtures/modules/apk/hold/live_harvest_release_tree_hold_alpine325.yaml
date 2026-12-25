@@ -1,0 +1,66 @@
+kwargs:
+  packages:
+  - tree
+  present: false
+  _doas: true
+facts:
+  apk.ApkHeldPackages:
+  - name: tree
+    version: =2.3.2-r0
+shell_results:
+  cat -- /etc/apk/world 2>/dev/null || true:
+    exit_status: 0
+    stdout: 'alpine-base
+
+      chrony
+
+      cloud-init
+
+      dhcpcd
+
+      doas
+
+      dosfstools
+
+      e2fsprogs
+
+      e2fsprogs-extra
+
+      limine-bios
+
+      limine-bios-updater
+
+      limine-efi-updater
+
+      limine-efi-x86_64
+
+      limine-tool
+
+      linux-virt
+
+      mount
+
+      nvme-cli
+
+      openssh
+
+      openssh-server-pam
+
+      sgdisk
+
+      tree=2.3.2-r0
+
+      tzdata
+
+      '
+    stderr: ''
+  doas -n apk add tree:
+    exit_status: 0
+    stdout: 'OK: 131.7 MiB in 208 packages
+
+      '
+    stderr: ''
+commands:
+- doas -n apk add tree
+elevated: true
+reason: 1 package(s) to unhold

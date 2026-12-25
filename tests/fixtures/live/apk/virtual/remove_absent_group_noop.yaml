@@ -1,0 +1,29 @@
+description: Live scenario for apk.virtual from staged seed apk/virtual/remove_absent_group_noop.yaml.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/virtual/remove_absent_group_noop.yaml
+args: []
+kwargs:
+  tag: reemote-absent-vg
+  present: false
+doas: true
+timeout: 300
+expect:
+  changed: false
+expect_no_commands: true
+setup:
+- op: apk.virtual
+  doas: true
+  kwargs:
+    tag: reemote-absent-vg
+    present: false
+  timeout: 300
+teardown:
+- op: apk.virtual
+  doas: true
+  kwargs:
+    tag: reemote-absent-vg
+    present: false
+  timeout: 300
+notes: Absent-group removal inputs from seed; tag renamed to reemote-absent-vg.

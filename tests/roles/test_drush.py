@@ -11,7 +11,7 @@ needs no ``SimulatedHost`` subclass -- every mutator it reaches
 itself, and the role runs no ``Shell`` action whose side effect would have to be
 bridged in-stream. The factory is plain (non-``async``), because the phar's fetch
 lives *inside* ``files.download_url`` (the control-side ``_fetch_url_bytes`` seam the
-library's own ``tests/test_files_download_url.py`` patches), not as a barrier.
+library's own ``tests/core/test_files_download_url.py`` patches), not as a barrier.
 
 The load-bearing assertion is the migration's shape claim from §18.9: **two
 ``fact`` barriers then ``yield from`` -- and nothing else**, so every pass is

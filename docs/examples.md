@@ -1073,7 +1073,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
     shared demo host, so it stands in a `Host` subclass whose `connect` loses a
     fixed number of tries and then succeeds, and the fatal
     `ConnectionTimeoutError` it also shows comes from a stand-in that never
-    returns. Both are in `tests/test_examples.py`'s offline roster.
+    returns. Both are in `tests/core/test_examples.py`'s offline roster.
 
     The [`docker_files`](examples/core/connectors.md) connector
     demonstration also needs no SSH host, but it is *not* in-memory: it

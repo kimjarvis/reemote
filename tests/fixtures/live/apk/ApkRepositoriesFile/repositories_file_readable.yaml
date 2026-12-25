@@ -1,0 +1,11 @@
+description: Live scenario for apk.ApkRepositoriesFile from staged seed apk/ApkRepositoriesFile/existing_file_with_comments.yaml.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/apk/ApkRepositoriesFile/existing_file_with_comments.yaml
+arg:
+  path: /etc/apk/repositories
+expect:
+  shell:
+  - cmd: grep -q '^https://' /etc/apk/repositories
+    exit_status: 0

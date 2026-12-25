@@ -1,0 +1,11 @@
+description: >-
+  files.File returns None for an absent path under ${RUN_DIR}; allow_none is
+  explicit and an independent shell oracle proves the path does not exist.
+tier: isolated
+arg: "${RUN_DIR}/definitely-absent.txt"
+expect:
+  fact: null
+  allow_none: true
+  shell:
+    - cmd: "test ! -e '${RUN_DIR}/definitely-absent.txt'"
+      exit_status: 0

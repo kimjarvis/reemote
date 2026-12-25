@@ -1,0 +1,29 @@
+# Reviewed live scenario from dnf.packages seed inputs (system-wide, flagged only).
+description: >-
+  dnf.packages on an already-installed "tree" package reports changed=false
+  and yields/sends no commands on both passes (setup installs it first).
+tier: system-wide
+families: [RedHat]
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+  - op: dnf.packages
+    sudo: true
+    timeout: 300
+    kwargs: {packages: [tree], present: true}
+kwargs:
+  packages: [tree]
+  present: true
+expect:
+  changed: false
+  shell:
+    - cmd: "rpm -q tree"
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+  - op: dnf.packages
+    sudo: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
