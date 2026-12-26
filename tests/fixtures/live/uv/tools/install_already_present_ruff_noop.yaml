@@ -1,0 +1,26 @@
+# Live uv scenario: uv.tools (install_already_present_ruff_noop)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/tools/install_one_already_existing_tool.yaml
+description: uv.tools on an already installed ruff yields no command on either pass.
+requires_egress: true
+kwargs:
+  tools:
+  - ruff
+setup:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+  timeout: 180
+expect_no_commands: true
+expect:
+  changed: false
+  reason: tool ruff already installed
+teardown:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120

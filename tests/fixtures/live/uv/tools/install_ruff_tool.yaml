@@ -1,0 +1,32 @@
+# Live uv scenario: uv.tools (install_ruff_tool)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/tools/install_one_not_existing_tool.yaml
+description: uv.tools installs ruff into the user's uv tool dir and links its entrypoint; teardown removes it.
+requires_egress: true
+kwargs:
+  tools:
+  - ruff
+setup:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120
+expect:
+  changed: true
+  reason: tool ruff to install
+  facts:
+  - fact: uv.Tools
+    contains:
+    - name: ruff
+  shell:
+  - cmd: test -x "$HOME/.local/bin/ruff"
+teardown:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120

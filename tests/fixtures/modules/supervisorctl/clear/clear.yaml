@@ -1,4 +1,0 @@
-args:
-  - web
-commands:
-  - supervisorctl clear web

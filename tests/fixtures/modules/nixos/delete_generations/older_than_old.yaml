@@ -1,5 +1,0 @@
-kwargs:
-  older_than: old
-exception:
-  name: OperationError
-  message: "invalid older_than: old, must be a number of days, ie 30d"

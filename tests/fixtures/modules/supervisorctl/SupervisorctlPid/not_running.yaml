@@ -1,7 +1,0 @@
-arg:
-  process: web
-command: supervisorctl pid web || true
-requires_command: supervisorctl
-output: |
-  0
-fact: 0

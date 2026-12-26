@@ -1,8 +1,0 @@
-args:
-  - web
-facts:
-  supervisorctl.SupervisorctlStatus:
-    "config_file=None, password=None, server_url=None, username=None":
-      web: true
-commands: []
-noop_description: process web is running

@@ -60,6 +60,26 @@
     "systemd.SystemdEnabled": {
       "status": "enabled",
       "tier": "isolated"
+    },
+    "uv.AvailablePythons": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "uv.Info": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "uv.Packages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "uv.Pythons": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "uv.Tools": {
+      "status": "enabled",
+      "tier": "system-wide"
     }
   },
   "operations": {
@@ -110,6 +130,30 @@
     "systemd.service": {
       "status": "enabled",
       "tier": "system-wide"
+    },
+    "uv.packages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "uv.pythons": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "uv.tools": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "uv.tools_update_shell": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "uv.tools_upgrade_all": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "uv.venv": {
+      "status": "enabled",
+      "tier": "isolated"
     }
   }
 }

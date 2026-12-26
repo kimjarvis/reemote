@@ -1,0 +1,34 @@
+# Live uv scenario: uv.Packages (scoped_venv_reports_installed_six)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/Packages/scoped_venv_arg_dict.yaml
+description: Packages(venv=...) lists the pinned six==1.16.0 distribution installed into the run-scoped venv.
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 180
+requires_egress: true
+arg:
+  venv: ${RUN_DIR}/venv-fact-six
+setup:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-fact-six
+  timeout: 120
+- op: uv.packages
+  kwargs:
+    packages:
+    - six==1.16.0
+    venv: ${RUN_DIR}/venv-fact-six
+  timeout: 120
+expect:
+  contains:
+  - name: six
+    version: 1.16.0
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-fact-six
+    present: false
+  timeout: 60

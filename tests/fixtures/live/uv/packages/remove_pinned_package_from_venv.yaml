@@ -1,0 +1,41 @@
+# Live uv scenario: uv.packages (remove_pinned_package_from_venv)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 180
+seeded_from: tests/fixtures/modules/uv/packages/remove_one_existing_package.yaml
+description: uv.packages(present=False) strips a literal pin to a bare name for uv pip uninstall inside a run-scoped venv.
+requires_egress: true
+kwargs:
+  packages:
+  - six==1.16.0
+  venv: ${RUN_DIR}/venv-pkg-rm
+  present: false
+setup:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-pkg-rm
+  timeout: 120
+- op: uv.packages
+  kwargs:
+    packages:
+    - six==1.16.0
+    venv: ${RUN_DIR}/venv-pkg-rm
+  timeout: 120
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  facts:
+  - fact: uv.Packages
+    arg:
+      venv: ${RUN_DIR}/venv-pkg-rm
+    equals: []
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-pkg-rm
+    present: false
+  timeout: 60

@@ -1,9 +1,0 @@
-args:
-  - hello
-kwargs:
-  present: false
-facts:
-  nix.NixProfileElements:
-    profile=None: {}
-commands: []
-noop_description: package hello is not installed

@@ -1,0 +1,31 @@
+# Live uv scenario: uv.tools (remove_installed_ruff_tool)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/tools/remove_one_existing_tool.yaml
+description: uv.tools(present=False) uninstalls a preinstalled ruff tool and converges with Tools==[].
+requires_egress: true
+kwargs:
+  tools:
+  - ruff
+  present: false
+setup:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+  timeout: 180
+expect:
+  changed: true
+  reason: tool ruff to remove
+  facts:
+  - fact: uv.Tools
+    equals: []
+  shell:
+  - cmd: test ! -e "$HOME/.local/bin/ruff"
+teardown:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120

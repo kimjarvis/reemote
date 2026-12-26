@@ -1,0 +1,16 @@
+# Live uv scenario: uv.Info (report_installed_uv_layout)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/Info/full_record_clean_version.yaml
+description: uv Info fact reports a clean version and tool/python/cache layout from real uv on all three families.
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 60
+expect:
+  shell:
+  - cmd: uv --version
+    exit_status: 0
+    stdout_contains: uv 0.
+  - cmd: test -n "$(uv python dir)" && test -n "$(uv tool dir)" && test -n "$(uv tool dir --bin)"

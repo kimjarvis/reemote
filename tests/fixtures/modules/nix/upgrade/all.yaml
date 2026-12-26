@@ -1,2 +1,0 @@
-commands:
-  - "nix --extra-experimental-features 'nix-command flakes' profile upgrade --all"

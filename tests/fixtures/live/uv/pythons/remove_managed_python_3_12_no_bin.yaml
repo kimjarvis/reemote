@@ -1,0 +1,30 @@
+# Live uv scenario: uv.pythons (remove_managed_python_3_12_no_bin)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/pythons/remove_one_existing_python.yaml
+description: uv.pythons(present=False) uninstalls a preinstalled managed Python 3.12 while leaving system interpreters alone.
+requires_egress: true
+timeout: 300
+kwargs:
+  versions:
+  - '3.12'
+  present: false
+setup:
+- op: uv.pythons
+  kwargs:
+    versions:
+    - '3.12'
+    extra_args: --no-bin
+  timeout: 300
+expect:
+  changed: true
+  reason: python 3.12 to remove
+  shell:
+  - cmd: uv python list --only-installed 2>/dev/null | grep -v "/usr/bin/python" | grep -q "cpython-3.12" ; test $? -ne 0
+teardown:
+- op: uv.pythons
+  kwargs:
+    versions:
+    - '3.12'
+    present: false
+  timeout: 180

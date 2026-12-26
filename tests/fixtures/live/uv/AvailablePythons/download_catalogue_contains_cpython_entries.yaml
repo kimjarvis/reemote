@@ -1,0 +1,14 @@
+# Live uv scenario: uv.AvailablePythons (download_catalogue_contains_cpython_entries)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/AvailablePythons/download_catalogue_sorted_unique_last_wins_and_skips_bad_rows.yaml
+description: AvailablePythons lists downloadable CPython builds from uv's release catalogue.
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 120
+requires_egress: true
+expect:
+  contains:
+  - implementation: cpython

@@ -1,0 +1,35 @@
+# Live uv scenario: uv.pythons (install_managed_python_3_13_no_bin)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/pythons/install_one_not_existing_python.yaml
+description: uv.pythons installs a uv-managed CPython 3.13 (with --no-bin) into uv's user python dir and converges on pass 2.
+requires_egress: true
+timeout: 300
+kwargs:
+  versions:
+  - '3.13'
+  extra_args: --no-bin
+setup:
+- op: uv.pythons
+  kwargs:
+    versions:
+    - '3.13'
+    present: false
+  timeout: 180
+expect:
+  changed: true
+  reason: python 3.13 to install
+  facts:
+  - fact: uv.Pythons
+    contains:
+    - managed: true
+      implementation: cpython
+  shell:
+  - cmd: test -n "$(uv python find 3.13 2>/dev/null)"
+teardown:
+- op: uv.pythons
+  kwargs:
+    versions:
+    - '3.13'
+    present: false
+  timeout: 180

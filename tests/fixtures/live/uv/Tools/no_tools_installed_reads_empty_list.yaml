@@ -1,0 +1,12 @@
+# Live uv scenario: uv.Tools (no_tools_installed_reads_empty_list)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/UvTools/no_tools.yaml
+description: Tools fact returns [] when the connecting user has no uv tools installed (baseline dev fleet state).
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 60
+expect:
+  fact: []

@@ -1,0 +1,25 @@
+# Live uv scenario: uv.Packages (empty_venv_reads_empty_list)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/Packages/empty_output_reads_empty.yaml
+description: Packages(venv=...) returns an exact empty list on a freshly created run-scoped venv.
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 120
+arg:
+  venv: ${RUN_DIR}/venv-fact-empty
+setup:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-fact-empty
+  timeout: 120
+expect:
+  fact: []
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-fact-empty
+    present: false
+  timeout: 60

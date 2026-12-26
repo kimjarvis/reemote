@@ -1,0 +1,15 @@
+# Live uv scenario: uv.tools_update_shell (update_shell_noop_on_redhat_and_alpine)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/tools_update_shell/unsupported_shell.yaml
+description: tools_update_shell sends no command on RedHat (tool_bin_dir already on session PATH) or Alpine (login shell /bin/sh unsupported by uv tool update-shell).
+families:
+- RedHat
+- Alpine
+timeout: 60
+expect_no_commands: true
+expect:
+  changed: false
+  shell:
+  - cmd: test -n "$(uv tool dir --bin)"
+    exit_status: 0

@@ -1,0 +1,19 @@
+# Live uv scenario: uv.tools_update_shell (update_shell_adds_tool_bin_dir_on_ubuntu)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/tools_update_shell/not_present.yaml
+description: tools_update_shell adds ~/.local/bin to ~/.profile and ~/.bashrc on Ubuntu (session PATH lacks it); setup/teardown snapshot and verify byte-identical restoration of user rc files.
+families:
+- Ubuntu
+timeout: 120
+setup:
+- shell: 'set -eu; d="${RUN_DIR}/rc-backup"; if [ -e "$d" ]; then echo "stale backup dir $d" >&2; exit 1; fi; mkdir -p "$d"; cd "$HOME"; : > "$d/sha256"; for f in .profile .bashrc .zshrc; do if [ -e "$HOME/$f" ]; then cp "$HOME/$f" "$d/$f.tmp" && mv -f "$d/$f.tmp" "$d/$f"; [ -s "$d/$f" ] || { echo "empty rc backup for $f" >&2; exit 1; }; printf "1\n" > "$d/$f.present"; sha256sum "$f" >> "$d/sha256"; fi; done; test -s "$d/sha256"'
+  timeout: 30
+expect:
+  changed: true
+  reason: /home/supervisor/.local/bin is not on the PATH, will update it
+  shell:
+  - cmd: grep -Fqs -- "$HOME/.local/bin" "$HOME/.profile" && grep -Fqs -- "$HOME/.local/bin" "$HOME/.bashrc"
+teardown:
+- shell: set -eu; d="${RUN_DIR}/rc-backup"; [ -d "$d" ] || { echo "missing rc backup dir $d" >&2; exit 1; }; for f in .profile .bashrc .zshrc; do if [ -f "$d/$f.present" ]; then [ -s "$d/$f" ] || { echo "corrupt rc backup $d/$f" >&2; exit 1; }; cp "$d/$f" "$HOME/$f.reemote-tmp" && cat "$HOME/$f.reemote-tmp" > "$HOME/$f" && rm -f "$HOME/$f.reemote-tmp"; else rm -f "$HOME/$f"; fi; done; (cd "$HOME" && sha256sum -c "$d/sha256")
+  timeout: 30

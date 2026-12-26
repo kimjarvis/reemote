@@ -1,0 +1,11 @@
+# Live uv scenario: uv.pythons (empty_python_versions_noop)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/pythons/install_no_pythons.yaml
+description: uv.pythons(versions=[]) yields nothing and converges without reading Pythons.
+kwargs:
+  versions: []
+expect_no_commands: true
+expect:
+  changed: false
+  reason: no Python versions requested

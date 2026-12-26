@@ -1,0 +1,25 @@
+# Live uv scenario: uv.tools_upgrade_all (upgrade_all_tools_stateless)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/tools_upgrade_all/tool_upgrade_all.yaml
+description: uv.tools_upgrade_all always yields uv tool upgrade --all (stateless) with ruff installed in setup and removed in teardown.
+requires_egress: true
+idempotence: false
+notes: uv.tools_upgrade_all is stateless and always sets changed=True and yields uv tool upgrade --all; pass 2 is intentionally not asserted idempotent.
+kwargs: {}
+setup:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+  timeout: 180
+expect:
+  changed: true
+  reason: upgrade all uv tools
+teardown:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120

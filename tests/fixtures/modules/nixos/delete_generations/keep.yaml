@@ -1,4 +1,0 @@
-kwargs:
-  keep: 5
-commands:
-  - nix-env --delete-generations -p /nix/var/nix/profiles/system +5

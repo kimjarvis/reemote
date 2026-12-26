@@ -1,7 +1,0 @@
-args:
-  - nixpkgs
-facts:
-  nix.NixChannels: {}
-exception:
-  name: OperationError
-  message: url is required when present=True

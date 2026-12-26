@@ -1,0 +1,16 @@
+# Live uv scenario: uv.Info (ubuntu_user_tool_layout_exact)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/Info/full_record_clean_version.yaml
+description: Info reports supervisor's uv tool/python directories and clean version fields on dev-ubuntu26.
+families:
+- Ubuntu
+timeout: 60
+expect:
+  contains:
+    tool_dir: /home/supervisor/.local/share/uv/tools
+    tool_bin_dir: /home/supervisor/.local/bin
+    python_dir: /home/supervisor/.local/share/uv/python
+  shell:
+  - cmd: test -x /usr/local/bin/uv
+    exit_status: 0

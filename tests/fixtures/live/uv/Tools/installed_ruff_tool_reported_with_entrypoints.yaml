@@ -1,0 +1,29 @@
+# Live uv scenario: uv.Tools (installed_ruff_tool_reported_with_entrypoints)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/Tools/one_tool_with_entrypoint.yaml
+description: Tools fact reports ruff and its entrypoints after a real uv tool install; setup/teardown restore tool state.
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 180
+requires_egress: true
+setup:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+  timeout: 180
+expect:
+  contains:
+  - name: ruff
+    entrypoints:
+    - ruff
+teardown:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120

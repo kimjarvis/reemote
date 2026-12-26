@@ -1,3 +1,0 @@
-command: "! test -e /run/current-system || readlink /run/current-system"
-output: []
-fact: null

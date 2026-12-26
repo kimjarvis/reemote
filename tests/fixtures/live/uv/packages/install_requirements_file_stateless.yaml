@@ -1,0 +1,37 @@
+# Live uv scenario: uv.packages (install_requirements_file_stateless)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 180
+seeded_from: tests/fixtures/modules/uv/packages/install_no_packages_but_requirements.yaml
+description: uv.packages(requirements=...) applies a run-scoped requirements file into a run-scoped venv on every pass.
+requires_egress: true
+idempotence: false
+notes: 'uv.packages with requirements is stateless: it always yields uv pip install -r and sets changed=True on pass 2 as well.'
+kwargs:
+  requirements: ${RUN_DIR}/requirements.txt
+  venv: ${RUN_DIR}/venv-req
+setup:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-req
+  timeout: 120
+- shell: printf '%s\n' 'six==1.16.0' > "${RUN_DIR}/requirements.txt"
+expect:
+  changed: true
+  facts:
+  - fact: uv.Packages
+    arg:
+      venv: ${RUN_DIR}/venv-req
+    contains:
+    - name: six
+      version: 1.16.0
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-req
+    present: false
+  timeout: 60

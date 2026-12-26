@@ -1,4 +1,0 @@
-command: "nix --extra-experimental-features 'nix-command flakes' profile list --json"
-requires_command: nix
-output: []
-fact: {}

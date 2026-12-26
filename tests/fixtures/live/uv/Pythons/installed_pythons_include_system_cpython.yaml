@@ -1,0 +1,14 @@
+# Live uv scenario: uv.Pythons (installed_pythons_include_system_cpython)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/Pythons/managed_and_system_split_and_key_sort_order.yaml
+description: Pythons fact reports system CPython interpreters with managed=False on all three dev hosts.
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 60
+expect:
+  contains:
+  - managed: false
+    implementation: cpython

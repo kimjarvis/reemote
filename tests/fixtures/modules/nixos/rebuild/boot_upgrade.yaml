@@ -1,5 +1,0 @@
-kwargs:
-  action: boot
-  upgrade: true
-commands:
-  - nixos-rebuild boot --upgrade

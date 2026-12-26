@@ -1,0 +1,36 @@
+# Live uv scenario: uv.tools (install_tool_with_extra_packages)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+seeded_from: tests/fixtures/modules/uv/tools/python_and_string_with_packages_on_install.yaml
+description: uv.tools threads --with six==1.16.0 onto the install command and converges by tool name/version.
+requires_egress: true
+kwargs:
+  tools:
+  - ruff
+  with_packages:
+  - six==1.16.0
+setup:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120
+expect:
+  changed: true
+  reason: tool ruff to install
+  facts:
+  - fact: uv.Tools
+    contains:
+    - name: ruff
+      entrypoints:
+      - ruff
+  shell:
+  - cmd: test -x "$HOME/.local/bin/ruff"
+teardown:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120

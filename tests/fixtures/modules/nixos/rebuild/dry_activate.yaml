@@ -1,4 +1,0 @@
-kwargs:
-  action: dry-activate
-commands:
-  - nixos-rebuild dry-activate

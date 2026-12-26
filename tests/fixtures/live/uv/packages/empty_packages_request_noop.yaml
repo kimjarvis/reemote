@@ -1,0 +1,28 @@
+# Live uv scenario: uv.packages (empty_packages_request_noop)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 180
+seeded_from: tests/fixtures/modules/uv/packages/install_no_packages.yaml
+description: uv.packages(packages=[]) yields no commands and converges without touching the venv.
+kwargs:
+  packages: []
+  venv: ${RUN_DIR}/venv-pkg-noop
+expect_no_commands: true
+expect:
+  changed: false
+  reason: no packages requested
+setup:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-pkg-noop
+  timeout: 120
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-pkg-noop
+    present: false
+  timeout: 60
