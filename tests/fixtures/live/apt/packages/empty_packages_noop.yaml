@@ -1,0 +1,15 @@
+description: >-
+  apt.packages with an empty package list is a no-op reporting no packages
+  requested.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/packages/add_no_packages_noop.yaml
+sudo: true
+kwargs:
+  packages: []
+  present: true
+expect:
+  changed: false
+  reason: "no packages requested"
+expect_no_commands: true
+idempotence: true

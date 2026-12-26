@@ -1,0 +1,18 @@
+description: >-
+  apt.deb present=True with an absent staged artifact and a package hint naming
+  an installed package is a no-op yielding no commands.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/deb/add_package_hint_installed.yaml
+sudo: true
+kwargs:
+  src: "${RUN_DIR}/gone.deb"
+  package: bash
+expect:
+  changed: false
+  shell:
+    - cmd: "dpkg -s bash >/dev/null"
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true

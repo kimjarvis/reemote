@@ -1,0 +1,19 @@
+description: >-
+  apt.sources_file present=False for an absent sources file is a no-op
+  reporting the file already absent.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/sources_file/remove_missing.yaml
+sudo: true
+setup:
+  - shell: "rm -f /etc/apt/sources.list.d/reemote-live-absent.sources"
+    sudo: true
+    timeout: 60
+kwargs:
+  filename: reemote-live-absent
+  present: false
+expect:
+  changed: false
+  reason: 'apt sources file "/etc/apt/sources.list.d/reemote-live-absent.sources" already absent'
+expect_no_commands: true
+idempotence: true

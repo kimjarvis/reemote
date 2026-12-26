@@ -1,0 +1,36 @@
+description: >-
+  apt.packages removes the zero-dependency hello package installed in setup,
+  reporting one package to remove and converging on pass 2; teardown restores
+  the host to hello absent.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/packages/remove_packages.yaml
+sudo: true
+requires_egress: true
+timeout: 300
+notes: Substituted zero-dependency hello for the seed package names.
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: true
+kwargs:
+  packages: [hello]
+  present: false
+expect:
+  changed: true
+  reason: "1 package(s) to remove"
+  shell:
+    - cmd: "sh -c '! apt list --installed 2>/dev/null | grep -q \"^hello/\"'"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false

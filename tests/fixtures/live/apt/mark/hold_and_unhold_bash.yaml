@@ -1,0 +1,38 @@
+description: >-
+  apt.mark holds bash, reports the held package via AptHeldPackages and shell
+  oracle, converges on pass 2, and teardown unholds it.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/mark/hold.yaml
+sudo: true
+timeout: 60
+setup:
+  - op: apt.mark
+    sudo: true
+    timeout: 60
+    kwargs:
+      packages: [bash]
+      held: false
+kwargs:
+  packages: [bash]
+  held: true
+expect:
+  changed: true
+  reason: "1 package(s) to hold"
+  facts:
+    - fact: apt.AptHeldPackages
+      contains:
+        - name: bash
+          versions: []
+  shell:
+    - cmd: "apt-mark showhold | grep -qx bash"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.mark
+    sudo: true
+    timeout: 60
+    kwargs:
+      packages: [bash]
+      held: false

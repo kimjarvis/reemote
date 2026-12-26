@@ -1,0 +1,56 @@
+description: >-
+  apt.sources_file writes a temporary deb822 sources file with fixed options
+  and mode 0644, converging on pass 2; teardown removes the file.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/sources_file/create.yaml
+sudo: true
+timeout: 60
+notes: >-
+  Uses a temporary filename and example.invalid URI so the file cannot affect
+  real package indexes; no update_cache is requested.
+setup:
+  - shell: "rm -f /etc/apt/sources.list.d/reemote-live-test.sources"
+    sudo: true
+    timeout: 60
+kwargs:
+  filename: reemote-live-test
+  types: deb
+  uris: https://example.invalid/apt
+  suites: stable
+  components: [main]
+  architectures: [amd64]
+  signed_by: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+expect:
+  changed: true
+  reason: 'apt sources file "/etc/apt/sources.list.d/reemote-live-test.sources" missing or outdated, will be written'
+  facts:
+    - fact: apt.AptSourcesFile
+      arg: ["/etc/apt/sources.list.d/reemote-live-test.sources"]
+      equals: |
+        Types: deb
+        URIs: https://example.invalid/apt
+        Suites: stable
+        Components: main
+        Architectures: amd64
+        Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+  shell:
+    - cmd: "test -f /etc/apt/sources.list.d/reemote-live-test.sources"
+      sudo: false
+      exit_status: 0
+    - cmd: 'test "$(stat -c %a /etc/apt/sources.list.d/reemote-live-test.sources)" = "644"'
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.sources_file
+    sudo: true
+    timeout: 60
+    kwargs:
+      filename: reemote-live-test
+      present: false
+  - shell: "rm -f /etc/apt/sources.list.d/reemote-live-test.sources"
+    sudo: true
+    timeout: 60
+  - shell: "rm -rf /tmp/reemote-apt-sources-file-7232924951306e12"
+    timeout: 30

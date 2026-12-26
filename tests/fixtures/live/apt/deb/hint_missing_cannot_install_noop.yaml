@@ -1,0 +1,25 @@
+description: >-
+  apt.deb present=True with an absent staged artifact and a package hint naming
+  a missing package reports that it cannot install and yields no commands.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/deb/add_package_hint_missing_artifact.yaml
+sudo: true
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false
+kwargs:
+  src: "${RUN_DIR}/gone.deb"
+  package: hello
+expect:
+  changed: false
+  shell:
+    - cmd: "sh -c '! apt list --installed 2>/dev/null | grep -q \"^hello/\"'"
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true

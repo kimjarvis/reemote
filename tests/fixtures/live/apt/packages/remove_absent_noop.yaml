@@ -1,0 +1,26 @@
+description: >-
+  apt.packages present=False for an absent package is a no-op reporting no
+  packages to remove.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/packages/remove_missing_noop.yaml
+sudo: true
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false
+kwargs:
+  packages: [hello]
+  present: false
+expect:
+  changed: false
+  reason: "no packages to remove"
+  shell:
+    - cmd: "sh -c '! apt list --installed 2>/dev/null | grep -q \"^hello/\"'"
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true

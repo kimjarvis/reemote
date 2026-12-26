@@ -1,0 +1,19 @@
+description: >-
+  apt.packages latest=True on an already-installed, non-upgradable package is a
+  no-op reporting all packages present.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/packages/latest_no_candidates_noop.yaml
+sudo: true
+kwargs:
+  packages: [bash]
+  latest: true
+expect:
+  changed: false
+  reason: "all packages present"
+  shell:
+    - cmd: "dpkg -s bash >/dev/null"
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true

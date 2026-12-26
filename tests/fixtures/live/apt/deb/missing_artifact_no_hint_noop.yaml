@@ -1,0 +1,17 @@
+description: >-
+  apt.deb present=True on an absent file without a package hint is an honest
+  no-op yielding no commands.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/deb/add_missing_artifact_no_hint.yaml
+sudo: true
+kwargs:
+  src: "${RUN_DIR}/no-such.deb"
+expect:
+  changed: false
+  shell:
+    - cmd: "test ! -e '${RUN_DIR}/no-such.deb'"
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true

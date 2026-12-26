@@ -1,0 +1,33 @@
+description: >-
+  apt.mark unholds bash held in setup, reports one package to unhold, converges
+  on pass 2, and teardown leaves bash unheld.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/mark/unhold.yaml
+sudo: true
+timeout: 60
+setup:
+  - op: apt.mark
+    sudo: true
+    timeout: 60
+    kwargs:
+      packages: [bash]
+      held: true
+kwargs:
+  packages: [bash]
+  held: false
+expect:
+  changed: true
+  reason: "1 package(s) to unhold"
+  shell:
+    - cmd: "sh -c '! apt-mark showhold | grep -qx bash'"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.mark
+    sudo: true
+    timeout: 60
+    kwargs:
+      packages: [bash]
+      held: false

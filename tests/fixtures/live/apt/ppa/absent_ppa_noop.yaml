@@ -1,0 +1,15 @@
+description: >-
+  apt.ppa present=False for a PPA not configured on the host is a no-op
+  reporting the ppa does not exist.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/ppa/not_exists_noop.yaml
+sudo: true
+kwargs:
+  src: "ppa:deadsnakes/ppa"
+  present: false
+expect:
+  changed: false
+  reason: "ppa ppa:deadsnakes/ppa does not exist"
+expect_no_commands: true
+idempotence: true

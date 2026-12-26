@@ -1,0 +1,15 @@
+description: >-
+  apt.auto_remove is a no-op on a host with no autoremovable packages.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/auto_remove/nothing.yaml
+sudo: true
+expect:
+  changed: false
+  reason: "no autoremovable packages"
+  shell:
+    - cmd: "test -z \"$(apt-get --just-print autoremove 2>/dev/null | grep '^Remv ')\""
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true

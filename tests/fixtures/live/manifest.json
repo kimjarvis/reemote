@@ -103,7 +103,43 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "apt.auto_remove": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.autoclean": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.deb": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.fix_broken": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.key": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.mark": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "apt.packages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.ppa": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.repo": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.sources_file": {
       "status": "enabled",
       "tier": "system-wide"
     },

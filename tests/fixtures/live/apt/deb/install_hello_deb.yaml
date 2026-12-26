@@ -1,0 +1,37 @@
+description: >-
+  apt.deb installs a downloaded hello .deb staged inside ${RUN_DIR}, converging
+  on pass 2; teardown removes the package and the staged artifact.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/deb/add.yaml
+sudo: true
+requires_egress: true
+timeout: 300
+notes: Downloaded the zero-dependency hello package to ${RUN_DIR} in setup.
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false
+  - shell: "cd '${RUN_DIR}' && apt-get download hello && mv hello_*.deb hello.deb"
+    timeout: 120
+kwargs:
+  src: "${RUN_DIR}/hello.deb"
+expect:
+  changed: true
+  shell:
+    - cmd: "dpkg -s hello >/dev/null"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.deb
+    sudo: true
+    timeout: 300
+    kwargs:
+      src: "${RUN_DIR}/hello.deb"
+      present: false
+  - shell: "rm -f '${RUN_DIR}/hello.deb'"
+    timeout: 30

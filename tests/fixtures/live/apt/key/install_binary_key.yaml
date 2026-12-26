@@ -1,0 +1,36 @@
+description: >-
+  apt.key installs a binary key stream to a temporary keyring under
+  /etc/apt/keyrings with mode 0644 and its exact bytes; without a keyid the
+  operation is stateless, so idempotence is disabled.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/key/add.yaml
+sudo: true
+timeout: 120
+notes: >-
+  apt.key without keyid is stateless and always installs the keyring, so pass 2
+  also reports changed and rewrites the same bytes.
+setup:
+  - shell: "rm -f /etc/apt/keyrings/reemote-live-test.gpg"
+    sudo: true
+    timeout: 60
+kwargs:
+  src: "io:reemote-live-test-keyring-bytes"
+  dest: /etc/apt/keyrings/reemote-live-test.gpg
+expect:
+  changed: true
+  reason: "install GPG key from <stream> to /etc/apt/keyrings/reemote-live-test.gpg"
+  shell:
+    - cmd: 'test "$(cat /etc/apt/keyrings/reemote-live-test.gpg)" = "reemote-live-test-keyring-bytes"'
+      sudo: false
+      exit_status: 0
+    - cmd: 'test "$(stat -c %a /etc/apt/keyrings/reemote-live-test.gpg)" = "644"'
+      sudo: false
+      exit_status: 0
+idempotence: false
+teardown:
+  - shell: "rm -f /etc/apt/keyrings/reemote-live-test.gpg"
+    sudo: true
+    timeout: 60
+  - shell: "rm -rf /tmp/reemote-apt-key-7f354d6c8fe4ffa6"
+    timeout: 30

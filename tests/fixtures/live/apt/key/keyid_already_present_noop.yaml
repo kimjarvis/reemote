@@ -1,0 +1,21 @@
+description: >-
+  apt.key with a keyid already present in the host's apt keyrings is a no-op
+  and writes nothing to dest.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/key/add_keyid_exists_noop.yaml
+sudo: true
+notes: The D94AA3F0EFE21092 key id comes from the host's Ubuntu keyrings.
+kwargs:
+  src: "io:unused"
+  dest: /etc/apt/keyrings/reemote-live-never-written.gpg
+  keyid: D94AA3F0EFE21092
+expect:
+  changed: false
+  reason: "GPG key D94AA3F0EFE21092 already in an apt keyring"
+  shell:
+    - cmd: "test ! -e /etc/apt/keyrings/reemote-live-never-written.gpg"
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true

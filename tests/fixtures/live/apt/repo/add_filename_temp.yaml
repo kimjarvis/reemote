@@ -1,0 +1,43 @@
+description: >-
+  apt.repo adds a non-network example.invalid line to a temporary
+  sources.list.d file, converging on pass 2; teardown removes the line and file.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/repo/add_filename.yaml
+sudo: true
+timeout: 60
+notes: >-
+  Uses a temporary filename and example.invalid URL so the added line cannot
+  affect real package indexes; no update_cache is requested.
+setup:
+  - shell: "rm -f /etc/apt/sources.list.d/reemote-live-test.list"
+    sudo: true
+    timeout: 60
+kwargs:
+  src: "deb http://example.invalid/repo stable main"
+  filename: reemote-live-test
+expect:
+  changed: true
+  reason: 'apt repo "deb http://example.invalid/repo stable main" missing, will be added to /etc/apt/sources.list.d/reemote-live-test.list'
+  facts:
+    - fact: apt.AptSourcesFile
+      arg: ["/etc/apt/sources.list.d/reemote-live-test.list"]
+      equals: "deb http://example.invalid/repo stable main\n"
+  shell:
+    - cmd: "test -f /etc/apt/sources.list.d/reemote-live-test.list"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.repo
+    sudo: true
+    timeout: 60
+    kwargs:
+      src: "deb http://example.invalid/repo stable main"
+      present: false
+      filename: reemote-live-test
+  - shell: "rm -f /etc/apt/sources.list.d/reemote-live-test.list"
+    sudo: true
+    timeout: 60
+  - shell: "rm -rf /tmp/reemote-apt-repo-90368e2ae7e1c185"
+    timeout: 30

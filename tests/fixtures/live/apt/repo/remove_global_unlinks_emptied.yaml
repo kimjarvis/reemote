@@ -1,0 +1,46 @@
+description: >-
+  apt.repo present=False without a filename removes a line configured in a
+  temporary sources.list.d file and unlinks the file it empties; teardown
+  removes the file.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/repo/remove_unlinks_emptied_list.yaml
+sudo: true
+timeout: 60
+notes: >-
+  Uses a temporary filename and example.invalid URL so the line cannot affect
+  real package indexes; no update_cache is requested.
+setup:
+  - shell: "rm -f /etc/apt/sources.list.d/reemote-live-global.list"
+    sudo: true
+    timeout: 60
+  - op: apt.repo
+    sudo: true
+    timeout: 60
+    kwargs:
+      src: "deb http://example.invalid/repo stable main"
+      filename: reemote-live-global
+kwargs:
+  src: "deb http://example.invalid/repo stable main"
+  present: false
+expect:
+  changed: true
+  reason: 'apt repo "deb http://example.invalid/repo stable main" present, will be removed from /etc/apt/sources.list.d/reemote-live-global.list; unlinking emptied /etc/apt/sources.list.d/reemote-live-global.list'
+  shell:
+    - cmd: "test ! -e /etc/apt/sources.list.d/reemote-live-global.list"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.repo
+    sudo: true
+    timeout: 60
+    kwargs:
+      src: "deb http://example.invalid/repo stable main"
+      present: false
+      filename: reemote-live-global
+  - shell: "rm -f /etc/apt/sources.list.d/reemote-live-global.list"
+    sudo: true
+    timeout: 60
+  - shell: "rm -rf /tmp/reemote-apt-repo-71f788266b4b8f67"
+    timeout: 30

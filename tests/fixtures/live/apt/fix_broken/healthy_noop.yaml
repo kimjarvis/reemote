@@ -1,0 +1,16 @@
+description: >-
+  apt.fix_broken is a no-op on a healthy host with no broken packages or
+  dependencies.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/fix_broken/healthy.yaml
+sudo: true
+expect:
+  changed: false
+  reason: "no broken packages or dependencies"
+  shell:
+    - cmd: "test -z \"$(dpkg --audit 2>/dev/null)\""
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true

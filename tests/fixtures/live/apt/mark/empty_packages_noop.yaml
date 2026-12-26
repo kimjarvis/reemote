@@ -1,0 +1,15 @@
+description: >-
+  apt.mark with an empty package list is a no-op reporting no packages
+  requested.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/mark/empty_request.yaml
+sudo: true
+kwargs:
+  packages: []
+  held: true
+expect:
+  changed: false
+  reason: "no packages requested"
+expect_no_commands: true
+idempotence: true

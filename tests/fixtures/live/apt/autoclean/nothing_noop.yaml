@@ -1,0 +1,16 @@
+description: >-
+  apt.autoclean is a no-op on a host with no obsolete cached archives pending
+  deletion.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/apt/autoclean/nothing.yaml
+sudo: true
+expect:
+  changed: false
+  reason: "no obsolete cached apt packages"
+  shell:
+    - cmd: "sh -c '! LC_ALL=C apt-get --simulate autoclean 2>/dev/null | grep -q \"^Del \"'"
+      sudo: true
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
