@@ -1,0 +1,16 @@
+command: apt list --upgradable 2>/dev/null
+output: |
+  Listing... Done
+  libssl3t64/noble-updates 3.0.13-0ubuntu3.5 amd64 [upgradable from: 3.0.13-0ubuntu3.4]
+  vim/noble-updates,noble-security 2:9.1.0016-1ubuntu7.6 amd64 [upgradable from: 2:9.1.0016-1ubuntu7.4]
+  libc6:i386/noble-updates 2.39-0ubuntu8.4 i386 [upgradable from: 2.39-0ubuntu8.3]
+fact:
+  - name: libc6:i386
+    installed: 2.39-0ubuntu8.3
+    candidate: 2.39-0ubuntu8.4
+  - name: libssl3t64
+    installed: 3.0.13-0ubuntu3.4
+    candidate: 3.0.13-0ubuntu3.5
+  - name: vim
+    installed: 2:9.1.0016-1ubuntu7.4
+    candidate: 2:9.1.0016-1ubuntu7.6

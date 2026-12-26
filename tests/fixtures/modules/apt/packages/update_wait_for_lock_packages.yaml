@@ -1,0 +1,11 @@
+args:
+  - - git
+kwargs:
+  update: true
+  wait_for_lock: 120
+facts:
+  apt.AptPackages: []
+commands:
+  - apt-get -o DPkg::Lock::Timeout=120 update
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=120 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install git
+reason: apt update; 1 package(s) to install

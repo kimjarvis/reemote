@@ -1,0 +1,19 @@
+args:
+  - /tmp/something.deb
+kwargs:
+  _sudo: true
+facts:
+  apt.DebPackage:
+    package=/tmp/something.deb:
+      name: test
+      version: '0'
+  apt.AptPackages:
+    - name: test
+      versions:
+        - '1'
+elevated: true
+commands:
+  - sudo dpkg --force-confdef --force-confold -i /tmp/something.deb 2> /dev/null || true
+  - sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -f
+  - sudo dpkg --force-confdef --force-confold -i /tmp/something.deb
+reason: deb /tmp/something.deb not installed, will install

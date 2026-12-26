@@ -1,0 +1,19 @@
+args:
+  - deb http://archive.canonical.com/ubuntu hardy partner
+kwargs:
+  present: false
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://archive.canonical.com/ubuntu
+      distribution: hardy
+      components:
+        - partner
+      options: {}
+      filename: /etc/apt/sources.list.d/somefile.list
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list.d/somefile.list: |
+      deb http://archive.canonical.com/ubuntu hardy partner
+commands:
+  - rm -f /etc/apt/sources.list.d/somefile.list
+reason: apt repo "deb http://archive.canonical.com/ubuntu hardy partner" present, will be removed from /etc/apt/sources.list.d/somefile.list; unlinking emptied /etc/apt/sources.list.d/somefile.list

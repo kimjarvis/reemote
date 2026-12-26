@@ -1,0 +1,3 @@
+command: LC_ALL=C apt-get --simulate autoclean
+output: ''
+fact: false

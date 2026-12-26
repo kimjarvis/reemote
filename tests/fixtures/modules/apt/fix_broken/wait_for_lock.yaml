@@ -1,0 +1,11 @@
+kwargs:
+  wait_for_lock: true
+facts:
+  apt.AptBrokenPackages:
+    - name: libc6:i386
+      version: 2.39-0ubuntu8.4
+      status: install ok half-configured
+  apt.AptBrokenDependencies: true
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -f
+reason: 'apt repair needed (broken packages: libc6:i386; broken dependencies)'

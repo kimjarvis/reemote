@@ -1,0 +1,41 @@
+command: for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; printf "#reemote-aptsource %s\n" "$f"; cat "$f"; echo; done
+output:
+  - '#reemote-aptsource /etc/apt/sources.list.d/multi.sources'
+  - 'Types: deb'
+  - 'URIs: http://deb.debian.org/debian https://mirror.example.com/debian'
+  - 'Suites: bookworm bookworm-updates'
+  - 'Components: main contrib'
+  - ''
+fact:
+  - type: deb
+    url: http://deb.debian.org/debian
+    distribution: bookworm
+    components:
+      - main
+      - contrib
+    options: {}
+    filename: /etc/apt/sources.list.d/multi.sources
+  - type: deb
+    url: http://deb.debian.org/debian
+    distribution: bookworm-updates
+    components:
+      - main
+      - contrib
+    options: {}
+    filename: /etc/apt/sources.list.d/multi.sources
+  - type: deb
+    url: https://mirror.example.com/debian
+    distribution: bookworm
+    components:
+      - main
+      - contrib
+    options: {}
+    filename: /etc/apt/sources.list.d/multi.sources
+  - type: deb
+    url: https://mirror.example.com/debian
+    distribution: bookworm-updates
+    components:
+      - main
+      - contrib
+    options: {}
+    filename: /etc/apt/sources.list.d/multi.sources

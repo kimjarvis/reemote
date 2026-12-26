@@ -1,0 +1,9 @@
+args:
+  - git=1.0
+facts:
+  apt.AptPackages:
+    - name: git
+      versions: []
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install git=1.0
+reason: 1 package(s) to install

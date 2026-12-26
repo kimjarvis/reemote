@@ -1,0 +1,15 @@
+args:
+  - /tmp/something.deb
+kwargs:
+  present: false
+  package: test
+facts:
+  apt.DebPackage:
+    package=/tmp/something.deb: null
+  apt.AptPackages:
+    - name: test
+      versions:
+        - '1.0'
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" remove test
+reason: deb test installed, will remove (staged file /tmp/something.deb absent)

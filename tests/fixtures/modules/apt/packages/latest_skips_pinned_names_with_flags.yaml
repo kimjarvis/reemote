@@ -1,0 +1,25 @@
+args:
+  - - git
+    - something=1.0
+kwargs:
+  latest: true
+  no_recommends: true
+  extra_install_args: --extra-install-arg
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - '1.0'
+    - name: something
+      versions:
+        - '1.0'
+  apt.AptUpgradable:
+    - name: git
+      installed: '1.0'
+      candidate: '2.0'
+    - name: something
+      installed: '1.0'
+      candidate: '2.0'
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install --no-install-recommends git
+reason: 1 package(s) to upgrade (git -> 2.0)

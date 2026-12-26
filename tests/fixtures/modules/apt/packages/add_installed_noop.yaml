@@ -1,0 +1,9 @@
+args:
+  - git
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - 1:2.39.5-0+deb12u2
+commands: []
+reason: all packages present

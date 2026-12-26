@@ -1,0 +1,6 @@
+facts:
+  apt.SimulateOperationWillChange:
+    command=dist-upgrade: null
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" dist-upgrade
+reason: dist-upgrade simulation failed, will run anyway

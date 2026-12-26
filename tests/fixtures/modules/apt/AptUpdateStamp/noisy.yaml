@@ -1,0 +1,6 @@
+command: stat -c %Y /var/lib/apt/periodic/update-success-stamp 2>/dev/null || true
+output:
+  - ''
+  - '  1731523200  '
+  - ignored
+fact: '2024-11-13T18:40:00'

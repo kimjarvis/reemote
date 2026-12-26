@@ -1,0 +1,5 @@
+command: stat -c %Y /var/lib/apt/periodic/update-success-stamp 2>/dev/null || true
+output:
+  - ''
+  - '   '
+fact: null

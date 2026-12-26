@@ -1,0 +1,17 @@
+args:
+  - deb http://archive.canonical.com/ubuntu hardy partner
+kwargs:
+  filename: somefile
+  update_cache: true
+facts:
+  apt.AptSources: []
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list.d/somefile.list: null
+commands:
+  - command_type: AptRepoUploadCommand
+    content: |
+      deb http://archive.canonical.com/ubuntu hardy partner
+    dest: /tmp/reemote-apt-repo-aae52d24e6c29f0f/repo
+  - sh -c 'mkdir -p /etc/apt/sources.list.d && cp /tmp/reemote-apt-repo-aae52d24e6c29f0f/repo /etc/apt/sources.list.d/somefile.list && chmod 0644 /etc/apt/sources.list.d/somefile.list && rm -rf /tmp/reemote-apt-repo-aae52d24e6c29f0f'
+  - apt-get update
+reason: apt repo "deb http://archive.canonical.com/ubuntu hardy partner" missing, will be added to /etc/apt/sources.list.d/somefile.list; apt update

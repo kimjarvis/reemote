@@ -1,0 +1,9 @@
+kwargs:
+  update: true
+  cache_valid_time: 3600
+facts:
+  apt.AptUpdateStamp: datetime:2024-01-01T00:00:00
+time: '2025-01-01T00:00:00'
+commands:
+  - apt-get update
+reason: apt update

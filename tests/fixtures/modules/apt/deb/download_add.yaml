@@ -1,0 +1,6 @@
+args:
+  - https://somewhere.com/something.deb
+facts: {}
+exception:
+  name: ValueError
+  message: 'apt.deb does not support a URL src (it installs a binary .deb that must already be on the host); stage it with files.download_url first, got: https://somewhere.com/something.deb'

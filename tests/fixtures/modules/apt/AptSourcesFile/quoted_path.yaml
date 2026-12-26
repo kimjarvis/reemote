@@ -1,0 +1,7 @@
+arg: /tmp/my sources; list.list
+command: test -e '/tmp/my sources; list.list' && { printf '#reemote-sourcesfile\n'; cat -- '/tmp/my sources; list.list'; }
+output: |
+  #reemote-sourcesfile
+  line
+fact: |
+  line

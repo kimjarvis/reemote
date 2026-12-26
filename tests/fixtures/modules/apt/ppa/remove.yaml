@@ -1,0 +1,9 @@
+args:
+  - ppa:some-repo
+kwargs:
+  present: false
+facts:
+  apt.AptSources: []
+commands:
+  - apt-add-repository -y --remove ppa:some-repo
+reason: ppa ppa:some-repo will be removed

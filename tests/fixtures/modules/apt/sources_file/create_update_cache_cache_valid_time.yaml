@@ -1,0 +1,32 @@
+kwargs:
+  filename: docker
+  types:
+    - deb
+  uris:
+    - https://download.docker.com/linux/debian
+  suites:
+    - bookworm
+  components:
+    - stable
+  architectures:
+    - amd64
+  signed_by: /etc/apt/keyrings/docker.gpg
+  update_cache: true
+  cache_valid_time: 3600
+facts:
+  apt.AptSources: []
+  apt.AptUpdateStamp: datetime:2024-12-31T23:59:00
+time: '2025-01-01T00:00:00'
+commands:
+  - command_type: AptSourcesFileUploadCommand
+    content: |
+      Types: deb
+      URIs: https://download.docker.com/linux/debian
+      Suites: bookworm
+      Components: stable
+      Architectures: amd64
+      Signed-By: /etc/apt/keyrings/docker.gpg
+    dest: /tmp/reemote-apt-sources-file-503033cac24a9515/sources
+  - sh -c 'mkdir -p /etc/apt/sources.list.d && cp /tmp/reemote-apt-sources-file-503033cac24a9515/sources /etc/apt/sources.list.d/docker.sources && chmod 0644 /etc/apt/sources.list.d/docker.sources && rm -rf /tmp/reemote-apt-sources-file-503033cac24a9515'
+  - apt-get update
+reason: apt sources file "/etc/apt/sources.list.d/docker.sources" missing or outdated, will be written; apt update

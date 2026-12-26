@@ -1,0 +1,11 @@
+kwargs:
+  package: hello
+facts:
+  apt.SimulateOperationWillChange:
+    command=build-dep hello:
+      upgraded: 0
+      newly_installed: 0
+      removed: 0
+      not_upgraded: 30
+commands: []
+reason: build dependencies already present

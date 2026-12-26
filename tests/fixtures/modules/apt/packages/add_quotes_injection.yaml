@@ -1,0 +1,7 @@
+args:
+  - - git; rm -rf /
+facts:
+  apt.AptPackages: []
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install 'git; rm -rf /'
+reason: 1 package(s) to install

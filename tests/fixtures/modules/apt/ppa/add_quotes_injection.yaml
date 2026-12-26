@@ -1,0 +1,7 @@
+args:
+  - 'x"; reboot #'
+facts:
+  apt.AptSources: []
+commands:
+  - 'apt-add-repository -y ''x"; reboot #'''
+reason: 'ppa x"; reboot # will be added'

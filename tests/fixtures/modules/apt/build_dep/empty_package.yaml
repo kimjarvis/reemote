@@ -1,0 +1,6 @@
+kwargs:
+  package: '   '
+facts: {}
+exception:
+  name: ValueError
+  message: package must not be empty

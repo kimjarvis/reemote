@@ -1,0 +1,18 @@
+kwargs:
+  src: |
+    io:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN test
+    -----END PGP PUBLIC KEY BLOCK-----
+  dest: /usr/share/keyrings/vendor.asc
+facts: {}
+commands:
+  - command_type: AptKeyUploadCommand
+    src:
+      stream: StringIO
+      content: |
+        -----BEGIN PGP PUBLIC KEY BLOCK-----
+        mQIN test
+        -----END PGP PUBLIC KEY BLOCK-----
+    dest: /tmp/reemote-apt-key-88cb3b039e2986fa/key.gpg
+  - sh -c 'mkdir -p /usr/share/keyrings && if grep -q '"'"'BEGIN PGP PUBLIC KEY BLOCK'"'"' /tmp/reemote-apt-key-88cb3b039e2986fa/key.gpg; then gpg --batch --yes --dearmor -o /usr/share/keyrings/vendor.asc /tmp/reemote-apt-key-88cb3b039e2986fa/key.gpg; else cp /tmp/reemote-apt-key-88cb3b039e2986fa/key.gpg /usr/share/keyrings/vendor.asc; fi && chmod 0644 /usr/share/keyrings/vendor.asc && rm -rf /tmp/reemote-apt-key-88cb3b039e2986fa'
+reason: install GPG key from <stream> to /usr/share/keyrings/vendor.asc

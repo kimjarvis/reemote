@@ -1,0 +1,31 @@
+arg: nginx
+command: LC_ALL=C apt-cache policy nginx
+output: |
+  nginx:
+    Installed: 1.24.0-2ubuntu7.1
+    Candidate: 1.24.0-2ubuntu7.3
+    Version table:
+       1.24.0-2ubuntu7.3 500
+          500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+   *** 1.24.0-2ubuntu7.1 500
+          500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+          100 /var/lib/dpkg/status
+       1.24.0-2ubuntu7 500
+          500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+fact:
+  installed: 1.24.0-2ubuntu7.1
+  candidate: 1.24.0-2ubuntu7.3
+  versions:
+    - version: 1.24.0-2ubuntu7.3
+      priority: 500
+      origins:
+        - http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+    - version: 1.24.0-2ubuntu7.1
+      priority: 500
+      origins:
+        - http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+        - /var/lib/dpkg/status
+    - version: 1.24.0-2ubuntu7
+      priority: 500
+      origins:
+        - http://archive.ubuntu.com/ubuntu noble/main amd64 Packages

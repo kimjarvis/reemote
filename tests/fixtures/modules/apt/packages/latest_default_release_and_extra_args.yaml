@@ -1,0 +1,20 @@
+args:
+  - - git
+    - another
+kwargs:
+  latest: true
+  default_release: bookworm
+  extra_install_args: --extra-install-arg
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - '1.0'
+  apt.AptUpgradable:
+    - name: git
+      installed: '1.0'
+      candidate: '2.0'
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -t bookworm --extra-install-arg another
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -t bookworm git
+reason: 1 package(s) to install; 1 package(s) to upgrade (git -> 2.0)

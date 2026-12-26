@@ -1,0 +1,13 @@
+args:
+  - deb http://archive.canonical.com/ubuntu hardy partner
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://archive.canonical.com/ubuntu
+      distribution: hardy
+      components:
+        - partner
+      options: {}
+      filename: /etc/apt/sources.list
+commands: []
+reason: apt repo "deb http://archive.canonical.com/ubuntu hardy partner" exists

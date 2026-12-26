@@ -1,0 +1,5 @@
+arg: /etc/apt/sources.list
+command: test -e /etc/apt/sources.list && { printf '#reemote-sourcesfile\n'; cat -- /etc/apt/sources.list; }
+output: |
+  deb http://archive.ubuntu.com/ubuntu noble main
+fact: null

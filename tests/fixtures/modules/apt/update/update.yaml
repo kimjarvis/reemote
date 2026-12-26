@@ -1,0 +1,6 @@
+kwargs:
+  wait_for_lock: false
+facts: {}
+commands:
+  - apt-get update
+reason: apt update

@@ -1,0 +1,13 @@
+kwargs:
+  wait_for_lock: true
+facts:
+  apt.AptAutoremovable:
+    - name: libllvm17t64
+      versions:
+        - 1:17.0.6-9ubuntu1
+    - name: linux-headers-6.8.0-45
+      versions:
+        - 6.8.0-45.45
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" autoremove
+reason: 'autoremovable packages will be removed: libllvm17t64, linux-headers-6.8.0-45'

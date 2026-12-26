@@ -1,0 +1,15 @@
+args:
+  - /tmp/something.deb
+kwargs:
+  update_cache: true
+facts:
+  apt.DebPackage:
+    package=/tmp/something.deb:
+      name: test
+      version: '0'
+  apt.AptPackages:
+    - name: test
+      versions:
+        - '0'
+commands: []
+reason: deb /tmp/something.deb is installed

@@ -1,0 +1,6 @@
+command: LC_ALL=C apt-get --simulate autoclean
+output: |
+  NOTE: This is only a simulation!
+  Del hello 2.10-3 [52.1 kB]
+  Del libfoo:amd64 1:1.2-4 [310 kB]
+fact: true

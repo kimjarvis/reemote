@@ -1,0 +1,17 @@
+args:
+  - - git
+    - python-pip
+    - another
+kwargs:
+  present: false
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - ''
+    - name: python-pip
+      versions:
+        - ''
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" remove git python-pip
+reason: 2 package(s) to remove

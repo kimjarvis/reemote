@@ -1,0 +1,8 @@
+args:
+  - git
+facts:
+  apt.AptPackages:
+    - name: git
+      versions: []
+commands: []
+reason: all packages present

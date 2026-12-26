@@ -1,0 +1,10 @@
+args:
+  - ppa:deadsnakes/ppa
+kwargs:
+  _sudo: true
+facts:
+  apt.AptSources: []
+elevated: true
+commands:
+  - sudo apt-add-repository -y ppa:deadsnakes/ppa
+reason: ppa ppa:deadsnakes/ppa will be added

@@ -1,0 +1,3 @@
+command: for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; printf "#reemote-aptsource %s\n" "$f"; cat "$f"; echo; done
+output: ''
+fact: []

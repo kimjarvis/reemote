@@ -1,0 +1,11 @@
+args:
+  - ppa:deadsnakes/ppa
+kwargs:
+  update_cache: true
+  cache_valid_time: 3600
+facts:
+  apt.AptSources: []
+commands:
+  - apt-add-repository -y ppa:deadsnakes/ppa
+  - apt-get update
+reason: ppa ppa:deadsnakes/ppa will be added; apt update

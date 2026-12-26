@@ -1,0 +1,40 @@
+args:
+  - deb http://archive.canonical.com/ubuntu hardy partner
+kwargs:
+  present: false
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://example.com/stable
+      distribution: stable
+      components:
+        - main
+      options: {}
+      filename: /etc/apt/sources.list.d/kept.list
+    - type: deb
+      url: http://archive.canonical.com/ubuntu
+      distribution: hardy
+      components: &id001
+        - partner
+      options: &id002 {}
+      filename: /etc/apt/sources.list.d/kept.list
+    - type: deb
+      url: http://archive.canonical.com/ubuntu
+      distribution: hardy
+      components: *id001
+      options: *id002
+      filename: /etc/apt/sources.list.d/dropped.list
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list.d/kept.list: |
+      deb http://example.com/stable stable main
+      deb http://archive.canonical.com/ubuntu hardy partner
+    path=/etc/apt/sources.list.d/dropped.list: |
+      deb http://archive.canonical.com/ubuntu hardy partner
+commands:
+  - command_type: AptRepoUploadCommand
+    content: |
+      deb http://example.com/stable stable main
+    dest: /tmp/reemote-apt-repo-5a8af1e339737e2e/repo
+  - sh -c 'mkdir -p /etc/apt/sources.list.d && cp /tmp/reemote-apt-repo-5a8af1e339737e2e/repo /etc/apt/sources.list.d/kept.list && chmod 0644 /etc/apt/sources.list.d/kept.list && rm -rf /tmp/reemote-apt-repo-5a8af1e339737e2e'
+  - rm -f /etc/apt/sources.list.d/dropped.list
+reason: apt repo "deb http://archive.canonical.com/ubuntu hardy partner" present, will be removed from /etc/apt/sources.list.d/kept.list, /etc/apt/sources.list.d/dropped.list; unlinking emptied /etc/apt/sources.list.d/dropped.list

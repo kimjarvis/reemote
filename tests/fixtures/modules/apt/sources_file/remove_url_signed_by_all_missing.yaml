@@ -1,0 +1,11 @@
+kwargs:
+  filename: docker
+  present: false
+  signed_by: https://example.com/key.asc
+facts:
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list.d/docker.sources: null
+    path=/etc/apt/keyrings/docker.asc: null
+    path=/etc/apt/keyrings/docker.gpg: null
+commands: []
+reason: apt sources file "/etc/apt/sources.list.d/docker.sources" already absent

@@ -1,0 +1,11 @@
+command: apt-mark showhold
+output: "  linux-image-generic  \n\ndocker-ce\nlinux-image-generic\n\t\nlibc6:i386\nlinux-headers-generic\n"
+fact:
+  - name: docker-ce
+    versions: []
+  - name: libc6:i386
+    versions: []
+  - name: linux-headers-generic
+    versions: []
+  - name: linux-image-generic
+    versions: []

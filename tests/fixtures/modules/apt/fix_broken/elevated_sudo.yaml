@@ -1,0 +1,9 @@
+kwargs:
+  _sudo: true
+facts:
+  apt.AptBrokenPackages: []
+  apt.AptBrokenDependencies: true
+elevated: true
+commands:
+  - sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -f
+reason: apt repair needed (broken dependencies)

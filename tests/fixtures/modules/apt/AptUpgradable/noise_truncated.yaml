@@ -1,0 +1,11 @@
+command: apt list --upgradable 2>/dev/null
+output: |
+  Listing... Done
+
+  adduser/noble,now 3.137ubuntu1 all [installed,automatic]
+  vim/noble-updates 2:9.1.0016-1ubuntu7.6 amd64 [upgradable from: 2:9.1.0016-1ubuntu7.4]
+  broken/noble-updates 1.0 amd64 [upgradable from:
+fact:
+  - name: vim
+    installed: 2:9.1.0016-1ubuntu7.4
+    candidate: 2:9.1.0016-1ubuntu7.6

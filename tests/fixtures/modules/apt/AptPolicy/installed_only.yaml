@@ -1,0 +1,17 @@
+arg: legacy-tool
+command: LC_ALL=C apt-cache policy legacy-tool
+output: |
+  legacy-tool:
+    Installed: 2:1.0-3
+    Candidate: 2:1.0-3
+    Version table:
+   *** 2:1.0-3 100
+          100 /var/lib/dpkg/status
+fact:
+  installed: 2:1.0-3
+  candidate: 2:1.0-3
+  versions:
+    - version: 2:1.0-3
+      priority: 100
+      origins:
+        - /var/lib/dpkg/status

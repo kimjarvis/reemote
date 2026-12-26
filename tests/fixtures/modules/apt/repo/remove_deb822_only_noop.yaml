@@ -1,0 +1,21 @@
+args:
+  - deb http://archive.canonical.com/ubuntu hardy partner
+kwargs:
+  present: false
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://archive.canonical.com/ubuntu
+      distribution: hardy
+      components:
+        - partner
+      options: {}
+      filename: /etc/apt/sources.list.d/docker.sources
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list.d/docker.sources: |
+      Types: deb
+      URIs: http://archive.canonical.com/ubuntu
+      Suites: hardy
+      Components: partner
+commands: []
+reason: apt repo "deb http://archive.canonical.com/ubuntu hardy partner" is configured in /etc/apt/sources.list.d/docker.sources, not as a removable source line

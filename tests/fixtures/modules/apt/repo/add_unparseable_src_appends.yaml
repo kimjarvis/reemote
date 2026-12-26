@@ -1,0 +1,13 @@
+args:
+  - '# custom comment line'
+facts:
+  apt.AptSources: []
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list: null
+commands:
+  - command_type: AptRepoUploadCommand
+    content: |
+      # custom comment line
+    dest: /tmp/reemote-apt-repo-84060ba35e141d08/repo
+  - sh -c 'mkdir -p /etc/apt && cp /tmp/reemote-apt-repo-84060ba35e141d08/repo /etc/apt/sources.list && chmod 0644 /etc/apt/sources.list && rm -rf /tmp/reemote-apt-repo-84060ba35e141d08'
+reason: apt repo "# custom comment line" missing, will be added to /etc/apt/sources.list

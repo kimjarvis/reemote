@@ -1,0 +1,13 @@
+kwargs:
+  package: hello; echo unsafe
+  wait_for_lock: 15
+facts:
+  apt.SimulateOperationWillChange:
+    command=build-dep 'hello; echo unsafe':
+      upgraded: 0
+      newly_installed: 1
+      removed: 0
+      not_upgraded: 0
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=15 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" build-dep 'hello; echo unsafe'
+reason: build dependencies will change packages (0 upgraded, 1 newly installed, 0 to remove)

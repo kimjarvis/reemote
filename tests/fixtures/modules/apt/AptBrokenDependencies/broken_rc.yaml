@@ -1,0 +1,5 @@
+command: LC_ALL=C apt-get -s check 2>&1; printf '\n__REEMOTE_APT_CHECK_RC__:%s\n' "$?"
+output: |
+  Reading package lists...
+  __REEMOTE_APT_CHECK_RC__:1
+fact: true

@@ -1,0 +1,9 @@
+args:
+  - - nodejs=16.*
+facts:
+  apt.AptPackages:
+    - name: nodejs
+      versions:
+        - 16.20.2-1nodesource1
+commands: []
+reason: all packages present

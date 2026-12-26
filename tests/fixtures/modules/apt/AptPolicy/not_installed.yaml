@@ -1,0 +1,17 @@
+arg: htop
+command: LC_ALL=C apt-cache policy htop
+output: |
+  htop:
+    Installed: (none)
+    Candidate: 3.2.2-2
+    Version table:
+       3.2.2-2 500
+          500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+fact:
+  installed: null
+  candidate: 3.2.2-2
+  versions:
+    - version: 3.2.2-2
+      priority: 500
+      origins:
+        - http://archive.ubuntu.com/ubuntu noble/main amd64 Packages

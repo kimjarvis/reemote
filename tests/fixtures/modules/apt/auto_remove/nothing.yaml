@@ -1,0 +1,4 @@
+facts:
+  apt.AptAutoremovable: []
+commands: []
+reason: no autoremovable packages

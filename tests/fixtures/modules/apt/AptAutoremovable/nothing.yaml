@@ -1,0 +1,7 @@
+command: apt-get --just-print autoremove 2>/dev/null
+output: |
+  Reading package lists... Done
+  Building dependency tree... Done
+  Reading state information... Done
+  0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+fact: []

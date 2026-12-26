@@ -1,0 +1,38 @@
+kwargs:
+  filename: debian
+  types:
+    - deb
+    - deb-src
+  uris:
+    - http://deb.debian.org/debian
+  suites:
+    - bookworm
+    - bookworm-updates
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://deb.debian.org/debian
+      distribution: bookworm
+      components: []
+      options: {}
+      filename: /etc/apt/sources.list.d/debian.sources
+    - type: deb
+      url: http://deb.debian.org/debian
+      distribution: bookworm-updates
+      components: []
+      options: {}
+      filename: /etc/apt/sources.list.d/debian.sources
+    - type: deb-src
+      url: http://deb.debian.org/debian
+      distribution: bookworm
+      components: []
+      options: {}
+      filename: /etc/apt/sources.list.d/debian.sources
+    - type: deb-src
+      url: http://deb.debian.org/debian
+      distribution: bookworm-updates
+      components: []
+      options: {}
+      filename: /etc/apt/sources.list.d/debian.sources
+commands: []
+reason: apt sources file "/etc/apt/sources.list.d/debian.sources" is already configured

@@ -1,0 +1,16 @@
+args:
+  - ppa:deadsnakes/ppa
+kwargs:
+  present: false
+facts:
+  apt.AptSources:
+    - type: deb
+      url: https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu
+      distribution: noble
+      components:
+        - main
+      options: {}
+      filename: /etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-noble.list
+commands:
+  - apt-add-repository -y --remove ppa:deadsnakes/ppa
+reason: ppa ppa:deadsnakes/ppa will be removed

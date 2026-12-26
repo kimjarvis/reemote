@@ -1,0 +1,20 @@
+args:
+  - /tmp/something.deb
+kwargs:
+  update_cache: true
+  cache_valid_time: 3600
+facts:
+  apt.DebPackage:
+    package=/tmp/something.deb:
+      name: test
+      version: '0'
+  apt.AptPackages:
+    - name: test
+      versions:
+        - '1'
+commands:
+  - dpkg --force-confdef --force-confold -i /tmp/something.deb 2> /dev/null || true
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -f
+  - dpkg --force-confdef --force-confold -i /tmp/something.deb
+  - apt-get update
+reason: deb /tmp/something.deb not installed, will install; apt update

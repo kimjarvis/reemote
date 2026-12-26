@@ -1,0 +1,8 @@
+kwargs:
+  filename: docker
+  uris:
+    - https://download.docker.com/linux/debian
+facts: {}
+exception:
+  name: ValueError
+  message: apt.sources_file requires at least one URI and one suite

@@ -1,0 +1,19 @@
+args:
+  - - git
+    - python-pip
+kwargs:
+  present: false
+  purge: true
+  extra_uninstall_args: --extra-arg
+  wait_for_lock: 30
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - ''
+    - name: python-pip
+      versions:
+        - ''
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=30 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" purge --extra-arg git python-pip
+reason: 2 package(s) to remove

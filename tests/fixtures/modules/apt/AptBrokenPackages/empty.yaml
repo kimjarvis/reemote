@@ -1,0 +1,3 @@
+command: dpkg-query -W -f='${binary:Package}\t${Version}\t${Status}\n' 2>/dev/null
+output: ''
+fact: []

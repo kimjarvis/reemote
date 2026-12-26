@@ -1,0 +1,10 @@
+args:
+  - not-a-repo-line
+facts:
+  apt.AptSources: []
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list: |
+      # note
+      not-a-repo-line
+commands: []
+reason: apt repo "not-a-repo-line" is already listed in /etc/apt/sources.list

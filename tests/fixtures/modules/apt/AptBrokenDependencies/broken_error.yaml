@@ -1,0 +1,5 @@
+command: LC_ALL=C apt-get -s check 2>&1; printf '\n__REEMOTE_APT_CHECK_RC__:%s\n' "$?"
+output: |
+  E: Unmet dependencies. Try 'apt --fix-broken install'.
+  __REEMOTE_APT_CHECK_RC__:100
+fact: true

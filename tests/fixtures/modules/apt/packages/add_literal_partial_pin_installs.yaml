@@ -1,0 +1,10 @@
+args:
+  - - nodejs=16
+facts:
+  apt.AptPackages:
+    - name: nodejs
+      versions:
+        - 16.20.2-1nodesource1
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install nodejs=16
+reason: 1 package(s) to install

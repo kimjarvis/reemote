@@ -1,0 +1,11 @@
+args:
+  - - nomad
+    - consul
+    - vault
+facts:
+  apt.AptHeldPackages:
+    - name: consul
+      versions: []
+commands:
+  - apt-mark hold nomad vault
+reason: 2 package(s) to hold

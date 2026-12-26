@@ -1,0 +1,8 @@
+kwargs:
+  package: hello
+facts:
+  apt.SimulateOperationWillChange:
+    command=build-dep hello: null
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" build-dep hello
+reason: build-dependency simulation failed, will run anyway

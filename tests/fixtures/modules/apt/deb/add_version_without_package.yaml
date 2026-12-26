@@ -1,0 +1,8 @@
+args:
+  - /tmp/something.deb
+kwargs:
+  version: '1.0'
+facts: {}
+exception:
+  name: ValueError
+  message: apt.deb's version pins the package named by package=; pass package= too, got version='1.0' with no package

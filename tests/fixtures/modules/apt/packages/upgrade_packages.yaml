@@ -1,0 +1,18 @@
+args:
+  - - git
+    - another
+kwargs:
+  latest: true
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - '1.0'
+  apt.AptUpgradable:
+    - name: git
+      installed: '1.0'
+      candidate: '2.0'
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install another
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install git
+reason: 1 package(s) to install; 1 package(s) to upgrade (git -> 2.0)

@@ -1,0 +1,4 @@
+command: LC_ALL=C apt-get --simulate autoclean
+output:
+  - '  Del indented-noise 1.0 [1 kB]'
+fact: false

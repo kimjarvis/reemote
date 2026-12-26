@@ -1,0 +1,8 @@
+args:
+  - not-a-repo-line
+kwargs:
+  present: false
+facts:
+  apt.AptSources: []
+commands: []
+reason: apt repo "not-a-repo-line" does not exist

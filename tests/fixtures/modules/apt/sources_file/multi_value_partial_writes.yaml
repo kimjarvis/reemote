@@ -1,0 +1,39 @@
+kwargs:
+  filename: debian
+  types:
+    - deb
+    - deb-src
+  uris:
+    - http://deb.debian.org/debian
+  suites:
+    - bookworm
+    - bookworm-updates
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://deb.debian.org/debian
+      distribution: bookworm
+      components: []
+      options: {}
+      filename: /etc/apt/sources.list.d/debian.sources
+    - type: deb
+      url: http://deb.debian.org/debian
+      distribution: bookworm-updates
+      components: []
+      options: {}
+      filename: /etc/apt/sources.list.d/debian.sources
+    - type: deb-src
+      url: http://deb.debian.org/debian
+      distribution: bookworm
+      components: []
+      options: {}
+      filename: /etc/apt/sources.list.d/debian.sources
+commands:
+  - command_type: AptSourcesFileUploadCommand
+    content: |
+      Types: deb deb-src
+      URIs: http://deb.debian.org/debian
+      Suites: bookworm bookworm-updates
+    dest: /tmp/reemote-apt-sources-file-579b978a5c5a04e0/sources
+  - sh -c 'mkdir -p /etc/apt/sources.list.d && cp /tmp/reemote-apt-sources-file-579b978a5c5a04e0/sources /etc/apt/sources.list.d/debian.sources && chmod 0644 /etc/apt/sources.list.d/debian.sources && rm -rf /tmp/reemote-apt-sources-file-579b978a5c5a04e0'
+reason: apt sources file "/etc/apt/sources.list.d/debian.sources" missing or outdated, will be written

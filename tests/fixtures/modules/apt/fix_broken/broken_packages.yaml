@@ -1,0 +1,12 @@
+facts:
+  apt.AptBrokenPackages:
+    - name: libc6:i386
+      version: 2.39-0ubuntu8.4
+      status: install ok half-configured
+    - name: nginx
+      version: 1.24.0-2ubuntu7
+      status: install reinstreq half-installed
+  apt.AptBrokenDependencies: false
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -f
+reason: 'apt repair needed (broken packages: libc6:i386, nginx)'

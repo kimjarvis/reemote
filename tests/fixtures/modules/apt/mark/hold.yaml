@@ -1,0 +1,7 @@
+args:
+  - - nomad
+facts:
+  apt.AptHeldPackages: []
+commands:
+  - apt-mark hold nomad
+reason: 1 package(s) to hold

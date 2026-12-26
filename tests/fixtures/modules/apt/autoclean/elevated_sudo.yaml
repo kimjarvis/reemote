@@ -1,0 +1,8 @@
+kwargs:
+  _sudo: true
+facts:
+  apt.AptAutocleanPending: true
+elevated: true
+commands:
+  - sudo apt-get autoclean
+reason: obsolete cached apt packages will be removed

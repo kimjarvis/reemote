@@ -1,0 +1,6 @@
+arg: /root/tivsm-api64.amd64.deb
+command: test -f /root/tivsm-api64.amd64.deb && case /root/tivsm-api64.amd64.deb in *.deb) dpkg -I /root/tivsm-api64.amd64.deb ;; *) dpkg -s /root/tivsm-api64.amd64.deb 2>/dev/null || true ;; esac || dpkg -s /root/tivsm-api64.amd64.deb 2>/dev/null || true
+output: " new Debian package, version 2.0.\n size 73275616 bytes: control archive=1079 bytes.\n     123 bytes,     5 lines      changelog\n       2 bytes,     1 lines      compat\n     336 bytes,     9 lines      control\n     147 bytes,     4 lines      copyright\n      14 bytes,     1 lines      install\n     237 bytes,    10 lines   *  postinst             #!/bin/sh\n     377 bytes,    20 lines   *  prerm                #!/bin/sh\n     156 bytes,    11 lines   *  rules                #!/usr/bin/make\n Version:\t\t8.1.21-0\n Maintainer:\t\tIBM\n Section:\t\tUtilities/Archiving\n Homepage:\t\thttp://www.ibm.com/software/tivoli/products/storage-mgr/\n Package:\t\ttivsm-api64\n Architecture:\t\tamd64\n Description:\t\tThis is the IBM Storage Protect Linux API\n Pre-Depends:\t\tgskcrypt64 (>= 8.0-55.31),\n                                   gskssl64   (>= 8.0-55.31)\n"
+fact:
+  name: tivsm-api64
+  version: 8.1.21-0

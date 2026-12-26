@@ -1,0 +1,9 @@
+kwargs:
+  filename: docker
+  present: false
+facts:
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list.d/docker.sources: ''
+commands:
+  - rm -f /etc/apt/sources.list.d/docker.sources
+reason: apt sources file "/etc/apt/sources.list.d/docker.sources" will be removed

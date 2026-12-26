@@ -1,0 +1,13 @@
+args:
+  - - git
+kwargs:
+  update: true
+  cache_valid_time: 3600
+facts:
+  apt.AptUpdateStamp: datetime:2024-01-01T00:00:00
+  apt.AptPackages: []
+time: '2025-01-01T00:00:00'
+commands:
+  - apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install git
+reason: apt update; 1 package(s) to install

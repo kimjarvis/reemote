@@ -1,0 +1,5 @@
+command: apt-get --just-print autoremove 2>/dev/null
+output: |
+  The following packages will be REMOVED:
+    libllvm17t64 linux-headers-6.8.0-45
+fact: []

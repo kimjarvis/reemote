@@ -1,0 +1,10 @@
+kwargs:
+  src: |
+    io:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN test
+    -----END PGP PUBLIC KEY BLOCK-----
+  dest: ''
+facts: {}
+exception:
+  name: ValueError
+  message: apt.key requires a non-empty dest keyring filename or path

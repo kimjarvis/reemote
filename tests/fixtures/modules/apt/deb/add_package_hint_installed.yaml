@@ -1,0 +1,13 @@
+args:
+  - /tmp/something.deb
+kwargs:
+  package: test
+facts:
+  apt.DebPackage:
+    package=/tmp/something.deb: null
+  apt.AptPackages:
+    - name: test
+      versions:
+        - '1.0'
+commands: []
+reason: deb test is installed (staged file /tmp/something.deb absent)

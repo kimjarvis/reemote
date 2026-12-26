@@ -1,0 +1,21 @@
+command: apt-get --just-print autoremove 2>/dev/null
+output: |
+  Reading package lists... Done
+  Building dependency tree... Done
+  Reading state information... Done
+  The following packages will be REMOVED:
+    libllvm17t64 linux-headers-6.8.0-45 linux-headers-6.8.0-45-generic
+  0 upgraded, 0 newly installed, 3 to remove and 12 not upgraded.
+  Remv linux-headers-6.8.0-45-generic [6.8.0-45.45]
+  Remv linux-headers-6.8.0-45 [6.8.0-45.45]
+  Remv libllvm17t64 [1:17.0.6-9ubuntu1]
+fact:
+  - name: libllvm17t64
+    versions:
+      - 1:17.0.6-9ubuntu1
+  - name: linux-headers-6.8.0-45
+    versions:
+      - 6.8.0-45.45
+  - name: linux-headers-6.8.0-45-generic
+    versions:
+      - 6.8.0-45.45

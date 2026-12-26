@@ -1,0 +1,9 @@
+kwargs:
+  package: hello
+  update_cache: true
+  wait_for_lock: true
+facts: {}
+commands:
+  - apt-get -o DPkg::Lock::Timeout=60 update
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" build-dep hello
+reason: apt update; build dependencies will be installed after index refresh

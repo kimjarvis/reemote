@@ -1,0 +1,17 @@
+args:
+  - |
+    io:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN test
+    -----END PGP PUBLIC KEY BLOCK-----
+  - docker.gpg
+kwargs:
+  keyid: '0xC0B21F32'
+facts:
+  apt.AptKeys:
+    - id: 3B4FE6ACC0B21F32
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: 790BC7277767219C42C86F933B4FE6ACC0B21F32
+commands: []
+reason: GPG key C0B21F32 already in an apt keyring

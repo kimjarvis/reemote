@@ -1,0 +1,12 @@
+command: dpkg-query -W -f='${binary:Package}\t${Version}\t${Status}\n' 2>/dev/null
+output: "bash\t5.2.21-2ubuntu4\tinstall ok installed\nlibc6:i386\t2.39-0ubuntu8\tinstall ok half-configured\nnginx\t1.24.0-2ubuntu7\tinstall reinstreq half-installed\nold-package\t1.0\tdeinstall ok config-files\nvirtual-package\t\tunknown ok not-installed\ntriggered\t1.0\tinstall ok triggers-pending\nnoise\n"
+fact:
+  - name: libc6:i386
+    version: 2.39-0ubuntu8
+    status: install ok half-configured
+  - name: nginx
+    version: 1.24.0-2ubuntu7
+    status: install reinstreq half-installed
+  - name: triggered
+    version: '1.0'
+    status: install ok triggers-pending

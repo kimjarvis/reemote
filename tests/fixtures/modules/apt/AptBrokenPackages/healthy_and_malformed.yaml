@@ -1,0 +1,8 @@
+command: dpkg-query -W -f='${binary:Package}\t${Version}\t${Status}\n' 2>/dev/null
+output:
+  - "bash\t5.2\tinstall ok installed"
+  - "old\t1.0\tdeinstall ok config-files"
+  - "unknown\t\tunknown ok not-installed"
+  - "broken\t1.0\tinstall ok"
+  - noise
+fact: []

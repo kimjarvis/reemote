@@ -1,0 +1,27 @@
+command: apt list --installed 2>/dev/null
+output:
+  - Listing...
+  - ''
+  - 'WARNING: apt does not have a stable CLI interface.'
+  - 'htop/jammy 3.0.5-7build2 amd64 [upgradable from: 3.0.4-1]'
+  - adduser/jammy,jammy,now 3.118ubuntu5 all [installed,automatic]
+  - docker-ce/jammy,now 5:24.0.7-1~ubuntu.22.04~jammy amd64 [installed]
+  - htop/jammy 3.0.5-7build2 amd64 [installed,automatic]
+  - libc6:i386/jammy,now 2.35-0ubuntu3.4 i386 [installed,automatic]
+  - nginx/jammy,now 1:1.18.0-6ubuntu14.4 amd64 [installed,automatic]
+fact:
+  - name: adduser
+    versions:
+      - 3.118ubuntu5
+  - name: docker-ce
+    versions:
+      - 5:24.0.7-1~ubuntu.22.04~jammy
+  - name: htop
+    versions:
+      - 3.0.5-7build2
+  - name: libc6:i386
+    versions:
+      - 2.35-0ubuntu3.4
+  - name: nginx
+    versions:
+      - 1:1.18.0-6ubuntu14.4

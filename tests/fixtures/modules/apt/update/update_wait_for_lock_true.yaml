@@ -1,0 +1,6 @@
+kwargs:
+  wait_for_lock: true
+facts: {}
+commands:
+  - apt-get -o DPkg::Lock::Timeout=60 update
+reason: apt update

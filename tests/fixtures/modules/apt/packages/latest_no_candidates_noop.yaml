@@ -1,0 +1,12 @@
+args:
+  - - git
+kwargs:
+  latest: true
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - '1.0'
+  apt.AptUpgradable: []
+commands: []
+reason: all packages present

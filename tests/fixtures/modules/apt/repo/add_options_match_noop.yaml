@@ -1,0 +1,15 @@
+args:
+  - deb [arch=amd64] http://example.com/apt stable main
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://example.com/apt
+      distribution: stable
+      components:
+        - main
+      options:
+        arch:
+          - amd64
+      filename: /etc/apt/sources.list.d/example.list
+commands: []
+reason: apt repo "deb [arch=amd64] http://example.com/apt stable main" exists

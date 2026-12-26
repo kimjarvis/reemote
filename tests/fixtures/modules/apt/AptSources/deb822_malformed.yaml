@@ -1,0 +1,7 @@
+command: for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; printf "#reemote-aptsource %s\n" "$f"; cat "$f"; echo; done
+output:
+  - '#reemote-aptsource /etc/apt/sources.list.d/bad.sources'
+  - 'Types: deb'
+  - 'URIs: http://deb.debian.org/debian'
+  - ''
+fact: []

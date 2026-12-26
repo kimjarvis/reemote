@@ -1,0 +1,8 @@
+args:
+  - - git
+kwargs:
+  present: false
+facts:
+  apt.AptPackages: []
+commands: []
+reason: no packages to remove

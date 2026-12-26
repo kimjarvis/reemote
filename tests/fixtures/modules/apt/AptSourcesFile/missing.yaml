@@ -1,0 +1,4 @@
+arg: /etc/apt/sources.list.d/missing.sources
+command: test -e /etc/apt/sources.list.d/missing.sources && { printf '#reemote-sourcesfile\n'; cat -- /etc/apt/sources.list.d/missing.sources; }
+output: ''
+fact: null

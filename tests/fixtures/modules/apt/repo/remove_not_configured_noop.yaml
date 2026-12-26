@@ -1,0 +1,8 @@
+args:
+  - deb http://archive.canonical.com/ubuntu hardy partner
+kwargs:
+  present: false
+facts:
+  apt.AptSources: []
+commands: []
+reason: apt repo "deb http://archive.canonical.com/ubuntu hardy partner" does not exist

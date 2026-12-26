@@ -1,0 +1,14 @@
+command: find "/etc/apt/trusted.gpg.d" "/etc/apt/keyrings" "/usr/share/keyrings" -type f \( -name '*.gpg' -o -name '*.kbx' \) 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --list-keys --with-colons --keyring "$1" --no-default-keyring 2>/dev/null || true' _ {} \; ; find "/etc/apt/trusted.gpg.d" "/etc/apt/keyrings" "/usr/share/keyrings" -type f -name '*.asc' 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --with-colons "$1" 2>/dev/null || true' _ {} \;
+output:
+  - KEYRING:/etc/apt/keyrings/mixed.gpg
+  - 'pub:-:4096:1:3B4FE6ACC0B21F32:1336770936:::-:::scSC::::::23::0:'
+  - pub:-:4096:1
+  - pub:-:409
+  - 'pub:-:'
+  - 'pub:'
+  - sub:-:4096:1
+fact:
+  - id: 3B4FE6ACC0B21F32
+    validity: '-'
+    length: 4096
+    subkeys: []

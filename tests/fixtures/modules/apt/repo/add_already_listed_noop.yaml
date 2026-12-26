@@ -1,0 +1,9 @@
+args:
+  - deb http://archive.canonical.com/ubuntu hardy partner
+facts:
+  apt.AptSources: []
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list: |
+      deb http://archive.canonical.com/ubuntu hardy partner
+commands: []
+reason: apt repo "deb http://archive.canonical.com/ubuntu hardy partner" is already listed in /etc/apt/sources.list

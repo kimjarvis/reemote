@@ -1,0 +1,9 @@
+args:
+  - git
+kwargs:
+  allow_downgrades: true
+facts:
+  apt.AptPackages: []
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install --allow-downgrades git
+reason: 1 package(s) to install

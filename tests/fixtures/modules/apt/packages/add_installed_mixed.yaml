@@ -1,0 +1,11 @@
+args:
+  - - git
+    - curl
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - 1:2.39.5-0+deb12u2
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install curl
+reason: 1 package(s) to install

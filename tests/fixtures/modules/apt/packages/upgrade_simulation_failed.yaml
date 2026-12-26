@@ -1,0 +1,8 @@
+kwargs:
+  upgrade: true
+facts:
+  apt.SimulateOperationWillChange:
+    command=upgrade: null
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" upgrade
+reason: upgrade simulation failed, will run anyway

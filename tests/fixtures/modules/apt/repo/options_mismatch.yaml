@@ -1,0 +1,22 @@
+args:
+  - deb [arch=arm64] http://example.com/apt stable main
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://example.com/apt
+      distribution: stable
+      components:
+        - main
+      options:
+        arch:
+          - amd64
+      filename: /etc/apt/sources.list.d/example.list
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list: null
+commands:
+  - command_type: AptRepoUploadCommand
+    content: |
+      deb [arch=arm64] http://example.com/apt stable main
+    dest: /tmp/reemote-apt-repo-84060ba35e141d08/repo
+  - sh -c 'mkdir -p /etc/apt && cp /tmp/reemote-apt-repo-84060ba35e141d08/repo /etc/apt/sources.list && chmod 0644 /etc/apt/sources.list && rm -rf /tmp/reemote-apt-repo-84060ba35e141d08'
+reason: apt repo "deb [arch=arm64] http://example.com/apt stable main" missing, will be added to /etc/apt/sources.list

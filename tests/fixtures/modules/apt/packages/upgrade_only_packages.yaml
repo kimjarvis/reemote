@@ -1,0 +1,16 @@
+args:
+  - - git
+kwargs:
+  upgrade: true
+facts:
+  apt.SimulateOperationWillChange:
+    command=upgrade:
+      upgraded: 3
+      newly_installed: 0
+      removed: 0
+      not_upgraded: 0
+  apt.AptPackages: []
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" upgrade
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install git
+reason: upgrade will change packages (3 upgraded, 0 newly installed, 0 to remove, 0 not upgraded); 1 package(s) to install

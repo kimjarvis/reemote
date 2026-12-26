@@ -1,0 +1,14 @@
+args:
+  - /tmp/something.deb
+kwargs:
+  package: test
+  version: '2.0'
+facts:
+  apt.DebPackage:
+    package=/tmp/something.deb: null
+  apt.AptPackages:
+    - name: test
+      versions:
+        - '1.0'
+commands: []
+reason: deb test not installed and staged file /tmp/something.deb absent, cannot install

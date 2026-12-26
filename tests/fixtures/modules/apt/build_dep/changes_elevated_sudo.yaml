@@ -1,0 +1,14 @@
+kwargs:
+  package: hello
+  _sudo: true
+facts:
+  apt.SimulateOperationWillChange:
+    command=build-dep hello:
+      upgraded: 1
+      newly_installed: 23
+      removed: 0
+      not_upgraded: 2
+elevated: true
+commands:
+  - sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" build-dep hello
+reason: build dependencies will change packages (1 upgraded, 23 newly installed, 0 to remove)

@@ -1,0 +1,13 @@
+args:
+  - git
+kwargs:
+  default_release: bookworm
+  no_recommends: true
+  allow_downgrades: true
+  extra_install_args: --extra
+  wait_for_lock: 30
+facts:
+  apt.AptPackages: []
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=30 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -t bookworm --no-install-recommends --allow-downgrades --extra git
+reason: 1 package(s) to install

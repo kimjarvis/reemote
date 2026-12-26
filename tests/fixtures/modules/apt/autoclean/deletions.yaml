@@ -1,0 +1,5 @@
+facts:
+  apt.AptAutocleanPending: true
+commands:
+  - apt-get autoclean
+reason: obsolete cached apt packages will be removed

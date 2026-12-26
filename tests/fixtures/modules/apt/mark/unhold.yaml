@@ -1,0 +1,12 @@
+args:
+  - - nomad
+    - consul
+kwargs:
+  held: false
+facts:
+  apt.AptHeldPackages:
+    - name: nomad
+      versions: []
+commands:
+  - apt-mark unhold nomad
+reason: 1 package(s) to unhold

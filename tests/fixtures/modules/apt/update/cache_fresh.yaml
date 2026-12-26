@@ -1,0 +1,7 @@
+kwargs:
+  cache_valid_time: 3600
+facts:
+  apt.AptUpdateStamp: datetime:2024-12-31T23:59:00
+time: '2025-01-01T00:00:00'
+commands: []
+reason: apt update skipped, cache is fresh

@@ -1,0 +1,14 @@
+args:
+  - /tmp/something.deb
+kwargs:
+  package: test
+  version: 16.*
+facts:
+  apt.DebPackage:
+    package=/tmp/something.deb: null
+  apt.AptPackages:
+    - name: test
+      versions:
+        - 16.20.2-1nodesource1
+commands: []
+reason: deb test is installed (staged file /tmp/something.deb absent)

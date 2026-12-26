@@ -1,0 +1,16 @@
+args:
+  - - git
+    - python-pip
+    - something=1.0
+    - another=1.1
+facts:
+  apt.AptPackages:
+    - name: something
+      versions:
+        - '0.9'
+    - name: another
+      versions:
+        - '1.1'
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install git python-pip something=1.0
+reason: 3 package(s) to install

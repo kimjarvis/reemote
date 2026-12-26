@@ -1,19 +1,18 @@
 args:
-  - http://somewhere.com/something.deb
+  - /tmp/something.deb
 kwargs:
   wait_for_lock: true
 facts:
-  server.Date: "datetime:2015-01-01T00:00:00"
-  files.File:
-    "path=_tempfile_": ""
-  deb.DebPackage:
-    "package=_tempfile_":
+  apt.DebPackage:
+    package=/tmp/something.deb:
       name: test
-      version: 0
-  deb.DebPackages:
-    test:
-      - "1"
+      version: '0'
+  apt.AptPackages:
+    - name: test
+      versions:
+        - '1'
 commands:
-  - dpkg --force-confdef --force-confold -i _tempfile_ 2> /dev/null || true
+  - dpkg --force-confdef --force-confold -i /tmp/something.deb 2> /dev/null || true
   - DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install -f
-  - dpkg --force-confdef --force-confold -i _tempfile_
+  - dpkg --force-confdef --force-confold -i /tmp/something.deb
+reason: deb /tmp/something.deb not installed, will install

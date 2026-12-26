@@ -1,0 +1,7 @@
+kwargs:
+  _sudo: true
+facts: {}
+elevated: true
+commands:
+  - sudo apt-get clean
+reason: apt clean

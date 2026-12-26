@@ -1,0 +1,8 @@
+args:
+  - ppa:deadsnakes/ppa
+kwargs:
+  present: false
+facts:
+  apt.AptSources: []
+commands: []
+reason: ppa ppa:deadsnakes/ppa does not exist

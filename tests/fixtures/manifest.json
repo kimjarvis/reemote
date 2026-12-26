@@ -42,28 +42,23 @@
       "note": "Reemote-native read-only simulation fact ('apk upgrade [flags] --simulate') returning list[ApkPackageUpgrade] or None on untrusted plan. Fixtures added in Phase 4 expansion."
     },
     "apt.AptHeldPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "apt.AptKeys": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "apt.AptPackageProvides": {
       "status": "disabled",
       "reason": "reemote.modules.apt has no fact class AptPackageProvides"
     },
     "apt.AptPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "apt.AptSources": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "apt.SimulateOperationWillChange": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "cargo.CargoPackages": {
       "status": "disabled",
@@ -705,6 +700,33 @@
     "zfs.Volumes": {
       "status": "disabled",
       "reason": "reemote.modules.zfs has no fact class Volumes"
+    },
+    "apt.AptAutocleanPending": {
+      "status": "enabled"
+    },
+    "apt.AptAutoremovable": {
+      "status": "enabled"
+    },
+    "apt.AptBrokenDependencies": {
+      "status": "enabled"
+    },
+    "apt.AptBrokenPackages": {
+      "status": "enabled"
+    },
+    "apt.AptPolicy": {
+      "status": "enabled"
+    },
+    "apt.AptSourcesFile": {
+      "status": "enabled"
+    },
+    "apt.AptUpdateStamp": {
+      "status": "enabled"
+    },
+    "apt.AptUpgradable": {
+      "status": "enabled"
+    },
+    "apt.DebPackage": {
+      "status": "enabled"
     }
   },
   "operations": {
@@ -748,44 +770,61 @@
       "note": "Reemote-native virtual package group op (apk add -t / apk del) gated by ApkExplicitPackages. Added in Phase 4 expansion."
     },
     "apt.deb": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote contract: URL src and version-without-package raise ValueError; reads apt.DebPackage (arg-keyed) + apt.AptPackages; package/version identity hint, update_cache and wait_for_lock covered."
     },
     "apt.dist_upgrade": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "auto_remove"
+      ],
+      "note": "Reads apt.SimulateOperationWillChange keyed command=dist-upgrade; pyinfra auto_remove kwarg is deliberately split into apt.auto_remove (tested via allowed_dropped_kwargs)."
     },
     "apt.hold": {
       "status": "disabled",
       "reason": "reemote.modules.apt has no operation hold"
     },
     "apt.key": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "keyserver",
+        "present"
+      ],
+      "note": "Rewritten to reemote IO-stream contract: installs from an IO stream to dest (resolved under /etc/apt/keyrings/), keyid gates on apt.AptKeys; pyinfra keyserver/url/present-removal are dropped (keyserver/present via allowed_dropped_kwargs)."
     },
     "apt.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "force",
+        "cache_time"
+      ],
+      "note": "Reads apt.AptPackages (name-based, no provider resolution) and apt.AptUpgradable for latest; cache_valid_time gates apt.AptUpdateStamp. pyinfra force/cache_time kwargs are dropped (tested via allowed_dropped_kwargs)."
     },
     "apt.ppa": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Idempotent on apt.AptSources Launchpad archive URL; update_cache appends apt-get update; unresolvable src always changes."
     },
     "apt.repo": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Spool-and-install rewrite using apt.AptSources provenance and apt.AptSourcesFile content; global removal unlinks emptied .list files."
     },
     "apt.sources_file": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Spool-and-install rewrite; idempotent on apt.AptSources and removal on apt.AptSourcesFile. URL signed_by fetch (monkeypatched) stays in pytests."
     },
     "apt.update": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "cache_time"
+      ],
+      "note": "Reads apt.AptUpdateStamp only when cache_valid_time > 0; bare apt-get update with optional wait_for_lock timeout; pyinfra cache_time kwarg is dropped (tested via allowed_dropped_kwargs)."
     },
     "apt.upgrade": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "auto_remove"
+      ],
+      "note": "Reads apt.SimulateOperationWillChange keyed command=upgrade; pyinfra auto_remove kwarg is deliberately split into apt.auto_remove (tested via allowed_dropped_kwargs)."
     },
     "cargo.packages": {
       "status": "disabled",
@@ -1186,6 +1225,30 @@
     "zfs.volume": {
       "status": "disabled",
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+    },
+    "apt.auto_remove": {
+      "status": "enabled",
+      "note": "Reemote-native op gated by AptAutoremovable."
+    },
+    "apt.autoclean": {
+      "status": "enabled",
+      "note": "Reemote-native op gated by AptAutocleanPending."
+    },
+    "apt.build_dep": {
+      "status": "enabled",
+      "note": "Reemote-native op gated by SimulateOperationWillChange keyed command=build-dep <package>; AptUpdateStamp freshness with update_cache."
+    },
+    "apt.clean": {
+      "status": "enabled",
+      "note": "Reemote-native stateless op (apt-get clean)."
+    },
+    "apt.fix_broken": {
+      "status": "enabled",
+      "note": "Reemote-native op gated by AptBrokenPackages + AptBrokenDependencies."
+    },
+    "apt.mark": {
+      "status": "enabled",
+      "note": "Reemote-native op gated by AptHeldPackages."
     }
   }
 }

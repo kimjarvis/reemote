@@ -1,0 +1,4 @@
+arg: no-such-package
+command: LC_ALL=C apt-cache policy no-such-package
+output: ''
+fact: null

@@ -1,0 +1,8 @@
+command: apt list --upgradable 2>/dev/null
+output: |
+  vim/noble-updates 2:9.1.0016-1ubuntu7.5 amd64 [upgradable from: 2:9.1.0016-1ubuntu7.4]
+  vim/noble-security 2:9.1.0016-1ubuntu7.6 amd64 [upgradable from: 2:9.1.0016-1ubuntu7.4]
+fact:
+  - name: vim
+    installed: 2:9.1.0016-1ubuntu7.4
+    candidate: 2:9.1.0016-1ubuntu7.6

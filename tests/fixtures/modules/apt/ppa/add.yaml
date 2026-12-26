@@ -1,0 +1,7 @@
+args:
+  - ppa:some-repo
+facts:
+  apt.AptSources: []
+commands:
+  - apt-add-repository -y ppa:some-repo
+reason: ppa ppa:some-repo will be added

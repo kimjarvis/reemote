@@ -1,0 +1,31 @@
+args:
+  - deb http://archive.canonical.com/ubuntu hardy partner
+kwargs:
+  present: false
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://example.com/stable
+      distribution: stable
+      components:
+        - main
+      options: {}
+      filename: /etc/apt/sources.list.d/whatever.list
+    - type: deb
+      url: http://archive.canonical.com/ubuntu
+      distribution: hardy
+      components:
+        - partner
+      options: {}
+      filename: /etc/apt/sources.list.d/whatever.list
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list.d/whatever.list: |
+      deb http://example.com/stable stable main
+      deb http://archive.canonical.com/ubuntu hardy partner
+commands:
+  - command_type: AptRepoUploadCommand
+    content: |
+      deb http://example.com/stable stable main
+    dest: /tmp/reemote-apt-repo-fa971b059dad2c11/repo
+  - sh -c 'mkdir -p /etc/apt/sources.list.d && cp /tmp/reemote-apt-repo-fa971b059dad2c11/repo /etc/apt/sources.list.d/whatever.list && chmod 0644 /etc/apt/sources.list.d/whatever.list && rm -rf /tmp/reemote-apt-repo-fa971b059dad2c11'
+reason: apt repo "deb http://archive.canonical.com/ubuntu hardy partner" present, will be removed from /etc/apt/sources.list.d/whatever.list

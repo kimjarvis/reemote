@@ -1,0 +1,17 @@
+args:
+  - |
+    io:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN test
+    -----END PGP PUBLIC KEY BLOCK-----
+  - docker.gpg
+kwargs:
+  keyid: 8D81803C0EBFCD88
+facts:
+  apt.AptKeys:
+    - id: 8D81803C0EBFCD88
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+commands: []
+reason: GPG key 8D81803C0EBFCD88 already in an apt keyring

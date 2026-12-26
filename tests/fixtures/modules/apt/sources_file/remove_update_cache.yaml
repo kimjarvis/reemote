@@ -1,0 +1,12 @@
+kwargs:
+  filename: docker
+  present: false
+  update_cache: true
+facts:
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list.d/docker.sources: |
+      Types: deb
+commands:
+  - rm -f /etc/apt/sources.list.d/docker.sources
+  - apt-get update
+reason: apt sources file "/etc/apt/sources.list.d/docker.sources" will be removed; apt update

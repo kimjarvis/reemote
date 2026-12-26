@@ -1,0 +1,11 @@
+kwargs:
+  packages: git
+  present: false
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - ''
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" remove git
+reason: 1 package(s) to remove

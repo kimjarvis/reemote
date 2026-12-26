@@ -1,0 +1,47 @@
+command: for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; printf "#reemote-aptsource %s\n" "$f"; cat "$f"; echo; done
+output:
+  - '#reemote-aptsource /etc/apt/sources.list.d/test.sources'
+  - 'Types: deb deb-src'
+  - 'URIs: http://deb.debian.org/debian'
+  - 'Suites: bookworm'
+  - 'Components: main contrib'
+  - 'Architectures: amd64'
+  - 'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg'
+  - ''
+  - 'Types: deb'
+  - 'URIs: https://packages.microsoft.com/repos/code'
+  - 'Suites: stable'
+  - 'Components: main'
+  - ''
+fact:
+  - type: deb
+    url: http://deb.debian.org/debian
+    distribution: bookworm
+    components:
+      - main
+      - contrib
+    options:
+      arch:
+        - amd64
+      signed-by:
+        - /usr/share/keyrings/debian-archive-keyring.gpg
+    filename: /etc/apt/sources.list.d/test.sources
+  - type: deb-src
+    url: http://deb.debian.org/debian
+    distribution: bookworm
+    components:
+      - main
+      - contrib
+    options:
+      arch:
+        - amd64
+      signed-by:
+        - /usr/share/keyrings/debian-archive-keyring.gpg
+    filename: /etc/apt/sources.list.d/test.sources
+  - type: deb
+    url: https://packages.microsoft.com/repos/code
+    distribution: stable
+    components:
+      - main
+    options: {}
+    filename: /etc/apt/sources.list.d/test.sources

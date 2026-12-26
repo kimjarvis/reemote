@@ -1,0 +1,11 @@
+args:
+  - - something=1.0
+kwargs:
+  present: false
+facts:
+  apt.AptPackages:
+    - name: something
+      versions:
+        - '0.9'
+commands: []
+reason: no packages to remove

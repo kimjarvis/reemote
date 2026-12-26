@@ -1,0 +1,5 @@
+facts:
+  apt.AptBrokenPackages: []
+  apt.AptBrokenDependencies: false
+commands: []
+reason: no broken packages or dependencies

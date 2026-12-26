@@ -1,0 +1,23 @@
+args:
+  - - vim
+    - git
+kwargs:
+  latest: true
+facts:
+  apt.AptPackages:
+    - name: vim
+      versions:
+        - 2:9.1-1
+    - name: git
+      versions:
+        - '1.0'
+  apt.AptUpgradable:
+    - name: git
+      installed: '1.0'
+      candidate: '2.0'
+    - name: vim
+      installed: 2:9.1-1
+      candidate: 2:9.1-2
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install vim git
+reason: 2 package(s) to upgrade (vim -> 2:9.1-2, git -> 2.0)

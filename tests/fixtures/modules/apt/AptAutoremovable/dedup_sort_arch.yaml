@@ -1,0 +1,16 @@
+command: apt-get --just-print autoremove 2>/dev/null
+output: |
+  Remv linux-image-generic [6.8.0-45.45]
+  Remv libc6:i386 [2.39-0ubuntu8.3]
+  Remv docker-ce [5:24.0.7-1~ubuntu.22.04~jammy]
+  Remv linux-image-generic [6.8.0-45.45]
+fact:
+  - name: docker-ce
+    versions:
+      - 5:24.0.7-1~ubuntu.22.04~jammy
+  - name: libc6:i386
+    versions:
+      - 2.39-0ubuntu8.3
+  - name: linux-image-generic
+    versions:
+      - 6.8.0-45.45

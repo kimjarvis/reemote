@@ -1,0 +1,6 @@
+arg: upgrade
+command: LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" upgrade --dry-run
+output:
+  - Reading package lists... Done
+  - Building dependency tree... Done
+fact: null

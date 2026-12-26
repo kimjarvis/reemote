@@ -1,0 +1,6 @@
+command: LC_ALL=C apt-get --simulate autoclean
+output:
+  - 'NOTE: This is only a simulation!'
+  - ''
+  - 'Del '
+fact: false

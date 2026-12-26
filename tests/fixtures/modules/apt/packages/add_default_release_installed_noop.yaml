@@ -1,0 +1,11 @@
+args:
+  - git
+kwargs:
+  default_release: bookworm
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - '1.0'
+commands: []
+reason: all packages present

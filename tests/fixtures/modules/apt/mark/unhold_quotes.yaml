@@ -1,0 +1,11 @@
+args:
+  - - nomad; rm -rf /
+kwargs:
+  held: false
+facts:
+  apt.AptHeldPackages:
+    - name: nomad; rm -rf /
+      versions: []
+commands:
+  - apt-mark unhold 'nomad; rm -rf /'
+reason: 1 package(s) to unhold

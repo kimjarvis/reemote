@@ -1,0 +1,4 @@
+arg: strange; rm -rf /
+command: LC_ALL=C apt-cache policy 'strange; rm -rf /'
+output: ''
+fact: null

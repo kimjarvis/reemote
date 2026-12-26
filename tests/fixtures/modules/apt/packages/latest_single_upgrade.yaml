@@ -1,0 +1,17 @@
+args:
+  - - curl
+kwargs:
+  latest: true
+  extra_install_args: --extra
+facts:
+  apt.AptPackages:
+    - name: curl
+      versions:
+        - 8.5.0
+  apt.AptUpgradable:
+    - name: curl
+      installed: 8.5.0
+      candidate: 8.10.0
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install curl
+reason: 1 package(s) to upgrade (curl -> 8.10.0)

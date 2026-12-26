@@ -1,0 +1,12 @@
+kwargs:
+  src: bytesio:binary-key-bytes
+  dest: docker.gpg
+facts: {}
+commands:
+  - command_type: AptKeyUploadCommand
+    src:
+      stream: BytesIO
+      content: binary-key-bytes
+    dest: /tmp/reemote-apt-key-04402fc1d956c1b3/key.gpg
+  - sh -c 'mkdir -p /etc/apt/keyrings && if grep -q '"'"'BEGIN PGP PUBLIC KEY BLOCK'"'"' /tmp/reemote-apt-key-04402fc1d956c1b3/key.gpg; then gpg --batch --yes --dearmor -o /etc/apt/keyrings/docker.gpg /tmp/reemote-apt-key-04402fc1d956c1b3/key.gpg; else cp /tmp/reemote-apt-key-04402fc1d956c1b3/key.gpg /etc/apt/keyrings/docker.gpg; fi && chmod 0644 /etc/apt/keyrings/docker.gpg && rm -rf /tmp/reemote-apt-key-04402fc1d956c1b3'
+reason: install GPG key from <stream> to /etc/apt/keyrings/docker.gpg

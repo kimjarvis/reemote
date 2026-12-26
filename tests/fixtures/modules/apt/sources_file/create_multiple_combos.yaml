@@ -1,0 +1,21 @@
+kwargs:
+  filename: debian
+  types:
+    - deb
+    - deb-src
+  uris:
+    - http://a.example/apt
+    - http://b.example/apt
+  suites:
+    - bookworm
+facts:
+  apt.AptSources: []
+commands:
+  - command_type: AptSourcesFileUploadCommand
+    content: |
+      Types: deb deb-src
+      URIs: http://a.example/apt http://b.example/apt
+      Suites: bookworm
+    dest: /tmp/reemote-apt-sources-file-579b978a5c5a04e0/sources
+  - sh -c 'mkdir -p /etc/apt/sources.list.d && cp /tmp/reemote-apt-sources-file-579b978a5c5a04e0/sources /etc/apt/sources.list.d/debian.sources && chmod 0644 /etc/apt/sources.list.d/debian.sources && rm -rf /tmp/reemote-apt-sources-file-579b978a5c5a04e0'
+reason: apt sources file "/etc/apt/sources.list.d/debian.sources" missing or outdated, will be written

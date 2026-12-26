@@ -1,0 +1,15 @@
+args:
+  - /tmp/something.deb
+kwargs:
+  present: false
+facts:
+  apt.DebPackage:
+    package=/tmp/something.deb:
+      name: test
+      version: '0'
+  apt.AptPackages:
+    - name: test
+      versions:
+        - '1'
+commands: []
+reason: deb /tmp/something.deb is not installed

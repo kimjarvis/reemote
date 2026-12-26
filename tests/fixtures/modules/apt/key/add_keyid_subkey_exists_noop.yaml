@@ -1,0 +1,20 @@
+args:
+  - |
+    io:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN test
+    -----END PGP PUBLIC KEY BLOCK-----
+  - docker.gpg
+kwargs:
+  keyid: deadbeef12345678
+facts:
+  apt.AptKeys:
+    - id: 3B4FE6ACC0B21F32
+      validity: '-'
+      length: 4096
+      subkeys:
+        - id: DEADBEEF12345678
+          validity: '-'
+          length: 4096
+      fingerprint: 790BC7277767219C42C86F933B4FE6ACC0B21F32
+commands: []
+reason: GPG key DEADBEEF12345678 already in an apt keyring

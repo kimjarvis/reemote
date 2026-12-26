@@ -1,0 +1,8 @@
+args:
+  - - libc6:i386
+facts:
+  apt.AptHeldPackages:
+    - name: libc6:i386
+      versions: []
+commands: []
+reason: all packages held

@@ -1,0 +1,4 @@
+facts:
+  apt.AptAutocleanPending: false
+commands: []
+reason: no obsolete cached apt packages

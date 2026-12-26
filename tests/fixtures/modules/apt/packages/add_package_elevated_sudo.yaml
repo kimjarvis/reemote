@@ -1,0 +1,10 @@
+args:
+  - git
+kwargs:
+  _sudo: true
+facts:
+  apt.AptPackages: []
+elevated: true
+commands:
+  - sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install git
+reason: 1 package(s) to install

@@ -1,0 +1,33 @@
+args:
+  - deb http://archive.canonical.com/ubuntu hardy partner
+kwargs:
+  present: false
+facts:
+  apt.AptSources:
+    - type: deb
+      url: http://archive.canonical.com/ubuntu
+      distribution: hardy
+      components: &id001
+        - partner
+      options: &id002 {}
+      filename: /etc/apt/sources.list
+    - type: deb
+      url: http://archive.canonical.com/ubuntu
+      distribution: hardy
+      components: *id001
+      options: *id002
+      filename: /etc/apt/sources.list.d/other.list
+  apt.AptSourcesFile:
+    path=/etc/apt/sources.list: |
+      deb http://archive.canonical.com/ubuntu hardy partner
+      deb http://example.com/stable stable main
+    path=/etc/apt/sources.list.d/other.list: |
+      deb http://archive.canonical.com/ubuntu hardy partner
+commands:
+  - command_type: AptRepoUploadCommand
+    content: |
+      deb http://example.com/stable stable main
+    dest: /tmp/reemote-apt-repo-84060ba35e141d08/repo
+  - sh -c 'mkdir -p /etc/apt && cp /tmp/reemote-apt-repo-84060ba35e141d08/repo /etc/apt/sources.list && chmod 0644 /etc/apt/sources.list && rm -rf /tmp/reemote-apt-repo-84060ba35e141d08'
+  - rm -f /etc/apt/sources.list.d/other.list
+reason: apt repo "deb http://archive.canonical.com/ubuntu hardy partner" present, will be removed from /etc/apt/sources.list, /etc/apt/sources.list.d/other.list; unlinking emptied /etc/apt/sources.list.d/other.list

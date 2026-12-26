@@ -1,0 +1,7 @@
+args:
+  - http://example.com/key.asc
+  - docker.gpg
+facts: {}
+exception:
+  name: ValueError
+  message: 'apt.key does not support a filename/URL src (reemote takes IO streams, not controller-side file locations); pass the key content as an IO-like object, got: ''http://example.com/key.asc'''

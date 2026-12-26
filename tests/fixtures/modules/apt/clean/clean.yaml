@@ -1,0 +1,4 @@
+facts: {}
+commands:
+  - apt-get clean
+reason: apt clean

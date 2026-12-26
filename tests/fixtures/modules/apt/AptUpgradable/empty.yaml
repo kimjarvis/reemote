@@ -1,0 +1,3 @@
+command: apt list --upgradable 2>/dev/null
+output: ''
+fact: []

@@ -1,0 +1,13 @@
+args:
+  - - git
+kwargs:
+  present: false
+  wait_for_lock: true
+facts:
+  apt.AptPackages:
+    - name: git
+      versions:
+        - ''
+commands:
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=60 -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" remove git
+reason: 1 package(s) to remove

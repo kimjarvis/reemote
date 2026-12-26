@@ -1,0 +1,25 @@
+command: for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; printf "#reemote-aptsource %s\n" "$f"; cat "$f"; echo; done
+output:
+  - '#reemote-aptsource /etc/apt/sources.list.d/inline-key.sources'
+  - 'Types: deb'
+  - 'URIs: http://deb.debian.org/debian'
+  - 'Suites: trixie'
+  - 'Components: main'
+  - 'Signed-By:'
+  - ' -----BEGIN PGP PUBLIC KEY BLOCK-----'
+  - ' mQINBFABCDEFGH=='
+  - ' -----END PGP PUBLIC KEY BLOCK-----'
+  - ''
+fact:
+  - type: deb
+    url: http://deb.debian.org/debian
+    distribution: trixie
+    components:
+      - main
+    options:
+      signed-by:
+        - |-
+          -----BEGIN PGP PUBLIC KEY BLOCK-----
+          mQINBFABCDEFGH==
+          -----END PGP PUBLIC KEY BLOCK-----
+    filename: /etc/apt/sources.list.d/inline-key.sources

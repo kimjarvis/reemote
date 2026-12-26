@@ -1,0 +1,10 @@
+args:
+  - - git
+kwargs:
+  update: true
+facts:
+  apt.AptPackages: []
+commands:
+  - apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install git
+reason: apt update; 1 package(s) to install

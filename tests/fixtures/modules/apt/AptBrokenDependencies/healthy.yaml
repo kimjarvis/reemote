@@ -1,0 +1,5 @@
+command: LC_ALL=C apt-get -s check 2>&1; printf '\n__REEMOTE_APT_CHECK_RC__:%s\n' "$?"
+output: |
+  NOTE: This is only a simulation!
+  __REEMOTE_APT_CHECK_RC__:0
+fact: false

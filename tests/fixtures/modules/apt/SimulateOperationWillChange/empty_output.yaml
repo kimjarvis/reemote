@@ -1,0 +1,4 @@
+arg: upgrade
+command: LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" upgrade --dry-run
+output: ''
+fact: null
