@@ -1,0 +1,35 @@
+description: Live files.ini_option coverage for no extra spaces compact format scoped to an isolated scenario path under /tmp/reemote-fixture-live.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/ini_option/append_missing_section_blank_separated.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/files-no_extra_spaces_compact_format'
+kwargs:
+  path: /tmp/reemote-fixture-live/files-no_extra_spaces_compact_format/app.ini
+  section: app
+  option: debug
+  value: '1'
+  no_extra_spaces: true
+  mode: '0644'
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fixture-live/files-no_extra_spaces_compact_format/app.ini
+    equals: '[app]
+
+      debug=1
+
+      '
+  shell:
+  - cmd: grep -qx 'debug=1' '/tmp/reemote-fixture-live/files-no_extra_spaces_compact_format/app.ini'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/files-no_extra_spaces_compact_format'
+- shell: rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+notes: Uses a literal path under PORTABLE_RUN_DIR (/tmp/reemote-fixture-live) as the scenario arg dest so sha1(dest)-derived spool names are byte-identical in live capture and offline candidate replay; teardown removes the scenario dir and rmdir removes the parent only when empty.

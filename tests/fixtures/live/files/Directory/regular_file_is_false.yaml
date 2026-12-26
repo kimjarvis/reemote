@@ -1,0 +1,19 @@
+description: Live files.Directory coverage for regular file is false under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Directory/absent.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/dir-reg'
+- shell: printf 'x\n' > '${RUN_DIR}/dir-reg/f.txt'
+arg: ${RUN_DIR}/dir-reg/f.txt
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test -f '${RUN_DIR}/dir-reg/f.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/dir-reg'

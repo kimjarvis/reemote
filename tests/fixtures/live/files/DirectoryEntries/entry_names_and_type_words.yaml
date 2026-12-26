@@ -1,0 +1,26 @@
+description: 'Ubuntu/RedHat only: DirectoryEntries uses GNU find -printf, unsupported by BusyBox find on Alpine (would read []).'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/files/DirectoryEntries/includes_dotfiles_sorted.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/dirent-types'
+- shell: mkdir -p '${RUN_DIR}/dirent-types/sub' && touch '${RUN_DIR}/dirent-types/a.txt' '${RUN_DIR}/dirent-types/.hidden' && ln -s a.txt '${RUN_DIR}/dirent-types/lnk'
+arg: ${RUN_DIR}/dirent-types
+expect:
+  contains:
+  - name: .hidden
+    type: file
+  - name: a.txt
+    type: file
+  - name: sub
+    type: directory
+  - name: lnk
+    type: link
+  shell:
+  - cmd: test -L '${RUN_DIR}/dirent-types/lnk'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/dirent-types'
+notes: 'Ubuntu/RedHat only: DirectoryEntries uses GNU find -printf, unsupported by BusyBox find on Alpine (would read []).'

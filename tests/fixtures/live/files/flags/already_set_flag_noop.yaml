@@ -1,0 +1,24 @@
+description: Live files.flags coverage for already set flag noop scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/flags/absent_path_reads_empty_flags_and_plans.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fl-noop'
+- shell: touch '${RUN_DIR}/fl-noop/f.txt' && chattr +A '${RUN_DIR}/fl-noop/f.txt'
+kwargs:
+  path: ${RUN_DIR}/fl-noop/f.txt
+  flags:
+  - A
+  present: true
+expect:
+  changed: false
+  shell:
+  - cmd: test -f '${RUN_DIR}/fl-noop/f.txt'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fl-noop'
+expect_no_commands: true

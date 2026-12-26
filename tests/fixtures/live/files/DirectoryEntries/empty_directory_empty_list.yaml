@@ -1,0 +1,18 @@
+description: 'Ubuntu/RedHat only: GNU find -printf is not available on Alpine BusyBox find.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/files/DirectoryEntries/includes_dotfiles_sorted.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/dirent-empty'
+- shell: mkdir -p '${RUN_DIR}/dirent-empty/empty'
+arg: ${RUN_DIR}/dirent-empty/empty
+expect:
+  fact: []
+  shell:
+  - cmd: test -d '${RUN_DIR}/dirent-empty/empty'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/dirent-empty'
+notes: 'Ubuntu/RedHat only: GNU find -printf is not available on Alpine BusyBox find.'

@@ -1,0 +1,31 @@
+description: Live files.unarchive coverage for extra opts strip components one scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/unarchive/chown_and_mode_recursive_after_extract.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/unarch-strip'
+- shell: mkdir -p '${RUN_DIR}/unarch-strip/stage/top' && printf 'stripped\n' > '${RUN_DIR}/unarch-strip/stage/top/readme.txt' && tar -czf '${RUN_DIR}/unarch-strip/pkg.tar.gz' -C '${RUN_DIR}/unarch-strip/stage' top
+kwargs:
+  src: ${RUN_DIR}/unarch-strip/pkg.tar.gz
+  dest: ${RUN_DIR}/unarch-strip/out
+  creates: ${RUN_DIR}/unarch-strip/out/readme.txt
+  extra_opts:
+  - --strip-components=1
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - ${RUN_DIR}/unarch-strip/out/readme.txt
+    equals: 'stripped
+
+      '
+  shell:
+  - cmd: test -f '${RUN_DIR}/unarch-strip/out/readme.txt' && test ! -e '${RUN_DIR}/unarch-strip/out/top'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/unarch-strip'

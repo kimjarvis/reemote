@@ -1,0 +1,19 @@
+description: Live files.FileLink coverage for regular file readlink none under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FileLink/link.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/flink-reg'
+- shell: printf 'plain\n' > '${RUN_DIR}/flink-reg/plain.txt'
+arg: ${RUN_DIR}/flink-reg/plain.txt
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test -f '${RUN_DIR}/flink-reg/plain.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/flink-reg'

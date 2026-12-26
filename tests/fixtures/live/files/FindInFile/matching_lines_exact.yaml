@@ -1,0 +1,22 @@
+description: Live files.FindInFile coverage for matching lines exact under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindInFile/extended_regex_quotes_pipe_pattern.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fif-match'
+- shell: printf 'alpha\nbeta alpha\ngamma\n' > '${RUN_DIR}/fif-match/a.txt'
+arg:
+- ${RUN_DIR}/fif-match/a.txt
+- alpha
+expect:
+  fact:
+  - alpha
+  - beta alpha
+  shell:
+  - cmd: test $(grep -c alpha '${RUN_DIR}/fif-match/a.txt') -eq 2
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fif-match'

@@ -57,11 +57,83 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "files.Directory": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.DirectoryEntries": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "files.File": {
       "status": "enabled",
       "tier": "isolated"
     },
     "files.FileContents": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FileExists": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FileFlags": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FileLink": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FindDirectories": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FindFiles": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FindFilesInfo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FindInFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FindInFiles": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.FindLinks": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.Link": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.Md5File": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.RemoteFileSha1": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.SameFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.Sha256File": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.Sha384File": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.Socket": {
       "status": "enabled",
       "tier": "isolated"
     },
@@ -171,7 +243,19 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "files.copy": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "files.directory": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.download": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.download_url": {
       "status": "enabled",
       "tier": "isolated"
     },
@@ -179,7 +263,39 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "files.flags": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.get": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.htpasswd": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.ini_option": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.install": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.link": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.move": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "files.put": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "files.unarchive": {
       "status": "enabled",
       "tier": "isolated"
     },

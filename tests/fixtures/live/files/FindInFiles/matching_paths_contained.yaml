@@ -1,0 +1,22 @@
+description: Live files.FindInFiles coverage for matching paths contained under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindInFiles/empty_output_reads_empty_list.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fifs-match'
+- shell: mkdir -p '${RUN_DIR}/fifs-match/sub' && printf 'needle\n' > '${RUN_DIR}/fifs-match/a.txt' && printf 'has needle here\n' > '${RUN_DIR}/fifs-match/sub/c.log' && printf 'nope\n' > '${RUN_DIR}/fifs-match/other.txt'
+arg:
+- ${RUN_DIR}/fifs-match
+- needle
+expect:
+  contains:
+  - ${RUN_DIR}/fifs-match/a.txt
+  - ${RUN_DIR}/fifs-match/sub/c.log
+  shell:
+  - cmd: test -f '${RUN_DIR}/fifs-match/other.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fifs-match'

@@ -1,0 +1,37 @@
+description: Live files.htpasswd coverage for present false removes only named user scoped to an isolated scenario path under /tmp/reemote-fixture-live.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/htpasswd/append_user_preserving_existing.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/files-present_false_removes_only_named_user'
+- shell: 'printf ''%s'' ''alice:secretpw
+
+    bob:{SHA}/vNB+F2HQ559kaLUZbmHHvZrXpg=
+
+    '' > ''/tmp/reemote-fixture-live/files-present_false_removes_only_named_user/htpasswd'''
+kwargs:
+  path: /tmp/reemote-fixture-live/files-present_false_removes_only_named_user/htpasswd
+  username: bob
+  hash_scheme: plain
+  present: false
+  mode: '0644'
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fixture-live/files-present_false_removes_only_named_user/htpasswd
+    equals: 'alice:secretpw
+
+      '
+  shell:
+  - cmd: '! grep -q bob ''/tmp/reemote-fixture-live/files-present_false_removes_only_named_user/htpasswd'''
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/files-present_false_removes_only_named_user'
+- shell: rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+notes: Uses a literal path under PORTABLE_RUN_DIR (/tmp/reemote-fixture-live) as the scenario arg dest so sha1(dest)-derived spool names are byte-identical in live capture and offline candidate replay; teardown removes the scenario dir and rmdir removes the parent only when empty.

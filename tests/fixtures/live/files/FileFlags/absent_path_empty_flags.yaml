@@ -1,0 +1,17 @@
+description: Live files.FileFlags coverage for absent path empty flags under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Flags/no_flags_set.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fflags-abs'
+arg: ${RUN_DIR}/fflags-abs/missing
+expect:
+  fact: []
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/fflags-abs/missing'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fflags-abs'

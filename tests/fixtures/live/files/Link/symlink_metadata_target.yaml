@@ -1,0 +1,19 @@
+description: Live files.Link coverage for symlink metadata target under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Link/absent.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/link-sym'
+- shell: printf 'x\n' > '${RUN_DIR}/link-sym/t.txt' && ln -s t.txt '${RUN_DIR}/link-sym/s.lnk'
+arg: ${RUN_DIR}/link-sym/s.lnk
+expect:
+  contains:
+    link_target: t.txt
+  shell:
+  - cmd: test -L '${RUN_DIR}/link-sym/s.lnk'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/link-sym'

@@ -1,0 +1,21 @@
+description: Live files.SameFile coverage for distinct files false under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/SameFile/different_file.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/same-distinct'
+- shell: printf 'x\n' > '${RUN_DIR}/same-distinct/one.txt' && cp '${RUN_DIR}/same-distinct/one.txt' '${RUN_DIR}/same-distinct/two.txt'
+arg:
+- ${RUN_DIR}/same-distinct/one.txt
+- ${RUN_DIR}/same-distinct/two.txt
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test ! '${RUN_DIR}/same-distinct/one.txt' -ef '${RUN_DIR}/same-distinct/two.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/same-distinct'

@@ -1,0 +1,21 @@
+description: Live files.FindDirectories coverage for fname keyword filter under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindDirectories/directories.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fd-fname'
+- shell: mkdir -p '${RUN_DIR}/fd-fname/targetdir' '${RUN_DIR}/fd-fname/otherdir' && touch '${RUN_DIR}/fd-fname/targetdirfile'
+arg:
+  path: ${RUN_DIR}/fd-fname
+  fname: targetdir
+expect:
+  contains:
+  - ${RUN_DIR}/fd-fname/targetdir
+  shell:
+  - cmd: test -f '${RUN_DIR}/fd-fname/targetdirfile'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fd-fname'

@@ -1,0 +1,24 @@
+description: Live files.unarchive coverage for creates present skips extraction scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/unarchive/chown_and_mode_recursive_after_extract.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/unarch-skip'
+- shell: mkdir -p '${RUN_DIR}/unarch-skip/stage' '${RUN_DIR}/unarch-skip/out'
+- shell: printf 'from archive\n' > '${RUN_DIR}/unarch-skip/stage/new.txt' && printf 'sentinel\n' > '${RUN_DIR}/unarch-skip/out/marker' && tar -czf '${RUN_DIR}/unarch-skip/pkg.tar.gz' -C '${RUN_DIR}/unarch-skip/stage' .
+kwargs:
+  src: ${RUN_DIR}/unarch-skip/pkg.tar.gz
+  dest: ${RUN_DIR}/unarch-skip/out
+  creates: ${RUN_DIR}/unarch-skip/out/marker
+expect:
+  changed: false
+  shell:
+  - cmd: test -f '${RUN_DIR}/unarch-skip/out/marker' && test ! -e '${RUN_DIR}/unarch-skip/out/new.txt'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/unarch-skip'
+expect_no_commands: true

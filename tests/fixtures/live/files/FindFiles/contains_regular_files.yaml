@@ -1,0 +1,21 @@
+description: Live files.FindFiles coverage for contains regular files under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindFiles/args_guard_fname_quirk_checks_dash_fname.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/ff-all'
+- shell: mkdir -p '${RUN_DIR}/ff-all/sub' && touch '${RUN_DIR}/ff-all/a.txt' '${RUN_DIR}/ff-all/sub/b.txt' '${RUN_DIR}/ff-all/.hidden'
+arg: ${RUN_DIR}/ff-all
+expect:
+  contains:
+  - ${RUN_DIR}/ff-all/a.txt
+  - ${RUN_DIR}/ff-all/sub/b.txt
+  - ${RUN_DIR}/ff-all/.hidden
+  shell:
+  - cmd: test -d '${RUN_DIR}/ff-all'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/ff-all'

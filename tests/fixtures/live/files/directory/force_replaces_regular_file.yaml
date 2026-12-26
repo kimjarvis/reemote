@@ -1,0 +1,26 @@
+description: Live files.directory coverage for force replaces regular file scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/directory/add.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/dir-force'
+- shell: printf 'not a dir\n' > '${RUN_DIR}/dir-force/node'
+kwargs:
+  path: ${RUN_DIR}/dir-force/node
+  present: true
+  force: true
+  mode: '0750'
+expect:
+  changed: true
+  shell:
+  - cmd: test -d '${RUN_DIR}/dir-force/node'
+    exit_status: 0
+  - cmd: stat -c %a '${RUN_DIR}/dir-force/node'
+    exit_status: 0
+    stdout_contains: '750'
+idempotence: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/dir-force'

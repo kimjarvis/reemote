@@ -1,0 +1,18 @@
+description: Live files.FindLinks coverage for no symlinks empty list under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindLinks/empty.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fln-none'
+- shell: touch '${RUN_DIR}/fln-none/plain.txt'
+arg: ${RUN_DIR}/fln-none
+expect:
+  fact: []
+  shell:
+  - cmd: test -z "$(find '${RUN_DIR}/fln-none' -type l)"
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fln-none'

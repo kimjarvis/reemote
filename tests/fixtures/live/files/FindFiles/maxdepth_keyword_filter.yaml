@@ -1,0 +1,21 @@
+description: maxdepth 1 lists only top-level regular files; shell oracle proves the deeper file exists.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindFiles/args_guard_fname_quirk_checks_dash_fname.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/ff-maxd'
+- shell: mkdir -p '${RUN_DIR}/ff-maxd/sub' && touch '${RUN_DIR}/ff-maxd/top.txt' '${RUN_DIR}/ff-maxd/sub/deep.txt'
+arg:
+  path: ${RUN_DIR}/ff-maxd
+  maxdepth: 1
+expect:
+  contains:
+  - ${RUN_DIR}/ff-maxd/top.txt
+  shell:
+  - cmd: test -f '${RUN_DIR}/ff-maxd/sub/deep.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/ff-maxd'

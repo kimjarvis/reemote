@@ -1,0 +1,23 @@
+description: 'Ubuntu/RedHat only: GNU find -printf is required by FindFilesInfo.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/files/FindFilesInfo/bare_command.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/ffinfo-two'
+- shell: printf 'ab\n' > '${RUN_DIR}/ffinfo-two/one.bin' && printf '12345\n' > '${RUN_DIR}/ffinfo-two/two.bin' && chmod 600 '${RUN_DIR}/ffinfo-two/one.bin' && chmod 640 '${RUN_DIR}/ffinfo-two/two.bin'
+arg: ${RUN_DIR}/ffinfo-two
+expect:
+  contains:
+  - path: ${RUN_DIR}/ffinfo-two/one.bin
+    size: 3
+    mode: 600
+  - path: ${RUN_DIR}/ffinfo-two/two.bin
+    size: 6
+    mode: 640
+  shell:
+  - cmd: test -f '${RUN_DIR}/ffinfo-two/two.bin'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/ffinfo-two'

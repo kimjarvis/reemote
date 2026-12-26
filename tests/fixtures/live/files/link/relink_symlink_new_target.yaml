@@ -1,0 +1,27 @@
+description: Live files.link coverage for relink symlink new target scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/link/add.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/link-relink'
+- shell: touch '${RUN_DIR}/link-relink/old.txt' '${RUN_DIR}/link-relink/new.txt' && ln -s '${RUN_DIR}/link-relink/old.txt' '${RUN_DIR}/link-relink/lnk'
+kwargs:
+  path: ${RUN_DIR}/link-relink/lnk
+  target: ${RUN_DIR}/link-relink/new.txt
+  symbolic: true
+expect:
+  changed: true
+  facts:
+  - fact: files.FileLink
+    arg:
+    - ${RUN_DIR}/link-relink/lnk
+    equals: ${RUN_DIR}/link-relink/new.txt
+  shell:
+  - cmd: test -L '${RUN_DIR}/link-relink/lnk'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/link-relink'

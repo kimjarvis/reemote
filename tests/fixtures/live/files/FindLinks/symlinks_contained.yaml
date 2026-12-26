@@ -1,0 +1,20 @@
+description: Live files.FindLinks coverage for symlinks contained under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindLinks/empty.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fln-two'
+- shell: touch '${RUN_DIR}/fln-two/base' && ln -s base '${RUN_DIR}/fln-two/l1' && ln -s l1 '${RUN_DIR}/fln-two/l2'
+arg: ${RUN_DIR}/fln-two
+expect:
+  contains:
+  - ${RUN_DIR}/fln-two/l1
+  - ${RUN_DIR}/fln-two/l2
+  shell:
+  - cmd: test -L '${RUN_DIR}/fln-two/l2'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fln-two'

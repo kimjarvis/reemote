@@ -1,0 +1,34 @@
+description: Live files.install coverage for install already converged noop scoped to an isolated scenario path under /tmp/reemote-fixture-live.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/install/binary_absent.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/files-install_already_converged_noop'
+- shell: printf 'same\n' > '/tmp/reemote-fixture-live/files-install_already_converged_noop/out.txt' && chmod 0644 '/tmp/reemote-fixture-live/files-install_already_converged_noop/out.txt'
+kwargs:
+  content: 'same
+
+    '
+  dest: /tmp/reemote-fixture-live/files-install_already_converged_noop/out.txt
+  mode: '0644'
+expect:
+  changed: false
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fixture-live/files-install_already_converged_noop/out.txt
+    equals: 'same
+
+      '
+  shell:
+  - cmd: test -f '/tmp/reemote-fixture-live/files-install_already_converged_noop/out.txt'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/files-install_already_converged_noop'
+- shell: rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+expect_no_commands: true
+notes: Uses a literal path under PORTABLE_RUN_DIR (/tmp/reemote-fixture-live) as the scenario arg dest so sha1(dest)-derived spool names are byte-identical in live capture and offline candidate replay; teardown removes the scenario dir and rmdir removes the parent only when empty.

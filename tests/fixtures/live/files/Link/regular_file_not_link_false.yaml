@@ -1,0 +1,19 @@
+description: Live files.Link coverage for regular file not link false under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Link/absent.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/link-reg'
+- shell: printf 'x\n' > '${RUN_DIR}/link-reg/reg.txt'
+arg: ${RUN_DIR}/link-reg/reg.txt
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test -f '${RUN_DIR}/link-reg/reg.txt' && test ! -L '${RUN_DIR}/link-reg/reg.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/link-reg'

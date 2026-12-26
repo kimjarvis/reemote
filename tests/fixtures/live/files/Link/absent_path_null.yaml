@@ -1,0 +1,18 @@
+description: Live files.Link coverage for absent path null under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Link/absent.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/link-abs'
+arg: ${RUN_DIR}/link-abs/nope
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/link-abs/nope'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/link-abs'

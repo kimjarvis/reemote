@@ -1,0 +1,18 @@
+description: Live files.FileLink coverage for symlink absolute target under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FileLink/link.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/flink-abs'
+- shell: printf 'x\n' > '${RUN_DIR}/flink-abs/target.txt' && ln -s '${RUN_DIR}/flink-abs/target.txt' '${RUN_DIR}/flink-abs/abs.lnk'
+arg: ${RUN_DIR}/flink-abs/abs.lnk
+expect:
+  fact: ${RUN_DIR}/flink-abs/target.txt
+  shell:
+  - cmd: test -L '${RUN_DIR}/flink-abs/abs.lnk'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/flink-abs'

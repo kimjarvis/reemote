@@ -1,0 +1,18 @@
+description: Live files.FileLink coverage for symlink relative target under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FileLink/link.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/flink-rel'
+- shell: printf 'x\n' > '${RUN_DIR}/flink-rel/target.txt' && ln -s target.txt '${RUN_DIR}/flink-rel/rel.lnk'
+arg: ${RUN_DIR}/flink-rel/rel.lnk
+expect:
+  fact: target.txt
+  shell:
+  - cmd: test -L '${RUN_DIR}/flink-rel/rel.lnk'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/flink-rel'

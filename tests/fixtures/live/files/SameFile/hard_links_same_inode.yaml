@@ -1,0 +1,20 @@
+description: Live files.SameFile coverage for hard links same inode under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/SameFile/different_file.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/same-hard'
+- shell: printf 'x\n' > '${RUN_DIR}/same-hard/orig.txt' && ln '${RUN_DIR}/same-hard/orig.txt' '${RUN_DIR}/same-hard/hard.txt'
+arg:
+- ${RUN_DIR}/same-hard/orig.txt
+- ${RUN_DIR}/same-hard/hard.txt
+expect:
+  fact: true
+  shell:
+  - cmd: test '${RUN_DIR}/same-hard/orig.txt' -ef '${RUN_DIR}/same-hard/hard.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/same-hard'

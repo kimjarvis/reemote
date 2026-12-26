@@ -1,0 +1,19 @@
+description: Live files.Socket coverage for unix socket metadata under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Socket/false_for_directory.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/sock-unix'
+- shell: python3 -c "import socket; s = socket.socket(socket.AF_UNIX); s.bind('${RUN_DIR}/sock-unix/app.sock')"
+arg: ${RUN_DIR}/sock-unix/app.sock
+expect:
+  contains:
+    size: 0
+  shell:
+  - cmd: test -S '${RUN_DIR}/sock-unix/app.sock'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/sock-unix'

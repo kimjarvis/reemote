@@ -1,0 +1,33 @@
+description: Live files.move coverage for move into existing directory scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/move/dest_parent_missing.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/move-dir'
+- shell: mkdir -p '${RUN_DIR}/move-dir/destdir' && printf 'inner\n' > '${RUN_DIR}/move-dir/item.txt'
+kwargs:
+  src: ${RUN_DIR}/move-dir/item.txt
+  dest: ${RUN_DIR}/move-dir/destdir
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - ${RUN_DIR}/move-dir/destdir/item.txt
+    equals: 'inner
+
+      '
+  - fact: files.FileExists
+    arg:
+    - ${RUN_DIR}/move-dir/item.txt
+    equals: false
+  shell:
+  - cmd: test -f '${RUN_DIR}/move-dir/destdir/item.txt'
+    exit_status: 0
+idempotence: false
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/move-dir'
+notes: files.move is stateless (always changed=True and never no-ops); once src is moved away, a second pass raises ValueError(src ... does not exist). idempotence=false is required and post-state is asserted via expect after pass 1.

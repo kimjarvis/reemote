@@ -1,0 +1,19 @@
+description: Live files.Socket coverage for regular file not socket false under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Socket/false_for_directory.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/sock-reg'
+- shell: printf 'x\n' > '${RUN_DIR}/sock-reg/plain.txt'
+arg: ${RUN_DIR}/sock-reg/plain.txt
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test -f '${RUN_DIR}/sock-reg/plain.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/sock-reg'

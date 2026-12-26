@@ -1,0 +1,22 @@
+description: Live files.FindDirectories coverage for root and subdirectories contained under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindDirectories/directories.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fd-all'
+- shell: mkdir -p '${RUN_DIR}/fd-all/one/nested' '${RUN_DIR}/fd-all/two'
+arg: ${RUN_DIR}/fd-all
+expect:
+  contains:
+  - ${RUN_DIR}/fd-all
+  - ${RUN_DIR}/fd-all/one
+  - ${RUN_DIR}/fd-all/one/nested
+  - ${RUN_DIR}/fd-all/two
+  shell:
+  - cmd: test -d '${RUN_DIR}/fd-all/two'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fd-all'

@@ -1,0 +1,19 @@
+description: Live files.Directory coverage for directory mode subset under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Directory/absent.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/dir-750'
+- shell: mkdir -p -- '${RUN_DIR}/dir-750/d750' && chmod 750 '${RUN_DIR}/dir-750/d750'
+arg: ${RUN_DIR}/dir-750/d750
+expect:
+  contains:
+    mode: 750
+  shell:
+  - cmd: test -d '${RUN_DIR}/dir-750/d750'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/dir-750'

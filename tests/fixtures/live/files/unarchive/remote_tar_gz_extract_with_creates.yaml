@@ -1,0 +1,35 @@
+description: Live files.unarchive coverage for remote tar gz extract with creates scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/unarchive/chown_and_mode_recursive_after_extract.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/unarch-basic'
+- shell: mkdir -p '${RUN_DIR}/unarch-basic/stage/sub' && printf 'alpha\n' > '${RUN_DIR}/unarch-basic/stage/hello.txt' && printf 'beta\n' > '${RUN_DIR}/unarch-basic/stage/sub/nested.txt' && tar -czf '${RUN_DIR}/unarch-basic/pkg.tar.gz' -C '${RUN_DIR}/unarch-basic/stage' .
+kwargs:
+  src: ${RUN_DIR}/unarch-basic/pkg.tar.gz
+  dest: ${RUN_DIR}/unarch-basic/out
+  creates: ${RUN_DIR}/unarch-basic/out/hello.txt
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - ${RUN_DIR}/unarch-basic/out/hello.txt
+    equals: 'alpha
+
+      '
+  - fact: files.FileContents
+    arg:
+    - ${RUN_DIR}/unarch-basic/out/sub/nested.txt
+    equals: 'beta
+
+      '
+  shell:
+  - cmd: test -f '${RUN_DIR}/unarch-basic/out/sub/nested.txt'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/unarch-basic'

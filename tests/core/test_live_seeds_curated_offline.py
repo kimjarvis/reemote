@@ -210,7 +210,7 @@ def test_curated_live_tree_covers_shared_modules_and_tiers():
             assert tier == "system-wide", case.scenario_id
         # Never combine sudo and doas on the same scenario/step.
         assert not (data.get("sudo") and data.get("doas"))
-    assert tiers == {"isolated": 77, "system-wide": 58}
+    assert tiers == {"isolated": 151, "system-wide": 58}
 
     # CLI validate passes from repo root without --data-root override.
     proc = subprocess.run(
@@ -322,7 +322,7 @@ def test_pytest_gate_and_unarmed_tripwire_subprocesses(tmp_path):
     # 1. Unarmed explicit run passes all scenarios without --live-allow-system-wide.
     unarmed = _run_pytest("tests/fixtures/live", "-q")
     assert unarmed.returncode == 0, unarmed.stdout + unarmed.stderr
-    assert "135 passed" in unarmed.stdout
+    assert "209 passed" in unarmed.stdout
     assert re.search(r"[1-9]\d* skipped", unarmed.stdout) is None
     assert "executed_pairs=0" in unarmed.stdout
     assert "LIVE FIXTURES NOT ARMED" in unarmed.stdout
@@ -364,5 +364,5 @@ def test_pytest_gate_and_unarmed_tripwire_subprocesses(tmp_path):
         "TestLiveOp_files or TestLiveFact_files",
     )
     assert narrowed_unarmed.returncode == 0, narrowed_unarmed.stdout + narrowed_unarmed.stderr
-    assert "10 passed" in narrowed_unarmed.stdout
+    assert "84 passed" in narrowed_unarmed.stdout
     assert re.search(r"[1-9]\d* skipped\b", narrowed_unarmed.stdout) is None

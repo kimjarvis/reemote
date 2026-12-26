@@ -1,0 +1,20 @@
+description: Live files.FindInFile coverage for absent file none under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindInFile/extended_regex_quotes_pipe_pattern.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fif-abs'
+arg:
+- ${RUN_DIR}/fif-abs/missing.txt
+- alpha
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/fif-abs/missing.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fif-abs'

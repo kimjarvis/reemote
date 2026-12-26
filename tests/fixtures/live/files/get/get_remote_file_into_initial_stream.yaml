@@ -1,0 +1,22 @@
+description: Live files.get coverage for get remote file into initial stream scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/get/absent_remote_still_plans.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/get-stream'
+- shell: printf 'remote payload\n' > '${RUN_DIR}/get-stream/src.txt'
+kwargs:
+  src: ${RUN_DIR}/get-stream/src.txt
+  dest: io:initial
+expect:
+  changed: true
+  shell:
+  - cmd: test -s '${RUN_DIR}/get-stream/src.txt'
+    exit_status: 0
+idempotence: false
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/get-stream'
+notes: files.get compares remote sha1 against the supplied IO stream's initial content. parse_value creates a fresh 'io:initial' StringIO on every pass, so the stream is never converged and pass 2 would download again; idempotence=false documents this and pass 1 asserts the GetCommand.

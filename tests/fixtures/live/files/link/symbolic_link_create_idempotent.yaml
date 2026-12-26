@@ -1,0 +1,27 @@
+description: Live files.link coverage for symbolic link create idempotent scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/link/add.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/link-sym-new'
+- shell: printf 'target\n' > '${RUN_DIR}/link-sym-new/t.txt'
+kwargs:
+  path: ${RUN_DIR}/link-sym-new/lnk
+  target: ${RUN_DIR}/link-sym-new/t.txt
+  symbolic: true
+expect:
+  changed: true
+  facts:
+  - fact: files.FileLink
+    arg:
+    - ${RUN_DIR}/link-sym-new/lnk
+    equals: ${RUN_DIR}/link-sym-new/t.txt
+  shell:
+  - cmd: test -L '${RUN_DIR}/link-sym-new/lnk'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/link-sym-new'

@@ -1,0 +1,18 @@
+description: Live files.RemoteFileSha1 coverage for hello newline digest under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Sha1File/backslash.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/hash-sha1-ok'
+- shell: printf 'hello\n' > '${RUN_DIR}/hash-sha1-ok/hello.txt'
+arg: ${RUN_DIR}/hash-sha1-ok/hello.txt
+expect:
+  fact: f572d396fae9206628714fb2ce00f72e94f2258f
+  shell:
+  - cmd: test -f '${RUN_DIR}/hash-sha1-ok/hello.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/hash-sha1-ok'

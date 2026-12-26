@@ -1,0 +1,22 @@
+description: Live files.FindFiles coverage for fname keyword filter under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindFiles/args_guard_fname_quirk_checks_dash_fname.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/ff-fname'
+- shell: mkdir -p '${RUN_DIR}/ff-fname/sub' && touch '${RUN_DIR}/ff-fname/a.txt' '${RUN_DIR}/ff-fname/sub/b.txt' '${RUN_DIR}/ff-fname/c.log'
+arg:
+  path: ${RUN_DIR}/ff-fname
+  fname: '*.txt'
+expect:
+  contains:
+  - ${RUN_DIR}/ff-fname/a.txt
+  - ${RUN_DIR}/ff-fname/sub/b.txt
+  shell:
+  - cmd: test -f '${RUN_DIR}/ff-fname/c.log'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/ff-fname'

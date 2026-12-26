@@ -1,0 +1,20 @@
+description: Live files.FindInFiles coverage for no matches empty list under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindInFiles/empty_output_reads_empty_list.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fifs-none'
+- shell: printf 'alpha\n' > '${RUN_DIR}/fifs-none/a.txt'
+arg:
+- ${RUN_DIR}/fifs-none
+- zz_absent_zz
+expect:
+  fact: []
+  shell:
+  - cmd: test -f '${RUN_DIR}/fifs-none/a.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fifs-none'

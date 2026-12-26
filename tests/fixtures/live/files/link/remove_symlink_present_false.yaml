@@ -1,0 +1,26 @@
+description: Live files.link coverage for remove symlink present false scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/link/add.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/link-remove'
+- shell: touch '${RUN_DIR}/link-remove/t.txt' && ln -s '${RUN_DIR}/link-remove/t.txt' '${RUN_DIR}/link-remove/lnk'
+kwargs:
+  path: ${RUN_DIR}/link-remove/lnk
+  present: false
+expect:
+  changed: true
+  facts:
+  - fact: files.FileExists
+    arg:
+    - ${RUN_DIR}/link-remove/lnk
+    equals: false
+  shell:
+  - cmd: test ! -L '${RUN_DIR}/link-remove/lnk' && test -f '${RUN_DIR}/link-remove/t.txt'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/link-remove'

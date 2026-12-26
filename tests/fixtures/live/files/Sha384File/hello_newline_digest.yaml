@@ -1,0 +1,18 @@
+description: Live files.Sha384File coverage for hello newline digest under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/Sha384File/backslash.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/hash-sha384-ok'
+- shell: printf 'hello\n' > '${RUN_DIR}/hash-sha384-ok/hello.txt'
+arg: ${RUN_DIR}/hash-sha384-ok/hello.txt
+expect:
+  fact: 1d0f284efe3edea4b9ca3bd514fa134b17eae361ccc7a1eefeff801b9bd6604e01f21f6bf249ef030599f0c218f2ba8c
+  shell:
+  - cmd: test -f '${RUN_DIR}/hash-sha384-ok/hello.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/hash-sha384-ok'
