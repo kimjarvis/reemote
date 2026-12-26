@@ -760,7 +760,7 @@ like `hidden`) does not exist on Linux, so the same set/clear capability is
 expressed over `lsattr -d` letters (read through the `FileFlags` fact) and
 `chattr +flag`/`-flag`. The idempotence logic is kept verbatim: setting
 yields only the requested letters missing from the current set
-(`chattr +a,i`), clearing only the requested letters actually present
+(`chattr +ai`), clearing only the requested letters actually present
 (`chattr -i`), and anything else is a no-op whose reason mirrors the baseline's
 noop text. `flags` accepts one letter as a string or a tuple of letters (a
 tuple at `op()` call sites, because request arguments must stay hashable);

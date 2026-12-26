@@ -7,8 +7,9 @@ Covers the ``FileFlags`` fact (the Linux stand-in for the baseline's BSD
 ``Flags``: ``lsattr -d`` command shape, tilde/path quoting, the flags-field
 parse with its padding dashes dropped, and the ``SimulatedHost``
 ``file_flags`` seam answering ``[]`` for an unseeded path), the
-``ChattrCommand`` descriptor (the ``+``/``-`` comma-joined spec, path
-quoting, elevated ``command_shell`` renderings), the operation's the baseline
+``ChattrCommand`` descriptor (the ``+``/``-`` concatenated, never
+comma-joined spec, path quoting, elevated ``command_shell`` renderings),
+the operation's the baseline
 ``files.flags`` parity (set/clear no-ops, scalar and tuple flags, the empty
 noop branch, the validation raises, ``**kwargs`` absorption), the
 ``SimulatedHost`` seam dispatch (merge on set, intersect-only removal on
@@ -18,6 +19,7 @@ and a ``dry=True`` run that sends nothing.
 
 import importlib.util
 import pathlib
+import shlex
 from collections.abc import Generator
 
 import pytest
@@ -138,20 +140,44 @@ def test_chattr_command_renders_the_spec():
     assert ChattrCommand(path=PATH, flags=("i",)).shell() == (
         f"chattr +i {PATH}"
     )
+    assert ChattrCommand(path=PATH, flags=("a", "i")).shell() == (
+        f"chattr +ai {PATH}"
+    )
     assert ChattrCommand(path=PATH, flags=("a", "i"), present=False).shell() == (
-        f"chattr -a,i {PATH}"
+        f"chattr -ai {PATH}"
     )
-    assert ChattrCommand(path="/tmp/my file", flags=("i",)).shell() == (
-        "chattr +i '/tmp/my file'"
+    assert ChattrCommand(path="/tmp/my file", flags=("a", "i")).shell() == (
+        "chattr +ai '/tmp/my file'"
     )
+
+
+@pytest.mark.parametrize(
+    ("flags", "present", "expected_spec"),
+    [
+        (("A", "D"), True, "+AD"),
+        (("A", "S", "a"), True, "+ASa"),
+        (("a", "i"), False, "-ai"),
+        (("A", "i"), False, "-Ai"),
+    ],
+)
+def test_chattr_command_multi_flag_spec_is_concatenated_without_commas(
+    flags: tuple[str, ...], present: bool, expected_spec: str
+):
+    shell = ChattrCommand(path=PATH, flags=flags, present=present).shell()
+    # chattr's mode operand is one token of bare concatenated letters; commas
+    # make both e2fsprogs and BusyBox chattr exit 1 with their usage text.
+    assert shell == f"chattr {expected_spec} {PATH}"
+    assert shlex.split(shell) == ["chattr", expected_spec, PATH]
 
 
 def test_command_shell_elevates_the_chattr():
     cmd = ChattrCommand(path=PATH, flags=("a", "i"))
-    assert command_shell(cmd, sudo=True) == f"sudo chattr +a,i {PATH}"
+    assert command_shell(cmd, sudo=True) == f"sudo chattr +ai {PATH}"
     assert (
-        command_shell(ChattrCommand(path=PATH, flags=("i",), present=False), su=True)
-        == f"su -c 'chattr -i {PATH}'"
+        command_shell(
+            ChattrCommand(path=PATH, flags=("a", "i"), present=False), su=True
+        )
+        == f"su -c 'chattr -ai {PATH}'"
     )
 
 
@@ -212,6 +238,17 @@ async def test_flags_clear_present_flag_yields_chattr():
     assert ctx.changed
     assert ctx.reason == f"flags i set, will clear on {PATH}"
     assert commands == [ChattrCommand(path=PATH, flags=("i",), present=False)]
+
+
+async def test_flags_multi_flag_clear_renders_concatenated_shell():
+    # Regression for #140: multi-flag clear must render -ai, never -a,i.
+    host = make_host(flags={"a", "i", "S"})
+    ctx, commands = await materialize(
+        host, path=PATH, flags=("a", "i"), present=False
+    )
+
+    assert ctx.changed
+    assert [command.shell() for command in commands] == [f"chattr -ai {PATH}"]
 
 
 async def test_flags_clear_absent_flag_is_a_noop():
@@ -371,6 +408,34 @@ async def test_flags_end_to_end_elevated_plan_and_log():
     log = format_log(report, show_commands=True)
     assert f"$ sudo chattr +i {PATH}" in log
 
+    assert hosts[0].file_flags[PATH] == {"a", "i"}
+
+
+async def test_flags_multi_flag_end_to_end_plan_and_log():
+    def two_flag_factory(entry: dict) -> SimulatedHost:
+        sim = SimulatedHost.from_inventory(entry)
+        sim.file_flags[PATH] = set()
+        return sim
+
+    def deploy(host: Host) -> Generator[OperationRequest]:
+        yield op(
+            files.flags,
+            name="Set append-only and immutable",
+            path=PATH,
+            flags=("i", "a"),
+            sudo=True,
+        )
+
+    plans, report, hosts = await run(
+        INVENTORY, deploy, host_factory=two_flag_factory
+    )
+    assert plans["web1"][0].changed
+    assert f"flags a,i not set, will set on {PATH}" in format_plan(plans)
+
+    assert report is not None
+    log = format_log(report, show_commands=True)
+    assert f"$ sudo chattr +ai {PATH}" in log
+    assert "chattr +a,i" not in log
     assert hosts[0].file_flags[PATH] == {"a", "i"}
 
 

@@ -10,5 +10,5 @@ facts:
   - i
   - e
 commands:
-- chattr -a,i /etc/passwd.daily
+- chattr -ai /etc/passwd.daily
 reason: flags a,i set, will clear on /etc/passwd.daily

@@ -6590,8 +6590,9 @@ class ChattrCommand(Command):
     """Set (``+``) or clear (``-``) ext2-family attribute flags (``chattr``).
 
     One present-flagged descriptor covers both directions, mirroring
-    ``server.ModprobeCommand``: the flags render as a single comma-joined
-    ``+a,i``-style spec in the requested order, and only the path is
+    ``server.ModprobeCommand``: the flags render as a single concatenated
+    ``+ai``-style spec in the descriptor's order (``chattr`` takes bare
+    concatenated letters, never comma-separated ones), and only the path is
     shell-quoted -- the spec carries no character ``shlex`` would mangle,
     exactly as ``ChmodCommand`` renders its mode bare.
     """
@@ -6602,7 +6603,7 @@ class ChattrCommand(Command):
 
     def shell(self) -> str:
         prefix = "+" if self.present else "-"
-        spec = f"{prefix}{','.join(self.flags)}"
+        spec = f"{prefix}{''.join(self.flags)}"
         return f"chattr {spec} {shlex.quote(self.path)}"
 
 
@@ -6641,7 +6642,7 @@ async def flags(
         ```python
         from reemote import op, files
 
-        # Set ext2 attribute flags -> chattr +a,i /etc/passwd.daily
+        # Set ext2 attribute flags -> chattr +ai /etc/passwd.daily
         # (idempotent on the ``lsattr -d`` read; a repeat where both letters
         # are already set is a no-op).
         yield op(
@@ -6652,7 +6653,7 @@ async def flags(
             sudo=True,
         )
 
-        # Clear the same flags -> chattr -a,i /etc/passwd.daily
+        # Clear the same flags -> chattr -ai /etc/passwd.daily
         yield op(
             files.flags,
             name="Unfreeze the backup target",
