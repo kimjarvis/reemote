@@ -1,0 +1,9 @@
+commands:
+- uv venv --clear /v
+reason: venv /v missing, will create
+kwargs:
+  clear_existing: true
+args:
+- /v
+facts:
+  uv._VenvExists path=/v: false

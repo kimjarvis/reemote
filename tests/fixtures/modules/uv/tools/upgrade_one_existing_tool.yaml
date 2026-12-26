@@ -1,0 +1,14 @@
+commands:
+- uv tool install --upgrade --no-progress ruff
+reason: tool ruff to upgrade
+kwargs:
+  present: true
+  latest: true
+args:
+- ruff
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.14.4
+    entrypoints:
+    - ruff

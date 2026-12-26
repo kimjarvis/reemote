@@ -773,65 +773,94 @@
       "status": "disabled",
       "reason": "namespace reemote.modules.upstart is not implemented in reemote"
     },
+    "uv.AvailablePythons": {
+      "status": "enabled",
+      "note": "Native downloadable catalogue fact ('--only-downloads'): sorted unique by key, last row wins, malformed rows skipped, total parse."
+    },
+    "uv.Info": {
+      "status": "enabled",
+      "note": "Native consolidated install record replacing UvVersion/UvToolDir/UvToolBinDir/UvPythonDir and path scalars: one chained shell, clean version, short chain None fields, blank/extra line handling."
+    },
+    "uv.Packages": {
+      "status": "enabled",
+      "note": "Native reemote fact (also aliased from UvPipPackages): scoped --python venv (dict and positional arg), hostile quoting, verbatim names, last-wins dedupe, total parse."
+    },
+    "uv.Pythons": {
+      "status": "enabled",
+      "note": "Native fact: managed vs system split via chained uv python dir and pwd, cwd-relative managed paths, (key, path) uniqueness, total parse."
+    },
+    "uv.Tools": {
+      "status": "enabled",
+      "note": "Native fact (also aliased from UvTools and UvToolEntrypoints): versionless headers, orphan bullets, empty-state hint noise, repeated header last-wins, sorted deduped entrypoints."
+    },
     "uv.UvAvailablePythonsByImplementation": {
-      "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvAvailablePythonsByImplementation"
+      "status": "alias",
+      "target": "uv.AvailablePythons",
+      "note": "Alias of uv.AvailablePythons: 'uv python list --only-downloads --output-format=json' (managed --managed-python flag replaced by downloadable filter). Rows enriched with implementation from key prefix so parse accepts them; expected fact projected to sorted AvailablePythonInfo list; (key, version) pairs cross-checked. Negative outputs kept verbatim."
     },
     "uv.UvAvailablePythonsByVersion": {
-      "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvAvailablePythonsByVersion"
+      "status": "alias",
+      "target": "uv.AvailablePythons",
+      "note": "Alias of uv.AvailablePythons: flat sorted AvailablePythonInfo list replaces version-keyed mapping; rows enriched with implementation from key prefix; (key, version) pairs cross-checked. Negative outputs kept verbatim."
     },
     "uv.UvInstalledPythonsByImplementation": {
-      "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvInstalledPythonsByImplementation"
+      "status": "alias",
+      "target": "uv.Pythons",
+      "note": "Alias of uv.Pythons: reemote chains 'uv python dir && pwd && uv python list --only-installed --output-format=json' to compute managed split (drops pyinfra's --managed-python). Positive outputs prepend dir/pwd lines and enrich rows with implementation and path under python_dir (managed=True); (key, version) pairs cross-checked. Negative outputs kept verbatim."
     },
     "uv.UvInstalledPythonsByVersion": {
-      "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvInstalledPythonsByVersion"
+      "status": "alias",
+      "target": "uv.Pythons",
+      "note": "Alias of uv.Pythons: flat PythonInfo list unique on (key, path) replaces version-keyed mapping; positive outputs enriched with implementation/path under chained uv python dir; (key, version) pairs cross-checked. Negative outputs kept verbatim."
     },
     "uv.UvPipPackages": {
-      "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvPipPackages"
+      "status": "alias",
+      "target": "uv.Packages",
+      "note": "Alias of uv.Packages: sorted PackageInfo list instead of pyinfra's dict-of-lists, no requires_command gate. Command 'uv pip list --format json' unchanged; (name, version) pairs cross-checked."
     },
     "uv.UvPythonDir": {
       "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvPythonDir"
+      "reason": "consolidated into reemote uv.Info (python_dir field); covered by native uv.Info fixture cases"
     },
     "uv.UvPythonVersion": {
       "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvPythonVersion"
+      "reason": "reemote has no uv python find version fact: partial version requests match uv.Pythons by dotted prefix in uv.pythons (covered by uv.pythons fixtures) and uv.venv reconcile is existence-only"
     },
     "uv.UvSemanticVersion": {
       "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvSemanticVersion"
+      "reason": "consolidated into reemote uv.Info version field (strips 'uv ' and build parenthetical); covered by native uv.Info fixture cases"
     },
     "uv.UvShell": {
-      "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvShell"
+      "status": "alias",
+      "target": "server.Env",
+      "note": "Cross-module alias of server.Env (arg {name: SHELL}, command 'echo $SHELL'): returns the raw $SHELL value (e.g. '/bin/bash', '' when unset) rather than pyinfra's basename; uv.tools_update_shell applies _shell_is_configurable to its basename (and treats '' as configurable so uv detects its parent shell)."
     },
     "uv.UvToolBinDir": {
       "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvToolBinDir"
+      "reason": "consolidated into reemote uv.Info (tool_bin_dir field); covered by native uv.Info fixture cases"
     },
     "uv.UvToolDir": {
       "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvToolDir"
+      "reason": "consolidated into reemote uv.Info (tool_dir field); covered by native uv.Info fixture cases"
     },
     "uv.UvToolEntrypoints": {
-      "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvToolEntrypoints"
+      "status": "alias",
+      "target": "uv.Tools",
+      "note": "Alias of uv.Tools: entrypoints asserted inside each ToolInfo record (command 'uv tool list' without 2>/dev/null)."
     },
     "uv.UvToolShellConfigured": {
-      "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvToolShellConfigured"
+      "status": "alias",
+      "target": "uv.uv._ToolDirConfigured",
+      "note": "Alias of private probe uv.uv._ToolDirConfigured (reemote's replacement for UvToolShellConfigured in tools_update_shell). arg renamed bin_dir -> tool_bin_dir; simplified always-exit-0 probe greps -Fqs for the dir in BOTH $HOME/.profile and $HOME/.bashrc (prints 'yes' or nothing, shlex-quoted) instead of pyinfra's per-shell awk script."
     },
     "uv.UvTools": {
-      "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvTools"
+      "status": "alias",
+      "target": "uv.Tools",
+      "note": "Alias of uv.Tools: command 'uv tool list' (2>/dev/null dropped, run_shell reads stdout only), list of ToolInfo {name, version, entrypoints}. missing_version deliberately returns version=None record (local/git installs converge on bare names) instead of pyinfra's {}."
     },
     "uv.UvVersion": {
       "status": "disabled",
-      "reason": "reemote.modules.uv has no fact class UvVersion"
+      "reason": "consolidated into reemote uv.Info (clean version field drops 'uv ' and build parenthetical); covered by native uv.Info fixture cases"
     },
     "vzctl.OpenvzContainers": {
       "status": "disabled",
@@ -1543,28 +1572,28 @@
       "reason": "namespace reemote.modules.upstart is not implemented in reemote"
     },
     "uv.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reemote uv.packages: Packages entry list stubs, single-string extra_args (upstream list extra_args joined with spaces), bare deduped names on uninstall, composite 'uv.Packages venv=...' keys for scoped reads, exact reason strings, ValueError on blank venv before fact read, per-case elevated sudo/su/doas and _env."
     },
     "uv.pythons": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reemote uv.pythons: Pythons entry stubs (dotted-prefix request match, managed flag is fact filter only), no --managed-python on install/uninstall commands, one command per version, latest CPython catalogue resolution with atomic ValueError and AvailablePythons left unseeded on removal/empty paths, string extra_args (list joined), elevated cases."
     },
     "uv.tools": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reemote uv.tools: ToolInfo entry stubs, version=None local tools converge on bare names, glob pins via fnmatch, one command per tool in request order, python/with_packages on install/upgrade but never uninstall, list extra_args joined to string, elevated cases."
     },
     "uv.tools_update_shell": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reemote uv.tools_update_shell: reads uv.Info tool_bin_dir and server.Env PATH (composite keys); SHELL and uv._ToolDirConfigured left unseeded on early no-op branches to prove lazy reads. Empty SHELL is configurable (diverges from pyinfra unknown_shell skip); non-configurable basename skips before config probe. Composite and nested fact mappings exercised."
     },
     "uv.tools_upgrade_all": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reemote uv.tools_upgrade_all: stateless, always yields uv tool upgrade --all, reason 'upgrade all uv tools', list extra_args joined to string, elevated sudo case."
     },
     "uv.venv": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reemote uv.venv: private uv._VenvExists path=... probe stubs (files.File/pip.PythonVersion facts dropped); --system-site-packages flag name; extra_args string; existence-only reconcile (on_mismatch dropped from kwargs and clear_existing/python mismatch cases rewritten to document that an existing venv is never recreated); both ValueErrors raised on present=False too before fact reads; 'rm -rf' removal; elevated sudo/su/doas."
     },
     "vzctl.create": {
       "status": "disabled",

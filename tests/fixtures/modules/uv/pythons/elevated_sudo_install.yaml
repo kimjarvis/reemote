@@ -1,0 +1,10 @@
+commands:
+- sudo uv python install --no-progress 3.13
+reason: python 3.13 to install
+kwargs:
+  _sudo: true
+args:
+- '3.13'
+facts:
+  uv.Pythons: []
+elevated: true

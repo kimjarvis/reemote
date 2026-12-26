@@ -1,0 +1,15 @@
+commands: []
+kwargs:
+  latest: true
+args:
+- - '3.13'
+  - '3.99'
+facts:
+  uv.Pythons: []
+  uv.AvailablePythons:
+  - key: cpython-3.13.10-linux-x86_64-gnu
+    implementation: cpython
+    version: 3.13.10
+exception:
+  name: ValueError
+  message: Python version '3.99' is not available from uv

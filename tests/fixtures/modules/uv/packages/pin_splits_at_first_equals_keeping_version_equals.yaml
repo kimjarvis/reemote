@@ -1,0 +1,8 @@
+commands: []
+reason: all packages present
+args:
+- foo==1=2
+facts:
+  uv.Packages:
+  - name: foo
+    version: 1=2

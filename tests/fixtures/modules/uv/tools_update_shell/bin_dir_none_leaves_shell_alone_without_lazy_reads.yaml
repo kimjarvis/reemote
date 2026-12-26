@@ -1,0 +1,11 @@
+commands: []
+reason: uv tool bin directory unknown, shell config left alone
+facts:
+  uv.Info:
+    version: 0.9.22
+    tool_dir: /root/.local/share/uv/tools
+    tool_bin_dir: null
+    python_dir: /root/.local/share/uv/python
+    cache_dir: /root/.cache/uv
+    executable: /root/.local/bin/uv
+  server.Env name=PATH: /usr/bin:/bin

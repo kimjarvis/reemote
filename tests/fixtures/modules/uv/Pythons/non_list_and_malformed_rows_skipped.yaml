@@ -1,0 +1,11 @@
+command: uv python dir && pwd && uv python list --only-installed --output-format=json
+output:
+- /uv
+- /
+- '[7, {"key": "k"}, {"key": "k2", "implementation": "cpython", "version": 3, "path": "/x"}, {"key": "ok", "implementation": "pypy", "version": "3.10.0", "path": "/usr/bin/pypy"}]'
+fact:
+- key: ok
+  implementation: pypy
+  version: 3.10.0
+  path: /usr/bin/pypy
+  managed: false

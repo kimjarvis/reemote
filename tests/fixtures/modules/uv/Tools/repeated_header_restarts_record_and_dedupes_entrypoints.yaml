@@ -1,0 +1,12 @@
+command: uv tool list
+output:
+- pyinfra 3.5.0
+- '- old-bin'
+- pyinfra 3.5.1
+- '- pyinfra'
+- '- pyinfra'
+fact:
+- name: pyinfra
+  version: 3.5.1
+  entrypoints:
+  - pyinfra

@@ -1,0 +1,5 @@
+command: uv pip list --format json
+output: '["a string", {"name": "noversion"}, {"version": "noname"}, {"name": "numver", "version": 3}, {"name": "pluggy", "version": "1.60"}]'
+fact:
+- name: pluggy
+  version: '1.60'

@@ -1,0 +1,14 @@
+commands: []
+reason: tool ruff already installed
+kwargs:
+  python: '3.13'
+  with_packages:
+  - uv
+args:
+- ruff
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.8.4
+    entrypoints:
+    - ruff

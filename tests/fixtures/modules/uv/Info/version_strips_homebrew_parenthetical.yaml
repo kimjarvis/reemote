@@ -1,0 +1,11 @@
+command: uv --version && uv tool dir && uv tool dir --bin && uv python dir && uv cache dir && command -v uv
+output:
+- uv 0.8.5 (Homebrew 2025-08-05)
+- /tools
+fact:
+  version: 0.8.5
+  tool_dir: /tools
+  tool_bin_dir: null
+  python_dir: null
+  cache_dir: null
+  executable: null

@@ -1,0 +1,7 @@
+commands:
+- uv python install --no-progress '3.13; echo hi'
+reason: python 3.13; echo hi to install
+args:
+- 3.13; echo hi
+facts:
+  uv.Pythons: []

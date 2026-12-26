@@ -1,0 +1,11 @@
+commands: []
+reason: python 3 already installed
+args:
+- '3'
+facts:
+  uv.Pythons:
+  - key: cpython-3.13.4-linux-x86_64-gnu
+    implementation: cpython
+    version: 3.13.4
+    path: /root/.local/share/uv/python/cpython-3.13.4-linux-x86_64-gnu/bin/python3.13.4
+    managed: true

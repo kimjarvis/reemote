@@ -1,0 +1,13 @@
+commands:
+- uv tool uninstall --no-progress ruff
+reason: tool ruff to remove
+kwargs:
+  present: false
+args:
+- ruff
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.13.5
+    entrypoints:
+    - ruff

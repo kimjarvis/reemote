@@ -1,4 +1,7 @@
-command: 'printf ''%s\n'' "${SHELL##*/}"'
-output: |
-  bash
-fact: bash
+arg:
+  name: SHELL
+command: echo $SHELL
+output: '/bin/bash
+
+  '
+fact: /bin/bash

@@ -1,0 +1,18 @@
+command: uv --version && uv tool dir && uv tool dir --bin && uv python dir && uv cache dir && command -v uv
+output:
+- ''
+- uv 0.9.22
+- ''
+- /t
+- /b
+- /p
+- /c
+- /uv
+- trailing extra chatter
+fact:
+  version: 0.9.22
+  tool_dir: /t
+  tool_bin_dir: /b
+  python_dir: /p
+  cache_dir: /c
+  executable: /uv

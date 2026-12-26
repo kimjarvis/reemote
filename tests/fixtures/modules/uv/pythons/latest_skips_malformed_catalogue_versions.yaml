@@ -1,0 +1,16 @@
+commands:
+- uv python install --no-progress 3.13.10
+reason: python 3 to install latest 3.13.10
+kwargs:
+  latest: true
+args:
+- '3'
+facts:
+  uv.Pythons: []
+  uv.AvailablePythons:
+  - key: cpython-3.13.10-linux-x86_64-gnu
+    implementation: cpython
+    version: 3.13.10
+  - key: broken
+    implementation: cpython
+    version: garbage

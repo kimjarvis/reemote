@@ -1,0 +1,9 @@
+command: uv tool list
+output:
+- ruff 0.8.4
+- '- ruff'
+fact:
+- name: ruff
+  version: 0.8.4
+  entrypoints:
+  - ruff

@@ -1,0 +1,7 @@
+commands:
+- uv pip install --no-progress 'foo;rm -rf /'
+reason: 1 package(s) to install
+args:
+- foo;rm -rf /
+facts:
+  uv.Packages: []

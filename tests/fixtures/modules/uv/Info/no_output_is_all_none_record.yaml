@@ -1,0 +1,9 @@
+command: uv --version && uv tool dir && uv tool dir --bin && uv python dir && uv cache dir && command -v uv
+output: []
+fact:
+  version: null
+  tool_dir: null
+  tool_bin_dir: null
+  python_dir: null
+  cache_dir: null
+  executable: null

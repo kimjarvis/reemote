@@ -1,3 +1,5 @@
-command: 'printf ''%s\n'' "${SHELL##*/}"'
-output: ""
-fact: ""
+arg:
+  name: SHELL
+command: echo $SHELL
+output: ''
+fact: ''

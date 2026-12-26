@@ -1,0 +1,9 @@
+commands:
+- rm -rf '/srv/v;rm'
+reason: venv /srv/v;rm present, will remove
+kwargs:
+  present: false
+args:
+- /srv/v;rm
+facts:
+  uv._VenvExists path=/srv/v;rm: true

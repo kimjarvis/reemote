@@ -1,0 +1,12 @@
+commands:
+- uv tool install --no-progress --with a --with b --offline ruff
+reason: tool ruff to install
+kwargs:
+  with_packages:
+  - a
+  - b
+  extra_args: --offline
+args:
+- ruff
+facts:
+  uv.Tools: []

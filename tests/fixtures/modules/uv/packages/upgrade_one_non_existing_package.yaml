@@ -1,0 +1,10 @@
+commands:
+- uv pip install --no-progress pyinfra
+reason: 1 package(s) to install
+kwargs:
+  present: true
+  latest: true
+args:
+- pyinfra
+facts:
+  uv.Packages: []

@@ -1,0 +1,5 @@
+command: uv tool list
+output:
+- No tools installed
+- wrapper chatter line here
+fact: []

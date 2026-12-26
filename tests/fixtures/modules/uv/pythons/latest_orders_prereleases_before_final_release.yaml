@@ -1,0 +1,19 @@
+commands:
+- uv python install --no-progress 3.15.0
+reason: python 3.15 to install latest 3.15.0
+kwargs:
+  latest: true
+args:
+- '3.15'
+facts:
+  uv.Pythons: []
+  uv.AvailablePythons:
+  - key: cpython-3.15.0a5-linux-x86_64-gnu
+    implementation: cpython
+    version: 3.15.0a5
+  - key: cpython-3.15.0rc1-linux-x86_64-gnu
+    implementation: cpython
+    version: 3.15.0rc1
+  - key: cpython-3.15.0-linux-x86_64-gnu
+    implementation: cpython
+    version: 3.15.0

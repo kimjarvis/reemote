@@ -1,0 +1,12 @@
+commands:
+- uv pip install --no-progress --python /srv/app/.venv pyinfra
+reason: 1 package(s) to install
+kwargs:
+  venv: /srv/app/.venv
+args:
+- - six
+  - pyinfra
+facts:
+  uv.Packages venv=/srv/app/.venv:
+  - name: six
+    version: 1.16.0

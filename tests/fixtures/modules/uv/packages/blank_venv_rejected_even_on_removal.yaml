@@ -1,0 +1,10 @@
+commands: []
+kwargs:
+  venv: '   '
+  present: false
+args:
+- - six
+facts: {}
+exception:
+  name: ValueError
+  message: must provide the virtual environment to manage

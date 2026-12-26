@@ -1,0 +1,10 @@
+commands:
+- uv venv --link-mode 'copy;rm' --python 'py;rm' '/srv/my venv;rm'
+reason: venv /srv/my venv;rm missing, will create
+kwargs:
+  python: py;rm
+  link_mode: copy;rm
+args:
+- /srv/my venv;rm
+facts:
+  uv._VenvExists path=/srv/my venv;rm: false

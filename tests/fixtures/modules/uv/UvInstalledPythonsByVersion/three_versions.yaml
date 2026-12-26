@@ -1,0 +1,21 @@
+command: uv python dir && pwd && uv python list --only-installed --output-format=json
+output:
+- /root/.local/share/uv/python
+- /root
+- '[{"key": "cpython-3.14.0-macos-aarch64-none", "implementation": "cpython", "version": "3.14.0", "path": "/root/.local/share/uv/python/cpython-3.14.0-macos-aarch64-none/bin/python3.14.0"}, {"key": "cpython-3.11.1-macos-aarch64-none", "implementation": "cpython", "version": "3.11.1", "path": "/root/.local/share/uv/python/cpython-3.11.1-macos-aarch64-none/bin/python3.11.1"}, {"key": "cpython-3.12.2-macos-aarch64-none", "implementation": "cpython", "version": "3.12.2", "path": "/root/.local/share/uv/python/cpython-3.12.2-macos-aarch64-none/bin/python3.12.2"}]'
+fact:
+- key: cpython-3.11.1-macos-aarch64-none
+  implementation: cpython
+  version: 3.11.1
+  path: /root/.local/share/uv/python/cpython-3.11.1-macos-aarch64-none/bin/python3.11.1
+  managed: true
+- key: cpython-3.12.2-macos-aarch64-none
+  implementation: cpython
+  version: 3.12.2
+  path: /root/.local/share/uv/python/cpython-3.12.2-macos-aarch64-none/bin/python3.12.2
+  managed: true
+- key: cpython-3.14.0-macos-aarch64-none
+  implementation: cpython
+  version: 3.14.0
+  path: /root/.local/share/uv/python/cpython-3.14.0-macos-aarch64-none/bin/python3.14.0
+  managed: true

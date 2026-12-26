@@ -1,9 +1,13 @@
-args: []
-kwargs: {}
-facts:
-  uv.UvToolBinDir: /home/someone/.local/bin
-  uv.UvToolShellConfigured:
-    bin_dir=/home/someone/.local/bin: true
-  server.Path: /usr/local/sbin:/usr/local/bin
 commands: []
-noop_description: uv bin dir is already configured in the shell startup files
+reason: /home/someone/.local/bin is not on this session's PATH, but the shell config files are already up-to-date
+facts:
+  uv.Info:
+    version: 0.9.22
+    tool_dir: /root/.local/share/uv/tools
+    tool_bin_dir: /home/someone/.local/bin
+    python_dir: /root/.local/share/uv/python
+    cache_dir: /root/.cache/uv
+    executable: /root/.local/bin/uv
+  server.Env name=PATH: /usr/local/sbin:/usr/local/bin
+  server.Env name=SHELL: /bin/bash
+  uv._ToolDirConfigured tool_bin_dir=/home/someone/.local/bin: true

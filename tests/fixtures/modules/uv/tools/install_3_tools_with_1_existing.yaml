@@ -1,0 +1,17 @@
+commands:
+- uv tool install --no-progress --no-cache ruff==0.14.4
+- uv tool install --no-progress --no-cache 'sphinx >= 8.2'
+reason: tool ruff to install; tool mypy already installed; tool sphinx to install
+kwargs:
+  present: true
+  extra_args: --no-cache
+args:
+- - ruff==0.14.4
+  - mypy
+  - sphinx >= 8.2
+facts:
+  uv.Tools:
+  - name: mypy
+    version: 1.17.1
+    entrypoints:
+    - mypy

@@ -1,0 +1,10 @@
+command: uv pip list --format json
+output:
+- '[{"name": "pydash", "version": "3.48"}, {"name": "pluggy", "version": "1.60"}, {"name": "pip", "version": "25.3"}]'
+fact:
+- name: pip
+  version: '25.3'
+- name: pluggy
+  version: '1.60'
+- name: pydash
+  version: '3.48'

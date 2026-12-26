@@ -1,0 +1,11 @@
+commands: []
+kwargs:
+  present: false
+  allow_existing: true
+  clear_existing: true
+args:
+- /v
+facts: {}
+exception:
+  name: ValueError
+  message: allow_existing and clear_existing cannot both be set

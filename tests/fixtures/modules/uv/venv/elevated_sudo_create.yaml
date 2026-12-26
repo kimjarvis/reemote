@@ -1,0 +1,10 @@
+commands:
+- sudo uv venv /srv/rootvenv
+reason: venv /srv/rootvenv missing, will create
+kwargs:
+  _sudo: true
+args:
+- /srv/rootvenv
+facts:
+  uv._VenvExists path=/srv/rootvenv: false
+elevated: true

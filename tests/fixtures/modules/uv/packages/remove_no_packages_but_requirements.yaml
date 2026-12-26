@@ -1,0 +1,9 @@
+commands:
+- uv pip uninstall --no-progress -r requirements.txt
+reason: requirements file requirements.txt to remove
+kwargs:
+  present: false
+  requirements: requirements.txt
+args:
+- []
+facts: {}

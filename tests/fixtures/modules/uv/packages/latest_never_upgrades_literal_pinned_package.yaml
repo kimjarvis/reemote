@@ -1,0 +1,10 @@
+commands: []
+reason: all packages present
+kwargs:
+  latest: true
+args:
+- six==1.16.0
+facts:
+  uv.Packages:
+  - name: six
+    version: 1.16.0

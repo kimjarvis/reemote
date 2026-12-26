@@ -1,0 +1,12 @@
+commands:
+- uv tool install --no-progress --python '3.12; rm' --with 'a b' --no-cache 'ruff;rm -rf /'
+reason: tool ruff to install
+kwargs:
+  python: 3.12; rm
+  with_packages:
+  - a b
+  extra_args: --no-cache
+args:
+- ruff;rm -rf /
+facts:
+  uv.Tools: []

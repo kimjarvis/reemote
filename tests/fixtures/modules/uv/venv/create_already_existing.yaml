@@ -1,0 +1,8 @@
+commands: []
+reason: venv already exists at /somewhere/useful/.venv
+kwargs:
+  present: true
+args:
+- /somewhere/useful/.venv
+facts:
+  uv._VenvExists path=/somewhere/useful/.venv: true

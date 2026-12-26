@@ -1,0 +1,16 @@
+commands:
+- uv tool install --upgrade --no-progress --python 3.13 --with uv ruff
+reason: tool ruff to upgrade
+kwargs:
+  latest: true
+  python: '3.13'
+  with_packages:
+  - uv
+args:
+- ruff
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.8.4
+    entrypoints:
+    - ruff

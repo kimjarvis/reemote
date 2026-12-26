@@ -1,0 +1,13 @@
+commands:
+- uv python install --no-progress 3.12
+reason: python 3.11 already installed; python 3.12 to install
+args:
+- - '3.11'
+  - '3.12'
+facts:
+  uv.Pythons:
+  - key: cpython-3.11.14-linux-x86_64-gnu
+    implementation: cpython
+    version: 3.11.14
+    path: /root/.local/share/uv/python/cpython-3.11.14-linux-x86_64-gnu/bin/python3.11.14
+    managed: true

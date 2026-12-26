@@ -1,0 +1,9 @@
+commands:
+- uv pip install --no-progress --index-url https://x/simple pyinfra
+reason: 1 package(s) to install
+kwargs:
+  extra_args: --index-url https://x/simple
+args:
+- pyinfra
+facts:
+  uv.Packages: []

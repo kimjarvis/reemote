@@ -1,0 +1,9 @@
+commands:
+- uv pip install --no-progress --python '/tmp/v x;rm -rf /' six
+reason: 1 package(s) to install
+kwargs:
+  venv: /tmp/v x;rm -rf /
+args:
+- six
+facts:
+  uv.Packages venv=/tmp/v x;rm -rf /: []

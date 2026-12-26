@@ -1,0 +1,4 @@
+command: uv pip list --format json
+output:
+- no json here
+fact: []

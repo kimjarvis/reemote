@@ -1,0 +1,15 @@
+commands:
+- uv pip uninstall --no-progress ruff mypy
+reason: 2 package(s) to remove
+kwargs:
+  present: false
+args:
+- - ruff
+  - mypy
+  - pyrefly
+facts:
+  uv.Packages:
+  - name: ruff
+    version: 1.2.3
+  - name: mypy
+    version: 4.5.6

@@ -1,0 +1,5 @@
+commands:
+- uv tool upgrade --all
+reason: upgrade all uv tools
+kwargs: {}
+facts: {}

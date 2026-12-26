@@ -1,0 +1,15 @@
+command: uv --version && uv tool dir && uv tool dir --bin && uv python dir && uv cache dir && command -v uv
+output:
+- uv 0.9.22
+- /root/.local/share/uv/tools
+- /root/.local/bin
+- /root/.local/share/uv/python
+- /root/.cache/uv
+- /root/.local/bin/uv
+fact:
+  version: 0.9.22
+  tool_dir: /root/.local/share/uv/tools
+  tool_bin_dir: /root/.local/bin
+  python_dir: /root/.local/share/uv/python
+  cache_dir: /root/.cache/uv
+  executable: /root/.local/bin/uv

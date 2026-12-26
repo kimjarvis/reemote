@@ -1,0 +1,10 @@
+commands: []
+reason: no packages to remove
+kwargs:
+  present: false
+args:
+- six==1.16.*
+facts:
+  uv.Packages:
+  - name: six
+    version: 2.0.0

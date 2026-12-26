@@ -1,0 +1,6 @@
+command: uv python list --only-downloads --output-format=json
+output: '[{"key": "cpython-3.13.11-linux-x86_64-gnu", "implementation": "cpython", "version": "3.13.11", "url": null}]'
+fact:
+- key: cpython-3.13.11-linux-x86_64-gnu
+  implementation: cpython
+  version: 3.13.11

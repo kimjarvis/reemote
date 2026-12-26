@@ -1,0 +1,17 @@
+command: uv python dir && pwd && uv python list --only-installed --output-format=json
+output:
+- /root/.local/share/uv/python
+- /root
+- Using Python notice
+- '[{"key": "cpython-3.14.0-linux-x86_64-gnu", "implementation": "cpython", "version": "3.14.0", "path": "/root/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/bin/python3.14"}, {"key": "cpython-3.13.5-linux-x86_64-gnu", "implementation": "cpython", "version": "3.13.5", "path": "/usr/bin/python3.13"}]'
+fact:
+- key: cpython-3.13.5-linux-x86_64-gnu
+  implementation: cpython
+  version: 3.13.5
+  path: /usr/bin/python3.13
+  managed: false
+- key: cpython-3.14.0-linux-x86_64-gnu
+  implementation: cpython
+  version: 3.14.0
+  path: /root/.local/share/uv/python/cpython-3.14.0-linux-x86_64-gnu/bin/python3.14
+  managed: true

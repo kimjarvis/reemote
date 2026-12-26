@@ -1,10 +1,8 @@
-args:
-  - /somewhere/useful/.venv
-kwargs:
-  python: "3.15"
-  on_mismatch: ignore
-facts:
-  files.File:
-    path=/somewhere/useful/.venv/bin/activate: true
 commands: []
-noop_description: venv already exists at /somewhere/useful/.venv
+reason: venv already exists at /somewhere/useful/.venv
+kwargs:
+  python: '3.15'
+args:
+- /somewhere/useful/.venv
+facts:
+  uv._VenvExists path=/somewhere/useful/.venv: true

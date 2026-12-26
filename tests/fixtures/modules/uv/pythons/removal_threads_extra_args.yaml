@@ -1,0 +1,15 @@
+commands:
+- uv python uninstall --no-progress --no-cache 3.13
+reason: python 3.13 to remove
+kwargs:
+  present: false
+  extra_args: --no-cache
+args:
+- '3.13'
+facts:
+  uv.Pythons:
+  - key: cpython-3.13.4-linux-x86_64-gnu
+    implementation: cpython
+    version: 3.13.4
+    path: /root/.local/share/uv/python/cpython-3.13.4-linux-x86_64-gnu/bin/python3.13.4
+    managed: true

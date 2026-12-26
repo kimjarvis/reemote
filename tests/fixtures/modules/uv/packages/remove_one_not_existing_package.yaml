@@ -1,0 +1,8 @@
+commands: []
+reason: no packages to remove
+kwargs:
+  present: false
+args:
+- pyinfra
+facts:
+  uv.Packages: []

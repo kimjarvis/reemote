@@ -1,0 +1,8 @@
+commands: []
+reason: all packages present
+args:
+- pyyaml==6.0.*
+facts:
+  uv.Packages:
+  - name: PyYAML
+    version: 6.0.2

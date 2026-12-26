@@ -1,0 +1,16 @@
+commands:
+- uv tool uninstall --no-progress ruff
+reason: tool ruff to remove
+kwargs:
+  present: false
+  python: '3.12'
+  with_packages:
+  - uv
+args:
+- ruff
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.8.4
+    entrypoints:
+    - ruff

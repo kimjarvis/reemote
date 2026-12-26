@@ -1,0 +1,12 @@
+command: uv --version && uv tool dir && uv tool dir --bin && uv python dir && uv cache dir && command -v uv
+output:
+- uv 0.9.8 (Homebrew 2025-11-07)
+- /home/g/.local/share/uv/tools
+- '#%*#&$^$*^'
+fact:
+  version: 0.9.8
+  tool_dir: /home/g/.local/share/uv/tools
+  tool_bin_dir: '#%*#&$^$*^'
+  python_dir: null
+  cache_dir: null
+  executable: null

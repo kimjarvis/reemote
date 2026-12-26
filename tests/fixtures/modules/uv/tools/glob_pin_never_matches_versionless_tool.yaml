@@ -1,0 +1,10 @@
+commands:
+- uv tool install --no-progress 'localtool==1.*'
+reason: tool localtool to install
+args:
+- localtool==1.*
+facts:
+  uv.Tools:
+  - name: localtool
+    version: null
+    entrypoints: []

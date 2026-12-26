@@ -1,0 +1,12 @@
+commands:
+- sudo env VIRTUAL_ENV=/srv/app/.venv uv pip install --no-progress six
+reason: 1 package(s) to install
+kwargs:
+  _sudo: true
+  _env:
+    VIRTUAL_ENV: /srv/app/.venv
+args:
+- six
+facts:
+  uv.Packages: []
+elevated: true

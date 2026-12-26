@@ -1,0 +1,12 @@
+commands:
+- uv python install --no-progress 3.13.4
+reason: python 3.13.4 to install
+args:
+- 3.13.4
+facts:
+  uv.Pythons:
+  - key: cpython-3.13-linux-x86_64-gnu
+    implementation: cpython
+    version: '3.13'
+    path: /root/.local/share/uv/python/cpython-3.13-linux-x86_64-gnu/bin/python3.13
+    managed: true

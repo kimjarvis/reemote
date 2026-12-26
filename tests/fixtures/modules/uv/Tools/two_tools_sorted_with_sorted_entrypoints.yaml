@@ -1,0 +1,17 @@
+command: uv tool list
+output:
+- pyinfra v3.5.1
+- '- pyinfra'
+- colorpedia 1.2.2
+- '- colorpedia'
+- '- color'
+fact:
+- name: colorpedia
+  version: 1.2.2
+  entrypoints:
+  - color
+  - colorpedia
+- name: pyinfra
+  version: 3.5.1
+  entrypoints:
+  - pyinfra

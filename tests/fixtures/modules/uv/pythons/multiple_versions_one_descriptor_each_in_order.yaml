@@ -1,0 +1,9 @@
+commands:
+- uv python install --no-progress 3.12
+- uv python install --no-progress 3.13
+reason: python 3.12 to install; python 3.13 to install
+args:
+- - '3.12'
+  - '3.13'
+facts:
+  uv.Pythons: []

@@ -1,0 +1,15 @@
+commands:
+- doas -n uv tool uninstall --no-progress ruff
+reason: tool ruff to remove
+kwargs:
+  _doas: true
+  present: false
+args:
+- ruff
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.8.4
+    entrypoints:
+    - ruff
+elevated: true

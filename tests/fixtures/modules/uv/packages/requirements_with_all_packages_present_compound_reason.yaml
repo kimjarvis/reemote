@@ -1,0 +1,11 @@
+commands:
+- uv pip install --no-progress -r /tmp/reqs.txt
+reason: requirements file /tmp/reqs.txt to install; all packages present
+kwargs:
+  requirements: /tmp/reqs.txt
+args:
+- - six
+facts:
+  uv.Packages:
+  - name: six
+    version: 1.16.0

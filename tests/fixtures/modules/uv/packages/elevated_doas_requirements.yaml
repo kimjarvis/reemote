@@ -1,0 +1,8 @@
+commands:
+- doas -n uv pip install --no-progress -r reqs.txt
+reason: requirements file reqs.txt to install
+kwargs:
+  _doas: true
+  requirements: reqs.txt
+facts: {}
+elevated: true

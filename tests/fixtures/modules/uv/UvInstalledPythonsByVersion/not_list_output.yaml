@@ -1,0 +1,4 @@
+command: uv python dir && pwd && uv python list --only-installed --output-format=json
+output:
+- '{"foo":1,"bar":2}'
+fact: []

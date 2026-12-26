@@ -1,0 +1,14 @@
+commands:
+- uv pip uninstall --no-progress --python /srv/app/.venv -r /tmp/reqs.txt
+- uv pip uninstall --no-progress --python /srv/app/.venv six
+reason: requirements file /tmp/reqs.txt to remove; 1 package(s) to remove
+kwargs:
+  present: false
+  requirements: /tmp/reqs.txt
+  venv: /srv/app/.venv
+args:
+- - six
+facts:
+  uv.Packages venv=/srv/app/.venv:
+  - name: six
+    version: 1.16.0

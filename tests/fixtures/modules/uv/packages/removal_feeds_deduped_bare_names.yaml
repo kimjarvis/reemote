@@ -1,0 +1,15 @@
+commands:
+- uv pip uninstall --no-progress six pyinfra
+reason: 2 package(s) to remove
+kwargs:
+  present: false
+args:
+- - six==1.16.0
+  - six
+  - pyinfra
+facts:
+  uv.Packages:
+  - name: six
+    version: 1.16.0
+  - name: pyinfra
+    version: 3.5.1

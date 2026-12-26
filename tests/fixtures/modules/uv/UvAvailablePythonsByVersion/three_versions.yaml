@@ -1,0 +1,13 @@
+command: uv python list --only-downloads --output-format=json
+output:
+- '[{"key": "cpython-3.14.0-macos-aarch64-none", "implementation": "cpython", "version": "3.14.0"}, {"key": "cpython-3.11.1-macos-aarch64-none", "implementation": "cpython", "version": "3.11.1"}, {"key": "cpython-3.12.2-macos-aarch64-none", "implementation": "cpython", "version": "3.12.2"}]'
+fact:
+- key: cpython-3.11.1-macos-aarch64-none
+  implementation: cpython
+  version: 3.11.1
+- key: cpython-3.12.2-macos-aarch64-none
+  implementation: cpython
+  version: 3.12.2
+- key: cpython-3.14.0-macos-aarch64-none
+  implementation: cpython
+  version: 3.14.0

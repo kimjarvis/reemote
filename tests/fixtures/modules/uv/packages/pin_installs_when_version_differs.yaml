@@ -1,0 +1,9 @@
+commands:
+- uv pip install --no-progress six==1.17.0
+reason: 1 package(s) to install
+args:
+- six==1.17.0
+facts:
+  uv.Packages:
+  - name: six
+    version: 1.16.0

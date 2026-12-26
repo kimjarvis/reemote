@@ -1,0 +1,9 @@
+commands:
+- uv pip install --no-progress zope-interface
+reason: 1 package(s) to install
+args:
+- zope-interface
+facts:
+  uv.Packages:
+  - name: zope.interface
+    version: '7.2'

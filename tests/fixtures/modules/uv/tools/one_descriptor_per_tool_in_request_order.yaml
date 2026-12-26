@@ -1,0 +1,9 @@
+commands:
+- uv tool install --no-progress ruff
+- uv tool install --no-progress black
+reason: tool ruff to install; tool black to install
+args:
+- - ruff
+  - black
+facts:
+  uv.Tools: []

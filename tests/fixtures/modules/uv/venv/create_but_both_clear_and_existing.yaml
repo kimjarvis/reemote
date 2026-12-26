@@ -1,0 +1,11 @@
+commands: []
+kwargs:
+  present: true
+  allow_existing: true
+  clear_existing: true
+args:
+- /somewhere/useful/.venv
+facts: {}
+exception:
+  name: ValueError
+  message: allow_existing and clear_existing cannot both be set

@@ -1,0 +1,7 @@
+commands:
+- sudo uv tool upgrade --all
+reason: upgrade all uv tools
+kwargs:
+  _sudo: true
+facts: {}
+elevated: true

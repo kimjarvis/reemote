@@ -1,0 +1,4 @@
+command: uv python dir && pwd && uv python list --only-installed --output-format=json
+output:
+- /root/.local/share/uv/python
+fact: []

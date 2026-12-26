@@ -1,0 +1,10 @@
+commands:
+- uv venv --offline --native-tls /somewhere/useful/.venv
+reason: venv /somewhere/useful/.venv missing, will create
+kwargs:
+  present: true
+  extra_args: --offline --native-tls
+args:
+- /somewhere/useful/.venv
+facts:
+  uv._VenvExists path=/somewhere/useful/.venv: false

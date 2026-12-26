@@ -1,0 +1,12 @@
+commands:
+- uv pip install --upgrade --no-progress pyinfra
+reason: 1 package(s) to upgrade
+kwargs:
+  present: true
+  latest: true
+args:
+- pyinfra
+facts:
+  uv.Packages:
+  - name: pyinfra
+    version: 3.5.1

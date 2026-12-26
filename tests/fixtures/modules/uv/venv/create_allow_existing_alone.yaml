@@ -1,0 +1,9 @@
+commands:
+- uv venv --allow-existing /v
+reason: venv /v missing, will create
+kwargs:
+  allow_existing: true
+args:
+- /v
+facts:
+  uv._VenvExists path=/v: false

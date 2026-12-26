@@ -1,0 +1,10 @@
+commands:
+- sudo uv pip install --no-progress curl
+reason: 1 package(s) to install
+kwargs:
+  _sudo: true
+args:
+- curl
+facts:
+  uv.Packages: []
+elevated: true

@@ -1,0 +1,14 @@
+commands:
+- uv tool update-shell
+reason: /home/someone/.local/bin is not on the PATH, will update it
+facts:
+  uv.Info:
+    version: 0.9.22
+    tool_dir: /root/.local/share/uv/tools
+    tool_bin_dir: /home/someone/.local/bin
+    python_dir: /root/.local/share/uv/python
+    cache_dir: /root/.cache/uv
+    executable: /root/.local/bin/uv
+  server.Env name=PATH: /somewhere/special:/usr/local/sbin:/usr/local/bin
+  server.Env name=SHELL: /usr/bin/bash
+  uv._ToolDirConfigured tool_bin_dir=/home/someone/.local/bin: false

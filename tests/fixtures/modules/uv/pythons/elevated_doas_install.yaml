@@ -1,0 +1,10 @@
+commands:
+- doas -n uv python install --no-progress 3.12
+reason: python 3.12 to install
+kwargs:
+  _doas: true
+args:
+- '3.12'
+facts:
+  uv.Pythons: []
+elevated: true

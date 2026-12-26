@@ -1,0 +1,10 @@
+commands: []
+kwargs:
+  venv: ''
+  requirements: /tmp/reqs.txt
+args:
+- - six
+facts: {}
+exception:
+  name: ValueError
+  message: must provide the virtual environment to manage

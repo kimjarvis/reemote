@@ -1,0 +1,6 @@
+arg:
+  name: SHELL
+command: echo $SHELL
+output:
+- /usr/bin/zsh
+fact: /usr/bin/zsh

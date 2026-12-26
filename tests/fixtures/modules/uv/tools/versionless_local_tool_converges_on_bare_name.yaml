@@ -1,0 +1,10 @@
+commands: []
+reason: tool localtool already installed
+args:
+- localtool
+facts:
+  uv.Tools:
+  - name: localtool
+    version: null
+    entrypoints:
+    - localtool

@@ -1,0 +1,11 @@
+command: uv python dir && pwd && uv python list --only-installed --output-format=json
+output:
+- /home/supervisor/.local/share/uv/python
+- /home/supervisor
+- '[{"key": "cpython-3.11.16-linux-x86_64-gnu", "implementation": "cpython", "version": "3.11.16", "path": ".local/share/uv/python/cpython-3.11.16-linux-x86_64-gnu/bin/python3.11"}]'
+fact:
+- key: cpython-3.11.16-linux-x86_64-gnu
+  implementation: cpython
+  version: 3.11.16
+  path: /home/supervisor/.local/share/uv/python/cpython-3.11.16-linux-x86_64-gnu/bin/python3.11
+  managed: true

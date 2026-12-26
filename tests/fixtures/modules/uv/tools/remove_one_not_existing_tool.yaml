@@ -1,0 +1,8 @@
+commands: []
+reason: tool ruff not installed
+kwargs:
+  present: false
+args:
+- ruff
+facts:
+  uv.Tools: []

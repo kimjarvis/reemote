@@ -1,0 +1,6 @@
+commands:
+- uv tool upgrade --all --no-binary --no-index
+reason: upgrade all uv tools
+kwargs:
+  extra_args: --no-binary --no-index
+facts: {}

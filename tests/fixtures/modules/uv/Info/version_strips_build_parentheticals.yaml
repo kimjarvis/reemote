@@ -1,0 +1,15 @@
+command: uv --version && uv tool dir && uv tool dir --bin && uv python dir && uv cache dir && command -v uv
+output:
+- uv 0.12.21 (7af826859 2026-09-29 x86_64-unknown-linux-gnu)
+- /tools
+- /bin
+- /py
+- /cache
+- /bin/uv
+fact:
+  version: 0.12.21
+  tool_dir: /tools
+  tool_bin_dir: /bin
+  python_dir: /py
+  cache_dir: /cache
+  executable: /bin/uv

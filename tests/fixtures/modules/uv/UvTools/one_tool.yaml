@@ -1,0 +1,9 @@
+command: uv tool list
+output:
+- pyinfra v3.5.1
+- '- pyinfra'
+fact:
+- name: pyinfra
+  version: 3.5.1
+  entrypoints:
+  - pyinfra

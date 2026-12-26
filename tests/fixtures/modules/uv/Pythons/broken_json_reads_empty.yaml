@@ -1,0 +1,6 @@
+command: uv python dir && pwd && uv python list --only-installed --output-format=json
+output:
+- /uv
+- /
+- '[{"key": "cut'
+fact: []

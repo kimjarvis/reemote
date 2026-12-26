@@ -1,0 +1,13 @@
+commands:
+- uv pip install --no-progress pyinfra
+- uv pip install --upgrade --no-progress six
+reason: 1 package(s) to install; 1 package(s) to upgrade
+kwargs:
+  latest: true
+args:
+- - six
+  - pyinfra
+facts:
+  uv.Packages:
+  - name: six
+    version: 1.16.0

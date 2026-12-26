@@ -1,0 +1,10 @@
+commands:
+- uv tool install --no-progress --no-cache -no-python-downloads mypy==1.17.1
+reason: tool mypy to install
+kwargs:
+  present: true
+  extra_args: --no-cache -no-python-downloads
+args:
+- mypy==1.17.1
+facts:
+  uv.Tools: []

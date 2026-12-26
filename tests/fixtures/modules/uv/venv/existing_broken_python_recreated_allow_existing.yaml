@@ -1,11 +1,8 @@
-args:
-  - /somewhere/useful/.venv
+commands: []
+reason: venv already exists at /somewhere/useful/.venv
 kwargs:
   allow_existing: true
+args:
+- /somewhere/useful/.venv
 facts:
-  files.File:
-    path=/somewhere/useful/.venv/bin/activate: true
-  pip.PythonVersion:
-    python=/somewhere/useful/.venv/bin/python: null
-commands:
-  - uv venv --clear /somewhere/useful/.venv
+  uv._VenvExists path=/somewhere/useful/.venv: true

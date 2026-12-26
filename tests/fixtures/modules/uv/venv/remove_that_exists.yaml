@@ -1,0 +1,9 @@
+commands:
+- rm -rf /somewhere/useful/.venv
+reason: venv /somewhere/useful/.venv present, will remove
+kwargs:
+  present: false
+args:
+- /somewhere/useful/.venv
+facts:
+  uv._VenvExists path=/somewhere/useful/.venv: true

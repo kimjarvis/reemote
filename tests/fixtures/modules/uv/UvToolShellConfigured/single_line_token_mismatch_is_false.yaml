@@ -1,0 +1,6 @@
+arg:
+  tool_bin_dir: /home/u/.local/bin
+command: grep -Fqs -- /home/u/.local/bin "$HOME/.profile" && grep -Fqs -- /home/u/.local/bin "$HOME/.bashrc" && echo yes || true
+output:
+- yes please
+fact: false

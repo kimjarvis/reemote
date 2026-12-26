@@ -1,0 +1,15 @@
+commands:
+- uv tool install --upgrade --no-progress ruff
+- uv tool install --no-progress black
+reason: tool ruff to upgrade; tool black to install
+kwargs:
+  latest: true
+args:
+- - ruff
+  - black
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.8.4
+    entrypoints:
+    - ruff

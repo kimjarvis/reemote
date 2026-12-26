@@ -1,10 +1,12 @@
-args: []
-kwargs: {}
-facts:
-  uv.UvToolBinDir: /home/someone/.local/bin
-  uv.UvToolShellConfigured:
-    bin_dir=/home/someone/.local/bin: false
-  uv.UvShell: sh
-  server.Path: /usr/local/sbin:/usr/local/bin
 commands: []
-noop_description: uv cannot determine a supported shell (sh)
+reason: /home/someone/.local/bin is not on the PATH, but uv cannot configure the login shell
+facts:
+  uv.Info:
+    version: 0.9.22
+    tool_dir: /root/.local/share/uv/tools
+    tool_bin_dir: /home/someone/.local/bin
+    python_dir: /root/.local/share/uv/python
+    cache_dir: /root/.cache/uv
+    executable: /root/.local/bin/uv
+  server.Env name=PATH: /usr/local/sbin:/usr/local/bin
+  server.Env name=SHELL: sh

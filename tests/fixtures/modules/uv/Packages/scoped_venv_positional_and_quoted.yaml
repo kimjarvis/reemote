@@ -1,0 +1,9 @@
+arg:
+- /tmp/v x;rm -rf /
+command: uv pip list --format json --python '/tmp/v x;rm -rf /'
+output: 'Using Python 3.12 environment
+
+  [{"name": "six", "version": "1.16.0"}]'
+fact:
+- name: six
+  version: 1.16.0

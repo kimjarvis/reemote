@@ -1,0 +1,10 @@
+commands:
+- sudo uv tool install --no-progress ruff
+reason: tool ruff to install
+kwargs:
+  _sudo: true
+args:
+- ruff
+facts:
+  uv.Tools: []
+elevated: true

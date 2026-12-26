@@ -1,0 +1,10 @@
+commands: []
+reason: all packages present
+kwargs:
+  present: true
+args:
+- pyinfra
+facts:
+  uv.Packages:
+  - name: pyinfra
+    version: 3.5.1

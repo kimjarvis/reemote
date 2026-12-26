@@ -1,0 +1,12 @@
+commands: []
+reason: tool ruff already installed
+kwargs:
+  present: true
+args:
+- ruff==0.14.4
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.14.4
+    entrypoints:
+    - ruff

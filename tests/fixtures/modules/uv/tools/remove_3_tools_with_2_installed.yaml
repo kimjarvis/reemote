@@ -1,0 +1,20 @@
+commands:
+- uv tool uninstall --no-progress ruff
+- uv tool uninstall --no-progress pytest
+reason: tool ruff to remove; tool mypy not installed; tool pytest to remove
+kwargs:
+  present: false
+args:
+- - ruff
+  - mypy
+  - pytest
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.12.1
+    entrypoints:
+    - ruff
+  - name: pytest
+    version: 7.3.1
+    entrypoints:
+    - pytest

@@ -1,0 +1,15 @@
+commands:
+- su -c 'uv tool install --upgrade --no-progress ruff'
+reason: tool ruff to upgrade
+kwargs:
+  _su: true
+  latest: true
+args:
+- ruff
+facts:
+  uv.Tools:
+  - name: ruff
+    version: 0.8.4
+    entrypoints:
+    - ruff
+elevated: true

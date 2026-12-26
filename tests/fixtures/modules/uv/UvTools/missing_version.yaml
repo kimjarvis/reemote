@@ -1,0 +1,7 @@
+command: uv tool list
+output:
+- pyinfra
+fact:
+- name: pyinfra
+  version: null
+  entrypoints: []

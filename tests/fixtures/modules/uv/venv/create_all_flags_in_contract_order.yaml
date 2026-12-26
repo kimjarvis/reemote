@@ -1,0 +1,13 @@
+commands:
+- uv venv --seed --link-mode clone --system-site-packages --python python3.12 --offline /srv/app/.venv
+reason: venv /srv/app/.venv missing, will create
+kwargs:
+  python: python3.12
+  seed: true
+  link_mode: clone
+  site_packages: true
+  extra_args: --offline
+args:
+- /srv/app/.venv
+facts:
+  uv._VenvExists path=/srv/app/.venv: false

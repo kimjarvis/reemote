@@ -1,0 +1,10 @@
+commands:
+- uv tool install --no-progress --python 3.12 --with ansible-core pyinfra==3.5.1
+reason: tool pyinfra to install
+kwargs:
+  python: '3.12'
+  with_packages: ansible-core
+args:
+- pyinfra==3.5.1
+facts:
+  uv.Tools: []

@@ -1,0 +1,3 @@
+command: uv python list --only-downloads --output-format=json
+output: '{"key": "not-a-list"}'
+fact: []

@@ -1,0 +1,16 @@
+commands:
+- uv pip install --no-progress --no-cache pyrefly
+reason: 1 package(s) to install
+kwargs:
+  present: true
+  extra_args: --no-cache
+args:
+- - ruff
+  - mypy
+  - pyrefly
+facts:
+  uv.Packages:
+  - name: ruff
+    version: 1.2.3
+  - name: mypy
+    version: 4.5.6

@@ -1,0 +1,11 @@
+command: uv tool list
+output:
+- '- orphan-before-header'
+- localtool
+- '- local-bin'
+- No tools installed
+fact:
+- name: localtool
+  version: null
+  entrypoints:
+  - local-bin

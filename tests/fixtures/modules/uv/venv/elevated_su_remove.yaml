@@ -1,0 +1,11 @@
+commands:
+- su -c 'rm -rf /srv/rootvenv'
+reason: venv /srv/rootvenv present, will remove
+kwargs:
+  _su: true
+  present: false
+args:
+- /srv/rootvenv
+facts:
+  uv._VenvExists path=/srv/rootvenv: true
+elevated: true

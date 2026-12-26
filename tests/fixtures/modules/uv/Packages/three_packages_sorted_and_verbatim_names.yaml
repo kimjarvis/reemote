@@ -1,0 +1,10 @@
+command: uv pip list --format json
+output:
+- '[{"name": "zope.interface", "version": "7.2"}, {"name": "PyYAML", "version": "6.0.2"}, {"name": "pip", "version": "25.3"}]'
+fact:
+- name: PyYAML
+  version: 6.0.2
+- name: pip
+  version: '25.3'
+- name: zope.interface
+  version: '7.2'

@@ -1,0 +1,13 @@
+commands:
+- uv venv --clear --link-mode symlink --system-site-packages --offline /somewhere/useful/.venv
+reason: venv /somewhere/useful/.venv missing, will create
+kwargs:
+  present: true
+  clear_existing: true
+  link_mode: symlink
+  site_packages: true
+  extra_args: --offline
+args:
+- /somewhere/useful/.venv
+facts:
+  uv._VenvExists path=/somewhere/useful/.venv: false
