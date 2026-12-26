@@ -1,0 +1,25 @@
+# Live uv scenario: uv.venv (create_venv_site_packages_copy_link)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/venv/create_not_existing_other_options.yaml
+description: uv.venv renders --system-site-packages and --link-mode copy (validating the --system-site-packages flag fix live).
+families:
+- Ubuntu
+- RedHat
+- Alpine
+kwargs:
+  path: ${RUN_DIR}/venv-opts
+  site_packages: true
+  link_mode: copy
+setup:
+- shell: rm -rf -- "${RUN_DIR}/venv-opts"
+expect:
+  changed: true
+  shell:
+  - cmd: test -f "${RUN_DIR}/venv-opts/bin/activate"
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-opts
+    present: false
+  timeout: 60

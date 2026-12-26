@@ -1,0 +1,17 @@
+# Live uv scenario: uv.venv (remove_missing_venv_noop)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/venv/remove_not_existing.yaml
+description: uv.venv(present=False) on an absent path converges with zero commands on both passes.
+families:
+- Ubuntu
+- RedHat
+- Alpine
+kwargs:
+  path: ${RUN_DIR}/venv-absent
+  present: false
+expect_no_commands: true
+expect:
+  changed: false
+  shell:
+  - cmd: test ! -e "${RUN_DIR}/venv-absent"

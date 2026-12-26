@@ -1,0 +1,27 @@
+# Live uv scenario: uv.venv (remove_existing_venv)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/venv/remove_that_exists.yaml
+description: uv.venv(present=False) removes an existing run-scoped venv and is a no-op on pass 2.
+families:
+- Ubuntu
+- RedHat
+- Alpine
+kwargs:
+  path: ${RUN_DIR}/venv-remove
+  present: false
+setup:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-remove
+  timeout: 120
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e "${RUN_DIR}/venv-remove/bin/activate"
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-remove
+    present: false
+  timeout: 60

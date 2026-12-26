@@ -1,0 +1,23 @@
+# Live uv scenario: uv.venv (create_missing_venv)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+seeded_from: tests/fixtures/modules/uv/venv/create_not_existing_no_options.yaml
+description: uv.venv creates a missing venv inside ${RUN_DIR} and converges with zero commands on pass 2.
+families:
+- Ubuntu
+- RedHat
+- Alpine
+kwargs:
+  path: ${RUN_DIR}/venv-create
+setup:
+- shell: rm -rf -- "${RUN_DIR}/venv-create"
+expect:
+  changed: true
+  shell:
+  - cmd: test -f "${RUN_DIR}/venv-create/bin/activate" && test -x "${RUN_DIR}/venv-create/bin/python"
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-create
+    present: false
+  timeout: 60
