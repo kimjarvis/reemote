@@ -1,0 +1,12 @@
+args:
+- /tmp/rename/a/f
+- /tmp/rename/b/renamed
+facts:
+  files.File path=/tmp/rename/a/f:
+    mode: 600
+  files.Directory path=/tmp/rename/b/renamed: false
+  files.Directory path=/tmp/rename/b: false
+commands: []
+exception:
+  name: ValueError
+  message: dest parent /tmp/rename/b is not a directory

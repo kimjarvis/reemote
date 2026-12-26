@@ -1,0 +1,10 @@
+arg: ~/notes.txt
+command: sh -c 'test -e '"'"'~/notes.txt'"'"' && { printf "#reemote-filecontents\n"; cat -- '"'"'~/notes.txt'"'"' || printf "#reemote-filecontents-unreadable\n"; } || true'
+output: '#reemote-filecontents
+
+  hi
+
+  '
+fact: 'hi
+
+  '

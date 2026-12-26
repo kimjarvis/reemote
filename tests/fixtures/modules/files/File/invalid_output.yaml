@@ -1,0 +1,8 @@
+arg: /home/reemote/fil-@_e.txt
+command: '! (test -e /home/reemote/fil-@_e.txt || test -L /home/reemote/fil-@_e.txt ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /home/reemote/fil-@_e.txt 2> /dev/null || ls -ld /home/reemote/fil-@_e.txt )'
+output:
+- not-gonna-match
+shell_results:
+  ? if [ -e /home/reemote ]; then [ -x /home/reemote ] || printf "#reemote-path-hidden\n"; elif [ -e /home ]; then [ -x /home ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi
+  : stdout: ''
+fact: null

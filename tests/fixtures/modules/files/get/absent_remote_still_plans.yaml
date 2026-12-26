@@ -1,0 +1,13 @@
+args:
+- /etc/remote.conf
+- 'io:'
+facts:
+  files.RemoteFileSha1 path=/etc/remote.conf: null
+commands:
+- command_type: GetCommand
+  src: /etc/remote.conf
+  dest:
+    stream: StringIO
+    content: ''
+reason: local copy missing or differs from remote /etc/remote.conf
+note: 'Baseline parity: an absent remote sha1 still plans the scp (fails at transfer if truly absent).'

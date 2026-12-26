@@ -1,0 +1,16 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  mode: '0644'
+  user: deploy
+  _sudo: true
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz: null
+  server.Which command=curl: /usr/bin/curl
+elevated: true
+commands:
+- sudo sh -c 'curl -sSLf https://example.com/releases/app-1.2.3.tar.gz -o /tmp/reemote-download-7a7dac40e1ebe00a || ( rm -f /tmp/reemote-download-7a7dac40e1ebe00a ; exit 1 )'
+- sudo mv /tmp/reemote-download-7a7dac40e1ebe00a /srv/releases/app-1.2.3.tar.gz
+- sudo chown deploy /srv/releases/app-1.2.3.tar.gz
+- sudo chmod 644 /srv/releases/app-1.2.3.tar.gz
+reason: /srv/releases/app-1.2.3.tar.gz is absent, will download

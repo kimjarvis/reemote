@@ -1,0 +1,12 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  user: root
+  mode: '0644'
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz:
+    user: root
+    group: root
+    mode: 644
+commands: []
+reason: file /srv/releases/app-1.2.3.tar.gz has already been downloaded

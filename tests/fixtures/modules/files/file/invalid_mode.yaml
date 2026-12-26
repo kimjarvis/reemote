@@ -1,0 +1,7 @@
+kwargs:
+  path: /srv/app/testfile
+  mode: 089
+commands: []
+exception:
+  name: ValueError
+  message: 'Invalid file mode: ''089'' contains non-octal digits (expected octal digits 0-7, eg 644, ''0644'' or ''0o644'')'

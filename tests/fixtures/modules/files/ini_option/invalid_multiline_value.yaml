@@ -1,0 +1,13 @@
+kwargs:
+  path: /etc/yum.repos.d/epel.repo
+  section: s
+  option: a
+  value: 'x
+
+    y'
+facts:
+  files.FileContents path=/etc/yum.repos.d/epel.repo: ''
+commands: []
+exception:
+  name: ValueError
+  message: 'Invalid INI value: ''x\ny'' (a single line expected)'

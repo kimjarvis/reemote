@@ -1,0 +1,8 @@
+arg:
+- /home/pyinfra/mylink
+- test with some " other shit "
+command: grep -e 'test with some " other shit "' /home/pyinfra/mylink 2> /dev/null || ( find /home/pyinfra/mylink -type f > /dev/null && echo __reemote_exists_/home/pyinfra/mylink || true )
+output:
+- thing test thing
+fact:
+- thing test thing

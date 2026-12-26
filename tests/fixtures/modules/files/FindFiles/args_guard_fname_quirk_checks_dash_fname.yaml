@@ -1,0 +1,9 @@
+arg:
+  path: d
+  fname: y
+  args:
+  - -fname
+  - x
+command: find d -type f -fname x || true
+output: []
+fact: []

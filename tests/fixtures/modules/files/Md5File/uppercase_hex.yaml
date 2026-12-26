@@ -1,0 +1,5 @@
+arg: myfile
+command: test -e myfile && ( md5sum < myfile 2> /dev/null || md5 < myfile 2> /dev/null ) || true
+output:
+- C10BA97D7C9078A006D26B5DB01D8EE7  -
+fact: C10BA97D7C9078A006D26B5DB01D8EE7

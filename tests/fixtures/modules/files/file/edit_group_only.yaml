@@ -1,0 +1,11 @@
+kwargs:
+  path: /srv/app/testfile
+  group: adm
+facts:
+  files.File path=/srv/app/testfile:
+    user: root
+    group: root
+    mode: 644
+commands:
+- chgrp adm /srv/app/testfile
+reason: owner root:root differs, will chown

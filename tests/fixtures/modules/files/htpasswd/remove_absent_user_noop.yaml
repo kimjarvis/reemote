@@ -1,0 +1,10 @@
+kwargs:
+  path: /etc/apache2/.htpasswd
+  username: ghost
+  present: false
+facts:
+  files.FileContents path=/etc/apache2/.htpasswd: 'alice:secret
+
+    '
+commands: []
+reason: content already up to date (/etc/apache2/.htpasswd)

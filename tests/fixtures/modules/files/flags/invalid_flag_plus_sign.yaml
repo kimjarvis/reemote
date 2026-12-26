@@ -1,0 +1,8 @@
+kwargs:
+  path: /etc/passwd.daily
+  flags:
+  - +i
+commands: []
+exception:
+  name: ValueError
+  message: 'invalid ext2 attribute flag ''+i'': each flag must be one letter of AaCcDeEFfiJlmPSsTtuXxz'

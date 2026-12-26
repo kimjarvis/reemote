@@ -1,0 +1,9 @@
+args:
+- /etc/remote.conf
+- 'io:remote body
+
+  '
+facts:
+  files.RemoteFileSha1 path=/etc/remote.conf: a92995b6eb5edcd05e50acadec34609e16eb561e
+commands: []
+reason: local copy already up to date (from /etc/remote.conf)

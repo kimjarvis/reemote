@@ -1,0 +1,11 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  temp_dir: /var/tmp/stage
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz: null
+  server.Which command=curl: /usr/bin/curl
+commands:
+- sh -c 'curl -sSLf https://example.com/releases/app-1.2.3.tar.gz -o /var/tmp/stage/reemote-download-7a7dac40e1ebe00a || ( rm -f /var/tmp/stage/reemote-download-7a7dac40e1ebe00a ; exit 1 )'
+- mv /var/tmp/stage/reemote-download-7a7dac40e1ebe00a /srv/releases/app-1.2.3.tar.gz
+reason: /srv/releases/app-1.2.3.tar.gz is absent, will download

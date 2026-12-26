@@ -1,0 +1,5 @@
+arg: /var/run
+command: '! (test -e /var/run || test -L /var/run ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /var/run 2> /dev/null || ls -ld /var/run )'
+output:
+- user=root group=root mode=drwxr-xr-x atime=0 mtime=0 ctime=0 size=4096 '/var/run'
+fact: false

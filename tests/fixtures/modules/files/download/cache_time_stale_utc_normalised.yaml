@@ -1,0 +1,17 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  cache_time: 3600
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz:
+    user: root
+    group: root
+    mode: 644
+    mtime: datetime:2025-01-01T10:30:00
+  server.Date: datetime:2025-01-01T14:00:00+02:00
+  server.Which command=curl: /usr/bin/curl
+commands:
+- sh -c 'curl -sSLf https://example.com/releases/app-1.2.3.tar.gz -o /tmp/reemote-download-7a7dac40e1ebe00a || ( rm -f /tmp/reemote-download-7a7dac40e1ebe00a ; exit 1 )'
+- mv /tmp/reemote-download-7a7dac40e1ebe00a /srv/releases/app-1.2.3.tar.gz
+reason: /srv/releases/app-1.2.3.tar.gz is older than 3600s, will download
+note: Host Date 14:00+02:00 normalises to 12:00 UTC -> stale_before 11:00 UTC > mtime 10:30 UTC.

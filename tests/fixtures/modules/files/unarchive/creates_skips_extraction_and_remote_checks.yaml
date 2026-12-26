@@ -1,0 +1,9 @@
+kwargs:
+  src: /srv/releases/app-1.2.3.tar.gz
+  dest: /opt/app
+  creates: /opt/app/bin/start
+facts:
+  files.FileExists path=/opt/app/bin/start: true
+commands: []
+reason: archive already extracted (/opt/app/bin/start exists)
+note: FileExists (not File) gates creates so extracted directories count too.

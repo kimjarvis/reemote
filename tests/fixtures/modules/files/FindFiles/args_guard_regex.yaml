@@ -1,0 +1,9 @@
+arg:
+  path: d
+  regex: y
+  args:
+  - -regex
+  - x
+command: find d -type f -regex x || true
+output: []
+fact: []

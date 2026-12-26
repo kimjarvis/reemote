@@ -1,0 +1,6 @@
+arg:
+  path: /logs
+  size: 1GiB
+command: find /logs -type f -size 1073741824c || true
+output: []
+fact: []

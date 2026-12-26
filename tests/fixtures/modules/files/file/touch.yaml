@@ -1,0 +1,12 @@
+kwargs:
+  path: /srv/app/testfile
+  touch: true
+  mode: 644
+facts:
+  files.File path=/srv/app/testfile:
+    user: root
+    group: root
+    mode: 644
+commands:
+- touch /srv/app/testfile
+reason: touch requested, will touch /srv/app/testfile

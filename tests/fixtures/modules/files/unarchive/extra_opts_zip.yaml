@@ -1,0 +1,13 @@
+kwargs:
+  src: /tmp/app.zip
+  dest: /opt/app
+  extra_opts:
+  - -q
+facts:
+  files.File path=/tmp/app.zip:
+    mode: 644
+  files.Directory path=/opt/app:
+    mode: 755
+commands:
+- unzip -o -q /tmp/app.zip -d /opt/app
+reason: will extract /tmp/app.zip into /opt/app

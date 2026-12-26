@@ -1,0 +1,12 @@
+arg: file.txt
+command: '! (test -e file.txt || test -L file.txt ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' file.txt 2> /dev/null || ls -ld file.txt )'
+output:
+- user=root group=wheel mode=-rw-r--r-- atime=1594804767 mtime=1594804767 ctime=1594804767 size=8 'file.txt'
+fact:
+  user: root
+  group: wheel
+  mode: 644
+  atime: '2020-07-15T09:19:27'
+  mtime: '2020-07-15T09:19:27'
+  ctime: '2020-07-15T09:19:27'
+  size: 8

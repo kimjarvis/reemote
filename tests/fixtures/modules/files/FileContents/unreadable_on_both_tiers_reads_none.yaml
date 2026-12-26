@@ -1,0 +1,15 @@
+arg: /root/secret
+command: sh -c 'test -e /root/secret && { printf "#reemote-filecontents\n"; cat -- /root/secret || printf "#reemote-filecontents-unreadable\n"; } || true'
+output: '#reemote-filecontents
+
+  #reemote-filecontents-unreadable
+
+  '
+shell_results:
+  ? sudo sh -c 'test -e /root/secret && { printf "#reemote-filecontents\n"; cat -- /root/secret || printf "#reemote-filecontents-unreadable\n"; } || true'
+  : stdout: '#reemote-filecontents
+
+      #reemote-filecontents-unreadable
+
+      '
+fact: null

@@ -1,0 +1,4 @@
+arg: /no/such
+command: '! test -e /no/such || lsattr -d /no/such 2> /dev/null'
+output: []
+fact: []

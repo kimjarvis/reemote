@@ -1,0 +1,9 @@
+arg:
+  path: /f
+  pattern: a|b
+  extended_regex: true
+command: grep -E -e 'a|b' /f 2> /dev/null || ( find /f -type f > /dev/null && echo __reemote_exists_/f || true )
+output:
+- a
+fact:
+- a

@@ -1,0 +1,9 @@
+arg:
+  path: /d
+  pattern: say "hi"
+  interpolate_variables: true
+command: grep -rlE "say \"hi\"" /d || true
+output:
+- /d/f
+fact:
+- /d/f

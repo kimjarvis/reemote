@@ -1,0 +1,6 @@
+arg: /a
+command: '! test -e /a || lsattr -d /a 2> /dev/null'
+output:
+- '----i----- /a'
+fact:
+- i

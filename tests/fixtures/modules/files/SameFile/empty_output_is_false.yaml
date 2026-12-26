@@ -1,0 +1,6 @@
+arg:
+- /no/such
+- /foo/file
+command: test /no/such -ef /foo/file && echo true || echo false
+output: []
+fact: false

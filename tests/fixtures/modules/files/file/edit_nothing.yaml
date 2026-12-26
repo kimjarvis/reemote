@@ -1,14 +1,12 @@
-args:
-  - testfile
 kwargs:
-  user: testuser
-  group: testgroup
-  mode: 777
+  path: /srv/app/testfile
+  mode: '0644'
+  user: root
+  group: root
 facts:
-  files.File:
-    "path=testfile":
-      mode: 777
-      user: testuser
-      group: testgroup
+  files.File path=/srv/app/testfile:
+    user: root
+    group: root
+    mode: 644
 commands: []
-reason: file testfile already exists
+reason: file /srv/app/testfile already exists

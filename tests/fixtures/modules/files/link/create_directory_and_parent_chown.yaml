@@ -1,0 +1,16 @@
+args:
+- /home/testlink
+kwargs:
+  target: /etc/init.d/nginx
+  create_remote_dir: true
+  user: testuser
+  group: testgroup
+facts:
+  files.Link path=/home/testlink: null
+  files.Directory path=/home: null
+commands:
+- mkdir -p /home
+- chown testuser:testgroup /home
+- ln -s /etc/init.d/nginx /home/testlink
+- chown -h testuser:testgroup /home/testlink
+reason: /home/testlink missing, will create; parent /home missing, will create

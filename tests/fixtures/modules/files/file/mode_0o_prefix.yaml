@@ -1,0 +1,11 @@
+kwargs:
+  path: /srv/app/testfile
+  mode: 0o640
+facts:
+  files.File path=/srv/app/testfile:
+    user: root
+    group: root
+    mode: 644
+commands:
+- chmod 640 /srv/app/testfile
+reason: mode 644 differs, will chmod 640

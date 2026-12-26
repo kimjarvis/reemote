@@ -1,0 +1,11 @@
+kwargs:
+  path: /etc/apache2/.htpasswd
+  username: alice
+  password: secret
+facts:
+  files.FileContents path=/etc/apache2/.htpasswd: 'alice:{SHA}5en6G6MezRroT3XKqkdPOmY/BfQ=
+
+    '
+commands: []
+reason: content already up to date (/etc/apache2/.htpasswd)
+note: Stored {SHA} hash verifies the password even though default scheme is apr_md5_crypt.

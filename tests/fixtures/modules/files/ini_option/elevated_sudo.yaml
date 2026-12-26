@@ -1,0 +1,19 @@
+kwargs:
+  path: /etc/yum.repos.d/epel.repo
+  section: s
+  option: a
+  value: '1'
+  _sudo: true
+facts:
+  files.FileContents path=/etc/yum.repos.d/epel.repo: null
+elevated: true
+commands:
+- command_type: InstallSpoolCommand
+  content: '[s]
+
+    a = 1
+
+    '
+  dest: /tmp/reemote-install-4a153eb981d20e32/content
+- sudo sh -c 'mkdir -p /etc/yum.repos.d && cp /tmp/reemote-install-4a153eb981d20e32/content /etc/yum.repos.d/epel.repo && chmod 644 /etc/yum.repos.d/epel.repo && rm -rf /tmp/reemote-install-4a153eb981d20e32'
+reason: content /etc/yum.repos.d/epel.repo is absent, will install

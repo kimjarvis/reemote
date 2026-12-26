@@ -1,0 +1,10 @@
+kwargs:
+  path: /etc/passwd.daily
+  flags: a
+  present: true
+facts:
+  files.FileFlags path=/etc/passwd.daily:
+  - a
+  - e
+commands: []
+reason: '''/etc/passwd.daily'' already has ''a'' set'

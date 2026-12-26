@@ -1,0 +1,8 @@
+args:
+- testlink
+kwargs:
+  present: false
+facts:
+  files.Link path=testlink: null
+commands: []
+reason: link testlink does not exist

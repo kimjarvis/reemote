@@ -1,0 +1,9 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz: false
+commands: []
+exception:
+  name: ValueError
+  message: dest /srv/releases/app-1.2.3.tar.gz already exists and is not a regular file

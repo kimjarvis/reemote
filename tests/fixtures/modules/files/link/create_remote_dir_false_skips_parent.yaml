@@ -1,0 +1,10 @@
+args:
+- /missing/testlink
+kwargs:
+  target: /t
+  create_remote_dir: false
+facts:
+  files.Link path=/missing/testlink: null
+commands:
+- ln -s /t /missing/testlink
+reason: /missing/testlink missing, will create

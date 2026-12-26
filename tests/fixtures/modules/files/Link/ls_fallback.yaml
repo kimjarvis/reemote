@@ -1,0 +1,13 @@
+arg: /usr/bin/vi
+command: '! (test -e /usr/bin/vi || test -L /usr/bin/vi ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /usr/bin/vi 2> /dev/null || ls -ld /usr/bin/vi )'
+output:
+- lrwxrwxrwx    1 root     root            12 Apr  2  2025 /usr/bin/vi -> /bin/busybox
+fact:
+  user: root
+  group: root
+  mode: 777
+  atime: null
+  mtime: '2025-04-02T00:00:00'
+  ctime: null
+  size: 12
+  link_target: /bin/busybox

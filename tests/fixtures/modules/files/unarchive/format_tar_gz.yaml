@@ -1,0 +1,11 @@
+kwargs:
+  src: /tmp/pkg.tar.gz
+  dest: /opt/app
+facts:
+  files.File path=/tmp/pkg.tar.gz:
+    mode: 644
+  files.Directory path=/opt/app:
+    mode: 755
+commands:
+- tar -xz -f /tmp/pkg.tar.gz -C /opt/app
+reason: will extract /tmp/pkg.tar.gz into /opt/app

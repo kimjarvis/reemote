@@ -1,0 +1,10 @@
+args:
+- "io:line 1\n  line 2\n"
+- /srv/a b.conf
+facts:
+  files.RemoteFileSha1 path=/srv/a b.conf: '0000000000000000000000000000000000000000'
+commands:
+- - upload
+  - "line 1\n  line 2\n"
+  - /srv/a b.conf
+reason: file /srv/a b.conf missing or differs from the local source

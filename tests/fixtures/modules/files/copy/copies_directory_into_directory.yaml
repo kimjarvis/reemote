@@ -1,0 +1,15 @@
+args:
+- /tmp/src_dir/src
+- /tmp/dest_dir
+kwargs:
+  overwrite: false
+facts:
+  files.Directory path=/tmp/src_dir/src:
+    mode: 755
+  files.File path=/tmp/src_dir/src: false
+  files.Directory path=/tmp/dest_dir:
+    mode: 755
+  files.File path=/tmp/dest_dir/src: null
+commands:
+- cp -r /tmp/src_dir/src /tmp/dest_dir
+reason: will copy /tmp/src_dir/src into /tmp/dest_dir

@@ -1,0 +1,23 @@
+arg: /a
+command: '! test -e /a || lsattr -d /a 2> /dev/null'
+output:
+- 'not-a-real-flags-row
+
+  extra'
+fact:
+- a
+- a
+- a
+- e
+- f
+- g
+- l
+- l
+- n
+- o
+- o
+- r
+- r
+- s
+- t
+- w

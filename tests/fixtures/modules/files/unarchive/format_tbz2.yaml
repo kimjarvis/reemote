@@ -1,0 +1,11 @@
+kwargs:
+  src: /tmp/pkg.tbz2
+  dest: /opt/app
+facts:
+  files.File path=/tmp/pkg.tbz2:
+    mode: 644
+  files.Directory path=/opt/app:
+    mode: 755
+commands:
+- tar -xj -f /tmp/pkg.tbz2 -C /opt/app
+reason: will extract /tmp/pkg.tbz2 into /opt/app

@@ -1,0 +1,14 @@
+args:
+- /tmp/src_dir/file
+- /tmp/renamed_copy
+facts:
+  files.Directory path=/tmp/src_dir/file: false
+  files.File path=/tmp/src_dir/file:
+    mode: 644
+  files.Directory path=/tmp/renamed_copy: null
+  files.Directory path=/tmp:
+    mode: 755
+  files.File path=/tmp/renamed_copy: null
+commands:
+- cp -r /tmp/src_dir/file /tmp/renamed_copy
+reason: will copy /tmp/src_dir/file to /tmp/renamed_copy

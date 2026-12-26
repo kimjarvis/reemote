@@ -1,0 +1,13 @@
+args:
+- /tmp/src_dir/file
+- /no/such/parent/newname
+facts:
+  files.Directory path=/tmp/src_dir/file: false
+  files.File path=/tmp/src_dir/file:
+    mode: 644
+  files.Directory path=/no/such/parent/newname: null
+  files.Directory path=/no/such/parent: null
+commands: []
+exception:
+  name: ValueError
+  message: dest directory /no/such/parent does not exist

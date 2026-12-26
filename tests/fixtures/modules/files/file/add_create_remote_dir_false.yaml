@@ -1,0 +1,8 @@
+kwargs:
+  path: /no/parent/f
+  create_remote_dir: false
+facts:
+  files.File path=/no/parent/f: null
+commands:
+- touch /no/parent/f
+reason: /no/parent/f missing, will create

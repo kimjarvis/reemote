@@ -1,17 +1,17 @@
-require_platform:
-  - Darwin
-  - Linux
 args:
-  - tmp/testfile
-  - tmp/renamed
+- /tmp/rename/a/f
+- /tmp/rename/b/renamed
 kwargs:
   overwrite: true
 facts:
-  files.File:
-    path=tmp/testfile:
-      mode: 600
-    path=tmp/renamed:
-      mode: 600
+  files.File path=/tmp/rename/a/f:
+    mode: 600
+  files.Directory path=/tmp/rename/b/renamed: null
+  files.Directory path=/tmp/rename/b:
+    mode: 700
+  files.File path=/tmp/rename/b/renamed:
+    mode: 600
 commands:
-  - rm -rf tmp/renamed
-  - mv tmp/testfile tmp/renamed
+- rm -rf /tmp/rename/b/renamed
+- mv /tmp/rename/a/f /tmp/rename/b/renamed
+reason: /tmp/rename/b/renamed present, will remove first; will move /tmp/rename/a/f to /tmp/rename/b/renamed

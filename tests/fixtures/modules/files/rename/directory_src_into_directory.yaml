@@ -1,0 +1,11 @@
+args:
+- /tmp/rename/srcdir
+- /tmp/rename/dest_dir
+facts:
+  files.File path=/tmp/rename/srcdir: false
+  files.Directory path=/tmp/rename/dest_dir:
+    mode: 700
+  files.File path=/tmp/rename/dest_dir/srcdir: null
+commands:
+- mv /tmp/rename/srcdir /tmp/rename/dest_dir
+reason: will move /tmp/rename/srcdir into /tmp/rename/dest_dir

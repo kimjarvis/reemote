@@ -1,0 +1,5 @@
+arg: my () file && special_chars.txt
+command: sha1sum 'my () file && special_chars.txt'
+output:
+- aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d  my () file && special_chars.txt
+fact: aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d

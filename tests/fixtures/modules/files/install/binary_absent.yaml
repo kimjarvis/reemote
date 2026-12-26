@@ -1,0 +1,13 @@
+kwargs:
+  content: !!binary |
+    AP9oaQ==
+  dest: /usr/local/bin/tool
+  mode: '0755'
+facts:
+  files.RemoteFileSha1 path=/usr/local/bin/tool: null
+commands:
+- command_type: InstallBinarySpoolCommand
+  content: 00ff6869
+  dest: /tmp/reemote-install-a7231fdb459dfc8a/content
+- sh -c 'mkdir -p /usr/local/bin && cp /tmp/reemote-install-a7231fdb459dfc8a/content /usr/local/bin/tool && chmod 755 /usr/local/bin/tool && rm -rf /tmp/reemote-install-a7231fdb459dfc8a'
+reason: content /usr/local/bin/tool is absent, will install

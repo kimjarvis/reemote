@@ -1,0 +1,18 @@
+args:
+- /tmp/move/src_dir/file
+- /tmp/move/dest_dir
+kwargs:
+  user: www-data
+  group: www-data
+  mode: '0750'
+facts:
+  files.File path=/tmp/move/src_dir/file:
+    mode: 600
+  files.Directory path=/tmp/move/dest_dir:
+    mode: 755
+  files.File path=/tmp/move/dest_dir/file: null
+commands:
+- mv /tmp/move/src_dir/file /tmp/move/dest_dir
+- chown www-data:www-data /tmp/move/dest_dir/file
+- chmod 750 /tmp/move/dest_dir/file
+reason: will move /tmp/move/src_dir/file into /tmp/move/dest_dir

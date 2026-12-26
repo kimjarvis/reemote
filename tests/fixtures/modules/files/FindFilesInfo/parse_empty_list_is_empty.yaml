@@ -1,0 +1,4 @@
+arg: mydir
+command: find mydir -type f -printf '%p\t%s\t%m\t%u\t%g\t%T@\n' || true
+output: []
+fact: []

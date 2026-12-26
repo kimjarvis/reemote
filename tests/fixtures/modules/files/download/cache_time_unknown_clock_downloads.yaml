@@ -1,0 +1,16 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  cache_time: 3600
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz:
+    user: root
+    group: root
+    mode: 644
+    mtime: datetime:2025-01-01T11:59:00
+  server.Date: null
+  server.Which command=curl: /usr/bin/curl
+commands:
+- sh -c 'curl -sSLf https://example.com/releases/app-1.2.3.tar.gz -o /tmp/reemote-download-7a7dac40e1ebe00a || ( rm -f /tmp/reemote-download-7a7dac40e1ebe00a ; exit 1 )'
+- mv /tmp/reemote-download-7a7dac40e1ebe00a /srv/releases/app-1.2.3.tar.gz
+reason: clock of the host is unknown, will download /srv/releases/app-1.2.3.tar.gz

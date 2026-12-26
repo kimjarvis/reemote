@@ -1,0 +1,13 @@
+args:
+- testlink
+kwargs:
+  target: /newtarget
+facts:
+  files.Link path=testlink:
+    user: root
+    group: root
+    mode: 777
+commands:
+- rm -f testlink
+- ln -s /newtarget testlink
+reason: target None differs, will relink

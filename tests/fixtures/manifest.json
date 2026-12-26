@@ -178,63 +178,65 @@
     },
     "files.Block": {
       "status": "disabled",
-      "reason": "reemote.modules.files has no fact class Block"
+      "reason": "pyinfra files.Block edits file blocks in place; reemote expresses block edits via files.edit/files.transform pure Python callables (not YAML-serializable), covered by tests/core/test_files_edit.py, test_files_transform.py and test_files_block.py."
     },
     "files.Directory": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Directory stat metadata fact; None when absent, False when not a directory."
     },
     "files.File": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "File stat/ls fallback metadata fact; datetime fields normalize to ISO strings under freeze_time 2025-01-01."
     },
     "files.FileContents": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Raw file text with #reemote-filecontents presence marker; block scalars preserve trailing newlines."
     },
     "files.FindDirectories": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "find -type d listing with size/age/mindepth/maxdepth filters."
     },
     "files.FindFiles": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "find -type f listing with filters."
     },
     "files.FindInFile": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "grep-style match probe returning matched lines or None; composite fact keys seed per (path, pattern)."
     },
     "files.FindLinks": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "find -type l listing with filters."
     },
     "files.Flags": {
-      "status": "disabled",
-      "reason": "reemote.modules.files has no fact class Flags"
+      "status": "alias",
+      "target": "files.FileFlags",
+      "note": "pyinfra files.Flags maps to files.FileFlags (chattr/ext2 flag probe)."
     },
     "files.Link": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Link readlink/stat fact; False for non-links and absent paths."
     },
     "files.Md5File": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "MD5 digest via md5sum/md5 fallback chain."
     },
     "files.SameFile": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Same-file inode comparison via test path -ef target."
     },
     "files.Sha1File": {
-      "status": "disabled",
-      "reason": "reemote.modules.files has no fact class Sha1File"
+      "status": "alias",
+      "target": "files.RemoteFileSha1",
+      "note": "pyinfra files.Sha1File maps to files.RemoteFileSha1 (binary-safe sha1sum digest)."
     },
     "files.Sha256File": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "SHA256 digest via sha256sum/shasum/sha256 fallback chain."
     },
     "files.Sha384File": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "SHA384 digest via sha384sum/shasum/sha384 fallback chain."
     },
     "flatpak.FlatpakPackage": {
       "status": "disabled",
@@ -735,6 +737,30 @@
     },
     "apt.DebPackage": {
       "status": "enabled"
+    },
+    "files.DirectoryEntries": {
+      "status": "enabled",
+      "note": "reemote-native fact files.DirectoryEntries (no pyinfra counterpart)."
+    },
+    "files.FileExists": {
+      "status": "enabled",
+      "note": "reemote-native fact files.FileExists (no pyinfra counterpart)."
+    },
+    "files.FileLink": {
+      "status": "enabled",
+      "note": "reemote-native fact files.FileLink (no pyinfra counterpart)."
+    },
+    "files.FindFilesInfo": {
+      "status": "enabled",
+      "note": "reemote-native fact files.FindFilesInfo (no pyinfra counterpart)."
+    },
+    "files.FindInFiles": {
+      "status": "enabled",
+      "note": "reemote-native fact files.FindInFiles (no pyinfra counterpart)."
+    },
+    "files.Socket": {
+      "status": "enabled",
+      "note": "reemote-native fact files.Socket (no pyinfra counterpart)."
     }
   },
   "operations": {
@@ -912,67 +938,78 @@
     },
     "files.block": {
       "status": "disabled",
-      "reason": "reemote.modules.files has no operation block"
+      "reason": "pyinfra files.block edits file lines/blocks via regex/template strings; reemote uses files.edit/files.transform pure Python callables (not YAML-serializable), covered by tests/core/test_files_edit.py, test_files_transform.py and test_files_block.py."
     },
     "files.copy": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "elevated": false,
+      "note": "SHA1 comparison via RemoteFileSha1 on src and full_dest, directory copy, overwrite and metadata cases; planning=True soft preview in tests/core/test_files_copy.py."
     },
     "files.directory": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "elevated": false,
+      "note": "State/mode/owner/recursive/force coverage; force_backup/force_backup_dir and backup-at-timestamp dropped for determinism."
     },
     "files.download": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "elevated": false,
+      "note": "Host-side curl/wget fetch with spool-before-move pin verification, cache_time via server.Date, tool selection via server.Which, option pairs, and metadata convergence. Pre-rename url/checksum/validate kwargs raise TypeError (tested in tests/core/test_files_download.py; harness **kwargs filtering cannot express them)."
     },
     "files.file": {
       "status": "enabled",
-      "note": "smoke slice from baseline tests/operations/files.file; rewritten to YAML with reemote facts and reasons"
+      "elevated": false,
+      "note": "Expanded from smoke slice to full state/touch/mode/owner/force/parent matrix; force_backup/force_backup_dir dropped (datetime-stamped mv breaks phase determinism)."
     },
     "files.flags": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "elevated": false,
+      "note": "Linux ext2 attribute flags via chattr (+/- letters) rather than BSD chflags."
     },
     "files.get": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "elevated": false,
+      "note": "GetCommand normalized to {command_type, src, dest: {stream, content}}; transfer descriptors are never sudo-elevated even with elevated=True."
     },
     "files.line": {
       "status": "disabled",
-      "reason": "reemote.modules.files has no operation line"
+      "reason": "pyinfra files.line edits file lines/blocks via regex/template strings; reemote uses files.edit/files.transform pure Python callables (not YAML-serializable), covered by tests/core/test_files_edit.py, test_files_transform.py and test_files_block.py."
     },
     "files.link": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "elevated": false,
+      "note": "Symbolic and hard link ensure/remove/relink/chown matrix; pyinfra chflags/BSD branches map to Linux chattr semantics elsewhere; force_backup dropped."
     },
     "files.move": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "elevated": false,
+      "note": "File/File(src)/Directory metadata gates and overwrite/rm + mv/chown/chmod order covered; planning=True soft preview of missing src covered in tests/core/test_files_move.py."
     },
     "files.put": {
       "status": "enabled",
-      "note": "smoke slice using io: streams and reemote PutCommand normalization"
+      "elevated": false,
+      "note": "Expanded from smoke slice; PutCommand normalized to ['upload', content, dest]; stream content decoded as UTF-8 by harness bytes_to_text."
     },
     "files.rename": {
-      "status": "disabled",
-      "reason": "reemote.modules.files has no operation rename"
+      "status": "alias",
+      "target": "files.move",
+      "note": "pyinfra files.rename is reemote's files.move (same mv semantics); cases mirror files.move under rename/ stems."
     },
     "files.replace": {
       "status": "disabled",
-      "reason": "reemote.modules.files has no operation replace"
+      "reason": "pyinfra files.replace edits file lines/blocks via regex/template strings; reemote uses files.edit/files.transform pure Python callables (not YAML-serializable), covered by tests/core/test_files_edit.py, test_files_transform.py and test_files_block.py."
     },
     "files.sync": {
       "status": "disabled",
-      "reason": "reemote.modules.files has no operation sync"
+      "reason": "pyinfra files.sync (rsync push/pull) has no counterpart operation in reemote.modules.files."
     },
     "files.template": {
       "status": "disabled",
-      "reason": "reemote.modules.files has no operation template"
+      "reason": "pyinfra files.template edits file lines/blocks via regex/template strings; reemote uses files.edit/files.transform pure Python callables (not YAML-serializable), covered by tests/core/test_files_edit.py, test_files_transform.py and test_files_block.py."
     },
     "files.unarchive": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "elevated": false,
+      "note": "Tar/zip formats, extra_opts, checksum pin, mode/owner reconciliation, creates guard and error branches. URL control-side fetch covered in tests/core/test_files_unarchive.py; remote_src not supported."
     },
     "flatpak.packages": {
       "status": "disabled",
@@ -1261,6 +1298,26 @@
     "apt.mark": {
       "status": "enabled",
       "note": "Reemote-native op gated by AptHeldPackages."
+    },
+    "files.htpasswd": {
+      "status": "enabled",
+      "elevated": false,
+      "note": "reemote-native operation files.htpasswd (no pyinfra counterpart)."
+    },
+    "files.install": {
+      "status": "enabled",
+      "elevated": false,
+      "note": "reemote-native operation files.install (no pyinfra counterpart)."
+    },
+    "files.ini_option": {
+      "status": "enabled",
+      "elevated": false,
+      "note": "reemote-native operation files.ini_option (no pyinfra counterpart)."
+    },
+    "files.download_url": {
+      "status": "enabled",
+      "elevated": false,
+      "note": "reemote-native operation files.download_url (no pyinfra counterpart). Offline YAML covers pre-fetch URL/checksum guards only; network fetch/install branches covered by tests/core/test_files_download_url.py."
     }
   }
 }

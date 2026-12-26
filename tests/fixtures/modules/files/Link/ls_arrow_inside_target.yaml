@@ -1,0 +1,13 @@
+arg: /link
+command: '! (test -e /link || test -L /link ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /link 2> /dev/null || ls -ld /link )'
+output:
+- lrwxrwxrwx 1 root root 9 Jan  1  1970 /link -> b -> c
+fact:
+  user: root
+  group: root
+  mode: 777
+  atime: null
+  mtime: '1970-01-01T00:00:00'
+  ctime: null
+  size: 9
+  link_target: b -> c

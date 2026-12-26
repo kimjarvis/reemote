@@ -1,0 +1,13 @@
+args:
+- testdir
+kwargs:
+  group: othergroup
+  recursive: true
+facts:
+  files.Directory path=testdir:
+    user: testuser
+    group: testgroup
+    mode: 755
+commands:
+- chgrp -R othergroup testdir
+reason: owner testuser:testgroup differs, will chown

@@ -1,0 +1,9 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  headers:
+  - - only-one
+commands: []
+exception:
+  name: ValueError
+  message: headers entry ('only-one',) is not a (key, value) pair

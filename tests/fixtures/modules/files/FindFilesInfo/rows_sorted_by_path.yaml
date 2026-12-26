@@ -1,0 +1,18 @@
+arg: mydir
+command: find mydir -type f -printf '%p\t%s\t%m\t%u\t%g\t%T@\n' || true
+output:
+- "mydir/b.yaml\t20\t644\troot\troot\t1594804767.0000000000"
+- "mydir/a.yaml\t0\t4755\tdd-agent\tdd-agent\t0.0000000000"
+fact:
+- path: mydir/a.yaml
+  size: 0
+  mode: 4755
+  user: dd-agent
+  group: dd-agent
+  mtime: '1970-01-01T00:00:00'
+- path: mydir/b.yaml
+  size: 20
+  mode: 644
+  user: root
+  group: root
+  mtime: '2020-07-15T09:19:27'

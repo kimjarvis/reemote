@@ -1,0 +1,11 @@
+arg: mydir
+command: find mydir -type f -printf '%p\t%s\t%m\t%u\t%g\t%T@\n' || true
+output:
+- "mydir/f\t1\t644\tu\tg\tnot-a-time"
+fact:
+- path: mydir/f
+  size: 1
+  mode: 644
+  user: u
+  group: g
+  mtime: null

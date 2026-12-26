@@ -1,0 +1,5 @@
+arg: /home/reemote/myd@-_ir
+command: '! (test -e /home/reemote/myd@-_ir || test -L /home/reemote/myd@-_ir ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /home/reemote/myd@-_ir 2> /dev/null || ls -ld /home/reemote/myd@-_ir )'
+output:
+- user=root group=root mode=drw-r--r-- atime=0 mtime=0 ctime=0 size=0 '/home/reemote/myd@-_ir'
+fact: false

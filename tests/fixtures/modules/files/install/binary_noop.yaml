@@ -1,0 +1,8 @@
+kwargs:
+  content: !!binary |
+    AP9oaQ==
+  dest: /usr/local/bin/tool
+facts:
+  files.RemoteFileSha1 path=/usr/local/bin/tool: 0256480d7d06a3ad4499ef266e0ed5130772cb8d
+commands: []
+reason: content already up to date (/usr/local/bin/tool)

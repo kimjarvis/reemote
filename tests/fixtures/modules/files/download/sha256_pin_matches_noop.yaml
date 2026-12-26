@@ -1,0 +1,13 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  sha256sum: ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz:
+    user: root
+    group: root
+    mode: 644
+  files.Sha256File path=/srv/releases/app-1.2.3.tar.gz: abababababababababababababababababababababababababababababababab
+commands: []
+reason: file /srv/releases/app-1.2.3.tar.gz has already been downloaded
+note: Uppercase pin is lowercased before comparing.

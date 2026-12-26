@@ -1,0 +1,4 @@
+arg: /tmp/my dir
+command: find '/tmp/my dir' -type f || true
+output: []
+fact: []

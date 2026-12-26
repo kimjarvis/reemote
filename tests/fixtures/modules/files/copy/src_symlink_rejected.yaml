@@ -1,0 +1,10 @@
+args:
+- /tmp/src_dir/file
+- /tmp/dest_dir
+facts:
+  files.Directory path=/tmp/src_dir/file: false
+  files.File path=/tmp/src_dir/file: false
+commands: []
+exception:
+  name: ValueError
+  message: src /tmp/src_dir/file exists but is not a regular file or directory

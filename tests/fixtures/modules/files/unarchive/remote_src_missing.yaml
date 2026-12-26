@@ -1,0 +1,9 @@
+kwargs:
+  src: /tmp/missing.tar.gz
+  dest: /opt/app
+facts:
+  files.File path=/tmp/missing.tar.gz: null
+commands: []
+exception:
+  name: ValueError
+  message: src /tmp/missing.tar.gz does not exist

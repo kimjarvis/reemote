@@ -1,0 +1,8 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  sha1sum: abc
+commands: []
+exception:
+  name: ValueError
+  message: 'sha1sum must be 40 hex digits, got: ''abc'''

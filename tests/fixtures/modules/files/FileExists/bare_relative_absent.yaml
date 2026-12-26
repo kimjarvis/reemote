@@ -1,0 +1,7 @@
+arg: relfile
+command: test -e relfile && echo yes
+output: ''
+shell_results:
+  'true':
+    stdout: ''
+fact: false

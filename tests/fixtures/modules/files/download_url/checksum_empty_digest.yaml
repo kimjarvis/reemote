@@ -1,0 +1,8 @@
+kwargs:
+  url: https://example.com/pkg
+  dest: /tmp/pkg
+  checksum: 'sha256:'
+commands: []
+exception:
+  name: ValueError
+  message: 'checksum must be ''<algorithm>:<hexdigest>'' (eg ''sha256:9f2c...''), got: ''sha256:'''

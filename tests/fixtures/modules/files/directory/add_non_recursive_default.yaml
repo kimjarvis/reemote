@@ -1,0 +1,12 @@
+args:
+- testdir
+kwargs:
+  user: testuser
+  mode: '0750'
+facts:
+  files.Directory path=testdir: null
+commands:
+- mkdir -p testdir
+- chmod 750 testdir
+- chown testuser testdir
+reason: testdir missing, will create

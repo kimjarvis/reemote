@@ -1,0 +1,8 @@
+arg:
+  path: /logs
+  size: 100B
+command: find /logs -type f -size 100c || true
+output:
+- /logs/a
+fact:
+- /logs/a

@@ -1,0 +1,9 @@
+args:
+- path:/tmp/pf
+facts:
+  files.File path=/tmp/pf: null
+  files.Directory path=/tmp:
+    mode: 755
+commands:
+- touch /tmp/pf
+reason: /tmp/pf missing, will create

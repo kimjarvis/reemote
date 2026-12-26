@@ -1,0 +1,7 @@
+args:
+- io:hello
+- /srv/app.conf
+facts:
+  files.RemoteFileSha1 path=/srv/app.conf: aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d
+commands: []
+reason: file already up to date (/srv/app.conf)

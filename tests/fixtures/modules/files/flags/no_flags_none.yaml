@@ -1,0 +1,5 @@
+kwargs:
+  path: /etc/passwd.daily
+  flags: null
+commands: []
+reason: no changes requested to flags for '/etc/passwd.daily'

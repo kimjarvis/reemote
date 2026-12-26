@@ -1,0 +1,10 @@
+arg: /etc/motd
+command: sh -c 'test -e /etc/motd && { printf "#reemote-filecontents\n"; cat -- /etc/motd || printf "#reemote-filecontents-unreadable\n"; } || true'
+output: '#reemote-filecontents
+
+  hello world
+
+  '
+fact: 'hello world
+
+  '

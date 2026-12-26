@@ -1,0 +1,8 @@
+kwargs:
+  path: /etc/passwd.daily
+  flags:
+  - hidden
+commands: []
+exception:
+  name: ValueError
+  message: 'invalid ext2 attribute flag ''hidden'': each flag must be one letter of AaCcDeEFfiJlmPSsTtuXxz'

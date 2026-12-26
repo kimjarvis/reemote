@@ -1,0 +1,6 @@
+arg:
+- /etc/php/conf.d
+- opcache.enable
+command: grep -rlE opcache.enable /etc/php/conf.d || true
+output: ''
+fact: []

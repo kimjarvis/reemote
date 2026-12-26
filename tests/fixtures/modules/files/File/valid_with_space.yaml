@@ -1,0 +1,12 @@
+arg: /home/reemote dir/fil-@_e.txt
+command: '! (test -e ''/home/reemote dir/fil-@_e.txt'' || test -L ''/home/reemote dir/fil-@_e.txt'' ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' ''/home/reemote dir/fil-@_e.txt'' 2> /dev/null || ls -ld ''/home/reemote dir/fil-@_e.txt'' )'
+output:
+- user=reemote group=reemote mode=-rw-r--r-- atime=1594804348 mtime=1594804348 ctime=0 size=0 '/home/reemote dir/fil-@_e.txt'
+fact:
+  user: reemote
+  group: reemote
+  mode: 644
+  atime: '2020-07-15T09:12:28'
+  mtime: '2020-07-15T09:12:28'
+  ctime: '1970-01-01T00:00:00'
+  size: 0

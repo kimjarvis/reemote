@@ -1,13 +1,12 @@
 args:
-  - testfile
+- testfile
 kwargs:
   present: false
 facts:
-  files.File:
-    "path=testfile":
-      mode: 644
-      user: testuser
-      group: testgroup
+  files.File path=testfile:
+    user: root
+    group: root
+    mode: 644
 commands:
-  - rm -f testfile
+- rm -f testfile
 reason: testfile present, will remove

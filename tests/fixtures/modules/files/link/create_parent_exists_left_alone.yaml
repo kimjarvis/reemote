@@ -1,0 +1,13 @@
+args:
+- /home/testlink
+kwargs:
+  target: /etc/init.d/nginx
+facts:
+  files.Link path=/home/testlink: null
+  files.Directory path=/home:
+    user: root
+    group: root
+    mode: 700
+commands:
+- ln -s /etc/init.d/nginx /home/testlink
+reason: /home/testlink missing, will create

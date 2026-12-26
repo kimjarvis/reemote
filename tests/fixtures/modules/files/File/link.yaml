@@ -1,0 +1,5 @@
+arg: /home/reemote/mylink
+command: '! (test -e /home/reemote/mylink || test -L /home/reemote/mylink ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /home/reemote/mylink 2> /dev/null || ls -ld /home/reemote/mylink )'
+output:
+- user=root group=root mode=lrwxrwxrwx atime=1594804774 mtime=1594804770 ctime=0 size=6 '/home/reemote/mylink' -> 'file.txt'
+fact: false

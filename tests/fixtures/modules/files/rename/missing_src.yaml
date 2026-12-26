@@ -1,0 +1,10 @@
+args:
+- /tmp/rename/a/f
+- /tmp/rename/b/renamed
+facts:
+  files.File path=/tmp/rename/a/f: null
+commands: []
+exception:
+  name: ValueError
+  message: src /tmp/rename/a/f does not exist
+note: Applying phase (planning=False in fixture harness); plan-time soft preview tested in tests/core.

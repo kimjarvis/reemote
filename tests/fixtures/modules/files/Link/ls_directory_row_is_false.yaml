@@ -1,0 +1,5 @@
+arg: /etc
+command: '! (test -e /etc || test -L /etc ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /etc 2> /dev/null || ls -ld /etc )'
+output:
+- drwxr-xr-x 2 root root 4096 Jan  1  1970 /etc
+fact: false

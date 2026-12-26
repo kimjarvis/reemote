@@ -1,0 +1,11 @@
+kwargs:
+  src: /tmp/APP.TAR.GZ
+  dest: /opt/app
+facts:
+  files.File path=/tmp/APP.TAR.GZ:
+    mode: 644
+  files.Directory path=/opt/app:
+    mode: 755
+commands:
+- tar -xz -f /tmp/APP.TAR.GZ -C /opt/app
+reason: will extract /tmp/APP.TAR.GZ into /opt/app

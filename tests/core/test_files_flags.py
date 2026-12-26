@@ -34,7 +34,6 @@ from reemote.drivers import (
 from reemote.hosts import Host
 from reemote.modules import files
 from reemote.modules.files.files import ChattrCommand, FileFlags
-from tests.modules.files.test_files import CannedShellHost
 from tests.simulated_host import SimulatedHost
 
 INVENTORY = [
@@ -46,6 +45,19 @@ INVENTORY = [
 ]
 
 PATH = "/etc/logrotate.d/httpd"
+
+
+class CannedShellHost(Host):
+    """Returns fixed stdout from ``run_shell`` instead of connecting."""
+
+    def __init__(self, stdout: str):
+        super().__init__(name="canned")
+        self._stdout = stdout
+        self.shells: list[str] = []
+
+    async def run_shell(self, shell: str, *, check: bool = False) -> str:
+        self.shells.append(shell)
+        return self._stdout
 
 
 # --- The FileFlags fact --------------------------------------------------------

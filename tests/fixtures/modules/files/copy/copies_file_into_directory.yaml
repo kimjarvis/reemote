@@ -1,0 +1,13 @@
+args:
+- /tmp/src_dir/file
+- /tmp/dest_dir
+facts:
+  files.Directory path=/tmp/src_dir/file: false
+  files.File path=/tmp/src_dir/file:
+    mode: 644
+  files.Directory path=/tmp/dest_dir:
+    mode: 755
+  files.File path=/tmp/dest_dir/file: null
+commands:
+- cp -r /tmp/src_dir/file /tmp/dest_dir
+reason: will copy /tmp/src_dir/file into /tmp/dest_dir

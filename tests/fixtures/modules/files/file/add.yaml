@@ -1,14 +1,13 @@
 args:
-  - testfile
+- testfile
 kwargs:
   user: testuser
   group: testgroup
-  mode: "777"
+  mode: '777'
 facts:
-  files.File:
-    "path=testfile": null
+  files.File path=testfile: null
 commands:
-  - touch testfile
-  - chmod 777 testfile
-  - chown testuser:testgroup testfile
+- touch testfile
+- chmod 777 testfile
+- chown testuser:testgroup testfile
 reason: testfile missing, will create

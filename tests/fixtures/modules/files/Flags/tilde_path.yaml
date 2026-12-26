@@ -1,0 +1,6 @@
+arg: ~/file
+command: '! test -e ~/file || lsattr -d ~/file 2> /dev/null'
+output:
+- '----i----- ~/file'
+fact:
+- i

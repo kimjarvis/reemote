@@ -1,0 +1,10 @@
+args:
+- /tmp/src_dir/file
+- /tmp/dest_dir
+facts:
+  files.Directory path=/tmp/src_dir/file: null
+  files.File path=/tmp/src_dir/file: null
+commands: []
+exception:
+  name: ValueError
+  message: src /tmp/src_dir/file does not exist

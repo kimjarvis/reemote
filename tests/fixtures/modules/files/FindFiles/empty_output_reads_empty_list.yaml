@@ -1,0 +1,4 @@
+arg: /no/such/dir
+command: find /no/such/dir -type f || true
+output: []
+fact: []

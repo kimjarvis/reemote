@@ -1,0 +1,6 @@
+arg:
+- /a dir
+- a|b
+command: grep -rlE 'a|b' '/a dir' || true
+output: []
+fact: []

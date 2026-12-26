@@ -1,0 +1,13 @@
+args:
+- testlink
+kwargs:
+  target: /t
+  group: newgroup
+facts:
+  files.Link path=testlink:
+    link_target: /t
+    user: root
+    group: oldgroup
+commands:
+- chgrp -h newgroup testlink
+reason: owner root:oldgroup differs, will chown

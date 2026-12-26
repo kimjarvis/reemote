@@ -1,0 +1,5 @@
+arg: myfile
+command: test -e myfile && ( sha384sum < myfile 2> /dev/null || shasum -a 384 < myfile 2> /dev/null || sha384 < myfile 2> /dev/null ) || true
+output:
+- 1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111110  -
+fact: null

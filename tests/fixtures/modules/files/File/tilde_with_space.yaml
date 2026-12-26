@@ -1,0 +1,12 @@
+arg: ~/My Documents/file
+command: '! (test -e ~/''My Documents/file'' || test -L ~/''My Documents/file'' ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' ~/''My Documents/file'' 2> /dev/null || ls -ld ~/''My Documents/file'' )'
+output:
+- user=reemote group=reemote mode=-rw-r--r-- atime=1723484281 mtime=1723484281 ctime=1723484281 size=0 '/home/reemote/My Documents/file'
+fact:
+  user: reemote
+  group: reemote
+  mode: 644
+  atime: '2024-08-12T17:38:01'
+  mtime: '2024-08-12T17:38:01'
+  ctime: '2024-08-12T17:38:01'
+  size: 0

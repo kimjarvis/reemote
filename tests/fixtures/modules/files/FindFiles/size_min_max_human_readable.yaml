@@ -1,0 +1,9 @@
+arg:
+  path: /logs
+  min_size: 1KB
+  max_size: 2MiB
+command: find /logs -type f -size +1000c -size -2097152c || true
+output:
+- /logs/a
+fact:
+- /logs/a

@@ -1,0 +1,8 @@
+kwargs:
+  src: https://example.com/src/app-1.2.3.tar.gz
+  dest: /opt/app
+  creates: /opt/app/README
+facts:
+  files.FileExists path=/opt/app/README: true
+commands: []
+reason: archive already extracted (/opt/app/README exists)

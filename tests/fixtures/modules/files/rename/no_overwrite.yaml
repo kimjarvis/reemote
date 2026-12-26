@@ -1,15 +1,15 @@
-require_platform:
-  - Darwin
-  - Linux
 args:
-  - tmp/testfile
-  - tmp/renamed
+- /tmp/rename/a/f
+- /tmp/rename/b/renamed
 facts:
-  files.File:
-    path=tmp/testfile:
-      mode: 600
-    path=tmp/renamed:
-      mode: 600
+  files.File path=/tmp/rename/a/f:
+    mode: 600
+  files.Directory path=/tmp/rename/b/renamed: null
+  files.Directory path=/tmp/rename/b:
+    mode: 700
+  files.File path=/tmp/rename/b/renamed:
+    mode: 600
+commands: []
 exception:
-  name: OperationError
-  message: dest tmp/renamed already exists and `overwrite` is unset
+  name: ValueError
+  message: dest /tmp/rename/b/renamed already exists and `overwrite` is unset

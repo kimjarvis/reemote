@@ -1,0 +1,15 @@
+kwargs:
+  path: /srv/app/f
+  user: u
+  mode: '0600'
+facts:
+  files.File path=/srv/app/f: null
+  files.Directory path=/srv/app:
+    user: root
+    group: root
+    mode: 700
+commands:
+- touch /srv/app/f
+- chmod 600 /srv/app/f
+- chown u /srv/app/f
+reason: /srv/app/f missing, will create

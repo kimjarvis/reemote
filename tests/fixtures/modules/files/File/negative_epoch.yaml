@@ -1,0 +1,12 @@
+arg: f
+command: '! (test -e f || test -L f ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' f 2> /dev/null || ls -ld f )'
+output:
+- user=r group=r mode=-rw-r--r-- atime=-1 mtime=0 ctime=0 size=0 'f'
+fact:
+  user: r
+  group: r
+  mode: 644
+  atime: '1969-12-31T23:59:59'
+  mtime: '1970-01-01T00:00:00'
+  ctime: '1970-01-01T00:00:00'
+  size: 0

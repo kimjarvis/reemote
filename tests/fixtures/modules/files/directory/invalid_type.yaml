@@ -1,0 +1,6 @@
+args:
+- 123
+commands: []
+exception:
+  name: TypeError
+  message: '`path` must be a string or `os.PathLike` object'

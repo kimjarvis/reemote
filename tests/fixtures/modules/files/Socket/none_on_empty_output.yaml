@@ -1,0 +1,7 @@
+arg: /no/such.sock
+command: '! (test -e /no/such.sock || test -L /no/such.sock ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /no/such.sock 2> /dev/null || ls -ld /no/such.sock )'
+output: ''
+shell_results:
+  ? if [ -e /no ]; then [ -x /no ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi
+  : stdout: ''
+fact: null

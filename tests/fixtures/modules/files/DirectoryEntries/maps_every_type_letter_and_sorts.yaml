@@ -1,0 +1,25 @@
+arg: /d
+command: find /d -mindepth 1 -maxdepth 1 -printf '%f\t%y\n' || true
+output:
+- "zsock\ts"
+- "adir\td"
+- "afile\tf"
+- "alink\tl"
+- "apipe\tp"
+- "ablock\tb"
+- "achar\tc"
+fact:
+- name: ablock
+  type: block
+- name: achar
+  type: character
+- name: adir
+  type: directory
+- name: afile
+  type: file
+- name: alink
+  type: link
+- name: apipe
+  type: fifo
+- name: zsock
+  type: socket

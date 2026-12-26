@@ -1,0 +1,5 @@
+arg: /no/such/file
+command: sha1sum /no/such/file
+exit_status: 1
+output: ''
+fact: null

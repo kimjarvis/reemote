@@ -1,0 +1,14 @@
+kwargs:
+  src: io:hello
+  dest: /srv/app.conf
+  _sudo: true
+  _su: true
+facts:
+  files.RemoteFileSha1 path=/srv/app.conf: null
+elevated: true
+commands:
+- - upload
+  - hello
+  - /srv/app.conf
+reason: file /srv/app.conf missing or differs from the local source
+note: TransferCommand rides unprivileged scp; sudo/su flags never wrap PutCommand.

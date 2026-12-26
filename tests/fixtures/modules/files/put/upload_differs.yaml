@@ -1,0 +1,10 @@
+args:
+- io:hello world
+- /srv/app.conf
+facts:
+  files.RemoteFileSha1 path=/srv/app.conf: aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d
+commands:
+- - upload
+  - hello world
+  - /srv/app.conf
+reason: file /srv/app.conf missing or differs from the local source

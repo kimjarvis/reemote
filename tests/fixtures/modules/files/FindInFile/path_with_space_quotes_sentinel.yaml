@@ -1,0 +1,7 @@
+arg:
+- /a b
+- x
+command: grep -e x '/a b' 2> /dev/null || ( find '/a b' -type f > /dev/null && echo '__reemote_exists_/a b' || true )
+output:
+- __reemote_exists_/a b
+fact: []

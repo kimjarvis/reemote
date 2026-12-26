@@ -1,0 +1,7 @@
+arg: /no/such/file
+command: sh -c 'test -e /no/such/file && { printf "#reemote-filecontents\n"; cat -- /no/such/file || printf "#reemote-filecontents-unreadable\n"; } || true'
+output: ''
+shell_results:
+  ? if [ -e /no/such ]; then [ -x /no/such ] || printf "#reemote-path-hidden\n"; elif [ -e /no ]; then [ -x /no ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi
+  : stdout: ''
+fact: null

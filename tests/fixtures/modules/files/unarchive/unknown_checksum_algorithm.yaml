@@ -1,0 +1,8 @@
+kwargs:
+  src: /srv/releases/app-1.2.3.tar.gz
+  dest: /opt/app
+  checksum: crc32:abcd
+commands: []
+exception:
+  name: ValueError
+  message: unknown checksum algorithm 'crc32' in 'crc32:abcd'

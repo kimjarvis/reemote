@@ -1,0 +1,11 @@
+args:
+- test link
+kwargs:
+  target: /etc/init.d/path with spaces
+  group: testgroup
+facts:
+  files.Link path=test link: null
+commands:
+- ln -s '/etc/init.d/path with spaces' 'test link'
+- chgrp -h testgroup 'test link'
+reason: test link missing, will create

@@ -1,0 +1,17 @@
+kwargs:
+  content: 'v=2
+
+    '
+  dest: /etc/nginx/nginx.conf
+  _su: true
+facts:
+  files.FileContents path=/etc/nginx/nginx.conf: null
+elevated: true
+commands:
+- command_type: InstallSpoolCommand
+  content: 'v=2
+
+    '
+  dest: /tmp/reemote-install-8df6515b1e83040a/content
+- su -c 'sh -c '"'"'mkdir -p /etc/nginx && cp /tmp/reemote-install-8df6515b1e83040a/content /etc/nginx/nginx.conf && chmod 644 /etc/nginx/nginx.conf && rm -rf /tmp/reemote-install-8df6515b1e83040a'"'"''
+reason: content /etc/nginx/nginx.conf is absent, will install

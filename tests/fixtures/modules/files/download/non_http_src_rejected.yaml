@@ -1,0 +1,7 @@
+kwargs:
+  src: /tmp/local.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+commands: []
+exception:
+  name: ValueError
+  message: 'src must be an http(s) URL, got: ''/tmp/local.tar.gz'''

@@ -1,0 +1,6 @@
+arg: /etc/empty
+command: sh -c 'test -e /etc/empty && { printf "#reemote-filecontents\n"; cat -- /etc/empty || printf "#reemote-filecontents-unreadable\n"; } || true'
+output: '#reemote-filecontents
+
+  '
+fact: ''

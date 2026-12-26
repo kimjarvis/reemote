@@ -1,0 +1,13 @@
+arg: /secret/dir/f
+command: test -e /secret/dir/f && echo yes
+output: ''
+shell_results:
+  ? if [ -e /secret/dir ]; then [ -x /secret/dir ] || printf "#reemote-path-hidden\n"; elif [ -e /secret ]; then [ -x /secret ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi
+  : stdout: '#reemote-path-hidden
+
+      '
+  sudo sh -c 'test -e /secret/dir/f && echo yes || true':
+    stdout: 'yes
+
+      '
+fact: true

@@ -1,0 +1,5 @@
+arg: /tmp/mnt-data\x2dbig.mount
+command: sha1sum '/tmp/mnt-data\x2dbig.mount'
+output:
+- aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d  /tmp/mnt-data\x2dbig.mount
+fact: aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d

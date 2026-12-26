@@ -1,0 +1,12 @@
+arg: /srv/share
+command: '! (test -e /srv/share || test -L /srv/share ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /srv/share 2> /dev/null || ls -ld /srv/share )'
+output:
+- drwxrwsr-x 2 root staff 4096 Jan  1  1970 /srv/share
+fact:
+  user: root
+  group: staff
+  mode: 2775
+  atime: null
+  mtime: '1970-01-01T00:00:00'
+  ctime: null
+  size: 4096

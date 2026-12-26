@@ -1,0 +1,5 @@
+arg: /not/a/link
+command: readlink /not/a/link
+output: ''
+exit_status: 1
+fact: null

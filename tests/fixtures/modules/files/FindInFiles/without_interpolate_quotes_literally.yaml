@@ -1,0 +1,8 @@
+arg:
+- /etc/php/conf.d
+- $USER
+command: grep -rlE '$USER' /etc/php/conf.d || true
+output: &id001
+- /etc/php/conf.d/10-opcache.ini
+- /etc/php/conf.d/99-local.ini
+fact: *id001

@@ -1,0 +1,5 @@
+arg: /var/run/docker.sock
+command: '! (test -e /var/run/docker.sock || test -L /var/run/docker.sock ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /var/run/docker.sock 2> /dev/null || ls -ld /var/run/docker.sock )'
+output:
+- user=root group=root mode=srwxrwxrwx atime=1594804767 mtime=1594804767 ctime=0 size=0 '/var/run/docker.sock'
+fact: false

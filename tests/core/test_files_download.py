@@ -293,6 +293,23 @@ async def test_download_rejects_a_non_http_url(url):
         [cmd async for cmd in files.download(ctx, url, DEST)]
 
 
+async def test_download_rejects_pre_rename_control_side_kwargs():
+    """Legacy ``url``/``checksum``/``validate`` keywords must fail loudly rather
+    than vanish into ``**kwargs`` with the integrity pin silently dropped."""
+    _host, ctx = context()
+    with pytest.raises(TypeError) as exc_info:
+        [
+            cmd
+            async for cmd in files.download(
+                ctx, URL, DEST, url=URL, checksum="sha256:abc", validate="true"
+            )
+        ]
+    assert str(exc_info.value) == (
+        "files.download does not accept checksum, url, validate; "
+        "the control-side fetch is files.download_url"
+    )
+
+
 # --- The download branch -------------------------------------------------------
 
 

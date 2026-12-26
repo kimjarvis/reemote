@@ -1,0 +1,8 @@
+kwargs:
+  content: x
+  dest: /etc/nginx/nginx.conf
+  validate: '   '
+commands: []
+exception:
+  name: ValueError
+  message: validate must be a non-empty command template

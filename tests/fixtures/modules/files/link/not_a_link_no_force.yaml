@@ -1,0 +1,10 @@
+args:
+- testlink
+kwargs:
+  target: /etc/init.d/nginx
+facts:
+  files.Link path=testlink: false
+commands: []
+exception:
+  name: ValueError
+  message: testlink exists and is not a link

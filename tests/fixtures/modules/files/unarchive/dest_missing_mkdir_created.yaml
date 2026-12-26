@@ -1,0 +1,11 @@
+kwargs:
+  src: /srv/releases/app-1.2.3.tar.gz
+  dest: /srv/app
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz:
+    mode: 644
+  files.Directory path=/srv/app: null
+commands:
+- mkdir -p /srv/app
+- tar -xz -f /srv/releases/app-1.2.3.tar.gz -C /srv/app
+reason: /srv/app missing, will create; will extract /srv/releases/app-1.2.3.tar.gz into /srv/app

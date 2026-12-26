@@ -1,0 +1,8 @@
+args:
+- testdir
+facts:
+  files.Directory path=testdir: false
+commands: []
+exception:
+  name: ValueError
+  message: testdir exists and is not a directory

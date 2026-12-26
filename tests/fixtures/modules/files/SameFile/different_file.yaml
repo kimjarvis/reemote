@@ -1,0 +1,7 @@
+arg:
+- /foo/other
+- /foo/file
+command: test /foo/other -ef /foo/file && echo true || echo false
+output:
+- 'false'
+fact: false

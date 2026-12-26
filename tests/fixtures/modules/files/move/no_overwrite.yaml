@@ -1,0 +1,15 @@
+args:
+- /tmp/move/a/f
+- /tmp/move/b/renamed
+facts:
+  files.File path=/tmp/move/a/f:
+    mode: 600
+  files.Directory path=/tmp/move/b/renamed: null
+  files.Directory path=/tmp/move/b:
+    mode: 700
+  files.File path=/tmp/move/b/renamed:
+    mode: 600
+commands: []
+exception:
+  name: ValueError
+  message: dest /tmp/move/b/renamed already exists and `overwrite` is unset

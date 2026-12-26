@@ -1,0 +1,8 @@
+arg: /etc/hosts
+command: test -e /etc/hosts && echo yes
+output: ''
+exit_status: 1
+shell_results:
+  ? if [ -e /etc ]; then [ -x /etc ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi
+  : stdout: ''
+fact: false

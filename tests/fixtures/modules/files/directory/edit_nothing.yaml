@@ -1,0 +1,13 @@
+args:
+- testdir
+kwargs:
+  mode: 755
+  user: testuser
+  group: testgroup
+facts:
+  files.Directory path=testdir:
+    user: testuser
+    group: testgroup
+    mode: 755
+commands: []
+reason: directory testdir already exists

@@ -1,0 +1,6 @@
+arg: /a b/c
+command: readlink '/a b/c'
+output: '../t
+
+  '
+fact: ../t

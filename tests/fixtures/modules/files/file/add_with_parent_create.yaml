@@ -1,0 +1,15 @@
+kwargs:
+  path: /srv/app/sub/f
+  user: u
+  group: g
+  mode: '0640'
+facts:
+  files.File path=/srv/app/sub/f: null
+  files.Directory path=/srv/app/sub: null
+commands:
+- mkdir -p /srv/app/sub
+- chown u:g /srv/app/sub
+- touch /srv/app/sub/f
+- chmod 640 /srv/app/sub/f
+- chown u:g /srv/app/sub/f
+reason: /srv/app/sub/f missing, will create; parent /srv/app/sub missing, will create

@@ -1,0 +1,17 @@
+kwargs:
+  content: 'worker_connections 64;
+
+    '
+  dest: /etc/nginx/nginx.conf
+  validate: nginx -t -c {spool} && test -f {dest}
+facts:
+  files.FileContents path=/etc/nginx/nginx.conf: null
+commands:
+- command_type: InstallSpoolCommand
+  content: 'worker_connections 64;
+
+    '
+  dest: /tmp/reemote-install-8df6515b1e83040a/content
+- nginx -t -c /tmp/reemote-install-8df6515b1e83040a/content && test -f /etc/nginx/nginx.conf
+- sh -c 'mkdir -p /etc/nginx && cp /tmp/reemote-install-8df6515b1e83040a/content /etc/nginx/nginx.conf && chmod 644 /etc/nginx/nginx.conf && rm -rf /tmp/reemote-install-8df6515b1e83040a'
+reason: content /etc/nginx/nginx.conf is absent, will install

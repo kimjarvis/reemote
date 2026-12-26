@@ -1,0 +1,14 @@
+kwargs:
+  content: 'same
+
+    '
+  dest: /etc/nginx/nginx.conf
+  mode: '0600'
+  user: nobody
+facts:
+  files.FileContents path=/etc/nginx/nginx.conf: 'same
+
+    '
+commands: []
+reason: content already up to date (/etc/nginx/nginx.conf)
+note: 'Content-only idempotence: mode/owner-only drift does not re-install (files.file converges metadata).'

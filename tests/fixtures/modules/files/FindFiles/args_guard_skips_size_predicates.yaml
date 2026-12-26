@@ -1,0 +1,10 @@
+arg:
+  path: d
+  min_size: 1
+  size: 2
+  args:
+  - -size
+  - 5c
+command: find d -type f -size 5c || true
+output: []
+fact: []

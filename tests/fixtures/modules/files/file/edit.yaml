@@ -1,16 +1,15 @@
 args:
-  - testfile
+- /srv/app/testfile
 kwargs:
-  user: testuser
-  group: testgroup
-  mode: "+x"
+  mode: '0755'
+  user: www
+  group: adm
 facts:
-  files.File:
-    "path=testfile":
-      mode: 600
-      user: wronguser
-      group: wronggroup
+  files.File path=/srv/app/testfile:
+    user: root
+    group: root
+    mode: 644
 commands:
-  - chmod +x testfile
-  - chown testuser:testgroup testfile
-reason: mode 600 differs, will chmod +x; owner wronguser:wronggroup differs, will chown
+- chmod 755 /srv/app/testfile
+- chown www:adm /srv/app/testfile
+reason: mode 644 differs, will chmod 755; owner root:root differs, will chown

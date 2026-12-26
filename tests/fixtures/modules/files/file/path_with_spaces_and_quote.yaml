@@ -1,0 +1,8 @@
+kwargs:
+  path: /tmp/a b's f
+  create_remote_dir: false
+facts:
+  files.File path=/tmp/a b's f: null
+commands:
+- touch '/tmp/a b'"'"'s f'
+reason: /tmp/a b's f missing, will create

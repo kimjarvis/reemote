@@ -1,0 +1,11 @@
+kwargs:
+  path: /srv/app/testfile
+  _sudo: true
+facts:
+  files.File path=/srv/app/testfile: null
+  files.Directory path=/srv/app:
+    mode: 755
+elevated: true
+commands:
+- sudo touch /srv/app/testfile
+reason: /srv/app/testfile missing, will create

@@ -1,0 +1,8 @@
+kwargs:
+  content: x
+  dest: /etc/nginx/nginx.conf
+  mode: 089
+commands: []
+exception:
+  name: ValueError
+  message: 'Invalid file mode: ''089'' expected octal digits (eg ''0644'' or ''600'')'

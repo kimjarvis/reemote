@@ -1,0 +1,7 @@
+kwargs:
+  src: /tmp/app.rar
+  dest: /opt/app
+commands: []
+exception:
+  name: ValueError
+  message: 'unsupported archive format for ''/tmp/app.rar'' (supported: .tar, .tar.gz, .tgz, .tar.bz2, .tbz2, .tar.xz, .txz, .tar.zst, .zip)'

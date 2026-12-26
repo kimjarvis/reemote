@@ -1,0 +1,5 @@
+arg: myfile
+command: sha1sum myfile
+output:
+- aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d  myfile
+fact: aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d

@@ -1,0 +1,14 @@
+arg:
+  path: /etc/datadog-agent/conf.d
+  fname: conf.yaml
+  maxdepth: 2
+command: find /etc/datadog-agent/conf.d -type f -maxdepth 2 -name conf.yaml -printf '%p\t%s\t%m\t%u\t%g\t%T@\n' || true
+output:
+- "mydir/b.yaml\t20\t644\troot\troot\t1594804767.0"
+fact:
+- path: mydir/b.yaml
+  size: 20
+  mode: 644
+  user: root
+  group: root
+  mtime: '2020-07-15T09:19:27'

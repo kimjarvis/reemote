@@ -1,0 +1,18 @@
+kwargs:
+  path: /etc/apache2/.htpasswd
+  username: bob
+  present: false
+facts:
+  files.FileContents path=/etc/apache2/.htpasswd: 'alice:secret
+
+    bob:hash
+
+    '
+commands:
+- command_type: InstallSpoolCommand
+  content: 'alice:secret
+
+    '
+  dest: /tmp/reemote-install-43de96e5cafcfdcb/content
+- sh -c 'mkdir -p /etc/apache2 && cp /tmp/reemote-install-43de96e5cafcfdcb/content /etc/apache2/.htpasswd && chmod 640 /etc/apache2/.htpasswd && rm -rf /tmp/reemote-install-43de96e5cafcfdcb'
+reason: content /etc/apache2/.htpasswd differs, will install

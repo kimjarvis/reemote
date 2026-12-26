@@ -1,0 +1,15 @@
+arg:
+  path: /etc
+  maxdepth: 2
+  fname: conf.yaml
+  iname: CONF*.YAML
+  regex: .*/conf.yaml$
+  path_match: '*/conf.d/*'
+  args:
+  - -perm
+  - '644'
+command: find /etc -type f -maxdepth 2 -name conf.yaml -iname 'CONF*.YAML' -regex '.*/conf.yaml$' -path '*/conf.d/*' -perm 644 || true
+output:
+- /etc/conf.yaml
+fact:
+- /etc/conf.yaml

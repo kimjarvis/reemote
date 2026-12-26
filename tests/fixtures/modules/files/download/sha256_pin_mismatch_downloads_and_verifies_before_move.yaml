@@ -1,0 +1,16 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  sha256sum: abababababababababababababababababababababababababababababababab
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz:
+    user: root
+    group: root
+    mode: 644
+  files.Sha256File path=/srv/releases/app-1.2.3.tar.gz: '0000000000000000000000000000000000000000000000000000000000000000'
+  server.Which command=curl: /usr/bin/curl
+commands:
+- sh -c 'curl -sSLf https://example.com/releases/app-1.2.3.tar.gz -o /tmp/reemote-download-7a7dac40e1ebe00a || ( rm -f /tmp/reemote-download-7a7dac40e1ebe00a ; exit 1 )'
+- sh -c '(( sha256sum /tmp/reemote-download-7a7dac40e1ebe00a 2> /dev/null || shasum -a 256 /tmp/reemote-download-7a7dac40e1ebe00a 2> /dev/null || sha256 /tmp/reemote-download-7a7dac40e1ebe00a 2> /dev/null ) | grep abababababababababababababababababababababababababababababababab ) || ( rm -f /tmp/reemote-download-7a7dac40e1ebe00a ; echo "SHA256 did not match!" ; exit 1 )'
+- mv /tmp/reemote-download-7a7dac40e1ebe00a /srv/releases/app-1.2.3.tar.gz
+reason: sha256 of /srv/releases/app-1.2.3.tar.gz differs, will download

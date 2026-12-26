@@ -1,0 +1,16 @@
+args:
+- testlink
+kwargs:
+  target: /etc/init.d/nginx
+  symbolic: false
+  user: testuser
+  group: testgroup
+facts:
+  files.Link path=testlink: false
+  files.File path=testlink:
+    user: testuser
+    group: testgroup
+    mode: 644
+  files.SameFile path=testlink, target=/etc/init.d/nginx: true
+commands: []
+reason: link testlink already exists

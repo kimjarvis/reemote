@@ -1,0 +1,12 @@
+args:
+- testdir
+kwargs:
+  mode: g-w
+facts:
+  files.Directory path=testdir:
+    user: u
+    group: g
+    mode: 755
+commands:
+- chmod g-w testdir
+reason: mode 755 differs, will chmod g-w

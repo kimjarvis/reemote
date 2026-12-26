@@ -1,0 +1,11 @@
+kwargs:
+  path: /etc/apache2/.htpasswd
+  username: alice
+  password: pw
+  hash_scheme: bogus
+facts:
+  files.FileContents path=/etc/apache2/.htpasswd: null
+commands: []
+exception:
+  name: ValueError
+  message: unsupported hash_scheme 'bogus'; files.htpasswd implements plain, apr_md5_crypt, md5_crypt, apr_sha1, bcrypt, descrypt (sha256_crypt, sha512_crypt and the other passlib handlers are not htpasswd-portable and are not implemented)

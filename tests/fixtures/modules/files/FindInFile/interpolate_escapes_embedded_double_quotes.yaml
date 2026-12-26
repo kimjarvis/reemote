@@ -1,0 +1,9 @@
+arg:
+  path: /f
+  pattern: say "hi"
+  interpolate_variables: true
+command: grep -e "say \"hi\"" /f 2> /dev/null || ( find /f -type f > /dev/null && echo __reemote_exists_/f || true )
+output:
+- say hi
+fact:
+- say hi

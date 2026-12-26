@@ -1,0 +1,10 @@
+arg: d
+command: find d -type f || true
+output:
+- b
+- a
+- b
+fact:
+- b
+- a
+- b

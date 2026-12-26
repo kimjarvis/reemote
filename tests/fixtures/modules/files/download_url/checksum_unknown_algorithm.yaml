@@ -1,0 +1,8 @@
+kwargs:
+  url: https://example.com/pkg
+  dest: /tmp/pkg
+  checksum: bogus:abcd
+commands: []
+exception:
+  name: ValueError
+  message: unknown checksum algorithm 'bogus' in 'bogus:abcd'

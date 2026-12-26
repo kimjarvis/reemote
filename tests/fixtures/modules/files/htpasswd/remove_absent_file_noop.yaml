@@ -1,0 +1,8 @@
+kwargs:
+  path: /etc/apache2/.htpasswd
+  username: alice
+  present: false
+facts:
+  files.FileContents path=/etc/apache2/.htpasswd: null
+commands: []
+reason: htpasswd file /etc/apache2/.htpasswd is absent, nothing to remove

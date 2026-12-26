@@ -1,0 +1,11 @@
+arg: /secret/dir/gone
+command: '! (test -e /secret/dir/gone || test -L /secret/dir/gone ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /secret/dir/gone 2> /dev/null || ls -ld /secret/dir/gone )'
+output: ''
+shell_results:
+  ? if [ -e /secret/dir ]; then [ -x /secret/dir ] || printf "#reemote-path-hidden\n"; elif [ -e /secret ]; then [ -x /secret ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi
+  : stdout: '#reemote-path-hidden
+
+      '
+  ? sudo sh -c '! (test -e /secret/dir/gone || test -L /secret/dir/gone ) || ( stat -c '"'"'user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'"'"' /secret/dir/gone 2> /dev/null || ls -ld /secret/dir/gone )'
+  : stdout: ''
+fact: null

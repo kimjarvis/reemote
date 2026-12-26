@@ -1,0 +1,12 @@
+args:
+- /var/cache/hard
+kwargs:
+  target: /data/file
+  symbolic: false
+facts:
+  files.Link path=/var/cache/hard: null
+  files.Directory path=/var/cache:
+    mode: 755
+commands:
+- ln /data/file /var/cache/hard
+reason: /var/cache/hard missing, will create

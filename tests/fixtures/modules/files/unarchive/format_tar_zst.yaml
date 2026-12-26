@@ -1,0 +1,11 @@
+kwargs:
+  src: /tmp/pkg.tar.zst
+  dest: /opt/app
+facts:
+  files.File path=/tmp/pkg.tar.zst:
+    mode: 644
+  files.Directory path=/opt/app:
+    mode: 755
+commands:
+- tar -x --zstd -f /tmp/pkg.tar.zst -C /opt/app
+reason: will extract /tmp/pkg.tar.zst into /opt/app

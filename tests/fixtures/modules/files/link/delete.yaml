@@ -1,0 +1,12 @@
+args:
+- testlink
+kwargs:
+  present: false
+facts:
+  files.Link path=testlink:
+    link_target: /other
+    user: u
+    group: g
+commands:
+- rm -f testlink
+reason: testlink present, will remove

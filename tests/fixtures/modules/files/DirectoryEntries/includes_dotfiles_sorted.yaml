@@ -1,0 +1,13 @@
+arg: /etc/apt/sources.list.d
+command: find /etc/apt/sources.list.d -mindepth 1 -maxdepth 1 -printf '%f\t%y\n' || true
+output:
+- "datadog.list\tf"
+- "subdir\td"
+- ".hidden\tf"
+fact:
+- name: .hidden
+  type: file
+- name: datadog.list
+  type: file
+- name: subdir
+  type: directory

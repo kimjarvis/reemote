@@ -1,0 +1,8 @@
+kwargs:
+  src: /srv/releases/app-1.2.3.tar.gz
+  dest: /opt/app
+  mode: 0778
+commands: []
+exception:
+  name: ValueError
+  message: 'Invalid file mode: ''0778'' contains non-octal digits (expected octal digits 0-7, eg 644, ''0644'' or ''0o644'')'

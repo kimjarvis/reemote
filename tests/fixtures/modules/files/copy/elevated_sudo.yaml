@@ -1,0 +1,15 @@
+kwargs:
+  src: /tmp/src_dir/file
+  dest: /tmp/dest_dir
+  _sudo: true
+facts:
+  files.Directory path=/tmp/src_dir/file: false
+  files.File path=/tmp/src_dir/file:
+    mode: 600
+  files.Directory path=/tmp/dest_dir:
+    mode: 755
+  files.File path=/tmp/dest_dir/file: null
+elevated: true
+commands:
+- sudo cp -r /tmp/src_dir/file /tmp/dest_dir
+reason: will copy /tmp/src_dir/file into /tmp/dest_dir

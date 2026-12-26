@@ -1,0 +1,9 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  headers:
+  - bad
+commands: []
+exception:
+  name: TypeError
+  message: headers must be a tuple of (key, value) pairs, got 'bad'

@@ -1,6 +1,0 @@
-{
-    "arg": ["test"],
-    "command": "( test -e test && cat test ) || echo __pyinfra_missing_test",
-    "output": ["__pyinfra_missing_test"],
-    "fact": null
-}

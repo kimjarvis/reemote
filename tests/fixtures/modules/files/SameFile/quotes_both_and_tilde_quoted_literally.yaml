@@ -1,0 +1,7 @@
+arg:
+- /foo a
+- ~/file
+command: test '/foo a' -ef '~/file' && echo true || echo false
+output:
+- 'false'
+fact: false

@@ -1,0 +1,12 @@
+kwargs:
+  path: /srv/app/testfile
+  force: true
+  create_remote_dir: false
+  mode: '0644'
+facts:
+  files.File path=/srv/app/testfile: false
+commands:
+- rm -rf /srv/app/testfile
+- touch /srv/app/testfile
+- chmod 644 /srv/app/testfile
+reason: /srv/app/testfile is not a file, will remove first; /srv/app/testfile missing, will create

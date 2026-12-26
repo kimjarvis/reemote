@@ -1,0 +1,10 @@
+kwargs:
+  path: /etc/apache2/.htpasswd
+  username: a:b
+  password: pw
+facts:
+  files.FileContents path=/etc/apache2/.htpasswd: ''
+commands: []
+exception:
+  name: ValueError
+  message: htpasswd username must not contain a colon, got 'a:b'

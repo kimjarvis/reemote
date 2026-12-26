@@ -1,0 +1,9 @@
+arg:
+  path: d
+  maxdepth: 1
+  args:
+  - -maxdepth
+  - '3'
+command: find d -type f -maxdepth 3 || true
+output: []
+fact: []

@@ -1,0 +1,4 @@
+arg: /etc/config
+command: sh -c 'test -e /etc/config && { printf "#reemote-filecontents\n"; cat -- /etc/config || printf "#reemote-filecontents-unreadable\n"; } || true'
+output: "#reemote-filecontents\nkey = \"v\"\n  indented\n\n"
+fact: "key = \"v\"\n  indented\n\n"

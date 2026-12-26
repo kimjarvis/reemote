@@ -1,0 +1,4 @@
+arg: /empty
+command: find /empty -mindepth 1 -maxdepth 1 -printf '%f\t%y\n' || true
+output: []
+fact: []

@@ -1,0 +1,11 @@
+kwargs:
+  path: /etc/yum.repos.d/epel.repo
+  section: bad[sec]
+  option: a
+  value: '1'
+facts:
+  files.FileContents path=/etc/yum.repos.d/epel.repo: ''
+commands: []
+exception:
+  name: ValueError
+  message: 'Invalid INI section name: ''bad[sec]'''

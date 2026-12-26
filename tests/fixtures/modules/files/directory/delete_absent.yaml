@@ -1,0 +1,8 @@
+args:
+- testdir
+kwargs:
+  present: false
+facts:
+  files.Directory path=testdir: null
+commands: []
+reason: directory testdir does not exist

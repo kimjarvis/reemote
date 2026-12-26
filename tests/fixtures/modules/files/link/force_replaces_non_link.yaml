@@ -1,0 +1,13 @@
+args:
+- testlink
+kwargs:
+  target: /etc/init.d/nginx
+  force: true
+  user: u
+facts:
+  files.Link path=testlink: false
+commands:
+- rm -rf testlink
+- ln -s /etc/init.d/nginx testlink
+- chown -h u testlink
+reason: testlink is not a link, will remove first; testlink missing, will create

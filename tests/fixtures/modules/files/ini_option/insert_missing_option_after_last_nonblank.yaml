@@ -1,0 +1,33 @@
+kwargs:
+  path: /etc/yum.repos.d/epel.repo
+  section: epel
+  option: gpgcheck
+  value: '1'
+facts:
+  files.FileContents path=/etc/yum.repos.d/epel.repo: '[epel]
+
+    name = Extra
+
+
+    [epel-source]
+
+    name = Src
+
+    '
+commands:
+- command_type: InstallSpoolCommand
+  content: '[epel]
+
+    name = Extra
+
+    gpgcheck = 1
+
+
+    [epel-source]
+
+    name = Src
+
+    '
+  dest: /tmp/reemote-install-4a153eb981d20e32/content
+- sh -c 'mkdir -p /etc/yum.repos.d && cp /tmp/reemote-install-4a153eb981d20e32/content /etc/yum.repos.d/epel.repo && chmod 644 /etc/yum.repos.d/epel.repo && rm -rf /tmp/reemote-install-4a153eb981d20e32'
+reason: content /etc/yum.repos.d/epel.repo differs, will install

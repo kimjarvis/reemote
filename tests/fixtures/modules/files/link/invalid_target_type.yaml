@@ -1,0 +1,8 @@
+kwargs:
+  path: testlink
+  target:
+  - 1
+commands: []
+exception:
+  name: TypeError
+  message: '`target` must be a string or `os.PathLike` object'

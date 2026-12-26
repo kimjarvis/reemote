@@ -1,0 +1,12 @@
+args:
+- testdir
+kwargs:
+  present: false
+facts:
+  files.Directory path=testdir:
+    user: u
+    group: g
+    mode: 755
+commands:
+- rm -rf testdir
+reason: testdir present, will remove

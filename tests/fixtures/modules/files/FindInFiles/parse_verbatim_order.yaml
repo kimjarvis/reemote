@@ -1,0 +1,10 @@
+arg:
+- /d
+- x
+command: grep -rlE x /d || true
+output:
+- /b
+- /a
+fact:
+- /b
+- /a

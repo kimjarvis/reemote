@@ -1,0 +1,6 @@
+arg: /etc/hosts
+command: test -e /etc/hosts && echo yes
+output: 'yes
+
+  '
+fact: true

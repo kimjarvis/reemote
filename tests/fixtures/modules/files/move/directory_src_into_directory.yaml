@@ -1,0 +1,11 @@
+args:
+- /tmp/move/srcdir
+- /tmp/move/dest_dir
+facts:
+  files.File path=/tmp/move/srcdir: false
+  files.Directory path=/tmp/move/dest_dir:
+    mode: 700
+  files.File path=/tmp/move/dest_dir/srcdir: null
+commands:
+- mv /tmp/move/srcdir /tmp/move/dest_dir
+reason: will move /tmp/move/srcdir into /tmp/move/dest_dir

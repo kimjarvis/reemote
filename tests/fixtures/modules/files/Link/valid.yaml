@@ -1,0 +1,13 @@
+arg: /home/reemote/my@-_link
+command: '! (test -e /home/reemote/my@-_link || test -L /home/reemote/my@-_link ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /home/reemote/my@-_link 2> /dev/null || ls -ld /home/reemote/my@-_link )'
+output:
+- user=reemote group=reemote mode=lrwxrwxrwx atime=1594804774 mtime=1594804770 ctime=0 size=6 '/home/reemote/my@-_link' -> 'my_f@-ile.txt'
+fact:
+  user: reemote
+  group: reemote
+  mode: 777
+  atime: '2020-07-15T09:19:34'
+  mtime: '2020-07-15T09:19:30'
+  ctime: '1970-01-01T00:00:00'
+  size: 6
+  link_target: my_f@-ile.txt

@@ -1,0 +1,6 @@
+arg: /tmp/a; b
+command: test -e '/tmp/a; b' && echo yes
+output: 'yes
+
+  '
+fact: true

@@ -1,0 +1,4 @@
+arg: /no/such/file
+command: test -e /no/such/file && ( md5sum < /no/such/file 2> /dev/null || md5 < /no/such/file 2> /dev/null ) || true
+output: []
+fact: null

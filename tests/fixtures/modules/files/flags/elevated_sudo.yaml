@@ -1,0 +1,12 @@
+kwargs:
+  path: /etc/passwd.daily
+  flags:
+  - a
+  - i
+  _sudo: true
+facts:
+  files.FileFlags path=/etc/passwd.daily: []
+elevated: true
+commands:
+- sudo chattr +a,i /etc/passwd.daily
+reason: flags a,i not set, will set on /etc/passwd.daily

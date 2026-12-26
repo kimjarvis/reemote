@@ -1,0 +1,14 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /home/my file - with $specialChars
+  group: mygroup
+  mode: 777
+facts:
+  files.File path=/home/my file - with $specialChars: null
+  server.Which command=curl: /usr/bin/curl
+commands:
+- sh -c 'curl -sSLf https://example.com/releases/app-1.2.3.tar.gz -o /tmp/reemote-download-c896aa36543c7cbf || ( rm -f /tmp/reemote-download-c896aa36543c7cbf ; exit 1 )'
+- mv /tmp/reemote-download-c896aa36543c7cbf '/home/my file - with $specialChars'
+- chgrp mygroup '/home/my file - with $specialChars'
+- chmod 777 '/home/my file - with $specialChars'
+reason: /home/my file - with $specialChars is absent, will download

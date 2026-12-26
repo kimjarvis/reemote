@@ -1,0 +1,6 @@
+arg: /usr/bin/vi
+command: readlink /usr/bin/vi
+output: '/bin/busybox
+
+  '
+fact: /bin/busybox

@@ -1,0 +1,7 @@
+kwargs:
+  url: file:///etc/passwd
+  dest: /etc/copy
+commands: []
+exception:
+  name: ValueError
+  message: 'url must be an http(s) URL, got: ''file:///etc/passwd'''

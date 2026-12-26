@@ -1,0 +1,7 @@
+kwargs:
+  path: /etc/passwd.daily
+  flags: 123
+commands: []
+exception:
+  name: TypeError
+  message: '`flags` must be a string or a tuple/list of strings'

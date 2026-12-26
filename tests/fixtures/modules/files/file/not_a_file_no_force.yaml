@@ -1,0 +1,8 @@
+kwargs:
+  path: /srv/app/testfile
+facts:
+  files.File path=/srv/app/testfile: false
+commands: []
+exception:
+  name: ValueError
+  message: /srv/app/testfile exists and is not a file

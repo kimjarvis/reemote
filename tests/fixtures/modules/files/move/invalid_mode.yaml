@@ -1,0 +1,8 @@
+kwargs:
+  src: /tmp/move/a/f
+  dest: /tmp/move/b/renamed
+  mode: 099
+commands: []
+exception:
+  name: ValueError
+  message: 'Invalid file mode: ''099'' contains non-octal digits (expected octal digits 0-7, eg 644, ''0644'' or ''0o644'')'

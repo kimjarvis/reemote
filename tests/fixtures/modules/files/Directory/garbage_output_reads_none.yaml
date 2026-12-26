@@ -1,0 +1,8 @@
+arg: /x
+command: '! (test -e /x || test -L /x ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /x 2> /dev/null || ls -ld /x )'
+output:
+- not-gonna-match
+shell_results:
+  if [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi:
+    stdout: ''
+fact: null

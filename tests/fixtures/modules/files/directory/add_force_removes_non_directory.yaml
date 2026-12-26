@@ -1,0 +1,13 @@
+args:
+- testdir
+kwargs:
+  force: true
+  mode: '0755'
+facts:
+  files.Directory path=testdir: false
+commands:
+- rm -rf testdir
+- mkdir -p testdir
+- chmod 755 testdir
+reason: testdir is not a directory, will remove first; testdir missing, will create
+note: force=True always rm -rf's (pyinfra force_backup/force_backup_dir dropped for phase determinism).

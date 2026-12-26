@@ -1,0 +1,12 @@
+arg: /tmp/f
+command: '! (test -e /tmp/f || test -L /tmp/f ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /tmp/f 2> /dev/null || ls -ld /tmp/f )'
+output:
+- -rw-r--r-- 1 user user 1024 26 Jun 2025 /tmp/f
+fact:
+  user: user
+  group: user
+  mode: 644
+  atime: null
+  mtime: '2025-06-26T00:00:00'
+  ctime: null
+  size: 1024

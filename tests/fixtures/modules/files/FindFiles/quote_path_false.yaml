@@ -1,0 +1,10 @@
+arg:
+  path: mydir*
+  fname: conf*.yaml
+  path_match: '*/conf.d/*'
+  quote_path: false
+command: find mydir* -type f -name conf*.yaml -path '*/conf.d/*' || true
+output:
+- mydir1/conf.yaml
+fact:
+- mydir1/conf.yaml

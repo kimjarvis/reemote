@@ -1,0 +1,10 @@
+kwargs:
+  path: testlink
+  target: /t
+  _sudo: true
+facts:
+  files.Link path=testlink: null
+elevated: true
+commands:
+- sudo ln -s /t testlink
+reason: testlink missing, will create

@@ -1,0 +1,10 @@
+arg: /d
+command: find /d -mindepth 1 -maxdepth 1 -printf '%f\t%y\n' || true
+output:
+- "ok\tf"
+- "weird\tx"
+- onlyname
+- "tab\tname\tf"
+fact:
+- name: ok
+  type: file

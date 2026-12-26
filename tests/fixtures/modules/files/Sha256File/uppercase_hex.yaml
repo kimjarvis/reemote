@@ -1,0 +1,5 @@
+arg: myfile
+command: test -e myfile && ( sha256sum < myfile 2> /dev/null || shasum -a 256 < myfile 2> /dev/null || sha256 < myfile 2> /dev/null ) || true
+output:
+- 3867882E8CCC16BD6A1E3E214A46608F9CF5D21687BBB8C25751DA3C47B48033  -
+fact: 3867882E8CCC16BD6A1E3E214A46608F9CF5D21687BBB8C25751DA3C47B48033

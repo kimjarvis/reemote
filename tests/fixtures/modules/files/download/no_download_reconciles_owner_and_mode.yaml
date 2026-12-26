@@ -1,0 +1,14 @@
+kwargs:
+  src: https://example.com/releases/app-1.2.3.tar.gz
+  dest: /srv/releases/app-1.2.3.tar.gz
+  user: deploy
+  mode: '0755'
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz:
+    user: root
+    group: root
+    mode: 644
+commands:
+- chown deploy /srv/releases/app-1.2.3.tar.gz
+- chmod 755 /srv/releases/app-1.2.3.tar.gz
+reason: ownership of /srv/releases/app-1.2.3.tar.gz differs, will chown; mode 644 of /srv/releases/app-1.2.3.tar.gz differs, will chmod 755

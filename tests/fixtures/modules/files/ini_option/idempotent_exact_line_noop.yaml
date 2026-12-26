@@ -1,0 +1,15 @@
+kwargs:
+  path: /etc/yum.repos.d/epel.repo
+  section: epel
+  option: enabled
+  value: '1'
+facts:
+  files.FileContents path=/etc/yum.repos.d/epel.repo: '[epel]
+
+    enabled = 1
+
+    name = Extra
+
+    '
+commands: []
+reason: content already up to date (/etc/yum.repos.d/epel.repo)

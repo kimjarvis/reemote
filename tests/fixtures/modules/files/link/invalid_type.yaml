@@ -1,0 +1,7 @@
+args:
+- - testlink
+  - anotherlink
+commands: []
+exception:
+  name: TypeError
+  message: '`path` must be a string or `os.PathLike` object'

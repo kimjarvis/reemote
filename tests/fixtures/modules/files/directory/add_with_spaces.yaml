@@ -1,0 +1,10 @@
+args:
+- test dir
+kwargs:
+  mode: '0755'
+facts:
+  files.Directory path=test dir: null
+commands:
+- mkdir -p 'test dir'
+- chmod 755 'test dir'
+reason: test dir missing, will create

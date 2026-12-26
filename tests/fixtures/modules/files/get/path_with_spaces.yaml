@@ -1,0 +1,12 @@
+args:
+- /home/some file.txt
+- io:abc
+facts:
+  files.RemoteFileSha1 path=/home/some file.txt: '0000000000000000000000000000000000000000'
+commands:
+- command_type: GetCommand
+  src: /home/some file.txt
+  dest:
+    stream: StringIO
+    content: abc
+reason: local copy missing or differs from remote /home/some file.txt

@@ -1,0 +1,16 @@
+args:
+- testlink
+kwargs:
+  target: /target
+  symbolic: false
+facts:
+  files.Link path=testlink: false
+  files.File path=testlink:
+    user: root
+    group: root
+    mode: 644
+  files.SameFile path=testlink, target=/target: false
+commands: []
+exception:
+  name: ValueError
+  message: testlink exists and is not a link

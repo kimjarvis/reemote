@@ -1,0 +1,15 @@
+kwargs:
+  src: /tmp/move/src_dir/file
+  dest: /tmp/move/dest_dir
+  _sudo: true
+  _doas: true
+facts:
+  files.File path=/tmp/move/src_dir/file:
+    mode: 600
+  files.Directory path=/tmp/move/dest_dir:
+    mode: 700
+  files.File path=/tmp/move/dest_dir/file: null
+elevated: true
+commands:
+- doas -n sudo mv /tmp/move/src_dir/file /tmp/move/dest_dir
+reason: will move /tmp/move/src_dir/file into /tmp/move/dest_dir

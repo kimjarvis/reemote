@@ -1,0 +1,14 @@
+kwargs:
+  src: /srv/releases/app-1.2.3.tar.gz
+  dest: /opt/app
+  extra_opts:
+  - --strip-components=1
+  - -q
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz:
+    mode: 644
+  files.Directory path=/opt/app:
+    mode: 755
+commands:
+- tar -xz --strip-components=1 -q -f /srv/releases/app-1.2.3.tar.gz -C /opt/app
+reason: will extract /srv/releases/app-1.2.3.tar.gz into /opt/app

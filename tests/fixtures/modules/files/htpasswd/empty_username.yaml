@@ -1,0 +1,12 @@
+kwargs:
+  path: /etc/apache2/.htpasswd
+  username: ''
+  password: pw
+facts:
+  files.FileContents path=/etc/apache2/.htpasswd: 'a:b
+
+    '
+commands: []
+exception:
+  name: ValueError
+  message: htpasswd username must be a non-empty string

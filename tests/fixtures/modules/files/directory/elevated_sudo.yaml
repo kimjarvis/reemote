@@ -1,0 +1,11 @@
+kwargs:
+  path: testdir
+  mode: '0755'
+  _sudo: true
+facts:
+  files.Directory path=testdir: null
+elevated: true
+commands:
+- sudo mkdir -p testdir
+- sudo chmod 755 testdir
+reason: testdir missing, will create

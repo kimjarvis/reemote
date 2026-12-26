@@ -1,0 +1,4 @@
+arg: /l
+command: readlink /l
+output: "  /target/x  \n"
+fact: /target/x

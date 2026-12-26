@@ -1,0 +1,13 @@
+kwargs:
+  src: /srv/releases/app-1.2.3.tar.gz
+  dest: /opt/app
+  mode: 700
+facts:
+  files.File path=/srv/releases/app-1.2.3.tar.gz:
+    mode: 644
+  files.Directory path=/opt/app:
+    mode: 755
+commands:
+- tar -xz -f /srv/releases/app-1.2.3.tar.gz -C /opt/app
+- chmod -R 700 /opt/app
+reason: will extract /srv/releases/app-1.2.3.tar.gz into /opt/app; will set mode 700 of /opt/app recursively

@@ -1,0 +1,7 @@
+kwargs:
+  url: ftp://example.com/pkg
+  dest: /tmp/pkg
+commands: []
+exception:
+  name: ValueError
+  message: 'url must be an http(s) URL, got: ''ftp://example.com/pkg'''

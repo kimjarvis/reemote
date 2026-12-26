@@ -1,0 +1,9 @@
+kwargs:
+  path: /srv/fileparent/f
+facts:
+  files.File path=/srv/fileparent/f: null
+  files.Directory path=/srv/fileparent: false
+commands: []
+exception:
+  name: ValueError
+  message: /srv/fileparent exists and is not a directory

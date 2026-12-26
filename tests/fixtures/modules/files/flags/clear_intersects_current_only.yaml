@@ -1,0 +1,12 @@
+kwargs:
+  path: /etc/passwd.daily
+  flags:
+  - a
+  - i
+  present: false
+facts:
+  files.FileFlags path=/etc/passwd.daily:
+  - a
+commands:
+- chattr -a /etc/passwd.daily
+reason: flags a set, will clear on /etc/passwd.daily

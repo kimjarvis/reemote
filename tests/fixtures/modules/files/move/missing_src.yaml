@@ -1,0 +1,10 @@
+args:
+- /tmp/move/a/f
+- /tmp/move/b/renamed
+facts:
+  files.File path=/tmp/move/a/f: null
+commands: []
+exception:
+  name: ValueError
+  message: src /tmp/move/a/f does not exist
+note: Applying phase (planning=False in fixture harness); plan-time soft preview tested in tests/core.

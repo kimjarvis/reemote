@@ -1,0 +1,8 @@
+arg:
+- /a
+- /b
+command: test /a -ef /b && echo true || echo false
+output:
+- 'true'
+- 'true'
+fact: false

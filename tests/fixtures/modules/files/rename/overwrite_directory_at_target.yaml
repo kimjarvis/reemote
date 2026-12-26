@@ -1,0 +1,15 @@
+args:
+- /tmp/rename/a/f
+- /tmp/rename/b/renamed
+kwargs:
+  overwrite: true
+facts:
+  files.File path=/tmp/rename/a/f: false
+  files.Directory path=/tmp/rename/b/renamed: false
+  files.Directory path=/tmp/rename/b:
+    mode: 700
+  files.File path=/tmp/rename/b/renamed: false
+commands:
+- rm -rf /tmp/rename/b/renamed
+- mv /tmp/rename/a/f /tmp/rename/b/renamed
+reason: /tmp/rename/b/renamed present, will remove first; will move /tmp/rename/a/f to /tmp/rename/b/renamed

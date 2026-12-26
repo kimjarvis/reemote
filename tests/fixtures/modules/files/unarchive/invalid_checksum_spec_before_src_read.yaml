@@ -1,0 +1,8 @@
+kwargs:
+  src: /srv/releases/app-1.2.3.tar.gz
+  dest: /opt/app
+  checksum: not-a-pin
+commands: []
+exception:
+  name: ValueError
+  message: 'checksum must be ''<algorithm>:<hexdigest>'' (eg ''sha256:9f2c...''), got: ''not-a-pin'''

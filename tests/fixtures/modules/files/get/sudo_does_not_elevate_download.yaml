@@ -1,0 +1,14 @@
+kwargs:
+  src: /etc/remote.conf
+  dest: 'io:'
+  _sudo: true
+facts:
+  files.RemoteFileSha1 path=/etc/remote.conf: a92995b6eb5edcd05e50acadec34609e16eb561e
+elevated: true
+commands:
+- command_type: GetCommand
+  src: /etc/remote.conf
+  dest:
+    stream: StringIO
+    content: ''
+reason: local copy missing or differs from remote /etc/remote.conf

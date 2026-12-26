@@ -1,0 +1,5 @@
+arg: /link
+command: '! (test -e /link || test -L /link ) || ( stat -c ''user=%U group=%G mode=%A atime=%X mtime=%Y ctime=%Z size=%s %N'' /link 2> /dev/null || ls -ld /link )'
+output:
+- lrwxrwxrwx 1 root root 8 Jan  1  1970 /link -> missing.txt
+fact: false

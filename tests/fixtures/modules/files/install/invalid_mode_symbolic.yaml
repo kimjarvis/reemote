@@ -1,0 +1,8 @@
+kwargs:
+  content: x
+  dest: /etc/nginx/nginx.conf
+  mode: u+x
+commands: []
+exception:
+  name: ValueError
+  message: 'Invalid file mode: ''u+x'' expected octal digits (eg ''0644'' or ''600'')'
