@@ -1,0 +1,38 @@
+# Live cargo scenario: cargo.packages (pin_mismatch_on_installed_forces_literal_pin)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages moves a literal pin to a different version using --force and converges on pass 2.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/literal_pin_mismatch_installs_with_force.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune=0.2.0
+  cargo_home: ${RUN_DIR}/pk-pin-move/home
+  root: ${RUN_DIR}/pk-pin-move/root
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-pin-move/home
+      root: ${RUN_DIR}/pk-pin-move/root
+    equals:
+    - name: fortune
+      version: 0.1.0
+    - name: fortune
+      version: 0.2.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-pin-move'
+  timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.1.0
+    cargo_home: ${RUN_DIR}/pk-pin-move/home
+    root: ${RUN_DIR}/pk-pin-move/root
+  timeout: 180
+notes: cargo-arch/ripgrep single-bin seeds substituted with fortune (1s build); 0.1.0 keeps bin fortune-rs alongside new fortune
+  bin.

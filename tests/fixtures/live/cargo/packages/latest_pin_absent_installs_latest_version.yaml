@@ -1,0 +1,27 @@
+# Live cargo scenario: cargo.packages (latest_pin_absent_installs_latest_version)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages installs bare crate token for =latest when crate is not yet installed.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/latest_pin_absent_renders_bare_token.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune=latest
+  locked: true
+  cargo_home: ${RUN_DIR}/pk-eqlatest-abs/home
+  root: ${RUN_DIR}/pk-eqlatest-abs/root
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-eqlatest-abs/home
+      root: ${RUN_DIR}/pk-eqlatest-abs/root
+    equals:
+    - name: fortune
+      version: 0.2.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-eqlatest-abs'
+  timeout: 60

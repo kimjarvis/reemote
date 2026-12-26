@@ -1,0 +1,47 @@
+# Live cargo scenario: cargo.packages (uninstall_matching_literal_pin_keeps_other_version)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False removes only the pinned version fortune@0.1.0 when two versions are installed.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/removal_matches_glob_pin.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune=0.1.0
+  present: false
+  cargo_home: ${RUN_DIR}/pk-uninst-pin/home
+  root: ${RUN_DIR}/pk-uninst-pin/root
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-uninst-pin/home
+      root: ${RUN_DIR}/pk-uninst-pin/root
+    equals:
+    - name: fortune
+      version: 0.2.0
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/pk-uninst-pin/root/bin/fortune-rs' && test -x '${RUN_DIR}/pk-uninst-pin/root/bin/fortune'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-uninst-pin'
+  timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    cargo_home: ${RUN_DIR}/pk-uninst-pin/home
+    root: ${RUN_DIR}/pk-uninst-pin/root
+    locked: true
+  timeout: 180
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.1.0
+    cargo_home: ${RUN_DIR}/pk-uninst-pin/home
+    root: ${RUN_DIR}/pk-uninst-pin/root
+  timeout: 180
+notes: Literal pin removal substituted for glob removal seed to test unambiguous version-specific uninstall against multi-version
+  reality.

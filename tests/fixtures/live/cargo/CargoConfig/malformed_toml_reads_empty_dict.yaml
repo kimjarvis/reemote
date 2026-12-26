@@ -1,0 +1,17 @@
+# Live cargo scenario: cargo.CargoConfig (malformed_toml_reads_empty_dict)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoConfig returns {} on malformed TOML content rather than raising.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoConfig/malformed_toml_reads_empty.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cfg-bad' && printf '%s\n' 'not toml at all [' > '${RUN_DIR}/cfg-bad/config.toml'
+  timeout: 30
+arg:
+  cargo_home: ${RUN_DIR}/cfg-bad
+expect:
+  fact: {}
+  shell:
+  - cmd: test -s '${RUN_DIR}/cfg-bad/config.toml'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cfg-bad'
+  timeout: 60

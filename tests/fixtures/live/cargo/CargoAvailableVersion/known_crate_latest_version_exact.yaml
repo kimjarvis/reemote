@@ -1,0 +1,14 @@
+# Live cargo scenario: cargo.CargoAvailableVersion (known_crate_latest_version_exact)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoAvailableVersion searches crates.io and returns the exact latest version of cargo-arch.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoAvailableVersion/exact_name_among_fuzzy_results.yaml
+requires_egress: true
+timeout: 90
+arg:
+- cargo-arch
+expect:
+  fact: 0.1.5
+  shell:
+  - cmd: cargo search cargo-arch --limit 10 | grep -F 'cargo-arch = "0.1.5"'
+    exit_status: 0

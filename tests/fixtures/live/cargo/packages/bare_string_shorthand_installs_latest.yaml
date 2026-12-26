@@ -1,0 +1,26 @@
+# Live cargo scenario: cargo.packages (bare_string_shorthand_installs_latest)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages accepts a bare string crate name and installs the newest registry release.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/bare_string_package_shorthand.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages: fortune
+  locked: true
+  cargo_home: ${RUN_DIR}/pk-bare/home
+  root: ${RUN_DIR}/pk-bare/root
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-bare/home
+      root: ${RUN_DIR}/pk-bare/root
+    equals:
+    - name: fortune
+      version: 0.2.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-bare'
+  timeout: 60

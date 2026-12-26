@@ -1,0 +1,18 @@
+# Live cargo scenario: cargo.CargoConfig (cargo_home_metacharacters_quoted)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoConfig quotes a cargo_home containing semicolon and space so it reads a directory instead of running a command.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoConfig/explicit_cargo_home_quoting.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cfg-home; space' && printf '%s\n' '[alias]' 'ci = "check --all"' > '${RUN_DIR}/cfg-home;
+    space/config.toml'
+  timeout: 30
+arg:
+  cargo_home: ${RUN_DIR}/cfg-home; space
+expect:
+  fact:
+    alias:
+      ci: check --all
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cfg-home; space'
+  timeout: 60

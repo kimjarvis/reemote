@@ -1,0 +1,36 @@
+# Live cargo scenario: cargo.packages (uninstall_installed_crate_removes_binary)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False uninstalls an installed crate and converges to removal on pass 2.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/remove_packages.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune
+  present: false
+  cargo_home: ${RUN_DIR}/pk-uninst/home
+  root: ${RUN_DIR}/pk-uninst/root
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-uninst/home
+      root: ${RUN_DIR}/pk-uninst/root
+    equals: []
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/pk-uninst/root/bin/fortune'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-uninst'
+  timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    cargo_home: ${RUN_DIR}/pk-uninst/home
+    root: ${RUN_DIR}/pk-uninst/root
+    locked: true
+  timeout: 180

@@ -1,0 +1,16 @@
+# Live cargo scenario: cargo.CargoAvailableVersion (nonexistent_crate_returns_null)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoAvailableVersion returns None when crates.io search yields no rows for an absent crate name.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoAvailableVersion/empty_output_is_null.yaml
+requires_egress: true
+timeout: 90
+arg:
+- reemote-absent-crate-zz-9f3a2b1c
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: cargo search reemote-absent-crate-zz-9f3a2b1c --limit 100
+    exit_status: 0
+notes: Search verified to exit 0 with empty stdout for an unregistered crate name.

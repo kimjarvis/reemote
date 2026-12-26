@@ -1,0 +1,13 @@
+# Live cargo scenario: cargo.packages (empty_list_packages_request_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages with an empty list yields no commands and reports no packages requested without reading facts.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/empty_list_noop_reads_no_facts.yaml
+timeout: 60
+kwargs:
+  packages: []
+requires_egress: false
+expect:
+  changed: false
+  reason: no packages requested
+expect_no_commands: true

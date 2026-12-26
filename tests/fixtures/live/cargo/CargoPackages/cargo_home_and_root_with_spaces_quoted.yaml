@@ -1,0 +1,30 @@
+# Live cargo scenario: cargo.CargoPackages (cargo_home_and_root_with_spaces_quoted)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoPackages quotes CARGO_HOME and --root paths containing spaces when listing a real install tree.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoPackages/cargo_home_and_hostile_root_quoted.yaml
+requires_egress: true
+timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    cargo_home: ${RUN_DIR}/cp space/home dir
+    root: ${RUN_DIR}/cp space/root dir
+    locked: true
+  timeout: 180
+arg:
+  cargo_home: ${RUN_DIR}/cp space/home dir
+  root: ${RUN_DIR}/cp space/root dir
+expect:
+  fact:
+  - name: fortune
+    version: 0.2.0
+  shell:
+  - cmd: test -x '${RUN_DIR}/cp space/root dir/bin/fortune'
+notes: Hostile shell metacharacters from offline seed replaced by space-bearing directory names that must exist on a real
+  host.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cp space'
+  timeout: 60

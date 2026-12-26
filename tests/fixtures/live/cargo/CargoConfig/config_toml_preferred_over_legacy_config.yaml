@@ -1,0 +1,20 @@
+# Live cargo scenario: cargo.CargoConfig (config_toml_preferred_over_legacy_config)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoConfig prefers config.toml over legacy config when both files exist.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoConfig/multiline_toml.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cfg-pref' && printf '%s\n' '[build]' 'jobs = 8' > '${RUN_DIR}/cfg-pref/config.toml' && printf
+    '%s\n' '[build]' 'jobs = 1' > '${RUN_DIR}/cfg-pref/config'
+  timeout: 30
+arg:
+  cargo_home: ${RUN_DIR}/cfg-pref
+expect:
+  fact:
+    build:
+      jobs: 8
+  shell:
+  - cmd: test -f '${RUN_DIR}/cfg-pref/config.toml' && test -f '${RUN_DIR}/cfg-pref/config'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cfg-pref'
+  timeout: 60

@@ -1,0 +1,23 @@
+# Live cargo scenario: cargo.CargoConfig (config_toml_parsed_into_dict)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoConfig reads and TOML-parses config.toml into nested dicts and booleans/ints.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoConfig/multiline_toml.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cfg-toml' && printf '%s\n' '[build]' 'target-dir = "/tmp/fortune-target"' 'jobs = 4' '' '[net]'
+    'git-fetch-with-cli = true' > '${RUN_DIR}/cfg-toml/config.toml'
+  timeout: 30
+arg:
+  cargo_home: ${RUN_DIR}/cfg-toml
+expect:
+  fact:
+    build:
+      target-dir: /tmp/fortune-target
+      jobs: 4
+    net:
+      git-fetch-with-cli: true
+  shell:
+  - cmd: test -f '${RUN_DIR}/cfg-toml/config.toml'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cfg-toml'
+  timeout: 60

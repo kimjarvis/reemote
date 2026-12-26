@@ -1,0 +1,24 @@
+# Live cargo scenario: cargo.cache_clean (path_direction_cleans_project_target)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: cache_clean with path runs cargo clean --manifest-path on a real project and removes its target directory.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/cache_clean/path_direction_cleans_project.yaml
+timeout: 120
+requires_egress: false
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cc-path/proj/src' '${RUN_DIR}/cc-path/proj/target/debug' '${RUN_DIR}/cc-path/home' && printf
+    '%s\n' '[package]' 'name = "cleanprobe"' 'version = "0.1.0"' 'edition = "2021"' > '${RUN_DIR}/cc-path/proj/Cargo.toml'
+    && printf '%s\n' 'fn main() {}' > '${RUN_DIR}/cc-path/proj/src/main.rs' && touch '${RUN_DIR}/cc-path/proj/target/debug/artifact.o'
+  timeout: 30
+kwargs:
+  path: ${RUN_DIR}/cc-path/proj
+  cargo_home: ${RUN_DIR}/cc-path/home
+idempotence: false
+notes: cache_clean is stateless and always sets changed=True when path is given; teardown removes the whole project.
+expect:
+  changed: true
+  shell:
+  - cmd: test -d '${RUN_DIR}/cc-path/proj' && test ! -e '${RUN_DIR}/cc-path/proj/target'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cc-path'
+  timeout: 60

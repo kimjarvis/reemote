@@ -1,0 +1,20 @@
+# Live cargo scenario: cargo.CargoConfig (legacy_config_filename_fallback)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoConfig falls back to legacy config filename when config.toml is absent.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoConfig/multiline_toml.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cfg-legacy' && printf '%s\n' '[alias]' 'b = "build --release"' > '${RUN_DIR}/cfg-legacy/config'
+  timeout: 30
+arg:
+  cargo_home: ${RUN_DIR}/cfg-legacy
+expect:
+  fact:
+    alias:
+      b: build --release
+  shell:
+  - cmd: test -f '${RUN_DIR}/cfg-legacy/config' && test ! -e '${RUN_DIR}/cfg-legacy/config.toml'
+notes: Offline multiline_toml seed adapted to exercise the legacy config branch of the real shell chain.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cfg-legacy'
+  timeout: 60

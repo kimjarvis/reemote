@@ -1,0 +1,36 @@
+# Live cargo scenario: cargo.packages (latest_upgrades_outdated_installed_and_converges)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages latest=True compares installed fortune against CargoAvailableVersion, force-installs the newer release
+  and converges.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/latest_upgrades_outdated_installed.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune
+  latest: true
+  cargo_home: ${RUN_DIR}/pk-latest-up/home
+  root: ${RUN_DIR}/pk-latest-up/root
+expect:
+  changed: true
+  reason: 1 package(s) to upgrade
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-latest-up/home
+      root: ${RUN_DIR}/pk-latest-up/root
+    contains:
+    - name: fortune
+      version: 0.2.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest-up'
+  timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.1.0
+    cargo_home: ${RUN_DIR}/pk-latest-up/home
+    root: ${RUN_DIR}/pk-latest-up/root
+  timeout: 180

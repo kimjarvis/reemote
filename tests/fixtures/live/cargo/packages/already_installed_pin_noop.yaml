@@ -1,0 +1,36 @@
+# Live cargo scenario: cargo.packages (already_installed_pin_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages reports all packages present and yields no commands when the exact pin is already installed.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/literal_pin_exact_version_present.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune=0.2.0
+  cargo_home: ${RUN_DIR}/pk-noop-pin/home
+  root: ${RUN_DIR}/pk-noop-pin/root
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-noop-pin/home
+      root: ${RUN_DIR}/pk-noop-pin/root
+    equals:
+    - name: fortune
+      version: 0.2.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-noop-pin'
+  timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    cargo_home: ${RUN_DIR}/pk-noop-pin/home
+    root: ${RUN_DIR}/pk-noop-pin/root
+    locked: true
+  timeout: 180
+expect_no_commands: true

@@ -1,0 +1,16 @@
+# Live cargo scenario: cargo.CargoAvailableVersion (cargo_home_with_space_search_quoted)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoAvailableVersion quotes a CARGO_HOME path containing spaces during cargo search.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoAvailableVersion/quotes_hostile_package_and_cargo_home.yaml
+requires_egress: true
+timeout: 90
+arg:
+  package: cargo-arch
+  cargo_home: ${RUN_DIR}/cav home space
+expect:
+  fact: 0.1.5
+notes: Hostile package name replaced by real crate cargo-arch; space-bearing CARGO_HOME exercises quoting.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cav home space'
+  timeout: 60

@@ -37,6 +37,18 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "cargo.CargoAvailableVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "cargo.CargoConfig": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "cargo.CargoPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "crontab.Crontab": {
       "status": "enabled",
       "tier": "isolated"
@@ -142,6 +154,14 @@
     "apt.sources_file": {
       "status": "enabled",
       "tier": "system-wide"
+    },
+    "cargo.cache_clean": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "cargo.packages": {
+      "status": "enabled",
+      "tier": "isolated"
     },
     "crontab.crontab": {
       "status": "enabled",

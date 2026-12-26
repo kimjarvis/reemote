@@ -1,0 +1,21 @@
+# Live cargo scenario: cargo.cache_clean (default_cleans_registry_and_git_caches_only)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: cache_clean removes registry and git cache dirs under the scoped CARGO_HOME and leaves other entries intact.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/cache_clean/default_cleans_registry_and_git.yaml
+timeout: 60
+requires_egress: false
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cc-both/registry' '${RUN_DIR}/cc-both/git' '${RUN_DIR}/cc-both/bin' && touch '${RUN_DIR}/cc-both/registry/m'
+    '${RUN_DIR}/cc-both/git/m' '${RUN_DIR}/cc-both/bin/keep'
+kwargs:
+  cargo_home: ${RUN_DIR}/cc-both
+idempotence: false
+notes: Cache removal is stateless (always changed=True); teardown removes the run-scoped cargo_home.
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -d '${RUN_DIR}/cc-both/registry' && test ! -d '${RUN_DIR}/cc-both/git' && test -f '${RUN_DIR}/cc-both/bin/keep'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cc-both'
+  timeout: 60

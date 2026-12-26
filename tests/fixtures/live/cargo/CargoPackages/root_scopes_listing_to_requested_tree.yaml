@@ -1,0 +1,28 @@
+# Live cargo scenario: cargo.CargoPackages (root_scopes_listing_to_requested_tree)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoPackages with --root lists only that installation tree, ignoring crates installed in another root.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoPackages/root_scopes_command.yaml
+requires_egress: true
+timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    cargo_home: ${RUN_DIR}/cp-roots/home
+    root: ${RUN_DIR}/cp-roots/root-a
+    locked: true
+  timeout: 180
+- shell: mkdir -p -- '${RUN_DIR}/cp-roots/root-b'
+arg:
+  cargo_home: ${RUN_DIR}/cp-roots/home
+  root: ${RUN_DIR}/cp-roots/root-b
+expect:
+  fact: []
+  shell:
+  - cmd: test -x '${RUN_DIR}/cp-roots/root-a/bin/fortune'
+notes: Seeded from root_scopes_command; real root-a holds fortune while requested root-b is empty.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cp-roots'
+  timeout: 60

@@ -1,0 +1,11 @@
+# Live cargo scenario: cargo.CargoConfig (absent_cargo_home_reads_empty_dict)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoConfig returns {} when CARGO_HOME has no config file or directory.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoConfig/absent_config_reads_empty.yaml
+arg:
+  cargo_home: ${RUN_DIR}/cfg-absent
+expect:
+  fact: {}
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/cfg-absent/config.toml'

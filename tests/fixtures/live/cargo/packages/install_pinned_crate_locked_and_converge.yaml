@@ -1,0 +1,29 @@
+# Live cargo scenario: cargo.packages (install_pinned_crate_locked_and_converge)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages installs literal-pinned fortune=0.2.0 with --locked into scoped home/root and is a no-op on pass 2.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/fresh_batch_needs_no_force.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune=0.2.0
+  locked: true
+  cargo_home: ${RUN_DIR}/pk-pin/home
+  root: ${RUN_DIR}/pk-pin/root
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-pin/home
+      root: ${RUN_DIR}/pk-pin/root
+    equals:
+    - name: fortune
+      version: 0.2.0
+  shell:
+  - cmd: test -x '${RUN_DIR}/pk-pin/root/bin/fortune'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-pin'
+  timeout: 60

@@ -1,0 +1,22 @@
+# Live cargo scenario: cargo.cache_clean (git_only_removes_git_preserves_registry)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: cache_clean clean_registry=False clean_git=True removes only the git cache.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/cache_clean/git_only.yaml
+timeout: 60
+requires_egress: false
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cc-git/registry' '${RUN_DIR}/cc-git/git' && touch '${RUN_DIR}/cc-git/registry/m' '${RUN_DIR}/cc-git/git/m'
+kwargs:
+  cargo_home: ${RUN_DIR}/cc-git
+  clean_registry: false
+  clean_git: true
+idempotence: false
+notes: Stateless cache removal; teardown removes the run-scoped cargo_home.
+expect:
+  changed: true
+  shell:
+  - cmd: test -f '${RUN_DIR}/cc-git/registry/m' && test ! -d '${RUN_DIR}/cc-git/git'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cc-git'
+  timeout: 60

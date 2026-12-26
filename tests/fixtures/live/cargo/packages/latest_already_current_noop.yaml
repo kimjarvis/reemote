@@ -1,0 +1,37 @@
+# Live cargo scenario: cargo.packages (latest_already_current_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages latest=True queries the registry, finds installed fortune already current and yields no command.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/latest_up_to_date_version_among_installed_is_noop.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune
+  latest: true
+  cargo_home: ${RUN_DIR}/pk-latest-ok/home
+  root: ${RUN_DIR}/pk-latest-ok/root
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-latest-ok/home
+      root: ${RUN_DIR}/pk-latest-ok/root
+    equals:
+    - name: fortune
+      version: 0.2.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest-ok'
+  timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    cargo_home: ${RUN_DIR}/pk-latest-ok/home
+    root: ${RUN_DIR}/pk-latest-ok/root
+    locked: true
+  timeout: 180
+expect_no_commands: true

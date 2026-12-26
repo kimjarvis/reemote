@@ -1,0 +1,38 @@
+# Live cargo scenario: cargo.CargoPackages (multiple_versions_reported_sorted)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoPackages keeps one entry per installed version and sorts name/version pairs.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoPackages/sorts_dedups_and_keeps_every_version.yaml
+requires_egress: true
+timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    cargo_home: ${RUN_DIR}/cp-multi/home
+    root: ${RUN_DIR}/cp-multi/root
+    locked: true
+  timeout: 180
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.1.0
+    cargo_home: ${RUN_DIR}/cp-multi/home
+    root: ${RUN_DIR}/cp-multi/root
+  timeout: 180
+arg:
+  cargo_home: ${RUN_DIR}/cp-multi/home
+  root: ${RUN_DIR}/cp-multi/root
+expect:
+  fact:
+  - name: fortune
+    version: 0.1.0
+  - name: fortune
+    version: 0.2.0
+  shell:
+  - cmd: test -x '${RUN_DIR}/cp-multi/root/bin/fortune' && test -x '${RUN_DIR}/cp-multi/root/bin/fortune-rs'
+notes: fortune 0.1.0 (bin fortune-rs) and 0.2.0 (bin fortune) coexist in one --root.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cp-multi'
+  timeout: 60

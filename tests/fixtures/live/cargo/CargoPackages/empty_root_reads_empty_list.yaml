@@ -1,0 +1,16 @@
+# Live cargo scenario: cargo.CargoPackages (empty_root_reads_empty_list)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoPackages reads an empty install root as an empty list with no error.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoPackages/empty_output_reads_empty.yaml
+timeout: 60
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cp-empty/home' '${RUN_DIR}/cp-empty/root'
+arg:
+  cargo_home: ${RUN_DIR}/cp-empty/home
+  root: ${RUN_DIR}/cp-empty/root
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cp-empty'
+  timeout: 60

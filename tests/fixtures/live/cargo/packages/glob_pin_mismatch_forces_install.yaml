@@ -1,0 +1,38 @@
+# Live cargo scenario: cargo.packages (glob_pin_mismatch_forces_install)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages with an unsatisfied glob pin and an already-installed crate forces cargo install of the matching version.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/glob_pin_mismatch_on_installed_forces.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune=0.2.*
+  cargo_home: ${RUN_DIR}/pk-glob-move/home
+  root: ${RUN_DIR}/pk-glob-move/root
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-glob-move/home
+      root: ${RUN_DIR}/pk-glob-move/root
+    contains:
+    - name: fortune
+      version: 0.2.0
+  shell:
+  - cmd: test -x '${RUN_DIR}/pk-glob-move/root/bin/fortune' && test -x '${RUN_DIR}/pk-glob-move/root/bin/fortune-rs'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-glob-move'
+  timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.1.0
+    cargo_home: ${RUN_DIR}/pk-glob-move/home
+    root: ${RUN_DIR}/pk-glob-move/root
+  timeout: 180
+notes: fortune 0.1.0 and 0.2.0 ship different binaries so cargo keeps both versions installed after the glob install; pass
+  2 sees 0.2.* satisfied and is a no-op.

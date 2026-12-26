@@ -1,0 +1,15 @@
+# Live cargo scenario: cargo.CargoAvailableVersion (scoped_cargo_home_returns_latest_version)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: CargoAvailableVersion with an explicit CARGO_HOME finds the exact crate among fuzzy search results.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoAvailableVersion/exact_name_among_fuzzy_results.yaml
+requires_egress: true
+timeout: 90
+arg:
+  package: cargo-arch
+  cargo_home: ${RUN_DIR}/cav-scoped-home
+expect:
+  fact: 0.1.5
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cav-scoped-home'
+  timeout: 60

@@ -1,0 +1,22 @@
+# Live cargo scenario: cargo.cache_clean (nothing_selected_is_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: cache_clean with neither cache selected and no path yields no commands, keeps caches and reports its no-op reason.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/cache_clean/nothing_selected_is_noop.yaml
+timeout: 60
+requires_egress: false
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cc-noop/registry' '${RUN_DIR}/cc-noop/git' && touch '${RUN_DIR}/cc-noop/registry/m'
+kwargs:
+  cargo_home: ${RUN_DIR}/cc-noop
+  clean_registry: false
+  clean_git: false
+expect_no_commands: true
+expect:
+  changed: false
+  reason: no caches or project selected
+  shell:
+  - cmd: test -f '${RUN_DIR}/cc-noop/registry/m'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cc-noop'
+  timeout: 60

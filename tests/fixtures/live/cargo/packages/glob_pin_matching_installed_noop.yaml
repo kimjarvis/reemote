@@ -1,0 +1,36 @@
+# Live cargo scenario: cargo.packages (glob_pin_matching_installed_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages matches a glob pin like fortune=0.2.* against the installed version and stays a no-op.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/glob_pin_matches_installed_version.yaml
+requires_egress: false
+timeout: 300
+kwargs:
+  packages:
+  - fortune=0.2.*
+  cargo_home: ${RUN_DIR}/pk-glob-ok/home
+  root: ${RUN_DIR}/pk-glob-ok/root
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-glob-ok/home
+      root: ${RUN_DIR}/pk-glob-ok/root
+    equals:
+    - name: fortune
+      version: 0.2.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-glob-ok'
+  timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    cargo_home: ${RUN_DIR}/pk-glob-ok/home
+    root: ${RUN_DIR}/pk-glob-ok/root
+    locked: true
+  timeout: 180
+expect_no_commands: true

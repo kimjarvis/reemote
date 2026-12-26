@@ -1,0 +1,36 @@
+# Live cargo scenario: cargo.packages (latest_pin_satisfied_by_installed_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages treats =latest as satisfied by any installed version without registry lookup when latest=False.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/latest_pin_counts_as_unpinned_present.yaml
+requires_egress: false
+timeout: 300
+kwargs:
+  packages:
+  - fortune=latest
+  cargo_home: ${RUN_DIR}/pk-eqlatest/home
+  root: ${RUN_DIR}/pk-eqlatest/root
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-eqlatest/home
+      root: ${RUN_DIR}/pk-eqlatest/root
+    equals:
+    - name: fortune
+      version: 0.2.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-eqlatest'
+  timeout: 60
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    cargo_home: ${RUN_DIR}/pk-eqlatest/home
+    root: ${RUN_DIR}/pk-eqlatest/root
+    locked: true
+  timeout: 180
+expect_no_commands: true
