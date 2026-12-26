@@ -1,0 +1,14 @@
+command: cargo install --list
+output:
+- ''
+- 'cargo-edit v0.11.6:'
+- '- /home/u/.cargo/bin/cargo-add'
+- '- /home/u/.cargo/bin/cargo-rm'
+- ''
+- 'error: there''s nothing to list!'
+- bare 1.0.0
+- v1.0.0
+- not a header line
+fact:
+- name: cargo-edit
+  version: 0.11.6

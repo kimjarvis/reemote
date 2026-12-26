@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - ripgrep
+  present: false
+  branch: main
+facts: {}
+exception:
+  name: ValueError
+  message: 'cargo.packages takes branch/tag/rev only together with git: branch set without a git URL --
+    cargo''s ref selectors choose a revision of a git source'

@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - x
+  git: https://g/x.git
+  root: /usr/local
+  locked: true
+facts: {}
+commands:
+- cargo install --git https://g/x.git --root /usr/local --force --locked x
+reason: install x from git

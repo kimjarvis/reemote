@@ -1,0 +1,8 @@
+kwargs:
+  packages:
+  - evil; rm -rf /
+facts:
+  cargo.CargoPackages: []
+commands:
+- cargo install 'evil; rm -rf /'
+reason: 1 package(s) to install

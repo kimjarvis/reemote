@@ -1,0 +1,13 @@
+kwargs:
+  packages:
+  - ripgrep
+  latest: true
+  cargo_home: /opt/cargo
+facts:
+  cargo.CargoPackages cargo_home=/opt/cargo, root=None:
+  - name: ripgrep
+    version: 14.1.0
+  cargo.CargoAvailableVersion cargo_home=/opt/cargo, package=ripgrep: 14.2.0
+commands:
+- CARGO_HOME=/opt/cargo cargo install --force ripgrep
+reason: 1 package(s) to upgrade

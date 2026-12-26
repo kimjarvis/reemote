@@ -1,0 +1,7 @@
+arg:
+- ripgrep
+command: cargo search ripgrep --limit 100
+output:
+- 'ripgrep-tool = "9.0.0" # similarly named crate'
+- 'ripgrep = "14.2.0" # line-oriented search tool'
+fact: 14.2.0

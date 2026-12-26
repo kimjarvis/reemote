@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - ripgrep
+  - zed=1.0
+facts:
+  cargo.CargoPackages:
+  - name: other
+    version: '1.0'
+commands:
+- cargo install ripgrep zed@1.0
+reason: 2 package(s) to install

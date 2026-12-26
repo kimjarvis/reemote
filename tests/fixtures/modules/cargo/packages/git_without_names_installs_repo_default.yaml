@@ -1,0 +1,7 @@
+kwargs:
+  git: https://g/x.git
+  rev: abc123
+facts: {}
+commands:
+- cargo install --git https://g/x.git --rev abc123 --force
+reason: install from git

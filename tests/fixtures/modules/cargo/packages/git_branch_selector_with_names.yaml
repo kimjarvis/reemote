@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - rustup
+  git: https://g/rustup.git
+  branch: main
+facts: {}
+commands:
+- cargo install --git https://g/rustup.git --branch main --force rustup
+reason: install rustup from git

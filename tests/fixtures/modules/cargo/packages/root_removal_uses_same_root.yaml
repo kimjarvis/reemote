@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - ripgrep
+  present: false
+  root: /usr/local
+facts:
+  cargo.CargoPackages cargo_home=None, root=/usr/local:
+  - name: ripgrep
+    version: 14.1.0
+commands:
+- cargo uninstall --root /usr/local ripgrep
+reason: 1 package(s) to remove

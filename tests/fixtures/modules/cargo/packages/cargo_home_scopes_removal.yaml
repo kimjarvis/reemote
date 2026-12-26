@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - ripgrep
+  present: false
+  cargo_home: /opt/cargo
+facts:
+  cargo.CargoPackages cargo_home=/opt/cargo, root=None:
+  - name: ripgrep
+    version: 14.1.0
+commands:
+- CARGO_HOME=/opt/cargo cargo uninstall ripgrep
+reason: 1 package(s) to remove

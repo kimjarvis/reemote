@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - ripgrep=14.1.*
+  present: false
+facts:
+  cargo.CargoPackages:
+  - name: ripgrep
+    version: 13.0.0
+commands: []
+reason: no packages to remove

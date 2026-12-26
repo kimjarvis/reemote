@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - ripgrep
+  latest: true
+facts:
+  cargo.CargoPackages:
+  - name: ripgrep
+    version: 14.1.0
+  cargo.CargoAvailableVersion cargo_home=None, package=ripgrep: null
+exception:
+  name: OperationError
+  message: 'cargo: no published version found for package ''ripgrep'''

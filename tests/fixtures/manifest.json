@@ -61,8 +61,16 @@
       "status": "enabled"
     },
     "cargo.CargoPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote list[CargoPackageInfo] entries (sorted, unique {name, version} dicts); requires_command gate dropped (missing cargo surfaces CommandNotFoundError)."
+    },
+    "cargo.CargoAvailableVersion": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: exact-name cargo search row vs fuzzy/malformed/empty output; non-zero exit check coverage stays in test_cargo.py."
+    },
+    "cargo.CargoConfig": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: config.toml/legacy config file chain command, TOML parse, explicit cargo_home quoting, empty/malformed -> {}."
     },
     "crontab.Crontab": {
       "status": "disabled",
@@ -827,8 +835,12 @@
       "note": "Reads apt.SimulateOperationWillChange keyed command=upgrade; pyinfra auto_remove kwarg is deliberately split into apt.auto_remove (tested via allowed_dropped_kwargs)."
     },
     "cargo.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Pins spelled <pkg>=<version> (translated to cargo <pkg>@<version>); CargoPackages stub is list of {name, version}; pin moves and latest upgrades carry --force; glob pins, git source, CI flags, root/cargo_home, ref ValueErrors, OperationError and elevation covered."
+    },
+    "cargo.cache_clean": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: path cargo clean direction (trailing slash stripped in shell, raw path in reason), guarded registry/git cache removal, cargo_home scoping, no-op and sudo path elevation."
     },
     "crontab.crontab": {
       "status": "disabled",

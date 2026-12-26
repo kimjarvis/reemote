@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - ripgrep
+  present: false
+  git: https://g/x.git
+facts:
+  cargo.CargoPackages:
+  - name: ripgrep
+    version: 14.1.0
+commands:
+- cargo uninstall ripgrep
+reason: 1 package(s) to remove

@@ -1,0 +1,9 @@
+kwargs:
+  git: https://g/x.git
+  branch: main
+  tag: v1
+facts: {}
+exception:
+  name: ValueError
+  message: 'cargo.packages takes only one of branch/tag/rev: branch, tag given -- cargo accepts a single
+    ref selector per git install'

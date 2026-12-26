@@ -1,0 +1,7 @@
+kwargs:
+  cargo_home: /opt/cargo home
+  clean_git: false
+facts: {}
+commands:
+- CFG='/opt/cargo home'; if [ -d "$CFG/registry" ]; then rm -rf "$CFG/registry"; fi
+reason: clean registry cache

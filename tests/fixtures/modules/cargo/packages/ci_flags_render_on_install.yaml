@@ -1,0 +1,14 @@
+kwargs:
+  packages:
+  - ripgrep
+  locked: true
+  features:
+  - mmap
+  - pretty
+  all_features: true
+  no_default_features: true
+facts:
+  cargo.CargoPackages: []
+commands:
+- cargo install --locked --features mmap,pretty --all-features --no-default-features ripgrep
+reason: 1 package(s) to install

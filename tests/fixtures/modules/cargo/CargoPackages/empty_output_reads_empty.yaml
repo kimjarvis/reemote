@@ -1,0 +1,3 @@
+command: cargo install --list
+output: []
+fact: []

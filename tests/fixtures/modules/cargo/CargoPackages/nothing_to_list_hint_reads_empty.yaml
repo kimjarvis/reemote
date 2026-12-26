@@ -1,0 +1,4 @@
+command: cargo install --list
+output:
+- 'error: there''s nothing to list!'
+fact: []

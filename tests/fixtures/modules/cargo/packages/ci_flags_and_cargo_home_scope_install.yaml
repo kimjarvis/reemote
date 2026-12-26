@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - ripgrep
+  locked: true
+  features:
+  - mmap
+  cargo_home: /opt/cargo
+facts:
+  cargo.CargoPackages cargo_home=/opt/cargo, root=None: []
+commands:
+- CARGO_HOME=/opt/cargo cargo install --locked --features mmap ripgrep
+reason: 1 package(s) to install

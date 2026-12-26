@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - ripgrep=15.0.0
+facts:
+  cargo.CargoPackages:
+  - name: ripgrep
+    version: 14.1.0
+commands:
+- cargo install --force ripgrep@15.0.0
+reason: 1 package(s) to install

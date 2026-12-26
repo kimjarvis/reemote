@@ -1,0 +1,10 @@
+arg:
+  cargo_home: /srv/$(rm -rf /)
+command: CFG='/srv/$(rm -rf /)'; if [ -f "$CFG/config.toml" ]; then cat "$CFG/config.toml"; elif [ -f
+  "$CFG/config" ]; then cat "$CFG/config"; fi
+output:
+- '[alias]'
+- b = "build --release"
+fact:
+  alias:
+    b: build --release

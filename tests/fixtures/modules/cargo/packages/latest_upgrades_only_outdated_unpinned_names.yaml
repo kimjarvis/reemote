@@ -1,0 +1,19 @@
+kwargs:
+  packages:
+  - current
+  - old
+  - pinned=1.0.0
+  latest: true
+facts:
+  cargo.CargoPackages:
+  - name: current
+    version: 2.0.0
+  - name: old
+    version: 1.0.0
+  - name: pinned
+    version: 1.0.0
+  cargo.CargoAvailableVersion cargo_home=None, package=current: 2.0.0
+  cargo.CargoAvailableVersion cargo_home=None, package=old: 2.0.0
+commands:
+- cargo install --force old
+reason: 1 package(s) to upgrade

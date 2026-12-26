@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - ripgrep
+  root: /usr/local
+facts:
+  cargo.CargoPackages cargo_home=None, root=/usr/local:
+  - name: ripgrep
+    version: 14.1.0
+commands: []
+reason: all packages present

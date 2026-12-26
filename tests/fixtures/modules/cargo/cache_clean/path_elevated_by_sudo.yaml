@@ -1,0 +1,8 @@
+elevated: true
+kwargs:
+  path: /srv/app
+  _sudo: true
+facts: {}
+commands:
+- sudo cargo clean --manifest-path /srv/app/Cargo.toml
+reason: clean build artifacts of /srv/app

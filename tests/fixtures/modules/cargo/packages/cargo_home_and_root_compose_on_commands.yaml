@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - ripgrep
+  cargo_home: /opt/cargo home
+  root: /srv/root; echo unsafe
+facts:
+  cargo.CargoPackages cargo_home=/opt/cargo home, root=/srv/root; echo unsafe: []
+commands:
+- CARGO_HOME='/opt/cargo home' cargo install --root '/srv/root; echo unsafe' ripgrep
+reason: 1 package(s) to install

@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - ripgrep=14.1.*
+  latest: true
+facts:
+  cargo.CargoPackages:
+  - name: ripgrep
+    version: 14.1.0
+commands: []
+reason: all packages present

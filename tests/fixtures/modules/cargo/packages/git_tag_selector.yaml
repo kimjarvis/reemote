@@ -1,0 +1,7 @@
+kwargs:
+  git: https://g/x.git
+  tag: v1.2
+facts: {}
+commands:
+- cargo install --git https://g/x.git --tag v1.2 --force
+reason: install from git

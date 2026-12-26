@@ -1,0 +1,5 @@
+arg:
+- ripgrep
+command: cargo search ripgrep --limit 100
+output: []
+fact: null

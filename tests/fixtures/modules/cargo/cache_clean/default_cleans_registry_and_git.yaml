@@ -1,0 +1,5 @@
+facts: {}
+commands:
+- CFG="${CARGO_HOME:-$HOME/.cargo}"; if [ -d "$CFG/registry" ]; then rm -rf "$CFG/registry"; fi; if [
+  -d "$CFG/git" ]; then rm -rf "$CFG/git"; fi
+reason: clean registry and git cache

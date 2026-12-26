@@ -1,0 +1,6 @@
+arg:
+  package: ripgrep; echo unsafe
+  cargo_home: /opt/cargo home
+command: CARGO_HOME='/opt/cargo home' cargo search 'ripgrep; echo unsafe' --limit 100
+output: []
+fact: null

@@ -1,0 +1,20 @@
+args:
+- - git=1.1
+  - react
+  - test=1.1
+  - ansible
+kwargs:
+  present: false
+facts:
+  cargo.CargoPackages:
+  - name: git
+    version: '1.0'
+  - name: react
+    version: '1'
+  - name: test
+    version: '1.1'
+  - name: ansible
+    version: 1.2.1.0
+commands:
+- cargo uninstall react test@1.1 ansible
+reason: 3 package(s) to remove

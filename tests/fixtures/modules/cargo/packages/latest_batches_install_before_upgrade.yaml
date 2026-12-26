@@ -1,0 +1,15 @@
+kwargs:
+  packages:
+  - foo
+  - new-crate
+  - pin-crate=1
+  latest: true
+facts:
+  cargo.CargoPackages:
+  - name: foo
+    version: '1.0'
+  cargo.CargoAvailableVersion cargo_home=None, package=foo: '2.0'
+commands:
+- cargo install new-crate pin-crate@1
+- cargo install --force foo
+reason: 2 package(s) to install; 1 package(s) to upgrade

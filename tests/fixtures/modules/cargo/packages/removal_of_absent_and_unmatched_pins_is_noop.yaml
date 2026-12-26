@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - git=9.9.9
+  - absent
+  present: false
+facts:
+  cargo.CargoPackages:
+  - name: git
+    version: '1.0'
+commands: []
+reason: no packages to remove

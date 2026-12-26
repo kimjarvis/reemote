@@ -1,0 +1,8 @@
+arg:
+  root: /usr/local
+command: cargo install --list --root /usr/local
+output:
+- 'ripgrep v14.1.0:'
+fact:
+- name: ripgrep
+  version: 14.1.0

@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - ripgrep
+  root: /usr/local
+facts:
+  cargo.CargoPackages cargo_home=None, root=/usr/local: []
+commands:
+- cargo install --root /usr/local ripgrep
+reason: 1 package(s) to install

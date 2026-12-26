@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - rustup=1.0
+  - rustup=2.0
+  - cargo-edit
+  git: https://g/rustup.git
+facts: {}
+commands:
+- cargo install --git https://g/rustup.git --force rustup cargo-edit
+reason: install rustup, cargo-edit from git

@@ -1,0 +1,7 @@
+arg:
+- ripgrep
+command: cargo search ripgrep --limit 100
+output:
+- not a search row
+- other = unquoted
+fact: null

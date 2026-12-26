@@ -1,0 +1,9 @@
+arg:
+- /opt/cargo
+command: CARGO_HOME=/opt/cargo cargo install --list
+output:
+- 'ripgrep v14.1.0:'
+- '    /x/rg'
+fact:
+- name: ripgrep
+  version: 14.1.0

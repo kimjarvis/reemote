@@ -1,0 +1,10 @@
+arg:
+  cargo_home: /opt/cargo home
+  root: /srv/root; echo unsafe
+command: CARGO_HOME='/opt/cargo home' cargo install --list --root '/srv/root; echo unsafe'
+output:
+- 'zee v0.4.0 (https://example.test/zee#abc):'
+- '    zee'
+fact:
+- name: zee
+  version: 0.4.0

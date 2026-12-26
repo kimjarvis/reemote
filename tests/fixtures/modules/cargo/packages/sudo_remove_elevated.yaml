@@ -1,0 +1,13 @@
+elevated: true
+kwargs:
+  packages:
+  - ripgrep
+  present: false
+  _sudo: true
+facts:
+  cargo.CargoPackages:
+  - name: ripgrep
+    version: 14.1.0
+commands:
+- sudo cargo uninstall ripgrep
+reason: 1 package(s) to remove

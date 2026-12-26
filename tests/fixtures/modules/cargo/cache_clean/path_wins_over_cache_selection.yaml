@@ -1,0 +1,8 @@
+kwargs:
+  path: /srv/app
+  clean_registry: true
+  clean_git: true
+facts: {}
+commands:
+- cargo clean --manifest-path /srv/app/Cargo.toml
+reason: clean build artifacts of /srv/app

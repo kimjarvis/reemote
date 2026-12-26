@@ -1,0 +1,8 @@
+kwargs:
+  packages:
+  - ripgrep=latest
+facts:
+  cargo.CargoPackages: []
+commands:
+- cargo install ripgrep
+reason: 1 package(s) to install

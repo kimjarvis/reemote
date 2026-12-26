@@ -1,0 +1,17 @@
+command: cargo install --list
+output:
+- 'ripgrep v14.1.0:'
+- '    /home/u/.cargo/bin/rg'
+- 'ripgrep v13.0.0:'
+- '    /home/u/.cargo/bin/rg'
+- 'cargo-edit v0.11.6:'
+- '    /home/u/.cargo/bin/cargo-add'
+- 'ripgrep v14.1.0:'
+- '    /home/u/.cargo/bin/rg'
+fact:
+- name: cargo-edit
+  version: 0.11.6
+- name: ripgrep
+  version: 13.0.0
+- name: ripgrep
+  version: 14.1.0

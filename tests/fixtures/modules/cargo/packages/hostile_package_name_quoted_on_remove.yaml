@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - evil; rm -rf /
+  present: false
+facts:
+  cargo.CargoPackages:
+  - name: evil; rm -rf /
+    version: '1.0'
+commands:
+- cargo uninstall 'evil; rm -rf /'
+reason: 1 package(s) to remove

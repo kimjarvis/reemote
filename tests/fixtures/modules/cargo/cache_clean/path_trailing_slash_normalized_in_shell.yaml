@@ -1,0 +1,7 @@
+kwargs:
+  path: /srv/app/
+  cargo_home: /opt/cargo
+facts: {}
+commands:
+- CARGO_HOME=/opt/cargo cargo clean --manifest-path /srv/app/Cargo.toml
+reason: clean build artifacts of /srv/app/

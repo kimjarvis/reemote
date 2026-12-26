@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  packages:
+  - ripgrep
+  _su: true
+facts:
+  cargo.CargoPackages: []
+commands:
+- su -c 'cargo install ripgrep'
+reason: 1 package(s) to install
