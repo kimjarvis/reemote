@@ -1,0 +1,4 @@
+facts: {}
+commands:
+- dnf update -y
+reason: dnf update

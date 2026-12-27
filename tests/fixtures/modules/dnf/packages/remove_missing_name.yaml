@@ -1,0 +1,9 @@
+args:
+- - vi
+kwargs:
+  present: false
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('vi',)": []
+commands: []
+reason: no packages to remove

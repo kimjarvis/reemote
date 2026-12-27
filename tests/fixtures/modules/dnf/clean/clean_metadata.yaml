@@ -1,0 +1,6 @@
+kwargs:
+  what: metadata
+facts: {}
+commands:
+- dnf clean metadata
+reason: dnf clean metadata

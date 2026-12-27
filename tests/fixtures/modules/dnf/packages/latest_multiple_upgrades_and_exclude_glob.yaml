@@ -1,0 +1,25 @@
+args:
+- - nginx
+  - curl
+kwargs:
+  latest: true
+  exclude:
+  - ngin*
+facts:
+  dnf.DnfPackages:
+  - name: nginx
+    versions:
+    - 1.20.1-1.el9
+  - name: curl
+    versions:
+    - 8.5.0-1.el9
+  dnf.DnfUpgradable:
+  - name: nginx
+    installed: 1.20.1-1.el9
+    candidate: 1.24.0-1.el9
+  - name: curl
+    installed: 8.5.0-1.el9
+    candidate: 8.10.0-1.el9
+commands:
+- dnf update -y '--exclude=ngin*' curl
+reason: 1 package(s) to upgrade (curl -> 8.10.0-1.el9)

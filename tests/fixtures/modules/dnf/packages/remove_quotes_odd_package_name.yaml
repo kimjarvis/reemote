@@ -1,0 +1,12 @@
+args:
+- "nginx;touch /tmp/pwned"
+kwargs:
+  present: false
+facts:
+  dnf.DnfPackages:
+  - name: "nginx;touch /tmp/pwned"
+    versions:
+    - 1.24.0-1.el9
+commands:
+- dnf remove -y 'nginx;touch /tmp/pwned'
+reason: 1 package(s) to remove

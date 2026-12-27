@@ -1,0 +1,13 @@
+command: dnf module list --disabled
+output:
+  - "Name         Stream        Profiles              Summary"
+  - "postgresql   16 [x]        client, server [d]    PostgreSQL server and client module"
+  - "postgresql   16 [x]        client, server [d]    PostgreSQL server and client module"
+  - "nodejs       20 [e]        common [d]            Javascript runtime"
+  - "ruby         3.1 [i]       common [d]            Ruby runtime"
+  - "weird        1 [x]tra      profile               Not a disabled flag"
+  - ""
+  - "Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"
+fact:
+  - name: postgresql
+    stream: "16"

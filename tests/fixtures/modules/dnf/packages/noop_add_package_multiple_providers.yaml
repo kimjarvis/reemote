@@ -1,0 +1,16 @@
+args:
+- - wget
+facts:
+  dnf.DnfPackages:
+  - name: wget2-wget
+    versions:
+    - 2.2.1-1.fc43
+  "dnf.RpmProvides capabilities=('wget',)":
+  - capability: wget
+    name: wget1-wget
+    version: 1.21.4-1.fc43
+  - capability: wget
+    name: wget2-wget
+    version: 2.2.1-1.fc43
+commands: []
+reason: all packages present

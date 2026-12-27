@@ -1,0 +1,11 @@
+args:
+- - nginx=1.23.0
+kwargs:
+  allow_downgrade: true
+facts:
+  dnf.DnfPackages:
+  - name: nginx
+    versions:
+    - "1.23.0"
+commands: []
+reason: all packages present

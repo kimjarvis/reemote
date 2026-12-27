@@ -1,0 +1,12 @@
+args:
+- nginx
+kwargs:
+  repos:
+  - a
+  - b
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('nginx',)": []
+commands:
+- dnf install -y '--disablerepo=*' --enablerepo=a --enablerepo=b nginx
+reason: 1 package(s) to install

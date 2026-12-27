@@ -1,0 +1,8 @@
+kwargs:
+  group: Development Tools
+  groups: bogus
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: "groups must each be one of all, default, mandatory, optional, got: bogus"

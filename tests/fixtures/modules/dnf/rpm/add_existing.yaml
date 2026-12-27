@@ -1,0 +1,11 @@
+args:
+- something.rpm
+facts:
+  dnf.RpmPackage package=something.rpm:
+    name: something
+    version: "1.1"
+  dnf.RpmPackage package=something:
+    name: something
+    version: "1.1"
+commands: []
+reason: rpm something.rpm is installed

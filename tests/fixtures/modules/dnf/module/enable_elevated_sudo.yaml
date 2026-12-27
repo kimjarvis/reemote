@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _sudo: true
+  module: postgresql
+  stream: "16"
+facts:
+  dnf.DnfEnabledModules: []
+commands:
+- sudo dnf module enable -y postgresql:16
+reason: dnf module postgresql:16 not enabled, will enable

@@ -1,0 +1,25 @@
+command: 'for f in /etc/dnf.conf /etc/dnf.repos.d/*.repo /etc/yum.repos.d/*.repo; do [ -f "$f" ] && { printf "#reemote-filename: %s\n" "$f"; cat "$f"; }; done || true'
+output:
+  - "#reemote-filename: /etc/yum.repos.d/multi.repo"
+  - "[first]"
+  - "name = First Repo"
+  - "enabled=1"
+  - "gpgkey=https://example.com/key = with equals"
+  - "# a comment"
+  - ""
+  - "[second]"
+  - "baseurl=http://example.com/repo"
+  - "enabled=0"
+fact:
+  - repoid: first
+    name: First Repo
+    filename: /etc/yum.repos.d/multi.repo
+    options:
+      enabled: "1"
+      gpgkey: https://example.com/key = with equals
+  - repoid: second
+    name: second
+    filename: /etc/yum.repos.d/multi.repo
+    options:
+      baseurl: http://example.com/repo
+      enabled: "0"

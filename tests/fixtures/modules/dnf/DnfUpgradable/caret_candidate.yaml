@@ -1,0 +1,10 @@
+command: 'LC_ALL=C dnf check-update 2>/dev/null; status=$?; test "$status" -eq 0 || test "$status" -eq 100 || exit "$status"'
+output:
+  - "pkg.x86_64 1.0^git1-1.el9 updates"
+shell_results:
+  "rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'":
+    - "pkg 1.0-1.el9"
+fact:
+  - name: pkg
+    installed: 1.0-1.el9
+    candidate: 1.0^git1-1.el9

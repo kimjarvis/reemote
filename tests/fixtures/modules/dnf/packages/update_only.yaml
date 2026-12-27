@@ -1,0 +1,6 @@
+kwargs:
+  update: true
+facts: {}
+commands:
+- dnf update -y
+reason: dnf update

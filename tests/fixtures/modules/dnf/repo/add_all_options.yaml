@@ -1,0 +1,38 @@
+args:
+- pgdg
+kwargs:
+  baseurl: https://example.com/repo
+  description: PGDG
+  enabled: false
+  gpgcheck: true
+  gpgkey: https://example.com/key1 /etc/pki/rpm-gpg/key2
+  repo_gpgcheck: true
+  includepkgs: postgresql*
+  proxy: http://proxy:3128
+  proxy_username: user
+  proxy_password: secret
+  module_hotfixes: true
+  priority: 10
+  skip_if_unavailable: false
+facts:
+  dnf.DnfRepoFile path=/etc/yum.repos.d/pgdg.repo: null
+commands:
+- command_type: DnfRepoUploadCommand
+  content: |
+    [pgdg]
+    name=PGDG
+    baseurl=https://example.com/repo
+    enabled=0
+    gpgcheck=1
+    gpgkey=https://example.com/key1 /etc/pki/rpm-gpg/key2
+    repo_gpgcheck=1
+    includepkgs=postgresql*
+    proxy=http://proxy:3128
+    proxy_username=user
+    proxy_password=secret
+    module_hotfixes=1
+    priority=10
+    skip_if_unavailable=0
+  dest: /tmp/reemote-dnf-repo-56b318576fe249eb/repo
+- sh -c 'mkdir -p /etc/yum.repos.d && cp /tmp/reemote-dnf-repo-56b318576fe249eb/repo /etc/yum.repos.d/pgdg.repo && chmod 0600 /etc/yum.repos.d/pgdg.repo && rm -rf /tmp/reemote-dnf-repo-56b318576fe249eb'
+reason: repo file /etc/yum.repos.d/pgdg.repo missing or differs from the desired content

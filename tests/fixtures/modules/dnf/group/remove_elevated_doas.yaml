@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  group: Development Tools
+  present: false
+  _doas: true
+facts:
+  dnf.DnfGroups:
+  - name: Development Tools
+commands:
+- doas -n dnf group remove -y 'Development Tools'
+reason: dnf group Development Tools installed, will remove

@@ -1,0 +1,9 @@
+args:
+- /tmp/missing.rpm
+kwargs:
+  package: remi-release
+facts:
+  dnf.RpmPackage package=/tmp/missing.rpm: null
+  dnf.RpmPackage package=remi-release: null
+commands: []
+reason: rpm remi-release not installed and staged file /tmp/missing.rpm absent, cannot install

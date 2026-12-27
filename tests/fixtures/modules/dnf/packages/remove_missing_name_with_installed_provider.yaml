@@ -1,0 +1,16 @@
+args:
+- - vi
+kwargs:
+  present: false
+facts:
+  dnf.DnfPackages:
+  - name: vim-minimal
+    versions:
+    - 9.1.1234-1.fc45
+  "dnf.RpmProvides capabilities=('vi',)":
+  - capability: vi
+    name: vim-minimal
+    version: 9.1.1234-1.fc45
+commands:
+- dnf remove -y vim-minimal
+reason: 1 package(s) to remove

@@ -1,0 +1,13 @@
+command: dnf group list --installed
+output:
+  - "Available Groups:"
+  - "   Hidden Group"
+  - "Installed Groups:"
+  - "   Development Tools"
+  - "   Core"
+  - "   Core"
+  - "Some prompt line"
+  - "   Stray Indented"
+fact:
+  - name: Core
+  - name: Development Tools

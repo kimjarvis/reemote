@@ -1,0 +1,23 @@
+args:
+- - git
+  - curl
+kwargs:
+  latest: true
+facts:
+  dnf.DnfPackages:
+  - name: curl
+    versions:
+    - "8.0"
+  - name: git
+    versions:
+    - "1.0"
+  dnf.DnfUpgradable:
+  - name: git
+    installed: "1.0"
+    candidate: "2.0"
+  - name: other
+    installed: "1.0"
+    candidate: "2.0"
+commands:
+- dnf update -y git
+reason: 1 package(s) to upgrade (git -> 2.0)

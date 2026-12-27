@@ -1,0 +1,7 @@
+args:
+- https://example.com/repo.repo
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: "dnf.repo does not support a URL src (it constructs the file from its arguments; use files.download_url to place a URL .repo); pass a repository name and baseurl instead, got: https://example.com/repo.repo"

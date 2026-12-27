@@ -1,0 +1,8 @@
+kwargs:
+  update: true
+  exclude:
+  - python3
+facts: {}
+commands:
+- dnf update -y --exclude=python3
+reason: dnf update

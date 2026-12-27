@@ -1,0 +1,4 @@
+command: dnf repolist --all
+output:
+  - "repo id                              repo name"
+fact: []

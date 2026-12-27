@@ -1,0 +1,23 @@
+args:
+- - kernel-devel=4.18.0-240.el8
+kwargs:
+  allow_downgrade: true
+  nobest: true
+  extra_install_args: --foo
+  repos:
+  - baseos
+  disable_repos:
+  - appstream
+  enable_repos:
+  - updates
+  exclude:
+  - python3
+facts:
+  dnf.DnfPackages:
+  - name: kernel-devel
+    versions:
+    - 4.18.0-553.150.1.el8_10
+  "dnf.RpmProvides capabilities=('kernel-devel',)": []
+commands:
+- dnf downgrade -y --allowerasing --nobest --foo '--disablerepo=*' --enablerepo=baseos --disablerepo=appstream --enablerepo=updates --exclude=python3 kernel-devel-4.18.0-240.el8
+reason: 1 package(s) to downgrade

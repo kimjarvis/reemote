@@ -1,0 +1,7 @@
+kwargs:
+  what: bogus
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: "what must be one of all, metadata, packages, dbcache, expire-cache, got: bogus"

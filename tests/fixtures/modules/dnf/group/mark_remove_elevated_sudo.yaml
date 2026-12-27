@@ -1,0 +1,12 @@
+elevated: true
+kwargs:
+  group: Development Tools
+  present: false
+  remove_packages: false
+  _sudo: true
+facts:
+  dnf.DnfGroups:
+  - name: Development Tools
+commands:
+- sudo dnf group mark remove -y 'Development Tools'
+reason: dnf group Development Tools installed, will mark removed (packages stay installed)

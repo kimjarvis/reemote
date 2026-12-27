@@ -1,0 +1,11 @@
+elevated: true
+args:
+- htop
+kwargs:
+  _doas: true
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('htop',)": []
+commands:
+- doas -n dnf install -y htop
+reason: 1 package(s) to install

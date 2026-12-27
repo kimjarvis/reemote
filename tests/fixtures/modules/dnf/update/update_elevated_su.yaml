@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  _su: true
+facts: {}
+commands:
+- su -c 'dnf update -y'
+reason: dnf update

@@ -1,0 +1,7 @@
+kwargs:
+  what: expire-cache
+  repos: datadog
+facts: {}
+commands:
+- dnf clean expire-cache '--disablerepo=*' --enablerepo=datadog
+reason: dnf clean expire-cache (datadog)

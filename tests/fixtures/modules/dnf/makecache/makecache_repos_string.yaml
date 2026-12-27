@@ -1,0 +1,6 @@
+kwargs:
+  repos: datadog
+facts: {}
+commands:
+- dnf -y makecache '--disablerepo=*' --enablerepo=datadog
+reason: dnf makecache (datadog)

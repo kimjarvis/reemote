@@ -1,0 +1,11 @@
+args:
+- "io:KEYDATA"
+kwargs:
+  keyid: "  DEADBEEF  "
+facts:
+  dnf.RpmGpgKeys:
+  - keyid: deadbeef
+    release: "5f2c1234"
+    summary: gpg(Test Key)
+commands: []
+reason: GPG key deadbeef already in the rpm keyring

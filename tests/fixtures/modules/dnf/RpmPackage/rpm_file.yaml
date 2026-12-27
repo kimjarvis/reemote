@@ -1,0 +1,8 @@
+arg: something.rpm
+command: |-
+  rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -q something.rpm || ! test -e something.rpm || rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -qp something.rpm 2> /dev/null
+output:
+  - "something 1.1-1.el9"
+fact:
+  name: something
+  version: 1.1-1.el9

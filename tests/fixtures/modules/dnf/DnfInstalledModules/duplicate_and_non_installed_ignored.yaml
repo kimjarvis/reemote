@@ -1,0 +1,13 @@
+command: dnf module list --installed
+output:
+  - "Name         Stream        Profiles              Summary"
+  - "nodejs       20 [i]        common [d]            Javascript runtime"
+  - "nodejs       20 [i]        common [d]            Javascript runtime"
+  - "nodejs       18 [e]        common [d]            Javascript runtime"
+  - "ruby         3.1 [x]       common [d]            Ruby runtime"
+  - "weird        1 [i]tem       profile               Not an installed flag"
+  - ""
+  - "Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"
+fact:
+  - name: nodejs
+    stream: "20"

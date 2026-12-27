@@ -1,0 +1,12 @@
+args:
+- - nodejs=16.*
+kwargs:
+  present: false
+facts:
+  dnf.DnfPackages:
+  - name: nodejs
+    versions:
+    - 18.20.4-1.el9
+  "dnf.RpmProvides capabilities=('nodejs',)": []
+commands: []
+reason: no packages to remove

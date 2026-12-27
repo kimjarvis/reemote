@@ -1,0 +1,11 @@
+args:
+- "bytesio:KEYDATA"
+facts: {}
+commands:
+- command_type: DnfKeyUploadCommand
+  src:
+    stream: BytesIO
+    content: KEYDATA
+  dest: /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2/key.gpg
+- sh -c 'rpm --import /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2/key.gpg && rm -rf /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2'
+reason: import GPG key from <stream>

@@ -1,0 +1,10 @@
+args:
+- htop
+kwargs:
+  enable_repos: updates
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('htop',)": []
+commands:
+- dnf install -y --enablerepo=updates htop
+reason: 1 package(s) to install

@@ -1,0 +1,11 @@
+kwargs:
+  keyid: "a b"
+  present: false
+facts:
+  dnf.RpmGpgKeys:
+  - keyid: "a b"
+    release: "c d"
+    summary: gpg(Odd Key)
+commands:
+- rpm -e 'gpg-pubkey-a b-c d'
+reason: GPG key a b present in the rpm keyring, will remove

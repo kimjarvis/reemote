@@ -1,0 +1,11 @@
+args:
+- somerepo
+kwargs:
+  baseurl: http://baseurl
+  proxy: not a url
+facts:
+  dnf.DnfRepoFile path=/etc/yum.repos.d/somerepo.repo: null
+commands: []
+exception:
+  name: ValueError
+  message: "proxy must be a URL or '_none_', got: not a url"

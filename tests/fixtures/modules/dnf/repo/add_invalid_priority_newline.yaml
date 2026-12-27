@@ -1,0 +1,11 @@
+args:
+- somerepo
+kwargs:
+  baseurl: http://baseurl
+  priority: "1\n2"
+facts:
+  dnf.DnfRepoFile path=/etc/yum.repos.d/somerepo.repo: null
+commands: []
+exception:
+  name: ValueError
+  message: "priority must be a non-negative integer, got: '1\\n2'"

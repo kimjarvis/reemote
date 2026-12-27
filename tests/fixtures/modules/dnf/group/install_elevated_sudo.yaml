@@ -1,0 +1,9 @@
+elevated: true
+kwargs:
+  group: Development Tools
+  _sudo: true
+facts:
+  dnf.DnfGroups: []
+commands:
+- sudo dnf group install -y --setopt=group_package_types=mandatory 'Development Tools'
+reason: dnf group Development Tools not installed, will install

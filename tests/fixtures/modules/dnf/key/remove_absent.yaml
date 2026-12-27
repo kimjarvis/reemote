@@ -1,0 +1,10 @@
+kwargs:
+  keyid: CAFEBABE
+  present: false
+facts:
+  dnf.RpmGpgKeys:
+  - keyid: deadbeef
+    release: "5f2c1234"
+    summary: gpg(Test Key)
+commands: []
+reason: GPG key cafebabe not in the rpm keyring

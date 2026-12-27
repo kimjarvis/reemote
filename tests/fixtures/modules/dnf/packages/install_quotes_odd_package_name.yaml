@@ -1,0 +1,8 @@
+args:
+- "nginx;touch /tmp/pwned"
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('nginx;touch /tmp/pwned',)": []
+commands:
+- dnf install -y 'nginx;touch /tmp/pwned'
+reason: 1 package(s) to install

@@ -1,0 +1,9 @@
+args:
+- - nodejs=16.*
+facts:
+  dnf.DnfPackages:
+  - name: nodejs
+    versions:
+    - 16.20.2-1.el9
+commands: []
+reason: all packages present

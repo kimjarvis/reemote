@@ -1,0 +1,9 @@
+args:
+- something.rpm
+kwargs:
+  version: "1.1"
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: "dnf.rpm's version pins the package named by package=; pass package= too, got version='1.1' with no package"

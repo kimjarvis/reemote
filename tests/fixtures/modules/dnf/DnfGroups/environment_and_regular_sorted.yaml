@@ -1,0 +1,15 @@
+command: dnf group list --installed
+output:
+  - "Installed Environment Groups:"
+  - "   Minimal Install"
+  - "Installed Groups:"
+  - "   Development Tools"
+  - "   Core"
+  - "Available Environment Groups:"
+  - "   Server"
+  - "Available Groups:"
+  - "   Container Management"
+fact:
+  - name: Core
+  - name: Development Tools
+  - name: Minimal Install

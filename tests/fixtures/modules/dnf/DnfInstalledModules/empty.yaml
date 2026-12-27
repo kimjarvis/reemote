@@ -1,0 +1,5 @@
+command: dnf module list --installed
+output:
+  - ""
+  - "Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"
+fact: []

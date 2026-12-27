@@ -1,0 +1,10 @@
+args:
+- docker-ce
+kwargs:
+  nobest: true
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('docker-ce',)": []
+commands:
+- dnf install -y --nobest docker-ce
+reason: 1 package(s) to install

@@ -1,0 +1,9 @@
+command: dnf repolist --all
+output:
+  - ""
+  - "repo id        repo name"
+  - ""
+  - "onlyid"
+  - "statusonly enabled"
+  - "bad"
+fact: []

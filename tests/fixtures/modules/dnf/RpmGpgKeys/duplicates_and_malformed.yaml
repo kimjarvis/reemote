@@ -1,0 +1,13 @@
+command: "rpm -qa gpg-pubkey --queryformat '%{VERSION} %{RELEASE} %{SUMMARY}\n'"
+output:
+  - "deadbeef 5f2c1234 gpg(First Summary With Spaces)"
+  - "deadbeef 5f2c1234 gpg(Second Summary Ignored)"
+  - "onlyone"
+  - "ABCDEF12 4e1a"
+fact:
+  - keyid: abcdef12
+    release: 4e1a
+    summary: ""
+  - keyid: deadbeef
+    release: 5f2c1234
+    summary: gpg(First Summary With Spaces)

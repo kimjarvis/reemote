@@ -1,0 +1,11 @@
+command: 'LC_ALL=C dnf check-update 2>/dev/null; status=$?; test "$status" -eq 0 || test "$status" -eq 100 || exit "$status"'
+output:
+  - "pkg.x86_64 1.11.0 repo"
+shell_results:
+  "rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'":
+    - "pkg 1.10.0"
+    - "pkg 1.9.0"
+fact:
+  - name: pkg
+    installed: 1.10.0
+    candidate: 1.11.0

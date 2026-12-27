@@ -1,0 +1,19 @@
+args:
+- - htop
+  - nginx
+kwargs:
+  latest: true
+facts:
+  dnf.DnfPackages:
+  - name: nginx
+    versions:
+    - 1.20.1-1.el9
+  "dnf.RpmProvides capabilities=('htop',)": []
+  dnf.DnfUpgradable:
+  - name: nginx
+    installed: 1.20.1-1.el9
+    candidate: 1.24.0-1.el9
+commands:
+- dnf install -y htop
+- dnf update -y nginx
+reason: 1 package(s) to install; 1 package(s) to upgrade (nginx -> 1.24.0-1.el9)

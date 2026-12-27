@@ -1,0 +1,16 @@
+args:
+- "nginx;touch /tmp/pwned"
+kwargs:
+  latest: true
+facts:
+  dnf.DnfPackages:
+  - name: "nginx;touch /tmp/pwned"
+    versions:
+    - 1.0-1.el9
+  dnf.DnfUpgradable:
+  - name: "nginx;touch /tmp/pwned"
+    installed: 1.0-1.el9
+    candidate: 2.0-1.el9
+commands:
+- dnf update -y 'nginx;touch /tmp/pwned'
+reason: 1 package(s) to upgrade (nginx;touch /tmp/pwned -> 2.0-1.el9)

@@ -1,0 +1,13 @@
+args:
+- - foo=1.0=2
+kwargs:
+  latest: true
+facts:
+  dnf.DnfPackages:
+  - name: foo=1.0
+    versions:
+    - 1.0-1
+  "dnf.RpmProvides capabilities=('foo=1.0',)": []
+commands:
+- dnf install -y foo=1.0-2
+reason: 1 package(s) to install

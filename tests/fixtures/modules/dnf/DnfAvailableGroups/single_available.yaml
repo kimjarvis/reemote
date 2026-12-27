@@ -1,0 +1,6 @@
+command: dnf group list --available
+output:
+  - "Available Groups:"
+  - "   Development Tools"
+fact:
+  - name: Development Tools

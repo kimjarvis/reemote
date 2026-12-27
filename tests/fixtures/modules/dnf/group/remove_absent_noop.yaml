@@ -1,0 +1,8 @@
+kwargs:
+  group: Development Tools
+  present: false
+facts:
+  dnf.DnfGroups:
+  - name: Core
+commands: []
+reason: dnf group Development Tools is not installed

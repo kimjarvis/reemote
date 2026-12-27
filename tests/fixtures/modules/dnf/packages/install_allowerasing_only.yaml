@@ -1,0 +1,10 @@
+args:
+- flatpak
+kwargs:
+  allowerasing: true
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('flatpak',)": []
+commands:
+- dnf install -y --allowerasing flatpak
+reason: 1 package(s) to install

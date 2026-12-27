@@ -1,0 +1,8 @@
+kwargs:
+  group: Container Management
+  groups: ALL
+facts:
+  dnf.DnfGroups: []
+commands:
+- dnf group install -y --setopt=group_package_types=all 'Container Management'
+reason: dnf group Container Management not installed, will install

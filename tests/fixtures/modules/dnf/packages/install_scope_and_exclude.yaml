@@ -1,0 +1,13 @@
+args:
+- - postgresql16
+kwargs:
+  repos:
+  - pgdg16
+  exclude:
+  - python-unversioned-command
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('postgresql16',)": []
+commands:
+- dnf install -y '--disablerepo=*' --enablerepo=pgdg16 --exclude=python-unversioned-command postgresql16
+reason: 1 package(s) to install

@@ -1,0 +1,10 @@
+kwargs:
+  module: postgresql
+  stream: "16"
+facts:
+  dnf.DnfEnabledModules:
+  - name: postgresql
+    stream: "15"
+commands:
+- dnf module enable -y postgresql:16
+reason: dnf module postgresql is enabled on stream 15, will switch to 16

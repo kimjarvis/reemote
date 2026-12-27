@@ -1,0 +1,10 @@
+args:
+- /tmp/my pkg's.rpm
+facts:
+  "dnf.RpmPackage package=/tmp/my pkg's.rpm":
+    name: my-pkg
+    version: 1.0-1
+  dnf.RpmPackage package=my-pkg: null
+commands:
+- "rpm -i '/tmp/my pkg'\"'\"'s.rpm'"
+reason: rpm /tmp/my pkg's.rpm not installed, will install

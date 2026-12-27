@@ -1,0 +1,13 @@
+args:
+- /tmp/missing.rpm
+kwargs:
+  present: false
+  package: remi-release
+facts:
+  dnf.RpmPackage package=/tmp/missing.rpm: null
+  dnf.RpmPackage package=remi-release:
+    name: remi-release
+    version: 1.2-1.el9
+commands:
+- dnf remove -y remi-release
+reason: rpm remi-release installed, will remove (staged file /tmp/missing.rpm absent)

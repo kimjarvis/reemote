@@ -1,0 +1,22 @@
+command: 'LC_ALL=C dnf check-update 2>/dev/null; status=$?; test "$status" -eq 0 || test "$status" -eq 100 || exit "$status"'
+output:
+  - "bash.x86_64    5.2.15-3.el9    baseos"
+  - "curl.x86_64    8.0.1-1.el9     baseos"
+  - "openssl.x86_64 1:3.0.7-1.el9   baseos"
+shell_results:
+  "rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'":
+    - "bash 5.1.8-8.el9"
+    - "bash 5.1.8-9.el9"
+    - "curl 8.0.1-1.el9"
+    - "openssl 1:3.0.7-1.el9"
+    - "unrelated 1.0-1"
+fact:
+  - name: bash
+    installed: 5.1.8-9.el9
+    candidate: 5.2.15-3.el9
+  - name: curl
+    installed: 8.0.1-1.el9
+    candidate: 8.0.1-1.el9
+  - name: openssl
+    installed: 1:3.0.7-1.el9
+    candidate: 1:3.0.7-1.el9

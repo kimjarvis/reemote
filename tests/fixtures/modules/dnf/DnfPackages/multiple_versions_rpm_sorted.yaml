@@ -1,0 +1,23 @@
+command: "rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'"
+output:
+  - ""
+  - single_token
+  - a b c
+  - "kernel 4.18.0-553.150.1.el8_10"
+  - "kernel 1.0^git1-1"
+  - "kernel 1.0~rc1-1"
+  - "kernel 1.0-1"
+  - "kernel 5.10.0-1.el9"
+  - "kernel 5.10.0-1.el9"
+  - "bash 5.1.8-9.el9"
+fact:
+  - name: bash
+    versions:
+      - 5.1.8-9.el9
+  - name: kernel
+    versions:
+      - 1.0~rc1-1
+      - 1.0-1
+      - 1.0^git1-1
+      - 4.18.0-553.150.1.el8_10
+      - 5.10.0-1.el9

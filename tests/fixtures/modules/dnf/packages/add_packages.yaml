@@ -1,0 +1,13 @@
+args:
+- - git
+  - python-devel
+  - something
+facts:
+  dnf.DnfPackages:
+  - name: something
+    versions:
+    - 1.0-1.el9
+  "dnf.RpmProvides capabilities=('git', 'python-devel')": []
+commands:
+- dnf install -y git python-devel
+reason: 2 package(s) to install

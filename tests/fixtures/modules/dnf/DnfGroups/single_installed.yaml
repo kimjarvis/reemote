@@ -1,0 +1,6 @@
+command: dnf group list --installed
+output:
+  - "Installed Groups:"
+  - "   Development Tools"
+fact:
+  - name: Development Tools

@@ -1,0 +1,9 @@
+kwargs:
+  what: packages
+  repos:
+  - pgdg16
+  - base
+facts: {}
+commands:
+- dnf clean packages '--disablerepo=*' --enablerepo=pgdg16 --enablerepo=base
+reason: dnf clean packages (pgdg16, base)

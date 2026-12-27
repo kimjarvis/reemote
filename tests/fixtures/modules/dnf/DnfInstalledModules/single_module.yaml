@@ -1,0 +1,9 @@
+command: dnf module list --installed
+output:
+  - "Name         Stream        Profiles              Summary"
+  - "postgresql   16 [i]        client, server [d]    PostgreSQL server and client module"
+  - ""
+  - "Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"
+fact:
+  - name: postgresql
+    stream: "16"

@@ -1,0 +1,8 @@
+arg: "/etc/yum.repos.d/my repo's.repo"
+command: |-
+  test -e '/etc/yum.repos.d/my repo'"'"'s.repo' && { printf '#reemote-repofile\n'; cat -- '/etc/yum.repos.d/my repo'"'"'s.repo'; }
+output: |
+  #reemote-repofile
+  [somerepo]
+fact: |
+  [somerepo]

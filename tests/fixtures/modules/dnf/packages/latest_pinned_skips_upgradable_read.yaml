@@ -1,0 +1,11 @@
+args:
+- - nginx=1.24.0-1.el9
+kwargs:
+  latest: true
+facts:
+  dnf.DnfPackages:
+  - name: nginx
+    versions:
+    - 1.24.0-1.el9
+commands: []
+reason: all packages present

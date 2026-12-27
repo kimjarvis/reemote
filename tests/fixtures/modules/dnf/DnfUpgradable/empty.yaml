@@ -1,0 +1,5 @@
+command: 'LC_ALL=C dnf check-update 2>/dev/null; status=$?; test "$status" -eq 0 || test "$status" -eq 100 || exit "$status"'
+output:
+  - "Last metadata expiration check: 0:00:01 ago on Mon 24 Jul 2023 04:59:01 PM CEST."
+  - ""
+fact: []

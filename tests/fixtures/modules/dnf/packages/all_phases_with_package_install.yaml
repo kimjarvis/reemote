@@ -1,0 +1,15 @@
+args:
+- - htop
+kwargs:
+  clean: true
+  update_cache: true
+  update: true
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('htop',)": []
+commands:
+- dnf clean all
+- dnf -y makecache
+- dnf update -y
+- dnf install -y htop
+reason: dnf clean; dnf makecache; dnf update; 1 package(s) to install

@@ -1,0 +1,3 @@
+command: "rpm -qa gpg-pubkey --queryformat '%{VERSION} %{RELEASE} %{SUMMARY}\n'"
+output: []
+fact: []

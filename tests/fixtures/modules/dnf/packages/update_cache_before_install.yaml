@@ -1,0 +1,11 @@
+args:
+- nginx
+kwargs:
+  update_cache: true
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('nginx',)": []
+commands:
+- dnf -y makecache
+- dnf install -y nginx
+reason: dnf makecache; 1 package(s) to install

@@ -1,0 +1,13 @@
+args:
+- - nodejs=16.*
+kwargs:
+  allow_downgrade: true
+facts:
+  dnf.DnfPackages:
+  - name: nodejs
+    versions:
+    - 18.20.4-1.el9
+  "dnf.RpmProvides capabilities=('nodejs',)": []
+commands:
+- dnf downgrade -y --allowerasing 'nodejs-16.*'
+reason: 1 package(s) to downgrade

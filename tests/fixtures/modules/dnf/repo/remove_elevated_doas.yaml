@@ -1,0 +1,13 @@
+elevated: true
+args:
+- somerepo
+kwargs:
+  _doas: true
+  present: false
+facts:
+  dnf.DnfRepoFile path=/etc/yum.repos.d/somerepo.repo: |
+    [somerepo]
+    name=somerepo
+commands:
+- doas -n rm -f /etc/yum.repos.d/somerepo.repo
+reason: repo file /etc/yum.repos.d/somerepo.repo present, will remove

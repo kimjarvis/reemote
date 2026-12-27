@@ -1,0 +1,12 @@
+arg:
+  capabilities:
+    - libfoo.so.1()(64bit)
+command: |-
+  for capability in 'libfoo.so.1()(64bit)'; do printf "#reemote-capability: %s\n" "$capability"; rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -q --whatprovides "$capability" 2> /dev/null; done || true
+output:
+  - "#reemote-capability: libfoo.so.1()(64bit)"
+  - "libfoo 1.2.3-1.el9"
+fact:
+  - capability: libfoo.so.1()(64bit)
+    name: libfoo
+    version: 1.2.3-1.el9

@@ -1,0 +1,8 @@
+kwargs:
+  group: Development Tools
+facts:
+  dnf.DnfGroups:
+  - name: Core
+  - name: Development Tools
+commands: []
+reason: dnf group Development Tools is already installed

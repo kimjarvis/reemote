@@ -1,0 +1,21 @@
+args:
+- - virtual-foo
+  - provider
+kwargs:
+  latest: true
+facts:
+  dnf.DnfPackages:
+  - name: provider
+    versions:
+    - "1.0"
+  "dnf.RpmProvides capabilities=('virtual-foo',)":
+  - capability: virtual-foo
+    name: provider
+    version: "1.0"
+  dnf.DnfUpgradable:
+  - name: provider
+    installed: "1.0"
+    candidate: "2.0"
+commands:
+- dnf update -y provider
+reason: 1 package(s) to upgrade (provider -> 2.0)

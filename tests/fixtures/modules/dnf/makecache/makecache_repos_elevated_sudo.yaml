@@ -1,0 +1,9 @@
+elevated: true
+kwargs:
+  repos:
+  - datadog
+  _sudo: true
+facts: {}
+commands:
+- sudo dnf -y makecache '--disablerepo=*' --enablerepo=datadog
+reason: dnf makecache (datadog)

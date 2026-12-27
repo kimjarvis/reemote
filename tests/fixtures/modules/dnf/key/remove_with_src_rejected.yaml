@@ -1,0 +1,10 @@
+args:
+- "io:KEYDATA"
+kwargs:
+  keyid: DEADBEEF
+  present: false
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: "dnf.key does not use src when present=False; name the key to remove with keyid instead"

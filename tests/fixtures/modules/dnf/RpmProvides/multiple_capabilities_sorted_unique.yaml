@@ -1,0 +1,26 @@
+arg:
+  capabilities:
+    - vim
+    - vi
+command: |-
+  for capability in vim vi; do printf "#reemote-capability: %s\n" "$capability"; rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -q --whatprovides "$capability" 2> /dev/null; done || true
+output:
+  - "stray 1.0-1"
+  - "#reemote-capability: vim"
+  - "vim-minimal 9.1.1234-1.fc45"
+  - "vim-minimal 9.1.1234-1.fc45"
+  - "noise noise extra"
+  - "#reemote-capability: vi"
+  - "vim-minimal 9.1.1234-1.fc45"
+  - "vim-enhanced 9.1.1234-1.fc45"
+  - "vim-enhanced 9.1.1234-1.fc45"
+fact:
+  - capability: vi
+    name: vim-enhanced
+    version: 9.1.1234-1.fc45
+  - capability: vi
+    name: vim-minimal
+    version: 9.1.1234-1.fc45
+  - capability: vim
+    name: vim-minimal
+    version: 9.1.1234-1.fc45

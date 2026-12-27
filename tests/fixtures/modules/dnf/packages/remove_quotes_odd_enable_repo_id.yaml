@@ -1,0 +1,14 @@
+args:
+- nginx
+kwargs:
+  present: false
+  enable_repos:
+  - odd repo
+facts:
+  dnf.DnfPackages:
+  - name: nginx
+    versions:
+    - 1.24.0-1.el9
+commands:
+- dnf remove -y '--enablerepo=odd repo' nginx
+reason: 1 package(s) to remove

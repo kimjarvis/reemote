@@ -1,0 +1,11 @@
+arg: foo
+command: |-
+  rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -q foo || ! test -e foo || rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -qp foo 2> /dev/null
+output:
+  - "error: package foo is not installed"
+  - ""
+  - "foo 1.0-1.el9"
+  - "bar 2.0-1.el9"
+fact:
+  name: foo
+  version: 1.0-1.el9

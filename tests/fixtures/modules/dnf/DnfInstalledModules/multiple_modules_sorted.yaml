@@ -1,0 +1,15 @@
+command: dnf module list --installed
+output:
+  - "Name         Stream        Profiles              Summary"
+  - "nodejs       18 [i]        common [d]            Javascript runtime"
+  - "nodejs       20 [i]        common [d]            Javascript runtime"
+  - "postgresql   16 [i]        client, server [d]    PostgreSQL server and client module"
+  - ""
+  - "Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"
+fact:
+  - name: nodejs
+    stream: "18"
+  - name: nodejs
+    stream: "20"
+  - name: postgresql
+    stream: "16"

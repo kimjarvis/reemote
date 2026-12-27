@@ -1,0 +1,13 @@
+args:
+- somerepo
+kwargs:
+  baseurl: http://baseurl
+  description: description
+  gpgcheck: false
+  gpgkey: INVALID TEXT
+facts:
+  dnf.DnfRepoFile path=/etc/yum.repos.d/somerepo.repo: null
+commands: []
+exception:
+  name: ValueError
+  message: "gpgkey must be a valid URL or an absolute path, got: INVALID"

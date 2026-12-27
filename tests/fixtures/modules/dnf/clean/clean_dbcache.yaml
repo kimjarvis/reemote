@@ -1,0 +1,6 @@
+kwargs:
+  what: dbcache
+facts: {}
+commands:
+- dnf clean dbcache
+reason: dnf clean dbcache

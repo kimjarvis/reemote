@@ -1,0 +1,10 @@
+command: 'for f in /etc/dnf.conf /etc/dnf.repos.d/*.repo /etc/yum.repos.d/*.repo; do [ -f "$f" ] && { printf "#reemote-filename: %s\n" "$f"; cat "$f"; }; done || true'
+output:
+  - "# stray comment"
+  - "[somerepo]"
+  - "baseurl=http://base"
+fact:
+  - repoid: somerepo
+    name: somerepo
+    options:
+      baseurl: http://base

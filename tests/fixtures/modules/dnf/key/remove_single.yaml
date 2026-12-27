@@ -1,0 +1,11 @@
+kwargs:
+  keyid: DEADBEEF
+  present: false
+facts:
+  dnf.RpmGpgKeys:
+  - keyid: deadbeef
+    release: "5f2c1234"
+    summary: gpg(Test Key)
+commands:
+- rpm -e gpg-pubkey-deadbeef-5f2c1234
+reason: GPG key deadbeef present in the rpm keyring, will remove

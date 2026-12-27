@@ -1,0 +1,20 @@
+args:
+- - nodejs=16.*
+kwargs:
+  nobest: true
+  allowerasing: true
+  extra_install_args: --setopt=install_weak_deps=False
+  repos:
+  - pgdg16
+  disable_repos:
+  - appstream
+  enable_repos:
+  - updates
+  exclude:
+  - python3
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('nodejs',)": []
+commands:
+- dnf install -y --allowerasing --nobest --setopt=install_weak_deps=False '--disablerepo=*' --enablerepo=pgdg16 --disablerepo=appstream --enablerepo=updates --exclude=python3 'nodejs-16.*'
+reason: 1 package(s) to install

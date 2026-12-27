@@ -1,0 +1,12 @@
+args:
+- nginx
+kwargs:
+  update_cache: true
+facts:
+  dnf.DnfPackages:
+  - name: nginx
+    versions:
+    - 1.24.0-1.el9
+commands:
+- dnf -y makecache
+reason: dnf makecache; all packages present

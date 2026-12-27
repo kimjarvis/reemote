@@ -1,0 +1,17 @@
+args:
+- "io:KEYDATA"
+kwargs:
+  keyid: CAFEBABE
+facts:
+  dnf.RpmGpgKeys:
+  - keyid: deadbeef
+    release: "5f2c1234"
+    summary: gpg(Test Key)
+commands:
+- command_type: DnfKeyUploadCommand
+  src:
+    stream: StringIO
+    content: KEYDATA
+  dest: /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2/key.gpg
+- sh -c 'rpm --import /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2/key.gpg && rm -rf /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2'
+reason: import GPG key from <stream>

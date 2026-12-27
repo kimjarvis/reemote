@@ -1,0 +1,11 @@
+command: dnf group list --available
+output:
+  - "Installed Environment Groups:"
+  - "   Minimal Install"
+  - "Available Groups:"
+  - "   Development Tools"
+  - "   Development Tools"
+  - "Some header:"
+  - "   Ignored Group"
+fact:
+  - name: Development Tools

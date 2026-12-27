@@ -1,0 +1,15 @@
+args:
+- nginx=1.23.0-1.el9
+kwargs:
+  allow_downgrade: true
+  exclude:
+  - python-*
+facts:
+  dnf.DnfPackages:
+  - name: nginx
+    versions:
+    - 1.24.0-1.el9
+  "dnf.RpmProvides capabilities=('nginx',)": []
+commands:
+- dnf downgrade -y --allowerasing '--exclude=python-*' nginx-1.23.0-1.el9
+reason: 1 package(s) to downgrade

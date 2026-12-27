@@ -1,0 +1,13 @@
+command: dnf group list --available
+output:
+  - "Installed Groups:"
+  - "   Core"
+  - "Available Environment Groups:"
+  - "   Workstation"
+  - "Available Groups:"
+  - "   Container Management"
+  - "   Development Tools"
+fact:
+  - name: Container Management
+  - name: Development Tools
+  - name: Workstation

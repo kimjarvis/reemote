@@ -1,0 +1,7 @@
+kwargs:
+  present: false
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: dnf.key requires keyid when present=False

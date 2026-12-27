@@ -1,0 +1,13 @@
+command: 'LC_ALL=C dnf check-update 2>/dev/null; status=$?; test "$status" -eq 0 || test "$status" -eq 100 || exit "$status"'
+output:
+  - "Last metadata expiration check: 0:00:01 ago on Mon 24 Jul 2023 04:59:01 PM CEST."
+  - "bash.x86_64 5.2.15-3.el9 baseos"
+  - "incomplete.x86_64"
+shell_results:
+  "rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'":
+    - "bash 5.1.8-9.el9"
+    - "incomplete 1.0-1"
+fact:
+  - name: bash
+    installed: 5.1.8-9.el9
+    candidate: 5.2.15-3.el9

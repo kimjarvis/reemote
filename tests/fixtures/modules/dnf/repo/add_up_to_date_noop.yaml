@@ -1,0 +1,13 @@
+args:
+- somerepo
+kwargs:
+  baseurl: http://baseurl
+facts:
+  dnf.DnfRepoFile path=/etc/yum.repos.d/somerepo.repo: |
+    [somerepo]
+    name=somerepo
+    baseurl=http://baseurl
+    enabled=1
+    gpgcheck=1
+commands: []
+reason: repo file already up to date (/etc/yum.repos.d/somerepo.repo)

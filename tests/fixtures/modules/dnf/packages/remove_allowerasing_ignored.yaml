@@ -1,0 +1,13 @@
+args:
+- flatpak
+kwargs:
+  present: false
+  allowerasing: true
+facts:
+  dnf.DnfPackages:
+  - name: flatpak
+    versions:
+    - 1.12.9
+commands:
+- dnf remove -y flatpak
+reason: 1 package(s) to remove

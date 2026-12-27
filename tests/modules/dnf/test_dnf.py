@@ -3,23 +3,18 @@
 
 """Tests for the dnf module: its facts and the operations layer.
 
-Covers the read-only state discovery in ``reemote.modules.dnf.dnf``:
-``DnfRepositories``, ``DnfRepoList``, ``DnfEnabledModules``,
-``DnfDisabledModules``, ``DnfInstalledModules``, ``DnfGroups``,
-``DnfAvailableGroups``, ``RpmPackage``, ``RpmProvides`` and ``RpmGpgKeys``.
-Each fact is exercised both over the real-transport path (parsing canned shell
-output) and through the ``SimulatedHost`` seam.
-
-Also covers the properties from the design document: request descriptor
-semantics (4.1), fact caching (4.4), sequential "act, then read"
-semantics in apply (8.2/9), cross-host lockstep (8.2), --dry behavior
-(8.1), determinism checking (11.1) and change reporting (10).
-
-The apply path (``send_command`` and the drivers calling it) is async in
-preparation for an asyncssh transport, and so is fact gathering: a fact's
-``process`` is a coroutine, making ``FactCache.get`` and the operations that
-await it async too. ``asyncio_mode = "auto"`` lets the async tests below run
-without decorators.
+The fixture-expressible behaviour of the dnf facts and operations --
+command/output parsing, yielded commands, quoting, no-op branches and
+validation errors -- lives in the YAML fixtures under
+``tests/fixtures/modules/dnf``. This module keeps the pytest coverage the
+fixture harness does not model: ``SimulatedHost`` seams and copy-on-read
+semantics, ``gather_fact`` fan-out, ``send_command`` seam mutators, pure
+private helpers, structural descriptor and export checks, unknown
+``**kwargs`` absorption, and multi-step ``run`` / dry-run / determinism
+convergence. It also covers general library properties: inventory and
+host validation, meta parameters (``sudo``/``su``/``doas``), fact caching
+(4.4), sequential "act, then read" apply semantics (8.2/9), cross-host
+lockstep (8.2), --dry behaviour (8.1) and determinism checking (11.1).
 """
 
 import asyncio
@@ -77,7 +72,6 @@ from reemote.modules.dnf.dnf import (
     DnfRepoFile,
     DnfRepoInstallCommand,
     DnfRepoList,
-    DnfRepoRemoveCommand,
     DnfRepositories,
     DnfRepoUploadCommand,
     DnfUpdateCommand,
@@ -99,24 +93,13 @@ from reemote.modules.files.files import FileCommand, FileLink, LinkCommand
 from tests.simulated_host import SimulatedHost
 
 
-class CannedShellHost(Host):
-    """Returns fixed stdout from ``run_shell`` instead of connecting."""
-
-    def __init__(self, stdout: str):
-        super().__init__(name="canned")
-        self._stdout = stdout
-
-    async def run_shell(self, shell: str) -> str:
-        return self._stdout
-
-
 class ScriptedShellHost(Host):
     """Answers ``run_shell`` by matching substrings of the shell, recording
     every call.
 
-    Where ``CannedShellHost`` gives one fixed answer, an operation that reads
-    several facts needs a different reply per query -- and a test that asserts
-    which queries were issued and how often.
+    An operation that reads several facts needs a different reply per query --
+    and a test that asserts which queries were issued and how often needs the
+    recorded shells.
     """
 
     def __init__(self, script: dict[str, str]):
@@ -146,36 +129,6 @@ def _module_entries(modules: dict[str, str]) -> list[dict[str, str]]:
 def _group_entries(names: list[str]) -> list[dict[str, str]]:
     """Adapt documented group names to sorted ``DnfGroup`` entries."""
     return [{"name": name} for name in sorted(names)]
-
-
-# --- DnfPackages fact ---------------------------------------------------------
-
-
-async def test_dnf_packages_parses_rpm_rows_sorted_and_unique():
-    """Over the real-transport path, ``DnfPackages`` parses ``rpm -qa``
-    name-and-version rows into sorted ``DnfPackageInfo`` entries: blank lines
-    dropped, surrounding whitespace stripped, duplicate rows collapsed,
-    versions grouped per name and sorted."""
-    host = CannedShellHost(
-        "vim 9.0-1.el9\n"
-        "nginx 1.24.0-1.el9\n"
-        "\n"
-        "nginx 1.24.0-1.el9\n"
-        "  coreutils 8.32-1.el9  \n"
-        "kernel 5.14.0-2.el9\n"
-        "kernel 5.14.0-1.el9\n"
-    )
-    assert await DnfPackages.process(host) == [
-        {"name": "coreutils", "versions": ["8.32-1.el9"]},
-        {"name": "kernel", "versions": ["5.14.0-1.el9", "5.14.0-2.el9"]},
-        {"name": "nginx", "versions": ["1.24.0-1.el9"]},
-        {"name": "vim", "versions": ["9.0-1.el9"]},
-    ]
-
-
-def test_dnf_packages_parse_empty_output_is_an_empty_list():
-    """A host with no packages parses to an empty list, not None."""
-    assert DnfPackages.parse([]) == []
 
 
 async def test_dnf_packages_seam_read_is_a_sorted_copy():
@@ -222,66 +175,6 @@ def test_dnf_rpm_version_ordering_matches_rpm_semantics():
     assert _rpmvercmp("1.0a", "1.0^git") < 0
 
 
-# --- DnfUpgradable fact --------------------------------------------------------
-
-
-def test_dnf_upgradable_parses_headerless_check_update_rows():
-    """DNF 4's bare ``check-update`` rows become sorted upgrade entries.
-
-    Dotted names and epoch-prefixed versions stay intact, the architecture is
-    dropped, a following non-upgrade section is ignored, and a repeated name
-    keeps its last row.
-    """
-    output = [
-        "Last metadata expiration check: 0:01:00 ago on Tue Dec 1 00:00:00 2026.",
-        "python3-pip.noarch 24.0-1.el9 updates",
-        "vim-enhanced.x86_64 2:9.1-2.el9 updates",
-        "vim-enhanced.x86_64 2:9.1-3.el9 updates",
-        "kernel.x86_64 5.14.0-502.11.1.el9_5 updates",
-        "Obsoleting Packages",
-        "legacy.x86_64 1.0-1.el9 updates",
-    ]
-    assert DnfUpgradable.parse(output) == [
-        {"name": "kernel", "installed": "", "candidate": "5.14.0-502.11.1.el9_5"},
-        {
-            "name": "python3-pip",
-            "installed": "",
-            "candidate": "24.0-1.el9",
-        },
-        {"name": "vim-enhanced", "installed": "", "candidate": "2:9.1-3.el9"},
-    ]
-
-
-def test_dnf_upgradable_parse_preserves_a_caret_candidate():
-    assert DnfUpgradable.parse(
-        ["pkg.x86_64 1.0^git1-1.el9 updates"]
-    ) == [
-        {"name": "pkg", "installed": "", "candidate": "1.0^git1-1.el9"}
-    ]
-
-
-def test_dnf_upgradable_parse_accepts_an_optional_upgrade_header():
-    output = [
-        "Obsoleting Packages:",
-        "old-name.x86_64 1.0-1.el9 updates",
-        "Available Upgrades:",
-        "git.x86_64 2.0-1.el9 updates",
-        "Obsoleting Packages:",
-        "legacy.x86_64 1.0-1.el9 updates",
-    ]
-    assert DnfUpgradable.parse(output) == [
-        {"name": "git", "installed": "", "candidate": "2.0-1.el9"}
-    ]
-
-
-def test_dnf_upgradable_parse_empty_or_unrelated_output_is_empty():
-    assert DnfUpgradable.parse([]) == []
-    assert DnfUpgradable.parse(["Nothing to do.", "Available Upgrades:"]) == []
-    assert DnfUpgradable.parse(
-        ["Obsoleting Packages:", "old-name.x86_64 1.0-1.el9 updates"]
-    ) == []
-
-
 def test_dnf_upgradable_command_normalizes_exit_100_but_preserves_errors():
     """The shell wrapper treats dnf's "updates available" status as success."""
     available = subprocess.run(
@@ -305,34 +198,6 @@ def test_dnf_upgradable_command_normalizes_exit_100_but_preserves_errors():
         check=False,
     )
     assert failed.returncode == 1
-
-
-async def test_dnf_upgradable_process_joins_installed_versions():
-    host = ScriptedShellHost(
-        {
-            "check-update": (
-                "git.x86_64 2.0-1.el9 updates\n"
-                "missing.x86_64 3.0-1.el9 updates\n"
-            ),
-            DnfPackages.COMMAND: "git 1.0-1.el9\ngit 1.5-1.el9\n",
-        }
-    )
-    assert await DnfUpgradable.process(host) == [
-        {"name": "git", "installed": "1.5-1.el9", "candidate": "2.0-1.el9"}
-    ]
-    assert host.shells == [DnfUpgradable.COMMAND, DnfPackages.COMMAND]
-
-
-async def test_dnf_upgradable_process_uses_rpm_order_for_installed_version():
-    host = ScriptedShellHost(
-        {
-            "check-update": "pkg.x86_64 1.11.0 repo\n",
-            DnfPackages.COMMAND: "pkg 1.10.0\npkg 1.9.0\n",
-        }
-    )
-    assert await DnfUpgradable.process(host) == [
-        {"name": "pkg", "installed": "1.10.0", "candidate": "1.11.0"}
-    ]
 
 
 async def test_dnf_upgradable_seam_defaults_empty_and_returns_a_sorted_copy():
@@ -364,8 +229,6 @@ async def test_gather_fact_dnf_upgradable_returns_host_aligned_rows():
     }
 
 
-# --- DnfRepositories fact (baseline parity) -----------------------------------
-
 # The example result from the baseline ``dnf.DnfRepositories`` documentation: a
 # single AlmaLinux BaseOS repository parsed out of its ``.repo`` file. The baseline
 # flattens every option into the entry; reemote keeps the identifying fields
@@ -386,41 +249,21 @@ ALMALINUX_BASEOS_REPO = {
 }
 
 
-async def test_dnf_repositories_parses_the_documented_example():
-    """Over the real-transport path, ``DnfRepositories`` parses a cat'd
-    ``.repo`` file into the baseline's documented example result."""
-    marker = DnfRepositories.FILENAME_MARKER
-    stdout = "\n".join(
-        [
-            f"{marker} /etc/yum.repos.d/almalinux.repo",
-            "[baseos]",
-            "name=AlmaLinux $releasever - BaseOS",
-            "mirrorlist=https://mirrors.almalinux.org/mirrorlist/$releasever/baseos",
-            "enabled=1",
-            "gpgcheck=1",
-            "countme=1",
-            "gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-9",
-            "metadata_expire=86400",
-            "enabled_metadata=1",
-        ]
-    )
-    host = CannedShellHost(stdout)
-    assert await DnfRepositories.process(host) == [ALMALINUX_BASEOS_REPO]
-
-
 async def test_dnf_repositories_reads_the_simulated_seam():
     """A SimulatedHost exposes ``repositories`` directly, bypassing the shell."""
     host = SimulatedHost(name="h", repositories=[ALMALINUX_BASEOS_REPO])
     assert await DnfRepositories.process(host) == [ALMALINUX_BASEOS_REPO]
 
 
-# --- DnfRepoFile fact ---------------------------------------------------------
-
 # The ``.repo`` file dnf.repo constructs for a DockerCE repo, reused across the
 # fact and operation tests below. ``$basearch`` must survive verbatim: the write
 # shell-quotes the content, so the remote shell never expands it.
 DOCKER_BASEURL = "https://download.docker.com/linux/centos/7/$basearch/stable"
+
+
 DOCKER_REPO_PATH = "/etc/yum.repos.d/DockerCE.repo"
+
+
 DOCKER_REPO_CONTENT = (
     "[DockerCE]\n"
     "name=DockerCE\n"
@@ -428,11 +271,12 @@ DOCKER_REPO_CONTENT = (
     "enabled=1\n"
     "gpgcheck=1\n"
 )
+
+
 # The spool path dnf.repo uploads to, derived from the managed file -- the
 # tests spell the same call the operation makes. The spool file now lives
 # inside a sha1-derived /tmp directory; the install rm -rf's the directory.
 REPO_SPOOL = _repo_spool_path(DOCKER_REPO_PATH)
-REPO_SPOOL_DIR = REPO_SPOOL.rsplit("/", 1)[0]
 
 
 async def test_dnf_repofile_reads_the_simulated_seam():
@@ -445,27 +289,6 @@ async def test_dnf_repofile_reads_the_simulated_seam():
     assert await DnfRepoFile.process(host, "/etc/yum.repos.d/absent.repo") is None
 
 
-async def test_dnf_repofile_parses_the_marked_real_transport_output():
-    """Over the real transport the fact strips the marker line and returns the
-    file content verbatim (including the literal ``$basearch``)."""
-    host = CannedShellHost(f"{DnfRepoFile.MARKER}\n{DOCKER_REPO_CONTENT}")
-    assert await DnfRepoFile.process(host, DOCKER_REPO_PATH) == DOCKER_REPO_CONTENT
-
-
-async def test_dnf_repofile_absent_without_the_marker():
-    """A missing file produces no marker, so the fact reports None rather than
-    empty content -- the distinction ``present=False`` removal relies on."""
-    host = CannedShellHost("")
-    assert await DnfRepoFile.process(host, DOCKER_REPO_PATH) is None
-
-
-async def test_dnf_repofile_present_but_empty_returns_empty_string():
-    """An existing empty file leads with the marker and no content, so the fact
-    returns ``""`` (not None), distinguishing it from an absent file."""
-    host = CannedShellHost(f"{DnfRepoFile.MARKER}\n")
-    assert await DnfRepoFile.process(host, DOCKER_REPO_PATH) == ""
-
-
 def test_dnf_repofile_command_guards_on_existence():
     """The real-transport command cats the file only behind a ``test -e`` guard
     and leads with the marker, so absence is distinguishable from empty."""
@@ -475,30 +298,10 @@ def test_dnf_repofile_command_guards_on_existence():
     assert f"cat -- {DOCKER_REPO_PATH}" in command
 
 
-# --- DnfEnabledModules fact (baseline parity) -----------------------------------
-
 # The example result from the baseline ``dnf.DnfEnabledModules`` documentation,
 # produced by parsing the ``dnf module list --enabled`` table below (the
 # ``multiple_modules`` case from the baseline's own fact tests).
 DOCUMENTED_ENABLED_MODULES = {"postgresql": "16", "nodejs": "20"}
-
-DNF_MODULE_LIST_ENABLED_OUTPUT = """\
-Name         Stream        Profiles                                  Summary
-nodejs       20 [e]        common [d], development, minimal, s2i     Javascript runtime
-postgresql   16 [e]        client, server [d]                        PostgreSQL server and client module
-
-Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"""
-
-
-async def test_dnf_enabled_modules_parses_the_documented_example():
-    """Over the real-transport path, ``DnfEnabledModules`` parses a
-    ``dnf module list --enabled`` table into the baseline's documented example
-    result (as sorted ``DnfModule`` entries), skipping the header, blank
-    lines and the trailing hint line."""
-    host = CannedShellHost(DNF_MODULE_LIST_ENABLED_OUTPUT)
-    assert await DnfEnabledModules.process(host) == _module_entries(
-        DOCUMENTED_ENABLED_MODULES
-    )
 
 
 async def test_dnf_enabled_modules_reads_the_simulated_seam():
@@ -510,50 +313,10 @@ async def test_dnf_enabled_modules_reads_the_simulated_seam():
     )
 
 
-# --- DnfDisabledModules fact (baseline parity) ---------------------------------
-
 # The example result from the baseline ``dnf.DnfDisabledModules`` documentation
 # lists ``["ruby", "php"]``; the fact returns ``DnfModule`` entries *sorted* by
 # name, each keeping the stream its ``[x]`` row carries.
 DOCUMENTED_DISABLED_MODULES = ["php", "ruby"]
-
-DNF_MODULE_LIST_DISABLED_OUTPUT = """\
-Name         Stream        Profiles              Summary
-php          8.2 [x]       common [d]            PHP scripting language
-ruby         3.1 [x]       common [d]            An interpreter of object-oriented scripting language
-
-Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"""
-
-
-async def test_dnf_disabled_modules_parses_the_documented_example():
-    """Over the real-transport path, ``DnfDisabledModules`` parses a
-    ``dnf module list --disabled`` table into the baseline's documented example
-    modules (sorted entries keeping each row's stream), skipping the header,
-    blank lines and the trailing hint line."""
-    host = CannedShellHost(DNF_MODULE_LIST_DISABLED_OUTPUT)
-    assert await DnfDisabledModules.process(host) == [
-        {"name": "php", "stream": "8.2"},
-        {"name": "ruby", "stream": "3.1"},
-    ]
-
-
-async def test_dnf_disabled_modules_keeps_each_flagged_stream():
-    """A module disabled on several streams contributes one entry per flagged
-    row, sorted by name then stream (the ``multi_stream_dedup`` case from
-    the baseline's fact tests, which collapsed the streams into one name)."""
-    stdout = """\
-Name         Stream        Profiles              Summary
-postgresql   16 [x]        client, server [d]    PostgreSQL server and client module
-postgresql   15 [x]        client, server [d]    PostgreSQL server and client module
-ruby         3.1 [x]       common [d]            An interpreter of object-oriented scripting language
-
-Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"""
-    host = CannedShellHost(stdout)
-    assert await DnfDisabledModules.process(host) == [
-        {"name": "postgresql", "stream": "15"},
-        {"name": "postgresql", "stream": "16"},
-        {"name": "ruby", "stream": "3.1"},
-    ]
 
 
 async def test_dnf_disabled_modules_reads_the_simulated_seam():
@@ -567,40 +330,11 @@ async def test_dnf_disabled_modules_reads_the_simulated_seam():
     ]
 
 
-# --- DnfInstalledModules fact -------------------------------------------------
-
 # ``dnf module list --installed`` marks installed streams with ``[i]``; the
 # fact turns each such row into a ``DnfModule`` entry, ignoring the header,
 # blank lines and the trailing ``Hint:`` line (whose ``[i]nstalled`` word must
 # not be mistaken for a flag).
 DOCUMENTED_INSTALLED_MODULES = {"postgresql": "16", "nodejs": "20"}
-
-DNF_MODULE_LIST_INSTALLED_OUTPUT = """\
-Name         Stream        Profiles                                  Summary
-nodejs       20 [i]        common [d], development, minimal, s2i     Javascript runtime
-postgresql   16 [i]        client, server [d]                        PostgreSQL server and client module
-
-Hint: [d]efault, [e]nabled, [x]disabled, [i]nstalled"""
-
-
-async def test_dnf_installed_modules_parses_the_installed_table():
-    """Over the real-transport path, ``DnfInstalledModules`` parses a
-    ``dnf module list --installed`` table into sorted ``DnfModule`` entries,
-    keeping only the ``[i]``-flagged rows and skipping the header and hint
-    line."""
-    host = CannedShellHost(DNF_MODULE_LIST_INSTALLED_OUTPUT)
-    assert await DnfInstalledModules.process(host) == _module_entries(
-        DOCUMENTED_INSTALLED_MODULES
-    )
-
-
-async def test_dnf_installed_modules_ignores_the_hint_and_headers():
-    """The trailing ``Hint:`` line's ``[i]nstalled`` word carries no bare ``[i]``
-    flag, so it is not parsed as a module row."""
-    host = CannedShellHost(DNF_MODULE_LIST_INSTALLED_OUTPUT)
-    modules = await DnfInstalledModules.process(host)
-    assert all(entry["name"] != "Hint:" for entry in modules)
-    assert all(entry["stream"].isdigit() for entry in modules)
 
 
 async def test_dnf_installed_modules_reads_the_simulated_seam():
@@ -612,20 +346,6 @@ async def test_dnf_installed_modules_reads_the_simulated_seam():
     )
 
 
-# --- DnfGroups / DnfAvailableGroups facts ------------------------------------
-
-# ``dnf group list --installed`` prints section headers at column 0 and lists
-# each group name on its own indented line beneath. Environment groups and
-# regular groups are gathered together.
-DNF_GROUP_LIST_INSTALLED_OUTPUT = """\
-Installed Environment Groups:
-   Server with GUI
-   Minimal Install
-Installed Groups:
-   Core
-   Development Tools
-   Container Management"""
-
 DOCUMENTED_INSTALLED_GROUPS = [
     "Container Management",
     "Core",
@@ -634,74 +354,12 @@ DOCUMENTED_INSTALLED_GROUPS = [
     "Server with GUI",
 ]
 
-# An unfiltered ``dnf group list`` interleaves Available and Installed
-# sections; each fact must keep only its own section's names.
-DNF_GROUP_LIST_MIXED_OUTPUT = """\
-Available Environment Groups:
-   KDE Plasma Workspaces
-Available Groups:
-   3D Printing
-   Audio Production
-Installed Environment Groups:
-   Server with GUI
-Installed Groups:
-   Core"""
-
-
-async def test_dnf_groups_parses_the_installed_table():
-    """Over the real-transport path, ``DnfGroups`` collects every indented name
-    under an ``Installed ... Groups:`` header, environment groups included."""
-    host = CannedShellHost(DNF_GROUP_LIST_INSTALLED_OUTPUT)
-    assert await DnfGroups.process(host) == _group_entries(DOCUMENTED_INSTALLED_GROUPS)
-
-
-async def test_dnf_groups_ignores_available_sections():
-    """In a mixed listing, ``DnfGroups`` keeps only the ``Installed`` names."""
-    host = CannedShellHost(DNF_GROUP_LIST_MIXED_OUTPUT)
-    assert await DnfGroups.process(host) == _group_entries(["Core", "Server with GUI"])
-
 
 async def test_dnf_groups_reads_the_simulated_seam():
     """A SimulatedHost exposes the ``installed_groups`` name store directly,
     bypassing the shell; the fact projects it into sorted entries."""
     host = SimulatedHost(name="h", installed_groups=set(DOCUMENTED_INSTALLED_GROUPS))
     assert await DnfGroups.process(host) == _group_entries(DOCUMENTED_INSTALLED_GROUPS)
-
-
-async def test_dnf_available_groups_parses_the_available_table():
-    """``DnfAvailableGroups`` collects the names under ``Available ... Groups:``
-    headers from a ``dnf group list --available`` listing."""
-    stdout = """\
-Available Environment Groups:
-   Fedora Custom Operating System
-   Minimal Install
-Available Groups:
-   3D Printing
-   Administration Tools
-   Authoring and Publishing"""
-    host = CannedShellHost(stdout)
-    assert await DnfAvailableGroups.process(host) == _group_entries(
-        [
-            "3D Printing",
-            "Administration Tools",
-            "Authoring and Publishing",
-            "Fedora Custom Operating System",
-            "Minimal Install",
-        ]
-    )
-
-
-async def test_dnf_available_groups_ignores_installed_sections():
-    """In a mixed listing, ``DnfAvailableGroups`` keeps only the ``Available``
-    names."""
-    host = CannedShellHost(DNF_GROUP_LIST_MIXED_OUTPUT)
-    assert await DnfAvailableGroups.process(host) == _group_entries(
-        [
-            "3D Printing",
-            "Audio Production",
-            "KDE Plasma Workspaces",
-        ]
-    )
 
 
 async def test_dnf_available_groups_reads_the_simulated_seam():
@@ -713,16 +371,6 @@ async def test_dnf_available_groups_reads_the_simulated_seam():
     )
 
 
-# --- DnfRepoList fact ---------------------------------------------------------
-
-# ``dnf repolist --all`` prints three columns -- repo id, a possibly multi-word
-# repo name, and an enabled/disabled status -- under a ``repo id`` header row.
-DNF_REPOLIST_ALL_OUTPUT = """\
-repo id                 repo name                                            status
-baseos                  AlmaLinux 9 - BaseOS                                 enabled
-appstream               AlmaLinux 9 - AppStream                              enabled
-epel                    Extra Packages for Enterprise Linux 9 - x86_64       disabled"""
-
 DOCUMENTED_REPO_LIST = [
     {"repoid": "baseos", "name": "AlmaLinux 9 - BaseOS", "status": "enabled"},
     {"repoid": "appstream", "name": "AlmaLinux 9 - AppStream", "status": "enabled"},
@@ -732,28 +380,6 @@ DOCUMENTED_REPO_LIST = [
         "status": "disabled",
     },
 ]
-
-
-async def test_dnf_repolist_parses_the_all_table():
-    """Over the real-transport path, ``DnfRepoList`` splits each row into
-    ``repoid``, the multi-word ``name`` and the trailing ``status``, skipping
-    the header row."""
-    host = CannedShellHost(DNF_REPOLIST_ALL_OUTPUT)
-    assert await DnfRepoList.process(host) == DOCUMENTED_REPO_LIST
-
-
-async def test_dnf_repolist_parses_a_two_column_listing_without_status():
-    """A plain ``dnf repolist`` (no ``--all``) has no status column; the fact
-    still parses it, simply omitting the ``status`` key."""
-    stdout = """\
-repo id            repo name
-baseos             AlmaLinux 9 - BaseOS
-appstream          AlmaLinux 9 - AppStream"""
-    host = CannedShellHost(stdout)
-    assert await DnfRepoList.process(host) == [
-        {"repoid": "baseos", "name": "AlmaLinux 9 - BaseOS"},
-        {"repoid": "appstream", "name": "AlmaLinux 9 - AppStream"},
-    ]
 
 
 async def test_dnf_repolist_reads_the_simulated_seam():
@@ -771,29 +397,19 @@ async def test_dnf_repolist_seam_read_copies_each_entry():
     assert host.repo_list == DOCUMENTED_REPO_LIST
 
 
-# --- RpmPackage fact (baseline parity) ----------------------------------------
-
 # A ``.rpm`` file on the target host and the package it provides, reused across
 # the RpmPackage fact and dnf.rpm operation tests below. ``RPM_FILE_VERSION`` is
 # rpm's ``VERSION-RELEASE`` (what ``%{VERSION}-%{RELEASE}`` prints).
 RPM_FILE_PATH = "/tmp/foo-1.0-1.el9.x86_64.rpm"
+
+
 RPM_FILE_NAME = "foo"
+
+
 RPM_FILE_VERSION = "1.0-1.el9"
+
+
 RPM_FILE_INFO = {"name": RPM_FILE_NAME, "version": RPM_FILE_VERSION}
-
-
-async def test_rpm_package_parses_the_queryformat_line():
-    """Over the real-transport path, ``RpmPackage`` parses rpm's
-    ``NAME VERSION-RELEASE`` line into the baseline's documented dict."""
-    host = CannedShellHost(f"{RPM_FILE_NAME} {RPM_FILE_VERSION}\n")
-    assert await RpmPackage.process(host, RPM_FILE_NAME) == RPM_FILE_INFO
-
-
-async def test_rpm_package_absent_name_parses_to_none():
-    """rpm's ``package <name> is not installed`` message has more than two
-    fields, so the two-token regex rejects it and the fact reports None."""
-    host = CannedShellHost(f"package {RPM_FILE_NAME} is not installed\n")
-    assert await RpmPackage.process(host, RPM_FILE_NAME) is None
 
 
 def test_rpm_package_command_queries_installed_then_file():
@@ -822,11 +438,13 @@ async def test_rpm_package_reads_the_simulated_seam():
 
 
 NGINX_DEFAULT_SITE = "/etc/nginx/sites-enabled/default"
+
+
 DEFAULT_TARGET = "/etc/nginx/sites-available/default"
+
+
 HTTPD_WELCOME_CONF = "/etc/httpd/conf.d/welcome.conf"
 
-
-# --- RpmProvides fact (reemote original) ---------------------------------------
 
 # EPEL9's ClamAV subpackages that survive only as a ``Provides:`` value, reused
 # across the fact and the ``dnf.packages`` tests below. ``EL9_CLAMAV_PACKAGES``
@@ -834,6 +452,8 @@ HTTPD_WELCOME_CONF = "/etc/httpd/conf.d/welcome.conf"
 # is upstream's documented package list, two of whose names are virtual; and
 # ``EL9_CLAMAV_PROVIDES`` is what ``rpm -q --whatprovides`` answers for them.
 EL9_CLAMAV_VERSION = "1.4.6-1.el9"
+
+
 EL9_CLAMAV_PACKAGES = {
     "clamav": [EL9_CLAMAV_VERSION],
     "clamav-data": [EL9_CLAMAV_VERSION],
@@ -841,12 +461,16 @@ EL9_CLAMAV_PACKAGES = {
     "clamav-freshclam": [EL9_CLAMAV_VERSION],
     "clamd": [EL9_CLAMAV_VERSION],
 }
+
+
 EL9_CLAMAV_REQUEST = (
     "clamav",
     "clamav-update",
     "clamav-scanner-systemd",
     "clamav-data",
 )
+
+
 EL9_CLAMAV_PROVIDES = [
     {
         "capability": "clamav-scanner-systemd",
@@ -882,57 +506,6 @@ def test_rpm_provides_command_quotes_a_capability_with_metacharacters():
     capability = "clamav;touch /tmp/pwned"
     command = RpmProvides.command((capability,))
     assert f"for capability in {shlex.quote(capability)}; do" in command
-
-
-def test_rpm_provides_parse_attributes_each_row_to_its_marker():
-    """Over the real-transport shape, marker lines name the capability every
-    following ``NAME VERSION-RELEASE`` row belongs to: blank lines and
-    duplicate rows collapse and the entries sort by capability."""
-    marker = RpmProvides.CAPABILITY_MARKER
-    rows = RpmProvides.parse(
-        [
-            f"{marker} clamav-update",
-            f"clamav-freshclam {EL9_CLAMAV_VERSION}",
-            "",
-            f"{marker} clamav-scanner-systemd",
-            f"clamd {EL9_CLAMAV_VERSION}",
-            f"clamd {EL9_CLAMAV_VERSION}",
-        ]
-    )
-    assert rows == [dict(row) for row in EL9_CLAMAV_PROVIDES]
-
-
-def test_rpm_provides_parse_drops_noise_and_unattributed_rows():
-    """rpm's multi-word error line and any row printed before the first marker
-    are dropped, so an unresolvable capability yields no entry instead of a
-    bogus provider."""
-    marker = RpmProvides.CAPABILITY_MARKER
-    rows = RpmProvides.parse(
-        [
-            f"clamav {EL9_CLAMAV_VERSION}",
-            f"{marker} clamav-update",
-            "error: no package provides clamav-update",
-            f"  clamav-freshclam {EL9_CLAMAV_VERSION}  ",
-        ]
-    )
-    assert rows == [EL9_CLAMAV_PROVIDES[1]]
-
-
-def test_rpm_provides_parse_empty_output_is_an_empty_list():
-    """A host nothing was queried for parses to an empty list, not None."""
-    assert RpmProvides.parse([]) == []
-
-
-async def test_rpm_provides_parses_canned_shell_output():
-    """Over the real-transport path the fact runs its own batched shell and
-    parses the marker-and-row output."""
-    marker = RpmProvides.CAPABILITY_MARKER
-    host = CannedShellHost(
-        f"{marker} clamav-update\nclamav-freshclam {EL9_CLAMAV_VERSION}\n"
-    )
-    assert await RpmProvides.process(host, ("clamav-update",)) == [
-        EL9_CLAMAV_PROVIDES[1]
-    ]
 
 
 async def test_rpm_provides_real_and_simulated_paths_use_rpm_version_order():
@@ -1080,16 +653,6 @@ async def test_rpm_provides_empty_request_issues_no_shell():
     assert host.shells == []
 
 
-# --- Test setup: example inventory, deploy script and host factory ----------
-#
-# The library provides the execution model (drivers, core, operations,
-# facts, Host) and accepts the inventory as a parameter. SimulatedHost is
-# part of the test framework: it lives in tests/simulated_host.py (never in
-# src/reemote/) and is injected via ``run``'s ``host_factory`` argument,
-# never constructed by the library. The specific nginx deploy script and
-# the web1/web2 inventory and initial state below are test fixtures, not
-# part of the library.
-
 WEB_INVENTORY = [
     {
         "host": "web1",
@@ -1102,6 +665,7 @@ WEB_INVENTORY = [
         "connection": {"key_path": "~/.ssh/id_ed25519"},
     },
 ]
+
 
 # Simulated pre-deployment state per host name (test-framework data, NOT
 # inventory): web1 fresh, web2 already configured (design doc section 9).
@@ -1147,9 +711,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=NGINX_DEFAULT_SITE,
         present=False,
     )
-
-
-# --- Inventory / Host (library input) ----------------------------------------
 
 
 def test_host_from_inventory_maps_known_and_extra_keys():
@@ -1361,9 +922,6 @@ def test_connect_options_rejects_forbidden_option_in_passthrough():
         host._connect_options()
 
 
-# --- OperationRequest (4.1) -------------------------------------------------
-
-
 def test_operation_request_kwargs_are_copied():
     kwargs = {"packages": ("nginx",)}
     request = OperationRequest(func=dnf.packages, kwargs=kwargs, name="Install nginx")
@@ -1445,9 +1003,6 @@ def test_doas_participates_in_request_equality_and_hashing():
     su_only = op(dnf.packages, name="Install nginx", packages=("nginx",), su=True)
     assert sudo_only != elevated
     assert su_only != elevated
-
-
-# --- sudo elevation on the command path --------------------------------------
 
 
 def test_command_shell_applies_the_sudo_prefix():
@@ -1579,9 +1134,6 @@ async def test_run_shell_sudo_shell_quotes_the_password():
     assert elevated.endswith("sudo -A -k dnf install -y a")
 
 
-# --- su elevation on the command path ----------------------------------------
-
-
 def test_command_shell_applies_the_su_prefix():
     cmd = DnfInstallCommand(packages=("nginx",))
     # Default su runs ``su -c``; su's own default target (root) collapses to a
@@ -1711,9 +1263,6 @@ async def test_send_command_sudo_su_with_su_password_wraps_the_pipe_in_sh():
     assert "sh -c " in elevated
     assert "su app -c" in elevated
     assert "REEMOTE_SU_PASSWORD=s3cr3t" in elevated
-
-
-# --- doas elevation on the command path --------------------------------------
 
 
 def test_command_shell_applies_the_doas_prefix():
@@ -1852,9 +1401,6 @@ async def test_run_shell_doas_is_passwordless_and_needs_no_askpass_helper():
     assert host.sent == ["doas -n -u deploy dnf install -y nginx"]
 
 
-# --- fail-fast on a non-zero exit (CommandError) -----------------------------
-
-
 async def test_send_command_raises_command_error_on_nonzero_exit():
     """The apply path is fail-fast: a command that exits non-zero raises
     ``CommandError`` instead of being silently reported as applied."""
@@ -1907,9 +1453,6 @@ async def test_fact_gathering_tolerates_a_nonzero_exit():
     assert await host.run_shell("readlink /absent") == ""
 
 
-# --- fail-fast on a missing command (CommandNotFoundError, exit 127) ----------
-
-
 class MissingCommandHost(Host):
     """Answers every shell with the exit status of a command not found."""
 
@@ -1958,9 +1501,6 @@ async def test_run_shell_tolerates_a_shell_guarded_missing_command():
     assert await host.run_shell("command -v nosuchcommand || true") == ""
 
 
-# --- FactCache (4.4) ---------------------------------------------------------
-
-
 async def test_fact_cache_caches_per_key():
     host = SimulatedHost(name="h", packages={"nginx": [""]})
     cache = FactCache(host, phase="prepare")
@@ -1982,9 +1522,6 @@ async def test_fact_cache_keys_include_args():
     cache = FactCache(host, phase="prepare")
     assert await cache.get(FileLink, "/a") == "/target-a"
     assert await cache.get(FileLink, "/b") is None
-
-
-# --- gather_fact: the multi-host fan-out of FactCache.get --------------------
 
 
 async def test_gather_fact_returns_a_host_aligned_mapping():
@@ -2045,170 +1582,6 @@ async def test_gather_fact_runs_hosts_concurrently():
     assert peak == 2
 
 
-# --- Operations (6) ----------------------------------------------------------
-
-
-async def test_dnf_packages_sets_changed_and_yields_command():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages=("nginx", "vim"))]
-    assert ctx.changed
-    assert ctx.reason == "2 package(s) to install"
-    assert commands == [DnfInstallCommand(packages=("nginx", "vim"))]
-
-
-async def test_dnf_packages_no_change_reason_recorded():
-    host = SimulatedHost(name="h", packages={"nginx": [""]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages=("nginx",))]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"  # recorded even when unchanged (10)
-    assert commands == []
-
-
-# --- dnf.packages options (baseline parity) ------------------------------------
-
-
-async def test_dnf_packages_accepts_a_bare_string():
-    """The baseline accepts ``packages="nginx"`` as shorthand for a one-item list."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages="nginx")]
-    assert commands == [DnfInstallCommand(packages=("nginx",))]
-
-
-async def test_dnf_packages_none_without_flags_is_a_noop():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx)]
-    assert not ctx.changed
-    assert ctx.reason == "no packages requested"
-    assert commands == []
-
-
-async def test_dnf_packages_clean_and_update_yield_before_install():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("nginx",), clean=True, update=True)
-    ]
-    assert commands == [
-        DnfCleanCommand(),
-        DnfUpdateCommand(),
-        DnfInstallCommand(packages=("nginx",)),
-    ]
-    assert commands[0].shell() == "dnf clean all"
-    assert commands[1].shell() == "dnf update -y"
-    assert ctx.changed
-    assert ctx.reason == "dnf clean; dnf update; 1 package(s) to install"
-
-
-async def test_dnf_packages_update_only_without_packages():
-    """``update=True`` alone mirrors the baseline's stateless ``dnf.update``."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, update=True)]
-    assert commands == [DnfUpdateCommand()]
-    assert ctx.changed
-    assert ctx.reason == "dnf update"
-
-
-async def test_dnf_packages_nobest_and_extra_install_args():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            nobest=True,
-            extra_install_args="--skip-broken",
-        )
-    ]
-    assert commands == [
-        DnfInstallCommand(packages=("nginx",), nobest=True, extra_args="--skip-broken")
-    ]
-    assert commands[0].shell() == "dnf install -y --nobest --skip-broken nginx"
-
-
-async def test_dnf_packages_allowerasing_renders_the_install_flag():
-    """``allowerasing=True`` renders dnf's own remedy for a ``conflicts with``
-    depsolve abort -- ``dnf install -y --allowerasing`` (Ansible's ``yum:
-    allowerasing``) -- so the solver may swap a conflicting provider instead of
-    refusing the transaction. The EL9 ``flatpak`` closure is the shape that needs
-    it: it pulls both ``pulseaudio-daemon`` and ``pipewire-pulseaudio``, which
-    declare each other conflicting."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("flatpak",), allowerasing=True)
-    ]
-    assert commands == [DnfInstallCommand(packages=("flatpak",), allowerasing=True)]
-    assert commands[0].shell() == "dnf install -y --allowerasing flatpak"
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install"
-
-
-async def test_dnf_packages_allowerasing_defaults_to_off():
-    """The destructive flag is opt-in: the default install leaves dnf's own
-    refusal of a conflicting closure as the outcome."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    (command,) = [c async for c in dnf.packages(ctx, packages=("nginx",))]
-    assert command.shell() == "dnf install -y nginx"
-
-
-async def test_dnf_packages_allowerasing_is_presence_blind():
-    """Like ``nobest`` it is a transaction flag rather than a presence rule: an
-    already-installed name still converges to no command and no change."""
-    host = SimulatedHost(name="h", packages={"flatpak": ["1.12.9"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("flatpak",), allowerasing=True)
-    ]
-    assert commands == []
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-
-
-async def test_dnf_packages_allowerasing_never_reaches_the_remove():
-    """Ansible documents ``allowerasing`` for installs, and a removal needs no
-    such flag, so ``present=False`` renders a bare ``dnf remove``."""
-    host = SimulatedHost(name="h", packages={"flatpak": ["1.12.9"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("flatpak",), present=False, allowerasing=True
-        )
-    ]
-    assert commands == [DnfRemoveCommand(packages=("flatpak",))]
-    assert commands[0].shell() == "dnf remove -y flatpak"
-
-
-async def test_dnf_packages_allowerasing_orders_with_the_other_install_flags():
-    """``--allowerasing`` takes the slot immediately after ``-y`` (the position
-    the downgrade descriptor fixes there), ahead of ``--nobest``,
-    ``extra_install_args`` and the repo scope."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            allowerasing=True,
-            nobest=True,
-            extra_install_args="--skip-broken",
-            repos=("datadog",),
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf install -y --allowerasing --nobest --skip-broken "
-        "'--disablerepo=*' --enablerepo=datadog nginx"
-    )
-
-
 async def test_dnf_packages_allowerasing_flows_through_run_and_format_log():
     """End-to-end through the deploy/apply loop: the request keeps its flag, the
     elevated command is logged with ``--allowerasing`` and the simulated host
@@ -2237,872 +1610,6 @@ async def test_dnf_packages_allowerasing_flows_through_run_and_format_log():
     assert "$ sudo dnf install -y --allowerasing flatpak" in format_log(report, show_commands=True)
 
 
-async def test_dnf_packages_extra_uninstall_args():
-    host = SimulatedHost(name="h", packages={"nginx": [""]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            present=False,
-            extra_uninstall_args="--autoremove",
-        )
-    ]
-    assert commands == [
-        DnfRemoveCommand(packages=("nginx",), extra_args="--autoremove")
-    ]
-    assert commands[0].shell() == "dnf remove -y --autoremove nginx"
-
-
-async def test_dnf_packages_scopes_install_to_named_repos():
-    """``repos`` is a first-class scope on the install: it renders the role's
-    --disablerepo='*' --enablerepo=<id> flags (reusing ``_repo_scope_args``)
-    rather than an ``extra_install_args`` string, quoted whole so the shell
-    never globs the *."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("nginx",), repos=("datadog",))
-    ]
-    assert commands == [DnfInstallCommand(packages=("nginx",), repos=("datadog",))]
-    assert commands[0].shell() == (
-        "dnf install -y '--disablerepo=*' --enablerepo=datadog nginx"
-    )
-
-
-async def test_dnf_packages_scopes_remove_to_named_repos():
-    """The same scope rides the remove descriptor when ``present=False``."""
-    host = SimulatedHost(name="h", packages={"nginx": [""]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), present=False, repos=("datadog",)
-        )
-    ]
-    assert commands == [DnfRemoveCommand(packages=("nginx",), repos=("datadog",))]
-    assert commands[0].shell() == (
-        "dnf remove -y '--disablerepo=*' --enablerepo=datadog nginx"
-    )
-
-
-async def test_dnf_packages_normalizes_str_and_list_repos():
-    """A bare string becomes a one-tuple and a list a tuple (direct generator
-    calls; op() requests must pass tuples for hashability) -- the makecache/
-    clean normalization shape."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    (from_str,) = [
-        c async for c in dnf.packages(ctx, packages=("nginx",), repos="datadog")
-    ]
-    (from_list,) = [
-        c async for c in dnf.packages(ctx, packages=("nginx",), repos=["a", "b"])
-    ]
-    assert from_str.repos == ("datadog",)
-    assert from_list.repos == ("a", "b")
-    assert from_list.shell() == (
-        "dnf install -y '--disablerepo=*' --enablerepo=a --enablerepo=b nginx"
-    )
-
-
-async def test_dnf_packages_repos_slot_in_after_the_other_install_flags():
-    """The scope combines with ``nobest``/``extra_install_args``, rendering
-    after them and before the package names."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            nobest=True,
-            extra_install_args="--skip-broken",
-            repos=("datadog",),
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf install -y --nobest --skip-broken "
-        "'--disablerepo=*' --enablerepo=datadog nginx"
-    )
-
-
-def test_dnf_package_commands_quote_odd_repo_ids():
-    """A repo id with shell metacharacters rides shlex.quote like every other
-    descriptor argument, on both the install and the remove."""
-    repo = "odd repo"
-    quoted = shlex.quote(f"--enablerepo={repo}")
-    install = DnfInstallCommand(packages=("nginx",), repos=(repo,))
-    remove = DnfRemoveCommand(packages=("nginx",), repos=(repo,))
-    assert install.shell().endswith(f"{quoted} nginx")
-    assert remove.shell().endswith(f"{quoted} nginx")
-
-
-async def test_dnf_packages_disable_repos_renders_bare_disablerepo_on_install():
-    """``disable_repos`` is the *bare* per-id counterpart of ``repos``: it
-    renders one ``--disablerepo=<id>`` per name with no ``--disablerepo='*'``
-    and no ``--enablerepo``, so the install resolves from every configured
-    repo except the named ones (Ansible's ``disablerepo: appstream``)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), disable_repos=("appstream",)
-        )
-    ]
-    assert commands == [
-        DnfInstallCommand(packages=("nginx",), disable_repos=("appstream",))
-    ]
-    assert commands[0].shell() == "dnf install -y --disablerepo=appstream nginx"
-
-
-async def test_dnf_packages_disable_repos_renders_bare_disablerepo_on_remove():
-    """The same bare flag rides the remove descriptor when ``present=False``."""
-    host = SimulatedHost(name="h", packages={"nginx": [""]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            present=False,
-            disable_repos=("appstream",),
-        )
-    ]
-    assert commands == [
-        DnfRemoveCommand(packages=("nginx",), disable_repos=("appstream",))
-    ]
-    assert commands[0].shell() == "dnf remove -y --disablerepo=appstream nginx"
-
-
-async def test_dnf_packages_disable_repos_renders_bare_disablerepo_on_downgrade():
-    """The bare flag also rides the downgrade descriptor ``allow_downgrade``
-    routes a mismatched pin to, in the same slot as ``repos``."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx=1.23.0",),
-            allow_downgrade=True,
-            disable_repos=("appstream",),
-        )
-    ]
-    assert commands == [
-        DnfDowngradeCommand(
-            packages=("nginx=1.23.0",), disable_repos=("appstream",)
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf downgrade -y --allowerasing --disablerepo=appstream nginx-1.23.0"
-    )
-
-
-async def test_dnf_packages_repos_and_disable_repos_render_both_scopes():
-    """Passing both is allowed and stacks in a defined order: ``repos``'
-    ``--disablerepo='*' --enablerepo=<id>...`` first, then ``disable_repos``'
-    bare ``--disablerepo=<id>``. dnf processes the flags left to right, so a
-    name in both ends up disabled -- the caller's responsibility."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            repos=("datadog",),
-            disable_repos=("appstream",),
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf install -y '--disablerepo=*' --enablerepo=datadog "
-        "--disablerepo=appstream nginx"
-    )
-
-
-async def test_dnf_packages_normalizes_str_and_list_disable_repos():
-    """A bare string becomes a one-tuple and a list a tuple, mirroring the
-    ``repos``/``makecache`` normalization shape."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    (from_str,) = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), disable_repos="appstream"
-        )
-    ]
-    (from_list,) = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), disable_repos=["a", "b"]
-        )
-    ]
-    assert from_str.disable_repos == ("appstream",)
-    assert from_list.disable_repos == ("a", "b")
-    assert from_list.shell() == (
-        "dnf install -y --disablerepo=a --disablerepo=b nginx"
-    )
-
-
-def test_dnf_package_commands_quote_odd_disable_repo_ids():
-    """A repo id with shell metacharacters rides shlex.quote on the bare
-    ``--disablerepo=<id>`` too, on both the install and the remove."""
-    repo = "odd repo"
-    quoted = shlex.quote(f"--disablerepo={repo}")
-    install = DnfInstallCommand(packages=("nginx",), disable_repos=(repo,))
-    remove = DnfRemoveCommand(packages=("nginx",), disable_repos=(repo,))
-    assert quoted in install.shell()
-    assert quoted in remove.shell()
-
-
-async def test_dnf_packages_enable_repos_renders_bare_enablerepo_on_install():
-    """``enable_repos`` is the *additive* mirror of ``disable_repos``: it
-    renders one bare ``--enablerepo=<id>`` per name with no
-    ``--disablerepo='*``, so a configured-but-disabled repo joins every
-    already-enabled repo for the install (Ansible's ``yum: enablerepo=<id>``,
-    the postgresql role's ``postgresql_enablerepo``)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("postgresql-server",), enable_repos=("pgdg16",)
-        )
-    ]
-    assert commands == [
-        DnfInstallCommand(packages=("postgresql-server",), enable_repos=("pgdg16",))
-    ]
-    assert commands[0].shell() == (
-        "dnf install -y --enablerepo=pgdg16 postgresql-server"
-    )
-
-
-async def test_dnf_packages_enable_repos_renders_bare_enablerepo_on_remove():
-    """The same bare flag rides the remove descriptor when ``present=False``."""
-    host = SimulatedHost(name="h", packages={"nginx": [""]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            present=False,
-            enable_repos=("pgdg16",),
-        )
-    ]
-    assert commands == [
-        DnfRemoveCommand(packages=("nginx",), enable_repos=("pgdg16",))
-    ]
-    assert commands[0].shell() == "dnf remove -y --enablerepo=pgdg16 nginx"
-
-
-async def test_dnf_packages_enable_repos_renders_bare_enablerepo_on_downgrade():
-    """The bare flag also rides the downgrade descriptor ``allow_downgrade``
-    routes a mismatched pin to, in the same slot as ``repos``."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx=1.23.0",),
-            allow_downgrade=True,
-            enable_repos=("pgdg16",),
-        )
-    ]
-    assert commands == [
-        DnfDowngradeCommand(
-            packages=("nginx=1.23.0",), enable_repos=("pgdg16",)
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf downgrade -y --allowerasing --enablerepo=pgdg16 nginx-1.23.0"
-    )
-
-
-async def test_dnf_packages_repos_and_enable_repos_render_both_scopes():
-    """Passing both is allowed: ``repos``' disable-all-then-enable-named
-    scope first, then the bare ``--enablerepo=<id>`` widening it -- the
-    named-only scope plus the additively enabled repos."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            repos=("datadog",),
-            enable_repos=("pgdg16",),
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf install -y '--disablerepo=*' --enablerepo=datadog "
-        "--enablerepo=pgdg16 nginx"
-    )
-
-
-async def test_dnf_packages_disable_repos_and_enable_repos_render_in_order():
-    """The bare lists stack in a defined order: ``disable_repos`` first,
-    ``enable_repos`` last. dnf processes the flags left to right, so a name
-    in both ends up enabled -- the mirror of the ``repos``/``disable_repos``
-    overlap rule, and the caller's responsibility."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            disable_repos=("appstream",),
-            enable_repos=("pgdg16",),
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf install -y --disablerepo=appstream --enablerepo=pgdg16 nginx"
-    )
-
-
-async def test_dnf_packages_normalizes_str_and_list_enable_repos():
-    """A bare string becomes a one-tuple and a list a tuple, mirroring the
-    ``repos``/``disable_repos`` normalization shape."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    (from_str,) = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), enable_repos="pgdg16"
-        )
-    ]
-    (from_list,) = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), enable_repos=["a", "b"]
-        )
-    ]
-    assert from_str.enable_repos == ("pgdg16",)
-    assert from_list.enable_repos == ("a", "b")
-    assert from_list.shell() == (
-        "dnf install -y --enablerepo=a --enablerepo=b nginx"
-    )
-
-
-def test_dnf_package_commands_quote_odd_enable_repo_ids():
-    """A repo id with shell metacharacters rides shlex.quote on the bare
-    ``--enablerepo=<id>`` too, on both the install and the remove."""
-    repo = "odd repo"
-    quoted = shlex.quote(f"--enablerepo={repo}")
-    install = DnfInstallCommand(packages=("nginx",), enable_repos=(repo,))
-    remove = DnfRemoveCommand(packages=("nginx",), enable_repos=(repo,))
-    assert quoted in install.shell()
-    assert quoted in remove.shell()
-
-
-async def test_dnf_packages_enable_repos_does_not_force_a_change_when_present():
-    """``enable_repos`` is command-scoping only: presence stays fact-based,
-    so an already-installed package with ``enable_repos`` set is still a
-    no-op."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            enable_repos=("pgdg16",),
-        )
-    ]
-    assert commands == []
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-
-
-async def test_dnf_packages_exclude_renders_on_install():
-    """``exclude`` is a first-class transaction filter: it renders one
-    ``--exclude=<pkg>`` per name on the install, so dnf never pulls an
-    excluded name as a dependency side effect -- Ansible's ``yum: exclude=``
-    (the postgresql role's ``exclude: python-unversioned-command``) rather
-    than an ``extra_install_args`` string."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("postgresql-server",),
-            exclude=("python-unversioned-command",),
-        )
-    ]
-    assert commands == [
-        DnfInstallCommand(
-            packages=("postgresql-server",),
-            exclude=("python-unversioned-command",),
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf install -y --exclude=python-unversioned-command postgresql-server"
-    )
-
-
-async def test_dnf_packages_exclude_renders_on_downgrade():
-    """The filter also rides the downgrade descriptor ``allow_downgrade``
-    routes a mismatched pin to, in the same slot as the repo scopes."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx=1.23.0",),
-            allow_downgrade=True,
-            exclude=("python-unversioned-command",),
-        )
-    ]
-    assert commands == [
-        DnfDowngradeCommand(
-            packages=("nginx=1.23.0",),
-            exclude=("python-unversioned-command",),
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf downgrade -y --allowerasing "
-        "--exclude=python-unversioned-command nginx-1.23.0"
-    )
-
-
-async def test_dnf_packages_exclude_renders_on_update_and_latest_upgrades():
-    """``exclude`` rides both update shapes: the bare ``update=True`` full
-    system upgrade and the ``latest`` per-package upgrades (Ansible scopes
-    exclude to updates and installs)."""
-    host = SimulatedHost(
-        name="h",
-        packages={"nginx": ["1.24.0"]},
-        dnf_upgradable=[
-            {"name": "nginx", "installed": "1.24.0", "candidate": "1.26.0"}
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx", "vim"),
-            update=True,
-            latest=True,
-            exclude=("python-unversioned-command",),
-        )
-    ]
-    assert commands == [
-        DnfUpdateCommand(exclude=("python-unversioned-command",)),
-        DnfInstallCommand(
-            packages=("vim",), exclude=("python-unversioned-command",)
-        ),
-        DnfUpdateCommand(
-            packages=("nginx",), exclude=("python-unversioned-command",)
-        ),
-    ]
-    assert commands[0].shell() == (
-        "dnf update -y --exclude=python-unversioned-command"
-    )
-    assert commands[2].shell() == (
-        "dnf update -y --exclude=python-unversioned-command nginx"
-    )
-
-
-async def test_dnf_packages_exclude_not_rendered_on_remove_or_makecache():
-    """The filter does not ride the remove (Ansible scopes exclude to
-    updates and installs) nor the ``update_cache`` makecache (metadata is
-    refreshed for every package, unlike the repo scopes it does not
-    inherit)."""
-    host = SimulatedHost(name="h", packages={"nginx": [""]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            present=False,
-            update_cache=True,
-            exclude=("python-unversioned-command",),
-        )
-    ]
-    assert commands == [
-        DnfMakecacheCommand(),
-        DnfRemoveCommand(packages=("nginx",)),
-    ]
-    assert commands[0].shell() == "dnf -y makecache"
-    assert commands[1].shell() == "dnf remove -y nginx"
-
-
-async def test_dnf_packages_exclude_slots_in_after_the_repo_scopes():
-    """The filter combines with ``nobest``/``extra_install_args`` and the
-    repo scopes, rendering after them and before the package names."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            nobest=True,
-            extra_install_args="--skip-broken",
-            repos=("datadog",),
-            disable_repos=("appstream",),
-            exclude=("python-unversioned-command",),
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf install -y --nobest --skip-broken "
-        "'--disablerepo=*' --enablerepo=datadog --disablerepo=appstream "
-        "--exclude=python-unversioned-command nginx"
-    )
-
-
-async def test_dnf_packages_normalizes_str_and_list_exclude():
-    """A bare string becomes a one-tuple and a list a tuple, mirroring the
-    ``repos``/``disable_repos`` normalization shape."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    (from_str,) = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), exclude="python-unversioned-command"
-        )
-    ]
-    (from_list,) = [
-        c
-        async for c in dnf.packages(ctx, packages=("nginx",), exclude=["a", "b"])
-    ]
-    assert from_str.exclude == ("python-unversioned-command",)
-    assert from_list.exclude == ("a", "b")
-    assert from_list.shell() == "dnf install -y --exclude=a --exclude=b nginx"
-
-
-def test_dnf_package_commands_quote_odd_exclude_names():
-    """An exclude name with shell metacharacters (dnf allows globs) rides
-    shlex.quote whole on the install, downgrade and update descriptors, so
-    the remote shell never globs the *."""
-    name = "python-*"
-    quoted = shlex.quote(f"--exclude={name}")
-    install = DnfInstallCommand(packages=("nginx",), exclude=(name,))
-    downgrade = DnfDowngradeCommand(packages=("nginx",), exclude=(name,))
-    update = DnfUpdateCommand(exclude=(name,))
-    assert install.shell().endswith(f"{quoted} nginx")
-    assert downgrade.shell().endswith(f"{quoted} nginx")
-    assert update.shell().endswith(quoted)
-
-
-async def test_dnf_packages_exclude_does_not_force_a_change_when_present():
-    """``exclude`` is command-scoping only: presence stays fact-based, so
-    an already-installed package with ``exclude`` set is still a no-op."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            exclude=("python-unversioned-command",),
-        )
-    ]
-    assert commands == []
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-
-
-async def test_dnf_packages_update_cache_yields_makecache_before_install():
-    """``update_cache=True`` yields a ``DnfMakecacheCommand`` ahead of the
-    install work -- Ansible's ``update_cache: true`` spelling -- so the
-    metadata is fresh before dnf resolves packages. Non-idempotent: it
-    always reports a change even when every requested package is present."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), update_cache=True
-        )
-    ]
-    assert commands == [
-        DnfMakecacheCommand(),
-        DnfInstallCommand(packages=("nginx",)),
-    ]
-    assert commands[0].shell() == "dnf -y makecache"
-    assert ctx.changed
-    assert ctx.reason == "dnf makecache; 1 package(s) to install"
-
-
-async def test_dnf_packages_update_cache_inherits_repos_and_disable_repos_scoping():
-    """The yielded makecache is scoped by the same ``repos``/``disable_repos``
-    as the transaction that follows, so the refresh and the install agree on
-    which repos are in play."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            update_cache=True,
-            repos=("datadog",),
-            disable_repos=("appstream",),
-        )
-    ]
-    assert commands[0] == DnfMakecacheCommand(
-        repos=("datadog",), disable_repos=("appstream",)
-    )
-    assert commands[0].shell() == (
-        "dnf -y makecache '--disablerepo=*' --enablerepo=datadog "
-        "--disablerepo=appstream"
-    )
-
-
-async def test_dnf_packages_update_cache_inherits_enable_repos_scoping():
-    """The yielded makecache also inherits the additive ``enable_repos``
-    scope, so the refresh fetches metadata for the same additionally
-    enabled repos the install resolves from."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("postgresql-server",),
-            update_cache=True,
-            enable_repos=("pgdg16",),
-        )
-    ]
-    assert commands == [
-        DnfMakecacheCommand(enable_repos=("pgdg16",)),
-        DnfInstallCommand(
-            packages=("postgresql-server",), enable_repos=("pgdg16",)
-        ),
-    ]
-    assert commands[0].shell() == "dnf -y makecache --enablerepo=pgdg16"
-    assert commands[1].shell() == (
-        "dnf install -y --enablerepo=pgdg16 postgresql-server"
-    )
-
-
-async def test_dnf_packages_update_cache_alone_still_yields_makecache():
-    """``update_cache=True`` on its own (no packages requested) is a
-    first-class metadata refresh -- a standalone alternative to
-    ``dnf.makecache`` that also accepts the ``disable_repos`` scope."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, update_cache=True, disable_repos=("appstream",)
-        )
-    ]
-    assert commands == [DnfMakecacheCommand(disable_repos=("appstream",))]
-    assert commands[0].shell() == "dnf -y makecache --disablerepo=appstream"
-    assert ctx.changed
-    assert ctx.reason == "dnf makecache"
-
-
-async def test_dnf_packages_clean_update_cache_update_yield_in_order():
-    """The three stateless prefixes run in a fixed order -- ``clean`` wipes
-    the cache, ``update_cache`` refreshes it, ``update`` upgrades the system
-    -- so the install that follows resolves against fresh metadata."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx",),
-            clean=True,
-            update_cache=True,
-            update=True,
-        )
-    ]
-    assert commands == [
-        DnfCleanCommand(),
-        DnfMakecacheCommand(),
-        DnfUpdateCommand(),
-        DnfInstallCommand(packages=("nginx",)),
-    ]
-    assert ctx.reason == (
-        "dnf clean; dnf makecache; dnf update; 1 package(s) to install"
-    )
-
-
-async def test_dnf_packages_update_cache_is_a_noop_second_run_only_when_unset():
-    """``update_cache=True`` breaks the usual two-run convergence: the
-    makecache is stateless, so a second prepare still reports a change even
-    when every requested package is present. This is the deliberate parity
-    with Ansible's ``update_cache: true`` and with the standalone
-    ``dnf.makecache`` operation."""
-    host = SimulatedHost(name="h", packages={"nginx": [""]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), update_cache=True
-        )
-    ]
-    assert commands == [DnfMakecacheCommand()]
-    assert ctx.changed
-    assert ctx.reason == "dnf makecache; all packages present"
-
-
-async def test_dnf_packages_latest_upgrades_installed_unpinned_packages():
-    """``latest`` upgrades present, unpinned packages with pending updates;
-    missing ones still install."""
-    host = SimulatedHost(
-        name="h",
-        packages={"nginx": [""]},
-        dnf_upgradable=[
-            {"name": "nginx", "installed": "1.24.0", "candidate": "1.26.0"}
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("nginx", "vim"), latest=True)
-    ]
-    assert commands == [
-        DnfInstallCommand(packages=("vim",)),
-        DnfUpdateCommand(packages=("nginx",)),
-    ]
-    assert commands[1].shell() == "dnf update -y nginx"
-    assert ctx.changed
-    assert ctx.reason == (
-        "1 package(s) to install; 1 package(s) to upgrade (nginx -> 1.26.0)"
-    )
-
-
-async def test_dnf_packages_latest_no_pending_upgrade_is_a_noop():
-    """An installed, unpinned package with no pending upgrade is converged."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("nginx",), latest=True)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-async def test_dnf_packages_latest_skips_an_excluded_pending_upgrade():
-    """``exclude`` prevents the transaction as well as the simulated mutation,
-    so an excluded package must not keep reporting a pending change."""
-    host = SimulatedHost(
-        name="h",
-        packages={"nginx": ["1.24.0"]},
-        dnf_upgradable=[
-            {"name": "nginx", "installed": "1.24.0", "candidate": "1.26.0"}
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx",), latest=True, exclude=("nginx",)
-        )
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-async def test_dnf_packages_latest_upgrades_only_pending_names():
-    host = SimulatedHost(
-        name="h",
-        packages={"git": ["1.0"], "curl": ["8.0"]},
-        dnf_upgradable=[
-            {"name": "git", "installed": "1.0", "candidate": "2.0"},
-            {"name": "other", "installed": "1.0", "candidate": "2.0"},
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=["git", "curl"], latest=True)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to upgrade (git -> 2.0)"
-    assert commands == [DnfUpdateCommand(packages=("git",))]
-
-
-async def test_dnf_packages_latest_reason_names_candidates_in_request_order():
-    host = SimulatedHost(
-        name="h",
-        packages={"git": ["1.0"], "vim": ["2:9.1-1"]},
-        dnf_upgradable=[
-            {"name": "git", "installed": "1.0", "candidate": "2.0"},
-            {"name": "vim", "installed": "2:9.1-1", "candidate": "2:9.1-2"},
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=["vim", "git"], latest=True)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "2 package(s) to upgrade (vim -> 2:9.1-2, git -> 2.0)"
-    assert commands == [DnfUpdateCommand(packages=("vim", "git"))]
-
-
-async def test_dnf_packages_latest_upgrades_a_virtual_package_provider():
-    """A virtual request upgrades the real provider named by ``DnfUpgradable``."""
-    candidate = "1.4.7-1.el9"
-    host = SimulatedHost(
-        name="h",
-        packages=dict(EL9_CLAMAV_PACKAGES),
-        rpm_provides=[dict(row) for row in EL9_CLAMAV_PROVIDES],
-        dnf_upgradable=[
-            {
-                "name": "clamav-freshclam",
-                "installed": EL9_CLAMAV_VERSION,
-                "candidate": candidate,
-            }
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("clamav-update",), latest=True
-        )
-    ]
-    assert commands == [DnfUpdateCommand(packages=("clamav-freshclam",))]
-    assert commands[0].shell() == "dnf update -y clamav-freshclam"
-    assert ctx.changed
-    assert ctx.reason == (
-        f"1 package(s) to upgrade (clamav-freshclam -> {candidate})"
-    )
-
-
-async def test_dnf_packages_latest_exclude_matches_a_virtual_provider_name():
-    """``exclude`` filters the real package name sent to dnf, not its alias."""
-    host = SimulatedHost(
-        name="h",
-        packages=dict(EL9_CLAMAV_PACKAGES),
-        rpm_provides=[dict(row) for row in EL9_CLAMAV_PROVIDES],
-        dnf_upgradable=[
-            {
-                "name": "clamav-freshclam",
-                "installed": EL9_CLAMAV_VERSION,
-                "candidate": "1.4.7-1.el9",
-            }
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("clamav-update",),
-            latest=True,
-            exclude=("clamav-freshclam",),
-        )
-    ]
-    assert commands == []
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-
-
 async def test_dnf_virtual_provider_version_tracks_simulated_updates():
     host = SimulatedHost(
         name="h",
@@ -3126,28 +1633,6 @@ async def test_dnf_virtual_provider_version_tracks_simulated_updates():
     assert commands == []
     assert not ctx.changed
     assert ctx.reason == "all packages present"
-
-
-async def test_dnf_packages_latest_deduplicates_a_virtual_request_and_its_provider():
-    host = SimulatedHost(
-        name="h",
-        packages={"provider": ["1.0"]},
-        rpm_provides=[
-            {"capability": "virtual-foo", "name": "provider", "version": "1.0"}
-        ],
-        dnf_upgradable=[
-            {"name": "provider", "installed": "1.0", "candidate": "2.0"}
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("virtual-foo", "provider"), latest=True
-        )
-    ]
-    assert commands == [DnfUpdateCommand(packages=("provider",))]
-    assert ctx.reason == "1 package(s) to upgrade (provider -> 2.0)"
 
 
 async def test_dnf_packages_latest_second_apply_is_a_noop():
@@ -3416,93 +1901,6 @@ async def test_dnf_downgrade_seam_retires_pending_upgrade_at_candidate():
     assert host.dnf_upgradable == []
 
 
-async def test_dnf_packages_latest_skips_version_pins():
-    """A pinned ``<pkg>=<version>`` is never an upgrade candidate; the
-    version-aware comparison now treats a mismatch against the installed
-    version as not present, so it routes to an install rather than the old
-    name-only no-op."""
-    host = SimulatedHost(
-        name="h",
-        packages={"nginx": [""]},
-        dnf_upgradable=[
-            {"name": "nginx", "installed": "1.24.0", "candidate": "1.26.0"}
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("nginx=1.23.0",), latest=True)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install"
-    assert commands == [DnfInstallCommand(packages=("nginx=1.23.0",))]
-
-
-async def test_dnf_packages_version_pin_installs_when_name_absent():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages=("nginx=1.23.0",))]
-    assert commands == [DnfInstallCommand(packages=("nginx=1.23.0",))]
-    assert commands[0].shell() == "dnf install -y nginx-1.23.0"
-
-
-async def test_dnf_packages_version_pin_present_requires_an_exact_version_match():
-    """The version-aware comparison (the ``apt.packages`` precedent): a pinned
-    ``<pkg>=<version>`` is present only when that *exact* version is in the
-    ``DnfPackages`` fact's versions list for the name, not when any version
-    of the name is installed."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.23.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages=("nginx=1.23.0",))]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-async def test_dnf_packages_glob_pin_matches_an_installed_version():
-    """Issue #80: ``nodejs=16.*`` is satisfied by an installed
-    ``16.20.2-1.el9`` -- the gate compares a wildcard pin with ``fnmatch``,
-    so the request converges instead of reinstalling every run."""
-    host = SimulatedHost(name="h", packages={"nodejs": ["16.20.2-1.el9"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("nodejs=16.*",), sudo=True)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-async def test_dnf_packages_glob_pin_installs_when_no_version_matches():
-    """The same request on a host at another major line -- or with nothing
-    installed at all -- is a change, and the pin reaches dnf as its native
-    glob spec: quoted, so the remote shell cannot expand the ``*`` and dnf
-    resolves the pattern against its repo metadata."""
-    host = SimulatedHost(name="h", packages={"nodejs": ["18.20.4-1.el9"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages=("nodejs=16.*",))]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install"
-    assert commands == [DnfInstallCommand(packages=("nodejs=16.*",))]
-    assert commands[0].shell() == "dnf install -y 'nodejs-16.*'"
-
-    absent = SimulatedHost(name="h")
-    ctx2 = OpContext(host=absent, facts=FactCache(absent, phase="prepare"))
-    commands2 = [c async for c in dnf.packages(ctx2, packages=("nodejs=16.*",))]
-    assert ctx2.changed
-    assert commands2 == [DnfInstallCommand(packages=("nodejs=16.*",))]
-
-
-async def test_dnf_packages_literal_pin_stays_exact():
-    """Issue #80 leaves the exact-match path untouched: a partial version with
-    no glob metacharacter is still a literal pin, so ``nodejs=16`` does not
-    match the installed ``16.20.2-1.el9`` and installs."""
-    host = SimulatedHost(name="h", packages={"nodejs": ["16.20.2-1.el9"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages=("nodejs=16",))]
-    assert ctx.changed
-    assert commands == [DnfInstallCommand(packages=("nodejs=16",))]
-
-
 def test_dnf_version_glob_pin_helpers():
     """The pure comparison behind the gate: only ``*``, ``?`` and ``[`` mark a
     pattern (none can occur in an RPM version or release -- an epoch colon
@@ -3523,75 +1921,6 @@ def test_dnf_version_glob_pin_helpers():
     assert _pin_satisfied_by_any("16.*", ["15.14.0", "16.20.2"])
     assert not _pin_satisfied_by_any("16.*", ["15.14.0", "18.20.4"])
     assert not _pin_satisfied_by_any("16.*", [])
-
-
-async def test_dnf_packages_removal_matches_a_glob_pin():
-    """The removal gate shares the pin comparison, so ``nodejs=16.*`` removes a
-    host that has a matching 16.x installed -- passing the pattern through
-    verbatim, exactly as a literal pin does -- and leaves a host that only
-    has another line alone."""
-    host = SimulatedHost(name="h", packages={"nodejs": ["16.20.2-1.el9"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(ctx, packages=("nodejs=16.*",), present=False)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to remove"
-    assert commands == [DnfRemoveCommand(packages=("nodejs=16.*",))]
-    assert commands[0].shell() == "dnf remove -y 'nodejs-16.*'"
-
-    other = SimulatedHost(name="h", packages={"nodejs": ["18.20.4-1.el9"]})
-    ctx2 = OpContext(host=other, facts=FactCache(other, phase="prepare"))
-    commands2 = [
-        c
-        async for c in dnf.packages(ctx2, packages=("nodejs=16.*",), present=False)
-    ]
-    assert not ctx2.changed
-    assert ctx2.reason == "no packages to remove"
-    assert commands2 == []
-
-
-async def test_dnf_packages_latest_skips_a_glob_pinned_name():
-    """A wildcard pin still declares a version, so the name is *pinned* and
-    never joins the ``latest`` upgrade set -- even though the presence gate
-    now matches its installed 16.x and reports the request present."""
-    host = SimulatedHost(
-        name="h",
-        packages={"nodejs": ["16.19.0-1.el9"]},
-        dnf_upgradable=[
-            {
-                "name": "nodejs",
-                "installed": "16.19.0-1.el9",
-                "candidate": "16.20.2-1.el9",
-            }
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("nodejs=16.*",), latest=True)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-async def test_dnf_packages_allow_downgrade_routes_a_glob_mismatch_to_downgrade():
-    """A wildcard pin whose name is installed at a *non-matching* version is a
-    mismatch like any other: ``allow_downgrade=True`` sends it to
-    ``DnfDowngradeCommand``, rendering dnf's own glob spec."""
-    host = SimulatedHost(name="h", packages={"nodejs": ["18.20.4-1.el9"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nodejs=16.*",), allow_downgrade=True
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to downgrade"
-    assert commands == [DnfDowngradeCommand(packages=("nodejs=16.*",))]
-    assert commands[0].shell() == "dnf downgrade -y --allowerasing 'nodejs-16.*'"
 
 
 async def test_dnf_install_seam_glob_pin_resolves_a_matching_version():
@@ -3671,153 +2000,6 @@ async def test_dnf_packages_glob_pin_end_to_end_converges():
     assert not entry3.changed
     assert entry3.reason == "all packages present"
     assert entry3.commands == ()
-
-
-async def test_dnf_packages_version_pin_mismatch_is_not_present_without_downgrade():
-    """A name installed at a *different* version than the pin is not present;
-    without ``allow_downgrade`` it routes through ``DnfInstallCommand`` (leaving
-    dnf's own refusal to downgrade as the outcome), never ``DnfDowngradeCommand``."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages=("nginx=1.23.0",))]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install"
-    assert commands == [DnfInstallCommand(packages=("nginx=1.23.0",))]
-    assert commands[0].shell() == "dnf install -y nginx-1.23.0"
-
-
-async def test_dnf_packages_allow_downgrade_routes_a_mismatched_pin_to_downgrade():
-    """``allow_downgrade=True`` renders ``dnf downgrade --allowerasing`` for a
-    pinned package whose name is already installed at a different version,
-    instead of ``dnf install``."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx=1.23.0",), allow_downgrade=True
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to downgrade"
-    assert commands == [DnfDowngradeCommand(packages=("nginx=1.23.0",))]
-    assert commands[0].shell() == "dnf downgrade -y --allowerasing nginx-1.23.0"
-
-
-async def test_dnf_packages_allow_downgrade_leaves_a_missing_name_on_install():
-    """``allow_downgrade=True`` only reroutes a *name-already-installed*
-    mismatch; a name that is not installed at all has nothing to downgrade
-    from and stays a plain ``DnfInstallCommand``."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx=1.23.0",), allow_downgrade=True
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install"
-    assert commands == [DnfInstallCommand(packages=("nginx=1.23.0",))]
-
-
-async def test_dnf_packages_allow_downgrade_splits_a_mixed_request():
-    """One request mixing a missing name and a mismatched pin yields both
-    descriptors: the fresh install first, then the downgrade."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx=1.23.0", "vim=9.0"),
-            allow_downgrade=True,
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install; 1 package(s) to downgrade"
-    assert commands == [
-        DnfInstallCommand(packages=("vim=9.0",)),
-        DnfDowngradeCommand(packages=("nginx=1.23.0",)),
-    ]
-
-
-async def test_dnf_packages_allow_downgrade_is_a_noop_when_the_version_matches():
-    """``allow_downgrade`` never forces a change on an already-exact pin: the
-    version-aware presence check short-circuits before the downgrade split."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.23.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("nginx=1.23.0",), allow_downgrade=True
-        )
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-async def test_dnf_packages_downgrade_carries_nobest_extra_args_and_repos():
-    """The downgrade descriptor renders ``nobest``/``extra_install_args``/``repos``
-    exactly like the install descriptor, in the same slot order."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("nginx=1.23.0",),
-            allow_downgrade=True,
-            nobest=True,
-            extra_install_args="--skip-broken",
-            repos=("datadog",),
-        )
-    ]
-    assert commands == [
-        DnfDowngradeCommand(
-            packages=("nginx=1.23.0",),
-            nobest=True,
-            extra_args="--skip-broken",
-            repos=("datadog",),
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf downgrade -y --allowerasing --nobest --skip-broken "
-        "'--disablerepo=*' --enablerepo=datadog nginx-1.23.0"
-    )
-
-
-async def test_dnf_packages_version_pin_splits_on_the_last_equals():
-    """The pin splits on the *last* ``=`` (the baseline's ``rsplit`` join, apt's
-    ``rpartition``), so an ``=`` inside the version never cuts the name short:
-    the installed name ``foo=1.0`` is looked up as a whole, and the pin
-    ``foo=1.0=2`` asks for version ``2`` of that name -- a mismatch against the
-    installed ``[""]``, so the version-aware comparison routes it to an install
-    rather than the old name-only no-op."""
-    host = SimulatedHost(name="h", packages={"foo=1.0": [""]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("foo=1.0=2",), latest=True)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install"
-    assert commands == [DnfInstallCommand(packages=("foo=1.0=2",))]
-    assert commands[0].shell() == "dnf install -y foo=1.0-2"
-
-
-def test_dnf_package_commands_shell_quote_the_names():
-    """Package names are shell-quoted like apt's, so a metacharacter in a name
-    can never reach the remote shell unescaped."""
-    package = "nginx;touch /tmp/pwned"
-    quoted = shlex.quote(package)
-    assert quoted != package
-    assert DnfInstallCommand(packages=(package,)).shell() == f"dnf install -y {quoted}"
-    assert DnfDowngradeCommand(packages=(package,)).shell() == (
-        f"dnf downgrade -y --allowerasing {quoted}"
-    )
-    assert DnfRemoveCommand(packages=(package,)).shell() == f"dnf remove -y {quoted}"
-    assert DnfUpdateCommand(packages=(package,)).shell() == f"dnf update -y {quoted}"
 
 
 async def test_dnf_packages_absorbs_unknown_kwargs():
@@ -3908,182 +2090,6 @@ async def test_dnf_version_pin_downgrade_simulates_and_converges():
     assert plans2["h"][0].reason == "all packages present"
 
 
-# --- dnf.packages virtual provides (issue #76) ----------------------------------
-
-
-async def test_dnf_packages_counts_a_virtual_provide_as_installed():
-    """The issue's repro: on an EPEL9 host carrying ``clamav-freshclam`` and
-    ``clamd``, upstream's four package names are all satisfied -- so the
-    operation yields no install command and reports no change instead of
-    reinstalling forever and re-firing its handlers."""
-    host = SimulatedHost(
-        name="h",
-        packages=dict(EL9_CLAMAV_PACKAGES),
-        rpm_provides=[dict(row) for row in EL9_CLAMAV_PROVIDES],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages=EL9_CLAMAV_REQUEST)]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-async def test_dnf_packages_installs_virtual_names_verbatim_when_absent():
-    """On a host with none of them installed the request passes through to dnf
-    unchanged -- virtual names included, since dnf resolves a spec against
-    ``Provides:`` itself."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.packages(ctx, packages=EL9_CLAMAV_REQUEST)]
-    assert ctx.changed
-    assert ctx.reason == "4 package(s) to install"
-    assert commands == [DnfInstallCommand(packages=EL9_CLAMAV_REQUEST)]
-    assert commands[0].shell() == (
-        "dnf install -y clamav clamav-update clamav-scanner-systemd clamav-data"
-    )
-
-
-async def test_dnf_packages_keeps_an_unresolvable_name_in_the_install():
-    """A name nothing provides stays in the install: the fallback must never
-    silently drop a spec, so dnf itself reports the error."""
-    host = SimulatedHost(
-        name="h",
-        packages=dict(EL9_CLAMAV_PACKAGES),
-        rpm_provides=[dict(row) for row in EL9_CLAMAV_PROVIDES],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("clamav", "clamav-update", "clamav-nonsense")
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install"
-    assert commands == [DnfInstallCommand(packages=("clamav-nonsense",))]
-
-
-async def test_dnf_packages_mixes_real_and_virtual_names_in_one_install():
-    """Only the names neither index settles are installed; a virtual name the
-    host already carries is dropped from the request."""
-    host = SimulatedHost(name="h", packages={"clamav": [EL9_CLAMAV_VERSION]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=("clamav", "clamav-update", "nginx")
-        )
-    ]
-    assert commands == [DnfInstallCommand(packages=("clamav-update", "nginx"))]
-
-
-async def test_dnf_packages_pinned_virtual_spec_matches_the_provider_version():
-    """A pin on a virtual name pins the capability's version, which rpm records
-    as the providing package's ``VERSION-RELEASE``: the exact version is
-    present, a different one is not."""
-    host = SimulatedHost(
-        name="h",
-        packages={"clamav-freshclam": [EL9_CLAMAV_VERSION]},
-        rpm_provides=[dict(EL9_CLAMAV_PROVIDES[1])],
-    )
-    ctx = OpContext(
-        host=host,
-        facts=FactCache(host, phase="prepare"),
-    )
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=(f"clamav-update={EL9_CLAMAV_VERSION}",)
-        )
-    ]
-    assert not ctx.changed
-    assert commands == []
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("clamav-update=1.4.2-1.el9",))
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install"
-    assert commands == [DnfInstallCommand(packages=("clamav-update=1.4.2-1.el9",))]
-
-
-async def test_dnf_packages_absent_removes_the_providing_package_and_converges():
-    """``present=False`` on a virtual name removes the package that carries it,
-    reports the change once, and then reports no change -- because the
-    simulated removal takes the provider out of ``packages`` and with it the
-    provide."""
-    host = SimulatedHost(
-        name="h",
-        packages=dict(EL9_CLAMAV_PACKAGES),
-        rpm_provides=[dict(row) for row in EL9_CLAMAV_PROVIDES],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("clamav-update",), present=False)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to remove"
-    assert commands == [DnfRemoveCommand(packages=("clamav-freshclam",))]
-    assert commands[0].shell() == "dnf remove -y clamav-freshclam"
-    for command in commands:
-        host.execute_command(command)
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.packages(ctx, packages=("clamav-update",), present=False)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "no packages to remove"
-    assert commands == []
-
-
-async def test_dnf_packages_absent_pinned_virtual_removes_the_provider_pinned():
-    """A pin on a virtual removal carries through to the provider's name, which
-    the descriptor renders as dnf's ``name-version`` spec."""
-    host = SimulatedHost(
-        name="h",
-        packages={"clamav-freshclam": [EL9_CLAMAV_VERSION]},
-        rpm_provides=[dict(EL9_CLAMAV_PROVIDES[1])],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx, packages=(f"clamav-update={EL9_CLAMAV_VERSION}",), present=False
-        )
-    ]
-    assert commands == [
-        DnfRemoveCommand(packages=(f"clamav-freshclam={EL9_CLAMAV_VERSION}",))
-    ]
-    assert commands[0].shell() == f"dnf remove -y clamav-freshclam-{EL9_CLAMAV_VERSION}"
-
-
-async def test_dnf_packages_absent_collapses_two_capabilities_one_provider():
-    """Two requested names carried by the same installed package yield one
-    removal, not a duplicated argument."""
-    host = SimulatedHost(
-        name="h",
-        packages={"clamav-freshclam": [EL9_CLAMAV_VERSION]},
-        rpm_provides=[
-            {
-                "capability": "clamav-scanner-systemd",
-                "name": "clamav-freshclam",
-                "version": EL9_CLAMAV_VERSION,
-            },
-            dict(EL9_CLAMAV_PROVIDES[1]),
-        ],
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.packages(
-            ctx,
-            packages=("clamav-update", "clamav-scanner-systemd"),
-            present=False,
-        )
-    ]
-    assert commands == [DnfRemoveCommand(packages=("clamav-freshclam",))]
-
-
 async def test_dnf_packages_skips_the_provides_query_when_every_name_hits():
     """The fallback costs nothing on the common path: when the names-only index
     settles every request, no ``--whatprovides`` shell is issued at all."""
@@ -4160,118 +2166,6 @@ async def test_dnf_packages_virtual_provides_converge_through_run():
     assert "$ dnf install" not in format_log(report, show_commands=True)
 
 
-# --- dnf.repo operation (baseline parity) --------------------------------------
-
-
-async def test_dnf_repo_writes_the_constructed_file():
-    """present=True with a baseurl builds the ``.repo`` content and yields the
-    spool-transfer + elevated-install pair when the file is absent."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.repo(ctx, src="DockerCE", baseurl=DOCKER_BASEURL)]
-    assert ctx.changed
-    assert ctx.reason == (
-        f"repo file {DOCKER_REPO_PATH} missing or differs from the desired content"
-    )
-    assert commands == [
-        DnfRepoUploadCommand(content=DOCKER_REPO_CONTENT, dest=REPO_SPOOL),
-        DnfRepoInstallCommand(spool=REPO_SPOOL, dest=DOCKER_REPO_PATH),
-    ]
-
-
-async def test_dnf_repo_no_change_when_content_matches():
-    """A repo file already holding exactly the constructed content is a no-op."""
-    host = SimulatedHost(
-        name="h", remote_files={DOCKER_REPO_PATH: DOCKER_REPO_CONTENT.encode()}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.repo(ctx, src="DockerCE", baseurl=DOCKER_BASEURL)]
-    assert not ctx.changed
-    assert ctx.reason == f"repo file already up to date ({DOCKER_REPO_PATH})"
-    assert commands == []
-
-
-async def test_dnf_repo_options_render_into_the_content():
-    """description/enabled/gpgcheck/gpgkey all land in the constructed file."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.repo(
-            ctx,
-            src="DockerCE",
-            baseurl=DOCKER_BASEURL,
-            description="Docker CE for CentOS",
-            enabled=False,
-            gpgcheck=False,
-            gpgkey="https://download.docker.com/linux/centos/gpg",
-        )
-    ]
-    (upload, _install) = commands
-    assert upload.content == (
-        "[DockerCE]\n"
-        "name=Docker CE for CentOS\n"
-        f"baseurl={DOCKER_BASEURL}\n"
-        "enabled=0\n"
-        "gpgcheck=0\n"
-        "gpgkey=https://download.docker.com/linux/centos/gpg\n"
-    )
-
-
-async def test_dnf_repo_removes_an_existing_file():
-    host = SimulatedHost(
-        name="h", remote_files={DOCKER_REPO_PATH: DOCKER_REPO_CONTENT.encode()}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.repo(ctx, src="DockerCE", present=False)]
-    assert ctx.changed
-    assert ctx.reason == f"repo file {DOCKER_REPO_PATH} present, will remove"
-    assert commands == [DnfRepoRemoveCommand(path=DOCKER_REPO_PATH)]
-
-
-async def test_dnf_repo_removal_noop_when_absent():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.repo(ctx, src="DockerCE", present=False)]
-    assert not ctx.changed
-    assert ctx.reason == f"repo file already absent ({DOCKER_REPO_PATH})"
-    assert commands == []
-
-
-async def test_dnf_repo_rejects_a_url_src():
-    """The baseline downloads a URL ``.repo`` file; reemote's dnf.repo constructs
-    the file from its arguments (files.download_url covers the URL case), so a URL src
-    raises instead of silently doing nothing."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="does not support a URL src"):
-        _ = [
-            c
-            async for c in dnf.repo(
-                ctx, src="https://download.docker.com/linux/centos/docker-ce.repo"
-            )
-        ]
-
-
-async def test_dnf_repo_present_requires_baseurl():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="requires baseurl"):
-        _ = [c async for c in dnf.repo(ctx, src="DockerCE")]
-
-
-async def test_dnf_repo_rejects_a_relative_gpgkey():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="gpgkey must be a valid URL"):
-        _ = [
-            c
-            async for c in dnf.repo(
-                ctx, src="DockerCE", baseurl=DOCKER_BASEURL, gpgkey="gpg/key"
-            )
-        ]
-
-
 async def test_dnf_repo_absorbs_unknown_kwargs():
     """``**kwargs`` mirrors the baseline's global-arguments slot, like every other
     dnf operation; op() already strips the meta-parameters."""
@@ -4299,34 +2193,6 @@ def test_dnf_repo_upload_command_renders_as_an_unprivileged_scp():
     assert str(cmd) == f"scp <repo file> -> {REPO_SPOOL}"
     assert command_shell(cmd) == f"scp <repo file> -> {REPO_SPOOL}"
     assert command_shell(cmd, sudo=True) == f"scp <repo file> -> {REPO_SPOOL}"
-
-
-def test_dnf_repo_install_command_shell_and_elevation():
-    """The install wraps the mkdir/cp/chmod/rm chain in ``sh -c`` so every step
-    runs under the elevated shell (a bare ``sudo ... && rm`` would leave the
-    cleanup unprivileged), and shell-quotes every path."""
-    cmd = DnfRepoInstallCommand(spool=REPO_SPOOL, dest=DOCKER_REPO_PATH)
-    shell = cmd.shell()
-    assert shell.startswith("sh -c ")
-    # The chain is a single ``sh -c`` argument; shlex.split recovers the inner
-    # script (the raw ``shell`` re-quotes it).
-    inner = shlex.split(shell)[2]
-    assert inner == (
-        "mkdir -p /etc/yum.repos.d && "
-        f"cp {REPO_SPOOL} {DOCKER_REPO_PATH} && "
-        f"chmod 0644 {DOCKER_REPO_PATH} && rm -rf {REPO_SPOOL_DIR}"
-    )
-    # Under sudo the whole sh -c chain runs as root.
-    assert command_shell(cmd, sudo=True).startswith("sudo sh -c ")
-
-
-def test_dnf_repo_remove_command_shell_quotes_the_path():
-    """Removal renders as a plain ``rm -f`` with a shell-quoted path."""
-    assert DnfRepoRemoveCommand(path=DOCKER_REPO_PATH).shell() == (
-        f"rm -f {DOCKER_REPO_PATH}"
-    )
-    path = "/etc/yum.repos.d/odd name.repo"
-    assert DnfRepoRemoveCommand(path=path).shell() == f"rm -f {shlex.quote(path)}"
 
 
 async def test_dnf_repo_simulated_seam_spools_then_installs():
@@ -4417,201 +2283,10 @@ async def test_dnf_repo_remove_after_write_in_one_deploy():
     assert host.remote_files == {}
 
 
-# --- dnf.repo ansible-datadog extensions ---------------------------------------
-
-
-async def test_dnf_repo_datadog_options_render_into_the_content():
-    """includepkgs/repo_gpgcheck/proxy/proxy_username append after gpgkey in a
-    fixed order (the ansible-datadog role's yum_repository fields); without a
-    proxy_password the install keeps the baseline's 0644 mode."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.repo(
-            ctx,
-            src="datadog",
-            baseurl="https://yum.datadoghq.com/stable/7/x86_64/",
-            description="Datadog, Inc.",
-            gpgkey="https://keys.datadoghq.com/DATADOG_RPM_KEY_CURRENT.public",
-            includepkgs="datadog-agent",
-            repo_gpgcheck=True,
-            proxy="http://proxy.example.com:3128",
-            proxy_username="proxyuser",
-        )
-    ]
-    (upload, install) = commands
-    assert upload.content == (
-        "[datadog]\n"
-        "name=Datadog, Inc.\n"
-        "baseurl=https://yum.datadoghq.com/stable/7/x86_64/\n"
-        "enabled=1\n"
-        "gpgcheck=1\n"
-        "gpgkey=https://keys.datadoghq.com/DATADOG_RPM_KEY_CURRENT.public\n"
-        "repo_gpgcheck=1\n"
-        "includepkgs=datadog-agent\n"
-        "proxy=http://proxy.example.com:3128\n"
-        "proxy_username=proxyuser\n"
-    )
-    assert install.mode == "0644"
-
-
-async def test_dnf_repo_repo_gpgcheck_false_renders_zero_and_none_omits():
-    """repo_gpgcheck=False writes ``repo_gpgcheck=0``; leaving it None omits
-    the line entirely, so the constructed content stays the baseline-parity
-    file (a no-op against a file an older release wrote)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.repo(
-            ctx, src="DockerCE", baseurl=DOCKER_BASEURL, repo_gpgcheck=False
-        )
-    ]
-    (upload, _install) = commands
-    assert upload.content == DOCKER_REPO_CONTENT + "repo_gpgcheck=0\n"
-
-    host2 = SimulatedHost(
-        name="h2", remote_files={DOCKER_REPO_PATH: DOCKER_REPO_CONTENT.encode()}
-    )
-    ctx2 = OpContext(host=host2, facts=FactCache(host2, phase="prepare"))
-    assert [c async for c in dnf.repo(ctx2, src="DockerCE", baseurl=DOCKER_BASEURL)] == []
-    assert not ctx2.changed
-
-
-async def test_dnf_repo_module_hotfixes_renders_both_spellings_and_none_omits():
-    """module_hotfixes=True/False write ``module_hotfixes=1``/``=0`` (the
-    packagecloud spelling, dnf >= 4.2.19); leaving it None omits the line, so
-    the constructed content stays the older file (a no-op against it)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    (upload_on, _install) = [
-        c
-        async for c in dnf.repo(
-            ctx, src="DockerCE", baseurl=DOCKER_BASEURL, module_hotfixes=True
-        )
-    ]
-    assert upload_on.content == DOCKER_REPO_CONTENT + "module_hotfixes=1\n"
-
-    host2 = SimulatedHost(name="h2")
-    ctx2 = OpContext(host=host2, facts=FactCache(host2, phase="prepare"))
-    (upload_off, _install2) = [
-        c
-        async for c in dnf.repo(
-            ctx2, src="DockerCE", baseurl=DOCKER_BASEURL, module_hotfixes=False
-        )
-    ]
-    assert upload_off.content == DOCKER_REPO_CONTENT + "module_hotfixes=0\n"
-
-    host3 = SimulatedHost(
-        name="h3", remote_files={DOCKER_REPO_PATH: DOCKER_REPO_CONTENT.encode()}
-    )
-    ctx3 = OpContext(host=host3, facts=FactCache(host3, phase="prepare"))
-    assert [
-        c async for c in dnf.repo(ctx3, src="DockerCE", baseurl=DOCKER_BASEURL)
-    ] == []
-    assert not ctx3.changed
-
-
-async def test_dnf_repo_skip_if_unavailable_renders_both_and_none_omits():
-    """skip_if_unavailable=True/False write ``skip_if_unavailable=1``/``=0`` (the
-    line that keeps a broken third-party repo from failing the whole dnf
-    transaction, issue #107); None omits it, so the content stays the older
-    file (a no-op against it)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    (upload_on, _install) = [
-        c
-        async for c in dnf.repo(
-            ctx, src="DockerCE", baseurl=DOCKER_BASEURL, skip_if_unavailable=True
-        )
-    ]
-    assert upload_on.content == DOCKER_REPO_CONTENT + "skip_if_unavailable=1\n"
-
-    host2 = SimulatedHost(name="h2")
-    ctx2 = OpContext(host=host2, facts=FactCache(host2, phase="prepare"))
-    (upload_off, _install2) = [
-        c
-        async for c in dnf.repo(
-            ctx2, src="DockerCE", baseurl=DOCKER_BASEURL, skip_if_unavailable=False
-        )
-    ]
-    assert upload_off.content == DOCKER_REPO_CONTENT + "skip_if_unavailable=0\n"
-
-    # Appends after module_hotfixes/priority, so an all-options request keeps a
-    # deterministic order and a request setting none of them stays the baseline.
-    host3 = SimulatedHost(name="h3")
-    ctx3 = OpContext(host=host3, facts=FactCache(host3, phase="prepare"))
-    (upload_combo, _install3) = [
-        c
-        async for c in dnf.repo(
-            ctx3,
-            src="DockerCE",
-            baseurl=DOCKER_BASEURL,
-            priority=99,
-            skip_if_unavailable=True,
-        )
-    ]
-    assert upload_combo.content == (
-        DOCKER_REPO_CONTENT + "priority=99\nskip_if_unavailable=1\n"
-    )
-
-    host4 = SimulatedHost(
-        name="h4", remote_files={DOCKER_REPO_PATH: DOCKER_REPO_CONTENT.encode()}
-    )
-    ctx4 = OpContext(host=host4, facts=FactCache(host4, phase="prepare"))
-    assert [
-        c async for c in dnf.repo(ctx4, src="DockerCE", baseurl=DOCKER_BASEURL)
-    ] == []
-    assert not ctx4.changed
-
-
-async def test_dnf_repo_priority_renders_ints_and_digit_strings():
-    """priority is coerced to its digit string, so the int 99 and the str
-    "99" write the same line — a host carrying one converges on the other."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    (upload, _install) = [
-        c
-        async for c in dnf.repo(
-            ctx, src="DockerCE", baseurl=DOCKER_BASEURL, priority=99
-        )
-    ]
-    assert upload.content == DOCKER_REPO_CONTENT + "priority=99\n"
-
-    host2 = SimulatedHost(
-        name="h2", remote_files={DOCKER_REPO_PATH: upload.content.encode()}
-    )
-    ctx2 = OpContext(host=host2, facts=FactCache(host2, phase="prepare"))
-    assert [
-        c
-        async for c in dnf.repo(
-            ctx2, src="DockerCE", baseurl=DOCKER_BASEURL, priority="99"
-        )
-    ] == []
-    assert not ctx2.changed
-
-
-@pytest.mark.parametrize("bad", [-1, "-1", "1 2", "1\n2", "high", "٣"])
-async def test_dnf_repo_rejects_a_non_numeric_priority(bad):
-    """priority is interpolated into a dnf config line, so negatives,
-    whitespace, newlines, words and non-ASCII digits all raise like the
-    gpgkey/proxy checks already do (issue #84)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="priority must be a non-negative integer"):
-        _ = [
-            c
-            async for c in dnf.repo(
-                ctx, src="DockerCE", baseurl=DOCKER_BASEURL, priority=bad
-            )
-        ]
-
-
 async def test_dnf_repo_proxy_password_installs_0600():
-    """A proxy_password lands in the content and tightens the install mode to
-    0600 so the password is not world-readable; the simulated install records
-    the same mode in file_stats."""
+    """A proxy_password tightens the install mode to 0600; the simulated
+    install seam records that mode in file_stats so a later deploy sees the
+    credential-protected file."""
     host = SimulatedHost(name="h")
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
@@ -4624,53 +2299,9 @@ async def test_dnf_repo_proxy_password_installs_0600():
             proxy_password="s3cret",
         )
     ]
-    (upload, install) = commands
-    assert upload.content == (
-        DOCKER_REPO_CONTENT
-        + "proxy=http://proxy.example.com:3128\n"
-        + "proxy_password=s3cret\n"
-    )
-    assert install.mode == "0600"
     for cmd in commands:
         await send_command(host, cmd)
     assert host.file_stats[DOCKER_REPO_PATH]["mode"] == 600
-
-
-async def test_dnf_repo_proxy_none_token_is_accepted():
-    """dnf's ``_none_`` disable token turns off a proxy inherited from
-    dnf.conf, so it passes the URL validation."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.repo(
-            ctx, src="DockerCE", baseurl=DOCKER_BASEURL, proxy="_none_"
-        )
-    ]
-    (upload, _install) = commands
-    assert upload.content == DOCKER_REPO_CONTENT + "proxy=_none_\n"
-
-
-async def test_dnf_repo_rejects_a_non_url_proxy():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="proxy must be a URL or '_none_'"):
-        _ = [
-            c
-            async for c in dnf.repo(
-                ctx, src="DockerCE", baseurl=DOCKER_BASEURL, proxy="proxy.example.com"
-            )
-        ]
-
-
-def test_dnf_repo_install_command_renders_the_requested_mode():
-    """The chmod step uses the descriptor's mode field, inside the elevated
-    sh -c chain."""
-    cmd = DnfRepoInstallCommand(
-        spool=REPO_SPOOL, dest=DOCKER_REPO_PATH, mode="0600"
-    )
-    inner = shlex.split(cmd.shell())[2]
-    assert f"chmod 0600 {DOCKER_REPO_PATH}" in inner
 
 
 async def test_dnf_repo_datadog_options_end_to_end_write_then_noop():
@@ -4762,9 +2393,6 @@ async def test_dnf_repo_packagecloud_options_end_to_end_write_then_noop():
     assert entry2.reason == f"repo file already up to date ({path})"
 
 
-# --- dnf.makecache / dnf.clean operations (reemote originals) ------------------
-
-
 async def test_dnf_makecache_is_stateless_and_unscoped():
     """No fact is read: the operation always reports a change and yields the
     bare ``dnf -y makecache``; unknown kwargs are absorbed."""
@@ -4775,85 +2403,6 @@ async def test_dnf_makecache_is_stateless_and_unscoped():
     assert ctx.reason == "dnf makecache"
     assert commands == [DnfMakecacheCommand()]
     assert commands[0].shell() == "dnf -y makecache"
-
-
-async def test_dnf_makecache_scopes_to_named_repos():
-    """Scoped repos render the role's --disablerepo='*' --enablerepo=<id>
-    flags; the disable flag is quoted whole so the shell never globs the *."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.makecache(ctx, repos=("datadog",))]
-    assert ctx.reason == "dnf makecache (datadog)"
-    assert commands == [DnfMakecacheCommand(repos=("datadog",))]
-    assert commands[0].shell() == (
-        "dnf -y makecache '--disablerepo=*' --enablerepo=datadog"
-    )
-
-
-async def test_dnf_makecache_normalizes_str_and_list_repos():
-    """A bare string becomes a one-tuple and a list a tuple (direct generator
-    calls; op() requests must pass tuples for hashability)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    (from_str,) = [c async for c in dnf.makecache(ctx, repos="datadog")]
-    (from_list,) = [c async for c in dnf.makecache(ctx, repos=["a", "b"])]
-    assert from_str.repos == ("datadog",)
-    assert from_list.repos == ("a", "b")
-    assert from_list.shell() == (
-        "dnf -y makecache '--disablerepo=*' --enablerepo=a --enablerepo=b"
-    )
-
-
-def test_dnf_makecache_elevates_as_one_command():
-    """A plain shell command (no sh -c wrapper), so sudo elevates the whole
-    refresh."""
-    cmd = DnfMakecacheCommand(repos=("datadog",))
-    assert command_shell(cmd, sudo=True) == (
-        "sudo dnf -y makecache '--disablerepo=*' --enablerepo=datadog"
-    )
-
-
-async def test_dnf_clean_defaults_to_unscoped_clean_all():
-    """The default request is exactly what dnf.packages(clean=True) yields."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.clean(ctx)]
-    assert ctx.changed
-    assert ctx.reason == "dnf clean all"
-    assert commands == [DnfCleanCommand()]
-    assert commands[0].shell() == "dnf clean all"
-
-
-async def test_dnf_clean_scoped_metadata_matches_the_role():
-    """what=metadata plus a repo scope renders the ansible-datadog role's
-    ``dnf clean metadata --disablerepo="*" --enablerepo=datadog`` step."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.clean(ctx, what="metadata", repos=("datadog",))
-    ]
-    assert ctx.changed
-    assert ctx.reason == "dnf clean metadata (datadog)"
-    assert commands == [DnfCleanCommand(what="metadata", repos=("datadog",))]
-    assert commands[0].shell() == (
-        "dnf clean metadata '--disablerepo=*' --enablerepo=datadog"
-    )
-    assert command_shell(commands[0], sudo=True).startswith("sudo dnf clean metadata")
-
-
-async def test_dnf_clean_rejects_an_unknown_kind():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="what must be one of"):
-        _ = [c async for c in dnf.clean(ctx, what="everything")]
-
-
-def test_dnf_clean_quotes_odd_repo_ids():
-    """A repo id with shell metacharacters rides shlex.quote like every other
-    descriptor argument."""
-    repo = "odd repo"
-    cmd = DnfCleanCommand(what="metadata", repos=(repo,))
-    assert cmd.shell().endswith(shlex.quote(f"--enablerepo={repo}"))
 
 
 async def test_dnf_cache_ops_after_repo_write_in_one_deploy():
@@ -4914,105 +2463,6 @@ async def test_dnf_cache_ops_after_repo_write_in_one_deploy():
     assert makecache2.changed
 
 
-# --- dnf.rpm operation (baseline parity) --------------------------------------
-
-
-async def test_dnf_rpm_installs_an_absent_package():
-    """present=True with a ``.rpm`` whose package is not installed yields the
-    ``rpm -i`` install and records the change."""
-    host = SimulatedHost(name="h", rpm_files={RPM_FILE_PATH: RPM_FILE_INFO})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH)]
-    assert ctx.changed
-    assert ctx.reason == f"rpm {RPM_FILE_PATH} not installed, will install"
-    assert commands == [RpmInstallCommand(src=RPM_FILE_PATH)]
-
-
-async def test_dnf_rpm_no_change_when_installed_version_matches():
-    """The file's package installed at the file's exact version is a no-op."""
-    host = SimulatedHost(
-        name="h",
-        rpm_files={RPM_FILE_PATH: RPM_FILE_INFO},
-        rpm_packages={RPM_FILE_NAME: RPM_FILE_VERSION},
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH)]
-    assert not ctx.changed
-    assert ctx.reason == f"rpm {RPM_FILE_PATH} is installed"
-    assert commands == []
-
-
-async def test_dnf_rpm_reinstalls_when_installed_version_differs():
-    """A different installed version does not match the file, so present=True
-    installs again -- the version-comparison idempotence the baseline's ``ensure_rpm``
-    performs."""
-    host = SimulatedHost(
-        name="h",
-        rpm_files={RPM_FILE_PATH: RPM_FILE_INFO},
-        rpm_packages={RPM_FILE_NAME: "0.9-1.el9"},
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH)]
-    assert ctx.changed
-    assert commands == [RpmInstallCommand(src=RPM_FILE_PATH)]
-
-
-async def test_dnf_rpm_removes_an_installed_package():
-    """present=False removes the file's package by name (reusing the dnf remove
-    descriptor) when that exact version is installed."""
-    host = SimulatedHost(
-        name="h",
-        rpm_files={RPM_FILE_PATH: RPM_FILE_INFO},
-        rpm_packages={RPM_FILE_NAME: RPM_FILE_VERSION},
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH, present=False)]
-    assert ctx.changed
-    assert ctx.reason == f"rpm {RPM_FILE_PATH} installed, will remove"
-    assert commands == [DnfRemoveCommand(packages=(RPM_FILE_NAME,))]
-
-
-async def test_dnf_rpm_removal_noop_when_not_installed():
-    """present=False with the file present but its package not installed is a
-    no-op."""
-    host = SimulatedHost(name="h", rpm_files={RPM_FILE_PATH: RPM_FILE_INFO})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH, present=False)]
-    assert not ctx.changed
-    assert ctx.reason == f"rpm {RPM_FILE_PATH} is not installed"
-    assert commands == []
-
-
-async def test_dnf_rpm_removal_noop_when_file_absent():
-    """A present=False whose ``.rpm`` is absent names no package (no hint given), so
-    it reports the missing artifact instead of claiming the package is absent and
-    planning nothing (issue #55)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH, present=False)]
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"rpm {RPM_FILE_PATH} is absent and no package= given, nothing to do"
-    )
-    assert commands == []
-
-
-async def test_dnf_rpm_rejects_a_url_src():
-    """The baseline downloads a URL ``.rpm``; reemote's dnf.rpm installs a binary
-    that must already be on the host (stage a URL with files.download_url, which
-    installs a binary body intact since #23), so a URL src raises instead of
-    silently doing nothing (mirroring dnf.repo)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="does not support a URL src"):
-        _ = [
-            c
-            async for c in dnf.rpm(
-                ctx, src="https://example.com/foo-1.0-1.el9.x86_64.rpm"
-            )
-        ]
-
-
 async def test_dnf_rpm_absorbs_unknown_kwargs():
     """``**kwargs`` mirrors the baseline's global-arguments slot; op() already strips
     the ``name``/``sudo`` meta-parameters, the rest is ignored."""
@@ -5020,17 +2470,6 @@ async def test_dnf_rpm_absorbs_unknown_kwargs():
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH, future_flag=True)]
     assert commands == [RpmInstallCommand(src=RPM_FILE_PATH)]
-
-
-def test_rpm_install_command_shell_and_elevation():
-    """The descriptor renders ``rpm -i <quoted src>`` and elevates as a whole
-    under sudo -- a plain command, not the baseline's ``|| ...`` runtime-check chain,
-    whose fallback arm a ``sudo`` prefix would leave unprivileged."""
-    cmd = RpmInstallCommand(src=RPM_FILE_PATH)
-    assert cmd.shell() == f"rpm -i {RPM_FILE_PATH}"
-    assert command_shell(cmd, sudo=True) == f"sudo rpm -i {RPM_FILE_PATH}"
-    # A path with a space is shell-quoted.
-    assert RpmInstallCommand(src="/tmp/my pkg.rpm").shell() == "rpm -i '/tmp/my pkg.rpm'"
 
 
 async def test_dnf_rpm_simulated_seam_mutates_state():
@@ -5101,184 +2540,6 @@ async def test_dnf_rpm_remove_after_install_in_one_deploy():
     assert RPM_FILE_NAME not in host.packages
 
 
-# --- dnf.rpm identity hint (issue #55) ----------------------------------------
-# The mirror of the apt.deb hint tests: the package= / version= pair lets the
-# presence test fall back to the installed rpm database when the staged ``.rpm``
-# is no longer readable, so a request converges (and removes) without a
-# permanent artifact.
-
-
-async def test_dnf_rpm_install_noop_when_file_absent_and_no_hint():
-    """With the artifact gone and no identity hint nothing can be resolved, so the
-    operation reports the absent file and yields no command -- instead of the
-    ``rpm -i`` that used to fail on the missing path (issue #55)."""
-    host = SimulatedHost(name="h", rpm_packages={RPM_FILE_NAME: RPM_FILE_VERSION})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH)]
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"rpm {RPM_FILE_PATH} is absent and no package= given, nothing to do"
-    )
-    assert commands == []
-
-
-async def test_dnf_rpm_package_hint_converges_from_the_database_when_the_file_is_gone():
-    """The identity hint is Ansible's convergence property: the staged ``.rpm`` is
-    gone, ``RpmPackage`` reports the name at the pinned version, so the request is
-    a no-op with a reason naming the absent artifact (issue #55)."""
-    host = SimulatedHost(name="h", rpm_packages={RPM_FILE_NAME: RPM_FILE_VERSION})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.rpm(
-            ctx, src=RPM_FILE_PATH, package=RPM_FILE_NAME, version=RPM_FILE_VERSION
-        )
-    ]
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"rpm {RPM_FILE_NAME} is installed (staged file {RPM_FILE_PATH} absent)"
-    )
-    assert commands == []
-
-
-async def test_dnf_rpm_package_hint_without_version_matches_any_installed():
-    """A bare hint asks only that the name be installed, so any installed
-    VERSION-RELEASE satisfies the request."""
-    host = SimulatedHost(name="h", rpm_packages={RPM_FILE_NAME: "0.9-1.el9"})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH, package=RPM_FILE_NAME)]
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"rpm {RPM_FILE_NAME} is installed (staged file {RPM_FILE_PATH} absent)"
-    )
-    assert commands == []
-
-
-async def test_dnf_rpm_package_hint_reports_an_unsatisfied_version_honestly():
-    """A version the rpm database does not satisfy is still a gap the artifact
-    would close -- but with the file gone no ``rpm -i`` can run, so the operation
-    names the missing artifact instead of planning a command against a path that
-    is not there (issue #55)."""
-    host = SimulatedHost(name="h", rpm_packages={RPM_FILE_NAME: "0.9-1.el9"})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.rpm(
-            ctx, src=RPM_FILE_PATH, package=RPM_FILE_NAME, version=RPM_FILE_VERSION
-        )
-    ]
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"rpm {RPM_FILE_NAME} not installed and staged file {RPM_FILE_PATH} absent, "
-        "cannot install"
-    )
-    assert commands == []
-
-
-async def test_dnf_rpm_package_hint_names_a_missing_package():
-    """The same report when the hinted name is not installed at all: the reason
-    says the package is missing *and* the artifact is absent, so an operator can
-    tell the two halves of the gap apart."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.rpm(
-            ctx, src=RPM_FILE_PATH, package=RPM_FILE_NAME, version=RPM_FILE_VERSION
-        )
-    ]
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"rpm {RPM_FILE_NAME} not installed and staged file {RPM_FILE_PATH} absent, "
-        "cannot install"
-    )
-    assert commands == []
-
-
-async def test_dnf_rpm_package_hint_removes_without_the_staged_file():
-    """The asymmetry the hint closes: ``present=False`` used to no-op silently
-    because only the file carried the name; with ``package=`` the installed
-    package is removed even though the artifact is gone (issue #55)."""
-    host = SimulatedHost(name="h", rpm_packages={RPM_FILE_NAME: RPM_FILE_VERSION})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.rpm(
-            ctx, src=RPM_FILE_PATH, present=False, package=RPM_FILE_NAME
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == (
-        f"rpm {RPM_FILE_NAME} installed, will remove "
-        f"(staged file {RPM_FILE_PATH} absent)"
-    )
-    assert commands == [DnfRemoveCommand(packages=(RPM_FILE_NAME,))]
-
-
-async def test_dnf_rpm_package_hint_removal_noop_when_version_unmatched():
-    """A pinned version the database does not hold means the wanted state (that
-    version absent) already holds, so the removal is a no-op -- and the reason
-    still records where the name came from."""
-    host = SimulatedHost(name="h", rpm_packages={RPM_FILE_NAME: "0.9-1.el9"})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.rpm(
-            ctx,
-            src=RPM_FILE_PATH,
-            present=False,
-            package=RPM_FILE_NAME,
-            version=RPM_FILE_VERSION,
-        )
-    ]
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"rpm {RPM_FILE_NAME} is not installed (staged file {RPM_FILE_PATH} absent)"
-    )
-    assert commands == []
-
-
-async def test_dnf_rpm_file_answers_authoritatively_over_the_hint():
-    """The hint is a fallback, never an override: when the ``.rpm`` is readable
-    its name and version decide, so a request whose hint names something else is
-    still the file's no-op and the removal still targets the file's package."""
-    host = SimulatedHost(
-        name="h",
-        rpm_files={RPM_FILE_PATH: RPM_FILE_INFO},
-        rpm_packages={RPM_FILE_NAME: RPM_FILE_VERSION},
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.rpm(
-            ctx, src=RPM_FILE_PATH, package="other-package", version="9-1.el9"
-        )
-    ]
-    assert not ctx.changed
-    assert ctx.reason == f"rpm {RPM_FILE_PATH} is installed"
-    assert commands == []
-
-    # The file's version rules, so the hinted version cannot suppress the delta.
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.rpm(
-            ctx, src=RPM_FILE_PATH, present=False, package="other-package"
-        )
-    ]
-    assert ctx.changed
-    assert commands == [DnfRemoveCommand(packages=(RPM_FILE_NAME,))]
-
-
-async def test_dnf_rpm_version_requires_a_package_hint():
-    """A version alone names no package, so the argument error lands at the call
-    site rather than reading as an unexplainable no-op."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="pins the package named by package="):
-        _ = [c async for c in dnf.rpm(ctx, src=RPM_FILE_PATH, version=RPM_FILE_VERSION)]
-
-
 async def test_dnf_rpm_converges_after_the_staged_file_is_cleaned_up():
     """End to end: the first pass installs from the staged ``.rpm``, a tmpreaper
     takes the artifact away, and the second pass -- with the hint -- reports no
@@ -5320,56 +2581,6 @@ async def test_dnf_rpm_converges_after_the_staged_file_is_cleaned_up():
     )
 
 
-# --- RpmGpgKeys fact (reemote original) --------------------------------------
-
-# Canned ``rpm -qa gpg-pubkey`` rows: the legacy Datadog key (the one the
-# ansible-datadog role removes, short id 4172A230) and the Docker CE rpm key.
-# rpm stores the key id lowercased as VERSION and the hex creation timestamp
-# as RELEASE; the SUMMARY is rpm's gpg(<uid>) description and carries spaces.
-RPM_GPG_KEY_ROWS = (
-    "4172a230 53a0b1c2 gpg(Datadog, Inc. (Datadog RPM key) <package@datadoghq.com>)\n"
-    "060a6254 572bde81 gpg(Docker Release (CE rpm) <docker@docker.com>)\n"
-)
-
-
-async def test_rpm_gpg_keys_parses_rows_sorted_unique_lowercased():
-    """Over the real-transport path, ``RpmGpgKeys`` parses the query rows into
-    sorted ``RpmGpgKey`` entries: key ids lowercased, blank lines dropped,
-    duplicate rows collapsed, summaries (spaces included) kept verbatim."""
-    host = CannedShellHost(
-        "060A6254 572bde81 gpg(Docker Release (CE rpm) <docker@docker.com>)\n"
-        "\n"
-        "4172a230 53a0b1c2 gpg(Datadog, Inc. (Datadog RPM key) <package@datadoghq.com>)\n"
-        "4172a230 53a0b1c2 gpg(Datadog, Inc. (Datadog RPM key) <package@datadoghq.com>)\n"
-        "  060a6254 572bde81 gpg(Docker Release (CE rpm) <docker@docker.com>)  \n"
-    )
-    assert await RpmGpgKeys.process(host) == [
-        {
-            "keyid": "060a6254",
-            "release": "572bde81",
-            "summary": "gpg(Docker Release (CE rpm) <docker@docker.com>)",
-        },
-        {
-            "keyid": "4172a230",
-            "release": "53a0b1c2",
-            "summary": "gpg(Datadog, Inc. (Datadog RPM key) <package@datadoghq.com>)",
-        },
-    ]
-
-
-def test_rpm_gpg_keys_parse_empty_output_is_an_empty_list():
-    """A host with no imported keys parses to an empty list, not None."""
-    assert RpmGpgKeys.parse([]) == []
-
-
-def test_rpm_gpg_keys_parse_skips_malformed_rows():
-    """A row with fewer than two tokens is skipped; a two-token row (no
-    summary) keeps an empty summary rather than being dropped."""
-    assert RpmGpgKeys.parse(["", "orphan", "4172a230 53a0b1c2"]) == [
-        {"keyid": "4172a230", "release": "53a0b1c2", "summary": ""}
-    ]
-
-
 def test_rpm_gpg_keys_command_queries_the_pseudo_packages():
     """The query selects the gpg-pubkey pseudo-package name and prints
     VERSION (key id), RELEASE and SUMMARY -- the rpmdb view of the keyring,
@@ -5399,8 +2610,6 @@ async def test_rpm_gpg_keys_seam_read_is_a_sorted_copy():
     ]
 
 
-# --- dnf.key operation (baseline parity) --------------------------------------
-
 # A stand-in ASCII-armored GPG public key. dnf.key imports the *content* of an
 # IO stream (never a path), so the tests only need opaque, stable bytes; the
 # simulated host records them verbatim.
@@ -5409,36 +2618,11 @@ GPG_KEY_BYTES = (
     b"mQIN reemote test key material\n"
     b"-----END PGP PUBLIC KEY BLOCK-----\n"
 )
+
+
 # dnf.key imports into the rpm keyring (no managed dest), so the spool dir is
 # keyed on a fixed constant; the import rm -rf's the whole directory.
 KEY_SPOOL = _key_spool_path()
-KEY_SPOOL_DIR = KEY_SPOOL.rsplit("/", 1)[0]
-
-
-async def test_dnf_key_yields_upload_then_import():
-    """Without keyid the dnf.key import is stateless: it always reports a
-    change and yields the spool transfer followed by the elevated import,
-    reading no fact."""
-    host = SimulatedHost(name="h")
-    stream = io.BytesIO(GPG_KEY_BYTES)
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.key(ctx, src=stream)]
-    assert ctx.changed
-    assert ctx.reason == "import GPG key from <stream>"
-    assert commands == [
-        DnfKeyUploadCommand(src=stream, dest=KEY_SPOOL),
-        DnfKeyImportCommand(path=KEY_SPOOL),
-    ]
-
-
-async def test_dnf_key_rejects_a_str_src():
-    """The baseline's dnf.key takes a filename/URL the target host reads; reemote
-    takes an IO stream, so a str src raises rather than being treated as a
-    controller-side path."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="does not support a filename/URL src"):
-        _ = [c async for c in dnf.key(ctx, src="https://example.com/RPM-GPG-KEY")]
 
 
 async def test_dnf_key_absorbs_unknown_kwargs():
@@ -5465,19 +2649,6 @@ def test_dnf_key_upload_command_renders_as_an_unprivileged_scp():
     assert str(cmd) == f"scp <stream> -> {KEY_SPOOL}"
     assert command_shell(cmd) == f"scp <stream> -> {KEY_SPOOL}"
     assert command_shell(cmd, sudo=True) == f"scp <stream> -> {KEY_SPOOL}"
-
-
-def test_dnf_key_import_command_shell_and_elevation():
-    """The import wraps ``rpm --import && rm`` in ``sh -c`` so both steps run
-    under the elevated shell (a bare ``sudo ... && rm`` would leave the rm
-    unprivileged), and shell-quotes the spool path. The spool file lives inside
-    a sha1-derived /tmp directory, so the cleanup removes the whole directory."""
-    cmd = DnfKeyImportCommand(path=KEY_SPOOL)
-    shell = cmd.shell()
-    assert shell.startswith("sh -c ")
-    inner = shlex.split(shell)[2]
-    assert inner == f"rpm --import {KEY_SPOOL} && rm -rf {KEY_SPOOL_DIR}"
-    assert command_shell(cmd, sudo=True).startswith("sudo sh -c ")
 
 
 async def test_dnf_key_simulated_seam_spools_then_imports():
@@ -5563,8 +2734,6 @@ async def test_dnf_key_fresh_stream_per_phase_trips_determinism():
         await run_apply(runtimes, plans=plans)
 
 
-# --- dnf.key present=False (reemote extension, Ansible rpm_key parity) -------
-
 # The legacy Datadog signing key the ansible-datadog role removes by default
 # (datadog_rpm_remove_keys: [4172A230]), as rpm stores it: lowercased short id
 # plus the hex creation-timestamp release of the gpg-pubkey pseudo-package.
@@ -5573,92 +2742,6 @@ LEGACY_KEY_ENTRY = {
     "release": "53a0b1c2",
     "summary": "gpg(Datadog, Inc. (Datadog RPM key) <package@datadoghq.com>)",
 }
-
-
-async def test_dnf_key_remove_present_yields_erase():
-    """present=False with the key in the rpm keyring reports a change and
-    yields the elevated erase of its gpg-pubkey pseudo-package; the uppercase
-    key id the Ansible role passes is normalized to rpm's lowercase form."""
-    host = SimulatedHost(name="h", rpm_gpg_keys=[dict(LEGACY_KEY_ENTRY)])
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.key(ctx, keyid="4172A230", present=False)]
-    assert ctx.changed
-    assert ctx.reason == "GPG key 4172a230 present in the rpm keyring, will remove"
-    assert commands == [DnfKeyRemoveCommand(keyid="4172a230", release="53a0b1c2")]
-
-
-async def test_dnf_key_remove_absent_is_noop():
-    """present=False with the key already gone is the idempotent no-op:
-    no change, no commands, and the reason says so (Ansible rpm_key
-    state=absent parity)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.key(ctx, keyid="4172A230", present=False)]
-    assert not ctx.changed
-    assert ctx.reason == "GPG key 4172a230 not in the rpm keyring"
-    assert commands == []
-
-
-async def test_dnf_key_remove_accepts_a_long_keyid():
-    """A 16-digit long key id matches by its last 8 digits -- the short form
-    rpm records as the pseudo-package's VERSION."""
-    host = SimulatedHost(name="h", rpm_gpg_keys=[dict(LEGACY_KEY_ENTRY)])
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.key(ctx, keyid="A1B2C3D44172A230", present=False)
-    ]
-    assert ctx.changed
-    assert commands == [DnfKeyRemoveCommand(keyid="4172a230", release="53a0b1c2")]
-
-
-async def test_dnf_key_remove_erases_every_release_of_a_keyid():
-    """One short key id can name several imported pseudo-packages (distinct
-    releases); each is erased, in the fact's sorted order."""
-    second = {"keyid": "4172a230", "release": "60000000", "summary": "gpg(renewed)"}
-    host = SimulatedHost(
-        name="h", rpm_gpg_keys=[dict(second), dict(LEGACY_KEY_ENTRY)]
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.key(ctx, keyid="4172a230", present=False)]
-    assert ctx.changed
-    assert commands == [
-        DnfKeyRemoveCommand(keyid="4172a230", release="53a0b1c2"),
-        DnfKeyRemoveCommand(keyid="4172a230", release="60000000"),
-    ]
-
-
-async def test_dnf_key_remove_requires_keyid():
-    """present=False without a keyid (or a blank one) raises -- there is no
-    whole-keyring removal the way gpg.key has one."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="requires keyid when present=False"):
-        _ = [c async for c in dnf.key(ctx, present=False)]
-    with pytest.raises(ValueError, match="requires keyid when present=False"):
-        _ = [c async for c in dnf.key(ctx, keyid="   ", present=False)]
-
-
-async def test_dnf_key_remove_rejects_src():
-    """The removal direction names a keyid, not key content: passing a stream
-    alongside present=False raises rather than being silently ignored."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="does not use src when present=False"):
-        _ = [
-            c
-            async for c in dnf.key(
-                ctx, src=io.BytesIO(GPG_KEY_BYTES), keyid="4172a230", present=False
-            )
-        ]
-
-
-async def test_dnf_key_import_requires_src():
-    """src became optional so present=False can omit it, but the import
-    direction still requires the key content stream."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="requires src"):
-        _ = [c async for c in dnf.key(ctx)]
 
 
 async def test_dnf_key_remove_absorbs_unknown_kwargs():
@@ -5673,18 +2756,6 @@ async def test_dnf_key_remove_absorbs_unknown_kwargs():
         )
     ]
     assert commands == [DnfKeyRemoveCommand(keyid="4172a230", release="53a0b1c2")]
-
-
-def test_dnf_key_remove_command_shell_and_elevation():
-    """The erase renders ``rpm -e gpg-pubkey-<keyid>-<release>`` as a single
-    command, so the driver's sudo prefix elevates the whole shell (no sh -c
-    wrapper needed), and the pseudo-package name is shell-quoted."""
-    cmd = DnfKeyRemoveCommand(keyid="4172a230", release="53a0b1c2")
-    assert cmd.shell() == "rpm -e gpg-pubkey-4172a230-53a0b1c2"
-    assert command_shell(cmd, sudo=True) == "sudo rpm -e gpg-pubkey-4172a230-53a0b1c2"
-    assert DnfKeyRemoveCommand(keyid="a b", release="c d").shell() == (
-        "rpm -e 'gpg-pubkey-a b-c d'"
-    )
 
 
 async def test_dnf_key_remove_simulated_seam_mutates_state():
@@ -5792,80 +2863,6 @@ async def test_dnf_key_remove_dry_run_plans_without_removing():
     assert host.rpm_gpg_keys == [LEGACY_KEY_ENTRY]
 
 
-# --- dnf.key present=True with keyid (rpm_key state=present idempotence) -----
-
-
-async def test_dnf_key_import_keyid_already_present_is_noop():
-    """With keyid naming a key already in the rpm keyring the import is the
-    idempotent no-op: no change, no commands (Ansible rpm_key state=present
-    parity); the uppercase id normalizes to rpm's lowercase form."""
-    host = SimulatedHost(name="h", rpm_gpg_keys=[dict(LEGACY_KEY_ENTRY)])
-    stream = io.BytesIO(GPG_KEY_BYTES)
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.key(ctx, src=stream, keyid="4172A230")]
-    assert not ctx.changed
-    assert ctx.reason == "GPG key 4172a230 already in the rpm keyring"
-    assert commands == []
-
-
-async def test_dnf_key_import_keyid_absent_still_imports():
-    """With keyid naming a key not yet imported, the upload/import pair is
-    yielded and the request reports a change -- the gate only skips keys the
-    RpmGpgKeys fact actually reports."""
-    host = SimulatedHost(name="h")
-    stream = io.BytesIO(GPG_KEY_BYTES)
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.key(ctx, src=stream, keyid="4172A230")]
-    assert ctx.changed
-    assert ctx.reason == "import GPG key from <stream>"
-    assert commands == [
-        DnfKeyUploadCommand(src=stream, dest=KEY_SPOOL),
-        DnfKeyImportCommand(path=KEY_SPOOL),
-    ]
-
-
-async def test_dnf_key_import_keyid_accepts_a_long_keyid():
-    """A 16-digit long key id matches by its last 8 digits -- the same
-    normalization the removal direction uses."""
-    host = SimulatedHost(name="h", rpm_gpg_keys=[dict(LEGACY_KEY_ENTRY)])
-    stream = io.BytesIO(GPG_KEY_BYTES)
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.key(ctx, src=stream, keyid="A1B2C3D44172A230")
-    ]
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_dnf_key_import_without_keyid_stays_stateless():
-    """Without keyid the import reads no fact and always imports, even when
-    the key is already in the rpm keyring (the gpg.import_key precedent: the
-    stream's key id is unknown controller-side)."""
-    host = SimulatedHost(name="h", rpm_gpg_keys=[dict(LEGACY_KEY_ENTRY)])
-    stream = io.BytesIO(GPG_KEY_BYTES)
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.key(ctx, src=stream)]
-    assert ctx.changed
-    assert commands == [
-        DnfKeyUploadCommand(src=stream, dest=KEY_SPOOL),
-        DnfKeyImportCommand(path=KEY_SPOOL),
-    ]
-
-
-async def test_dnf_key_import_blank_keyid_stays_stateless():
-    """A blank keyid is no gate (gpg.import_key's ``if keyid:`` shape): the
-    import runs rather than raising the removal direction's ValueError."""
-    host = SimulatedHost(name="h")
-    stream = io.BytesIO(GPG_KEY_BYTES)
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.key(ctx, src=stream, keyid="   ")]
-    assert ctx.changed
-    assert commands == [
-        DnfKeyUploadCommand(src=stream, dest=KEY_SPOOL),
-        DnfKeyImportCommand(path=KEY_SPOOL),
-    ]
-
-
 async def test_dnf_key_import_keyid_second_deploy_is_noop():
     """Through run(), twice over one persistent host: the first deploy
     imports (the simulated seam records a stub gpg-pubkey entry whose keyid
@@ -5937,95 +2934,12 @@ async def test_dnf_key_import_keyid_dry_run_noop_when_present():
     assert host.remote_files == {}
 
 
-# --- dnf.module operation (baseline parity) -----------------------------------
-
 # The module/stream the baseline's own dnf.module operation tests use: enabling
 # postgresql:16 and disabling ruby. Reused for command/reason parity below.
 MODULE_NAME = "postgresql"
+
+
 MODULE_STREAM = "16"
-DISABLE_MODULE_NAME = "ruby"
-
-
-async def test_dnf_module_enable_new_yields_command():
-    """enabled=True with a module not yet enabled on the stream yields the
-    ``dnf module enable`` command (the baseline's ``enable_new`` case)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.module(ctx, module=MODULE_NAME, stream=MODULE_STREAM)
-    ]
-    assert ctx.changed
-    assert ctx.reason == f"dnf module {MODULE_NAME}:{MODULE_STREAM} not enabled, will enable"
-    assert commands == [
-        DnfModuleEnableCommand(module=MODULE_NAME, stream=MODULE_STREAM)
-    ]
-
-
-async def test_dnf_module_enable_already_enabled_noop():
-    """A module already enabled on exactly the requested stream is a no-op
-    (the baseline's ``enable_already_enabled`` case, reason matches its noop)."""
-    host = SimulatedHost(name="h", enabled_modules={MODULE_NAME: MODULE_STREAM})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.module(ctx, module=MODULE_NAME, stream=MODULE_STREAM)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == f"dnf module {MODULE_NAME}:{MODULE_STREAM} is already enabled"
-    assert commands == []
-
-
-async def test_dnf_module_enable_switches_stream():
-    """A module enabled on a *different* stream re-enables onto the requested
-    one (the baseline's ``enable_different_stream`` case); the reason names the
-    switch."""
-    host = SimulatedHost(name="h", enabled_modules={MODULE_NAME: "15"})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.module(ctx, module=MODULE_NAME, stream=MODULE_STREAM)
-    ]
-    assert ctx.changed
-    assert ctx.reason == (
-        f"dnf module {MODULE_NAME} is enabled on stream 15, will switch to "
-        f"{MODULE_STREAM}"
-    )
-    assert commands == [
-        DnfModuleEnableCommand(module=MODULE_NAME, stream=MODULE_STREAM)
-    ]
-
-
-async def test_dnf_module_enable_requires_stream():
-    """enabled=True with no stream raises -- the baseline's ``OperationValueError``
-    (a ValueError subclass) maps to reemote's plain ValueError."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="stream is required when enabled=True"):
-        _ = [c async for c in dnf.module(ctx, module=MODULE_NAME)]
-
-
-async def test_dnf_module_disable_new_yields_command():
-    """enabled=False with a module not yet disabled yields the ``dnf module
-    disable`` command (the baseline's ``disable_new`` case)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.module(ctx, module=DISABLE_MODULE_NAME, enabled=False)
-    ]
-    assert ctx.changed
-    assert ctx.reason == f"dnf module {DISABLE_MODULE_NAME} not disabled, will disable"
-    assert commands == [DnfModuleDisableCommand(module=DISABLE_MODULE_NAME)]
-
-
-async def test_dnf_module_disable_already_disabled_noop():
-    """A module already disabled is a no-op (the baseline's ``disable_already_disabled``
-    case, reason matches its noop)."""
-    host = SimulatedHost(name="h", disabled_modules=[DISABLE_MODULE_NAME])
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in dnf.module(ctx, module=DISABLE_MODULE_NAME, enabled=False)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == f"dnf module {DISABLE_MODULE_NAME} is already disabled"
-    assert commands == []
 
 
 async def test_dnf_module_absorbs_unknown_kwargs():
@@ -6042,33 +2956,6 @@ async def test_dnf_module_absorbs_unknown_kwargs():
     assert commands == [
         DnfModuleEnableCommand(module=MODULE_NAME, stream=MODULE_STREAM)
     ]
-
-
-def test_dnf_module_enable_command_shell_and_elevation():
-    """The enable descriptor renders ``dnf module enable -y <module>:<stream>``,
-    elevates as a whole under sudo, and shell-quotes the joined argument."""
-    cmd = DnfModuleEnableCommand(module=MODULE_NAME, stream=MODULE_STREAM)
-    assert cmd.shell() == f"dnf module enable -y {MODULE_NAME}:{MODULE_STREAM}"
-    assert command_shell(cmd, sudo=True) == (
-        f"sudo dnf module enable -y {MODULE_NAME}:{MODULE_STREAM}"
-    )
-    # A module/stream with a space is shell-quoted as one argument.
-    assert DnfModuleEnableCommand(module="my mod", stream="1 6").shell() == (
-        "dnf module enable -y 'my mod:1 6'"
-    )
-
-
-def test_dnf_module_disable_command_shell_and_elevation():
-    """The disable descriptor renders ``dnf module disable -y <module>``,
-    elevates under sudo, and shell-quotes the module name."""
-    cmd = DnfModuleDisableCommand(module=DISABLE_MODULE_NAME)
-    assert cmd.shell() == f"dnf module disable -y {DISABLE_MODULE_NAME}"
-    assert command_shell(cmd, sudo=True) == (
-        f"sudo dnf module disable -y {DISABLE_MODULE_NAME}"
-    )
-    assert DnfModuleDisableCommand(module="my mod").shell() == (
-        "dnf module disable -y 'my mod'"
-    )
 
 
 async def test_dnf_module_enable_simulated_seam_mutates_state():
@@ -6155,89 +3042,10 @@ async def test_dnf_module_enable_then_noop_in_one_deploy():
     assert host.enabled_modules == {MODULE_NAME: MODULE_STREAM}
 
 
-# --- dnf.group operation ------------------------------------------------------
-
 # The group the geerlingguy.ruby role's RedHat branch installs through
 # ``ansible.builtin.yum`` (issue #83's trigger) -- a real EL group name that
 # carries a space, which is what the quoting tests below exercise.
 GROUP_NAME = "Development Tools"
-OTHER_GROUP_NAME = "Container Management"
-
-
-async def test_dnf_group_install_new_yields_command():
-    """present=True with a group the installed listing misses yields the
-    ``dnf group install`` command."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME)]
-    assert ctx.changed
-    assert ctx.reason == f"dnf group {GROUP_NAME} not installed, will install"
-    assert commands == [DnfGroupInstallCommand(group=GROUP_NAME)]
-
-
-async def test_dnf_group_install_already_present_noop():
-    """The property the group facts were added for: an installed group yields no
-    command at all, which is what ``dnf.packages`` cannot do for a group name."""
-    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME)]
-    assert not ctx.changed
-    assert ctx.reason == f"dnf group {GROUP_NAME} is already installed"
-    assert commands == []
-
-
-async def test_dnf_group_install_available_group_is_not_installed():
-    """A name listed only as *available* is not installed: the gate reads
-    ``DnfGroups``, so the install is still planned."""
-    host = SimulatedHost(name="h", available_groups={GROUP_NAME})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME)]
-    assert ctx.changed
-    assert commands == [DnfGroupInstallCommand(group=GROUP_NAME)]
-
-
-async def test_dnf_group_install_renders_group_package_types():
-    """``groups`` becomes dnf's comma-separated ``group_package_types`` value --
-    a tuple of types, or one bare string."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.group(
-            ctx, group=GROUP_NAME, groups=("mandatory", "default", "optional")
-        )
-    ]
-    assert commands == [
-        DnfGroupInstallCommand(
-            group=GROUP_NAME, groups=("mandatory", "default", "optional")
-        )
-    ]
-    assert commands[0].shell() == (
-        "dnf group install -y --setopt=group_package_types=mandatory,default,optional"
-        f" '{GROUP_NAME}'"
-    )
-    host2 = SimulatedHost(name="h")
-    ctx2 = OpContext(host=host2, facts=FactCache(host2, phase="prepare"))
-    commands2 = [c async for c in dnf.group(ctx2, group=OTHER_GROUP_NAME, groups="all")]
-    assert commands2 == [DnfGroupInstallCommand(group=OTHER_GROUP_NAME, groups=("all",))]
-
-
-async def test_dnf_group_install_rejects_unknown_type():
-    """A type dnf itself would reject raises here instead -- the ``dnf.clean``
-    ``what=`` validation precedent."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="groups must each be one of"):
-        _ = [c async for c in dnf.group(ctx, group=GROUP_NAME, groups=("recommended",))]
-
-
-async def test_dnf_group_install_rejects_empty_types():
-    """An empty ``groups`` would render a valueless ``--setopt``, so it raises --
-    and it raises before the fact read, i.e. on a converged host too."""
-    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="groups must name at least one package type"):
-        _ = [c async for c in dnf.group(ctx, group=GROUP_NAME, groups=())]
 
 
 def test_dnf_group_types_normalizer():
@@ -6251,47 +3059,6 @@ def test_dnf_group_types_normalizer():
         _normalize_group_types("everything")
 
 
-async def test_dnf_group_remove_installed_yields_command():
-    """present=False with an installed group yields ``dnf group remove`` by
-    default -- the verb that takes the group's members with it, since dnf 4 has no
-    ``--remove-packages`` flag to add."""
-    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME, present=False)]
-    assert ctx.changed
-    assert ctx.reason == f"dnf group {GROUP_NAME} installed, will remove"
-    assert commands == [DnfGroupRemoveCommand(group=GROUP_NAME)]
-
-
-async def test_dnf_group_record_only_yields_mark_command():
-    """``remove_packages=False`` selects dnf 4's other verb, and the reason names
-    the difference: the record goes, the packages stay."""
-    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in dnf.group(
-            ctx, group=GROUP_NAME, present=False, remove_packages=False
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == (
-        f"dnf group {GROUP_NAME} installed, will mark removed "
-        "(packages stay installed)"
-    )
-    assert commands == [DnfGroupMarkRemoveCommand(group=GROUP_NAME)]
-
-
-async def test_dnf_group_remove_absent_is_noop():
-    """A group that is not installed has nothing to remove."""
-    host = SimulatedHost(name="h", available_groups={GROUP_NAME})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME, present=False)]
-    assert not ctx.changed
-    assert ctx.reason == f"dnf group {GROUP_NAME} is not installed"
-    assert commands == []
-
-
 async def test_dnf_group_absorbs_unknown_kwargs():
     """``**kwargs`` mirrors the sibling operations' global-arguments slot; op()
     already strips the name/sudo meta-parameters, the rest is ignored."""
@@ -6299,45 +3066,6 @@ async def test_dnf_group_absorbs_unknown_kwargs():
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in dnf.group(ctx, GROUP_NAME, future_flag=True)]
     assert commands == [DnfGroupInstallCommand(group=GROUP_NAME)]
-
-
-def test_dnf_group_install_command_shell_and_elevation():
-    """The install descriptor renders the setopt and elevates as one command,
-    shell-quoting a group name that carries spaces."""
-    cmd = DnfGroupInstallCommand(group=GROUP_NAME)
-    assert cmd.shell() == (
-        "dnf group install -y --setopt=group_package_types=mandatory "
-        f"'{GROUP_NAME}'"
-    )
-    assert command_shell(cmd, sudo=True) == (
-        "sudo dnf group install -y --setopt=group_package_types=mandatory "
-        f"'{GROUP_NAME}'"
-    )
-    assert DnfGroupInstallCommand(group=OTHER_GROUP_NAME, groups=("all",)).shell() == (
-        "dnf group install -y --setopt=group_package_types=all "
-        f"'{OTHER_GROUP_NAME}'"
-    )
-
-
-def test_dnf_group_remove_command_shell_and_elevation():
-    """The remove descriptor renders dnf 4's own verb and elevates as one command,
-    shell-quoting a name that carries a space. Crucially it never renders
-    ``--remove-packages``, the dnf 5 option that made dnf 4 abort the step
-    (issue #85)."""
-    cmd = DnfGroupRemoveCommand(group=GROUP_NAME)
-    assert cmd.shell() == f"dnf group remove -y '{GROUP_NAME}'"
-    assert command_shell(cmd, sudo=True) == f"sudo dnf group remove -y '{GROUP_NAME}'"
-    assert "--remove-packages" not in DnfGroupRemoveCommand(group="my group").shell()
-
-
-def test_dnf_group_mark_remove_command_shell_and_elevation():
-    """The record-only descriptor renders ``dnf group mark remove``, elevates
-    under sudo and quotes the whole group name."""
-    cmd = DnfGroupMarkRemoveCommand(group=GROUP_NAME)
-    assert cmd.shell() == f"dnf group mark remove -y '{GROUP_NAME}'"
-    assert command_shell(cmd, sudo=True) == (
-        f"sudo dnf group mark remove -y '{GROUP_NAME}'"
-    )
 
 
 async def test_dnf_group_install_simulated_seam_mutates_state():
@@ -6599,32 +3327,6 @@ async def test_dnf_group_end_to_end_mark_remove_keeps_group_packages():
     ]
 
 
-# --- dnf.update operation (baseline parity) -----------------------------------
-
-
-async def test_dnf_update_always_yields_and_changes():
-    """``dnf.update`` is non-idempotent: it reads no fact, always reports a
-    change and yields one bare ``DnfUpdateCommand`` (the baseline's ``dnf update -y``)."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.update(ctx)]
-    assert ctx.changed
-    assert ctx.reason == "dnf update"
-    assert commands == [DnfUpdateCommand()]
-    assert commands[0].shell() == "dnf update -y"
-
-
-async def test_dnf_update_is_non_idempotent_with_packages_installed():
-    """A host that already has packages still plans an update: there is no fact
-    to compare against, so the operation never becomes a no-op -- matching
-    the baseline's ``is_idempotent=False``."""
-    host = SimulatedHost(name="h", packages={"nginx": [""], "vim": [""]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in dnf.update(ctx)]
-    assert ctx.changed
-    assert commands == [DnfUpdateCommand()]
-
-
 async def test_dnf_update_absorbs_unknown_kwargs():
     """``**kwargs`` mirrors the baseline's global-arguments slot; op() already strips
     the name/sudo meta-parameters, the rest is ignored."""
@@ -6632,15 +3334,6 @@ async def test_dnf_update_absorbs_unknown_kwargs():
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in dnf.update(ctx, future_flag=True)]
     assert commands == [DnfUpdateCommand()]
-
-
-def test_dnf_update_command_shell_and_elevation():
-    """The bare descriptor renders ``dnf update -y`` and elevates as a whole
-    under sudo/su (updating the system needs root)."""
-    cmd = DnfUpdateCommand()
-    assert cmd.shell() == "dnf update -y"
-    assert command_shell(cmd, sudo=True) == "sudo dnf update -y"
-    assert command_shell(cmd, su=True) == "su -c 'dnf update -y'"
 
 
 async def test_dnf_update_simulated_seam_is_recognised_and_a_noop():
@@ -6736,9 +3429,6 @@ async def test_files_file_no_change_when_already_absent():
     # recorded even when unchanged (10)
     assert ctx.reason == f"file {HTTPD_WELCOME_CONF} does not exist"
     assert commands == []
-
-
-# --- Apply phase: sequential facts and lockstep (8.2, 9) ---------------------
 
 
 async def test_apply_sequential_facts_the_section_9_trace():
@@ -6984,9 +3674,6 @@ async def test_su_password_never_appears_in_the_apply_log():
     assert "su deploy -c 'dnf install -y nginx'" in rendered
 
 
-# --- Prepare phase / --dry (8.1, 10) ------------------------------------------
-
-
 async def test_dry_run_reports_plan_without_touching_hosts():
     plans, report, (web1, _web2) = await run(
         WEB_INVENTORY, deploy, host_factory=simulated_web_factory, dry=True
@@ -7014,9 +3701,6 @@ async def test_prepare_materializes_commands_for_changed_ops():
     assert install.commands == (DnfInstallCommand(packages=("nginx",)),)
 
 
-# --- Determinism check (11.1) --------------------------------------------------
-
-
 async def test_determinism_violation_is_a_hard_error():
     """Branching on a mutable fact diverges between phases -> hard error."""
 
@@ -7031,3 +3715,4 @@ async def test_determinism_violation_is_a_hard_error():
     runtimes, plans = await run_prepare([host], nondeterministic_deploy)
     with pytest.raises(DeterminismError, match="diverges"):
         await run_apply(runtimes, plans=plans)
+

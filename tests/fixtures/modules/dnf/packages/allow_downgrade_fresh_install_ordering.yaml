@@ -1,0 +1,15 @@
+args:
+- - newpkg=1.0-1
+  - kernel-devel=4.18.0-240.el8
+kwargs:
+  allow_downgrade: true
+facts:
+  dnf.DnfPackages:
+  - name: kernel-devel
+    versions:
+    - 4.18.0-553.150.1.el8_10
+  "dnf.RpmProvides capabilities=('newpkg', 'kernel-devel')": []
+commands:
+- dnf install -y newpkg-1.0-1
+- dnf downgrade -y --allowerasing kernel-devel-4.18.0-240.el8
+reason: 1 package(s) to install; 1 package(s) to downgrade

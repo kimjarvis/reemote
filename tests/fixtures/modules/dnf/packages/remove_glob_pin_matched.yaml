@@ -1,0 +1,12 @@
+args:
+- - nodejs=16.*
+kwargs:
+  present: false
+facts:
+  dnf.DnfPackages:
+  - name: nodejs
+    versions:
+    - 16.20.2-1.el9
+commands:
+- dnf remove -y 'nodejs-16.*'
+reason: 1 package(s) to remove

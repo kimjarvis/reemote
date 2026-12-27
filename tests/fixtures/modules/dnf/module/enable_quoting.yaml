@@ -1,0 +1,8 @@
+kwargs:
+  module: "my mod"
+  stream: "1;2"
+facts:
+  dnf.DnfEnabledModules: []
+commands:
+- dnf module enable -y 'my mod:1;2'
+reason: dnf module my mod:1;2 not enabled, will enable

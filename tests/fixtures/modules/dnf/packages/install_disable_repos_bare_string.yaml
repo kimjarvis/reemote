@@ -1,0 +1,10 @@
+args:
+- htop
+kwargs:
+  disable_repos: appstream
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('htop',)": []
+commands:
+- dnf install -y --disablerepo=appstream htop
+reason: 1 package(s) to install

@@ -1,0 +1,11 @@
+args:
+- odd name
+kwargs:
+  present: false
+facts:
+  "dnf.DnfRepoFile path=/etc/yum.repos.d/odd name.repo": |
+    [odd]
+    name=odd
+commands:
+- rm -f '/etc/yum.repos.d/odd name.repo'
+reason: repo file /etc/yum.repos.d/odd name.repo present, will remove

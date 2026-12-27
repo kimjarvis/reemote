@@ -1,0 +1,8 @@
+arg: /tmp/my pkg's.rpm
+command: |-
+  rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -q '/tmp/my pkg'"'"'s.rpm' || ! test -e '/tmp/my pkg'"'"'s.rpm' || rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -qp '/tmp/my pkg'"'"'s.rpm' 2> /dev/null
+output:
+  - "my-pkg 1.0-1"
+fact:
+  name: my-pkg
+  version: 1.0-1

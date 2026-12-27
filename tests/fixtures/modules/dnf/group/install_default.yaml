@@ -1,0 +1,7 @@
+kwargs:
+  group: Development Tools
+facts:
+  dnf.DnfGroups: []
+commands:
+- dnf group install -y --setopt=group_package_types=mandatory 'Development Tools'
+reason: dnf group Development Tools not installed, will install

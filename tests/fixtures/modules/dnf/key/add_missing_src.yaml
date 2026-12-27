@@ -1,0 +1,5 @@
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: dnf.key requires src (an IO stream of the key content) when present=True

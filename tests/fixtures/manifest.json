@@ -100,17 +100,57 @@
       "status": "disabled",
       "reason": "namespace reemote.modules.deb is not implemented in reemote"
     },
+    "dnf.DnfAvailableGroups": {
+      "status": "enabled",
+      "note": "Parses 'dnf group list --available' Available section into sorted list[DnfGroup]."
+    },
     "dnf.DnfDisabledModules": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Parses 'dnf module list --disabled' [x] rows into sorted list[DnfModule]; duplicates and non-flag rows ignored."
     },
     "dnf.DnfEnabledModules": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Parses 'dnf module list --enabled' [e] rows into sorted list[DnfModule]; duplicates and non-flag rows ignored."
+    },
+    "dnf.DnfGroups": {
+      "status": "enabled",
+      "note": "Parses 'dnf group list --installed' Installed section into sorted list[DnfGroup]."
+    },
+    "dnf.DnfInstalledModules": {
+      "status": "enabled",
+      "note": "Parses 'dnf module list --installed' [i] rows into sorted list[DnfModule]."
+    },
+    "dnf.DnfPackages": {
+      "status": "enabled",
+      "note": "Parses 'rpm -qa' queryformat rows into sorted list[DnfPackageInfo] with rpm version ordering."
+    },
+    "dnf.DnfRepoFile": {
+      "status": "enabled",
+      "note": "Raw .repo file text with #reemote-repofile presence marker and shell-quoted path."
+    },
+    "dnf.DnfRepoList": {
+      "status": "enabled",
+      "note": "Parses 'dnf repolist --all' rows into DnfRepoListEntry with optional status."
     },
     "dnf.DnfRepositories": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Parses /etc/yum.repos.d *.repo files into sorted DnfRepository list."
+    },
+    "dnf.DnfUpgradable": {
+      "status": "enabled",
+      "note": "Parses 'dnf check-update' candidate rows joined with installed versions into sorted DnfPackageUpgrade list."
+    },
+    "dnf.RpmGpgKeys": {
+      "status": "enabled",
+      "note": "Parses 'rpm -qa gpg-pubkey' rows into sorted lowercased RpmGpgKey list."
+    },
+    "dnf.RpmPackage": {
+      "status": "enabled",
+      "note": "Reads name/version from an installed package or .rpm file via rpm queryformat; None when absent."
+    },
+    "dnf.RpmProvides": {
+      "status": "enabled",
+      "note": "Resolves capability tuple to providers via marker-framed rpm --whatprovides loop."
     },
     "docker.DockerAuths": {
       "status": "disabled",
@@ -943,25 +983,44 @@
       "status": "enabled",
       "note": "Native reemote-only op leaf: relative path resolution under /etc/cron.d, spool+install/remove descriptors, required user validation and elevation."
     },
+    "dnf.clean": {
+      "status": "enabled",
+      "note": "Stateless dnf clean <what> with repo scoping, valid what kinds and sudo elevation."
+    },
+    "dnf.group": {
+      "status": "enabled",
+      "note": "DnfGroups-driven group install/remove/mark remove with group_package_types validation and elevation."
+    },
     "dnf.key": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to spool-and-install DnfKeyUploadCommand + DnfKeyImportCommand; keyid dedup and removal via rpm -e."
+    },
+    "dnf.makecache": {
+      "status": "enabled",
+      "note": "Stateless dnf -y makecache with repo scoping and elevation."
     },
     "dnf.module": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "switch"
+      ],
+      "note": "DnfEnabledModules/DnfDisabledModules driven module enable/switch/disable; pyinfra switch kwarg is deliberately dropped."
     },
     "dnf.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Presence/version pins, virtual provides, latest upgrades, allow_downgrade, repo scoping, exclude, clean/update_cache/update phases and elevation."
     },
     "dnf.repo": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to spool-and-install DnfRepoUploadCommand + DnfRepoInstallCommand; DnfRepoFile convergence, field validation and removal."
     },
     "dnf.rpm": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "RpmPackage-driven install/remove with package=/version= hint fallback, URL rejection and elevation."
+    },
+    "dnf.update": {
+      "status": "enabled",
+      "note": "Stateless dnf update -y with sudo/su/doas+env elevation."
     },
     "docker.build": {
       "status": "disabled",

@@ -1,0 +1,12 @@
+command: dnf repolist --all
+output:
+  - "repo id        repo name                              status"
+  - "foo            My enabled repo                        disabled"
+  - "bar            Repo                                   enabled"
+fact:
+  - repoid: foo
+    name: My enabled repo
+    status: disabled
+  - repoid: bar
+    name: Repo
+    status: enabled

@@ -1,0 +1,3 @@
+command: dnf group list --installed
+output: []
+fact: []

@@ -1,0 +1,8 @@
+kwargs:
+  repos:
+  - pgdg16
+  - base
+facts: {}
+commands:
+- dnf -y makecache '--disablerepo=*' --enablerepo=pgdg16 --enablerepo=base
+reason: dnf makecache (pgdg16, base)

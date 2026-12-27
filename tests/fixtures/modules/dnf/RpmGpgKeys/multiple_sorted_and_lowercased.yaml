@@ -1,0 +1,20 @@
+command: "rpm -qa gpg-pubkey --queryformat '%{VERSION} %{RELEASE} %{SUMMARY}\n'"
+output:
+  - "DEADBEEF 5f2c1234 gpg(Test Key)"
+  - "cafebabe 60000000 gpg(Other)"
+  - "deadbeef 4e1a0000 gpg(Test Key Old)"
+  - "DEADBEEF 4e1a0000 gpg(Test Key Old)"
+  - "abcdef12 5f00"
+fact:
+  - keyid: abcdef12
+    release: "5f00"
+    summary: ""
+  - keyid: cafebabe
+    release: "60000000"
+    summary: gpg(Other)
+  - keyid: deadbeef
+    release: "4e1a0000"
+    summary: gpg(Test Key Old)
+  - keyid: deadbeef
+    release: 5f2c1234
+    summary: gpg(Test Key)

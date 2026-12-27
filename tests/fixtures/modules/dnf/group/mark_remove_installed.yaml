@@ -1,0 +1,10 @@
+kwargs:
+  group: Development Tools
+  present: false
+  remove_packages: false
+facts:
+  dnf.DnfGroups:
+  - name: Development Tools
+commands:
+- dnf group mark remove -y 'Development Tools'
+reason: dnf group Development Tools installed, will mark removed (packages stay installed)

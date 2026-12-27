@@ -1,0 +1,8 @@
+arg: bash
+command: |-
+  rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -q bash || ! test -e bash || rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -qp bash 2> /dev/null
+output:
+  - "bash 5.1.8-9.el9"
+fact:
+  name: bash
+  version: 5.1.8-9.el9

@@ -1,0 +1,8 @@
+args:
+- somerepo
+facts:
+  dnf.DnfRepoFile path=/etc/yum.repos.d/somerepo.repo: null
+commands: []
+exception:
+  name: ValueError
+  message: dnf.repo requires baseurl when present=True and src is a repository name (there is otherwise nothing to write)

@@ -1,0 +1,7 @@
+args:
+- https://something.rpm
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: "dnf.rpm does not support a URL src (it installs a binary .rpm that must already be on the host); stage it with files.download_url first, got: https://something.rpm"

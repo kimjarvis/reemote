@@ -1,0 +1,20 @@
+args:
+- - cap1
+  - cap2
+kwargs:
+  present: false
+facts:
+  dnf.DnfPackages:
+  - name: pkg
+    versions:
+    - 1.0-1.el9
+  "dnf.RpmProvides capabilities=('cap1', 'cap2')":
+  - capability: cap1
+    name: pkg
+    version: 1.0-1.el9
+  - capability: cap2
+    name: pkg
+    version: 1.0-1.el9
+commands:
+- dnf remove -y pkg
+reason: 1 package(s) to remove

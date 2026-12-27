@@ -1,0 +1,14 @@
+elevated: true
+args:
+- "io:KEYDATA"
+kwargs:
+  _sudo: true
+facts: {}
+commands:
+- command_type: DnfKeyUploadCommand
+  src:
+    stream: StringIO
+    content: KEYDATA
+  dest: /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2/key.gpg
+- sudo sh -c 'rpm --import /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2/key.gpg && rm -rf /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2'
+reason: import GPG key from <stream>

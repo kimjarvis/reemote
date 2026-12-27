@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  what: metadata
+  repos:
+  - datadog
+  _sudo: true
+facts: {}
+commands:
+- sudo dnf clean metadata '--disablerepo=*' --enablerepo=datadog
+reason: dnf clean metadata (datadog)

@@ -1,0 +1,19 @@
+args:
+- somerepo
+kwargs:
+  baseurl: http://baseurl
+  priority: "20"
+facts:
+  dnf.DnfRepoFile path=/etc/yum.repos.d/somerepo.repo: null
+commands:
+- command_type: DnfRepoUploadCommand
+  content: |
+    [somerepo]
+    name=somerepo
+    baseurl=http://baseurl
+    enabled=1
+    gpgcheck=1
+    priority=20
+  dest: /tmp/reemote-dnf-repo-9cec24ccb8fe8337/repo
+- sh -c 'mkdir -p /etc/yum.repos.d && cp /tmp/reemote-dnf-repo-9cec24ccb8fe8337/repo /etc/yum.repos.d/somerepo.repo && chmod 0644 /etc/yum.repos.d/somerepo.repo && rm -rf /tmp/reemote-dnf-repo-9cec24ccb8fe8337'
+reason: repo file /etc/yum.repos.d/somerepo.repo missing or differs from the desired content

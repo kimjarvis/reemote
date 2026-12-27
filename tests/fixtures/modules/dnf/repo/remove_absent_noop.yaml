@@ -1,0 +1,8 @@
+args:
+- somerepo
+kwargs:
+  present: false
+facts:
+  dnf.DnfRepoFile path=/etc/yum.repos.d/somerepo.repo: null
+commands: []
+reason: repo file already absent (/etc/yum.repos.d/somerepo.repo)

@@ -1,0 +1,8 @@
+kwargs:
+  update: true
+  clean: true
+facts: {}
+commands:
+- dnf clean all
+- dnf update -y
+reason: dnf clean; dnf update

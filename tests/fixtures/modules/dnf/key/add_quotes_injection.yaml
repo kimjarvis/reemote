@@ -1,0 +1,7 @@
+args:
+- "https://example.com/key; rm -rf /"
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: "dnf.key does not support a filename/URL src (reemote takes IO streams, not controller-side file locations); pass the key content as an IO-like object, got: 'https://example.com/key; rm -rf /'"

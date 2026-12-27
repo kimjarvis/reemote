@@ -1,0 +1,4 @@
+facts: {}
+commands:
+- dnf clean all
+reason: dnf clean all

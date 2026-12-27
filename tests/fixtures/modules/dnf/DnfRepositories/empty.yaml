@@ -1,0 +1,5 @@
+command: 'for f in /etc/dnf.conf /etc/dnf.repos.d/*.repo /etc/yum.repos.d/*.repo; do [ -f "$f" ] && { printf "#reemote-filename: %s\n" "$f"; cat "$f"; }; done || true'
+output:
+  - ""
+  - "   "
+fact: []

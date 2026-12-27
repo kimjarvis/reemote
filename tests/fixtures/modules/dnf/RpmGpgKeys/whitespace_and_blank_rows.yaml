@@ -1,0 +1,14 @@
+command: "rpm -qa gpg-pubkey --queryformat '%{VERSION} %{RELEASE} %{SUMMARY}\n'"
+output:
+  - "060A6254 572bde81 gpg(Docker Release (CE rpm) <docker@docker.com>)"
+  - ""
+  - "4172a230 53a0b1c2 gpg(Datadog, Inc. (Datadog RPM key) <package@datadoghq.com>)"
+  - "4172a230 53a0b1c2 gpg(Datadog, Inc. (Datadog RPM key) <package@datadoghq.com>)"
+  - "  060a6254 572bde81 gpg(Docker Release (CE rpm) <docker@docker.com>)  "
+fact:
+  - keyid: 060a6254
+    release: 572bde81
+    summary: gpg(Docker Release (CE rpm) <docker@docker.com>)
+  - keyid: 4172a230
+    release: 53a0b1c2
+    summary: gpg(Datadog, Inc. (Datadog RPM key) <package@datadoghq.com>)

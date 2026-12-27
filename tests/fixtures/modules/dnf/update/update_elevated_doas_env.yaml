@@ -1,0 +1,9 @@
+elevated: true
+kwargs:
+  _doas: true
+  _env:
+    LC_ALL: C
+facts: {}
+commands:
+- doas -n env LC_ALL=C dnf update -y
+reason: dnf update

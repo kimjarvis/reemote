@@ -1,0 +1,14 @@
+args:
+- - clamav-update=1.5.*
+facts:
+  dnf.DnfPackages:
+  - name: clamav-freshclam
+    versions:
+    - 1.4.3-1.el9
+  "dnf.RpmProvides capabilities=('clamav-update',)":
+  - capability: clamav-update
+    name: clamav-freshclam
+    version: 1.4.3-1.el9
+commands:
+- dnf install -y 'clamav-update-1.5.*'
+reason: 1 package(s) to install

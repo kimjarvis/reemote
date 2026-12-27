@@ -1,0 +1,9 @@
+arg:
+  capabilities:
+    - ghost-cap
+command: |-
+  for capability in ghost-cap; do printf "#reemote-capability: %s\n" "$capability"; rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -q --whatprovides "$capability" 2> /dev/null; done || true
+output:
+  - "#reemote-capability: ghost-cap"
+  - ""
+fact: []

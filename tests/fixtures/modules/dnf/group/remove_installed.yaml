@@ -1,0 +1,9 @@
+kwargs:
+  group: Development Tools
+  present: false
+facts:
+  dnf.DnfGroups:
+  - name: Development Tools
+commands:
+- dnf group remove -y 'Development Tools'
+reason: dnf group Development Tools installed, will remove

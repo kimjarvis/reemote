@@ -1,0 +1,8 @@
+kwargs:
+  module: "my mod"
+  enabled: false
+facts:
+  dnf.DnfDisabledModules: []
+commands:
+- dnf module disable -y 'my mod'
+reason: dnf module my mod not disabled, will disable

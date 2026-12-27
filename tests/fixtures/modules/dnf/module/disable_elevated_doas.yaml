@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _doas: true
+  module: ruby
+  enabled: false
+facts:
+  dnf.DnfDisabledModules: []
+commands:
+- doas -n dnf module disable -y ruby
+reason: dnf module ruby not disabled, will disable

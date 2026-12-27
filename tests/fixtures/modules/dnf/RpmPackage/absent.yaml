@@ -1,0 +1,6 @@
+arg: nope
+command: |-
+  rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -q nope || ! test -e nope || rpm --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n' -qp nope 2> /dev/null
+output:
+  - "error: package nope is not installed"
+fact: null

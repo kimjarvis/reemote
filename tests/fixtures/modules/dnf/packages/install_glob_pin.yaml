@@ -1,0 +1,8 @@
+args:
+- - nodejs=16.*
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('nodejs',)": []
+commands:
+- dnf install -y 'nodejs-16.*'
+reason: 1 package(s) to install

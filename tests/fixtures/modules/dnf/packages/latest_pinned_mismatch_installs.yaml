@@ -1,0 +1,13 @@
+args:
+- - nginx=1.23.0
+kwargs:
+  latest: true
+facts:
+  dnf.DnfPackages:
+  - name: nginx
+    versions:
+    - 1.24.0-1.el9
+  "dnf.RpmProvides capabilities=('nginx',)": []
+commands:
+- dnf install -y nginx-1.23.0
+reason: 1 package(s) to install

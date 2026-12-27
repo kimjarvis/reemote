@@ -1,0 +1,12 @@
+args:
+- nginx
+kwargs:
+  exclude:
+  - a
+  - b
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('nginx',)": []
+commands:
+- dnf install -y --exclude=a --exclude=b nginx
+reason: 1 package(s) to install

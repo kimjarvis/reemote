@@ -1,0 +1,13 @@
+elevated: true
+args:
+- something.rpm
+kwargs:
+  _sudo: true
+facts:
+  dnf.RpmPackage package=something.rpm:
+    name: something
+    version: abc
+  dnf.RpmPackage package=something: null
+commands:
+- sudo rpm -i something.rpm
+reason: rpm something.rpm not installed, will install

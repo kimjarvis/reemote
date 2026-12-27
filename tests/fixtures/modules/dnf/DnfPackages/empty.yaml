@@ -1,0 +1,3 @@
+command: "rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'"
+output: []
+fact: []

@@ -1,0 +1,16 @@
+command: dnf repolist --all
+output:
+  - "repo id        repo name                              status"
+  - "baseos         BaseOS                                 enabled"
+  - "appstream      AppStream                              enabled"
+  - "crb            CodeReady Linux Builder                disabled"
+fact:
+  - repoid: baseos
+    name: BaseOS
+    status: enabled
+  - repoid: appstream
+    name: AppStream
+    status: enabled
+  - repoid: crb
+    name: CodeReady Linux Builder
+    status: disabled

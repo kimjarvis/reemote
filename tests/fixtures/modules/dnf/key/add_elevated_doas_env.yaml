@@ -1,0 +1,16 @@
+elevated: true
+args:
+- "io:KEYDATA"
+kwargs:
+  _doas: true
+  _env:
+    K: V
+facts: {}
+commands:
+- command_type: DnfKeyUploadCommand
+  src:
+    stream: StringIO
+    content: KEYDATA
+  dest: /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2/key.gpg
+- doas -n env K=V sh -c 'rpm --import /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2/key.gpg && rm -rf /tmp/reemote-dnf-key-1ded2fb6ffd2b7f2'
+reason: import GPG key from <stream>

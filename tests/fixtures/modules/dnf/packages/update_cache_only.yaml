@@ -1,0 +1,6 @@
+kwargs:
+  update_cache: true
+facts: {}
+commands:
+- dnf -y makecache
+reason: dnf makecache

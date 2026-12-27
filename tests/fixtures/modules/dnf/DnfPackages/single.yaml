@@ -1,0 +1,7 @@
+command: "rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'"
+output:
+  - "bash 5.1.8-9.el9"
+fact:
+  - name: bash
+    versions:
+      - 5.1.8-9.el9

@@ -1,0 +1,9 @@
+kwargs:
+  module: ruby
+  enabled: false
+facts:
+  dnf.DnfDisabledModules:
+  - name: ruby
+    stream: "3.1"
+commands: []
+reason: dnf module ruby is already disabled

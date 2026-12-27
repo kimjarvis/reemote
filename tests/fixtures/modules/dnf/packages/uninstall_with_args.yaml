@@ -1,0 +1,13 @@
+args:
+- - git
+kwargs:
+  present: false
+  extra_uninstall_args: --force
+facts:
+  dnf.DnfPackages:
+  - name: git
+    versions:
+    - 2.43.5-2.el9
+commands:
+- dnf remove -y --force git
+reason: 1 package(s) to remove

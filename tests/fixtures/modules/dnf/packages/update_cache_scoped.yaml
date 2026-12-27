@@ -1,0 +1,12 @@
+kwargs:
+  update_cache: true
+  repos:
+  - pgdg16
+  disable_repos:
+  - appstream
+  enable_repos:
+  - updates
+facts: {}
+commands:
+- dnf -y makecache '--disablerepo=*' --enablerepo=pgdg16 --disablerepo=appstream --enablerepo=updates
+reason: dnf makecache

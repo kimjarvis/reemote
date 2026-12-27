@@ -1,0 +1,13 @@
+args:
+- "nginx;touch /tmp/pwned=1.23.0-1.el9"
+kwargs:
+  allow_downgrade: true
+facts:
+  dnf.DnfPackages:
+  - name: "nginx;touch /tmp/pwned"
+    versions:
+    - 1.24.0-1.el9
+  "dnf.RpmProvides capabilities=('nginx;touch /tmp/pwned',)": []
+commands:
+- dnf downgrade -y --allowerasing 'nginx;touch /tmp/pwned-1.23.0-1.el9'
+reason: 1 package(s) to downgrade

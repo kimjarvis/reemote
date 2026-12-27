@@ -1,0 +1,8 @@
+kwargs:
+  module: ruby
+  enabled: false
+facts:
+  dnf.DnfDisabledModules: []
+commands:
+- dnf module disable -y ruby
+reason: dnf module ruby not disabled, will disable

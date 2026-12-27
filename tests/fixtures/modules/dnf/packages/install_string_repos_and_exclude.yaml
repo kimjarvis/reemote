@@ -1,0 +1,11 @@
+args:
+- nginx
+kwargs:
+  repos: datadog
+  exclude: python-unversioned-command
+facts:
+  dnf.DnfPackages: []
+  "dnf.RpmProvides capabilities=('nginx',)": []
+commands:
+- dnf install -y '--disablerepo=*' --enablerepo=datadog --exclude=python-unversioned-command nginx
+reason: 1 package(s) to install

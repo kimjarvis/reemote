@@ -1,0 +1,11 @@
+args:
+- something.rpm
+kwargs:
+  present: false
+facts:
+  dnf.RpmPackage package=something.rpm:
+    name: something
+    version: "1.1"
+  dnf.RpmPackage package=something: null
+commands: []
+reason: rpm something.rpm is not installed

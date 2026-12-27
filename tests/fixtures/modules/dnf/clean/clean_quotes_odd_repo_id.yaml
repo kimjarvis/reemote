@@ -1,0 +1,8 @@
+kwargs:
+  what: metadata
+  repos:
+  - odd repo
+facts: {}
+commands:
+- dnf clean metadata '--disablerepo=*' '--enablerepo=odd repo'
+reason: dnf clean metadata (odd repo)

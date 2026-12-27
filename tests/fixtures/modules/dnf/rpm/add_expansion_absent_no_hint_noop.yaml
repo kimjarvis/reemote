@@ -1,0 +1,6 @@
+args:
+- /tmp/missing.rpm
+facts:
+  dnf.RpmPackage package=/tmp/missing.rpm: null
+commands: []
+reason: rpm /tmp/missing.rpm is absent and no package= given, nothing to do

@@ -1,0 +1,13 @@
+args:
+- - vim
+facts:
+  dnf.DnfPackages:
+  - name: vim-enhanced
+    versions:
+    - 9.1.083-1.el9
+  "dnf.RpmProvides capabilities=('vim',)":
+  - capability: vim
+    name: vim-enhanced
+    version: 9.1.083-1.el9
+commands: []
+reason: all packages present

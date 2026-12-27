@@ -1,0 +1,11 @@
+args:
+- flatpak
+kwargs:
+  allowerasing: true
+facts:
+  dnf.DnfPackages:
+  - name: flatpak
+    versions:
+    - 1.12.9
+commands: []
+reason: all packages present
