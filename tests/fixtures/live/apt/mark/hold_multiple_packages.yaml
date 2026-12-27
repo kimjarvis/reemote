@@ -1,0 +1,43 @@
+description: >-
+  apt.mark holds two installed packages as a tuple, reporting two packages to
+  hold and converging on pass 2; teardown unholds both.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+timeout: 60
+notes: Uses bash and coreutils, both base-image packages.
+setup:
+  - op: apt.mark
+    sudo: true
+    timeout: 60
+    kwargs:
+      packages: [bash, coreutils]
+      held: false
+kwargs:
+  packages: [bash, coreutils]
+  held: true
+expect:
+  changed: true
+  reason: "2 package(s) to hold"
+  facts:
+    - fact: apt.AptHeldPackages
+      contains:
+        - name: bash
+          versions: []
+        - name: coreutils
+          versions: []
+  shell:
+    - cmd: "apt-mark showhold | grep -qx bash"
+      sudo: false
+      exit_status: 0
+    - cmd: "apt-mark showhold | grep -qx coreutils"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.mark
+    sudo: true
+    timeout: 60
+    kwargs:
+      packages: [bash, coreutils]
+      held: false

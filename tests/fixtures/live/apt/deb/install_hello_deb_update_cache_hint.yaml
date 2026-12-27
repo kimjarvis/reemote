@@ -1,0 +1,40 @@
+description: >-
+  apt.deb installs a staged hello .deb with a package hint and update_cache,
+  reporting the install and refreshing the index; teardown removes the package.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+notes: >-
+  Stages the zero-dependency hello .deb in ${RUN_DIR} in setup; update_cache
+  runs apt-get update after the install.
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false
+  - shell: "cd '${RUN_DIR}' && apt-get download hello && mv hello_*.deb hello.deb"
+    timeout: 120
+kwargs:
+  src: "${RUN_DIR}/hello.deb"
+  package: hello
+  update_cache: true
+expect:
+  changed: true
+  shell:
+    - cmd: "dpkg -s hello >/dev/null"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false
+  - shell: "rm -f '${RUN_DIR}/hello.deb'"
+    timeout: 30

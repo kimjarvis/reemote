@@ -30,14 +30,9 @@ target your machines.
 lists with the bare ``apt-get update`` -- no non-interactive wrapper, since
 ``update`` asks no questions. By default it is **non-idempotent**: it reads
 no fact and always reports a change, exactly like the stateless
-``update=True`` prefix of ``apt.packages``. The script therefore yields the
-always-update request first, then a second request with
-``cache_valid_time=300``: in the apply phase the first update touches
-``/var/lib/apt/periodic/update-success-stamp`` and the second sees a fresh
-stamp and skips with no change, while in the prepare phase both requests
-compare against the pre-deployment stamp. ``wait_for_lock=True`` (or an
-int) makes apt wait for its lock instead of failing instantly, useful when
-unattended-upgrades may hold it right after boot.
+``update=True`` prefix of ``apt.packages``. That default refresh is covered
+by the live fixtures, so this example yields only the remaining,
+live-uncovered form: a request with ``cache_valid_time=300``.
 
 ``cache_valid_time`` (Ansible's ``apt`` module option of the same name) gates
 that yield on the in-namespace ``AptUpdateStamp`` fact -- the mtime of
@@ -46,20 +41,21 @@ itself touches on success (the operation never yields a separate
 ``touch``). When ``cache_valid_time > 0`` and the stamp is at most that many
 seconds old, the operation returns with reason ``apt update skipped, cache
 is fresh`` and no change is reported, making it idempotent within that
-window. The age is compared against the *controller's* UTC clock (Ansible's
-shape -- a fact read of the target's clock would double the gather for a
-gate that is only ever approximate); a missing or unreadable stamp counts
-as stale, so the update still runs; ``cache_valid_time=0`` (the default)
-keeps the always-update behaviour. This is the reversal of the earlier
+window; when the stamp is stale it refreshes the lists as above. The age is
+compared against the *controller's* UTC clock (Ansible's shape -- a fact read
+of the target's clock would double the gather for a gate that is only ever
+approximate); a missing or unreadable stamp counts as stale, so the update
+still runs; ``cache_valid_time=0`` (the default) keeps the always-update
+behaviour. This is the reversal of the earlier
 "the baseline's ``cache_time`` is deliberately dropped" decision -- with
 ``AptUpdateStamp`` in-namespace, the Ansible-shaped parameter is expressible
 without breaking the namespaces' zero-cross-module-import invariant (the
 baseline reads the stamp through its ``files.File``/``server.Date`` pair).
 The baseline's ``cache_time`` keyword is still absorbed by ``**kwargs``
 with no effect -- the first-class spelling is ``cache_valid_time``,
-matching Ansible. The example's first request keeps the default
-(always update); its second sets ``cache_valid_time=300`` to demonstrate
-the freshness skip.
+matching Ansible. ``wait_for_lock=True`` (or an int) makes apt wait for its
+lock instead of failing instantly, useful when unattended-upgrades may hold
+it right after boot.
 
 Refreshing the lists writes to the root-owned ``/var/lib/apt`` state, so
 the request is flagged ``sudo=True`` and the driver elevates its command.
@@ -129,30 +125,19 @@ def is_ubuntu(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Update once unconditionally, then again behind the freshness gate.
+    """Yield the freshness-gated update form.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    The first request keeps the default ``cache_valid_time=0`` and always
-    reports a change, exercising the stateless update path. The second reads
-    the ``AptUpdateStamp`` fact through ``cache_valid_time=300``: in the
-    apply phase the first update has just touched the stamp, so the second
-    skips with no change; in the prepare phase both requests compare against
-    the pre-deployment stamp.
-
-    Refreshing the lists writes to the root-owned /var/lib/apt state, so both
-    requests are flagged ``sudo=True`` and the driver elevates their commands
-    over SSH.
+    The request reads the ``AptUpdateStamp`` fact through
+    ``cache_valid_time=300``: when the stamp is at most 300 seconds old the
+    operation skips with no change, and when the stamp is stale (or
+    missing) it refreshes the lists under ``sudo=True``, which the driver
+    elevates over SSH.
     """
     yield op(
         apt.update,
-        name="Update apt repositories",
-        sudo=True,
-        when=is_ubuntu,
-    )
-    yield op(
-        apt.update,
-        name="Update apt repositories again (freshness gate, no-op)",
+        name="Update apt repositories (freshness gate)",
         cache_valid_time=300,
         sudo=True,
         when=is_ubuntu,
@@ -170,11 +155,11 @@ async def main(argv: list[str] | None = None) -> None:
         print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # --dry: prepare phase only. The first request plans a change without
-        # reading a fact; the second reads ``AptUpdateStamp`` to decide
-        # freshness. No command that mutates a host is sent. A request the
-        # ``when`` guard rejects is planned as [skipped: when guard is_ubuntu]
-        # without materializing it.
+        # --dry: prepare phase only. The request reads ``AptUpdateStamp`` to
+        # decide freshness: a stale stamp plans an ``apt-get update`` change,
+        # a fresh stamp plans a skip. No command that mutates a host is sent.
+        # A request the ``when`` guard rejects is planned as [skipped: when
+        # guard is_ubuntu] without materializing it.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

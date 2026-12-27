@@ -33,7 +33,59 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "apt.AptAutocleanPending": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.AptAutoremovable": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.AptBrokenDependencies": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apt.AptBrokenPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apt.AptHeldPackages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.AptKeys": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "apt.AptPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apt.AptPolicy": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apt.AptSources": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apt.AptSourcesFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apt.AptUpdateStamp": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.AptUpgradable": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apt.DebPackage": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "apt.SimulateOperationWillChange": {
       "status": "enabled",
       "tier": "isolated"
     },
@@ -440,6 +492,10 @@
       "tier": "system-wide"
     },
     "apt.sources_file": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "apt.update": {
       "status": "enabled",
       "tier": "system-wide"
     },

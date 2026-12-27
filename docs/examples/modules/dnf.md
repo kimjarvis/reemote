@@ -78,7 +78,7 @@ reemote's `dnf.rpm` installs a binary `.rpm` that must already be on the host,
 so a URL `src` raises `ValueError` (stage a URL with `files.download_url`, which
 fetches control-side and installs a binary body intact since #23). The
 example therefore stages the file itself first: a demo-side `curl` one-liner (a
-raw `StringCommand`, the same pattern as `apt_deb.py`'s `download_deb`)
+raw `StringCommand`)
 downloads `sl` — the small steam-locomotive `ls` joke, whose only library
 dependency `ncurses-libs` is part of the RedHat base — onto the host before
 `dnf.rpm` reads it. What it downloads is keyed by the host's Enterprise Linux

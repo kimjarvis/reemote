@@ -256,31 +256,6 @@ SNAPSHOT_ARGS = {
         "examples/modules/apk/apk_virtual.py",
         "build_cleanup",
     ): lambda name: {name: frozenset()},
-    # The apt package deploy and cleanup close over the pre-run AptPackages
-    # snapshot of baseline names already installed; an empty pre-existing set
-    # makes both factories build every request.
-    (
-        "examples/modules/apt/apt_packages.py",
-        "make_deploy",
-    ): lambda name: {name: frozenset()},
-    (
-        "examples/modules/apt/apt_packages.py",
-        "build_cleanup",
-    ): lambda name: {name: frozenset()},
-    # The apt mark deploy closes over the pre-run AptHeldPackages snapshot of
-    # critical names already held; an empty pre-existing set makes it hold and
-    # release every critical package.
-    (
-        "examples/modules/apt/apt_mark.py",
-        "make_deploy",
-    ): lambda name: {name: frozenset()},
-    # The apt deb cleanup closes over whether bat was installed before the run;
-    # False (absent) makes it build the uninstall request and the staged file
-    # removal.
-    (
-        "examples/modules/apt/apt_deb.py",
-        "build_cleanup",
-    ): lambda name: {name: False},
     # The SELinux kernel example snapshots one consistent Boolean per host; True
     # makes both its flip-and-no-op demo and its restore pass build requests.
     (

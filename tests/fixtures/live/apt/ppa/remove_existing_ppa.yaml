@@ -1,0 +1,65 @@
+description: >-
+  apt.ppa removes a PPA staged in setup, reporting the removal and converging
+  on pass 2; teardown removes any leftover sources file.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+notes: >-
+  Setup adds the deadsnakes PPA and the scenario removes it; both directions
+  contact Launchpad through apt-add-repository. Setup installs
+  software-properties-common only when absent and teardown removes it again if
+  setup installed it.
+setup:
+  - shell: >-
+      sh -c 'if dpkg -s software-properties-common >/dev/null 2>&1;
+      then echo present; else echo absent; fi' > '${RUN_DIR}/ppa_sppc'
+    sudo: true
+    timeout: 30
+  - shell: >-
+      sh -c 'if [ "$(cat "${RUN_DIR}/ppa_sppc")" = absent ]; then
+      DEBIAN_FRONTEND=noninteractive apt-get update -qq &&
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq
+      software-properties-common; fi'
+    sudo: true
+    timeout: 300
+  - shell: "sh -c 'rm -f /etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-*.sources'"
+    sudo: true
+    timeout: 60
+  - op: apt.ppa
+    sudo: true
+    timeout: 300
+    kwargs:
+      src: "ppa:deadsnakes/ppa"
+kwargs:
+  src: "ppa:deadsnakes/ppa"
+  present: false
+expect:
+  changed: true
+  reason: "ppa ppa:deadsnakes/ppa will be removed"
+  shell:
+    - cmd: "sh -c '! ls /etc/apt/sources.list.d | grep -q \"^deadsnakes-ubuntu-ppa-\"'"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.ppa
+    sudo: true
+    timeout: 300
+    kwargs:
+      src: "ppa:deadsnakes/ppa"
+      present: false
+  - shell: "sh -c 'rm -f /etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-*.sources'"
+    sudo: true
+    timeout: 60
+  - shell: >-
+      sh -c 'if [ "$(cat "${RUN_DIR}/ppa_sppc")" = absent ] &&
+      dpkg -s software-properties-common >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq --auto-remove
+      software-properties-common; fi'
+    sudo: true
+    timeout: 300
+  - shell: "rm -f '${RUN_DIR}/ppa_sppc'"
+    sudo: true
+    timeout: 30

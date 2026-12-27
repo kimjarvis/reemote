@@ -1,0 +1,20 @@
+description: >-
+  apt.AptSourcesFile returns the exact raw content of an existing file staged
+  inside ${RUN_DIR}.
+tier: isolated
+families: [Ubuntu]
+setup:
+  - shell: "printf 'Types: deb\nURIs: https://example.invalid/apt\nSuites: stable\n' > '${RUN_DIR}/reemote-live.sources'"
+    timeout: 30
+arg: ["${RUN_DIR}/reemote-live.sources"]
+expect:
+  fact: |
+    Types: deb
+    URIs: https://example.invalid/apt
+    Suites: stable
+  shell:
+    - cmd: "test -s '${RUN_DIR}/reemote-live.sources'"
+      exit_status: 0
+teardown:
+  - shell: "rm -f '${RUN_DIR}/reemote-live.sources'"
+    timeout: 30

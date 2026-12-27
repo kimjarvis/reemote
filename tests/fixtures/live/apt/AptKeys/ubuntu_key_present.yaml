@@ -1,0 +1,10 @@
+description: >-
+  apt.AptKeys reports the Ubuntu archive key from the host's trusted keyring.
+tier: isolated
+families: [Ubuntu]
+expect:
+  contains:
+    - id: D94AA3F0EFE21092
+  shell:
+    - cmd: "sh -c 'gpg --batch --no-default-keyring --keyring /etc/apt/trusted.gpg.d/ubuntu-keyring-2012-cdimage.gpg --with-colons --list-keys 2>/dev/null | grep -q \"^pub:\"'"
+      exit_status: 0

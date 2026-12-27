@@ -1,0 +1,26 @@
+description: >-
+  apt.autoclean deletes an obsolete cached archive staged in setup, reporting
+  the removal and converging on pass 2; teardown removes the staged file.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+timeout: 120
+notes: >-
+  Setup creates a zero-byte bogus .deb in /var/cache/apt/archives that autoclean
+  flags as obsolete without touching any real cached package.
+setup:
+  - shell: "touch /var/cache/apt/archives/reemote-live-obsolete_0.0.1_all.deb"
+    sudo: true
+    timeout: 60
+expect:
+  changed: true
+  reason: "obsolete cached apt packages will be removed"
+  shell:
+    - cmd: "test ! -e /var/cache/apt/archives/reemote-live-obsolete_0.0.1_all.deb"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - shell: "rm -f /var/cache/apt/archives/reemote-live-obsolete_0.0.1_all.deb"
+    sudo: true
+    timeout: 60

@@ -1,0 +1,15 @@
+description: >-
+  apt.SimulateOperationWillChange parses the all-zero summary line of a
+  simulated upgrade on a converged host.
+tier: isolated
+families: [Ubuntu]
+arg: ["upgrade"]
+expect:
+  fact:
+    upgraded: 0
+    newly_installed: 0
+    removed: 0
+    not_upgraded: 0
+  shell:
+    - cmd: "sh -c 'LC_ALL=C apt-get --dry-run upgrade 2>/dev/null | grep -q \"^0 upgraded, 0 newly installed, 0 to remove\"'"
+      exit_status: 0

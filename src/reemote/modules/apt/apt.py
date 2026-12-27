@@ -323,9 +323,6 @@ class AptAutoremovable:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_apt_autoremovable.py``.
     """
 
     # A reemote original: the baseline ships no ``apt.AptAutoremovable``
@@ -502,9 +499,6 @@ class AptHeldPackages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_apt_held_packages.py``.
     """
 
     # A reemote original: the baseline ships no ``apt.AptHeldPackages``
@@ -705,9 +699,6 @@ class AptKeys:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_apt_keys.py``.
     """
 
     # Mirrors the baseline's ``apt.AptKeys``: two ``find`` sweeps list every
@@ -865,9 +856,6 @@ class AptPackages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_apt_packages.py``.
     """
 
     # Mirrors the baseline's ``apt.AptPackages``: ``apt list --installed`` rows
@@ -1016,9 +1004,6 @@ class AptPolicy:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_apt_policy.py``.
     """
 
     # A reemote original: the baseline ships no ``apt.AptPolicy`` counterpart.
@@ -1220,9 +1205,6 @@ class AptSources:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_apt_sources.py``.
     """
 
     # Mirrors the baseline's ``apt.AptSources``: the shell cats
@@ -1482,9 +1464,6 @@ class AptSourcesFile:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_sources_file.py``.
     """
 
     # The path-generic raw-content fact of this namespace (the
@@ -1554,9 +1533,6 @@ class AptUpdateStamp:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_apt_update_stamp.py``.
     """
 
     # The stamp ``apt-get update`` touches on success and the freshness gate
@@ -1680,9 +1656,6 @@ class AptUpgradable:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_apt_upgradable.py``.
     """
 
     # A reemote original: the baseline ships no ``apt.AptUpgradable``
@@ -1814,9 +1787,6 @@ class DebPackage:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_deb.py``.
     """
 
     # Mirrors the baseline's ``deb.DebPackage``: given a ``.deb`` file *path* or a
@@ -1951,9 +1921,6 @@ class SimulateOperationWillChange:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apt/apt_simulate_operation_will_change.py``.
     """
 
     # Mirrors the baseline's ``apt.SimulateOperationWillChange``: given an
@@ -2210,8 +2177,6 @@ async def deb(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_deb.py``.
     """
 
     # baseline ``apt.deb`` parity.
@@ -2496,8 +2461,6 @@ async def auto_remove(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_auto_remove.py``.
     """
 
     # A reemote original: the baseline only offers autoremove as the
@@ -2607,8 +2570,6 @@ async def autoclean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         # Remove only obsolete cached .deb files
         yield op(apt.autoclean, name="Clear obsolete apt package cache", sudo=True)
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_autoclean.py``.
     """
 
     # Like Ansible, gate autoclean on the simulation's ``Del`` rows rather
@@ -2662,8 +2623,6 @@ async def fix_broken(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_fix_broken.py``.
     """
 
     broken = await ctx.facts.get(AptBrokenPackages)
@@ -3037,8 +2996,6 @@ async def key(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_key.py``.
     """
 
     # baseline ``apt.key`` parity, install half only.
@@ -3215,8 +3172,6 @@ async def mark(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_mark.py``.
     """
 
     # A reemote original: the baseline ships no operation managing package hold
@@ -3527,8 +3482,6 @@ async def packages(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_packages.py``.
     """
 
     # baseline ``apt.packages`` parity.
@@ -3999,8 +3952,6 @@ async def ppa(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_ppa.py``.
     """
 
     # baseline ``apt.ppa`` parity.
@@ -4320,8 +4271,6 @@ async def repo(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_repo.py``.
     """
 
     # baseline ``apt.repo`` parity, spool-and-install write family.
@@ -4735,8 +4684,6 @@ async def sources_file(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_sources_file.py``.
     """
 
     # baseline ``apt.sources_file`` parity.

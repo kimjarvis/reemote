@@ -1,0 +1,28 @@
+description: >-
+  apt.AptHeldPackages lists bash after setup holds it with apt.mark; teardown
+  unholds it.
+tier: system-wide
+families: [Ubuntu]
+timeout: 60
+setup:
+  - op: apt.mark
+    sudo: true
+    timeout: 60
+    kwargs:
+      packages: [bash]
+      held: true
+expect:
+  contains:
+    - name: bash
+      versions: []
+  shell:
+    - cmd: "apt-mark showhold | grep -qx bash"
+      sudo: false
+      exit_status: 0
+teardown:
+  - op: apt.mark
+    sudo: true
+    timeout: 60
+    kwargs:
+      packages: [bash]
+      held: false

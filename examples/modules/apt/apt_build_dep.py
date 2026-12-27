@@ -22,9 +22,8 @@ fact cache, so it plans nothing -- not even the refresh, which an
 ``apt.sources_file`` appends only on a real change. The gate itself is
 ``AptSources`` matching a repository wherever it is configured, so a host that
 already carries that exact ``deb-src`` entry is a no-op too. The final request
-then removes the file again (with another refresh), the self-restoring shape
-``apt_sources_file.py`` uses, so the shared demo host keeps exactly the apt
-sources it was swept with.
+then removes the file again (with another refresh), so the shared demo host
+keeps exactly the apt sources it was swept with.
 
 The deploy yields the build-dep request twice. The prepare phase plans both as
 changes, while the apply phase installs on the first and reports the second as

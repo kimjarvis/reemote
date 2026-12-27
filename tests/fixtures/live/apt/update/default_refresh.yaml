@@ -1,0 +1,19 @@
+description: >-
+  apt.update with default arguments refreshes the package index and reports a
+  change; the operation is stateless so pass 2 also refreshes.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+notes: >-
+  apt.update without cache_valid_time is stateless and always yields apt-get
+  update, so pass 2 reports changed and refreshes again.
+expect:
+  changed: true
+  reason: "apt update"
+  shell:
+    - cmd: "sh -c 'ls /var/lib/apt/lists | grep -q InRelease'"
+      sudo: false
+      exit_status: 0
+idempotence: false

@@ -1,0 +1,11 @@
+description: >-
+  apt.AptSourcesFile returns None for a path that does not exist.
+tier: isolated
+families: [Ubuntu]
+arg: ["${RUN_DIR}/missing.sources"]
+expect:
+  fact: null
+  allow_none: true
+  shell:
+    - cmd: "test ! -e '${RUN_DIR}/missing.sources'"
+      exit_status: 0

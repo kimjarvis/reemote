@@ -1,0 +1,62 @@
+description: >-
+  apt.sources_file writes a temporary deb822 sources file whose signed_by URL is
+  fetched control-side and installed as a repo-named armored keyring,
+  converging on pass 2; teardown removes both files.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 120
+notes: >-
+  Uses a temporary filename; the Docker GPG URL is fetched control-side and the
+  sources URI is never refreshed (no update_cache), so the host index is not
+  touched.
+setup:
+  - shell: "rm -f /etc/apt/sources.list.d/reemote-live-signed.sources /etc/apt/keyrings/reemote-live-signed.asc"
+    sudo: true
+    timeout: 60
+kwargs:
+  filename: reemote-live-signed
+  types: deb
+  uris: https://download.docker.com/linux/ubuntu
+  suites: noble
+  components: [stable]
+  architectures: [amd64]
+  signed_by: https://download.docker.com/linux/ubuntu/gpg
+expect:
+  changed: true
+  reason: 'signing key from https://download.docker.com/linux/ubuntu/gpg will be installed at "/etc/apt/keyrings/reemote-live-signed.asc"; apt sources file "/etc/apt/sources.list.d/reemote-live-signed.sources" missing or outdated, will be written'
+  facts:
+    - fact: apt.AptSourcesFile
+      arg: ["/etc/apt/sources.list.d/reemote-live-signed.sources"]
+      equals: |
+        Types: deb
+        URIs: https://download.docker.com/linux/ubuntu
+        Suites: noble
+        Components: stable
+        Architectures: amd64
+        Signed-By: /etc/apt/keyrings/reemote-live-signed.asc
+  shell:
+    - cmd: "test -f /etc/apt/keyrings/reemote-live-signed.asc"
+      sudo: false
+      exit_status: 0
+    - cmd: "grep -q 'BEGIN PGP PUBLIC KEY BLOCK' /etc/apt/keyrings/reemote-live-signed.asc"
+      sudo: false
+      exit_status: 0
+    - cmd: 'test "$(stat -c %a /etc/apt/keyrings/reemote-live-signed.asc)" = "644"'
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.sources_file
+    sudo: true
+    timeout: 60
+    kwargs:
+      filename: reemote-live-signed
+      signed_by: https://download.docker.com/linux/ubuntu/gpg
+      present: false
+  - shell: "rm -f /etc/apt/sources.list.d/reemote-live-signed.sources /etc/apt/keyrings/reemote-live-signed.asc"
+    sudo: true
+    timeout: 60
+  - shell: "rm -rf /tmp/reemote-apt-sources-file-7f99ba892952b98d /tmp/reemote-apt-sources-file-c923184cd7efb8fd"
+    timeout: 30

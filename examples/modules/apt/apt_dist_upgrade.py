@@ -46,9 +46,9 @@ upgraded state.
 
 Where the baseline's ``apt.dist_upgrade`` also takes an ``auto_remove`` parameter
 (appending ``--autoremove`` to the same command), reemote deliberately
-splits that into the standalone ``apt.auto_remove`` operation -- see
-``apt_auto_remove.py`` beside this script -- so orphaned dependencies can be
-cleaned up without also performing an upgrade. This operation never passes
+splits that into the standalone ``apt.auto_remove`` operation, so orphaned
+dependencies can be cleaned up without also performing an upgrade. This
+operation never passes
 ``--autoremove``.
 
 Upgrading writes to the root-owned dpkg database, so the requests are

@@ -1,0 +1,36 @@
+description: >-
+  apt.packages installs two zero-dependency packages as a tuple, reporting two
+  packages to install and converging on pass 2; teardown removes both.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+notes: Uses hello and tree, both absent from the verification host baseline.
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello, tree]
+      present: false
+kwargs:
+  packages: [hello, tree]
+expect:
+  changed: true
+  reason: "2 package(s) to install"
+  shell:
+    - cmd: "dpkg -s hello >/dev/null"
+      sudo: false
+      exit_status: 0
+    - cmd: "dpkg -s tree >/dev/null"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello, tree]
+      present: false

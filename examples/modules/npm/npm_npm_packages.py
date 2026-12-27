@@ -4,7 +4,8 @@
 """Example: gather the ``npm.NpmPackages`` fact on real Ubuntu and RedHat servers.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/apt/apt_apt_packages.py``, it reads a single **fact** directly over
+the other module fact examples (for example
+``examples/modules/apk/apk_apk_package.py``), it reads a single **fact** directly over
 the *real SSH transport* (asyncssh) instead of driving the two-phase execution model --
 the target hosts are not hard-coded: read the inventory file named by
 ``--inventory`` (for example ``--inventory inventory.json``):

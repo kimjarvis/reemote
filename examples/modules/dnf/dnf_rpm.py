@@ -40,8 +40,8 @@ raises ``ValueError``; stage a URL with ``files.download_url`` (which fetches
 control-side and installs a binary body
 intact since #23) or, as here, on the host itself. This example stages the
 file with a demo-side ``curl`` one-liner (a raw ``StringCommand``, the same
-pattern as ``server_op_sysctl.py``'s ``sysctl_set`` and ``apt_deb.py``'s
-``download_deb``) yielded before the install, so the ``.rpm`` really exists on
+pattern as ``server_op_sysctl.py``'s ``sysctl_set``) yielded before the
+install, so the ``.rpm`` really exists on
 the host when ``dnf.rpm`` reads it. ``sl`` is deliberately small (~16 KB, and
 its only library dependency ``ncurses-libs`` is part of the RedHat base on both
 Enterprise Linux majors) so ``rpm -i`` installs it without resolving anything;
@@ -229,7 +229,7 @@ async def download_rpm(ctx: OpContext, **kwargs) -> AsyncGenerator[Command]:
     target host. This example
     stages it with a stateless one-liner over the public raw ``StringCommand``
     descriptor -- the same demo-side pattern as ``server_op_sysctl.py``'s
-    ``sysctl_set`` and ``apt_deb.py``'s ``download_deb``. The ``test -f ... ||
+    ``sysctl_set``. The ``test -f ... ||
     curl`` guard downloads only when the file is absent, so a re-run is cheap;
     like the baseline's download step it reads no fact and always reports a change.
     Writing to ``/tmp`` and running ``curl`` need no root, so the request is

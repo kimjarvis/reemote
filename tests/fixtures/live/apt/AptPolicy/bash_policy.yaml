@@ -1,0 +1,17 @@
+description: >-
+  apt.AptPolicy reports the installed and candidate versions of bash from the
+  host's apt policy.
+tier: isolated
+families: [Ubuntu]
+arg: ["bash"]
+notes: >-
+  Asserts the policy table structure and compares apt-cache's installed line
+  with dpkg-query instead of pinning a version, which differs across Ubuntu
+  releases and security uploads.
+expect:
+  contains:
+    versions:
+      - origins: []
+  shell:
+    - cmd: "v=$(dpkg-query -W bash | awk '{print $2}'); LC_ALL=C apt-cache policy bash | grep -q \"Installed: $v\""
+      exit_status: 0

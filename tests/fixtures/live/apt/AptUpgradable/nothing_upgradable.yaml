@@ -1,0 +1,11 @@
+description: >-
+  apt.AptUpgradable is an empty list on a converged host with no pending
+  package upgrades.
+tier: isolated
+families: [Ubuntu]
+notes: The verification host is converged (simulated upgrade and dist-upgrade propose zero changes).
+expect:
+  fact: []
+  shell:
+    - cmd: "sh -c '! apt list --upgradable 2>/dev/null | grep -q \"upgradable from\"'"
+      exit_status: 0

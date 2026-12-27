@@ -1,0 +1,11 @@
+description: >-
+  apt.AptPolicy returns None for a package name apt does not know.
+tier: isolated
+families: [Ubuntu]
+arg: ["reemote-no-such-package"]
+expect:
+  fact: null
+  allow_none: true
+  shell:
+    - cmd: "sh -c '! LC_ALL=C apt-cache policy reemote-no-such-package 2>/dev/null | grep -q \"Installed:\"'"
+      exit_status: 0

@@ -1,0 +1,41 @@
+description: >-
+  apt.AptAutoremovable lists a package marked auto with no dependents; setup
+  installs the zero-dependency hello package and marks it auto, teardown
+  removes it.
+tier: system-wide
+families: [Ubuntu]
+requires_egress: true
+timeout: 300
+notes: >-
+  hello has no dependencies so marking it auto makes it the only removable
+  package on the host baseline.
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: true
+  - shell: "apt-mark auto hello"
+    sudo: true
+    timeout: 60
+expect:
+  contains:
+    - name: hello
+  shell:
+    - cmd: "apt-get --just-print autoremove 2>/dev/null | grep -q '^Remv hello '"
+      sudo: false
+      exit_status: 0
+teardown:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false

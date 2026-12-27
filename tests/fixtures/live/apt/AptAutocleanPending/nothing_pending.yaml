@@ -1,0 +1,15 @@
+description: >-
+  apt.AptAutocleanPending is False on a host with no obsolete cached archives
+  pending deletion; the fact retries the simulate command privileged.
+tier: system-wide
+families: [Ubuntu]
+notes: >-
+  Unprivileged apt-get --simulate autoclean fails on permission, so the fact
+  retries through the host privilege tool and the oracle runs with sudo.
+expect:
+  fact: false
+  allow_false: true
+  shell:
+    - cmd: "sh -c '! LC_ALL=C apt-get --simulate autoclean 2>/dev/null | grep -q \"^Del \"'"
+      sudo: true
+      exit_status: 0

@@ -1,0 +1,10 @@
+description: >-
+  apt.AptBrokenPackages is an empty list on a healthy host with every dpkg
+  package in a settled state.
+tier: isolated
+families: [Ubuntu]
+expect:
+  fact: []
+  shell:
+    - cmd: "sh -c 'test -z \"$(dpkg --audit)\"'"
+      exit_status: 0

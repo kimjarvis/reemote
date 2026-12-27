@@ -1,0 +1,23 @@
+description: >-
+  apt.AptAutocleanPending is True when an obsolete archive sits in the apt
+  cache; setup stages a zero-byte bogus .deb and teardown removes it.
+tier: system-wide
+families: [Ubuntu]
+timeout: 60
+notes: >-
+  The bogus .deb cannot be installed and only exercises the autoclean
+  candidate scan; teardown removes it in case the scenario fails early.
+setup:
+  - shell: "touch /var/cache/apt/archives/reemote-live-obsolete_0.0.1_all.deb"
+    sudo: true
+    timeout: 60
+expect:
+  fact: true
+  shell:
+    - cmd: "sh -c 'LC_ALL=C apt-get --simulate autoclean 2>/dev/null | grep -q \"^Del \"'"
+      sudo: true
+      exit_status: 0
+teardown:
+  - shell: "rm -f /var/cache/apt/archives/reemote-live-obsolete_0.0.1_all.deb"
+    sudo: true
+    timeout: 60

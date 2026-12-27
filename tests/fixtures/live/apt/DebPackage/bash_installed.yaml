@@ -1,0 +1,15 @@
+description: >-
+  apt.DebPackage reads the installed bash package's name from the dpkg
+  database.
+tier: isolated
+families: [Ubuntu]
+arg: ["bash"]
+notes: >-
+  Asserts the package name without pinning a version, which differs across
+  Ubuntu releases; the shell oracle confirms dpkg reports bash installed.
+expect:
+  contains:
+    name: bash
+  shell:
+    - cmd: "dpkg -s bash >/dev/null"
+      exit_status: 0

@@ -198,13 +198,13 @@ sub-directory. Pick a page from the navigation, or start from this table:
     --present True` installs the `software-properties-common` supporting
     package and `--present False` uninstalls it, every example supports
     `--inventory` and dry-then-apply examples support `--check`, and the
-    reversible examples undo their own host changes — `apt_packages.py`,
-    `apt_mark.py` and `apt_deb.py` snapshot the pre-run state so they never
-    remove a package or release a hold that was already present, while
-    `apt_update.py`, `apt_upgrade.py`, `apt_dist_upgrade.py`,
-    `apt_auto_remove.py`, `apt_clean.py`, `apt_autoclean.py` and
-    `apt_fix_broken.py` change package or cache state without a restore, and
-    `apt_build_dep.py` leaves its installed build dependencies behind), the
+    scripts demonstrate only the forms not already covered by the live
+    fixtures under `tests/fixtures/live/apt/`, keeping the irreversible runs
+    that make no restoring pass: `apt_update.py` (freshness-gated
+    `cache_valid_time` request), `apt_upgrade.py`, `apt_dist_upgrade.py` and
+    `apt_clean.py` change package or cache state without a restore, and
+    `apt_build_dep.py` removes its temporary `deb-src` source but leaves its
+    installed build dependencies behind), the
     [`netplan` examples](examples/modules/netplan.md) on `is_netplan_host`
     (Ubuntu only, from `SUPPORTED_FAMILIES = ("Ubuntu",)` in their standalone
     `provision_netplan.py`: netplan is Ubuntu's own network configuration

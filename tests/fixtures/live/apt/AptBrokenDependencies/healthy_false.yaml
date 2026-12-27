@@ -1,0 +1,11 @@
+description: >-
+  apt.AptBrokenDependencies is False on a healthy host whose simulated
+  apt-get check exits zero with no error lines.
+tier: isolated
+families: [Ubuntu]
+expect:
+  fact: false
+  allow_false: true
+  shell:
+    - cmd: "sh -c 'LC_ALL=C apt-get -s check >/dev/null 2>&1'"
+      exit_status: 0

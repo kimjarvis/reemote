@@ -1,0 +1,11 @@
+description: >-
+  apt.AptAutoremovable is an empty list on a host with no auto-installed
+  packages left without dependents.
+tier: system-wide
+families: [Ubuntu]
+expect:
+  fact: []
+  shell:
+    - cmd: "test -z \"$(apt-get --just-print autoremove 2>/dev/null | grep '^Remv ')\""
+      sudo: false
+      exit_status: 0

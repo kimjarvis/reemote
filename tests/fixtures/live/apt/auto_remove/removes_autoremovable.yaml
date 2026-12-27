@@ -1,0 +1,42 @@
+description: >-
+  apt.auto_remove removes a package marked auto with no dependents, reporting it
+  and converging on pass 2; teardown removes the package.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+notes: >-
+  Installed the zero-dependency hello package in setup and marked it auto so
+  autoremove has exactly one removable package.
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: true
+  - shell: "apt-mark auto hello"
+    sudo: true
+    timeout: 60
+expect:
+  changed: true
+  reason: "autoremovable packages will be removed: hello"
+  shell:
+    - cmd: "sh -c '! dpkg -s hello >/dev/null 2>&1'"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false

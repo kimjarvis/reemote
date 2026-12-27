@@ -1,0 +1,38 @@
+description: >-
+  apt.deb present=False with a package hint removes the installed hello package
+  even when the staged .deb path is absent, converging on pass 2; teardown
+  removes the package.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+notes: >-
+  Installs the zero-dependency hello package in setup; the staged file path
+  passed to the operation does not exist, so the package hint drives the
+  removal.
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: true
+kwargs:
+  src: "${RUN_DIR}/gone.deb"
+  package: hello
+  present: false
+expect:
+  changed: true
+  shell:
+    - cmd: "sh -c '! dpkg -s hello >/dev/null 2>&1'"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello]
+      present: false

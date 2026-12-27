@@ -1,0 +1,58 @@
+description: >-
+  apt.ppa adds the deadsnakes PPA, writing its sources file and reporting the
+  addition, then converges on pass 2; teardown removes the PPA.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+notes: >-
+  apt-add-repository fetches the PPA key and index from Launchpad; setup
+  installs software-properties-common only when absent and teardown removes it
+  again if setup installed it, then removes any leftover sources file.
+setup:
+  - shell: >-
+      sh -c 'if dpkg -s software-properties-common >/dev/null 2>&1;
+      then echo present; else echo absent; fi' > '${RUN_DIR}/ppa_sppc'
+    sudo: true
+    timeout: 30
+  - shell: >-
+      sh -c 'if [ "$(cat "${RUN_DIR}/ppa_sppc")" = absent ]; then
+      DEBIAN_FRONTEND=noninteractive apt-get update -qq &&
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -qq
+      software-properties-common; fi'
+    sudo: true
+    timeout: 300
+  - shell: "sh -c 'rm -f /etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-*.sources'"
+    sudo: true
+    timeout: 60
+kwargs:
+  src: "ppa:deadsnakes/ppa"
+expect:
+  changed: true
+  reason: "ppa ppa:deadsnakes/ppa will be added"
+  shell:
+    - cmd: "sh -c 'ls /etc/apt/sources.list.d | grep -q \"^deadsnakes-ubuntu-ppa-\"'"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.ppa
+    sudo: true
+    timeout: 300
+    kwargs:
+      src: "ppa:deadsnakes/ppa"
+      present: false
+  - shell: "sh -c 'rm -f /etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-*.sources'"
+    sudo: true
+    timeout: 60
+  - shell: >-
+      sh -c 'if [ "$(cat "${RUN_DIR}/ppa_sppc")" = absent ] &&
+      dpkg -s software-properties-common >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq --auto-remove
+      software-properties-common; fi'
+    sudo: true
+    timeout: 300
+  - shell: "rm -f '${RUN_DIR}/ppa_sppc'"
+    sudo: true
+    timeout: 30

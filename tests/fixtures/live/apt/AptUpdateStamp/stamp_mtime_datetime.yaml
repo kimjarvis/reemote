@@ -1,0 +1,29 @@
+description: >-
+  apt.AptUpdateStamp parses the stamp file's mtime as a naive UTC datetime;
+  setup saves the original mtime, sets a fixed epoch and teardown restores it.
+tier: system-wide
+families: [Ubuntu]
+timeout: 60
+notes: >-
+  The update-success-stamp mtime is pinned to epoch 1700000000 so the parsed
+  datetime is deterministic; teardown restores the saved original mtime.
+setup:
+  - shell: "sh -c 'if [ -e /var/lib/apt/periodic/update-success-stamp ]; then stat -c %Y /var/lib/apt/periodic/update-success-stamp; else echo missing; fi' > '${RUN_DIR}/orig_stamp'"
+    sudo: true
+    timeout: 30
+  - shell: "touch -d @1700000000 /var/lib/apt/periodic/update-success-stamp"
+    sudo: true
+    timeout: 30
+expect:
+  fact: "2023-11-14T22:13:20"
+  shell:
+    - cmd: "stat -c %Y /var/lib/apt/periodic/update-success-stamp"
+      sudo: false
+      stdout_contains: "1700000000"
+      exit_status: 0
+teardown:
+  - shell: "sh -c 'v=$(cat \"${RUN_DIR}/orig_stamp\"); if [ \"$v\" = missing ]; then rm -f /var/lib/apt/periodic/update-success-stamp; else touch -d @\"$v\" /var/lib/apt/periodic/update-success-stamp; fi'"
+    sudo: true
+    timeout: 30
+  - shell: "rm -f '${RUN_DIR}/orig_stamp'"
+    timeout: 30

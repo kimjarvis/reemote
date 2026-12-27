@@ -1,0 +1,12 @@
+description: >-
+  apt.DebPackage returns None for a path that is neither a .deb file nor an
+  installed package.
+tier: isolated
+families: [Ubuntu]
+arg: ["reemote-no-such-package"]
+expect:
+  fact: null
+  allow_none: true
+  shell:
+    - cmd: "sh -c '! dpkg -s reemote-no-such-package >/dev/null 2>&1'"
+      exit_status: 0

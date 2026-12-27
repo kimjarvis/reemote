@@ -1,0 +1,37 @@
+description: >-
+  apt.packages removes two installed packages as a tuple, reporting two packages
+  to remove and converging on pass 2; teardown restores both as absent.
+tier: system-wide
+families: [Ubuntu]
+sudo: true
+requires_egress: true
+timeout: 300
+notes: Installs hello and tree in setup before removing the tuple.
+setup:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello, tree]
+      present: true
+kwargs:
+  packages: [hello, tree]
+  present: false
+expect:
+  changed: true
+  reason: "2 package(s) to remove"
+  shell:
+    - cmd: "sh -c '! dpkg -s hello >/dev/null 2>&1'"
+      sudo: false
+      exit_status: 0
+    - cmd: "sh -c '! dpkg -s tree >/dev/null 2>&1'"
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apt.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [hello, tree]
+      present: false

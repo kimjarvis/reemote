@@ -50,9 +50,9 @@ re-simulates against the upgraded state.
 
 Where the baseline's ``apt.upgrade`` also takes an ``auto_remove`` parameter
 (appending ``--autoremove`` to the same command), reemote deliberately
-drops it in favour of the standalone ``apt.auto_remove`` operation -- see
-``apt_auto_remove.py`` beside this script -- so orphaned dependencies can be
-cleaned up without also performing an upgrade. This operation never passes
+drops it in favour of the standalone ``apt.auto_remove`` operation, so
+orphaned dependencies can be cleaned up without also performing an upgrade.
+This operation never passes
 ``--autoremove``.
 
 Upgrading writes to the root-owned dpkg database, so the requests are

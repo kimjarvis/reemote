@@ -280,7 +280,7 @@ UBUNTU_ARCHIVE_MAJOR = 24
 # answer 200 for ``dists/<codename>/Release``, and the key is published
 # ASCII-armored, the only form a URL ``signed_by`` accepts. A repository whose
 # ``Release`` fetches cannot strand a later ``apt-get update`` on the shared demo
-# host, which is the property the ``apt_ppa`` example had to acquire the hard way.
+# host, which is the property the ``apt.ppa`` live fixture relies on.
 ZABBLY_FILENAME = "zabbly-incus-stable"
 ZABBLY_URI = "https://pkgs.zabbly.com/incus/stable"
 ZABBLY_COMPONENTS = ("main",)

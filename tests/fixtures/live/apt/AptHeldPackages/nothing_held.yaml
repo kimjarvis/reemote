@@ -1,0 +1,11 @@
+description: >-
+  apt.AptHeldPackages is an empty list on a host with no packages held by
+  apt-mark.
+tier: system-wide
+families: [Ubuntu]
+expect:
+  fact: []
+  shell:
+    - cmd: 'test -z "$(apt-mark showhold)"'
+      sudo: false
+      exit_status: 0

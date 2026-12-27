@@ -1956,7 +1956,8 @@ async def test_apt_key_fresh_stream_per_phase_trips_determinism():
 
 # --- apt.key keyid gate (issue #53, Ansible apt_key state=present parity) ------
 
-# The Docker Release (CE deb) signing key that ``examples/modules/apt/apt_key.py``
+# The Docker Release (CE deb) signing key that the live key fixture
+# (``tests/fixtures/live/apt/key/install_armored_key_with_keyid.yaml``)
 # installs, in the shape ``AptKeys`` reports it: gpg's colon records give the
 # 16-hex long id on the ``pub`` line and the full fingerprint on the ``fpr``
 # line that follows, so a caller may pin any of the three forms.

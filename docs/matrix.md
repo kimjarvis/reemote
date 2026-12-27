@@ -105,33 +105,9 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**apt_apt_autoclean_pending.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_autoclean_pending.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_autoremovable.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_autoremovable.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_broken_dependencies.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_broken_dependencies.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_broken_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_broken_packages.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_held_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_held_packages.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_keys.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_keys.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_packages.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_policy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_policy.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_sources.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_sources.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_sources_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_sources_file.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_update_stamp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_update_stamp.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_apt_upgradable.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_apt_upgradable.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_auto_remove.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_auto_remove.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_autoclean.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_autoclean.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
 | [**apt_build_dep.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_build_dep.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
 | [**apt_clean.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_clean.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_deb.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_deb.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_deb_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_deb_package.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
 | [**apt_dist_upgrade.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_dist_upgrade.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_fix_broken.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_fix_broken.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_key.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_key.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_mark.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_mark.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_packages.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_ppa.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_ppa.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_repo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_repo.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_simulate_operation_will_change.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_simulate_operation_will_change.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**apt_sources_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_sources_file.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
 | [**apt_update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_update.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
 | [**apt_upgrade.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apt/apt_upgrade.py) | 🚫 | 🚫 | 🚫 | 🚫 | ✅ | ✅ | ✅ |
 

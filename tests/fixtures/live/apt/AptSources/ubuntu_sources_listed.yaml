@@ -1,0 +1,17 @@
+description: >-
+  apt.AptSources lists a configured deb repository from the host's apt
+  sources.
+tier: isolated
+families: [Ubuntu]
+notes: >-
+  Checks the repository entry type without pinning a mirror URL, and the shell
+  oracle accepts both one-line sources.list and deb822 *.sources formats.
+expect:
+  contains:
+    - type: deb
+  shell:
+    - cmd: >-
+        sh -c 'cat /etc/apt/sources.list /etc/apt/sources.list.d/*.list
+        /etc/apt/sources.list.d/*.sources 2>/dev/null | grep -qE
+        "^(deb[[:space:]]|Types:[[:space:]]*deb([[:space:]]|$))"'
+      exit_status: 0
