@@ -1,0 +1,41 @@
+description: crontab.cron_file removes a named entry and its marker from an absolute cron file path while preserving comments and env lines.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/remove_named_entry_and_marker_preserves_other_content.yaml
+setup:
+- shell: 'printf ''%s'' ''# managed by hand
+
+    MAILTO=root
+
+    # reemote-name=nightly
+
+    0 2 * * * root /bin/true
+
+    '' > ''${RUN_DIR}/cronfile-rmnamed.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfile-rmnamed.cron' /etc/cron.d/reemote-live-cronfile-rmnamed
+  sudo: true
+kwargs:
+  path: /etc/cron.d/reemote-live-cronfile-rmnamed
+  command: /bin/true
+  user: root
+  cron_name: nightly
+  present: false
+expect:
+  changed: true
+  reason: cron file entry root /bin/true present, will remove
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-rmnamed
+      sudo: true
+    equals: '# managed by hand
+
+      MAILTO=root
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-rmnamed
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-rmnamed.cron'

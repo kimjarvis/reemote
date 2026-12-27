@@ -1,0 +1,30 @@
+description: crontab.cron_file treats a zero-padded stored cron file schedule as equal to the desired schedule and yields no commands.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/already_up_to_date_noop.yaml
+setup:
+- shell: 'printf ''%s'' ''00 02 * * * root /bin/true
+
+    '' > ''${RUN_DIR}/cronfile-noop.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfile-noop.cron' /etc/cron.d/reemote-live-cronfile-noop
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-noop
+  command: /bin/true
+  user: root
+  minute: 0
+  hour: 2
+expect:
+  changed: false
+  reason: cron file entry root /bin/true already up to date
+  shell:
+  - cmd: grep -F '00 02 * * * root /bin/true' /etc/cron.d/reemote-live-cronfile-noop
+    exit_status: 0
+    stdout_contains: 00 02 * * * root /bin/true
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-noop
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-noop.cron'
+expect_no_commands: true

@@ -1,0 +1,9 @@
+description: crontab.Crontab reads the login user's empty crontab table as an empty string.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/Crontab/empty_when_no_crontab.yaml
+expect:
+  fact: ''

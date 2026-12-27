@@ -1,0 +1,36 @@
+description: crontab.crontab finds an entry by its marker identity and replaces both command and schedule while keeping the marker; pass 2 is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/marker_identity_updates_entry_regardless_of_command.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-old
+    cron_name: reemote-live-rename
+    minute: 0
+    hour: 1
+kwargs:
+  command: echo reemote-live-new
+  cron_name: reemote-live-rename
+  special_time: '@daily'
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-new schedule differs, will update
+  shell:
+  - cmd: crontab -l | grep -F '# reemote-name=reemote-live-rename'
+    exit_status: 0
+    stdout_contains: '# reemote-name=reemote-live-rename'
+  - cmd: crontab -l | grep -F '@daily echo reemote-live-new'
+    exit_status: 0
+    stdout_contains: '@daily echo reemote-live-new'
+  - cmd: if crontab -l | grep -F 'echo reemote-live-old'; then exit 1; else exit 0; fi
+    exit_status: 0
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-new
+    present: false
+    cron_name: reemote-live-rename

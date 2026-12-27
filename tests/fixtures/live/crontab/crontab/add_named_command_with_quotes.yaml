@@ -1,0 +1,37 @@
+description: crontab.crontab stores a quoted command and marker name verbatim and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/add_named_needs_quotes.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo 'reemote-live quoted'
+    present: false
+    cron_name: reemote-live quoted name; marker
+kwargs:
+  command: echo 'reemote-live quoted'
+  cron_name: reemote-live quoted name; marker
+  minute: 0
+  hour: 0
+  day_of_month: 1
+  month: 1
+  day_of_week: 0
+expect:
+  changed: true
+  reason: crontab entry echo 'reemote-live quoted' absent, will add
+  shell:
+  - cmd: crontab -l | grep -F '# reemote-name=reemote-live quoted name; marker'
+    exit_status: 0
+    stdout_contains: '# reemote-name=reemote-live quoted name; marker'
+  - cmd: crontab -l | grep -F "0 0 1 1 0 echo 'reemote-live quoted'"
+    exit_status: 0
+    stdout_contains: 0 0 1 1 0 echo 'reemote-live quoted'
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo 'reemote-live quoted'
+    present: false
+    cron_name: reemote-live quoted name; marker

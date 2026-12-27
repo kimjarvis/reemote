@@ -1,0 +1,33 @@
+description: crontab.cron_file resolves a relative path under /etc/cron.d, creates the file with a root schedule entry, and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/add_relative_path_creates_file.yaml
+setup:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-create
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-create
+  command: /bin/true
+  user: root
+  minute: 0
+  hour: 2
+expect:
+  changed: true
+  reason: cron file entry root /bin/true absent, will add
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-create
+      sudo: true
+    equals: '0 2 * * * root /bin/true
+
+      '
+  shell:
+  - cmd: stat -c '%U:%G %a' /etc/cron.d/reemote-live-cronfile-create
+    exit_status: 0
+    stdout_contains: root:root 644
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-create
+  sudo: true

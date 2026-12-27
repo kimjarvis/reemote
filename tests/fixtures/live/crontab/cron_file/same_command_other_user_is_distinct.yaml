@@ -1,0 +1,36 @@
+description: crontab.cron_file adds a new entry when the same command exists for a different user column instead of updating it.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/same_command_other_user_is_distinct.yaml
+setup:
+- shell: 'printf ''%s'' ''* * * * * daemon /bin/true
+
+    '' > ''${RUN_DIR}/cronfile-other.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfile-other.cron' /etc/cron.d/reemote-live-cronfile-other
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-other
+  command: /bin/true
+  user: root
+  minute: 0
+  hour: 2
+expect:
+  changed: true
+  reason: cron file entry root /bin/true absent, will add
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-other
+      sudo: true
+    equals: '* * * * * daemon /bin/true
+
+
+      0 2 * * * root /bin/true
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-other
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-other.cron'

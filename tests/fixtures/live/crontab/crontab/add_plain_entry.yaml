@@ -1,0 +1,28 @@
+description: crontab.crontab adds an unprivileged plain cron entry to the login user's table and is idempotent on pass 2; teardown removes it.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/add.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-add
+    present: false
+kwargs:
+  command: echo reemote-live-add
+  minute: 5
+  hour: 1
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-add absent, will add
+  shell:
+  - cmd: crontab -l | grep -F '5 1 * * * echo reemote-live-add'
+    exit_status: 0
+    stdout_contains: 5 1 * * * echo reemote-live-add
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-add
+    present: false

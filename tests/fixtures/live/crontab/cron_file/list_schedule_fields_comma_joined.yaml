@@ -1,0 +1,35 @@
+description: crontab.cron_file comma-joins list schedule fields into the system cron file line.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/add_list_schedule_fields_comma_joined.yaml
+setup:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-list
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-list
+  command: /bin/true
+  user: root
+  hour:
+  - 8
+  - 12
+  - 18
+  day_of_week:
+  - 1
+  - 2
+  - '3'
+expect:
+  changed: true
+  reason: cron file entry root /bin/true absent, will add
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-list
+      sudo: true
+    equals: '* 8,12,18 * * 1,2,3 root /bin/true
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-list
+  sudo: true

@@ -1,0 +1,24 @@
+description: crontab.cron_file present=false is a no-op when the cron file is absent and yields no commands.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/remove_absent_noop.yaml
+setup:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-absent
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-absent
+  command: /bin/true
+  user: root
+  present: false
+expect:
+  changed: false
+  reason: cron file entry root /bin/true already absent
+  shell:
+  - cmd: test ! -e /etc/cron.d/reemote-live-cronfile-absent
+    exit_status: 0
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-absent
+  sudo: true
+expect_no_commands: true

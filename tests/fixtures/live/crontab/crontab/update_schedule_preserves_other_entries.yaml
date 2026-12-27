@@ -1,0 +1,41 @@
+description: crontab.crontab updates an existing entry's schedule while preserving an unrelated entry, and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/update_schedule_preserves_other_entries.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-keep
+    minute: 7
+    hour: 2
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-update
+    minute: 0
+    hour: 0
+kwargs:
+  command: echo reemote-live-update
+  minute: '*/5'
+  hour: 3
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-update schedule differs, will update
+  shell:
+  - cmd: crontab -l | grep -F '*/5 3 * * * echo reemote-live-update'
+    exit_status: 0
+    stdout_contains: '*/5 3 * * * echo reemote-live-update'
+  - cmd: crontab -l | grep -F '7 2 * * * echo reemote-live-keep'
+    exit_status: 0
+    stdout_contains: 7 2 * * * echo reemote-live-keep
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-update
+    present: false
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-keep
+    present: false

@@ -1,0 +1,28 @@
+description: crontab.crontab replaces a special-time entry with a numbered schedule when the desired special_time is unset; pass 2 is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/change_from_special_time.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-unspecial
+    special_time: '@weekly'
+kwargs:
+  command: echo reemote-live-unspecial
+  minute: 15
+  hour: 4
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-unspecial schedule differs, will update
+  shell:
+  - cmd: crontab -l | grep -F '15 4 * * * echo reemote-live-unspecial'
+    exit_status: 0
+    stdout_contains: 15 4 * * * echo reemote-live-unspecial
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-unspecial
+    present: false

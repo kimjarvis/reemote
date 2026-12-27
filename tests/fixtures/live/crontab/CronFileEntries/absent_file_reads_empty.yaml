@@ -1,0 +1,11 @@
+description: crontab.CronFileEntries reads an absent file as an empty entry list.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/CronFileEntries/absent_file_reads_empty.yaml
+arg:
+  path: ${RUN_DIR}/cron.d/absent
+expect:
+  fact: []

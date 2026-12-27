@@ -1,0 +1,27 @@
+description: crontab.crontab present=false is a no-op when the entry is absent and yields no commands.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/remove_absent_noop.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-absent
+    present: false
+kwargs:
+  command: echo reemote-live-absent
+  present: false
+expect:
+  changed: false
+  reason: crontab entry echo reemote-live-absent already absent
+  shell:
+  - cmd: if crontab -l 2>/dev/null | grep -F 'echo reemote-live-absent'; then exit 1; else exit 0; fi
+    exit_status: 0
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-absent
+    present: false
+expect_no_commands: true

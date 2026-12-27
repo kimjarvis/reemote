@@ -1,0 +1,33 @@
+description: crontab.cron_file removes the last active entry from a cron file and deletes the now-empty file; pass 2 is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/remove_last_entry_removes_file.yaml
+setup:
+- shell: 'printf ''%s'' ''0 2 * * * root /bin/true
+
+    '' > ''${RUN_DIR}/cronfile-rmlast.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfile-rmlast.cron' /etc/cron.d/reemote-live-cronfile-rmlast
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-rmlast
+  command: /bin/true
+  user: root
+  present: false
+expect:
+  changed: true
+  reason: cron file entry root /bin/true present, will remove
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-rmlast
+      sudo: true
+    equals: null
+  shell:
+  - cmd: test ! -e /etc/cron.d/reemote-live-cronfile-rmlast
+    exit_status: 0
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-rmlast
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-rmlast.cron'

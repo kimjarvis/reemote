@@ -1,0 +1,69 @@
+description: crontab.CrontabEntries keeps quoted, spaced, and lowercase env assignments verbatim and parses the trailing schedule entry.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/crontab/CrontabEntries/env_quoted_names.yaml
+setup:
+- shell: if crontab -l > '${RUN_DIR}/crontab-backup' 2>/dev/null; then echo present > '${RUN_DIR}/crontab-state'; else echo absent > '${RUN_DIR}/crontab-state'; fi
+- shell: 'printf ''%s'' ''"MY VAR"=1
+
+    ''"''"''OTHER''"''"''=two
+
+    MAILTO = me@example.com
+
+    cron_tz = Europe/Amsterdam
+
+    0 * * * * cmd
+
+    '' > ''${RUN_DIR}/crontab-table'' && crontab ''${RUN_DIR}/crontab-table'''
+expect:
+  fact:
+  - command: ''
+    env: '"MY VAR"=1'
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: ''
+    comments: []
+  - command: ''
+    env: '''OTHER''=two'
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: ''
+    comments: []
+  - command: ''
+    env: MAILTO = me@example.com
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: ''
+    comments: []
+  - command: ''
+    env: cron_tz = Europe/Amsterdam
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: ''
+    comments: []
+  - command: cmd
+    env: ''
+    minute: 0
+    hour: '*'
+    day_of_month: '*'
+    month: '*'
+    day_of_week: '*'
+    special_time: ''
+    comments: []
+teardown:
+- shell: if [ "$(cat '${RUN_DIR}/crontab-state')" = present ]; then crontab '${RUN_DIR}/crontab-backup'; else crontab -r 2>/dev/null || true; fi
+- shell: rm -f -- '${RUN_DIR}/crontab-table' '${RUN_DIR}/crontab-backup' '${RUN_DIR}/crontab-state'
+notes: Combines the quoted-name env shape with the space/lowercase env shape from env_variables_spaced_and_lowercase.yaml.

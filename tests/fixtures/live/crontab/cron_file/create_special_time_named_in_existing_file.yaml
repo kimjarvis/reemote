@@ -1,0 +1,42 @@
+description: crontab.cron_file appends a named special-time entry with a blank separator to an existing cron file and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/add_named_special_time_to_existing_file.yaml
+setup:
+- shell: 'printf ''%s'' ''MAILTO=root
+
+    0 2 * * * root /bin/other
+
+    '' > ''${RUN_DIR}/cronfile-special.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfile-special.cron' /etc/cron.d/reemote-live-cronfile-special
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-special
+  command: /bin/true
+  user: root
+  cron_name: nightly
+  special_time: '@daily'
+expect:
+  changed: true
+  reason: cron file entry root /bin/true absent, will add
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-special
+      sudo: true
+    equals: 'MAILTO=root
+
+      0 2 * * * root /bin/other
+
+
+      # reemote-name=nightly
+
+      @daily root /bin/true
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-special
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-special.cron'

@@ -1,0 +1,31 @@
+description: crontab.cron_file uses special_time instead of the numbered schedule fields and writes only the nickname form.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/special_time_overrides_five_fields.yaml
+setup:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-specialover
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-specialover
+  command: /bin/true
+  user: root
+  special_time: '@weekly'
+  minute: 5
+  hour: 1
+expect:
+  changed: true
+  reason: cron file entry root /bin/true absent, will add
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-specialover
+      sudo: true
+    equals: '@weekly root /bin/true
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-specialover
+  sudo: true
+notes: '@weekly is used so no shell step or oracle string contains the denylisted reboot nickname.'

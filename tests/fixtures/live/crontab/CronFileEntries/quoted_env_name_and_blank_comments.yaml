@@ -1,0 +1,43 @@
+description: crontab.CronFileEntries keeps blank and comment lines as preceding comments and preserves spaced env assignments verbatim.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/CronFileEntries/quoted_env_name_and_blank_comments.yaml
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/cron.d'' && printf ''%s\n'' ''
+
+    # note
+
+    MAILTO = root
+
+    0 2 * * * root /bin/job'' > ''${RUN_DIR}/cron.d/quoted'''
+arg:
+  path: ${RUN_DIR}/cron.d/quoted
+expect:
+  fact:
+  - command: ''
+    env: MAILTO = root
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: ''
+    user: ''
+    comments:
+    - ''
+    - '# note'
+  - command: /bin/job
+    env: ''
+    minute: 0
+    hour: 2
+    day_of_month: '*'
+    month: '*'
+    day_of_week: '*'
+    special_time: ''
+    user: root
+    comments: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cron.d'

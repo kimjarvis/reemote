@@ -1,0 +1,54 @@
+description: crontab.CronFileEntries parses user-column schedule entries, special-time entries, env lines, attached comments, and skips a malformed line lacking a user column.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/CronFileEntries/entries_with_user_special_env_comments.yaml
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/cron.d'' && printf ''%s\n'' ''# system jobs
+
+    MAILTO=root
+
+    05 1 * * 0 root /bin/job --force
+
+    @daily app /bin/app
+
+    * * * * * /bin/malformed'' > ''${RUN_DIR}/cron.d/entries'''
+arg:
+  path: ${RUN_DIR}/cron.d/entries
+expect:
+  fact:
+  - command: ''
+    env: MAILTO=root
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: ''
+    user: ''
+    comments:
+    - '# system jobs'
+  - command: /bin/job --force
+    env: ''
+    minute: 5
+    hour: 1
+    day_of_month: '*'
+    month: '*'
+    day_of_week: 0
+    special_time: ''
+    user: root
+    comments: []
+  - command: /bin/app
+    env: ''
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: '@daily'
+    user: app
+    comments: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cron.d'

@@ -1,0 +1,30 @@
+description: crontab.crontab adds a special-time entry, ignoring the five numbered schedule fields, and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/add_special_time.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-special
+    present: false
+kwargs:
+  command: echo reemote-live-special
+  special_time: '@weekly'
+  minute: 5
+  hour: 1
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-special absent, will add
+  shell:
+  - cmd: crontab -l | grep -F '@weekly echo reemote-live-special'
+    exit_status: 0
+    stdout_contains: '@weekly echo reemote-live-special'
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-special
+    present: false
+notes: '@weekly is used instead of the denylisted reboot nickname so no shell step or oracle string contains a denied reboot pattern.'

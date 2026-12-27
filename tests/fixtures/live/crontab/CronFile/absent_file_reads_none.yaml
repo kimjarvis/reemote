@@ -1,0 +1,12 @@
+description: crontab.CronFile returns None for a missing file under ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/CronFile/absent_file.yaml
+arg:
+  path: ${RUN_DIR}/cron.d/absent
+expect:
+  fact: null
+  allow_none: true

@@ -1,0 +1,30 @@
+description: crontab.crontab treats a stored zero-padded schedule as equal to the unpadded desired schedule and yields no commands.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/zero_padded_schedule_is_noop.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-padded
+    minute: '00'
+    hour: '02'
+kwargs:
+  command: echo reemote-live-padded
+  minute: 0
+  hour: 2
+expect:
+  changed: false
+  reason: crontab entry echo reemote-live-padded already up to date
+  shell:
+  - cmd: crontab -l | grep -F '00 02 * * * echo reemote-live-padded'
+    exit_status: 0
+    stdout_contains: 00 02 * * * echo reemote-live-padded
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-padded
+    present: false
+expect_no_commands: true

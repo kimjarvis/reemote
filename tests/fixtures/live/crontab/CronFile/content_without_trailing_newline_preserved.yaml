@@ -1,0 +1,15 @@
+description: crontab.CronFile returns the exact bytes of a file that lacks a trailing newline.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/CronFile/content_without_trailing_newline_preserved.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cron.d' && printf '%s' '@daily root /bin/true' > '${RUN_DIR}/cron.d/nonl'
+arg:
+  path: ${RUN_DIR}/cron.d/nonl
+expect:
+  fact: '@daily root /bin/true'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cron.d'

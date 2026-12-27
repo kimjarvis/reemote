@@ -1,0 +1,30 @@
+description: crontab.crontab removes an entry whose command contains a literal glob character without pattern expansion; pass 2 is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/remove_wildcard.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-glob-*
+    minute: 0
+    hour: 0
+    day_of_month: 1
+    month: 1
+    day_of_week: 0
+kwargs:
+  command: echo reemote-live-glob-*
+  present: false
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-glob-* present, will remove
+  shell:
+  - cmd: if crontab -l 2>/dev/null | grep -F 'echo reemote-live-glob-*'; then exit 1; else exit 0; fi
+    exit_status: 0
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-glob-*
+    present: false

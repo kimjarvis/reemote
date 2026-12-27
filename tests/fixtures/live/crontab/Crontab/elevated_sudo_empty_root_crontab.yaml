@@ -1,0 +1,12 @@
+description: crontab.Crontab with sudo reads the root crontab (absent on these hosts) as an empty string.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/Crontab/elevated_sudo_read.yaml
+notes: The elevated flag is passed positionally to Crontab.process (its second parameter is sudo) so the harvested candidate records the sudo-wrapped primary shell command.
+arg:
+- true
+expect:
+  fact: ''

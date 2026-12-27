@@ -1,0 +1,50 @@
+description: crontab.cron_file updates a named entry identified by its marker while preserving other comments, env lines, and entries.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/update_named_entry_preserves_other_lines.yaml
+setup:
+- shell: 'printf ''%s'' ''# keep
+
+    MAILTO=root
+
+    # reemote-name=backup
+
+    0 2 * * * root /bin/old
+
+    * * * * * root /bin/other
+
+    '' > ''${RUN_DIR}/cronfile-updatenamed.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfile-updatenamed.cron' /etc/cron.d/reemote-live-cronfile-updatenamed
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-updatenamed
+  command: /bin/true
+  user: root
+  cron_name: backup
+  minute: 30
+  hour: 3
+expect:
+  changed: true
+  reason: cron file entry root /bin/true differs, will update
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-updatenamed
+      sudo: true
+    equals: '# keep
+
+      MAILTO=root
+
+      # reemote-name=backup
+
+      30 3 * * * root /bin/true
+
+      * * * * * root /bin/other
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-updatenamed
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-updatenamed.cron'

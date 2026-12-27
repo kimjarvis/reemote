@@ -1,0 +1,49 @@
+description: crontab.CrontabEntries parses a live table containing a comment-prefixed env line, an integer-normalized schedule line, and a special-time entry.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/crontab/CrontabEntries/comments.yaml
+setup:
+- shell: if crontab -l > '${RUN_DIR}/crontab-backup' 2>/dev/null; then echo present > '${RUN_DIR}/crontab-state'; else echo absent > '${RUN_DIR}/crontab-state'; fi
+- shell: 'printf ''%s'' ''# system jobs
+
+    MAILTO=me@example.com
+
+    05 1 * * 0 /bin/job --force
+
+    @daily echo daily
+
+    '' > ''${RUN_DIR}/crontab-table'' && crontab ''${RUN_DIR}/crontab-table'''
+expect:
+  fact:
+  - command: ''
+    env: MAILTO=me@example.com
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: ''
+    comments:
+    - '# system jobs'
+  - command: /bin/job --force
+    env: ''
+    minute: 5
+    hour: 1
+    day_of_month: '*'
+    month: '*'
+    day_of_week: 0
+    special_time: ''
+    comments: []
+  - command: echo daily
+    env: ''
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: '@daily'
+    comments: []
+teardown:
+- shell: if [ "$(cat '${RUN_DIR}/crontab-state')" = present ]; then crontab '${RUN_DIR}/crontab-backup'; else crontab -r 2>/dev/null || true; fi
+- shell: rm -f -- '${RUN_DIR}/crontab-table' '${RUN_DIR}/crontab-backup' '${RUN_DIR}/crontab-state'

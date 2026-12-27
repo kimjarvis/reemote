@@ -1,0 +1,55 @@
+description: crontab.CronFiles reads every /etc/cron.d regular file and parses the managed file's env, schedule, special-time, and comment lines.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/crontab/CronFiles/nul_records_with_embedded_marker_and_empty_file.yaml
+setup:
+- shell: 'printf ''%s'' ''# managed
+
+    MAILTO=root
+
+    0 2 * * * root /bin/true
+
+    @daily daemon /bin/true
+
+    '' > ''${RUN_DIR}/cronfiles-a.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfiles-a.cron' /etc/cron.d/reemote-live-cronfiles-a
+  sudo: true
+expect:
+  contains:
+    /etc/cron.d/reemote-live-cronfiles-a:
+    - command: ''
+      env: MAILTO=root
+      minute: ''
+      hour: ''
+      day_of_month: ''
+      month: ''
+      day_of_week: ''
+      special_time: ''
+      user: ''
+      comments:
+      - '# managed'
+    - command: /bin/true
+      env: ''
+      minute: 0
+      hour: 2
+      day_of_month: '*'
+      month: '*'
+      day_of_week: '*'
+      special_time: ''
+      user: root
+      comments: []
+    - command: /bin/true
+      env: ''
+      minute: ''
+      hour: ''
+      day_of_month: ''
+      month: ''
+      day_of_week: ''
+      special_time: '@daily'
+      user: daemon
+      comments: []
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfiles-a
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfiles-a.cron'

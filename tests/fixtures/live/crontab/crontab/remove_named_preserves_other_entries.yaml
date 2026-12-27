@@ -1,0 +1,42 @@
+description: crontab.crontab present=false removes a named entry together with its marker while preserving another entry.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/remove_named_entry_and_marker_preserves_other_entries.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-keep-rm
+    minute: 7
+    hour: 2
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-remove
+    cron_name: reemote-live-remove-name
+    minute: 0
+    hour: 4
+kwargs:
+  command: echo reemote-live-remove
+  present: false
+  cron_name: reemote-live-remove-name
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-remove present, will remove
+  shell:
+  - cmd: crontab -l | grep -F '7 2 * * * echo reemote-live-keep-rm'
+    exit_status: 0
+    stdout_contains: 7 2 * * * echo reemote-live-keep-rm
+  - cmd: if crontab -l | grep -F -e 'echo reemote-live-remove' -e '# reemote-name=reemote-live-remove-name'; then exit 1; else exit 0; fi
+    exit_status: 0
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-remove
+    present: false
+    cron_name: reemote-live-remove-name
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-keep-rm
+    present: false

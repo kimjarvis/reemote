@@ -1,0 +1,32 @@
+description: crontab.CronFileEntries skips malformed lines missing the required user column while keeping the trailing comment on the next entry.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/CronFileEntries/malformed_line_without_user_skipped.yaml
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/cron.d'' && printf ''%s\n'' ''* * * * * /bin/no-user
+
+    @daily /bin/no-user
+
+    # trailing
+
+    MAILTO=root'' > ''${RUN_DIR}/cron.d/malformed'''
+arg:
+  path: ${RUN_DIR}/cron.d/malformed
+expect:
+  fact:
+  - command: ''
+    env: MAILTO=root
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: ''
+    user: ''
+    comments:
+    - '# trailing'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cron.d'

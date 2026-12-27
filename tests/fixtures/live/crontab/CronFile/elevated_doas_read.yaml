@@ -1,0 +1,17 @@
+description: crontab.CronFile with doas reads a file under ${RUN_DIR} and returns its content.
+tier: isolated
+families:
+- Alpine
+doas: true
+seeded_from: tests/fixtures/modules/crontab/CronFile/elevated_doas_read.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cron.d' && printf '%s\n' '@daily root /bin/true' > '${RUN_DIR}/cron.d/elevated'
+arg:
+  path: ${RUN_DIR}/cron.d/elevated
+  doas: true
+expect:
+  fact: '@daily root /bin/true
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cron.d'

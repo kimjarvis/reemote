@@ -1,0 +1,17 @@
+description: crontab.CronFile shells-quotes a path containing spaces and returns its content.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/CronFile/path_with_spaces_quoted.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cron.d' && printf '%s\n' '@daily root /bin/true' > '${RUN_DIR}/cron.d/my file'
+arg:
+  path: ${RUN_DIR}/cron.d/my file
+expect:
+  fact: '@daily root /bin/true
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cron.d'

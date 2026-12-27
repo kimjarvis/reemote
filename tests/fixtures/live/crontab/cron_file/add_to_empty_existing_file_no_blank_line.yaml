@@ -1,0 +1,31 @@
+description: crontab.cron_file adds the first entry to an existing empty cron file without introducing a leading blank line.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/add_to_empty_existing_file_no_blank_line.yaml
+setup:
+- shell: printf '%s' '' > '${RUN_DIR}/cronfile-emptyexisting.cron'
+- shell: install -m 0644 '${RUN_DIR}/cronfile-emptyexisting.cron' /etc/cron.d/reemote-live-cronfile-emptyexisting
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-emptyexisting
+  command: /bin/true
+  user: root
+  minute: 0
+  hour: 2
+expect:
+  changed: true
+  reason: cron file entry root /bin/true absent, will add
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-emptyexisting
+      sudo: true
+    equals: '0 2 * * * root /bin/true
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-emptyexisting
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-emptyexisting.cron'

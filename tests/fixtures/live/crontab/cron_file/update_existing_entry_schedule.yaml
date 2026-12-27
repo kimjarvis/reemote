@@ -1,0 +1,34 @@
+description: crontab.cron_file updates the schedule of an existing command/user entry identified without a marker and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/update_named_entry_preserves_other_lines.yaml
+setup:
+- shell: 'printf ''%s'' ''0 2 * * * root /bin/true
+
+    '' > ''${RUN_DIR}/cronfile-update.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfile-update.cron' /etc/cron.d/reemote-live-cronfile-update
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-update
+  command: /bin/true
+  user: root
+  minute: 30
+  hour: 4
+expect:
+  changed: true
+  reason: cron file entry root /bin/true differs, will update
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-update
+      sudo: true
+    equals: '30 4 * * * root /bin/true
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-update
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-update.cron'
+notes: Plain command/user identity variant without a marker comment.

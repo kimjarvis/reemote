@@ -49,9 +49,25 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "crontab.CronFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "crontab.CronFileEntries": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "crontab.CronFiles": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "crontab.Crontab": {
       "status": "enabled",
       "tier": "isolated"
+    },
+    "crontab.CrontabEntries": {
+      "status": "enabled",
+      "tier": "system-wide"
     },
     "dnf.DnfPackages": {
       "status": "enabled",
@@ -382,6 +398,10 @@
     "cargo.packages": {
       "status": "enabled",
       "tier": "isolated"
+    },
+    "crontab.cron_file": {
+      "status": "enabled",
+      "tier": "system-wide"
     },
     "crontab.crontab": {
       "status": "enabled",

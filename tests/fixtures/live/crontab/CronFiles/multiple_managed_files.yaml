@@ -1,0 +1,44 @@
+description: crontab.CronFiles returns entries for multiple managed /etc/cron.d files keyed by their full paths.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/crontab/CronFiles/nul_records_with_embedded_marker_and_empty_file.yaml
+setup:
+- shell: 'printf ''%s'' ''0 1 * * * root /bin/false
+
+    '' > ''${RUN_DIR}/cronfiles-b.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfiles-b.cron' /etc/cron.d/reemote-live-cronfiles-b
+  sudo: true
+- shell: 'printf ''%s'' ''@weekly root /bin/true
+
+    '' > ''${RUN_DIR}/cronfiles-c.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfiles-c.cron' /etc/cron.d/reemote-live-cronfiles-c
+  sudo: true
+expect:
+  contains:
+    /etc/cron.d/reemote-live-cronfiles-b:
+    - command: /bin/false
+      env: ''
+      minute: 0
+      hour: 1
+      day_of_month: '*'
+      month: '*'
+      day_of_week: '*'
+      special_time: ''
+      user: root
+      comments: []
+    /etc/cron.d/reemote-live-cronfiles-c:
+    - command: /bin/true
+      env: ''
+      minute: ''
+      hour: ''
+      day_of_month: ''
+      month: ''
+      day_of_week: ''
+      special_time: '@weekly'
+      user: root
+      comments: []
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfiles-b /etc/cron.d/reemote-live-cronfiles-c
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfiles-b.cron' '${RUN_DIR}/cronfiles-c.cron'

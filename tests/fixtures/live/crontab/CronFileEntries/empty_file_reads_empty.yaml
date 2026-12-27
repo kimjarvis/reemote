@@ -1,0 +1,15 @@
+description: crontab.CronFileEntries reads an existing empty file as an empty entry list.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/CronFileEntries/empty_file_reads_empty.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cron.d' && printf '%s' '' > '${RUN_DIR}/cron.d/empty'
+arg:
+  path: ${RUN_DIR}/cron.d/empty
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cron.d'

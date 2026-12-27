@@ -1,0 +1,35 @@
+description: crontab.CrontabEntries int-normalizes numeric fields while preserving operator tokens and month/weekday names.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/crontab/CrontabEntries/int_normalization_and_operators.yaml
+setup:
+- shell: if crontab -l > '${RUN_DIR}/crontab-backup' 2>/dev/null; then echo present > '${RUN_DIR}/crontab-state'; else echo absent > '${RUN_DIR}/crontab-state'; fi
+- shell: 'printf ''%s'' ''05 */5 1 JAN fri cmd
+
+    00 07 01 02 03 digits
+
+    '' > ''${RUN_DIR}/crontab-table'' && crontab ''${RUN_DIR}/crontab-table'''
+expect:
+  fact:
+  - command: cmd
+    env: ''
+    minute: 5
+    hour: '*/5'
+    day_of_month: 1
+    month: JAN
+    day_of_week: fri
+    special_time: ''
+    comments: []
+  - command: digits
+    env: ''
+    minute: 0
+    hour: 7
+    day_of_month: 1
+    month: 2
+    day_of_week: 3
+    special_time: ''
+    comments: []
+teardown:
+- shell: if [ "$(cat '${RUN_DIR}/crontab-state')" = present ]; then crontab '${RUN_DIR}/crontab-backup'; else crontab -r 2>/dev/null || true; fi
+- shell: rm -f -- '${RUN_DIR}/crontab-table' '${RUN_DIR}/crontab-backup' '${RUN_DIR}/crontab-state'

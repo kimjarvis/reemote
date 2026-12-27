@@ -1,0 +1,29 @@
+description: crontab.CrontabEntries with sudo parses the root crontab installed by setup; teardown restores the root table to its prior state.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/crontab/CrontabEntries/elevated_sudo_read.yaml
+setup:
+- shell: 'printf ''%s'' ''* * * * * root cmd
+
+    '' > ''${RUN_DIR}/root-crontab-table'''
+- shell: sh -c 'if crontab -l > "${RUN_DIR}/root-crontab-backup" 2>/dev/null; then echo present > "${RUN_DIR}/root-crontab-state"; else echo absent > "${RUN_DIR}/root-crontab-state"; fi; crontab "${RUN_DIR}/root-crontab-table"'
+  sudo: true
+arg:
+  sudo: true
+expect:
+  fact:
+  - command: root cmd
+    env: ''
+    minute: '*'
+    hour: '*'
+    day_of_month: '*'
+    month: '*'
+    day_of_week: '*'
+    special_time: ''
+    comments: []
+teardown:
+- shell: sh -c 'if [ "$(cat "${RUN_DIR}/root-crontab-state")" = present ]; then crontab "${RUN_DIR}/root-crontab-backup"; else crontab -r 2>/dev/null || true; fi'
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/root-crontab-table' '${RUN_DIR}/root-crontab-backup' '${RUN_DIR}/root-crontab-state'

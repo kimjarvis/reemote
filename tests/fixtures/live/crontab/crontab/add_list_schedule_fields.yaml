@@ -1,0 +1,35 @@
+description: crontab.crontab comma-joins list schedule fields into the crontab line and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/list_schedule_fields_comma_joined.yaml
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-list
+    present: false
+kwargs:
+  command: echo reemote-live-list
+  minute: 0
+  hour:
+  - 8
+  - 12
+  - 18
+  day_of_week:
+  - 1
+  - 2
+  - '3'
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-list absent, will add
+  shell:
+  - cmd: crontab -l | grep -F '0 8,12,18 * * 1,2,3 echo reemote-live-list'
+    exit_status: 0
+    stdout_contains: 0 8,12,18 * * 1,2,3 echo reemote-live-list
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-list
+    present: false
