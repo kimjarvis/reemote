@@ -1,0 +1,11 @@
+args:
+- ssh://git@git.example.com:abc/org/repo.git
+- /home/myrepo
+kwargs:
+  ssh_keyscan: true
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: false
+commands:
+- git clone ssh://git@git.example.com:abc/org/repo.git /home/myrepo
+reason: /home/myrepo is not a repository, will clone from ssh://git@git.example.com:abc/org/repo.git

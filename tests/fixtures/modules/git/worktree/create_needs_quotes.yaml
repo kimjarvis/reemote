@@ -1,0 +1,12 @@
+args:
+- /home/my worktree; whoami
+kwargs:
+  repo: /home/main repo
+  commitish: branch; rm -rf /
+facts:
+  git._DirectoryExists:
+    path=/home/my worktree; whoami: false
+    path=/home/main repo/.git: true
+commands:
+- cd '/home/main repo' && git worktree add '/home/my worktree; whoami' 'branch; rm -rf /'
+reason: worktree /home/my worktree; whoami missing, will add

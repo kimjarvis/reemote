@@ -1,0 +1,19 @@
+args:
+- myrepo
+- /home/myrepo
+kwargs:
+  branch: release
+  clone: false
+  update: false
+  fetch_tags: true
+  force: true
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: true
+  git.GitBranch:
+    repo=/home/myrepo: master
+  git.GitTag:
+    repo=/home/myrepo: []
+commands:
+- cd /home/myrepo && git checkout release --force
+reason: updates are disabled; on master, will switch to release

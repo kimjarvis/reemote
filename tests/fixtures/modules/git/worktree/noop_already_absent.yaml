@@ -1,0 +1,9 @@
+args:
+- /srv/wt
+kwargs:
+  present: false
+facts:
+  git._DirectoryExists:
+    path=/srv/wt: false
+commands: []
+reason: worktree /srv/wt already absent

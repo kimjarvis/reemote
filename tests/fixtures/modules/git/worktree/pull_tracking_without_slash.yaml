@@ -1,0 +1,10 @@
+args:
+- /home/myworktree
+facts:
+  git._DirectoryExists:
+    path=/home/myworktree: true
+  git.GitTrackingBranch:
+    repo=/home/myworktree: master
+commands:
+- cd /home/myworktree && git pull
+reason: worktree /home/myworktree will be pulled

@@ -1,22 +1,13 @@
-# str(Path) renders with backslashes on Windows, breaking the fake fact lookup
-require_platform:
-  - Darwin
-  - Linux
 args:
-  - "path:/home/myworktree"
+- /home/myworktree
 kwargs:
-  repo: "path:/home/mainrepo"
+  repo: /home/mainrepo
   new_branch: mybranch
   user: myuser
 facts:
-  files.Directory:
-    "path=/home/mainrepo": {}
-    "path=/home/mainrepo/.git":
-      mode: 0
-    "path=/home/myworktree": null
+  git._DirectoryExists:
+    path=/home/myworktree: false
+    path=/home/mainrepo/.git: true
 commands:
-  - cd /home/mainrepo && git worktree add -b mybranch /home/myworktree
-  - chown -R myuser /home/myworktree
-  - chown -R myuser /home/mainrepo/.git/worktrees/myworktree
-  - chown myuser /home/mainrepo/.git/refs/heads/mybranch
-  - chown -R myuser /home/mainrepo/.git/logs/refs/heads/mybranch
+- cd /home/mainrepo && git worktree add -b mybranch /home/myworktree
+reason: worktree /home/myworktree missing, will add

@@ -1,7 +1,11 @@
-args: ["commit.gpgsign", "true"]
+args:
+- commit.gpgsign
+- 'true'
 facts:
   git.GitConfig:
-    "repo=None, system=False":
-      "commit.gpgsign": ["true"]
+    repo=None, system=False:
+    - key: commit.gpgsign
+      values:
+      - 'true'
 commands: []
-noop_description: "git config commit.gpgsign is set to true"
+reason: git config commit.gpgsign is set to true

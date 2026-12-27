@@ -1,0 +1,16 @@
+args:
+- key
+- value
+kwargs:
+  repo: /my/repo
+facts:
+  git._DirectoryExists:
+    path=/my/repo/.git: true
+  git.GitConfig:
+    repo=/my/repo, system=False:
+    - key: another_key
+      values:
+      - value
+commands:
+- cd /my/repo && git config --local key value
+reason: git config key will be set to value

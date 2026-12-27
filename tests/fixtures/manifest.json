@@ -323,28 +323,52 @@
       "note": "Reemote-native fact: resolves the invoking user's gem directory via gem env user_gemhome then the gem env USER INSTALLATION DIRECTORY label fallback; parse returns the first nonempty trimmed line or null."
     },
     "git.GitBranch": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote guarded 'git describe --all' stripping heads/tags prefixes; shlex-quoted repo path plus empty/tag/quoting coverage."
     },
     "git.GitConfig": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote GitConfigItem list (key/values, first-appearance order, split on first '=', valueless rows skipped); global/system/repo scopes and shlex quoting."
+    },
+    "git.GitHeadDetached": {
+      "status": "enabled",
+      "note": "Reemote-native fact: guarded symbolic-ref/rev-parse probe returning True detached / False attached / None undetermined; first-token parsing and quoting."
+    },
+    "git.GitIsRepo": {
+      "status": "enabled",
+      "note": "Reemote-native fact: guarded 'git rev-parse --is-inside-work-tree' returning True only for 'true'; blank/empty/unexpected output and quoting."
     },
     "git.GitLocalCommit": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote SHA fullmatch parser (SHA-1/SHA-256 lowercase hex, first line only); missing repo/ref, invalid/uppercase digests and quoting."
     },
     "git.GitRemoteBranchCommit": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote 'git ls-remote <remote> <branch> | head -n1' SHA parser with HEAD default; unreachable/bad digest, sha256 and quoting."
+    },
+    "git.GitRemoteUrl": {
+      "status": "enabled",
+      "note": "Reemote-native fact: guarded 'git remote get-url [--push] <remote>' returning first non-blank line or null; push/custom remote/unknown remote and quoting."
+    },
+    "git.GitSshKeyConfigured": {
+      "status": "enabled",
+      "note": "Reemote-native fact: batched ssh -T probe normalizing rc to authenticated/unauthenticated; user/timeout defaults, quoting and blank-line parsing."
+    },
+    "git.GitStatus": {
+      "status": "enabled",
+      "note": "Reemote-native fact: parses git status --porcelain into GitStatusSummary (dirty/staged/unstaged/untracked); clean/unmerged/short-row skipping and quoting."
+    },
+    "git.GitSubmodule": {
+      "status": "enabled",
+      "note": "Reemote-native fact: parses git submodule status rows into GitSubmoduleStatus (path/sha/state/describe) with last-' (' describe split; states, blank rows and quoting."
     },
     "git.GitTag": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote GitTagInfo entry list; multiple/empty tags and quoting."
     },
     "git.GitTrackingBranch": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote first-line '...upstream' parser; ahead/behind details, no upstream, empty output and quoting."
     },
     "go.GoPackages": {
       "status": "disabled",
@@ -1177,16 +1201,25 @@
       "reason": "reemote.modules.git has no operation bare_repo"
     },
     "git.config": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten pyinfra config fixtures to reemote GitConfig list facts, shlex-quoted keys/values and exact reasons; global/system/local scopes, multi_value, repo/.git gate, no-op branches and sudo/su/doas elevation. Two upstream mixed-case-key fixtures are omitted pending a bucket-4 reemote key-normalisation defect (recorded in triage reference)."
     },
     "git.repo": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "user",
+        "group",
+        "ssh_keyscan"
+      ],
+      "note": "Rewritten to reemote GitCloneCommand (dest-named clone without cd/chown) and dropped user/group/ssh_keyscan kwargs; clone/update/submodule/pull/tag/branch branches, update=False, errors, quoting and elevation."
     },
     "git.worktree": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "user",
+        "group"
+      ],
+      "note": "Rewritten to reemote _DirectoryExists facts and dropped user/group chown kwargs; create/remove/pull/up-to-date branches, errors, from_remote_branch, quoting and elevation. Renamed space-bearing upstream case 'pull_rebase from_remote_branch' to pull_rebase_from_remote_branch."
     },
     "go.packages": {
       "status": "disabled",

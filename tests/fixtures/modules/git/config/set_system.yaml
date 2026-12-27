@@ -1,0 +1,11 @@
+args:
+- key
+- value
+kwargs:
+  system: true
+facts:
+  git.GitConfig:
+    repo=None, system=True: []
+commands:
+- git config --system key value
+reason: git config key will be set to value

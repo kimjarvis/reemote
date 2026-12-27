@@ -1,0 +1,7 @@
+arg:
+  repo: myrepo
+  push: true
+command: '! test -d myrepo || (cd myrepo && git remote get-url --push origin 2>/dev/null)'
+output:
+- https://push.example.com/repo.git
+fact: https://push.example.com/repo.git

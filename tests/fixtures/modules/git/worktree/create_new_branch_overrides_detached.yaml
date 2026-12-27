@@ -1,0 +1,15 @@
+args:
+- /home/myworktree
+kwargs:
+  repo: /home/mainrepo
+  new_branch: feature
+  detached: true
+  force: true
+  commitish: main
+facts:
+  git._DirectoryExists:
+    path=/home/myworktree: false
+    path=/home/mainrepo/.git: true
+commands:
+- cd /home/mainrepo && git worktree add -b feature --force /home/myworktree main
+reason: worktree /home/myworktree missing, will add

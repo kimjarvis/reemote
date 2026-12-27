@@ -1,0 +1,19 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git status --porcelain)'
+output:
+- ' M modified.txt'
+- M  staged.txt
+- A  added.txt
+- ?? untracked.txt
+- MM both.txt
+fact:
+  dirty: true
+  staged:
+  - staged.txt
+  - added.txt
+  - both.txt
+  unstaged:
+  - modified.txt
+  - both.txt
+  untracked:
+  - untracked.txt

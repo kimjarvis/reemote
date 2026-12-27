@@ -1,0 +1,7 @@
+arg:
+  remote_host: git.example.com
+  user: deploy user
+command: ssh -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 'deploy user@git.example.com' >/dev/null 2>&1; rc=$?; test "$rc" -eq 127 && exit 127; test "$rc" -ne 255 && echo authenticated || echo unauthenticated
+output:
+- authenticated
+fact: true

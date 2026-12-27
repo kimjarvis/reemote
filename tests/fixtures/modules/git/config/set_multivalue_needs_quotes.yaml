@@ -1,0 +1,14 @@
+args:
+- url.evil; whoami.insteadOf
+- git://new
+kwargs:
+  multi_value: true
+  repo: /my repo
+facts:
+  git._DirectoryExists:
+    path=/my repo/.git: true
+  git.GitConfig:
+    repo=/my repo, system=False: []
+commands:
+- cd '/my repo' && git config --local --add 'url.evil; whoami.insteadOf' git://new
+reason: git config url.evil; whoami.insteadOf will add git://new

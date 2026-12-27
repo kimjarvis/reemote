@@ -1,0 +1,10 @@
+args:
+- /home/my worktree; whoami
+kwargs:
+  present: false
+facts:
+  git._DirectoryExists:
+    path=/home/my worktree; whoami: true
+commands:
+- cd '/home/my worktree; whoami' && git worktree remove .
+reason: worktree /home/my worktree; whoami present, will remove

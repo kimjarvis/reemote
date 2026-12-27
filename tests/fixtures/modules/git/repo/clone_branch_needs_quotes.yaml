@@ -1,0 +1,12 @@
+args:
+- myrepo
+- /home/myrepo
+kwargs:
+  branch: main; rm -rf /
+  pull: false
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: false
+commands:
+- git clone myrepo --branch 'main; rm -rf /' /home/myrepo
+reason: /home/myrepo is not a repository, will clone from myrepo

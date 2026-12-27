@@ -1,0 +1,13 @@
+args:
+- log.date
+- iso
+kwargs:
+  system: true
+  _sudo: true
+facts:
+  git.GitConfig:
+    repo=None, system=True: []
+commands:
+- sudo git config --system log.date iso
+reason: git config log.date will be set to iso
+elevated: true

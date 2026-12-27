@@ -1,0 +1,4 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git rev-parse HEAD 2>/dev/null) || true'
+output: []
+fact: null

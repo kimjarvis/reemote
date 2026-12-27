@@ -1,0 +1,29 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git submodule status)'
+output:
+- ' 1a2b3c4d sub'
+- -1a2b3c4d libs/sub
+- +1a2b3c4d vendor/x (v1.0-3-gabc)
+- U1a2b3c4d conflict/sub
+- ?1a2b3c4d future/sub
+fact:
+- path: sub
+  sha: 1a2b3c4d
+  state: synced
+  describe: null
+- path: libs/sub
+  sha: 1a2b3c4d
+  state: uninitialized
+  describe: null
+- path: vendor/x
+  sha: 1a2b3c4d
+  state: modified
+  describe: v1.0-3-gabc
+- path: conflict/sub
+  sha: 1a2b3c4d
+  state: conflicted
+  describe: null
+- path: future/sub
+  sha: 1a2b3c4d
+  state: unknown
+  describe: null

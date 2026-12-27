@@ -1,0 +1,25 @@
+args:
+- myrepo
+- /home/myrepo
+kwargs:
+  update_submodules: true
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: true
+  git.GitConfig:
+    repo=/home/myrepo, system=False:
+    - key: remote.origin.url
+      values:
+      - myrepo
+  git.GitBranch:
+    repo=/home/myrepo: master
+  git.GitTag:
+    repo=/home/myrepo: []
+  git.GitLocalCommit:
+    ref=master, repo=/home/myrepo: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  git.GitRemoteBranchCommit:
+    branch=master, remote=origin, repo=/home/myrepo: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+commands:
+- cd /home/myrepo && git pull
+- cd /home/myrepo && git submodule update --init
+reason: git repository /home/myrepo will be pulled; /home/myrepo submodules will be updated

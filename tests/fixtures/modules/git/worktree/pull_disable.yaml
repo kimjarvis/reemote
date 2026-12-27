@@ -1,0 +1,9 @@
+args:
+- /home/myworktree
+kwargs:
+  pull: false
+facts:
+  git._DirectoryExists:
+    path=/home/myworktree: true
+commands: []
+reason: pull is disabled

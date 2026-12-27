@@ -1,0 +1,8 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git tag)'
+output:
+- b-tag
+- a-tag
+fact:
+- name: b-tag
+- name: a-tag

@@ -1,0 +1,18 @@
+args:
+- /home/my worktree; whoami
+kwargs:
+  from_remote_branch:
+  - origin; evil
+  - master; rm -rf /
+facts:
+  git._DirectoryExists:
+    path=/home/my worktree; whoami: true
+  git.GitTrackingBranch:
+    repo=/home/my worktree; whoami: null
+  git.GitLocalCommit:
+    ref=HEAD, repo=/home/my worktree; whoami: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  git.GitRemoteBranchCommit:
+    branch=master; rm -rf /, remote=origin; evil, repo=/home/my worktree; whoami: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+commands:
+- cd '/home/my worktree; whoami' && git pull 'origin; evil' 'master; rm -rf /'
+reason: worktree /home/my worktree; whoami will be pulled

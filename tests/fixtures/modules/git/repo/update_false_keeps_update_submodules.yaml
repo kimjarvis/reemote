@@ -1,0 +1,18 @@
+args:
+- myrepo
+- /home/myrepo
+kwargs:
+  clone: false
+  update: false
+  update_submodules: true
+  recursive_submodules: true
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: true
+  git.GitBranch:
+    repo=/home/myrepo: master
+  git.GitTag:
+    repo=/home/myrepo: []
+commands:
+- cd /home/myrepo && git submodule update --init --recursive
+reason: updates are disabled; /home/myrepo submodules will be updated recursively

@@ -1,0 +1,5 @@
+arg: my repo
+command: '! test -d ''my repo'' || (cd ''my repo'' && git describe --all)'
+output:
+- heads/main
+fact: main

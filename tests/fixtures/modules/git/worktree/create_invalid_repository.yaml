@@ -1,0 +1,11 @@
+args:
+- /home/myworktree
+kwargs:
+  repo: /home/mainrepo
+facts:
+  git._DirectoryExists:
+    path=/home/myworktree: false
+    path=/home/mainrepo/.git: false
+exception:
+  name: OperationError
+  message: 'The following folder is not a valid GIT repository : /home/mainrepo'

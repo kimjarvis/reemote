@@ -1,0 +1,13 @@
+args:
+- user.name
+- Anon
+kwargs:
+  repo: /my repo; whoami
+facts:
+  git._DirectoryExists:
+    path=/my repo; whoami/.git: true
+  git.GitConfig:
+    repo=/my repo; whoami, system=False: []
+commands:
+- cd '/my repo; whoami' && git config --local user.name Anon
+reason: git config user.name will be set to Anon

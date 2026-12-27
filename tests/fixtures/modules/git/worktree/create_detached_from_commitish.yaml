@@ -1,0 +1,13 @@
+args:
+- /home/myworktree
+kwargs:
+  repo: /home/mainrepo
+  detached: true
+  commitish: 70e8906a14
+facts:
+  git._DirectoryExists:
+    path=/home/myworktree: false
+    path=/home/mainrepo/.git: true
+commands:
+- cd /home/mainrepo && git worktree add --detach /home/myworktree 70e8906a14
+reason: worktree /home/myworktree missing, will add

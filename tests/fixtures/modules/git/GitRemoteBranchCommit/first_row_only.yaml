@@ -1,0 +1,8 @@
+arg:
+  repo: myrepo
+  branch: main
+command: '! test -d myrepo || (cd myrepo && git ls-remote origin main 2>/dev/null | head -n1)'
+output:
+- "1a2b3c4d5e6f7890abcdef1234567890abcdef12\trefs/heads/main"
+- "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\trefs/heads/other"
+fact: 1a2b3c4d5e6f7890abcdef1234567890abcdef12

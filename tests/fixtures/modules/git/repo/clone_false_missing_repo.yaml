@@ -1,0 +1,11 @@
+args:
+- myrepo
+- /home/myrepo
+kwargs:
+  clone: false
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: false
+exception:
+  name: OperationError
+  message: Repository /home/myrepo does not exist and clone=False

@@ -1,0 +1,12 @@
+args:
+- user.name
+- Anon
+kwargs:
+  _su: true
+facts:
+  git.GitConfig:
+    repo=None, system=False: []
+commands:
+- su -c 'git config --global user.name Anon'
+reason: git config user.name will be set to Anon
+elevated: true

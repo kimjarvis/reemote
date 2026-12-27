@@ -1,0 +1,13 @@
+args:
+- git@github.com:Fizzadar/pyinfra
+- /home/myrepo
+kwargs:
+  branch: mybranch
+  ssh_keyscan: true
+  pull: false
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: false
+commands:
+- git clone git@github.com:Fizzadar/pyinfra --branch mybranch /home/myrepo
+reason: /home/myrepo is not a repository, will clone from git@github.com:Fizzadar/pyinfra

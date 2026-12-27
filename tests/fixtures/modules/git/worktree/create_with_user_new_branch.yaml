@@ -1,0 +1,13 @@
+args:
+- /home/myworktree
+kwargs:
+  repo: /home/mainrepo
+  new_branch: mybranch
+  user: myuser
+facts:
+  git._DirectoryExists:
+    path=/home/myworktree: false
+    path=/home/mainrepo/.git: true
+commands:
+- cd /home/mainrepo && git worktree add -b mybranch /home/myworktree
+reason: worktree /home/myworktree missing, will add

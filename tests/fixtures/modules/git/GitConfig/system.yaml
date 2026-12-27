@@ -1,0 +1,9 @@
+arg:
+  system: true
+command: git config --system -l || true
+output:
+- core.pager=less
+fact:
+- key: core.pager
+  values:
+  - less

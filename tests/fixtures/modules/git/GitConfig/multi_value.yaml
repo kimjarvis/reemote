@@ -1,0 +1,9 @@
+command: git config --global -l || true
+output:
+- safe.directory=/a/safe/repo
+- safe.directory=/another/safe/repo
+fact:
+- key: safe.directory
+  values:
+  - /a/safe/repo
+  - /another/safe/repo

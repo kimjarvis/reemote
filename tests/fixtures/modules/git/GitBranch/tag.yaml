@@ -1,0 +1,5 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git describe --all)'
+output:
+- tags/v1.0.0
+fact: v1.0.0

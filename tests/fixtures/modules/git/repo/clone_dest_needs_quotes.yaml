@@ -1,0 +1,9 @@
+args:
+- myrepo
+- /home/my repo; whoami
+facts:
+  git._DirectoryExists:
+    path=/home/my repo; whoami/.git: false
+commands:
+- git clone myrepo '/home/my repo; whoami'
+reason: /home/my repo; whoami is not a repository, will clone from myrepo

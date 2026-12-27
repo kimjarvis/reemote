@@ -1,0 +1,4 @@
+arg: my repo
+command: '! test -d ''my repo'' || (cd ''my repo'' && git config --local -l)'
+output: []
+fact: []

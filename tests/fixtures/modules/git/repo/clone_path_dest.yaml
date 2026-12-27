@@ -1,18 +1,13 @@
-# str(Path) renders with backslashes on Windows, breaking the fake fact lookup
-require_platform:
-  - Darwin
-  - Linux
 args:
-  - myrepo
-  - "path:/home/myrepo"
+- myrepo
+- /home/myrepo
 kwargs:
   branch: mybranch
   user: myuser
   pull: false
 facts:
-  files.Directory:
-    "path=/home/myrepo": {}
-    "path=/home/myrepo/.git": null
+  git._DirectoryExists:
+    path=/home/myrepo/.git: false
 commands:
-  - cd /home/myrepo && git clone myrepo --branch mybranch .
-  - chown -R myuser /home/myrepo
+- git clone myrepo --branch mybranch /home/myrepo
+reason: /home/myrepo is not a repository, will clone from myrepo

@@ -1,0 +1,16 @@
+args:
+- mynewremote
+- /home/myrepo
+kwargs:
+  branch: master
+  clone: false
+  update: false
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: true
+  git.GitBranch:
+    repo=/home/myrepo: master
+  git.GitTag:
+    repo=/home/myrepo: []
+commands: []
+reason: updates are disabled

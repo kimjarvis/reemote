@@ -1,0 +1,8 @@
+arg:
+  repo: myrepo
+  remote: upstream
+  push: true
+command: '! test -d myrepo || (cd myrepo && git remote get-url --push upstream 2>/dev/null)'
+output:
+- https://push.example.com/up.git
+fact: https://push.example.com/up.git

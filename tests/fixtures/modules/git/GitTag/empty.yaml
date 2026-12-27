@@ -1,0 +1,4 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git tag)'
+output: []
+fact: []

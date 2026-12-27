@@ -1,0 +1,9 @@
+args:
+- user.name
+- it's
+facts:
+  git.GitConfig:
+    repo=None, system=False: []
+commands:
+- git config --global user.name 'it'"'"'s'
+reason: git config user.name will be set to it's

@@ -1,0 +1,6 @@
+arg: github.com
+command: ssh -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 git@github.com >/dev/null 2>&1; rc=$?; test "$rc" -eq 127 && exit 127; test "$rc" -ne 255 && echo authenticated || echo unauthenticated
+output:
+- ''
+- '  unauthenticated  '
+fact: false

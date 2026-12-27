@@ -1,0 +1,12 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git status --porcelain)'
+output:
+- ' D deleted.txt'
+- R  old.txt -> new.txt
+fact:
+  dirty: true
+  staged:
+  - old.txt -> new.txt
+  unstaged:
+  - deleted.txt
+  untracked: []

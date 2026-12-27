@@ -1,0 +1,7 @@
+arg:
+  repo: my repo
+  remote: my remote
+command: '! test -d ''my repo'' || (cd ''my repo'' && git remote get-url ''my remote'' 2>/dev/null)'
+output:
+- https://example.com/x.git
+fact: https://example.com/x.git

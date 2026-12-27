@@ -1,0 +1,5 @@
+arg: my repo
+command: '! test -d ''my repo'' || (cd ''my repo'' && git rev-parse --is-inside-work-tree 2>/dev/null)'
+output:
+- 'true'
+fact: true

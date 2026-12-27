@@ -1,0 +1,12 @@
+args:
+- myrepo
+- /srv/app
+kwargs:
+  _sudo: true
+facts:
+  git._DirectoryExists:
+    path=/srv/app/.git: false
+commands:
+- sudo git clone myrepo /srv/app
+reason: /srv/app is not a repository, will clone from myrepo
+elevated: true

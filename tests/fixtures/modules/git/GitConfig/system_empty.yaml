@@ -1,0 +1,5 @@
+arg:
+  system: true
+command: git config --system -l || true
+output: []
+fact: []

@@ -1,0 +1,22 @@
+args:
+- myrepo
+- /home/myrepo
+kwargs:
+  branch: feature/evil; rm -rf /
+  pull: false
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: true
+  git.GitConfig:
+    repo=/home/myrepo, system=False:
+    - key: remote.origin.url
+      values:
+      - myrepo
+  git.GitBranch:
+    repo=/home/myrepo: main
+  git.GitTag:
+    repo=/home/myrepo: []
+commands:
+- cd /home/myrepo && git fetch
+- cd /home/myrepo && git checkout 'feature/evil; rm -rf /'
+reason: on main, will switch to feature/evil; rm -rf /

@@ -1,0 +1,6 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git status --branch --porcelain)'
+output:
+- '## main...origin/main'
+- '## other...origin/other'
+fact: origin/main

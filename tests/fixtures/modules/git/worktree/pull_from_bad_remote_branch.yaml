@@ -1,0 +1,13 @@
+args:
+- /home/myworktree
+kwargs:
+  from_remote_branch:
+  - origin
+facts:
+  git._DirectoryExists:
+    path=/home/myworktree: true
+  git.GitTrackingBranch:
+    repo=/home/myworktree: null
+exception:
+  name: ValueError
+  message: The remote branch must be a 2-tuple (remote, branch) such as ("origin", "master")

@@ -1,0 +1,12 @@
+args:
+- /srv/wt
+kwargs:
+  present: false
+  _sudo: true
+facts:
+  git._DirectoryExists:
+    path=/srv/wt: true
+commands:
+- sudo cd /srv/wt && git worktree remove .
+reason: worktree /srv/wt present, will remove
+elevated: true

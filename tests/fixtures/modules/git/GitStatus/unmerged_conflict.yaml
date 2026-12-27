@@ -1,0 +1,11 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git status --porcelain)'
+output:
+- UU conflict.txt
+fact:
+  dirty: true
+  staged:
+  - conflict.txt
+  unstaged:
+  - conflict.txt
+  untracked: []

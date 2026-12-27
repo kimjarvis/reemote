@@ -1,0 +1,24 @@
+args:
+- myrepo
+- /home/myrepo
+kwargs:
+  branch: v1.0
+  fetch_tags: true
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: true
+  git.GitConfig:
+    repo=/home/myrepo, system=False:
+    - key: remote.origin.url
+      values:
+      - myrepo
+  git.GitBranch:
+    repo=/home/myrepo: master
+  git.GitTag:
+    repo=/home/myrepo:
+    - name: v1.0
+commands:
+- cd /home/myrepo && git fetch --tags
+- cd /home/myrepo && git checkout v1.0
+- cd /home/myrepo && git checkout v1.0
+reason: on master, will switch to v1.0; v1.0 is a tag, will check it out

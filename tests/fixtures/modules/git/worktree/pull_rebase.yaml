@@ -1,0 +1,16 @@
+args:
+- /home/myworktree
+kwargs:
+  rebase: true
+facts:
+  git._DirectoryExists:
+    path=/home/myworktree: true
+  git.GitTrackingBranch:
+    repo=/home/myworktree: origin/master
+  git.GitLocalCommit:
+    ref=HEAD, repo=/home/myworktree: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  git.GitRemoteBranchCommit:
+    branch=master, remote=origin, repo=/home/myworktree: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+commands:
+- cd /home/myworktree && git pull --rebase
+reason: worktree /home/myworktree will be pulled

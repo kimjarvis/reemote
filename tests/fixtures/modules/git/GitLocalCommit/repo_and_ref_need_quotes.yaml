@@ -1,0 +1,7 @@
+arg:
+  repo: my repo
+  ref: v1; rm -rf /
+command: '! test -d ''my repo'' || (cd ''my repo'' && git rev-parse ''v1; rm -rf /'' 2>/dev/null) || true'
+output:
+- 1a2b3c4d5e6f7890abcdef1234567890abcdef12
+fact: 1a2b3c4d5e6f7890abcdef1234567890abcdef12

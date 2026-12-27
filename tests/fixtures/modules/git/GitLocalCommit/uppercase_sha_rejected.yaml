@@ -1,0 +1,5 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git rev-parse HEAD 2>/dev/null) || true'
+output:
+- 1A2B3C4D5E6F7890ABCDEF1234567890ABCDEF12
+fact: null

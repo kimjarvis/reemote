@@ -1,0 +1,12 @@
+command: git config --global -l || true
+output:
+- 'url.https://example.com/.insteadof=git@example.com:'
+- no equals sign
+- user.name=nick
+fact:
+- key: url.https://example.com/.insteadof
+  values:
+  - 'git@example.com:'
+- key: user.name
+  values:
+  - nick

@@ -1,0 +1,6 @@
+arg: my repo
+command: '! test -d ''my repo'' || (cd ''my repo'' && git tag)'
+output:
+- v1.0.0
+fact:
+- name: v1.0.0

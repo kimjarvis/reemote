@@ -1,0 +1,10 @@
+arg: my repo
+command: '! test -d ''my repo'' || (cd ''my repo'' && git status --porcelain)'
+output:
+- ?? x.txt
+fact:
+  dirty: true
+  staged: []
+  unstaged: []
+  untracked:
+  - x.txt

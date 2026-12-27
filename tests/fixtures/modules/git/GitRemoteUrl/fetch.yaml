@@ -1,0 +1,5 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git remote get-url origin 2>/dev/null)'
+output:
+- git@github.com:org/repo.git
+fact: git@github.com:org/repo.git

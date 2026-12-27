@@ -1,0 +1,9 @@
+args:
+- myrepo
+- /home/myrepo
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: false
+commands:
+- git clone myrepo /home/myrepo
+reason: /home/myrepo is not a repository, will clone from myrepo

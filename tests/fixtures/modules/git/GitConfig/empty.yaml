@@ -1,0 +1,3 @@
+command: git config --global -l || true
+output: []
+fact: []

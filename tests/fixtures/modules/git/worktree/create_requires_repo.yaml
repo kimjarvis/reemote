@@ -1,0 +1,8 @@
+args:
+- /home/myworktree
+facts:
+  git._DirectoryExists:
+    path=/home/myworktree: false
+exception:
+  name: ValueError
+  message: repo must be specified when creating a worktree

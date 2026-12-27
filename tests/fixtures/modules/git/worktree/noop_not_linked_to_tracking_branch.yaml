@@ -1,0 +1,9 @@
+args:
+- /srv/wt
+facts:
+  git._DirectoryExists:
+    path=/srv/wt: true
+  git.GitTrackingBranch:
+    repo=/srv/wt: null
+commands: []
+reason: worktree /srv/wt is not linked to a tracking branch

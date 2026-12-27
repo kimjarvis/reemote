@@ -1,0 +1,5 @@
+arg: my repo
+command: '! test -d ''my repo'' || (cd ''my repo'' && git status --branch --porcelain)'
+output:
+- '## main...upstream/main'
+fact: upstream/main

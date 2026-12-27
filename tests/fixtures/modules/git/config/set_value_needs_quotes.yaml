@@ -1,0 +1,9 @@
+args:
+- user.name
+- Kim Jarvis; whoami
+facts:
+  git.GitConfig:
+    repo=None, system=False: []
+commands:
+- git config --global user.name 'Kim Jarvis; whoami'
+reason: git config user.name will be set to Kim Jarvis; whoami

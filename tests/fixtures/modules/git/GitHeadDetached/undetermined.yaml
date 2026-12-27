@@ -1,0 +1,4 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && if git symbolic-ref -q HEAD >/dev/null 2>&1; then echo attached; elif git rev-parse --git-dir >/dev/null 2>&1; then echo detached; fi)'
+output: []
+fact: null

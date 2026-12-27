@@ -1,0 +1,19 @@
+args:
+- myrepo
+- /home/myrepo
+kwargs:
+  pull: false
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: true
+  git.GitConfig:
+    repo=/home/myrepo, system=False:
+    - key: remote.origin.url
+      values:
+      - myrepo
+  git.GitBranch:
+    repo=/home/myrepo: master
+  git.GitTag:
+    repo=/home/myrepo: []
+commands: []
+reason: ''

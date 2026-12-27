@@ -1,0 +1,13 @@
+args:
+- ssh://git@[2001:db8::1]:2222/org/repo.git
+- /home/myrepo
+kwargs:
+  branch: mybranch
+  ssh_keyscan: true
+  pull: false
+facts:
+  git._DirectoryExists:
+    path=/home/myrepo/.git: false
+commands:
+- git clone 'ssh://git@[2001:db8::1]:2222/org/repo.git' --branch mybranch /home/myrepo
+reason: /home/myrepo is not a repository, will clone from ssh://git@[2001:db8::1]:2222/org/repo.git

@@ -1,0 +1,8 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git config --local -l)'
+output:
+- user.email=nick@gmail.com
+fact:
+- key: user.email
+  values:
+  - nick@gmail.com

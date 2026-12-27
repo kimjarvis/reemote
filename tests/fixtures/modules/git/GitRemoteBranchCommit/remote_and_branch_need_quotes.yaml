@@ -1,0 +1,8 @@
+arg:
+  repo: my repo
+  remote: my remote
+  branch: my branch
+command: '! test -d ''my repo'' || (cd ''my repo'' && git ls-remote ''my remote'' ''my branch'' 2>/dev/null | head -n1)'
+output:
+- "1a2b3c4d5e6f7890abcdef1234567890abcdef12\trefs/heads/my branch"
+fact: 1a2b3c4d5e6f7890abcdef1234567890abcdef12

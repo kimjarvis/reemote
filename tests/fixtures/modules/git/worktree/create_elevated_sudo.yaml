@@ -1,0 +1,13 @@
+args:
+- /srv/wt
+kwargs:
+  repo: /srv/app
+  assume_repo_exists: true
+  _sudo: true
+facts:
+  git._DirectoryExists:
+    path=/srv/wt: false
+commands:
+- sudo cd /srv/app && git worktree add /srv/wt
+reason: worktree /srv/wt missing, will add
+elevated: true

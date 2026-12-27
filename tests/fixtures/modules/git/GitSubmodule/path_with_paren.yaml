@@ -1,0 +1,9 @@
+arg: myrepo
+command: '! test -d myrepo || (cd myrepo && git submodule status)'
+output:
+- +1a2b3c4d path (dir) (v1.0)
+fact:
+- path: path (dir)
+  sha: 1a2b3c4d
+  state: modified
+  describe: v1.0

@@ -1,0 +1,9 @@
+arg: my repo
+command: '! test -d ''my repo'' || (cd ''my repo'' && git submodule status)'
+output:
+- ' 1a2b3c4d sub'
+fact:
+- path: sub
+  sha: 1a2b3c4d
+  state: synced
+  describe: null

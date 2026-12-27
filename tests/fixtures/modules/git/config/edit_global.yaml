@@ -1,0 +1,12 @@
+args:
+- key
+- value
+facts:
+  git.GitConfig:
+    repo=None, system=False:
+    - key: key
+      values:
+      - wrongvalue
+commands:
+- git config --global key value
+reason: git config key will be set to value
