@@ -1,0 +1,9 @@
+kwargs:
+  domain: root
+  limit_type: hard
+  item: memlock
+  value: unlimited
+facts:
+  server.AuthorizedKeysFile path=/etc/security/limits.conf: "root\thard\tmemlock\tunlimited\n"
+commands: []
+reason: security limit root hard memlock already set to unlimited in /etc/security/limits.conf

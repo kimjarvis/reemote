@@ -1,0 +1,11 @@
+args:
+- someuser
+kwargs:
+  busybox: true
+  unique: false
+facts:
+  server.Users: {}
+  server.Groups: []
+exception:
+  name: OperationError
+  message: 'cannot create user someuser with a non-unique uid: BusyBox adduser has no -o'

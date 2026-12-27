@@ -1,0 +1,11 @@
+args:
+- someuser
+kwargs:
+  present: false
+  remove_home: true
+  force: true
+facts:
+  server.Users: {}
+  server.Groups: []
+commands: []
+reason: user someuser already absent

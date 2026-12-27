@@ -1,0 +1,9 @@
+args:
+- /data
+kwargs:
+  device: /dev/sdb1
+facts:
+  server.Mounts: {}
+commands:
+- mount /dev/sdb1 /data
+reason: filesystem /data is not mounted, will mount

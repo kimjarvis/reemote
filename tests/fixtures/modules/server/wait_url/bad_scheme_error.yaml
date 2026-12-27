@@ -1,0 +1,5 @@
+args:
+- ftp://example.com/
+exception:
+  name: ValueError
+  message: url must be an http or https endpoint, got 'ftp://example.com/'

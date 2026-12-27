@@ -1,0 +1,11 @@
+args:
+- 192.168.1.10
+kwargs:
+  hostnames: other
+  present: false
+facts:
+  server.EtcHosts path=/etc/hosts:
+    192.168.1.10:
+    - db.internal
+commands: []
+reason: '192.168.1.10 in /etc/hosts does not reference any of: other'

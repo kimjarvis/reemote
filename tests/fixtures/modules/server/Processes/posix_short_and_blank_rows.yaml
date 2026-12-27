@@ -1,0 +1,15 @@
+command: LANG=C ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers
+output:
+- ''
+- short row
+- '    1 root     Ss    0.0  0.1 init            /sbin/init'
+fact:
+  '1':
+    user: root
+    state: Ss
+    cpu_percent: 0.0
+    mem_percent: 0.1
+    command: init
+    args: /sbin/init
+shell_results:
+  command -v busybox || true: ''

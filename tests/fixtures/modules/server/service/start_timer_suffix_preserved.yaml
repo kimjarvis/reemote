@@ -1,0 +1,7 @@
+args:
+- backup.timer
+facts:
+  systemd.SystemdServiceState machine=None, service=backup.timer, user_mode=False, user_name=None: inactive
+commands:
+- systemctl start backup.timer
+reason: backup.timer not running (inactive), will start

@@ -1,0 +1,13 @@
+arg:
+  url: http://example.com
+command: curl -s -w '\n%{http_code}' http://example.com
+output:
+- line1
+- line2
+- ''
+- '403'
+fact:
+  status: 403
+  body: |
+    line1
+    line2

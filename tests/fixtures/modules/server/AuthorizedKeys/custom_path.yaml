@@ -1,0 +1,6 @@
+arg:
+  user: alice
+  path: /etc/ssh/keys/alice
+command: sh -c 'if test -e /etc/ssh/keys/alice; then cat -- /etc/ssh/keys/alice || true; else if [ -e /etc/ssh/keys ]; then [ -x /etc/ssh/keys ] || printf "#reemote-path-hidden\n"; elif [ -e /etc/ssh ]; then [ -x /etc/ssh ] || printf "#reemote-path-hidden\n"; elif [ -e /etc ]; then [ -x /etc ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi; fi'
+output: []
+fact: []

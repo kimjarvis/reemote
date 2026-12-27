@@ -1,0 +1,8 @@
+args:
+- foo
+kwargs:
+  running: null
+  global_scope: true
+facts: {}
+commands: []
+reason: foo.service unit-file state left alone

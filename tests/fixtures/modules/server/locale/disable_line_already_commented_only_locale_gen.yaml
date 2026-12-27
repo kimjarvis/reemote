@@ -1,0 +1,13 @@
+args:
+- fr_FR.UTF-8
+kwargs:
+  present: false
+facts:
+  server.Locales:
+  - C
+  - fr_FR.UTF-8
+  server.AuthorizedKeysFile path=/etc/locale.gen: |
+    # fr_FR.UTF-8 UTF-8
+commands:
+- locale-gen
+reason: fr_FR.UTF-8 definition line already commented in /etc/locale.gen; will regenerate the installed locales with locale-gen

@@ -1,0 +1,26 @@
+kwargs:
+  device: /dev/c
+  mountpoint: /mnt/data
+  fs_type: ext4
+facts:
+  server.Fstab path=/etc/fstab:
+    /mnt/data:
+      device: /dev/b
+      mountpoint: /mnt/data
+      fs_type: ext4
+      options:
+      - defaults
+      dump: 0
+      passno: 0
+  server.AuthorizedKeysFile path=/etc/fstab: |
+    short line
+    /dev/a /mnt/data ext4 defaults 0 0
+    /dev/b /mnt/data ext4 defaults 0 0
+commands:
+- command_type: FstabUploadCommand
+  content: |
+    short line
+    /dev/c /mnt/data ext4 defaults 0 0
+  dest: /tmp/reemote-server-fstab-451675132d5b96cc/fstab
+- sh -c 'mkdir -p /etc && cp /tmp/reemote-server-fstab-451675132d5b96cc/fstab /etc/fstab && chmod 0644 /etc/fstab && rm -rf /tmp/reemote-server-fstab-451675132d5b96cc'
+reason: /mnt/data entry will be written to /etc/fstab

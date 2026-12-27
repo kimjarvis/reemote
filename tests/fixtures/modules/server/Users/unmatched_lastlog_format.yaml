@@ -1,0 +1,21 @@
+command: |-
+  for i in `cat /etc/passwd | cut -d: -f1`; do
+              ENTRY=`grep ^$i: /etc/passwd`;
+              LASTLOG=`(((lastlog -u $i || lastlogin $i) 2> /dev/null) | grep ^$i | tr -s ' ')`;
+              PASSWORD=`(grep ^$i: /etc/shadow || grep ^$i: /etc/master.passwd) 2> /dev/null | cut -d: -f2`;
+              echo "$ENTRY|`id -gn $i`|`id -Gn $i`|$LASTLOG|$PASSWORD";
+          done
+output:
+- alice:x:1000:1000:Alice:/home/alice:/bin/bash|alice|alice|alice pts/0 host Xyz Abc 1 99:99:99 2021|$pw$
+fact:
+  alice:
+    home: /home/alice
+    comment: Alice
+    shell: /bin/bash
+    group: alice
+    groups: []
+    uid: 1000
+    gid: 1000
+    lastlog: Xyz Abc 1 99:99:99 2021
+    login_time: null
+    password: $pw$

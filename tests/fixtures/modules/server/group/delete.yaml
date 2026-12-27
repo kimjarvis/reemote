@@ -1,0 +1,11 @@
+args:
+- oldgroup
+kwargs:
+  present: false
+facts:
+  server.Groups:
+  - oldgroup
+  server._BusyboxApplets: false
+commands:
+- groupdel oldgroup
+reason: group oldgroup present, will remove

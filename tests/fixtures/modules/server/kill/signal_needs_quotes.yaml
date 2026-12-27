@@ -1,0 +1,7 @@
+args:
+- 1234
+kwargs:
+  signal: 9; rm -rf /
+commands:
+- kill '-9; rm -rf /' 1234
+reason: kill process 1234 with signal 9; rm -rf /

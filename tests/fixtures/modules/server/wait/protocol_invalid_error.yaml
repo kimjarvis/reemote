@@ -1,0 +1,6 @@
+kwargs:
+  port: 22
+  protocol: sctp
+exception:
+  name: ValueError
+  message: protocol must be one of ['tcp', 'udp'], got 'sctp'

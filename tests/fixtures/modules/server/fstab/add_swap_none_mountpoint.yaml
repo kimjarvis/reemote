@@ -1,0 +1,16 @@
+kwargs:
+  device: /swapfile
+  mountpoint: none
+  fs_type: swap
+  options:
+  - sw
+facts:
+  server.Fstab path=/etc/fstab: {}
+  server.AuthorizedKeysFile path=/etc/fstab: null
+commands:
+- command_type: FstabUploadCommand
+  content: |
+    /swapfile none swap sw 0 0
+  dest: /tmp/reemote-server-fstab-451675132d5b96cc/fstab
+- sh -c 'mkdir -p /etc && cp /tmp/reemote-server-fstab-451675132d5b96cc/fstab /etc/fstab && chmod 0644 /etc/fstab && rm -rf /tmp/reemote-server-fstab-451675132d5b96cc'
+reason: /swapfile entry will be written to /etc/fstab

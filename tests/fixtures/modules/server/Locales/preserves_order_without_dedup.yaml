@@ -1,0 +1,9 @@
+command: locale -a
+output:
+- en_US.utf8
+- C.utf8
+- en_US.utf8
+fact:
+- en_US.UTF-8
+- C.UTF-8
+- en_US.UTF-8

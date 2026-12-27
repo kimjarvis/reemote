@@ -1,0 +1,4 @@
+arg: UNSET_VAR
+command: echo $UNSET_VAR
+output: []
+fact: ''

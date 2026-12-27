@@ -1,0 +1,6 @@
+kwargs:
+  mountpoint: /mnt/data
+  fs_type: ext4
+exception:
+  name: ValueError
+  message: device must be provided when present=True

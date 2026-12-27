@@ -1,0 +1,15 @@
+args:
+- /data
+kwargs:
+  mounted: false
+  device: /dev/sdb1
+facts:
+  server.Mounts:
+    /mnt/real:
+      device: /dev/sdb1
+      type: ext4
+      options:
+      - rw
+commands:
+- umount /mnt/real
+reason: filesystem /mnt/real is mounted, will unmount

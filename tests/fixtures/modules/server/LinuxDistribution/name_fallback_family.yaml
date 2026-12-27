@@ -1,0 +1,16 @@
+command: cd /etc/ && for file in $(ls -pdL *-release | grep -v /); do echo "/etc/${file}"; cat "/etc/${file}"; echo ---; done
+output:
+- /etc/os-release
+- NAME="Weird"
+- ID=weird
+- VERSION_ID="1"
+- '---'
+fact:
+  name: Weird
+  family: Weird
+  major: 1
+  minor: null
+  release_meta:
+    NAME: Weird
+    ID: weird
+    VERSION_ID: '1'

@@ -1,0 +1,8 @@
+command: cat /etc/group
+output:
+- 'wheel:x:10:'
+- 'wheel:x:11:'
+fact:
+  wheel:
+    gid: 11
+    members: []

@@ -1,0 +1,5 @@
+args:
+- -1
+commands:
+- kill -TERM -1
+reason: kill process -1 with signal TERM

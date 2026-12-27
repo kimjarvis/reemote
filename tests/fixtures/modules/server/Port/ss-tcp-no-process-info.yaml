@@ -1,0 +1,11 @@
+arg: 22
+command: ss -lptn | grep ':22 ' || true
+output:
+- LISTEN 0      128          0.0.0.0:22        0.0.0.0:*
+- LISTEN 0      128             [::]:22           [::]:*
+fact:
+  listening: true
+  process: null
+  pid: null
+shell_results:
+  command -v ss || true: /usr/sbin/ss

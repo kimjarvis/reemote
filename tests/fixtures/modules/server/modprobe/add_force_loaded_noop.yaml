@@ -1,0 +1,12 @@
+args:
+- floppy
+kwargs:
+  force: true
+facts:
+  server.KernelModules:
+    floppy:
+      size: '32768'
+      instances: 0
+      state: Live
+commands: []
+reason: module floppy is loaded

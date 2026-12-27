@@ -1,0 +1,8 @@
+args:
+- Europe/Amsterdam
+facts:
+  server.Timezone: UTC
+  server.Which command=timedatectl: null
+exception:
+  name: OperationError
+  message: server.timezone requires timedatectl (systemd only), not found on fixture

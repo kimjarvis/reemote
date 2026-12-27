@@ -1,0 +1,14 @@
+args:
+- alice user
+kwargs:
+  comment: alice@host; rm -rf /
+facts:
+  server.Home user=alice user: /home/alice user
+  server._KeysPathStat directory=True, path=/home/alice user/.ssh:
+    user: alice user
+    group: alice user
+    mode: 700
+  server.SshKeyPair path=/home/alice user/.ssh/id_rsa.pub, user=alice user: null
+commands:
+- sh -c 'su -s /bin/sh '"'"'alice user'"'"' -c '"'"'ssh-keygen -q -t rsa -b 4096 -f '"'"'"'"'"'"'"'"'/home/alice user/.ssh/id_rsa'"'"'"'"'"'"'"'"' -N '"'"'"'"'"'"'"'"''"'"'"'"'"'"'"'"' -C '"'"'"'"'"'"'"'"'alice@host; rm -rf /'"'"'"'"'"'"'"'"''"'"''
+reason: directory /home/alice user/.ssh already exists; /home/alice user/.ssh/id_rsa.pub missing, will generate

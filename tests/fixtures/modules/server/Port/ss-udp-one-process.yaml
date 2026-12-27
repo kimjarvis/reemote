@@ -1,0 +1,12 @@
+arg:
+  port: 53
+  protocol: udp
+command: ss -lpun | grep ':53 ' || true
+output:
+- UNCONN 0      0          0.0.0.0:53        0.0.0.0:*    users:(("named",pid=1234,fd=512))
+fact:
+  listening: true
+  process: named
+  pid: 1234
+shell_results:
+  command -v ss || true: /usr/sbin/ss

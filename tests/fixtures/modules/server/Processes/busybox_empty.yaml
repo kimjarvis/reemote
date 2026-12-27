@@ -1,0 +1,5 @@
+command: LANG=C ps -A -o pid,user,vsz,stat,args
+output: []
+fact: {}
+shell_results:
+  command -v busybox || true: /bin/busybox

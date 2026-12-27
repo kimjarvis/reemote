@@ -1,0 +1,6 @@
+arg:
+- nobody
+command: echo ~nobody
+output:
+- ~nobody
+fact: null

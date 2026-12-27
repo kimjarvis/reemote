@@ -1,0 +1,13 @@
+args:
+- /data
+kwargs:
+  device: /dev/sdb1
+  fs_type: ext4
+  options:
+  - noatime
+  - ro
+facts:
+  server.Mounts: {}
+commands:
+- mount -t ext4 -o noatime,ro /dev/sdb1 /data
+reason: filesystem /data is not mounted, will mount

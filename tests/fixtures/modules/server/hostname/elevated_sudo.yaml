@@ -1,0 +1,11 @@
+args:
+- web02.example.com
+kwargs:
+  _sudo: true
+facts:
+  server.Hostname: web01.example.com
+  server.Which command=hostnamectl: /usr/bin/hostnamectl
+commands:
+- sudo hostnamectl set-hostname web02.example.com
+reason: hostname is 'web01.example.com', will set 'web02.example.com'
+elevated: true

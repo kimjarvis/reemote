@@ -1,0 +1,10 @@
+arg: 80
+command: ss -lptn | grep ':80 ' || true
+output:
+- www nginx
+fact:
+  listening: true
+  process: null
+  pid: null
+shell_results:
+  command -v ss || true: /usr/sbin/ss

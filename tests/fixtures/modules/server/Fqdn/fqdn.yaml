@@ -1,0 +1,4 @@
+command: hostname -f 2>/dev/null || uname -n
+output:
+- host.example.com
+fact: host.example.com

@@ -1,0 +1,11 @@
+args:
+- someuser
+facts:
+  server.Users: {}
+  server.Groups: []
+  server._BusyboxApplets: false
+  server._HomeDirectory path=/home/someuser: false
+  server._HomeIsLink path=/home/someuser: false
+exception:
+  name: OperationError
+  message: /home/someuser exists and is not a directory

@@ -1,0 +1,6 @@
+kwargs:
+  mountpoint: none
+  present: false
+exception:
+  name: ValueError
+  message: device must be provided for a 'none' mountpoint

@@ -1,0 +1,12 @@
+arg:
+  user: alice
+command: sh -c 'if test -e ~alice/.ssh/id_rsa.pub; then printf "#reemote-sshkeypair\n"; ssh-keygen -lf ~alice/.ssh/id_rsa.pub 2>/dev/null || printf "#reemote-sshkeypair-unreadable\n"; else if [ -e ~alice/.ssh ]; then [ -x ~alice/.ssh ] || printf "#reemote-path-hidden\n"; elif [ -e ~alice ]; then [ -x ~alice ] || printf "#reemote-path-hidden\n"; fi; fi'
+output:
+- '#reemote-sshkeypair'
+- '#reemote-sshkeypair-unreadable'
+fact: SHA256:elevated
+shell_results:
+  ? sudo sh -c 'if test -e ~alice/.ssh/id_rsa.pub; then printf "#reemote-sshkeypair\n"; ssh-keygen -lf ~alice/.ssh/id_rsa.pub 2>/dev/null || printf "#reemote-sshkeypair-unreadable\n"; else if [ -e ~alice/.ssh ]; then [ -x ~alice/.ssh ] || printf "#reemote-path-hidden\n"; elif [ -e ~alice ]; then [ -x ~alice ] || printf "#reemote-path-hidden\n"; fi; fi'
+  : |
+    #reemote-sshkeypair
+    256 SHA256:elevated alice@host (ED25519)

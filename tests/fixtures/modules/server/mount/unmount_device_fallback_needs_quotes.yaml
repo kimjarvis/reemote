@@ -1,0 +1,15 @@
+args:
+- /data
+kwargs:
+  mounted: false
+  device: /dev/my disk
+facts:
+  server.Mounts:
+    /mnt/my disk:
+      device: /dev/my disk
+      type: ext4
+      options:
+      - rw
+commands:
+- umount '/mnt/my disk'
+reason: filesystem /mnt/my disk is mounted, will unmount

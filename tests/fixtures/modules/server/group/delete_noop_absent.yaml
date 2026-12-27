@@ -1,0 +1,8 @@
+args:
+- oldgroup
+kwargs:
+  present: false
+facts:
+  server.Groups: []
+commands: []
+reason: group oldgroup already absent

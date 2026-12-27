@@ -1,0 +1,7 @@
+args:
+- x; rm -rf /
+facts:
+  server.KernelModules: {}
+commands:
+- modprobe -a 'x; rm -rf /'
+reason: module x; rm -rf / not loaded, will load

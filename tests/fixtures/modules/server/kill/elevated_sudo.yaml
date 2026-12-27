@@ -1,0 +1,8 @@
+args:
+- 1234
+kwargs:
+  _sudo: true
+commands:
+- sudo kill -TERM 1234
+reason: kill process 1234 with signal TERM
+elevated: true

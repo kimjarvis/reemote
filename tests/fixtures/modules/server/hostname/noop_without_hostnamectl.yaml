@@ -1,0 +1,7 @@
+args:
+- web01.example.com
+facts:
+  server.Hostname: web01.example.com
+  server.Which command=hostnamectl: null
+commands: []
+reason: hostname is set

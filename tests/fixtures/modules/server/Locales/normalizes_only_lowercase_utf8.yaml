@@ -1,0 +1,13 @@
+command: locale -a
+output:
+- C
+- POSIX
+- en_GB.utf8
+- de_DE.UTF-8
+- fr_FR.iso88591
+fact:
+- C
+- POSIX
+- en_GB.UTF-8
+- de_DE.UTF-8
+- fr_FR.iso88591

@@ -1,0 +1,10 @@
+args:
+- foo
+kwargs:
+  running: null
+  enabled: true
+  now: true
+  global_scope: true
+exception:
+  name: ValueError
+  message: global_scope supports only the enabled unit-file state; set running=None and leave runtime options unset

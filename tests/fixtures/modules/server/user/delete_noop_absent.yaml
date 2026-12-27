@@ -1,0 +1,9 @@
+args:
+- someuser
+kwargs:
+  present: false
+facts:
+  server.Users: {}
+  server.Groups: []
+commands: []
+reason: user someuser already absent

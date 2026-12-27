@@ -1,0 +1,22 @@
+args:
+- alice
+kwargs:
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+  delete_keys: true
+facts:
+  server.Home user=alice: /home/alice
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: alice
+    mode: 700
+  server._KeysPathStat directory=False, path=/home/alice/.ssh/authorized_keys:
+    user: alice
+    group: alice
+    mode: 600
+  server.AuthorizedKeys path=/home/alice/.ssh/authorized_keys, user=alice:
+  - ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAB alice@desktop
+  server.AuthorizedKeysFile path=/home/alice/.ssh/authorized_keys: |
+    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+commands: []
+reason: directory /home/alice/.ssh already exists; keys already written in /home/alice/.ssh/authorized_keys

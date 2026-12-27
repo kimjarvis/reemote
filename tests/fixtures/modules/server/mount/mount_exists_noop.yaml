@@ -1,0 +1,11 @@
+args:
+- /data
+facts:
+  server.Mounts:
+    /data:
+      device: /dev/sdb1
+      type: ext4
+      options:
+      - rw
+commands: []
+reason: filesystem /data is mounted

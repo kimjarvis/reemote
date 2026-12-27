@@ -1,0 +1,6 @@
+arg:
+  service: my svc; whoami
+command: systemctl show -p UnitFileState --value 'my svc; whoami.service'
+output:
+- enabled
+fact: true

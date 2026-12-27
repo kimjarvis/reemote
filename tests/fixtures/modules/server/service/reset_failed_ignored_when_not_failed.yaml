@@ -1,0 +1,9 @@
+args:
+- nginx
+kwargs:
+  reset_failed: true
+  running: false
+facts:
+  systemd.SystemdServiceState machine=None, service=nginx.service, user_mode=False, user_name=None: inactive
+commands: []
+reason: nginx.service already stopped

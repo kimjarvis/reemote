@@ -1,0 +1,23 @@
+args:
+- alice
+kwargs:
+  shell: /bin/bash
+  ensure_home: false
+facts:
+  server.Users:
+    alice:
+      home: /home/alice
+      comment: Alice
+      shell: /bin/bash
+      group: alice
+      groups:
+      - sudo
+      uid: 1000
+      gid: 1000
+      lastlog: null
+      login_time: null
+      password: $oldhash$
+  server.Groups:
+  - alice
+commands: []
+reason: user alice already as requested

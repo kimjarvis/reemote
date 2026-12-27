@@ -1,0 +1,18 @@
+args:
+- 192.168.1.10
+kwargs:
+  hostnames:
+  - db
+  present: false
+facts:
+  server.EtcHosts path=/etc/hosts:
+    192.168.1.10:
+    - db
+  server.AuthorizedKeysFile path=/etc/hosts: |
+    192.168.1.10 db
+commands:
+- command_type: EtcHostsUploadCommand
+  content: ''
+  dest: /tmp/reemote-server-etc-hosts-77dbc373a1fc690f/hosts
+- sh -c 'mkdir -p /etc && cp /tmp/reemote-server-etc-hosts-77dbc373a1fc690f/hosts /etc/hosts && chmod 0644 /etc/hosts && rm -rf /tmp/reemote-server-etc-hosts-77dbc373a1fc690f'
+reason: 192.168.1.10 will be removed from /etc/hosts

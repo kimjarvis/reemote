@@ -1,0 +1,8 @@
+kwargs:
+  device: /dev/sdb1
+  mountpoint: /mnt/data
+  present: false
+facts:
+  server.Fstab path=/etc/fstab: {}
+commands: []
+reason: /mnt/data already absent from /etc/fstab

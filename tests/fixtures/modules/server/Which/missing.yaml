@@ -1,0 +1,4 @@
+arg: nonexistent
+command: command -v nonexistent || true
+output: []
+fact: null

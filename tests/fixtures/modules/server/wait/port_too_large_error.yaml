@@ -1,0 +1,5 @@
+kwargs:
+  port: 70000
+exception:
+  name: ValueError
+  message: port must be between 1 and 65535, got 70000

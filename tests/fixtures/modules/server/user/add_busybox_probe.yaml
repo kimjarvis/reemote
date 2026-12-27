@@ -1,0 +1,12 @@
+args:
+- someuser
+facts:
+  server.Users: {}
+  server.Groups: []
+  server._BusyboxApplets: true
+  server._HomeDirectory path=/home/someuser: null
+commands:
+- adduser -D -h /home/someuser -H someuser
+- mkdir -p /home/someuser
+- chown someuser:someuser /home/someuser
+reason: user someuser absent, will create; home /home/someuser missing, will create

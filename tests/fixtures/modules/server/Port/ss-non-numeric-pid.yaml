@@ -1,0 +1,11 @@
+arg:
+  port: 2222
+command: ss -lptn | grep ':2222 ' || true
+output:
+- LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=abc,fd=3))
+fact:
+  listening: true
+  process: sshd
+  pid: null
+shell_results:
+  command -v ss || true: /usr/sbin/ss

@@ -1,0 +1,7 @@
+arg:
+  service: nginx
+  machine: box
+command: systemctl --machine=box show -p ActiveState --value nginx.service
+output:
+- inactive
+fact: inactive

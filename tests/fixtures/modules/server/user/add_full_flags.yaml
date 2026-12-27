@@ -1,0 +1,24 @@
+args:
+- someuser
+kwargs:
+  home: homedir
+  shell: /bin/bash
+  group: mygroup
+  groups:
+  - secondary_group
+  - another
+  uid: 1000
+  system: true
+  comment: Full Name
+  create_home: true
+  password: $somecryptedpassword$
+facts:
+  server.Users: {}
+  server.Groups: []
+  server._BusyboxApplets: false
+  server._HomeDirectory path=homedir: null
+commands:
+- useradd -d homedir -s /bin/bash -g mygroup -G secondary_group,another -r --uid 1000 -c 'Full Name' -m -p '$somecryptedpassword$' someuser
+- mkdir -p homedir
+- chown someuser:mygroup homedir
+reason: user someuser absent, will create; home homedir missing, will create

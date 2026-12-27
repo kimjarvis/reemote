@@ -1,0 +1,6 @@
+kwargs:
+  port: 22
+  host: bad host; rm
+exception:
+  name: ValueError
+  message: host must be a hostname or IP address, got 'bad host; rm'

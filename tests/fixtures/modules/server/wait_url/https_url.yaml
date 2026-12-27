@@ -1,0 +1,5 @@
+args:
+- https://example.com/
+commands:
+- wait: WaitForFactCommand
+reason: wait for https://example.com/ to be ready

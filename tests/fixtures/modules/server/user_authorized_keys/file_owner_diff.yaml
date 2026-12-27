@@ -1,0 +1,20 @@
+args:
+- alice
+kwargs:
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+facts:
+  server.Home user=alice: /home/alice
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: alice
+    mode: 700
+  server._KeysPathStat directory=False, path=/home/alice/.ssh/authorized_keys:
+    user: root
+    group: root
+    mode: 600
+  server.AuthorizedKeys path=/home/alice/.ssh/authorized_keys, user=alice:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+commands:
+- chown alice:alice /home/alice/.ssh/authorized_keys
+reason: directory /home/alice/.ssh already exists; owner root:root differs, will chown

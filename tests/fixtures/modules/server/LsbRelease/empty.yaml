@@ -1,0 +1,3 @@
+command: lsb_release -ca
+output: []
+fact: {}

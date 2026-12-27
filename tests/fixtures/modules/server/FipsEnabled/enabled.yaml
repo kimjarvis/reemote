@@ -1,0 +1,4 @@
+command: cat /proc/sys/crypto/fips_enabled 2>/dev/null || true
+output:
+- '1'
+fact: true

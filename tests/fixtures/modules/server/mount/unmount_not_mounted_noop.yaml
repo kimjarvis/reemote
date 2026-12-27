@@ -1,0 +1,8 @@
+args:
+- /data
+kwargs:
+  mounted: false
+facts:
+  server.Mounts: {}
+commands: []
+reason: filesystem /data is not mounted

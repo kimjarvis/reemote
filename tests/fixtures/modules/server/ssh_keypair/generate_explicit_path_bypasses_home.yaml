@@ -1,0 +1,13 @@
+args:
+- alice
+kwargs:
+  path: /etc/ssh/keys/alice
+facts:
+  server.SshKeyPair path=/etc/ssh/keys/alice.pub, user=alice: null
+  server._KeysPathStat directory=True, path=/etc/ssh/keys:
+    user: alice
+    group: alice
+    mode: 700
+commands:
+- sh -c 'su -s /bin/sh alice -c '"'"'ssh-keygen -q -t rsa -b 4096 -f /etc/ssh/keys/alice -N '"'"'"'"'"'"'"'"''"'"'"'"'"'"'"'"''"'"''
+reason: directory /etc/ssh/keys already exists; /etc/ssh/keys/alice.pub missing, will generate

@@ -1,0 +1,12 @@
+args:
+- alice
+facts:
+  server.Home user=alice: /home/alice
+  server.SshKeyPair path=/home/alice/.ssh/id_rsa.pub, user=alice: SHA256:abcdef1234567890
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: root
+    group: root
+    mode: 700
+commands:
+- chown alice:alice /home/alice/.ssh
+reason: owner root:root differs, will chown

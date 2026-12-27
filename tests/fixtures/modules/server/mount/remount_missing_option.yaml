@@ -1,0 +1,16 @@
+args:
+- /data
+kwargs:
+  options:
+  - rw
+  - noatime
+facts:
+  server.Mounts:
+    /data:
+      device: /dev/sdb1
+      type: ext4
+      options:
+      - rw
+commands:
+- mount -o remount,rw,noatime /data
+reason: filesystem /data is missing options noatime, will remount

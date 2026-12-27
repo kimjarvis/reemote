@@ -1,0 +1,24 @@
+args:
+- someuser
+kwargs:
+  present: false
+  remove_home: true
+  busybox: true
+facts:
+  server.Users:
+    someuser:
+      home: /home/someuser
+      comment: Alice
+      shell: /bin/bash
+      group: someuser
+      groups:
+      - sudo
+      uid: 1000
+      gid: 1000
+      lastlog: null
+      login_time: null
+      password: $oldhash$
+  server.Groups: []
+commands:
+- deluser --remove-home someuser
+reason: user someuser present, will remove

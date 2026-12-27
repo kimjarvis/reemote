@@ -1,0 +1,7 @@
+args:
+- httpd
+kwargs:
+  state: running
+exception:
+  name: ValueError
+  message: server.wait_service state must be 'active', 'inactive' or 'down', got 'running'

@@ -1,0 +1,10 @@
+arg:
+- example.com
+- 80
+command: nc -z example.com 80 >/dev/null 2>&1 && echo open || echo closed
+output: []
+fact:
+  reachable: false
+shell_results:
+  command -v bash || true: ''
+  command -v nc || true: /usr/bin/nc

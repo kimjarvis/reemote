@@ -1,0 +1,6 @@
+arg: HOME
+command: echo $HOME
+output:
+- '  /home/alice  '
+- /root
+fact: /home/alice

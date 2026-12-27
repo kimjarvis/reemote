@@ -1,0 +1,12 @@
+args:
+- /data dir; rm -rf /
+kwargs:
+  device: /dev/my disk
+  fs_type: ext 4
+  options:
+  - rw
+facts:
+  server.Mounts: {}
+commands:
+- mount -t 'ext 4' -o rw '/dev/my disk' '/data dir; rm -rf /'
+reason: filesystem /data dir; rm -rf / is not mounted, will mount

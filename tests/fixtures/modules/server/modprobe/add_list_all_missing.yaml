@@ -1,0 +1,8 @@
+args:
+- - a
+  - b
+facts:
+  server.KernelModules: {}
+commands:
+- modprobe -a a b
+reason: modules a/b not loaded, will load

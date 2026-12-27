@@ -1,0 +1,11 @@
+command: last -Fwi 2>/dev/null || last -w 2>/dev/null || last 2>/dev/null || true
+output:
+- ''
+- btmp begins Mon Jan 1 00:00:00 2024
+- short
+- reboot   system boot  Thu Apr 17 11:00:00 2026 - Thu Apr 17 12:00:00 2026  (01:00)
+fact:
+- user: reboot
+  tty: system boot
+  host: ''
+  time: Thu Apr 17 11:00:00 2026 - Thu Apr 17 12:00:00 2026 (01:00)

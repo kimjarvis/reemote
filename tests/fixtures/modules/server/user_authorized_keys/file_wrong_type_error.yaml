@@ -1,0 +1,15 @@
+args:
+- alice
+kwargs:
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+facts:
+  server.Home user=alice: /home/alice
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: alice
+    mode: 700
+  server._KeysPathStat directory=False, path=/home/alice/.ssh/authorized_keys: false
+exception:
+  name: OperationError
+  message: /home/alice/.ssh/authorized_keys exists and is not a file

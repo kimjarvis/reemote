@@ -1,0 +1,6 @@
+kwargs:
+  device: /dev/sdb1
+  fs_type: ext4
+exception:
+  name: ValueError
+  message: mountpoint must be provided when present=True

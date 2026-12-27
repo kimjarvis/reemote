@@ -1,0 +1,8 @@
+command: lsb_release -ca
+output:
+- No LSB modules are available.
+- 'Codename:   bionic  '
+- Release:18.04
+fact:
+  codename: bionic
+  release: '18.04'

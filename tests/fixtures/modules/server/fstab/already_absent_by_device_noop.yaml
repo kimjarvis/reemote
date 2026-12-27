@@ -1,0 +1,7 @@
+kwargs:
+  device: /swapfile
+  present: false
+facts:
+  server.Fstab path=/etc/fstab: {}
+commands: []
+reason: /swapfile already absent from /etc/fstab

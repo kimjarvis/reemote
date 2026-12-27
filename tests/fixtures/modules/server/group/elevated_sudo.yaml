@@ -1,0 +1,11 @@
+args:
+- developers
+kwargs:
+  _sudo: true
+facts:
+  server.Groups: []
+  server._BusyboxApplets: false
+commands:
+- sudo groupadd developers
+reason: group developers absent, will create
+elevated: true

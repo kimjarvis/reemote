@@ -1,0 +1,24 @@
+args:
+- alice
+kwargs:
+  authorized_key_directory: /srv/my keys
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 new@laptop
+facts:
+  server._KeysPathStat directory=True, path=/srv/my keys:
+    user: alice
+    group: alice
+    mode: 700
+  server._KeysPathStat directory=False, path=/srv/my keys/authorized_keys:
+    user: alice
+    group: alice
+    mode: 600
+  server.AuthorizedKeys path=/srv/my keys/authorized_keys, user=alice: []
+  server.AuthorizedKeysFile path=/srv/my keys/authorized_keys: null
+commands:
+- command_type: AuthorizedKeysUploadCommand
+  content: |
+    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 new@laptop
+  dest: /tmp/reemote-server-user-authorized-keys-0097db8be5193f90/authorized_keys
+- sh -c 'mkdir -p '"'"'/srv/my keys'"'"' && cp /tmp/reemote-server-user-authorized-keys-0097db8be5193f90/authorized_keys '"'"'/srv/my keys/authorized_keys'"'"' && chown alice:alice '"'"'/srv/my keys/authorized_keys'"'"' && chmod 600 '"'"'/srv/my keys/authorized_keys'"'"' && rm -rf /tmp/reemote-server-user-authorized-keys-0097db8be5193f90'
+reason: directory /srv/my keys already exists; 1 key(s) missing, will append

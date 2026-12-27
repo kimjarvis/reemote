@@ -1,0 +1,11 @@
+arg: 443
+command: ss -lptn | grep ':443 ' || true
+output:
+- LISTEN 0      511          0.0.0.0:443       0.0.0.0:*    users:(("nginx",pid=3759498,fd=3),("nginx",pid=3759496,fd=3),("nginx",pid=3759495,fd=3),("nginx",pid=3759494,fd=3),("nginx",pid=3759493,fd=3),("nginx",pid=3759492,fd=3),("nginx",pid=3759491,fd=3),("nginx",pid=3759490,fd=3),("nginx",pid=2274336,fd=3))
+- LISTEN 0      511             [::]:443          [::]:*    users:(("nginx",pid=3759498,fd=4),("nginx",pid=3759496,fd=4),("nginx",pid=3759495,fd=4),("nginx",pid=3759494,fd=4),("nginx",pid=3759493,fd=4),("nginx",pid=3759492,fd=4),("nginx",pid=3759491,fd=4),("nginx",pid=3759490,fd=4),("nginx",pid=2274336,fd=4))
+fact:
+  listening: true
+  process: nginx
+  pid: 3759498
+shell_results:
+  command -v ss || true: /usr/sbin/ss

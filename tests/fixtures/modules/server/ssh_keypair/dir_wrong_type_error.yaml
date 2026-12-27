@@ -1,0 +1,8 @@
+args:
+- alice
+facts:
+  server.Home user=alice: /home/alice
+  server._KeysPathStat directory=True, path=/home/alice/.ssh: false
+exception:
+  name: OperationError
+  message: /home/alice/.ssh exists and is not a directory

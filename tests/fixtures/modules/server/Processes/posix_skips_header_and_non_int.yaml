@@ -1,0 +1,15 @@
+command: LANG=C ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers
+output:
+- '  PID USER     STAT %CPU %MEM COMMAND         COMMAND'
+- '  abc root     S    0.0  0.0 bad             /bin/bad'
+- '    9 daemon   S    0.1  0.2 rsyslogd        /usr/sbin/rsyslogd -n'
+fact:
+  '9':
+    user: daemon
+    state: S
+    cpu_percent: 0.1
+    mem_percent: 0.2
+    command: rsyslogd
+    args: /usr/sbin/rsyslogd -n
+shell_results:
+  command -v busybox || true: ''

@@ -1,0 +1,12 @@
+args:
+- alice
+facts:
+  server.Home user=alice: /home/alice
+  server.SshKeyPair path=/home/alice/.ssh/id_rsa.pub, user=alice: null
+  server._KeysPathStat directory=True, path=/home/alice/.ssh: null
+commands:
+- mkdir -p /home/alice/.ssh
+- chmod 700 /home/alice/.ssh
+- chown alice:alice /home/alice/.ssh
+- sh -c 'su -s /bin/sh alice -c '"'"'ssh-keygen -q -t rsa -b 4096 -f /home/alice/.ssh/id_rsa -N '"'"'"'"'"'"'"'"''"'"'"'"'"'"'"'"''"'"''
+reason: /home/alice/.ssh missing, will create; /home/alice/.ssh/id_rsa.pub missing, will generate

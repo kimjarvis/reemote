@@ -1,0 +1,22 @@
+command: cd /etc/ && for file in $(ls -pdL *-release | grep -v /); do echo "/etc/${file}"; cat "/etc/${file}"; echo ---; done
+output:
+- /etc/os-release
+- NAME="Debian GNU/Linux"
+- ID=debian
+- ID_LIKE=""
+- VERSION_CODENAME=bookworm
+- VERSION_ID="12"
+- RELEASE_CODENAME=ignored
+- '---'
+fact:
+  name: Debian
+  family: Debian
+  major: 12
+  minor: null
+  release_meta:
+    NAME: Debian GNU/Linux
+    ID: debian
+    ID_LIKE: ''
+    VERSION_CODENAME: bookworm
+    VERSION_ID: '12'
+    CODENAME: bookworm

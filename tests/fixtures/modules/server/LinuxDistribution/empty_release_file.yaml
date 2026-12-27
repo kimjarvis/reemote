@@ -1,0 +1,10 @@
+command: cd /etc/ && for file in $(ls -pdL *-release | grep -v /); do echo "/etc/${file}"; cat "/etc/${file}"; echo ---; done
+output:
+- /etc/arch-release
+- '---'
+fact:
+  name: null
+  family: null
+  major: null
+  minor: null
+  release_meta: {}

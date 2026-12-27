@@ -1,0 +1,6 @@
+command: uname -n
+output:
+- ''
+- '  my-host  '
+- second
+fact: my-host

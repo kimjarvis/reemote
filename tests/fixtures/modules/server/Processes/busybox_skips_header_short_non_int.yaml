@@ -1,0 +1,16 @@
+command: LANG=C ps -A -o pid,user,vsz,stat,args
+output:
+- '  PID USER       VSZ STAT ARGS'
+- '  short'
+- '  abc root      100 S    /bin/x'
+- '  310 root      1488 S    /usr/sbin/crond -c /etc/crontabs'
+fact:
+  '310':
+    user: root
+    state: S
+    cpu_percent: 0.0
+    mem_percent: 0.0
+    command: crond
+    args: /usr/sbin/crond -c /etc/crontabs
+shell_results:
+  command -v busybox || true: /bin/busybox

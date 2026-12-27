@@ -1,0 +1,11 @@
+command: cat /etc/group
+output:
+- root:x
+- g:x:0
+fact:
+  root:
+    gid: null
+    members: []
+  g:
+    gid: 0
+    members: []

@@ -1,0 +1,15 @@
+args:
+- - a
+  - b
+kwargs:
+  present: false
+facts:
+  server.KernelModules:
+    a: &id001
+      size: '32768'
+      instances: 0
+      state: Live
+    b: *id001
+commands:
+- modprobe -r -a a b
+reason: modules a/b loaded, will remove

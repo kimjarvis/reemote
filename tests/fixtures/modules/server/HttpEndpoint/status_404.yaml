@@ -1,0 +1,9 @@
+arg:
+  url: http://example.com
+command: curl -s -w '\n%{http_code}' http://example.com
+output:
+- not found
+- '404'
+fact:
+  status: 404
+  body: not found

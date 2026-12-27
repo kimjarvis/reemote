@@ -1,0 +1,14 @@
+args:
+- 127.0.0.1
+kwargs:
+  hostnames: localhost
+facts:
+  server.EtcHosts path=/etc/hosts: {}
+  server.AuthorizedKeysFile path=/etc/hosts: null
+commands:
+- command_type: EtcHostsUploadCommand
+  content: |
+    127.0.0.1 localhost
+  dest: /tmp/reemote-server-etc-hosts-77dbc373a1fc690f/hosts
+- sh -c 'mkdir -p /etc && cp /tmp/reemote-server-etc-hosts-77dbc373a1fc690f/hosts /etc/hosts && chmod 0644 /etc/hosts && rm -rf /tmp/reemote-server-etc-hosts-77dbc373a1fc690f'
+reason: 127.0.0.1 -> localhost will be written to /etc/hosts

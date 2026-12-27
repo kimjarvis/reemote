@@ -1,0 +1,10 @@
+arg:
+  path: /etc/ssh/my keys/o'neil
+command: sh -c 'if test -e '"'"'/etc/ssh/my keys/o'"'"'"'"'"'"'"'"'neil'"'"'; then printf "#reemote-authorizedkeysfile\n"; cat -- '"'"'/etc/ssh/my keys/o'"'"'"'"'"'"'"'"'neil'"'"' || true; else if [ -e '"'"'/etc/ssh/my keys'"'"' ]; then [ -x '"'"'/etc/ssh/my keys'"'"' ] || printf "#reemote-path-hidden\n"; elif [ -e /etc/ssh ]; then [ -x /etc/ssh ] || printf "#reemote-path-hidden\n"; elif [ -e /etc ]; then [ -x /etc ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi; fi'
+output:
+- '#reemote-authorizedkeysfile'
+- line one
+- line two
+fact: |-
+  line one
+  line two

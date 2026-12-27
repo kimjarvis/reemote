@@ -1,0 +1,6 @@
+kwargs:
+  port: 9200
+  host: 10.0.0.5
+commands:
+- wait: WaitForFactCommand
+reason: wait for tcp endpoint 10.0.0.5:9200 to accept connections

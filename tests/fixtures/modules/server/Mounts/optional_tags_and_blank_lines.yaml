@@ -1,0 +1,12 @@
+command: cat /proc/self/mountinfo
+output:
+- 25 1 0:23 / /sys rw,nosuid shared:7 master:2 - sysfs sysfs rw
+- ''
+- 30 1 0:23 / /sys rw - sysfs old rw
+- 31 1 0:23 / /sys ro - sysfs new ro
+fact:
+  /sys:
+    device: new
+    type: sysfs
+    options:
+    - ro

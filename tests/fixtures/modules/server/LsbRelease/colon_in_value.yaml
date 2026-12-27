@@ -1,0 +1,5 @@
+command: lsb_release -ca
+output:
+- 'Description: Ubuntu: custom: 22.04'
+fact:
+  description: 'Ubuntu: custom: 22.04'

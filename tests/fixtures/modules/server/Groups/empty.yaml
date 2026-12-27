@@ -1,0 +1,3 @@
+command: cat /etc/group
+output: []
+fact: []

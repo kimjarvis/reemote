@@ -1,0 +1,25 @@
+args:
+- alice
+kwargs:
+  shell: /bin/sh
+  ensure_home: false
+facts:
+  server.Users:
+    alice:
+      home: /home/alice
+      comment: Alice
+      shell: /bin/bash
+      group: alice
+      groups:
+      - sudo
+      uid: 1000
+      gid: 1000
+      lastlog: null
+      login_time: null
+      password: $oldhash$
+  server.Groups:
+  - alice
+  server._BusyboxApplets: false
+commands:
+- usermod -s /bin/sh alice
+reason: user alice differs, will update

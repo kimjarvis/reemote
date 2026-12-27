@@ -1,0 +1,5 @@
+args:
+- 123
+exception:
+  name: TypeError
+  message: url must be a str, got 123

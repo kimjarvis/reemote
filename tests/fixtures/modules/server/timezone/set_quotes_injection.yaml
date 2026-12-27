@@ -1,0 +1,8 @@
+args:
+- x; reboot
+facts:
+  server.Timezone: UTC
+  server.Which command=timedatectl: /usr/bin/timedatectl
+commands:
+- timedatectl set-timezone 'x; reboot'
+reason: timezone is 'UTC', will set 'x; reboot'

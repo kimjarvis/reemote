@@ -1,0 +1,14 @@
+args:
+- floppy
+kwargs:
+  present: false
+  force: true
+facts:
+  server.KernelModules:
+    floppy:
+      size: '32768'
+      instances: 0
+      state: Live
+commands:
+- modprobe -f -r -a floppy
+reason: module floppy loaded, will remove

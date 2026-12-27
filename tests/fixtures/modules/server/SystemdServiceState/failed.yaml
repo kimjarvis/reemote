@@ -1,0 +1,6 @@
+arg:
+  service: nginx
+command: systemctl show -p ActiveState --value nginx.service
+output:
+- failed
+fact: failed

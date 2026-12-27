@@ -1,0 +1,5 @@
+arg: PATH
+command: echo $PATH
+output:
+- /usr/local/bin:/usr/bin:/bin
+fact: /usr/local/bin:/usr/bin:/bin

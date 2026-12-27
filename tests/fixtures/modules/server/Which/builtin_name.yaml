@@ -1,0 +1,5 @@
+arg: cd
+command: command -v cd || true
+output:
+- cd
+fact: cd

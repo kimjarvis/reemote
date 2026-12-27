@@ -1,0 +1,10 @@
+args:
+- developers
+kwargs:
+  gid: '1500'
+facts:
+  server.Groups: []
+  server._BusyboxApplets: false
+commands:
+- groupadd developers --gid 1500
+reason: group developers absent, will create

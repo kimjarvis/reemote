@@ -1,0 +1,8 @@
+arg:
+  service: nginx
+  machine: box
+  user_name: alice
+command: systemctl --machine=alice@box show -p UnitFileState --value nginx.service
+output:
+- disabled
+fact: false

@@ -1,0 +1,18 @@
+args:
+- alice
+kwargs:
+  public_keys: []
+  delete_keys: true
+facts:
+  server.Home user=alice: /home/alice
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: alice
+    mode: 700
+  server._KeysPathStat directory=False, path=/home/alice/.ssh/authorized_keys:
+    user: alice
+    group: alice
+    mode: 600
+  server.AuthorizedKeys path=/home/alice/.ssh/authorized_keys, user=alice: []
+commands: []
+reason: directory /home/alice/.ssh already exists; file /home/alice/.ssh/authorized_keys already exists

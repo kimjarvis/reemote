@@ -1,0 +1,10 @@
+args:
+- nginx
+kwargs:
+  machine: box
+  user_name: alice
+facts:
+  systemd.SystemdServiceState machine=box, service=nginx.service, user_mode=False, user_name=alice: inactive
+commands:
+- systemctl --machine=alice@box start nginx.service
+reason: nginx.service not running (inactive), will start

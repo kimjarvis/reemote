@@ -1,0 +1,11 @@
+arg:
+- example.com
+- 80
+command: bash -c '</dev/tcp/example.com/80' >/dev/null 2>&1 && echo open || echo closed
+output:
+- ''
+- '  open'
+fact:
+  reachable: true
+shell_results:
+  command -v bash || true: /usr/bin/bash

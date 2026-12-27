@@ -1,0 +1,3 @@
+command: cut -d. -f1 /proc/uptime
+output: []
+fact: null

@@ -1,0 +1,4 @@
+command: readlink -f /etc/localtime | sed 's|.*/zoneinfo/||'
+output:
+- /etc/localtime
+fact: /etc/localtime

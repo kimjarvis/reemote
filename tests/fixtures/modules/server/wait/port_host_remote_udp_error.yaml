@@ -1,0 +1,7 @@
+kwargs:
+  port: 53
+  protocol: udp
+  host: 10.0.0.5
+exception:
+  name: ValueError
+  message: server.wait with host='10.0.0.5' probes a TCP endpoint, so protocol must be 'tcp', got 'udp'

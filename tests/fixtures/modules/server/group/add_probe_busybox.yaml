@@ -1,0 +1,8 @@
+args:
+- developers
+facts:
+  server.Groups: []
+  server._BusyboxApplets: true
+commands:
+- addgroup developers
+reason: group developers absent, will create

@@ -1,0 +1,8 @@
+args:
+- UTC
+facts:
+  server.Timezone: null
+  server.Which command=timedatectl: /usr/bin/timedatectl
+commands:
+- timedatectl set-timezone UTC
+reason: timezone is None, will set 'UTC'

@@ -1,0 +1,20 @@
+args:
+- 192.168.1.10
+kwargs:
+  hostnames:
+  - db.internal
+  - db
+facts:
+  server.EtcHosts path=/etc/hosts:
+    192.168.1.10:
+    - db
+    - db.internal
+  server.AuthorizedKeysFile path=/etc/hosts: |
+    192.168.1.10 db db.internal
+commands:
+- command_type: EtcHostsUploadCommand
+  content: |
+    192.168.1.10 db.internal db
+  dest: /tmp/reemote-server-etc-hosts-77dbc373a1fc690f/hosts
+- sh -c 'mkdir -p /etc && cp /tmp/reemote-server-etc-hosts-77dbc373a1fc690f/hosts /etc/hosts && chmod 0644 /etc/hosts && rm -rf /tmp/reemote-server-etc-hosts-77dbc373a1fc690f'
+reason: 192.168.1.10 -> db.internal db will be written to /etc/hosts

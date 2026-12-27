@@ -1,0 +1,15 @@
+args:
+- alice
+kwargs:
+  type: ecdsa
+  size: 256
+facts:
+  server.Home user=alice: /home/alice
+  server.SshKeyPair path=/home/alice/.ssh/id_ecdsa.pub, user=alice: null
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: alice
+    mode: 700
+commands:
+- sh -c 'su -s /bin/sh alice -c '"'"'ssh-keygen -q -t ecdsa -f /home/alice/.ssh/id_ecdsa -N '"'"'"'"'"'"'"'"''"'"'"'"'"'"'"'"''"'"''
+reason: directory /home/alice/.ssh already exists; /home/alice/.ssh/id_ecdsa.pub missing, will generate

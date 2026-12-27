@@ -1,0 +1,20 @@
+args:
+- 10.0.0.5
+kwargs:
+  hostnames:
+  - db.internal
+  path: /srv/hosts
+facts:
+  server.EtcHosts path=/srv/hosts:
+    127.0.0.1:
+    - localhost
+  server.AuthorizedKeysFile path=/srv/hosts: |
+    127.0.0.1 localhost
+commands:
+- command_type: EtcHostsUploadCommand
+  content: |
+    127.0.0.1 localhost
+    10.0.0.5 db.internal
+  dest: /tmp/reemote-server-etc-hosts-b75e22aae1756a85/hosts
+- sh -c 'mkdir -p /srv && cp /tmp/reemote-server-etc-hosts-b75e22aae1756a85/hosts /srv/hosts && chmod 0644 /srv/hosts && rm -rf /tmp/reemote-server-etc-hosts-b75e22aae1756a85'
+reason: 10.0.0.5 -> db.internal will be written to /srv/hosts

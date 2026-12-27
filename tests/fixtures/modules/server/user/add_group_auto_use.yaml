@@ -1,0 +1,15 @@
+args:
+- someuser
+kwargs:
+  home: homedir
+facts:
+  server.Users: {}
+  server.Groups:
+  - someuser
+  server._BusyboxApplets: false
+  server._HomeDirectory path=homedir:
+    user: someuser
+    group: someuser
+commands:
+- useradd -d homedir -g someuser -M someuser
+reason: user someuser absent, will create; directory homedir already exists

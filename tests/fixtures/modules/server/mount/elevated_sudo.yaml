@@ -1,0 +1,10 @@
+args:
+- /data
+kwargs:
+  _sudo: true
+facts:
+  server.Mounts: {}
+commands:
+- sudo mount /data
+reason: filesystem /data is not mounted, will mount
+elevated: true

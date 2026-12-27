@@ -1,0 +1,7 @@
+arg:
+  service: nginx
+  user_mode: true
+command: systemctl --user show -p UnitFileState --value nginx.service
+output:
+- enabled
+fact: true

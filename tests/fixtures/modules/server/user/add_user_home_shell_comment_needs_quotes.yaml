@@ -1,0 +1,16 @@
+args:
+- bad user
+kwargs:
+  home: /home/my home
+  shell: /bin/my shell
+  comment: Full Name; rm -rf /
+facts:
+  server.Users: {}
+  server.Groups: []
+  server._BusyboxApplets: false
+  server._HomeDirectory path=/home/my home: null
+commands:
+- useradd -d '/home/my home' -s '/bin/my shell' -c 'Full Name; rm -rf /' -M 'bad user'
+- mkdir -p '/home/my home'
+- chown 'bad user':'bad user' '/home/my home'
+reason: user bad user absent, will create; home /home/my home missing, will create

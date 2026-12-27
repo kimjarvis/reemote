@@ -1,0 +1,10 @@
+args:
+- floppy
+kwargs:
+  _sudo: true
+facts:
+  server.KernelModules: {}
+commands:
+- sudo modprobe -a floppy
+reason: module floppy not loaded, will load
+elevated: true

@@ -1,0 +1,15 @@
+args:
+- developers
+kwargs:
+  gid: 2000
+facts:
+  server.Groups:
+  - developers
+  server.GroupDetails:
+    developers:
+      gid: 1000
+      members: []
+  server._BusyboxApplets: false
+commands:
+- groupmod -g 2000 developers
+reason: group developers gid 1000 differs from requested 2000, will modify

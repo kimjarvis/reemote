@@ -1,0 +1,4 @@
+command: cut -d. -f1 /proc/uptime
+output:
+- '123456789'
+fact: 123456789

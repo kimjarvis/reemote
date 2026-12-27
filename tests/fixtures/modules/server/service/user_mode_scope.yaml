@@ -1,0 +1,9 @@
+args:
+- syncthing
+kwargs:
+  user_mode: true
+facts:
+  systemd.SystemdServiceState machine=None, service=syncthing.service, user_mode=True, user_name=None: inactive
+commands:
+- systemctl --user start syncthing.service
+reason: syncthing.service not running (inactive), will start

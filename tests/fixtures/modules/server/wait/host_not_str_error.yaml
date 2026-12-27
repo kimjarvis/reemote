@@ -1,0 +1,6 @@
+kwargs:
+  port: 22
+  host: 123
+exception:
+  name: TypeError
+  message: host must be a str, got 123

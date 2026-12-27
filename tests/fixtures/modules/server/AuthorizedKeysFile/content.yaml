@@ -1,0 +1,10 @@
+arg:
+  path: /etc/ssh/authorized_keys
+command: sh -c 'if test -e /etc/ssh/authorized_keys; then printf "#reemote-authorizedkeysfile\n"; cat -- /etc/ssh/authorized_keys || true; else if [ -e /etc/ssh ]; then [ -x /etc/ssh ] || printf "#reemote-path-hidden\n"; elif [ -e /etc ]; then [ -x /etc ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi; fi'
+output: |
+  #reemote-authorizedkeysfile
+  ssh-ed25519 AAA user@host
+  ssh-rsa BBB other@host
+fact: |
+  ssh-ed25519 AAA user@host
+  ssh-rsa BBB other@host

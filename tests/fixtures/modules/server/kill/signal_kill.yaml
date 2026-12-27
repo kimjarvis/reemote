@@ -1,0 +1,7 @@
+args:
+- 1234
+kwargs:
+  signal: KILL
+commands:
+- kill -KILL 1234
+reason: kill process 1234 with signal KILL

@@ -1,0 +1,6 @@
+command: ls /usr/bin/*session || true
+output:
+- ' /usr/bin/gnome-session '
+- ''
+- gnome-session
+fact: []

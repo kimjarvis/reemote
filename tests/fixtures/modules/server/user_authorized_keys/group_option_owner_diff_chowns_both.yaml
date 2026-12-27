@@ -1,0 +1,22 @@
+args:
+- alice
+kwargs:
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+  group: sshusers
+facts:
+  server.Home user=alice: /home/alice
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: root
+    mode: 700
+  server._KeysPathStat directory=False, path=/home/alice/.ssh/authorized_keys:
+    user: alice
+    group: root
+    mode: 600
+  server.AuthorizedKeys path=/home/alice/.ssh/authorized_keys, user=alice:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+commands:
+- chown alice:sshusers /home/alice/.ssh
+- chown alice:sshusers /home/alice/.ssh/authorized_keys
+reason: owner alice:root differs, will chown; owner alice:root differs, will chown

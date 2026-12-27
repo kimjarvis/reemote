@@ -1,0 +1,24 @@
+args:
+- someuser
+kwargs:
+  present: false
+  force: true
+  busybox: true
+facts:
+  server.Users:
+    someuser:
+      home: /home/someuser
+      comment: Alice
+      shell: /bin/bash
+      group: someuser
+      groups:
+      - sudo
+      uid: 1000
+      gid: 1000
+      lastlog: null
+      login_time: null
+      password: $oldhash$
+  server.Groups: []
+exception:
+  name: OperationError
+  message: 'cannot force removal of user someuser: BusyBox deluser has no -f'

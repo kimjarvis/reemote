@@ -1,0 +1,26 @@
+args:
+- someuser
+kwargs:
+  busybox: true
+  home: homedir
+  shell: /bin/sh
+  group: mygroup
+  groups:
+  - wheel
+  - audio
+  password: $6$abcdefghijklmnop
+  uid: 1000
+  system: true
+  comment: Deploy User
+facts:
+  server.Users: {}
+  server.Groups: []
+  server._HomeDirectory path=homedir: null
+commands:
+- adduser -D -u 1000 -G mygroup -g 'Deploy User' -h homedir -s /bin/sh -S -H someuser
+- sh -c 'echo '"'"'someuser:$6$abcdefghijklmnop'"'"' | chpasswd -e'
+- adduser someuser wheel
+- adduser someuser audio
+- mkdir -p homedir
+- chown someuser:mygroup homedir
+reason: user someuser absent, will create; home homedir missing, will create

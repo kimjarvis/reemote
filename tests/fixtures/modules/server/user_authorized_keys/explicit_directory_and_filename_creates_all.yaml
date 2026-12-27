@@ -1,0 +1,25 @@
+args:
+- alice
+kwargs:
+  authorized_key_directory: /etc/ssh/keys
+  authorized_key_filename: alice
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+facts:
+  server._KeysPathStat directory=True, path=/etc/ssh/keys: null
+  server._KeysPathStat directory=False, path=/etc/ssh/keys/alice: null
+  server.AuthorizedKeys path=/etc/ssh/keys/alice, user=alice: []
+  server.AuthorizedKeysFile path=/etc/ssh/keys/alice: null
+commands:
+- mkdir -p /etc/ssh/keys
+- chmod 700 /etc/ssh/keys
+- chown alice:alice /etc/ssh/keys
+- touch /etc/ssh/keys/alice
+- chmod 600 /etc/ssh/keys/alice
+- chown alice:alice /etc/ssh/keys/alice
+- command_type: AuthorizedKeysUploadCommand
+  content: |
+    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+  dest: /tmp/reemote-server-user-authorized-keys-7e3d879a7b3f9c21/authorized_keys
+- sh -c 'mkdir -p /etc/ssh/keys && cp /tmp/reemote-server-user-authorized-keys-7e3d879a7b3f9c21/authorized_keys /etc/ssh/keys/alice && chown alice:alice /etc/ssh/keys/alice && chmod 600 /etc/ssh/keys/alice && rm -rf /tmp/reemote-server-user-authorized-keys-7e3d879a7b3f9c21'
+reason: /etc/ssh/keys missing, will create; /etc/ssh/keys/alice missing, will create; 1 key(s) missing, will append

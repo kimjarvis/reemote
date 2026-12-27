@@ -1,0 +1,6 @@
+args:
+- Europe/Amsterdam
+facts:
+  server.Timezone: Europe/Amsterdam
+commands: []
+reason: timezone is set

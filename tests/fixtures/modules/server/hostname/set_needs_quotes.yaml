@@ -1,0 +1,8 @@
+args:
+- web; rm -rf /
+facts:
+  server.Hostname: web01.example.com
+  server.Which command=hostnamectl: /usr/bin/hostnamectl
+commands:
+- hostnamectl set-hostname 'web; rm -rf /'
+reason: hostname is 'web01.example.com', will set 'web; rm -rf /'

@@ -1,0 +1,11 @@
+args:
+- fr_FR.UTF-8
+facts:
+  server.Locales:
+  - C
+  server.AuthorizedKeysFile path=/etc/locale.gen: |
+    fr_FR.UTF-8 UTF-8
+    fr_FR.UTF-8 ISO-8859-15
+exception:
+  name: OperationError
+  message: Multiple locales matches for fr_FR.UTF-8 in /etc/locale.gen

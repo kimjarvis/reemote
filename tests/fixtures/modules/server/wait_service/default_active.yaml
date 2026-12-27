@@ -1,0 +1,5 @@
+args:
+- httpd
+commands:
+- wait: WaitForFactCommand
+reason: wait for httpd.service to be active

@@ -1,0 +1,4 @@
+arg: $(whoami)
+command: command -v '$(whoami)' || true
+output: []
+fact: null

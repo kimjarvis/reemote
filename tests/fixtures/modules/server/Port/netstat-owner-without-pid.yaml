@@ -1,0 +1,12 @@
+arg:
+  port: 80
+  protocol: tcp
+command: netstat -tlnp 2>/dev/null | awk '$4 ~ /:80$/'
+output:
+- tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN -/nginx
+fact:
+  listening: true
+  process: null
+  pid: null
+shell_results:
+  command -v ss || true: ''

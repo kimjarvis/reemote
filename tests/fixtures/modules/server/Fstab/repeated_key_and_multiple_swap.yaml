@@ -1,0 +1,31 @@
+command: cat /etc/fstab 2>/dev/null || true
+output:
+- /a /m ext4 defaults 0 0
+- /b /m ext4 rw 0 0
+- /swap1 none swap sw 0 0
+- /swap2 none swap sw 0 0
+fact:
+  /m:
+    device: /b
+    mountpoint: /m
+    fs_type: ext4
+    options:
+    - rw
+    dump: 0
+    passno: 0
+  /swap1:
+    device: /swap1
+    mountpoint: none
+    fs_type: swap
+    options:
+    - sw
+    dump: 0
+    passno: 0
+  /swap2:
+    device: /swap2
+    mountpoint: none
+    fs_type: swap
+    options:
+    - sw
+    dump: 0
+    passno: 0

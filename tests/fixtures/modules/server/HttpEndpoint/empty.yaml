@@ -1,0 +1,7 @@
+arg:
+  url: http://example.com
+command: curl -s -w '\n%{http_code}' http://example.com
+output: []
+fact:
+  status: null
+  body: ''

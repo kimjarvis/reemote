@@ -1,0 +1,4 @@
+command: echo $USER
+output:
+- alice
+fact: alice

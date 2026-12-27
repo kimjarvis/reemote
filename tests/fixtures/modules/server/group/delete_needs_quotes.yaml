@@ -1,0 +1,11 @@
+args:
+- dev team; rm -rf /
+kwargs:
+  present: false
+facts:
+  server.Groups:
+  - dev team; rm -rf /
+  server._BusyboxApplets: false
+commands:
+- groupdel 'dev team; rm -rf /'
+reason: group dev team; rm -rf / present, will remove

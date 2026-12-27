@@ -1,0 +1,18 @@
+args:
+- fr_FR.UTF-8
+kwargs:
+  present: false
+facts:
+  server.Locales:
+  - C
+  - fr_FR.UTF-8
+  server.AuthorizedKeysFile path=/etc/locale.gen: |
+    fr_FR.UTF-8 UTF-8
+commands:
+- command_type: LocaleUploadCommand
+  content: |
+    # fr_FR.UTF-8 UTF-8
+  dest: /tmp/reemote-server-locale-a2f4bb50cb6f54fe/locale
+- sh -c 'mkdir -p /etc && cp /tmp/reemote-server-locale-a2f4bb50cb6f54fe/locale /etc/locale.gen && chmod 0644 /etc/locale.gen && rm -rf /tmp/reemote-server-locale-a2f4bb50cb6f54fe'
+- locale-gen
+reason: will disable fr_FR.UTF-8 in /etc/locale.gen; will regenerate the installed locales with locale-gen

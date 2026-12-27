@@ -1,0 +1,10 @@
+args:
+- nginx
+kwargs:
+  daemon_reload: true
+facts:
+  systemd.SystemdNeedDaemonReload machine=None, unit=nginx.service, user_mode=False, user_name=None: true
+  systemd.SystemdServiceState machine=None, service=nginx.service, user_mode=False, user_name=None: active
+commands:
+- systemctl daemon-reload
+reason: daemon-reload; nginx.service already running

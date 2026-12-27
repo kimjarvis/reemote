@@ -1,0 +1,9 @@
+arg:
+  url: https://example.com/a b?q=1
+command: curl -s -w '\n%{http_code}' 'https://example.com/a b?q=1'
+output:
+- ok
+- '201'
+fact:
+  status: 201
+  body: ok

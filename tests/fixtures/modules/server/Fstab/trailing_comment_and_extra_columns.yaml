@@ -1,0 +1,21 @@
+command: cat /etc/fstab 2>/dev/null || true
+output:
+- /dev/y /y ext4 defaults 0 2 # managed
+- /dev/z /z ext4 defaults 0 0 extra
+fact:
+  /y:
+    device: /dev/y
+    mountpoint: /y
+    fs_type: ext4
+    options:
+    - defaults
+    dump: 0
+    passno: 2
+  /z:
+    device: /dev/z
+    mountpoint: /z
+    fs_type: ext4
+    options:
+    - defaults
+    dump: 0
+    passno: 0

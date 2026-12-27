@@ -1,0 +1,8 @@
+args:
+- http://localhost/
+kwargs:
+  _sudo: true
+commands:
+- wait: WaitForFactCommand
+reason: wait for http://localhost/ to be ready
+elevated: true

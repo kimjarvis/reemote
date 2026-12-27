@@ -1,0 +1,18 @@
+command: cd /etc/ && for file in $(ls -pdL *-release | grep -v /); do echo "/etc/${file}"; cat "/etc/${file}"; echo ---; done
+output:
+- /etc/os-release
+- NAME="MyOS"
+- ID=myos
+- ID_LIKE="debian"
+- VERSION_ID="1.2.3"
+- '---'
+fact:
+  name: MyOS
+  family: Debian
+  major: 1
+  minor: 2
+  release_meta:
+    NAME: MyOS
+    ID: myos
+    ID_LIKE: debian
+    VERSION_ID: 1.2.3

@@ -1,0 +1,12 @@
+arg:
+  path: /tmp/my hosts
+command: cat '/tmp/my hosts' 2>/dev/null || true
+output:
+- 10.0.0.1 host1 host1 host2
+- '# comment'
+- 10.0.0.1 host3
+fact:
+  10.0.0.1:
+  - host1
+  - host2
+  - host3

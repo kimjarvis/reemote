@@ -1,0 +1,11 @@
+arg:
+  port: 53
+  protocol: udp
+command: ss -lpun | grep ':53 ' || true
+output: []
+fact:
+  listening: false
+  process: null
+  pid: null
+shell_results:
+  command -v ss || true: /usr/sbin/ss

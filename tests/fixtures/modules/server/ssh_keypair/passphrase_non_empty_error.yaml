@@ -1,0 +1,8 @@
+args:
+- alice
+kwargs:
+  passphrase: secret
+facts: {}
+exception:
+  name: ValueError
+  message: 'ssh_keypair cannot generate a passphrase-protected key: no secret may ride a plan or a command log, so passphrase support is out of scope (drop the passphrase argument for an unprotected pair)'

@@ -1,0 +1,20 @@
+args:
+- alice
+kwargs:
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+  group: staff
+facts:
+  server.Home user=alice: /home/alice
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: staff
+    mode: 700
+  server._KeysPathStat directory=False, path=/home/alice/.ssh/authorized_keys: null
+  server.AuthorizedKeys path=/home/alice/.ssh/authorized_keys, user=alice:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+commands:
+- touch /home/alice/.ssh/authorized_keys
+- chmod 600 /home/alice/.ssh/authorized_keys
+- chown alice:staff /home/alice/.ssh/authorized_keys
+reason: directory /home/alice/.ssh already exists; /home/alice/.ssh/authorized_keys missing, will create

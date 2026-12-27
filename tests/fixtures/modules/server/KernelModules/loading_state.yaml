@@ -1,0 +1,11 @@
+command: '! test -f /proc/modules || cat /proc/modules'
+output:
+- bridge 245760 2 stp,llc, Loading 0x0000000000000000
+fact:
+  bridge:
+    size: '245760'
+    instances: 2
+    state: Loading
+    depends:
+    - stp
+    - llc

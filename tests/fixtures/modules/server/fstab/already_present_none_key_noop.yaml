@@ -1,0 +1,16 @@
+kwargs:
+  device: /swapfile
+  mountpoint: none
+  fs_type: swap
+facts:
+  server.Fstab path=/etc/fstab:
+    /swapfile:
+      device: /swapfile
+      mountpoint: none
+      fs_type: swap
+      options:
+      - sw
+      dump: 0
+      passno: 0
+commands: []
+reason: /swapfile entry already present in /etc/fstab

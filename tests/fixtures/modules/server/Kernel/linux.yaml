@@ -1,0 +1,4 @@
+command: uname -s
+output:
+- Linux
+fact: Linux

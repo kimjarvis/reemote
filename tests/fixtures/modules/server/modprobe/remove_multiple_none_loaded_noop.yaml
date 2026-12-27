@@ -1,0 +1,9 @@
+args:
+- - a
+  - b
+kwargs:
+  present: false
+facts:
+  server.KernelModules: {}
+commands: []
+reason: modules a/b are not loaded

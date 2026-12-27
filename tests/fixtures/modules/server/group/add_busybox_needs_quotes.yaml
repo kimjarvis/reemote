@@ -1,0 +1,9 @@
+args:
+- dev team; rm -rf /
+kwargs:
+  busybox: true
+facts:
+  server.Groups: []
+commands:
+- addgroup 'dev team; rm -rf /'
+reason: group dev team; rm -rf / absent, will create

@@ -1,0 +1,13 @@
+command: ls /usr/bin/*session || true
+output:
+- /usr/bin/gnome-session
+- /usr/bin/mate-session
+- /usr/bin/lxsession
+- /usr/bin/plasma_session
+- /usr/bin/xfce4-session
+fact:
+- GNOME
+- MATE
+- LXDE
+- KDE Plasma
+- XFCE 4

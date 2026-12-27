@@ -1,0 +1,8 @@
+args:
+- httpd
+kwargs:
+  _sudo: true
+commands:
+- wait: WaitForFactCommand
+reason: wait for httpd.service to be active
+elevated: true

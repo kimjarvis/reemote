@@ -1,0 +1,7 @@
+arg:
+  service: nginx
+command: systemctl show -p ActiveState --value nginx.service
+output:
+- ''
+- '  active  '
+fact: active

@@ -1,0 +1,13 @@
+args:
+- deploy
+kwargs:
+  groups: []
+  comment: ''
+  ensure_home: false
+facts:
+  server.Users: {}
+  server.Groups: []
+  server._BusyboxApplets: false
+commands:
+- useradd -d /home/deploy -M deploy
+reason: user deploy absent, will create

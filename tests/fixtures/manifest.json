@@ -455,64 +455,92 @@
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
     },
     "server.Arch": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.AuthorizedKeys": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reemote reads ~user/.ssh/authorized_keys (or path) with a #reemote-path-hidden marker and elevated sudo retry when a parent dir is unreadable; key lines only, comments/blank stripped."
+    },
+    "server.AuthorizedKeysFile": {
+      "status": "enabled",
+      "note": "Reemote-native raw-content fact keyed by path (file text or None); backs user_authorized_keys/fstab/ssh_keypair editors."
     },
     "server.Command": {
       "status": "disabled",
       "reason": "reemote.modules.server has no fact class Command"
     },
     "server.Date": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
+    },
+    "server.Env": {
+      "status": "enabled",
+      "note": "Reemote-native env-value fact keyed by arg name (echo $<name>); cross-module alias target for uv.UvShell."
     },
     "server.EtcHosts": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
+    },
+    "server.FipsEnabled": {
+      "status": "enabled",
+      "note": "Reemote-native Linux FIPS probe reading /proc/sys/crypto/fips_enabled (bool, False when unreadable)."
+    },
+    "server.Fqdn": {
+      "status": "enabled",
+      "note": "Reemote-native qualified hostname fact (hostname -f with uname -n fallback)."
+    },
+    "server.Fstab": {
+      "status": "enabled",
+      "note": "Reemote-native parsed /etc/fstab mapping keyed by mountpoint (or device for none mountpoints); options tuple, dump/passno int or None."
+    },
+    "server.GroupDetails": {
+      "status": "enabled",
+      "note": "Reemote-native /etc/group mapping (name -> gid/members) backing group and user ops."
     },
     "server.Groups": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.HasGui": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.Home": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.Hostname": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
+    },
+    "server.HttpEndpoint": {
+      "status": "enabled",
+      "note": "Reemote-native HTTP probe fact returning {status, body}; gates server.wait_url."
+    },
+    "server.InitSystem": {
+      "status": "enabled",
+      "note": "Reemote-native PID 1 init-system fact; server.service no longer dispatches on it (systemd-only alias of systemd.service)."
+    },
+    "server.Kernel": {
+      "status": "enabled",
+      "note": "Reemote-native uname -s fact; pyinfra server.Os aliases here (server.Os deliberately dropped from reemote API)."
     },
     "server.KernelModules": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
+    },
+    "server.KernelVersion": {
+      "status": "enabled",
+      "note": "Reemote-native uname -r fact; pyinfra server.OsVersion aliases here (server.OsVersion deliberately dropped from reemote API)."
     },
     "server.Last": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.Lastb": {
       "status": "disabled",
       "reason": "reemote.modules.server has no fact class Lastb"
     },
     "server.LinuxDistribution": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.LinuxGui": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.LinuxName": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.LoadAverage": {
       "status": "disabled",
@@ -523,32 +551,34 @@
       "note": "baseline tests/facts/server.Locales was a stray file; converted to a directory. Command whitespace adjusted from 'locale -a ' to 'locale -a' to match reemote Locales.COMMAND."
     },
     "server.LsbRelease": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.Mounts": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.Os": {
-      "status": "disabled",
-      "reason": "reemote.modules.server has no fact class Os"
+      "status": "alias",
+      "target": "server.Kernel",
+      "note": "pyinfra server.Os (uname -s) maps to reemote server.Kernel; alias name deliberately dropped from reemote API."
     },
     "server.OsVersion": {
-      "status": "disabled",
-      "reason": "reemote.modules.server has no fact class OsVersion"
+      "status": "alias",
+      "target": "server.KernelVersion",
+      "note": "pyinfra server.OsVersion (uname -r) maps to reemote server.KernelVersion; alias name deliberately dropped from reemote API."
     },
     "server.Port": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.Ports": {
       "status": "disabled",
       "reason": "reemote.modules.server has no fact class Ports"
     },
     "server.Processes": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
+    },
+    "server.PythonVersion": {
+      "status": "enabled",
+      "note": "Reemote-native target-interpreter version probe returning {major, minor, micro}."
     },
     "server.RebootRequired": {
       "status": "disabled",
@@ -562,29 +592,46 @@
       "status": "disabled",
       "reason": "reemote.modules.server has no fact class Selinux"
     },
+    "server.SshKeyPair": {
+      "status": "enabled",
+      "note": "Reemote-native SSH key pair fact keyed by user/path returning a fingerprint or None; gates server.ssh_keypair."
+    },
     "server.Sysctl": {
-      "status": "disabled",
-      "reason": "reemote.modules.server has no fact class Sysctl"
+      "status": "alias",
+      "target": "sysctl.Sysctl",
+      "note": "pyinfra server.Sysctl moves to reemote sysctl.Sysctl (same sysctl -a parse; alias name deliberately dropped from reemote server API)."
+    },
+    "server.SystemdServiceEnabled": {
+      "status": "enabled",
+      "note": "Reemote re-export of systemd.SystemdServiceEnabled (service unit-file enabled state gating server.service alias)."
+    },
+    "server.SystemdServiceState": {
+      "status": "enabled",
+      "note": "Reemote re-export of systemd.SystemdServiceState (ActiveState polling gating server.service alias)."
+    },
+    "server.TcpEndpoint": {
+      "status": "enabled",
+      "note": "Reemote-native TCP reachability probe returning {reachable}; gates server.wait."
     },
     "server.Timezone": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.TmpDir": {
       "status": "disabled",
       "reason": "reemote.modules.server has no fact class TmpDir"
     },
     "server.Uptime": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
+    },
+    "server.User": {
+      "status": "enabled",
+      "note": "Reemote-native current-user name fact from echo $USER (name only, not passwd attributes)."
     },
     "server.Users": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.Which": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "snap.SnapPackage": {
       "status": "disabled",
@@ -1152,32 +1199,29 @@
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
     },
     "server.etc_hosts": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
+    },
+    "server.fstab": {
+      "status": "enabled",
+      "note": "Spool-and-install rewrite using server.Fstab + server.AuthorizedKeysFile (raw /etc/fstab content) with FstabUploadCommand transfer + elevated sh -c install; explicit-options facts are YAML lists, so idempotent present checks use options=None to avoid the tuple/list fixpoint branch."
     },
     "server.group": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.hostname": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.kill": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.locale": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.modprobe": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.mount": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.packages": {
       "status": "disabled",
@@ -1196,36 +1240,52 @@
       "reason": "reemote.modules.server has no operation script_template"
     },
     "server.security_limit": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.service": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "alias",
+      "target": "systemd.service",
+      "note": "pyinfra server.service dispatched on the host init system; reemote server.service is a re-export/alias of systemd.service (systemd-only systemctl behavior). Old init-system cases (openrc/initd/upstart/runit/rcd/invalid) were replaced by systemd.service cases covering start/stop/restart/reload/enable/daemon-reload, scope flags, global_scope and elevation."
     },
     "server.shell": {
       "status": "disabled",
       "reason": "reemote.modules.server has no operation shell"
+    },
+    "server.ssh_keypair": {
+      "status": "enabled",
+      "note": "Reemote-native op keyed by server.SshKeyPair + server.Home; generates ssh-keygen key pair when fingerprint is None, reconciles ~/.ssh dir permissions/ownership, supports force regenerate and elevated sudo."
     },
     "server.sysctl": {
       "status": "disabled",
       "reason": "reemote.modules.server has no operation sysctl"
     },
     "server.timezone": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled"
     },
     "server.user": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "delete_keys",
+        "password_lock",
+        "public_keys"
+      ],
+      "note": "Reads server.Home, server.Users/GroupDetails, server._HomeDirectory/_HomeIsLink and _KeysPathStat probes; pyinfra delete_keys/password_lock/public_keys kwargs are deliberately dropped (covered via allowed_dropped_kwargs) because reemote splits authorized-key management into server.user_authorized_keys."
     },
     "server.user_authorized_keys": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reads server.Home, server.AuthorizedKeys, server.AuthorizedKeysFile and server._KeysPathStat; reconciles ~/.ssh dir/file state then spool-and-install append/rewrite of the keys file."
     },
     "server.wait": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Port descriptor normalized to {wait: WaitForFactCommand}; protocol/host/port validation ValueErrors; WaitCommand unaffected by elevation."
+    },
+    "server.wait_service": {
+      "status": "enabled",
+      "note": "Reemote-native WaitForFactCommand wait on server.SystemdServiceState with timeout/interval and active/inactive/down state validation; unit suffix handling and elevation covered."
+    },
+    "server.wait_url": {
+      "status": "enabled",
+      "note": "Reemote-native WaitForFactCommand wait on server.HttpEndpoint (status/body contains) with http/https scheme validation and elevation covered."
     },
     "snap.package": {
       "status": "disabled",

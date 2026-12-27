@@ -1,0 +1,13 @@
+command: LANG=C ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers
+output:
+- '    9 daemon   S    0.1  0.2 rsyslogd'
+fact:
+  '9':
+    user: daemon
+    state: S
+    cpu_percent: 0.1
+    mem_percent: 0.2
+    command: rsyslogd
+    args: rsyslogd
+shell_results:
+  command -v busybox || true: ''

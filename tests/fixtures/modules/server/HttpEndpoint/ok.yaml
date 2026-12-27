@@ -1,0 +1,9 @@
+arg:
+  url: http://example.com
+command: curl -s -w '\n%{http_code}' http://example.com
+output:
+- <html>ok</html>
+- '200'
+fact:
+  status: 200
+  body: <html>ok</html>

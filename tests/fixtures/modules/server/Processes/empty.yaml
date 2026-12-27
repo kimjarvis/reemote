@@ -1,0 +1,5 @@
+command: LANG=C ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers
+output: []
+fact: {}
+shell_results:
+  command -v busybox || true: ''

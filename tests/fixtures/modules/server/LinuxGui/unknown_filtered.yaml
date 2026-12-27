@@ -1,0 +1,6 @@
+command: ls /usr/bin/*session || true
+output:
+- /usr/bin/unknown-session
+- /usr/bin/gnome-session
+fact:
+- GNOME

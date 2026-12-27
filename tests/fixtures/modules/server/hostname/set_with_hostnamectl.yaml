@@ -1,0 +1,8 @@
+args:
+- web02.example.com
+facts:
+  server.Hostname: web01.example.com
+  server.Which command=hostnamectl: /usr/bin/hostnamectl
+commands:
+- hostnamectl set-hostname web02.example.com
+reason: hostname is 'web01.example.com', will set 'web02.example.com'

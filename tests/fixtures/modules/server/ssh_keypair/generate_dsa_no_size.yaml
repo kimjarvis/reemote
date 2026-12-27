@@ -1,0 +1,14 @@
+args:
+- alice
+kwargs:
+  type: dsa
+facts:
+  server.Home user=alice: /home/alice
+  server.SshKeyPair path=/home/alice/.ssh/id_dsa.pub, user=alice: null
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: alice
+    mode: 700
+commands:
+- sh -c 'su -s /bin/sh alice -c '"'"'ssh-keygen -q -t dsa -f /home/alice/.ssh/id_dsa -N '"'"'"'"'"'"'"'"''"'"'"'"'"'"'"'"''"'"''
+reason: directory /home/alice/.ssh already exists; /home/alice/.ssh/id_dsa.pub missing, will generate

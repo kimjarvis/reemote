@@ -1,0 +1,12 @@
+args:
+- nginx
+kwargs:
+  running: null
+  enabled: true
+  now: true
+facts:
+  systemd.SystemdServiceState machine=None, service=nginx.service, user_mode=False, user_name=None: inactive
+  systemd.SystemdServiceEnabled global_scope=False, machine=None, service=nginx.service, user_mode=False, user_name=None: false
+commands:
+- systemctl enable --now nginx.service
+reason: nginx.service active state left alone; nginx.service not enabled, will enable

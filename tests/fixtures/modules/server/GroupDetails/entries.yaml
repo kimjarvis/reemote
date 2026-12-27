@@ -1,0 +1,24 @@
+command: cat /etc/group
+output:
+- 'root:x:0:'
+- adm:x:4:syslog,alice
+- badline
+- 'empty:x::'
+- weird:x:notint:a,b
+fact:
+  root:
+    gid: 0
+    members: []
+  adm:
+    gid: 4
+    members:
+    - syslog
+    - alice
+  empty:
+    gid: null
+    members: []
+  weird:
+    gid: null
+    members:
+    - a
+    - b

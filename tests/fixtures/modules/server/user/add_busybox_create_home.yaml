@@ -1,0 +1,22 @@
+args:
+- deploy
+kwargs:
+  busybox: true
+  shell: /bin/sh
+  groups:
+  - wheel
+  - web
+  password: $6$abc
+  create_home: true
+  ensure_home: false
+facts:
+  server.Users: {}
+  server.Groups:
+  - wheel
+  - web
+commands:
+- adduser -D -h /home/deploy -s /bin/sh deploy
+- sh -c 'echo '"'"'deploy:$6$abc'"'"' | chpasswd -e'
+- adduser deploy wheel
+- adduser deploy web
+reason: user deploy absent, will create

@@ -1,0 +1,12 @@
+command: cat /etc/fstab 2>/dev/null || true
+output:
+- "/dev/sda1\t/\text4\tdefaults\t0\t1"
+fact:
+  /:
+    device: /dev/sda1
+    mountpoint: /
+    fs_type: ext4
+    options:
+    - defaults
+    dump: 0
+    passno: 1

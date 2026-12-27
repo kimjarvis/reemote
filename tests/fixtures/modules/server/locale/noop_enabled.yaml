@@ -1,0 +1,10 @@
+args:
+- fr_FR.UTF-8
+facts:
+  server.Locales:
+  - C
+  - fr_FR.UTF-8
+  server.AuthorizedKeysFile path=/etc/locale.gen: |
+    # fr_FR.UTF-8 UTF-8
+commands: []
+reason: locale fr_FR.UTF-8 already enabled

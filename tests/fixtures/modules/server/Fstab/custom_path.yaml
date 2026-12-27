@@ -1,0 +1,14 @@
+arg:
+  path: /tmp/my fstab
+command: cat '/tmp/my fstab' 2>/dev/null || true
+output:
+- /dev/sda1 /data ext4 rw 0 2
+fact:
+  /data:
+    device: /dev/sda1
+    mountpoint: /data
+    fs_type: ext4
+    options:
+    - rw
+    dump: 0
+    passno: 2

@@ -1,0 +1,11 @@
+args:
+- UTC
+kwargs:
+  _sudo: true
+facts:
+  server.Timezone: Europe/Amsterdam
+  server.Which command=timedatectl: /usr/bin/timedatectl
+commands:
+- sudo timedatectl set-timezone UTC
+reason: timezone is 'Europe/Amsterdam', will set 'UTC'
+elevated: true

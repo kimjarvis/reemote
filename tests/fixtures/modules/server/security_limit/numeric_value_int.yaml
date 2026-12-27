@@ -1,0 +1,13 @@
+kwargs:
+  domain: '@app'
+  limit_type: hard
+  item: memlock
+  value: 65536
+facts:
+  server.AuthorizedKeysFile path=/etc/security/limits.conf: null
+commands:
+- command_type: SecurityLimitUploadCommand
+  content: "@app\thard\tmemlock\t65536\n"
+  dest: /tmp/reemote-server-security-limit-1ce401dce7454fc0/security-limit
+- sh -c 'mkdir -p /etc/security && cp /tmp/reemote-server-security-limit-1ce401dce7454fc0/security-limit /etc/security/limits.conf && chmod 0644 /etc/security/limits.conf && rm -rf /tmp/reemote-server-security-limit-1ce401dce7454fc0'
+reason: security limit @app hard memlock will be set to 65536 in /etc/security/limits.conf

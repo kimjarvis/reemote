@@ -1,0 +1,11 @@
+arg:
+  port: 8080
+command: netstat -tlnp 2>/dev/null | awk '$4 ~ /:8080$/'
+output:
+- tcp 0 0 0.0.0.0:8080 0.0.0.0:* LISTEN -
+fact:
+  listening: true
+  process: null
+  pid: null
+shell_results:
+  command -v ss || true: ''

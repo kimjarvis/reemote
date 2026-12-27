@@ -1,0 +1,7 @@
+args:
+- ghost
+facts:
+  server.Home user=ghost: null
+exception:
+  name: OperationError
+  message: cannot resolve a home directory for user 'ghost'

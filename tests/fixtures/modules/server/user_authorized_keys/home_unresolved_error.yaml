@@ -1,0 +1,10 @@
+args:
+- ghost
+kwargs:
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+facts:
+  server.Home user=ghost: null
+exception:
+  name: OperationError
+  message: cannot resolve a home directory for user 'ghost'

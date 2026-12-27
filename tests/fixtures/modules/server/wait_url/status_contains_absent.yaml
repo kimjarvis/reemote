@@ -1,0 +1,13 @@
+args:
+- http://localhost:8080/login
+kwargs:
+  status:
+  - 200
+  - 403
+  contains: Login
+  absent: Please wait while
+  timeout: 300.0
+  interval: 5.0
+commands:
+- wait: WaitForFactCommand
+reason: wait for http://localhost:8080/login to be ready

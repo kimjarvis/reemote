@@ -1,0 +1,13 @@
+args:
+- - mod1
+  - mod2
+  - mod3
+facts:
+  server.KernelModules:
+    mod1:
+      size: '32768'
+      instances: 0
+      state: Live
+commands:
+- modprobe -a mod2 mod3
+reason: modules mod2/mod3 not loaded, will load

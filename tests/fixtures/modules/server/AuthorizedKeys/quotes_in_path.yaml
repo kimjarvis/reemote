@@ -1,0 +1,11 @@
+arg:
+  user: alice
+  path: /etc/ssh/keys/my keys/o'neil
+command: sh -c 'if test -e '"'"'/etc/ssh/keys/my keys/o'"'"'"'"'"'"'"'"'neil'"'"'; then cat -- '"'"'/etc/ssh/keys/my keys/o'"'"'"'"'"'"'"'"'neil'"'"' || true; else if [ -e '"'"'/etc/ssh/keys/my keys'"'"' ]; then [ -x '"'"'/etc/ssh/keys/my keys'"'"' ] || printf "#reemote-path-hidden\n"; elif [ -e /etc/ssh/keys ]; then [ -x /etc/ssh/keys ] || printf "#reemote-path-hidden\n"; elif [ -e /etc/ssh ]; then [ -x /etc/ssh ] || printf "#reemote-path-hidden\n"; elif [ -e /etc ]; then [ -x /etc ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi; fi'
+output:
+- ''
+- '  ssh-ed25519 AAA key  '
+- ssh-rsa BBB other
+fact:
+- ssh-ed25519 AAA key
+- ssh-rsa BBB other

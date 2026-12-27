@@ -1,0 +1,7 @@
+command: test -d /run/systemd/system && echo systemd=yes || echo systemd=no; test -x /sbin/openrc && echo openrc=yes || echo openrc=no; echo comm=$(cat /proc/1/comm 2>/dev/null); echo exe=$(readlink -f /proc/1/exe 2>/dev/null); initctl --version 2>/dev/null || true
+output:
+- systemd=no
+- openrc=no
+- comm=runit
+- exe=/sbin/runit
+fact: runit

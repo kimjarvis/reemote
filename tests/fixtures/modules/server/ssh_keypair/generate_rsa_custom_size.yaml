@@ -1,0 +1,14 @@
+args:
+- alice
+kwargs:
+  size: 2048
+facts:
+  server.Home user=alice: /home/alice
+  server.SshKeyPair path=/home/alice/.ssh/id_rsa.pub, user=alice: null
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: alice
+    mode: 700
+commands:
+- sh -c 'su -s /bin/sh alice -c '"'"'ssh-keygen -q -t rsa -b 2048 -f /home/alice/.ssh/id_rsa -N '"'"'"'"'"'"'"'"''"'"'"'"'"'"'"'"''"'"''
+reason: directory /home/alice/.ssh already exists; /home/alice/.ssh/id_rsa.pub missing, will generate

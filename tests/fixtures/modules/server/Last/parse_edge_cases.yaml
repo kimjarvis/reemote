@@ -1,0 +1,19 @@
+command: last -Fwi 2>/dev/null || last -w 2>/dev/null || last 2>/dev/null || true
+output:
+- USERNAME   TTY      FROM             LOGIN@   IDLE
+- Btmp begins Thu Apr 17 09:00:00 2026
+- reboot system boot
+- root pts/1
+- x
+- ''
+- carol pts/2 Thu Apr 17 09:00 - 09:30 (00:30)
+- root pts/1 somehost
+fact:
+- user: carol
+  tty: pts/2
+  host: ''
+  time: Thu Apr 17 09:00 - 09:30 (00:30)
+- user: root
+  tty: pts/1
+  host: somehost
+  time: ''

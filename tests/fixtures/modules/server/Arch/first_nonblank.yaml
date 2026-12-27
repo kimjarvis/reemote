@@ -1,0 +1,6 @@
+command: uname -m
+output:
+- ''
+- '  arm64  '
+- x86_64
+fact: arm64

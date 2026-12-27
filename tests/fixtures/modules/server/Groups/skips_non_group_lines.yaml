@@ -1,0 +1,7 @@
+command: cat /etc/group
+output:
+- '# comment'
+- 'root:x:0:'
+- malformed
+fact:
+- root

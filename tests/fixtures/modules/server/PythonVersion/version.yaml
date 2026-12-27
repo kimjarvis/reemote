@@ -1,0 +1,7 @@
+command: python3 -c 'import sys; print('"'"'{}.{}.{}'"'"'.format(*sys.version_info[:3]))'
+output:
+- 3.13.5
+fact:
+  major: 3
+  minor: 13
+  micro: 5

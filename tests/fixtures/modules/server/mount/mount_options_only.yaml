@@ -1,0 +1,11 @@
+args:
+- /data
+kwargs:
+  options:
+  - rw
+  - nodev
+facts:
+  server.Mounts: {}
+commands:
+- mount -o rw,nodev /data
+reason: filesystem /data is not mounted, will mount

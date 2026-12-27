@@ -1,0 +1,18 @@
+command: '! test -f /proc/modules || cat /proc/modules'
+output:
+- libahci 32768 1 ahci, Live 0x0000000000000000
+- multi 100 2 a,b, Live 0x0000000000000001
+fact:
+  libahci:
+    size: '32768'
+    instances: 1
+    state: Live
+    depends:
+    - ahci
+  multi:
+    size: '100'
+    instances: 2
+    state: Live
+    depends:
+    - a
+    - b

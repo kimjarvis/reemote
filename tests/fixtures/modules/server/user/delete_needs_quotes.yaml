@@ -1,0 +1,23 @@
+args:
+- some user; rm -rf /
+kwargs:
+  present: false
+facts:
+  server.Users:
+    some user; rm -rf /:
+      home: /home/bad
+      comment: Alice
+      shell: /bin/bash
+      group: bad
+      groups:
+      - sudo
+      uid: 1000
+      gid: 1000
+      lastlog: null
+      login_time: null
+      password: $oldhash$
+  server.Groups: []
+  server._BusyboxApplets: false
+commands:
+- userdel 'some user; rm -rf /'
+reason: user some user; rm -rf / present, will remove

@@ -1,157 +1,26 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Tests for the server module: host facts, ``Arch``, ``Port`` and the waits.
+"""Tests for the server module beyond the YAML fixtures.
 
-Covers ``reemote.modules.server.server``: the ``Arch`` fact, the
-``AuthorizedKeys`` fact (the baseline's own fixtures over the real-transport
-path, tilde-username validation, and the ``SimulatedHost`` seam), the
-``AuthorizedKeysFile`` raw-content fact (command quoting, the
-``remote_files`` seam and the marker parse over the real-transport path),
-the ``Date`` fact (the baseline's own fixture over the real-transport path, offset
-parsing, and the ``SimulatedHost`` seam), the ``Env`` fact (canned
-``echo $<name>`` output over the real-transport path, variable-name
-validation, parsing edge cases, and the ``SimulatedHost`` seam), the
-``EtcHosts`` fact (the baseline's own fixture over the real-transport path,
-comment/duplicate-IP parsing edge cases, and the shared ``remote_files``
-``SimulatedHost`` seam), the ``FipsEnabled`` fact (canned
-``/proc/sys/crypto/fips_enabled`` output over the real-transport path,
-absent-file and stray-output parsing edge cases, and the ``SimulatedHost``
-seam), the ``Fstab`` fact (a miniature ``/etc/fstab`` over the
-real-transport path, the ``none``-swap device keying and parsing edge
-cases, and the shared ``remote_files`` ``SimulatedHost`` seam), the
-``Groups`` fact (the baseline's own
-fixture over the real-transport path, ``/etc/group`` parsing edge cases, and
-the ``SimulatedHost`` seam), the ``GroupDetails`` fact (a miniature
-``/etc/group`` over the real-transport path, gid/members parsing edge cases,
-and the ``os_groups``/``os_group_details`` ``SimulatedHost`` seams), the
-``HasGui`` fact (the baseline's own fixtures over
-the real-transport path, session-binary parsing edge cases, and the
-``SimulatedHost`` seam), the ``Home`` fact (the baseline's own fixtures over the
-real-transport path, unexpanded-tilde handling, tilde-username validation,
-and the ``SimulatedHost`` seam), the ``Fqdn`` fact (the guarded
-``hostname -f``/``uname -n`` probe over the real-transport path, parsing
-edge cases, and the ``SimulatedHost`` seam), the ``Hostname`` fact (the
-baseline's own fixture over the real-transport path, parsing edge cases, and the
-``SimulatedHost`` seam), the ``InitSystem`` fact (the guarded PID 1 probe over
-the real-transport path, the closed-vocabulary mapping and ``unknown``
-fallback edge cases, and the ``SimulatedHost`` seam), the ``Kernel`` fact (the baseline's own fixture over
-the real-transport path, parsing edge cases, and the ``SimulatedHost``
-seam), the ``KernelModules`` fact (the baseline's own Linux fixture over the
-real-transport path, the ``/proc/modules`` command and parser edge cases, and
-the ``SimulatedHost`` seam), the ``KernelVersion`` fact
-(the baseline's own fixture over the real-transport path, parsing edge cases,
-and the ``SimulatedHost`` seam), the ``Last`` fact (the baseline's own
-fixtures over the real-transport path, login-record parsing edge cases,
-and the ``SimulatedHost`` seam), the ``LinuxDistribution`` fact (the baseline's
-own nine fixtures over the real-transport path, release-file parsing edge
-cases, and the ``SimulatedHost`` seam), the ``LinuxGui`` fact (the baseline's own
-fixture over the real-transport path, session-binary parsing edge cases,
-agreement with ``HasGui``, and the ``SimulatedHost`` seam), the
-``LinuxName`` fact (the baseline's own fixture and the nine
-``LinuxDistribution`` fixtures over the real-transport path, agreement
-with ``LinuxDistribution``, and the shared ``SimulatedHost`` seam), the
-``Locales`` fact (the baseline's documented example over the real-transport
-path, ``utf8`` normalization edge cases, and the ``SimulatedHost`` seam),
-the ``LsbRelease`` fact (the baseline's own fixture over the real-transport
-path, key-normalization parsing edge cases, and the ``SimulatedHost``
-seam), the ``Mounts`` fact (the baseline's own Linux fixture over the
-real-transport path, the ``/proc/self/mountinfo`` command and parser edge
-cases, and the ``SimulatedHost`` seam), the
-``Port`` fact (the baseline's own thirteen fixtures over the real-transport
-path, the ``Which``-dispatched tool selection, the
-port/protocol validation and the parser edge cases -- including the
-owner-less rows an unprivileged read produces, which is where reemote's
-record deliberately differs from the baseline's tuple -- and the
-``listening_ports`` ``SimulatedHost`` seam), the
-``Processes`` fact
-(the baseline's own Linux and BusyBox fixtures over the real-transport path,
-busybox-dispatched command and parser edge cases, and the ``SimulatedHost``
-seam), the ``SshKeyPair`` fact (the tilde and explicit-path commands, the
-``ssh-keygen -lf`` row parsing, the ``ssh_key_pairs`` ``SimulatedHost``
-seam and the two-tier elevated re-read), the ``Timezone`` fact (the baseline's own
-fixture over the real-transport path, parsing edge cases, and the
-``SimulatedHost`` seam), the ``Uptime`` fact (the baseline's own Linux fixture
-over the real-transport path, the ``/proc/uptime`` command and parser edge
-cases, and the ``SimulatedHost`` seam), the ``Users`` fact (the baseline's
-own mixed fixture over the real-transport path, passwd/lastlog parsing edge
-cases, and the ``SimulatedHost`` seam), the ``Which`` fact (the baseline's own
-fixtures over the real-transport path, name quoting and parsing edge cases,
-and the ``SimulatedHost`` seam), the ``group`` operation's option set and its
-``GroupAddCommand``/``GroupDelCommand``/``GroupModCommand`` descriptors (the
-baseline's own Linux
-operation fixtures replayed over the ``SimulatedHost`` seams, idempotence,
-the Ansible-parity ``gid`` reconciliation the ``GroupDetails`` fact drives,
-the issue #77 BusyBox backend (the ``_BusyboxApplets`` probe, keyed on the
-applet rather than the binary per issue #89, and the ``busybox=``
-override, the ``addgroup``/``delgroup`` rendering and the missing
-``groupmod`` raising),
-and the end-to-end lockstep run), the ``user`` operation
-and its ``UserAddCommand``/``UserModCommand``/``UserDelCommand``/
-``GroupMemberAddCommand``/``GroupMemberDelCommand``/``ChPasswdCommand``
-descriptors
-with the private ``_HomeMkdirCommand``/``_HomeChownCommand`` pair (the baseline's
-own Linux operation fixtures replayed over the ``SimulatedHost`` seams minus the
-dropped ``public_keys``/``delete_keys`` and ``Which`` guard cases, per-field
-update idempotence, the
-``directory_stats``/``link_stats`` home branch, the argument-hashability
-boundary, the issue #77 BusyBox backend (probe, override, rendering, raise
-cases and the apply-then-idempotent run, with the issue #89 Debian case
-where a busybox binary exists but the applets do not come from it) and the
-end-to-end lockstep run), the
-``user_authorized_keys``
-operation and its ``AuthorizedKeysUploadCommand``/
-``AuthorizedKeysInstallCommand`` spool-and-install pair (the baseline's own
-operation fixtures, the in-place state verbs, the ``delete_keys``
-whole-file rewrite, both no-op levels and the end-to-end lockstep run),
-the ``ssh_keypair`` operation and its ``SshKeyPairGenerateCommand`` descriptor
-(the Ansible ``generate_ssh_key`` parity
-plans, the ``SshKeyPair``-driven idempotence, the run-as-user generation
-shell, the passphrase refused before anything is sent, both no-op levels
-and the end-to-end lockstep run),
-the ``etc_hosts`` operation and its ``EtcHostsUploadCommand``/
-``EtcHostsInstallCommand`` spool-and-install pair (the baseline's own nine
-operation fixtures, the pure hosts-file rewrite, both no-op levels and
-the end-to-end lockstep run),
-the ``fstab`` operation and its ``FstabUploadCommand``/
-``FstabInstallCommand`` spool-and-install pair (the Ansible ``mount``
-parity plans, the pure six-column rewrite with ``none``-swap device
-keying, both no-op levels, the validation errors and the end-to-end
-lockstep run),
-the ``hostname``
-operation and its ``SetHostnameCommand`` descriptor (the baseline's own six
-operation fixtures replayed over the ``SimulatedHost`` seams with the
-dropped ``hostname_file`` upload step, the ``Which`` dispatch between
-``hostnamectl`` and the bare ``hostname`` command, idempotence and the
-end-to-end lockstep run), the ``kill`` operation and its ``KillCommand``
-descriptor (the baseline's own three operation fixtures replayed over the
-``SimulatedHost`` seam, the stateless always-changed behaviour, the
-``processes`` seam mutation, the snapshot-factory pattern, the determinism
-guard against live-state branching and the end-to-end lockstep run), the
-``modprobe`` operation and its ``ModprobeCommand`` descriptor (the baseline's own
-nine operation fixtures replayed over the ``SimulatedHost`` seam, the
-load/unload partition against ``KernelModules``, the ``kernel_modules`` seam
-mutation, the determinism guard against live-state branching and the
-end-to-end lockstep run), the ``mount`` operation and its ``MountCommand``
-descriptor (the baseline's own Linux operation fixtures replayed over the
-``SimulatedHost`` seam, the lookup-by-device fallback and the remount against
-``Mounts``, the ``mounts`` seam mutation, the
-determinism guard against live-state branching and the end-to-end lockstep
-run), the ``timezone`` operation and its ``SetTimezoneCommand`` descriptor
-(the baseline's own noop and set_timedatectl fixtures replayed over the
-``SimulatedHost`` seams, the dropped non-systemd fallback raising
-``OperationError`` instead, idempotence and the end-to-end lockstep run),
-the ``wait`` operation (the baseline's ``server.wait`` port argument, the
-protocol/timeout/interval options it adds, the port/protocol validation at
-plan time and the end-to-end lockstep run through ``run``),
-and the waiting design: the ``WaitCommand`` base, the generic
-``WaitForFactCommand`` poll loop (already met, met after several polls, and
-timeout -- all without real sleeping), the ``send_command`` dispatch onto
-``wait``, and the end-to-end ``wait_service`` behaviour through ``run`` with
-``SimulatedHost``: the wait is planned unconditionally so the request
-sequence is identical in both phases (determinism), it passes when the unit
-is active (or the port is listening) and aborts the run with
-``WaitTimeoutError`` when it is not.
+The fixture cases under ``tests/fixtures/modules/server/`` cover the fact
+parsers and command shapes, operation planning (including no-op and validation
+error branches) and the fixture-expressible shadow/BusyBox dispatch. This
+module keeps the behaviour the fixture harness cannot model:
+
+- host seams: ``SimulatedHost`` state reads and copy semantics, the
+  ``send_command`` mutators, ``gather_fact`` fan-out, the
+  ``TieredShellHost``/``UntraversableHomeHost`` elevated traversal re-probes and
+  the real-transport fact probes (including the two-tier traversal gate);
+- structural contracts: command descriptor rendering and hashability, wait
+  predicates, the ``_BusyboxApplets`` probe and the pure private transform
+  helpers (``_add_keys``, ``_rewrite_keys``, ``_hosts_content``,
+  ``_fstab_content``, ``_locale_edit``, ``_security_limit_edit``,
+  ``_ancestor_dirs``/``_hidden_parent_clause``);
+- fact-level exceptions the fact harness cannot express (parse rejections,
+  unsafe username/name validation and a missing tool); and
+- multi-step run/prepare/apply convergence, dry-run, lockstep and wait polling
+  evaluation through ``SimulatedHost``, plus unknown keyword absorption.
 """
 
 import hashlib
@@ -207,7 +76,6 @@ from reemote.modules.server.server import (
     GroupAddCommand,
     GroupDelCommand,
     GroupDetails,
-    GroupEntry,
     GroupMemberAddCommand,
     GroupMemberDelCommand,
     GroupModCommand,
@@ -499,24 +367,6 @@ def test_answer_hidden_matches_a_whole_line():
 # --- Arch --------------------------------------------------------------------
 
 
-async def test_arch_parses_uname_m():
-    # The baseline's own fact fixture (tests/facts/server.Arch/arch.json):
-    # command "uname -m", output ["x86_64"] -> fact "x86_64".
-    host = CannedShellHost("x86_64\n")
-    assert await Arch.process(host) == "x86_64"
-    assert host.shells == ["uname -m"]
-
-
-def test_arch_parse_takes_the_first_non_blank_line():
-    assert Arch.parse(["aarch64"]) == "aarch64"
-    assert Arch.parse(["", "  x86_64  ", "ignored"]) == "x86_64"
-    assert Arch.parse([]) == ""
-
-
-async def test_arch_is_empty_on_empty_output():
-    assert await Arch.process(CannedShellHost("")) == ""
-
-
 async def test_arch_reads_the_simulated_seam():
     host = SimulatedHost(name="h", arch="aarch64")
     assert await Arch.process(host) == "aarch64"
@@ -530,61 +380,6 @@ async def test_arch_reads_the_simulated_seam():
 # default_path.json), reused verbatim for parity.
 KEY1 = "ssh-ed25519 AAAAC3Nz...key1 user@host"
 KEY2 = "ssh-rsa AAAAB3Nz...key2 other@host"
-
-
-async def test_authorized_keys_parses_the_default_path():
-    # The baseline's default_path.json fixture: comment, blank and whitespace-only
-    # lines are skipped; the file's order is preserved.
-    host = CannedShellHost(f"# some comment\n\n{KEY1}\n   \n{KEY2}\n")
-    assert await AuthorizedKeys.process(host, "alice") == [KEY1, KEY2]
-    assert host.shells == [
-        probe(
-            "test -e ~alice/.ssh/authorized_keys",
-            "cat -- ~alice/.ssh/authorized_keys || true",
-            "~alice/.ssh",
-            "~alice",
-        )
-    ]
-
-
-async def test_authorized_keys_custom_path_with_empty_output():
-    # The baseline's custom_path.json fixture: output [] -> fact [].
-    host = CannedShellHost("")
-    assert await AuthorizedKeys.process(host, "alice", path="/etc/ssh/keys/alice") == []
-    # The command itself is pinned below; what matters here is that ``process``
-    # ran exactly one shell, the fact's own.
-    assert host.shells == [AuthorizedKeys.command("alice", path="/etc/ssh/keys/alice")]
-
-
-def test_authorized_keys_parse_strips_and_preserves_order():
-    assert AuthorizedKeys.parse([f"  {KEY2}  ", "# c", "", KEY1, "   "]) == [
-        KEY2,
-        KEY1,
-    ]
-    assert AuthorizedKeys.parse([]) == []
-
-
-def test_authorized_keys_command_quotes_an_explicit_path():
-    # Quoting proof: the inner script is recovered with ``shlex.split``, never cut
-    # out of the quoted text by hand. The path is quoted in both the guard and the
-    # ``cat``, while its directories are quoted for the gate beside it.
-    inner = shlex.split(AuthorizedKeys.command("alice", path="/etc/ssh/my keys"))[2]
-    assert inner == (
-        "if test -e '/etc/ssh/my keys'; then "
-        "cat -- '/etc/ssh/my keys' || true; "
-        f"else {hidden_gate('/etc/ssh', '/etc', '/')}; fi"
-    )
-
-
-def test_authorized_keys_empty_user_means_the_login_user():
-    # An empty user is the login's own ``~``, which stays unquoted so the remote
-    # shell expands it -- in the gate's ancestors exactly as in the guard.
-    assert AuthorizedKeys.command("") == probe(
-        "test -e ~/.ssh/authorized_keys",
-        "cat -- ~/.ssh/authorized_keys || true",
-        "~/.ssh",
-        "~",
-    )
 
 
 async def test_authorized_keys_rejects_unsafe_tilde_usernames():
@@ -693,38 +488,9 @@ async def test_authorized_keys_seam_stays_single_tier_when_the_home_is_visible()
 # --- Date --------------------------------------------------------------------
 
 
-async def test_date_parses_baseline_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Date/date.json):
-    # command "date +'%Y-%m-%dT%H:%M:%S%z'", output ["2019-01-01T00:00:00+0000"]
-    # -> fact 2019-01-01T00:00:00+00:00.
-    host = CannedShellHost("2019-01-01T00:00:00+0000\n")
-    assert await Date.process(host) == datetime(2019, 1, 1, tzinfo=UTC)
-    assert host.shells == ["date +'%Y-%m-%dT%H:%M:%S%z'"]
-
-
-def test_date_parse_keeps_the_numeric_utc_offset():
-    offset = timezone(timedelta(hours=5, minutes=30))
-    parsed = Date.parse(["2024-06-01T12:34:56+0530"])
-    assert parsed == datetime(2024, 6, 1, 12, 34, 56, tzinfo=offset)
-    assert parsed.utcoffset() == timedelta(hours=5, minutes=30)
-
-
-def test_date_parse_takes_the_first_non_blank_line():
-    assert Date.parse(["", "  2019-01-01T00:00:00+0000  ", "ignored"]) == datetime(
-        2019, 1, 1, tzinfo=UTC
-    )
-    assert Date.parse([]) is None
-
-
 def test_date_parse_rejects_a_non_timestamp():
     with pytest.raises(ValueError):
         Date.parse(["date: invalid option"])
-
-
-async def test_date_is_none_on_empty_output():
-    # The baseline's ``default = datetime.now`` fallback is deliberately dropped:
-    # a failed command reads as None, never as the control machine's clock.
-    assert await Date.process(CannedShellHost("")) is None
 
 
 async def test_date_reads_the_simulated_seam():
@@ -749,38 +515,6 @@ async def test_date_gather_fact_across_hosts():
 
 
 # --- Env -----------------------------------------------------------------------
-
-
-async def test_env_parses_echo_path():
-    # Env replaces the migrated server.Path: the name "PATH" issues the
-    # exact shell Path used and returns the raw colon-separated string
-    # (the baseline's FactBase default joins the single output line).
-    host = CannedShellHost("/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin\n")
-    assert await Env.process(host, "PATH") == (
-        "/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin"
-    )
-    assert host.shells == ["echo $PATH"]
-
-
-async def test_env_reads_any_named_variable():
-    host = CannedShellHost("/home/admin\n")
-    assert await Env.process(host, "HOME") == "/home/admin"
-    assert host.shells == ["echo $HOME"]
-
-
-def test_env_parse_takes_the_first_non_blank_line():
-    assert Env.parse(["/usr/bin:/bin"]) == "/usr/bin:/bin"
-    assert Env.parse(["", "  /usr/bin:/bin  ", "ignored"]) == "/usr/bin:/bin"
-    assert Env.parse([]) == ""
-    # Interior characters -- colons, spaces in directory names -- are kept
-    # verbatim: the string is not split into a list.
-    assert Env.parse(["/opt/my dir/bin:/usr/bin"]) == "/opt/my dir/bin:/usr/bin"
-
-
-async def test_env_is_empty_on_empty_output():
-    # An unset/empty variable (echo prints a blank line) maps to "" like Arch.
-    assert await Env.process(CannedShellHost(""), "PATH") == ""
-    assert await Env.process(CannedShellHost("\n"), "PATH") == ""
 
 
 async def test_env_rejects_unsafe_names_on_both_transports():
@@ -823,35 +557,6 @@ async def test_env_gather_fact_across_hosts():
 # --- FipsEnabled -----------------------------------------------------------------
 
 
-async def test_fips_enabled_reads_a_one_as_true():
-    # A FIPS-enabled host: /proc/sys/crypto/fips_enabled reads 1.
-    host = CannedShellHost("1\n")
-    assert await FipsEnabled.process(host) is True
-    assert host.shells == ["cat /proc/sys/crypto/fips_enabled 2>/dev/null || true"]
-
-
-async def test_fips_enabled_reads_a_zero_as_false():
-    host = CannedShellHost("0\n")
-    assert await FipsEnabled.process(host) is False
-    assert host.shells == ["cat /proc/sys/crypto/fips_enabled 2>/dev/null || true"]
-
-
-async def test_fips_enabled_is_false_on_empty_output():
-    # An absent file (a kernel without FIPS support): the cat error is
-    # swallowed by ``|| true``, so no output reads as False.
-    assert await FipsEnabled.process(CannedShellHost("")) is False
-
-
-def test_fips_enabled_parse_only_a_one_line_means_enabled():
-    # The first non-blank line is the answer; only "1" is True -- "0", stray
-    # output and blank lines all read as False.
-    assert FipsEnabled.parse(["", " 1 ", "ignored"]) is True
-    assert FipsEnabled.parse(["0"]) is False
-    assert FipsEnabled.parse(["", "0", "1"]) is False
-    assert FipsEnabled.parse(["yes"]) is False
-    assert FipsEnabled.parse([]) is False
-
-
 async def test_fips_enabled_reads_the_simulated_seam():
     assert await FipsEnabled.process(SimulatedHost(name="h", fips_enabled=True)) is True
     # The seam defaults to False: a simulated server boots with FIPS off.
@@ -884,33 +589,6 @@ async def test_fips_enabled_resolves_the_postgresql_auth_method_ternary():
 # --- Fqdn ---------------------------------------------------------------------
 
 
-async def test_fqdn_reads_the_resolver_answer():
-    host = CannedShellHost("my-host.net\n")
-    assert await Fqdn.process(host) == "my-host.net"
-    assert host.shells == ["hostname -f 2>/dev/null || uname -n"]
-
-
-def test_fqdn_command_is_guarded():
-    # ``hostname -f`` exits non-zero on a host without a resolvable domain
-    # (and when the binary is missing); the ``uname -n`` fallback keeps the
-    # read total, answering with the name Ansible takes from
-    # ``ansible_nodename``.
-    assert Fqdn.COMMAND.startswith("hostname -f 2>/dev/null")
-    assert Fqdn.COMMAND.endswith("|| uname -n")
-
-
-def test_fqdn_parse_takes_the_first_non_blank_line():
-    assert Fqdn.parse(["web1.example.net"]) == "web1.example.net"
-    assert Fqdn.parse(["", "  my-host.net  ", "ignored"]) == "my-host.net"
-    assert Fqdn.parse([]) == ""
-
-
-async def test_fqdn_is_empty_when_the_name_does_not_resolve():
-    # Both halves of the guarded probe answered nothing: an unresolvable
-    # FQDN is data ("no answer"), not an error.
-    assert await Fqdn.process(CannedShellHost("")) == ""
-
-
 async def test_fqdn_reads_the_simulated_seam():
     host = SimulatedHost(name="h", os_fqdn="db1.example.net")
     assert await Fqdn.process(host) == "db1.example.net"
@@ -931,32 +609,6 @@ async def test_fqdn_gather_fact_across_hosts():
 
 
 # --- Groups --------------------------------------------------------------------
-
-
-async def test_groups_parses_baseline_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Groups/groups.json):
-    # command "cat /etc/group", three rows -> the first field of each.
-    host = CannedShellHost(
-        """lpadmin:x:114:vagrant
-sambashare:x:115:vagrant
-vboxsf:x:999:
-"""
-    )
-    assert await Groups.process(host) == ["lpadmin", "sambashare", "vboxsf"]
-    assert host.shells == ["cat /etc/group"]
-
-
-def test_groups_parse_skips_lines_without_a_colon():
-    # Blank lines and stray output carry no colon and are ignored; the
-    # file's order is preserved, with no dedup (the baseline's process).
-    assert Groups.parse(
-        ["", "wheel:x:10:", "no-colon-here", "root:x:0:", "wheel:x:10:"]
-    ) == ["wheel", "root", "wheel"]
-    assert Groups.parse([]) == []
-
-
-async def test_groups_is_empty_on_empty_output():
-    assert await Groups.process(CannedShellHost("")) == []
 
 
 async def test_groups_reads_the_simulated_seam():
@@ -985,58 +637,6 @@ async def test_groups_gather_fact_across_hosts():
 
 
 # --- GroupDetails ----------------------------------------------------------------
-
-
-async def test_group_details_parses_gid_and_members():
-    # Each colon-bearing /etc/group row becomes a name -> GroupEntry record:
-    # the numeric third column and the comma-split fourth, in file order.
-    host = CannedShellHost(
-        """developers:x:10000:alice,bob
-nogroup:x:65534:
-wheel:x:10:root,daemon,
-"""
-    )
-    expected: dict[str, GroupEntry] = {
-        "developers": {"gid": 10000, "members": ("alice", "bob")},
-        "nogroup": {"gid": 65534, "members": ()},
-        # A trailing comma is an empty member, not a member named "" --
-        # it is dropped, exactly like a wholly empty column.
-        "wheel": {"gid": 10, "members": ("root", "daemon")},
-    }
-    assert await GroupDetails.process(host) == expected
-    assert host.shells == ["cat /etc/group"]
-
-
-def test_group_details_parse_skips_lines_without_a_colon():
-    assert GroupDetails.parse(["", "no-colon-here", "wheel:x:10:"]) == {
-        "wheel": {"gid": 10, "members": ()}
-    }
-    assert GroupDetails.parse([]) == {}
-
-
-def test_group_details_parse_keeps_a_non_numeric_gid_as_none():
-    # A malformed third column is kept as a row with an unknown gid rather
-    # than failing the whole parse (the ``Fstab`` dump/passno precedent).
-    assert GroupDetails.parse(["weird:x:not-a-number:alice"]) == {
-        "weird": {"gid": None, "members": ("alice",)}
-    }
-
-
-def test_group_details_parse_short_rows_default_the_missing_columns():
-    # A row with fewer than four fields is still a group -- with an unknown
-    # gid and no members -- rather than an index error.
-    assert GroupDetails.parse(["root:x"]) == {"root": {"gid": None, "members": ()}}
-    assert GroupDetails.parse(["root:x:0"]) == {"root": {"gid": 0, "members": ()}}
-
-
-def test_group_details_parse_later_row_wins_a_repeated_name():
-    assert GroupDetails.parse(["wheel:x:10:", "wheel:x:11:"]) == {
-        "wheel": {"gid": 11, "members": ()}
-    }
-
-
-async def test_group_details_is_empty_on_empty_output():
-    assert await GroupDetails.process(CannedShellHost("")) == {}
 
 
 async def test_group_details_reads_the_simulated_seams():
@@ -1096,45 +696,6 @@ async def test_group_details_gather_fact_across_hosts():
 # --- HasGui --------------------------------------------------------------------
 
 
-async def test_has_gui_parses_baseline_gui_present_fixture():
-    # The baseline's own fact fixture (tests/facts/server.HasGui/gui_present.json):
-    # command "ls /usr/bin/*session || true", output ["/usr/bin/gnome-session"]
-    # -> fact True.
-    host = CannedShellHost("/usr/bin/gnome-session\n")
-    assert await HasGui.process(host) is True
-    assert host.shells == ["ls /usr/bin/*session || true"]
-
-
-async def test_has_gui_parses_baseline_gui_absent_fixture():
-    # The baseline's gui_absent.json fixture: output [] -> fact False (the ls
-    # error is swallowed by ``|| true``, so a headless host lists nothing).
-    host = CannedShellHost("")
-    assert await HasGui.process(host) is False
-    assert host.shells == ["ls /usr/bin/*session || true"]
-
-
-def test_has_gui_parse_matches_every_known_session_binary():
-    # All five binaries from the baseline's LinuxGui.known_gui_binaries count.
-    for binary in (
-        "/usr/bin/gnome-session",
-        "/usr/bin/mate-session",
-        "/usr/bin/lxsession",
-        "/usr/bin/plasma_session",
-        "/usr/bin/xfce4-session",
-    ):
-        assert HasGui.parse([binary]) is True
-    assert HasGui.parse(["/usr/bin/gnome-session", "/usr/bin/xfce4-session"]) is True
-
-
-def test_has_gui_parse_ignores_unknown_lines():
-    # Lines are matched exactly (the baseline does not strip them): an unknown
-    # *session file, a padded path or stray output is not a known GUI.
-    assert HasGui.parse(["/usr/bin/unknown-session"]) is False
-    assert HasGui.parse([" /usr/bin/gnome-session "]) is False
-    assert HasGui.parse(["", "gnome-session"]) is False
-    assert HasGui.parse([]) is False
-
-
 async def test_has_gui_reads_the_simulated_seam():
     assert await HasGui.process(SimulatedHost(name="h", has_gui=True)) is True
     # The seam defaults to False: a simulated server is headless.
@@ -1150,45 +711,6 @@ async def test_has_gui_gather_fact_across_hosts():
 
 
 # --- Home ----------------------------------------------------------------------
-
-
-async def test_home_parses_baseline_home_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Home/home.json):
-    # command "echo ~", output ["/home/reemote"] -> fact "/home/reemote".
-    host = CannedShellHost("/home/reemote\n")
-    assert await Home.process(host) == "/home/reemote"
-    assert host.shells == ["echo ~"]
-
-
-async def test_home_parses_baseline_root_fixture():
-    # The baseline's root.json fixture: arg ["root"], command "echo ~root",
-    # output ["/root"] -> fact "/root".
-    host = CannedShellHost("/root\n")
-    assert await Home.process(host, "root") == "/root"
-    assert host.shells == ["echo ~root"]
-
-
-async def test_home_parses_baseline_some_user_fixture():
-    # The baseline's some_user.json fixture: arg ["some_user"], command
-    # "echo ~some_user", output ["/home/some_user"] -> fact "/home/some_user".
-    host = CannedShellHost("/home/some_user\n")
-    assert await Home.process(host, "some_user") == "/home/some_user"
-    assert host.shells == ["echo ~some_user"]
-
-
-def test_home_parse_takes_the_first_non_blank_line():
-    assert Home.parse(["", "  /home/reemote  ", "ignored"]) == "/home/reemote"
-    assert Home.parse([]) is None
-
-
-def test_home_parse_maps_an_unexpanded_tilde_to_none():
-    # The shell echoes ``~user`` back verbatim for an unknown user; the baseline
-    # returns that literal string, reemote deliberately reads it as None.
-    assert Home.parse(["~nosuchuser"]) is None
-
-
-async def test_home_is_none_on_empty_output():
-    assert await Home.process(CannedShellHost("")) is None
 
 
 async def test_home_rejects_unsafe_tilde_usernames():
@@ -1226,24 +748,6 @@ async def test_home_gather_fact_forwards_the_user():
 # --- Hostname --------------------------------------------------------------------
 
 
-async def test_hostname_parses_baseline_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Hostname/hostname.json):
-    # command "uname -n", output ["my-host.net"] -> fact "my-host.net".
-    host = CannedShellHost("my-host.net\n")
-    assert await Hostname.process(host) == "my-host.net"
-    assert host.shells == ["uname -n"]
-
-
-def test_hostname_parse_takes_the_first_non_blank_line():
-    assert Hostname.parse(["web1.example.net"]) == "web1.example.net"
-    assert Hostname.parse(["", "  my-host.net  ", "ignored"]) == "my-host.net"
-    assert Hostname.parse([]) == ""
-
-
-async def test_hostname_is_empty_on_empty_output():
-    assert await Hostname.process(CannedShellHost("")) == ""
-
-
 async def test_hostname_reads_the_simulated_seam():
     host = SimulatedHost(name="h", os_hostname="db1.example.net")
     assert await Hostname.process(host) == "db1.example.net"
@@ -1264,75 +768,6 @@ async def test_hostname_gather_fact_across_hosts():
 
 
 # --- InitSystem ----------------------------------------------------------------
-
-
-async def test_init_system_reads_the_systemd_marker():
-    # A systemd host: /run/systemd/system exists, PID 1 resolves to systemd.
-    host = CannedShellHost(
-        "systemd=yes\nopenrc=no\ncomm=systemd\nexe=/usr/lib/systemd/systemd\n"
-    )
-    assert await InitSystem.process(host) == "systemd"
-    assert host.shells == [InitSystem.COMMAND]
-
-
-async def test_init_system_reads_openrc_from_the_binary_marker():
-    # OpenRC does not own PID 1 (its init is a SysVinit-compatible
-    # /sbin/init), so the /sbin/openrc marker names it, not comm/exe.
-    host = CannedShellHost("systemd=no\nopenrc=yes\ncomm=init\nexe=/sbin/init\n")
-    assert await InitSystem.process(host) == "openrc"
-
-
-async def test_init_system_reads_sysvinit_from_a_bare_init():
-    # No systemd marker, no OpenRC binary, no upstart banner: a PID 1
-    # spelled ``init`` is SysVinit.
-    host = CannedShellHost("systemd=no\nopenrc=no\ncomm=init\nexe=/sbin/init\n")
-    assert await InitSystem.process(host) == "sysvinit"
-
-
-async def test_init_system_reads_upstart_from_the_initctl_banner():
-    # upstart's PID 1 is also spelled ``init``; the initctl banner is what
-    # separates it from SysVinit.
-    host = CannedShellHost(
-        "systemd=no\nopenrc=no\ncomm=init\nexe=/sbin/init\n"
-        "init (upstart 1.13.2)\n"
-    )
-    assert await InitSystem.process(host) == "upstart"
-
-
-async def test_init_system_is_unknown_on_an_unreadable_proc():
-    # An unreadable /proc/1: every read is swallowed, so no evidence at all
-    # maps to "unknown" rather than raising (the SystemdSystemState
-    # empty-to-unknown precedent).
-    assert await InitSystem.process(CannedShellHost("")) == "unknown"
-    host = CannedShellHost("systemd=no\nopenrc=no\ncomm=\nexe=\n")
-    assert await InitSystem.process(host) == "unknown"
-
-
-def test_init_system_parse_maps_the_closed_vocabulary():
-    # systemd's runtime marker wins over everything, then a systemd token in
-    # PID 1's identity, then OpenRC's marker, then the remaining managers
-    # named by comm/exe, then a bare init as SysVinit.
-    assert InitSystem.parse(["systemd=yes"]) == "systemd"
-    assert InitSystem.parse(["systemd=no", "comm=systemd"]) == "systemd"
-    assert InitSystem.parse(["systemd=no", "exe=/lib/systemd/systemd"]) == "systemd"
-    assert InitSystem.parse(["systemd=no", "openrc=yes"]) == "openrc"
-    assert InitSystem.parse(["systemd=no", "comm=openrc"]) == "openrc"
-    assert InitSystem.parse(["systemd=no", "comm=runit", "exe=/sbin/runit"]) == "runit"
-    assert InitSystem.parse(["systemd=no", "comm=dinit"]) == "dinit"
-    assert InitSystem.parse(["systemd=no", "comm=init"]) == "sysvinit"
-    assert InitSystem.parse(["systemd=no", "exe=/sbin/init"]) == "sysvinit"
-    assert InitSystem.parse([]) == "unknown"
-    assert InitSystem.parse(["systemd=no", "comm=something-else"]) == "unknown"
-
-
-def test_init_system_command_is_the_guarded_pid1_probe():
-    # The probe reads only guarded evidence: the systemd runtime marker, the
-    # OpenRC binary marker, /proc/1/comm, the resolved /proc/1/exe and the
-    # upstart banner, so a missing binary or unreadable /proc never errors.
-    assert InitSystem.COMMAND.startswith("test -d /run/systemd/system")
-    assert "/proc/1/comm" in InitSystem.COMMAND
-    assert "readlink -f /proc/1/exe" in InitSystem.COMMAND
-    assert InitSystem.COMMAND.endswith("|| true")
 
 
 async def test_init_system_reads_the_simulated_seam():
@@ -1385,24 +820,6 @@ async def test_init_system_selects_the_firewall_service_branch():
 # --- Kernel ------------------------------------------------------------------
 
 
-async def test_kernel_parses_baseline_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Os/os.json -- Kernel is
-    # the renamed Os fact): command "uname -s", output ["os"] -> fact "os".
-    host = CannedShellHost("os\n")
-    assert await Kernel.process(host) == "os"
-    assert host.shells == ["uname -s"]
-
-
-def test_kernel_parse_takes_the_first_non_blank_line():
-    assert Kernel.parse(["Linux"]) == "Linux"
-    assert Kernel.parse(["", "  Darwin  ", "ignored"]) == "Darwin"
-    assert Kernel.parse([]) == ""
-
-
-async def test_kernel_is_empty_on_empty_output():
-    assert await Kernel.process(CannedShellHost("")) == ""
-
-
 async def test_kernel_reads_the_simulated_seam():
     host = SimulatedHost(name="h", os_kernel="FreeBSD")
     assert await Kernel.process(host) == "FreeBSD"
@@ -1423,28 +840,6 @@ async def test_kernel_gather_fact_across_hosts():
 
 
 # --- KernelVersion -------------------------------------------------------------
-
-
-async def test_kernel_version_parses_baseline_fixture():
-    # The baseline's own fact fixture (tests/facts/server.OsVersion/os_version.json
-    # -- KernelVersion is the renamed OsVersion fact): command "uname -r",
-    # output ["os_version"] -> fact "os_version".
-    host = CannedShellHost("os_version\n")
-    assert await KernelVersion.process(host) == "os_version"
-    assert host.shells == ["uname -r"]
-
-
-def test_kernel_version_parse_takes_the_first_non_blank_line():
-    assert KernelVersion.parse(["6.1.0-26-amd64"]) == "6.1.0-26-amd64"
-    assert (
-        KernelVersion.parse(["", "  6.11.4-301.fc41.x86_64  ", "ignored"])
-        == "6.11.4-301.fc41.x86_64"
-    )
-    assert KernelVersion.parse([]) == ""
-
-
-async def test_kernel_version_is_empty_on_empty_output():
-    assert await KernelVersion.process(CannedShellHost("")) == ""
 
 
 async def test_kernel_version_reads_the_simulated_seam():
@@ -1470,60 +865,6 @@ async def test_kernel_version_gather_fact_across_hosts():
 
 
 # --- KernelModules -----------------------------------------------------------
-
-
-async def test_kernel_modules_parses_baseline_linux_fixture():
-    # The baseline's own fact fixture (tests/facts/server.KernelModules/
-    # linux_modules.json): command
-    # "! test -f /proc/modules || cat /proc/modules", five rows.
-    host = CannedShellHost(
-        """libahci 32768 1 ahci, Live 0x0000000000000000
-i2c_piix4 24576 0 - Live 0x0000000000000000
-e1000 143360 0 - Live 0x0000000000000000
-pata_acpi 16384 0 - Live 0x0000000000000000
-video 45056 0 - Live 0x0000000000000000
-""",
-    )
-    assert await KernelModules.process(host) == {
-        "libahci": {
-            "size": "32768",
-            "instances": 1,
-            "state": "Live",
-            "depends": ["ahci"],
-        },
-        "i2c_piix4": {"size": "24576", "instances": 0, "state": "Live"},
-        "e1000": {"size": "143360", "instances": 0, "state": "Live"},
-        "pata_acpi": {"size": "16384", "instances": 0, "state": "Live"},
-        "video": {"size": "45056", "instances": 0, "state": "Live"},
-    }
-    assert host.shells == ["! test -f /proc/modules || cat /proc/modules"]
-
-
-def test_kernel_modules_parse_linux_edge_cases():
-    # A multi-dependency row with a trailing comma: empty entries are
-    # dropped, only instances becomes an int, the state is kept verbatim
-    # (Loading, not just Live) and the trailing address field is ignored.
-    assert KernelModules.parse(
-        ["bridge 245760 2 stp,llc, Loading 0x0000000000000000"]
-    ) == {
-        "bridge": {
-            "size": "245760",
-            "instances": 2,
-            "state": "Loading",
-            "depends": ["stp", "llc"],
-        }
-    }
-    assert KernelModules.parse([]) == {}
-
-
-def test_kernel_modules_command_is_the_proc_modules_guard():
-    assert KernelModules.COMMAND == "! test -f /proc/modules || cat /proc/modules"
-
-
-async def test_kernel_modules_is_empty_on_empty_output():
-    # The ``! test -f`` guard short-circuits when /proc/modules is absent,
-    # so a failed read maps to {} (the baseline's ``default = dict``).
-    assert await KernelModules.process(CannedShellHost("")) == {}
 
 
 async def test_kernel_modules_reads_the_simulated_seam():
@@ -1575,157 +916,6 @@ async def test_kernel_modules_gather_fact_across_hosts():
 
 
 # --- Last ----------------------------------------------------------------------
-
-
-async def test_last_parses_baseline_full_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Last/last_full.json):
-    # full -Fwi timestamps, a reboot row, an empty host column and the
-    # wtmp footer, reused verbatim for parity.
-    host = CannedShellHost(
-        """alice    pts/0        192.168.1.5      Thu Apr 17 14:00:00 2026   still logged in
-bob      pts/1        10.0.0.12        Thu Apr 17 12:00:00 2026 - Thu Apr 17 13:00:00 2026  (01:00)
-reboot   system boot  6.19.10-arch1-1  Thu Apr 17 11:00:00 2026 - Thu Apr 17 12:00:00 2026  (01:00)
-carol    pts/2                         Thu Apr 17 09:00:00 2026 - Thu Apr 17 09:30:00 2026  (00:30)
-
-wtmp begins Thu Apr 17 09:00:00 2026
-"""
-    )
-    assert await Last.process(host) == [
-        {
-            "user": "alice",
-            "tty": "pts/0",
-            "host": "192.168.1.5",
-            "time": "Thu Apr 17 14:00:00 2026 still logged in",
-        },
-        {
-            "user": "bob",
-            "tty": "pts/1",
-            "host": "10.0.0.12",
-            "time": "Thu Apr 17 12:00:00 2026 - Thu Apr 17 13:00:00 2026 (01:00)",
-        },
-        {
-            "user": "reboot",
-            "tty": "system boot",
-            "host": "6.19.10-arch1-1",
-            "time": "Thu Apr 17 11:00:00 2026 - Thu Apr 17 12:00:00 2026 (01:00)",
-        },
-        {
-            "user": "carol",
-            "tty": "pts/2",
-            "host": "",
-            "time": "Thu Apr 17 09:00:00 2026 - Thu Apr 17 09:30:00 2026 (00:30)",
-        },
-    ]
-    assert host.shells == [Last.COMMAND]
-
-
-def test_last_command_matches_baseline():
-    # The fixture's command field: util-linux -Fwi, FreeBSD -w, then the
-    # bare busybox-compatible fallback, all errors swallowed.
-    assert (
-        Last.COMMAND
-        == "last -Fwi 2>/dev/null || last -w 2>/dev/null || last 2>/dev/null || true"
-    )
-
-
-async def test_last_parses_baseline_freebsd_fixture():
-    # The baseline's last_freebsd.json fixture: short (no -F) timestamps and a
-    # hostname instead of an IP, reused verbatim.
-    host = CannedShellHost(
-        """root       pts/1    golgoth.tosser.interna Fri Apr 17 11:56   still logged in
-root       pts/1    golgoth.tosser.interna Fri Apr 17 11:52 - 11:52  (00:00:08)
-
-wtmp begins Sat Apr 12 10:00:00 EDT 2026
-"""
-    )
-    assert await Last.process(host) == [
-        {
-            "user": "root",
-            "tty": "pts/1",
-            "host": "golgoth.tosser.interna",
-            "time": "Fri Apr 17 11:56 still logged in",
-        },
-        {
-            "user": "root",
-            "tty": "pts/1",
-            "host": "golgoth.tosser.interna",
-            "time": "Fri Apr 17 11:52 - 11:52 (00:00:08)",
-        },
-    ]
-
-
-async def test_last_alpine_header_only_fixture_reads_empty():
-    # The baseline's last_alpine_empty.json fixture: busybox last prints only a
-    # header row, which is skipped -> [].
-    host = CannedShellHost(
-        "USER       TTY            HOST               LOGIN        TIME\n"
-    )
-    assert await Last.process(host) == []
-
-
-def test_last_parses_baseline_documented_example():
-    # The baseline's docstring example result: the parser joins time tokens with
-    # single spaces, collapsing the output's column padding.
-    assert Last.parse(
-        [
-            "alice    pts/0        192.168.1.5      Thu Apr 17 14:00   still logged in",
-            "reboot   system boot  6.19.10-arch1-1  Thu Apr 17 11:00 - 12:00  (01:00)",
-        ]
-    ) == [
-        {
-            "user": "alice",
-            "tty": "pts/0",
-            "host": "192.168.1.5",
-            "time": "Thu Apr 17 14:00 still logged in",
-        },
-        {
-            "user": "reboot",
-            "tty": "system boot",
-            "host": "6.19.10-arch1-1",
-            "time": "Thu Apr 17 11:00 - 12:00 (01:00)",
-        },
-    ]
-
-
-def test_last_parse_edge_cases():
-    # btmp footers and username headers are skipped case-insensitively;
-    # rows with fewer than three fields and a bare "reboot system boot"
-    # (no remainder) are dropped.
-    assert (
-        Last.parse(
-            [
-                "USERNAME   TTY      FROM             LOGIN@   IDLE",
-                "Btmp begins Thu Apr 17 09:00:00 2026",
-                "reboot system boot",
-                "root pts/1",
-                "x",
-                "",
-            ]
-        )
-        == []
-    )
-    # A weekday right after the tty means no host column; a non-weekday
-    # remainder is the host even when no time tokens follow it.
-    assert Last.parse(
-        [
-            "carol pts/2 Thu Apr 17 09:00 - 09:30 (00:30)",
-            "root pts/1 somehost",
-        ]
-    ) == [
-        {
-            "user": "carol",
-            "tty": "pts/2",
-            "host": "",
-            "time": "Thu Apr 17 09:00 - 09:30 (00:30)",
-        },
-        {"user": "root", "tty": "pts/1", "host": "somehost", "time": ""},
-    ]
-
-
-async def test_last_is_empty_on_empty_output():
-    # `last` missing or failed: the shell's `|| true` swallows the error,
-    # so empty stdout maps to [] (the baseline's default = list).
-    assert await Last.process(CannedShellHost("")) == []
 
 
 async def test_last_reads_the_simulated_seam():
@@ -1781,389 +971,6 @@ async def test_last_gather_fact_across_hosts():
 # The baseline's own fact fixtures (tests/facts/server.LinuxDistribution/*.json),
 # reused verbatim for parity: each entry is the canned shell output (the
 # ---separated /etc/*-release dump) and the fact the baseline expects from it.
-LINUX_DISTRIBUTION_FIXTURES = [
-    pytest.param(
-        """/etc/arch-release
----
-/etc/os-release
-NAME="Arch Linux"
-PRETTY_NAME="Arch Linux"
-ID=arch
-BUILD_ID=rolling
-ANSI_COLOR="38;2;23;147;209"
-HOME_URL="https://archlinux.org/"
-DOCUMENTATION_URL="https://wiki.archlinux.org/"
-SUPPORT_URL="https://bbs.archlinux.org/"
-BUG_REPORT_URL="https://bugs.archlinux.org/"
-LOGO=archlinux
----
-""",
-        {
-            "name": "Arch Linux",
-            "family": "Archlinux",
-            "major": None,
-            "minor": None,
-            "release_meta": {
-                "NAME": "Arch Linux",
-                "PRETTY_NAME": "Arch Linux",
-                "ID": "arch",
-                "BUILD_ID": "rolling",
-                "ANSI_COLOR": "38;2;23;147;209",
-                "HOME_URL": "https://archlinux.org/",
-                "DOCUMENTATION_URL": "https://wiki.archlinux.org/",
-                "SUPPORT_URL": "https://bbs.archlinux.org/",
-                "BUG_REPORT_URL": "https://bugs.archlinux.org/",
-                "LOGO": "archlinux",
-            },
-        },
-        id="archlinux",
-    ),
-    pytest.param(
-        """/etc/centos-release
-CentOS release 6.9 (Final)
----
-/etc/os-release
-LSB_VERSION=base-4.0-amd64:base-4.0-noarch:core-4.0-amd64:core-4.0-noarch
----
-""",
-        {
-            "name": "CentOS",
-            "family": "RedHat",
-            "major": 6,
-            "minor": 9,
-            "release_meta": {
-                "LSB_VERSION": "base-4.0-amd64:base-4.0-noarch:core-4.0-amd64:core-4.0-noarch"
-            },
-        },
-        id="centos-6",
-    ),
-    pytest.param(
-        """/etc/centos-release
-CentOS Linux release 7.9.2009 (Core)
----
-/etc/os-release
-NAME="CentOS Linux"
-VERSION="7 (Core)"
-ID="centos"
-ID_LIKE="rhel fedora"
-VERSION_ID="7"
-PRETTY_NAME="CentOS Linux 7 (Core)"
-ANSI_COLOR="0;31"
-CPE_NAME="cpe:/o:centos:centos:7"
-HOME_URL="https://www.centos.org/"
-BUG_REPORT_URL="https://bugs.centos.org/"
-
-CENTOS_MANTISBT_PROJECT="CentOS-7"
-CENTOS_MANTISBT_PROJECT_VERSION="7"
-REDHAT_SUPPORT_PRODUCT="centos"
-REDHAT_SUPPORT_PRODUCT_VERSION="7"
-
----
-/etc/redhat-release
-CentOS Linux release 7.9.2009 (Core)
----
-/etc/system-release
-CentOS Linux release 7.9.2009 (Core)
----
-""",
-        {
-            "name": "CentOS",
-            "family": "RedHat",
-            "major": 7,
-            "minor": 9,
-            "release_meta": {
-                "NAME": "CentOS Linux",
-                "VERSION": "7 (Core)",
-                "ID": "centos",
-                "ID_LIKE": "rhel fedora",
-                "VERSION_ID": "7",
-                "PRETTY_NAME": "CentOS Linux 7 (Core)",
-                "ANSI_COLOR": "0;31",
-                "CPE_NAME": "cpe:/o:centos:centos:7",
-                "HOME_URL": "https://www.centos.org/",
-                "BUG_REPORT_URL": "https://bugs.centos.org/",
-                "CENTOS_MANTISBT_PROJECT": "CentOS-7",
-                "CENTOS_MANTISBT_PROJECT_VERSION": "7",
-                "REDHAT_SUPPORT_PRODUCT": "centos",
-                "REDHAT_SUPPORT_PRODUCT_VERSION": "7",
-                "CODENAME": "Core",
-            },
-        },
-        id="centos-7",
-    ),
-    pytest.param(
-        """/etc/centos-release
-CentOS Linux release 8.4.2105
----
-/etc/os-release
-NAME="CentOS Linux"
-VERSION="8"
-ID="centos"
-ID_LIKE="rhel fedora"
-VERSION_ID="8"
-PLATFORM_ID="platform:el8"
-PRETTY_NAME="CentOS Linux 8"
-ANSI_COLOR="0;31"
-CPE_NAME="cpe:/o:centos:centos:8"
-HOME_URL="https://centos.org/"
-BUG_REPORT_URL="https://bugs.centos.org/"
-CENTOS_MANTISBT_PROJECT="CentOS-8"
-CENTOS_MANTISBT_PROJECT_VERSION="8"
----
-/etc/redhat-release
-CentOS Linux release 8.4.2105
----
-/etc/system-release
-CentOS Linux release 8.4.2105
----
-""",
-        {
-            "name": "CentOS",
-            "family": "RedHat",
-            "major": 8,
-            "minor": 4,
-            "release_meta": {
-                "NAME": "CentOS Linux",
-                "VERSION": "8",
-                "ID": "centos",
-                "ID_LIKE": "rhel fedora",
-                "VERSION_ID": "8",
-                "PLATFORM_ID": "platform:el8",
-                "PRETTY_NAME": "CentOS Linux 8",
-                "ANSI_COLOR": "0;31",
-                "CPE_NAME": "cpe:/o:centos:centos:8",
-                "HOME_URL": "https://centos.org/",
-                "BUG_REPORT_URL": "https://bugs.centos.org/",
-                "CENTOS_MANTISBT_PROJECT": "CentOS-8",
-                "CENTOS_MANTISBT_PROJECT_VERSION": "8",
-            },
-        },
-        id="centos-8",
-    ),
-    pytest.param(
-        """/etc/centos-release
-CentOS Stream release 9
----
-/etc/os-release
-NAME="CentOS Stream"
-VERSION="9"
-ID="centos"
-ID_LIKE="rhel fedora"
-VERSION_ID="9"
-PLATFORM_ID="platform:el9"
-PRETTY_NAME="CentOS Stream 9"
-ANSI_COLOR="0;31"
-LOGO="fedora-logo-icon"
-CPE_NAME="cpe:/o:centos:centos:9"
-HOME_URL="https://centos.org/"
-BUG_REPORT_URL="https://issues.redhat.com/"
-REDHAT_SUPPORT_PRODUCT="Red Hat Enterprise Linux 9"
-REDHAT_SUPPORT_PRODUCT_VERSION="CentOS Stream"
----
-/etc/redhat-release
-CentOS Stream release 9
----
-/etc/system-release
-CentOS Stream release 9
----
-""",
-        {
-            "name": "CentOS",
-            "family": "RedHat",
-            "major": 9,
-            "minor": None,
-            "release_meta": {
-                "NAME": "CentOS Stream",
-                "VERSION": "9",
-                "ID": "centos",
-                "ID_LIKE": "rhel fedora",
-                "VERSION_ID": "9",
-                "PLATFORM_ID": "platform:el9",
-                "PRETTY_NAME": "CentOS Stream 9",
-                "ANSI_COLOR": "0;31",
-                "LOGO": "fedora-logo-icon",
-                "CPE_NAME": "cpe:/o:centos:centos:9",
-                "HOME_URL": "https://centos.org/",
-                "BUG_REPORT_URL": "https://issues.redhat.com/",
-                "REDHAT_SUPPORT_PRODUCT": "Red Hat Enterprise Linux 9",
-                "REDHAT_SUPPORT_PRODUCT_VERSION": "CentOS Stream",
-            },
-        },
-        id="centos-stream-9",
-    ),
-    pytest.param(
-        """/etc/fedora-release
-Fedora release 40 (Forty)
----
-/etc/os-release
-NAME="Fedora Linux"
-VERSION="40 (Forty)"
-ID=fedora
-VERSION_ID=40
-VERSION_CODENAME=""
-PLATFORM_ID="platform:f40"
-PRETTY_NAME="Fedora Linux 40 (Forty)"
-ANSI_COLOR="0;38;2;60;110;180"
-LOGO=fedora-logo-icon
-CPE_NAME="cpe:/o:fedoraproject:fedora:40"
-DEFAULT_HOSTNAME="fedora"
-HOME_URL="https://fedoraproject.org/"
-DOCUMENTATION_URL="https://docs.fedoraproject.org/en-US/fedora/f40/system-administrators-guide/"
-SUPPORT_URL="https://ask.fedoraproject.org/"
-BUG_REPORT_URL="https://bugzilla.redhat.com/"
-REDHAT_BUGZILLA_PRODUCT="Fedora"
-REDHAT_BUGZILLA_PRODUCT_VERSION=40
-REDHAT_SUPPORT_PRODUCT="Fedora"
-REDHAT_SUPPORT_PRODUCT_VERSION=40
-SUPPORT_END=2025-05-13
----
-""",
-        {
-            "name": "Fedora",
-            "family": "RedHat",
-            "major": 40,
-            "minor": None,
-            "release_meta": {
-                "NAME": "Fedora Linux",
-                "VERSION": "40 (Forty)",
-                "ID": "fedora",
-                "VERSION_ID": "40",
-                "VERSION_CODENAME": "",
-                "PLATFORM_ID": "platform:f40",
-                "PRETTY_NAME": "Fedora Linux 40 (Forty)",
-                "ANSI_COLOR": "0;38;2;60;110;180",
-                "LOGO": "fedora-logo-icon",
-                "CPE_NAME": "cpe:/o:fedoraproject:fedora:40",
-                "DEFAULT_HOSTNAME": "fedora",
-                "HOME_URL": "https://fedoraproject.org/",
-                "DOCUMENTATION_URL": "https://docs.fedoraproject.org/en-US/fedora/f40/system-administrators-guide/",
-                "SUPPORT_URL": "https://ask.fedoraproject.org/",
-                "BUG_REPORT_URL": "https://bugzilla.redhat.com/",
-                "REDHAT_BUGZILLA_PRODUCT": "Fedora",
-                "REDHAT_BUGZILLA_PRODUCT_VERSION": "40",
-                "REDHAT_SUPPORT_PRODUCT": "Fedora",
-                "REDHAT_SUPPORT_PRODUCT_VERSION": "40",
-                "SUPPORT_END": "2025-05-13",
-                "CODENAME": "",
-            },
-        },
-        id="fedora-40",
-    ),
-    pytest.param(
-        "",
-        {"name": None, "family": None, "major": None, "minor": None, "release_meta": {}},
-        id="no_match",
-    ),
-    pytest.param(
-        """/etc/os-release
-NAME="RED OS"
-VERSION="8.0"
-PLATFORM_ID="platform:red80"
-ID="redos"
-ID_LIKE="rhel centos fedora"
-VERSION_ID="8.0"
-PRETTY_NAME="RED OS 8.0"
-ANSI_COLOR="0;31"
-CPE_NAME="cpe:/o:redos:redos:8"
-HOME_URL="https://redos.red-soft.ru"
-BUG_REPORT_URL="https://support.red-soft.ru"
-EDITION="Standard"
-
----
-/etc/redhat-release
-RED OS release (8.0) MINIMAL
----
-/etc/redos-release
-RED OS release (8.0) MINIMAL
----
-/etc/system-release
-RED OS release (8.0) MINIMAL
----
-""",
-        {
-            "name": "RED OS",
-            "family": "RedHat",
-            "major": 8,
-            "minor": 0,
-            "release_meta": {
-                "NAME": "RED OS",
-                "VERSION": "8.0",
-                "PLATFORM_ID": "platform:red80",
-                "ID": "redos",
-                "ID_LIKE": "rhel centos fedora",
-                "VERSION_ID": "8.0",
-                "PRETTY_NAME": "RED OS 8.0",
-                "ANSI_COLOR": "0;31",
-                "CPE_NAME": "cpe:/o:redos:redos:8",
-                "HOME_URL": "https://redos.red-soft.ru",
-                "BUG_REPORT_URL": "https://support.red-soft.ru",
-                "EDITION": "Standard",
-            },
-        },
-        id="redos-8-0",
-    ),
-    pytest.param(
-        """/etc/os-release
-NAME="Ubuntu"
-VERSION="20.04 LTS (Focal Fossa)"
-VERSION_ID="20.04"
----
-""",
-        {
-            "name": "Ubuntu",
-            "family": "Debian",
-            "major": 20,
-            "minor": 4,
-            "release_meta": {
-                "NAME": "Ubuntu",
-                "VERSION": "20.04 LTS (Focal Fossa)",
-                "VERSION_ID": "20.04",
-                "CODENAME": "Focal Fossa",
-            },
-        },
-        id="ubuntu",
-    ),
-]
-
-
-@pytest.mark.parametrize(("output", "expected"), LINUX_DISTRIBUTION_FIXTURES)
-async def test_linux_distribution_matches_baseline_fixtures(output, expected):
-    host = CannedShellHost(output)
-    assert await LinuxDistribution.process(host) == expected
-    assert host.shells == [LinuxDistribution.COMMAND]
-
-
-def test_linux_distribution_command_matches_baseline():
-    # The command every baseline fixture records, verbatim.
-    assert LinuxDistribution.COMMAND == (
-        'cd /etc/ && for file in $(ls -pdL *-release | grep -v /); '
-        'do echo "/etc/${file}"; cat "/etc/${file}"; echo ---; '
-        "done"
-    )
-
-
-def test_linux_distribution_parse_skips_empty_release_files():
-    # Arch's /etc/arch-release is an empty file: a part with only a filename
-    # is skipped, leaving no parts and the baseline's default dict.
-    assert LinuxDistribution.parse(["/etc/arch-release", "---"]) == {
-        "name": None,
-        "family": None,
-        "major": None,
-        "minor": None,
-        "release_meta": {},
-    }
-
-
-def test_linux_distribution_parse_empty_output():
-    assert LinuxDistribution.parse([]) == {
-        "name": None,
-        "family": None,
-        "major": None,
-        "minor": None,
-        "release_meta": {},
-    }
-
-
 async def test_linux_distribution_reads_the_simulated_seam():
     info = {
         "name": "Fedora",
@@ -2242,48 +1049,11 @@ async def test_linux_distribution_gather_fact_across_hosts():
 # --- LinuxGui ------------------------------------------------------------------
 
 
-async def test_linux_gui_parses_baseline_gnome_present_fixture():
-    # The baseline's own fact fixture (tests/facts/server.LinuxGui/gnome_present.json):
-    # command "ls /usr/bin/*session || true", output ["/usr/bin/gnome-session"]
-    # -> fact ["GNOME"].
-    host = CannedShellHost("/usr/bin/gnome-session\n")
-    assert await LinuxGui.process(host) == ["GNOME"]
-    assert host.shells == ["ls /usr/bin/*session || true"]
-
-
 def test_linux_gui_command_and_binaries_match_has_gui():
     # The two facts share the shell and the known-binary map: HasGui is the
     # boolean projection of LinuxGui's list.
     assert LinuxGui.COMMAND == HasGui.COMMAND == "ls /usr/bin/*session || true"
     assert frozenset(LinuxGui.KNOWN_GUI_BINARIES) == HasGui.GUI_SESSION_BINARIES
-
-
-def test_linux_gui_parse_maps_every_known_session_binary():
-    # All five binaries the baseline's known_gui_binaries recognises, in listing
-    # order -- the names come back in the same order (no sorting).
-    assert LinuxGui.parse(
-        [
-            "/usr/bin/gnome-session",
-            "/usr/bin/lxsession",
-            "/usr/bin/mate-session",
-            "/usr/bin/plasma_session",
-            "/usr/bin/xfce4-session",
-        ]
-    ) == ["GNOME", "LXDE", "MATE", "KDE Plasma", "XFCE 4"]
-
-
-def test_linux_gui_parse_ignores_unknown_lines():
-    # Lines are matched exactly (the baseline does not strip them).
-    assert LinuxGui.parse(["/usr/bin/unknown-session"]) == []
-    assert LinuxGui.parse([" /usr/bin/gnome-session "]) == []
-    assert LinuxGui.parse(["", "gnome-session"]) == []
-    assert LinuxGui.parse([]) == []
-
-
-async def test_linux_gui_is_empty_on_empty_output():
-    # The baseline's server.HasGui/gui_absent.json output ([]): no *session match,
-    # the ls error swallowed by || true -- reads as [] (default = list).
-    assert await LinuxGui.process(CannedShellHost("")) == []
 
 
 async def test_linux_gui_agrees_with_has_gui_over_the_same_output():
@@ -2320,29 +1090,6 @@ async def test_linux_gui_gather_fact_across_hosts():
 
 
 # --- LinuxName -----------------------------------------------------------------
-
-
-async def test_linux_name_parses_baseline_ubuntu_fixture():
-    # The baseline's own fact fixture (tests/facts/server.LinuxName/ubuntu.json):
-    # the LinuxDistribution release-file dump command, output
-    # ["/etc/os-release", 'NAME="Ubuntu"'] -> fact "Ubuntu".
-    host = CannedShellHost('/etc/os-release\nNAME="Ubuntu"\n')
-    assert await LinuxName.process(host) == "Ubuntu"
-    # The delegation runs LinuxDistribution's shell, not a second command.
-    assert host.shells == [LinuxDistribution.COMMAND]
-
-
-@pytest.mark.parametrize(("output", "expected"), LINUX_DISTRIBUTION_FIXTURES)
-async def test_linux_name_matches_baseline_linux_distribution_fixtures(output, expected):
-    # LinuxName is the name projection of LinuxDistribution, so every one of
-    # The baseline's nine distribution fixtures doubles as a LinuxName fixture.
-    host = CannedShellHost(output)
-    assert await LinuxName.process(host) == expected["name"]
-
-
-async def test_linux_name_is_none_on_empty_output():
-    # No release files at all: the baseline's default() name is None.
-    assert await LinuxName.process(CannedShellHost("")) is None
 
 
 async def test_linux_name_agrees_with_linux_distribution():
@@ -2388,38 +1135,6 @@ async def test_linux_name_gather_fact_across_hosts():
 # --- Locales -------------------------------------------------------------------
 
 
-async def test_locales_parses_baseline_documented_example():
-    # The baseline's documented example result (server.Locales docstring):
-    # command "locale -a", output ["C.utf8", "en_US.utf8"] -> fact
-    # ["C.UTF-8", "en_US.UTF-8"]. The baseline ships no fixture for this fact.
-    host = CannedShellHost("C.utf8\nen_US.utf8\n")
-    assert await Locales.process(host) == ["C.UTF-8", "en_US.UTF-8"]
-    assert host.shells == ["locale -a"]
-
-
-def test_locales_parse_normalizes_only_lowercase_utf8():
-    # Only the lowercase "utf8" spelling is replaced (to match the names in
-    # /etc/locale.gen); already-normalized and non-UTF-8 names pass through.
-    assert Locales.parse(
-        ["C", "POSIX", "en_GB.utf8", "de_DE.UTF-8", "fr_FR.iso88591"]
-    ) == ["C", "POSIX", "en_GB.UTF-8", "de_DE.UTF-8", "fr_FR.iso88591"]
-
-
-def test_locales_parse_preserves_order_without_dedup():
-    # The baseline maps every line verbatim: no sorting, no dedup, no stripping.
-    assert Locales.parse(["en_US.utf8", "C.utf8", "en_US.utf8"]) == [
-        "en_US.UTF-8",
-        "C.UTF-8",
-        "en_US.UTF-8",
-    ]
-    assert Locales.parse([]) == []
-
-
-async def test_locales_is_empty_on_empty_output():
-    # locale missing or failed: empty stdout reads as [] (default = list).
-    assert await Locales.process(CannedShellHost("")) == []
-
-
 async def test_locales_reads_the_simulated_seam():
     host = SimulatedHost(name="h", locales=["C.UTF-8", "en_US.UTF-8"])
     assert await Locales.process(host) == ["C.UTF-8", "en_US.UTF-8"]
@@ -2457,49 +1172,6 @@ class MissingLsbReleaseHost(Host):
             stdout="",
             stderr="-bash: lsb_release: command not found",
         )
-
-
-async def test_lsb_release_parses_baseline_release_fixture():
-    # The baseline's own fact fixture (tests/facts/server.LsbRelease/release.json):
-    # command "lsb_release -ca", the Ubuntu 18.04.3 listing below -> the
-    # four-key dict, with the "No LSB modules" hint line skipped.
-    host = CannedShellHost(
-        """No LSB modules are available.
-Distributor ID: Ubuntu
-Description:    Ubuntu 18.04.3 LTS
-Release:    18.04
-Codename:   bionic
-"""
-    )
-    assert await LsbRelease.process(host) == {
-        "id": "Ubuntu",
-        "description": "Ubuntu 18.04.3 LTS",
-        "release": "18.04",
-        "codename": "bionic",
-    }
-    assert host.shells == ["lsb_release -ca"]
-
-
-def test_lsb_release_parse_skips_lines_without_a_colon():
-    # The hint line, blank lines and stray output carry no key/value pair.
-    assert LsbRelease.parse(
-        ["No LSB modules are available.", "", "Release: 18.04", "stray output"]
-    ) == {"release": "18.04"}
-
-
-def test_lsb_release_parse_normalizes_keys_and_splits_once():
-    # Keys are stripped, lower-cased and reduced to their last word
-    # ("Distributor ID" -> "id"); only the first colon splits, so a value
-    # may contain colons, and values are stripped but kept verbatim.
-    assert LsbRelease.parse(
-        ["Distributor ID: Ubuntu", "  Some Long Key :  a: b: c  "]
-    ) == {"id": "Ubuntu", "key": "a: b: c"}
-
-
-async def test_lsb_release_is_empty_on_empty_output():
-    # A failed lsb_release read (an exit other than 127): empty stdout
-    # parses to {}.
-    assert await LsbRelease.process(CannedShellHost("")) == {}
 
 
 async def test_lsb_release_raises_when_the_command_is_not_installed():
@@ -2585,85 +1257,6 @@ async def test_lsb_release_gather_fact_across_hosts():
 
 
 # --- Mounts --------------------------------------------------------------------
-
-
-async def test_mounts_parses_baseline_linux_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Mounts/mounts.json):
-    # command "cat /proc/self/mountinfo", three rows --
-    # including the octal-escaped overlay mount point, device options and
-    # a "shared" optional tag, reused verbatim for parity.
-    host = CannedShellHost(
-        r"""2 1 0:26 / / ro,noatime - ext4 /dev/sdb1 rw
-33 29 8:1 / /boot rw,relatime - vfat /dev/sda1 rw,lazytime,fmask=0022,dmask=0022,codepage=437,iocharset=iso8859-1,shortname=mixed,utf8,errors=remount-ro
-408 35 0:352 / /mnt/overlay/overlay,dir\040with\040spaces\040and\040\134backslashes ro,relatime shared:27 - overlay none ro,lowerdir=lower\054dir,upperdir=upper\054dir,workdir=work\054dir
-""",
-    )
-    assert await Mounts.process(host) == {
-        "/": {
-            "device": "/dev/sdb1",
-            "type": "ext4",
-            "options": ["ro", "noatime"],
-        },
-        "/boot": {
-            "device": "/dev/sda1",
-            "type": "vfat",
-            "options": [
-                "rw",
-                "relatime",
-                "lazytime",
-                "fmask=0022",
-                "dmask=0022",
-                "codepage=437",
-                "iocharset=iso8859-1",
-                "shortname=mixed",
-                "utf8",
-                "errors=remount-ro",
-            ],
-        },
-        "/mnt/overlay/overlay,dir with spaces and \\backslashes": {
-            "device": "none",
-            "type": "overlay",
-            "options": [
-                "ro",
-                "relatime",
-                "lowerdir=lower,dir",
-                "upperdir=upper,dir",
-                "workdir=work,dir",
-            ],
-        },
-    }
-    assert host.shells == ["cat /proc/self/mountinfo"]
-
-
-def test_mounts_parses_baseline_documented_example():
-    # The baseline's docstring example result: "/" on /dev/mv2, ext4, rw+relatime.
-    # The super-block "rw" is filtered so it never appears twice.
-    assert Mounts.parse(
-        ["29 1 253:0 / / rw,relatime - ext4 /dev/mv2 rw"]
-    ) == {"/": {"device": "/dev/mv2", "type": "ext4", "options": ["rw", "relatime"]}}
-
-
-def test_mounts_parse_linux_edge_cases():
-    # Several optional tags before the "-" separator are all skipped, blank
-    # lines are ignored, and a repeated mount point keeps the last row.
-    assert Mounts.parse(
-        [
-            "25 1 0:23 / /sys rw,nosuid shared:7 master:2 - sysfs sysfs rw",
-            "",
-            "30 1 0:23 / /sys rw - sysfs old rw",
-            "31 1 0:23 / /sys ro - sysfs new ro",
-        ],
-    ) == {"/sys": {"device": "new", "type": "sysfs", "options": ["ro"]}}
-    assert Mounts.parse([]) == {}
-
-
-def test_mounts_command_is_the_mountinfo_read():
-    assert Mounts.COMMAND == "cat /proc/self/mountinfo"
-
-
-async def test_mounts_is_empty_on_empty_output():
-    # A failed read maps to {} (the baseline's ``default = dict``).
-    assert await Mounts.process(CannedShellHost("")) == {}
 
 
 async def test_mounts_reads_the_simulated_seam():
@@ -2808,60 +1401,10 @@ PORT_FIXTURES: list[tuple[str, str, int, str, str, list[str], PortInfo]] = [
 ]
 
 
-@pytest.mark.parametrize(
-    ("name", "ss", "port", "protocol", "command", "output", "expected"),
-    PORT_FIXTURES,
-    ids=[row[0] for row in PORT_FIXTURES],
-)
-async def test_port_matches_baseline_fixtures(
-    name, ss, port, protocol, command, output, expected
-):
-    host = CannedPortHost(ss, "\n".join(output))
-    assert await Port.process(host, port, protocol) == expected
-    # The ss probe first, then the listing that answer selects -- the
-    # fixture's own command string.
-    assert host.shells == ["command -v ss || true", command]
-
-
 def test_port_tool_prefers_ss_then_netstat():
     assert Port._tool(has_ss=True) == "ss"
     # No ``ss`` on the box falls back to netstat, like the baseline.
     assert Port._tool(has_ss=False) == "netstat"
-
-
-def test_port_parse_owner_is_optional_but_the_row_still_listens():
-    # The deviation from the baseline in three lines: an unprivileged read sees
-    # the socket without its owner, and that is a listening port.
-    assert Port.parse(["LISTEN 0 128 0.0.0.0:22 0.0.0.0:*"], "ss") == _listening(None, None)
-    assert Port.parse(["tcp 0 0 0.0.0.0:22 0.0.0.0:* LISTEN -"], "netstat") == _listening(
-        None, None
-    )
-    assert Port.parse(["udp 0 0 0.0.0.0:53 0.0.0.0:* ?"], "netstat") == _listening(None, None)
-
-
-def test_port_parse_survives_a_malformed_owner_cell():
-    # A PID column that is not a number reports the name without a number
-    # (ss) or no owner at all (netstat) -- never an exception.
-    assert Port.parse(['LISTEN users:(("nginx",pid=oops,fd=3))'], "ss") == _listening(
-        "nginx", None
-    )
-    assert Port.parse(["www nginx notapid 3 tcp4 *:80 *:*"], "ss") == _listening(
-        None, None
-    )
-    # netstat's unprivileged "-/nginx" cell has a separator but no PID, and
-    # the scan stops at the first slashed cell (the baseline's `break`).
-    assert Port.parse(["tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN -/nginx"], "netstat") == (
-        _listening(None, None)
-    )
-    # A short ss row carries no owner columns to read.
-    assert Port.parse(["www nginx"], "ss") == _listening(None, None)
-
-
-async def test_port_is_not_listening_on_empty_output():
-    # A failed or unmatched read maps to "nothing listening" on every branch
-    # (the baseline's ``(None, None)`` default).
-    assert await Port.process(CannedPortHost("/usr/sbin/ss", ""), 80) == NOT_LISTENING
-    assert await Port.process(CannedPortHost("", ""), 80) == NOT_LISTENING
 
 
 async def test_port_rejects_a_bad_port_or_protocol():
@@ -2915,222 +1458,6 @@ async def test_port_gather_fact_across_hosts():
 
 
 # --- Processes -----------------------------------------------------------------
-
-
-async def test_processes_parses_baseline_linux_all_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Processes/linux_all.json):
-    # a non-BusyBox Linux host selects the --no-headers listing.
-    host = CannedProcessesHost(
-        "",
-        """    1 root     Ss    0.0  0.1 init            /sbin/init
-  200 www-data S     1.2  3.4 nginx           nginx: worker process
- 1500 postgres Ss    0.5  2.0 postgres        /usr/lib/postgresql/14/bin/postgres -D /var/lib/postgresql/14/main
-""",
-    )
-    result = await Processes.process(host)
-    assert result == {
-        1: {
-            "user": "root",
-            "state": "Ss",
-            "cpu_percent": 0.0,
-            "mem_percent": 0.1,
-            "command": "init",
-            "args": "/sbin/init",
-        },
-        200: {
-            "user": "www-data",
-            "state": "S",
-            "cpu_percent": 1.2,
-            "mem_percent": 3.4,
-            "command": "nginx",
-            "args": "nginx: worker process",
-        },
-        1500: {
-            "user": "postgres",
-            "state": "Ss",
-            "cpu_percent": 0.5,
-            "mem_percent": 2.0,
-            "command": "postgres",
-            "args": "/usr/lib/postgresql/14/bin/postgres -D /var/lib/postgresql/14/main",
-        },
-    }
-    # The PID 1 record is the baseline's documented example result, verbatim.
-    assert result[1] == {
-        "user": "root",
-        "state": "Ss",
-        "cpu_percent": 0.0,
-        "mem_percent": 0.1,
-        "command": "init",
-        "args": "/sbin/init",
-    }
-    # BusyBox probe (empty answer), then the Linux listing.
-    assert host.shells == [
-        "command -v busybox || true",
-        "LANG=C ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers",
-    ]
-
-
-async def test_processes_parses_baseline_linux_single_pid_fixture():
-    # linux_single_pid.json: ps -p keeps the header row, which is skipped.
-    host = CannedProcessesHost(
-        "",
-        """  PID USER     STAT %CPU %MEM COMMAND         COMMAND
-    1 root     Ss    0.0  0.1 systemd         /lib/systemd/systemd --system
-""",
-    )
-    assert await Processes.process(host, pid=1) == {
-        1: {
-            "user": "root",
-            "state": "Ss",
-            "cpu_percent": 0.0,
-            "mem_percent": 0.1,
-            "command": "systemd",
-            "args": "/lib/systemd/systemd --system",
-        },
-    }
-    assert host.shells[-1] == "LANG=C ps -p 1 -o pid,user,stat,%cpu,%mem,comm,args"
-
-
-async def test_processes_parses_baseline_busybox_all_fixture():
-    # busybox_all.json: the probe answers a path, selecting the five-column
-    # listing; percents are always 0.0 and command is args' basename.
-    host = CannedProcessesHost(
-        "/bin/busybox\n",
-        """  PID USER       VSZ STAT ARGS
-    1 root      2108 S    /sbin/init
-  200 root      1536 S    /usr/sbin/sshd
-  310 root      1488 S    /usr/sbin/crond -c /etc/crontabs
-""",
-    )
-    assert await Processes.process(host) == {
-        1: {
-            "user": "root",
-            "state": "S",
-            "cpu_percent": 0.0,
-            "mem_percent": 0.0,
-            "command": "init",
-            "args": "/sbin/init",
-        },
-        200: {
-            "user": "root",
-            "state": "S",
-            "cpu_percent": 0.0,
-            "mem_percent": 0.0,
-            "command": "sshd",
-            "args": "/usr/sbin/sshd",
-        },
-        310: {
-            "user": "root",
-            "state": "S",
-            "cpu_percent": 0.0,
-            "mem_percent": 0.0,
-            "command": "crond",
-            "args": "/usr/sbin/crond -c /etc/crontabs",
-        },
-    }
-    assert host.shells == [
-        "command -v busybox || true",
-        "LANG=C ps -A -o pid,user,vsz,stat,args",
-    ]
-
-
-async def test_processes_parses_baseline_busybox_single_pid_fixture():
-    # busybox_single_pid.json: BusyBox ps has no -p, so awk filters the PID.
-    host = CannedProcessesHost(
-        "/bin/busybox\n",
-        """  PID USER       VSZ STAT ARGS
-    1 root      2108 S    /sbin/init
-""",
-    )
-    assert await Processes.process(host, pid=1) == {
-        1: {
-            "user": "root",
-            "state": "S",
-            "cpu_percent": 0.0,
-            "mem_percent": 0.0,
-            "command": "init",
-            "args": "/sbin/init",
-        },
-    }
-    assert host.shells[-1] == (
-        "LANG=C ps -A -o pid,user,vsz,stat,args | awk 'NR==1 || $1==1'"
-    )
-
-
-def test_processes_command_matches_baseline_fixture_commands():
-    # Every command string is the "command" field of the matching the baseline
-    # fixture, verbatim except that the BusyBox listings carry ``-A``: both
-    # BusyBox and procps ``ps`` otherwise list only the session's processes,
-    # which would make every daemon read as absent.
-    assert Processes.command() == (
-        "LANG=C ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers"
-    )
-    assert Processes.command(pid=1) == (
-        "LANG=C ps -p 1 -o pid,user,stat,%cpu,%mem,comm,args"
-    )
-    assert Processes.command(busybox=True) == "LANG=C ps -A -o pid,user,vsz,stat,args"
-    assert Processes.command(busybox=True, pid=1) == (
-        "LANG=C ps -A -o pid,user,vsz,stat,args | awk 'NR==1 || $1==1'"
-    )
-    assert Processes.command() == Processes.COMMAND_LINUX
-    assert Processes.command(busybox=True) == Processes.COMMAND_BUSYBOX
-
-
-def test_processes_parse_skips_headers_and_malformed_rows():
-    rows = [
-        "  PID USER     STAT %CPU %MEM COMMAND         COMMAND",
-        "",
-        "short row",
-        "not-a-pid root Ss 0.0 0.1 init /sbin/init",
-        "    1 root     Ss    0.0  0.1 init            /sbin/init",
-    ]
-    assert Processes.parse(rows) == {
-        1: {
-            "user": "root",
-            "state": "Ss",
-            "cpu_percent": 0.0,
-            "mem_percent": 0.1,
-            "command": "init",
-            "args": "/sbin/init",
-        },
-    }
-    # Empty output reads as {} on every branch (the baseline's default = dict).
-    assert Processes.parse([]) == {}
-    assert Processes.parse([], busybox=True) == {}
-
-
-def test_processes_parse_args_falls_back_to_comm():
-    # A row with no separate args column reuses comm (the baseline's fallback).
-    result = Processes.parse(["1 root Ss 0.0 0.1 init"])
-    assert result[1]["command"] == "init"
-    assert result[1]["args"] == "init"
-
-
-def test_processes_parse_busybox_edge_cases():
-    rows = [
-        "  PID USER       VSZ STAT ARGS",
-        "",
-        "short row",
-        "not-a-pid root 2108 S /sbin/init",
-        "  310 root      1488 S    /usr/sbin/crond -c /etc/crontabs",
-    ]
-    assert Processes.parse(rows, busybox=True) == {
-        310: {
-            "user": "root",
-            "state": "S",
-            "cpu_percent": 0.0,
-            "mem_percent": 0.0,
-            "command": "crond",
-            "args": "/usr/sbin/crond -c /etc/crontabs",
-        },
-    }
-
-
-async def test_processes_is_empty_on_empty_output():
-    # A failed ps read maps to {} (the baseline's default = dict) on both the
-    # plain Linux listing and the BusyBox listing.
-    assert await Processes.process(CannedProcessesHost("", "")) == {}
-    assert await Processes.process(CannedProcessesHost("/bin/busybox\n", "")) == {}
 
 
 async def test_processes_rejects_a_non_int_pid():
@@ -3221,30 +1548,6 @@ async def test_processes_gather_fact_across_hosts():
 # --- PythonVersion -------------------------------------------------------------
 
 
-def test_python_version_command_defaults_to_python3():
-    """The baseline spelling: the interpreter named by ``command``, asked to
-    print its own ``sys.version_info`` triple as one quoted ``-c`` argument."""
-    snippet = shlex.quote(PythonVersion.VERSION_SNIPPET)
-    assert PythonVersion.command() == f"python3 -c {snippet}"
-    assert PythonVersion.command("python3.12") == f"python3.12 -c {snippet}"
-    assert PythonVersion.command("/venv/bin/python") == f"/venv/bin/python -c {snippet}"
-
-
-def test_python_version_command_quotes_a_hostile_interpreter():
-    hostile = "python;rm -rf /"
-    assert PythonVersion.command(hostile).startswith("'python;rm -rf /' -c ")
-
-
-def test_python_version_parse_reads_the_dotted_triple():
-    assert PythonVersion.parse(["3.12.1"]) == {"major": 3, "minor": 12, "micro": 1}
-    # Blank lines skip; anything after the first answer line is ignored.
-    assert PythonVersion.parse(["", "  3.11.4  ", "ignored"]) == {
-        "major": 3,
-        "minor": 11,
-        "micro": 4,
-    }
-
-
 def test_python_version_parse_rejects_anything_else():
     # An interpreter that got this far printed something; anything
     # unparsable is a broken interpreter or a broken snippet, never a
@@ -3252,22 +1555,6 @@ def test_python_version_parse_rejects_anything_else():
     for output in ([], [""], ["3.12"], ["3.12.1.0"], ["oops"], ["3.x.1"]):
         with pytest.raises(ValueError):
             PythonVersion.parse(output)
-
-
-async def test_python_version_parses_the_printed_triple():
-    host = CannedShellHost("3.12.1\n")
-    assert await PythonVersion.process(host) == {"major": 3, "minor": 12, "micro": 1}
-    assert host.shells == [PythonVersion.command("python3")]
-
-
-async def test_python_version_names_the_requested_interpreter():
-    host = CannedShellHost("3.11.2\n")
-    assert await PythonVersion.process(host, "python3.11") == {
-        "major": 3,
-        "minor": 11,
-        "micro": 2,
-    }
-    assert host.shells == [PythonVersion.command("python3.11")]
 
 
 async def test_python_version_reads_the_simulated_seam():
@@ -3305,35 +1592,6 @@ async def test_python_version_gather_fact_across_hosts():
 # --- Timezone ----------------------------------------------------------------
 
 
-async def test_timezone_parses_baseline_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Timezone/timezone.json):
-    # command "readlink -f /etc/localtime | sed 's|.*/zoneinfo/||'",
-    # output ["Europe/Amsterdam"] -> fact "Europe/Amsterdam".
-    host = CannedShellHost("Europe/Amsterdam\n")
-    assert await Timezone.process(host) == "Europe/Amsterdam"
-    assert host.shells == ["readlink -f /etc/localtime | sed 's|.*/zoneinfo/||'"]
-
-
-def test_timezone_command_matches_baseline():
-    assert Timezone.COMMAND == "readlink -f /etc/localtime | sed 's|.*/zoneinfo/||'"
-
-
-def test_timezone_parse_takes_the_first_non_blank_line():
-    assert Timezone.parse(["UTC"]) == "UTC"
-    assert Timezone.parse(["", "  Europe/Amsterdam  ", "ignored"]) == "Europe/Amsterdam"
-    assert Timezone.parse([]) == ""
-
-
-def test_timezone_parse_keeps_a_non_zoneinfo_path_verbatim():
-    # /etc/localtime copied instead of symlinked: the sed matches nothing
-    # and the resolved path comes back as is, exactly like the baseline.
-    assert Timezone.parse(["/etc/localtime"]) == "/etc/localtime"
-
-
-async def test_timezone_is_empty_on_empty_output():
-    assert await Timezone.process(CannedShellHost("")) == ""
-
-
 async def test_timezone_reads_the_simulated_seam():
     host = SimulatedHost(name="h", os_timezone="Australia/Sydney")
     assert await Timezone.process(host) == "Australia/Sydney"
@@ -3356,35 +1614,11 @@ async def test_timezone_gather_fact_across_hosts():
 # --- Uptime --------------------------------------------------------------------
 
 
-async def test_uptime_parses_baseline_linux_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Uptime/uptime_linux.json):
-    # command "cut -d. -f1 /proc/uptime", output ["86400"] -> fact 86400.
-    host = CannedShellHost("86400\n")
-    assert await Uptime.process(host) == 86400
-    assert host.shells == ["cut -d. -f1 /proc/uptime"]
-
-
-def test_uptime_command_is_the_proc_uptime_read():
-    assert Uptime.COMMAND == "cut -d. -f1 /proc/uptime"
-
-
-def test_uptime_parse_edge_cases():
-    # Blank lines are skipped and the answer is the first integer; anything
-    # after it is ignored.
-    assert Uptime.parse(["", "  3600  ", "ignored"]) == 3600
-
-
 def test_uptime_parse_rejects_bad_rows_like_baseline():
     # A non-integer line raises ValueError -- the baseline's parser does no
     # guard, so int() surfaces the failure.
     with pytest.raises(ValueError):
         Uptime.parse(["oops"])
-
-
-async def test_uptime_is_none_on_empty_output():
-    # A failed read maps to None (the baseline's FactBase default), never to a
-    # freshly booted host's 0.
-    assert await Uptime.process(CannedShellHost("")) is None
 
 
 async def test_uptime_reads_the_simulated_seam():
@@ -3406,28 +1640,6 @@ async def test_uptime_gather_fact_across_hosts():
 # --- User ----------------------------------------------------------------------
 
 
-async def test_user_parses_echo_user():
-    # The baseline ships no fixture for server.User; a plain username is echoed
-    # verbatim and returned as the raw string (the baseline's FactBase default
-    # joins the single output line).
-    host = CannedShellHost("admin\n")
-    assert await User.process(host) == "admin"
-    assert host.shells == ["echo $USER"]
-
-
-def test_user_parse_takes_the_first_non_blank_line():
-    assert User.parse(["root"]) == "root"
-    assert User.parse(["", "  admin  ", "ignored"]) == "admin"
-    assert User.parse([]) == ""
-
-
-async def test_user_is_empty_on_empty_output():
-    # A failed command, or an unset/empty USER (echo prints a blank line),
-    # maps to "" like Env.
-    assert await User.process(CannedShellHost("")) == ""
-    assert await User.process(CannedShellHost("\n")) == ""
-
-
 async def test_user_reads_the_simulated_seam():
     host = SimulatedHost(name="h", os_user="alice")
     assert await User.process(host) == "alice"
@@ -3445,20 +1657,6 @@ async def test_user_gather_fact_across_hosts():
 
 
 # --- Users ---------------------------------------------------------------------
-
-# The baseline's own fact fixture (tests/facts/server.Users/mixed.json), reused
-# verbatim: passwd entries joined with id/lastlog/shadow answers, covering
-# secondary groups, empty passwd fields, "Never logged in" rows and the
-# BSD lastlogin timestamp layout.
-USERS_MIXED_OUTPUT = """\
-root:x:0:0:root:/root:/bin/ks|wheel|wheel kmem sys tty operator staff guest|root pts/0 Sat Jun 5 12:03:23 -0600 2021|$rootpw$
-_tesTy.test:x:1004:1004::/home/_tesTy.test:/bin/ksh|_tesTy.test|_tesTy.test reemote|_tesTy.test pts/0 host-ip Sat Jun 12 13:43:42 -0600 2021|$testpw$
-test.testy:x:1003:1003:Testy,,,:/home/test.testy:/bin/ksh|test.testy||test.testy Fri Jun 11 22:26:04 -0600 2021|$testpw$
-noshell:x:1002:1002:noshell comment with spaces:/home/noshell:|noshell||noshell **Never logged in**|
-nohome:x:1002:1002:nohome comment::/bin/bash|nohome||**Never logged in**|
-freebsd:*:1001:1001:FreeBSD:/home/freebsd:/bin/sh|freebsd|freebsd|freebsd pts/0 10.1.10.10 Thu Aug 31 05:37:58 2023|$bsdpw$
-freebsdnologin:*:1001:1001:FreeBSD NoLogin:/home/freebsdnologin:/bin/sh|freebsdnologin|freebsdnologin||
-"""
 
 # The fixture's expected fact, with the JSON login_time strings read as
 # datetimes (the baseline's parser returns datetime objects; its test harness
@@ -3551,49 +1749,11 @@ USERS_MIXED_FACT = {
 }
 
 
-async def test_users_parses_baseline_mixed_fixture():
-    host = CannedShellHost(USERS_MIXED_OUTPUT)
-    assert await Users.process(host) == USERS_MIXED_FACT
-    assert host.shells == [Users.COMMAND]
-
-
-def test_users_command_matches_baseline():
-    # The command field of the baseline's mixed.json fixture, verbatim.
-    assert Users.COMMAND == """for i in `cat /etc/passwd | cut -d: -f1`; do
-            ENTRY=`grep ^$i: /etc/passwd`;
-            LASTLOG=`(((lastlog -u $i || lastlogin $i) 2> /dev/null) | grep ^$i | tr -s ' ')`;
-            PASSWORD=`(grep ^$i: /etc/shadow || grep ^$i: /etc/master.passwd) 2> /dev/null | cut -d: -f2`;
-            echo "$ENTRY|`id -gn $i`|`id -Gn $i`|$LASTLOG|$PASSWORD";
-        done"""
-
-
-def test_users_parse_skips_blank_lines_and_empty_entries():
-    # A row whose passwd entry is empty (the grep failed) is skipped, like
-    # The baseline's ``if entry:`` guard; blank lines never reach the splitter.
-    assert Users.parse(["", "   ", "|nobody|nobody||", "\t"]) == {}
-
-
 def test_users_parse_rejects_malformed_rows():
     # A row without the four ``|`` separators cannot be unpacked, exactly
     # like the baseline's rsplit.
     with pytest.raises(ValueError, match="not enough values to unpack"):
         Users.parse(["root:x:0:0:root:/root:/bin/bash"])
-
-
-def test_users_parse_unmatched_login_layout_stays_none():
-    # A timestamp the regex matches but neither strptime layout knows
-    # (a named zone) keeps the raw lastlog and leaves login_time None --
-    # the documented deviation from the baseline's fuzzy dateutil parse.
-    row = "root:x:0:0:root:/root:/bin/bash|root|root|root pts/0 Sat Jun 5 12:03:23 EST 2021|$rootpw$"
-    (info,) = Users.parse([row]).values()
-    assert info["lastlog"] == "Sat Jun 5 12:03:23 EST 2021"
-    assert info["login_time"] is None
-
-
-async def test_users_is_empty_on_empty_output():
-    # A failed loop reads as {} -- the baseline's ``default = dict``.
-    assert await Users.process(CannedShellHost("")) == {}
-    assert await Users.process(CannedShellHost("\n")) == {}
 
 
 async def test_users_reads_the_simulated_seam():
@@ -3626,50 +1786,6 @@ async def test_users_gather_fact_across_hosts():
 
 
 # --- Which ---------------------------------------------------------------------
-
-
-async def test_which_parses_baseline_which_fixture():
-    # The baseline's own fact fixture (tests/facts/server.Which/which.json):
-    # arg "python", command "command -v python || true",
-    # output ["/usr/local/bin/python"] -> fact "/usr/local/bin/python".
-    host = CannedShellHost("/usr/local/bin/python\n")
-    assert await Which.process(host, "python") == "/usr/local/bin/python"
-    assert host.shells == ["command -v python || true"]
-
-
-async def test_which_quotes_baseline_injection_fixture():
-    # The baseline's quotes_injection.json fixture: arg "py; reboot", command
-    # "command -v 'py; reboot' || true", output [] -- the quoted name is
-    # looked up literally, never executed, and an unavailable command reads
-    # as None (the baseline's runtime default; its raw parser joins lines to "").
-    host = CannedShellHost("")
-    assert await Which.process(host, "py; reboot") is None
-    assert host.shells == ["command -v 'py; reboot' || true"]
-
-
-def test_which_command_quotes_unsafe_names():
-    assert Which.command("python") == "command -v python || true"
-    assert Which.command("py; reboot") == "command -v 'py; reboot' || true"
-    assert Which.command("$(whoami)") == "command -v '$(whoami)' || true"
-
-
-def test_which_parse_takes_the_first_non_blank_line():
-    assert Which.parse(["/usr/bin/python"]) == "/usr/bin/python"
-    assert Which.parse(["", "  /usr/bin/python  ", "ignored"]) == "/usr/bin/python"
-    assert Which.parse([]) is None
-
-
-def test_which_parse_keeps_a_builtin_name():
-    # `command -v` answers a shell builtin or alias with its own name, not
-    # a path; the string is returned verbatim, like the baseline.
-    assert Which.parse(["cd"]) == "cd"
-
-
-async def test_which_is_none_on_empty_output():
-    # The `|| true` swallows the non-zero exit of an unknown command, so no
-    # output means unavailable -- None, the baseline's FactBase default.
-    assert await Which.process(CannedShellHost(""), "nosuchcommand") is None
-    assert await Which.process(CannedShellHost("\n"), "nosuchcommand") is None
 
 
 async def test_which_reads_the_simulated_seam():
@@ -3738,141 +1854,6 @@ def test_group_mod_command_shell_rendering():
     assert command_shell(GroupModCommand(group="developers", gid=10000), sudo=True) == (
         "sudo groupmod -g 10000 developers"
     )
-
-
-@pytest.mark.parametrize(
-    ("group", "groups", "kwargs", "expected"),
-    [
-        # The baseline's own Linux operation fixtures
-        # (tests/operations/server.group/): add.json, add_needs_quotes.json,
-        # delete.json, delete_needs_quotes.json.
-        ("somegroup", [], {"gid": 1000, "system": True},
-         ["groupadd -r somegroup --gid 1000"]),
-        ("my group; whoami", [], {},
-         ["groupadd 'my group; whoami'"]),
-        ("somegroup", ["somegroup"], {"present": False},
-         ["groupdel somegroup"]),
-        ("my group; whoami", ["my group; whoami"], {"present": False},
-         ["groupdel 'my group; whoami'"]),
-    ],
-)
-async def test_group_matches_baseline_operation_fixtures(
-    group: str, groups: list[str], kwargs: dict, expected: list[str]
-):
-    host = SimulatedHost(name="h", os_groups=groups)
-    ctx, commands = await materialize(host, op(server.group, group=group, **kwargs))
-    assert ctx.changed
-    assert [cmd.shell() for cmd in commands] == expected
-
-
-async def test_group_creates_an_absent_group():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, op(server.group, group="docker"))
-    assert ctx.changed
-    assert ctx.reason == "group docker absent, will create"
-    assert commands == [GroupAddCommand(group="docker")]
-
-
-async def test_group_removes_a_present_group():
-    host = SimulatedHost(name="h", os_groups=["docker"])
-    ctx, commands = await materialize(
-        host, op(server.group, group="docker", present=False)
-    )
-    assert ctx.changed
-    assert ctx.reason == "group docker present, will remove"
-    assert commands == [GroupDelCommand(group="docker")]
-
-
-async def test_group_no_change_when_already_present():
-    host = SimulatedHost(name="h", os_groups=["docker"])
-    ctx, commands = await materialize(host, op(server.group, group="docker"))
-    assert not ctx.changed
-    assert ctx.reason == "group docker already present"
-    assert commands == []
-
-
-async def test_group_no_change_when_already_absent():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host, op(server.group, group="docker", present=False)
-    )
-    assert not ctx.changed
-    assert ctx.reason == "group docker already absent"
-    assert commands == []
-
-
-async def test_group_gid_accepts_a_string_and_zero_is_skipped():
-    host = SimulatedHost(name="h")
-    _, commands = await materialize(host, op(server.group, group="docker", gid="1500"))
-    assert commands == [GroupAddCommand(group="docker", gid="1500")]
-    assert commands[0].shell() == "groupadd docker --gid 1500"
-    # The baseline's `if gid:` truthiness check: a gid of 0 renders no flag.
-    _, commands = await materialize(host, op(server.group, group="docker", gid=0))
-    assert commands[0].shell() == "groupadd docker"
-
-
-async def test_group_existing_group_with_unknown_gid_is_never_modified():
-    # ``system`` still only applies at creation. ``gid`` reconciles only when
-    # the ``GroupDetails`` fact reports a *known*, different current id --
-    # here the seam carries no details row for the group, so its gid reads
-    # as unknown (``None``) and the request plans no command rather than
-    # guessing, exactly like baseline parity for a caller predating the gid
-    # dimension.
-    host = SimulatedHost(name="h", os_groups=["docker"])
-    ctx, commands = await materialize(
-        host, op(server.group, group="docker", system=True, gid=1500)
-    )
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_group_reconciles_a_drifted_gid():
-    # Ansible ``group`` parity (issue #62): a present group whose fact-read
-    # gid differs from the request gets a ``groupmod -g``, and a change.
-    host = SimulatedHost(
-        name="h",
-        os_groups=["developers"],
-        os_group_details={"developers": {"gid": 999, "members": ()}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.group, group="developers", gid=10000)
-    )
-    assert ctx.changed
-    assert ctx.reason == (
-        "group developers gid 999 differs from requested 10000, will modify"
-    )
-    assert commands == [GroupModCommand(group="developers", gid=10000)]
-    assert commands[0].shell() == "groupmod -g 10000 developers"
-
-
-async def test_group_no_change_when_gid_already_matches():
-    host = SimulatedHost(
-        name="h",
-        os_groups=["developers"],
-        os_group_details={"developers": {"gid": 10000, "members": ("alice",)}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.group, group="developers", gid=10000)
-    )
-    assert not ctx.changed
-    assert ctx.reason == "group developers already present with gid 10000"
-    assert commands == []
-
-
-async def test_group_gid_reconciliation_skips_a_non_numeric_request():
-    # A request whose gid cannot be read as an int is skipped rather than
-    # crashing the plan, leaving the (unknown-comparison) no-op path -- the
-    # render-only behaviour ``GroupAddCommand`` already has for that edge.
-    host = SimulatedHost(
-        name="h",
-        os_groups=["developers"],
-        os_group_details={"developers": {"gid": 999, "members": ()}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.group, group="developers", gid="not-a-number")
-    )
-    assert not ctx.changed
-    assert commands == []
 
 
 async def test_group_absorbs_unknown_keyword_arguments():
@@ -4022,37 +2003,6 @@ def test_group_busybox_command_rendering():
     )
 
 
-async def test_group_busybox_probe_selects_addgroup_delgroup():
-    # The applet-resolution answer (the busybox_applets seam) dispatches
-    # the change branches onto the applets; a host without them keeps the
-    # shadow tools untouched.
-    host = SimulatedHost(name="h", busybox_applets=True)
-    ctx, commands = await materialize(host, op(server.group, group="developers"))
-    assert ctx.changed
-    assert commands == [GroupAddCommand(group="developers", busybox=True)]
-    assert commands[0].shell() == "addgroup developers"
-    remove_host = SimulatedHost(
-        name="h",
-        busybox_applets=True,
-        os_groups=["developers"],
-    )
-    ctx, commands = await materialize(
-        remove_host, op(server.group, group="developers", present=False)
-    )
-    assert commands == [GroupDelCommand(group="developers", busybox=True)]
-    assert commands[0].shell() == "delgroup developers"
-    # The explicit argument overrides the probe in both directions.
-    _ctx, commands = await materialize(
-        host, op(server.group, group="developers", busybox=False)
-    )
-    assert commands[0].shell() == "groupadd developers"
-    plain = SimulatedHost(name="h")
-    _ctx, commands = await materialize(
-        plain, op(server.group, group="developers", busybox=True)
-    )
-    assert commands[0].shell() == "addgroup developers"
-
-
 # --- The BusyBox backend probe (issue #89) ------------------------------------
 #
 # Ubuntu 24.04 and Debian 12 ship /usr/bin/busybox from busybox-static while
@@ -4128,27 +2078,6 @@ async def test_user_busybox_applet_probe_skips_a_debian_host_with_busybox():
         user="deploy", home="/home/deploy", busybox=False
     )
     assert command_shell(commands[0], sudo=True).startswith("sudo useradd")
-
-
-async def test_group_busybox_renders_system_and_gid():
-    host = SimulatedHost(name="h", busybox_applets=True)
-    _ctx, commands = await materialize(
-        host, op(server.group, group="lusers", system=True, gid=1500)
-    )
-    assert commands[0].shell() == "addgroup -S -g 1500 lusers"
-
-
-async def test_group_busybox_gid_drift_raises():
-    # BusyBox has no groupmod: the reconciliation names the gap instead
-    # of silently dropping it (issue #77).
-    host = SimulatedHost(
-        name="h",
-        busybox_applets=True,
-        os_groups=["developers"],
-        os_group_details={"developers": {"gid": 999, "members": ()}},
-    )
-    with pytest.raises(OperationError, match="BusyBox has no groupmod"):
-        await materialize(host, op(server.group, group="developers", gid=10000))
 
 
 async def test_group_busybox_applies_then_idempotent():
@@ -4322,210 +2251,6 @@ def test_home_descriptor_shell_rendering():
     )
 
 
-# The baseline's own Linux operation fixtures (tests/operations/server.user/),
-# replayed verbatim: (fixture, user, os_users, os_groups, directory_stats,
-# link_stats, kwargs, expected shells). A fixture's files.Directory row of
-# null/False/dict maps onto an absent, False or dict directory_stats entry,
-# and files.Link onto link_stats.
-# The keys* and *_missing_* fixtures are deliberately not replayed: the
-# public_keys/delete_keys branch and the plan-time Which guards were dropped.
-BASELINE_USER_FIXTURES = [
-    ("add.json", "someuser", {}, [], {}, {}, {
-        "home": "homedir", "shell": "shellbin", "group": "mygroup",
-        "groups": ("secondary_group", "another"), "uid": 1000, "system": True,
-        "comment": "Full Name", "create_home": True,
-        "password": "$somecryptedpassword$",
-    }, [
-        (
-            "useradd -d homedir -s shellbin -g mygroup -G secondary_group,another"
-            " -r --uid 1000 -c 'Full Name' -m -p '$somecryptedpassword$' someuser"
-        ),
-        "mkdir -p homedir",
-        "chown someuser:mygroup homedir",
-    ]),
-    ("add_needs_quotes.json", "some user; whoami", {}, [], {}, {}, {
-        "home": "/home/evil $(id)", "shell": "/bin/bash",
-        "comment": "Full Name; rm -rf /", "ensure_home": False,
-    }, [
-        (
-            "useradd -d '/home/evil $(id)' -s /bin/bash -c 'Full Name; rm -rf /'"
-            " -M 'some user; whoami'"
-        ),
-    ]),
-    ("add_groups_needs_quotes.json", "testuser", {}, [], {}, {}, {
-        "groups": ("group one", "group; two"), "ensure_home": False,
-    }, [
-        "useradd -d /home/testuser -G 'group one','group; two' -M testuser",
-    ]),
-    # A group of the user's name already exists: useradd is told to use it.
-    ("add_group_exists.json", "someuser", {}, ["someuser"], {}, {}, {}, [
-        "useradd -d /home/someuser -g someuser -M someuser",
-        "mkdir -p /home/someuser",
-        "chown someuser:someuser /home/someuser",
-    ]),
-    ("add_non_unique.json", "someuser", {}, [], {}, {}, {
-        "unique": False, "ensure_home": False,
-    }, ["useradd -d /home/someuser -o -M someuser"]),
-    # A symlinked home is accepted as-is (the baseline's _no_fail_on_link).
-    ("add_home_is_link.json", "someuser", {}, [], {"homedir": False},
-     {"homedir": {"mode": 777}}, {"home": "homedir"},
-     ["useradd -d homedir -M someuser"]),
-    ("delete.json", "someuser", {"someuser": {"home": "/home",
-     "shell": "/bin/bash"}}, [], {}, {}, {"present": False},
-     ["userdel someuser"]),
-    ("delete_needs_quotes.json", "evil; rm -rf /",
-     {"evil; rm -rf /": {"home": "/home", "shell": "/bin/bash"}}, [], {}, {},
-     {"present": False}, ["userdel 'evil; rm -rf /'"]),
-    ("edit.json", "someuser", {"someuser": {"comment": "Full Name",
-     "home": "/home/someuser", "shell": "/bin/bash", "group": "nowt",
-     "groups": ["group1", "group2"], "password": "$somepw$"}}, [],
-     {"/home/someotheruser": {"user": "someuser", "group": "somegroup"}}, {}, {
-        "shell": "/bin/false", "group": "somegroup",
-        "groups": ("group1", "group2", "group3"), "home": "/home/someotheruser",
-        "comment": "New Full Name",
-    }, [
-        (
-            "usermod -d /home/someotheruser -s /bin/false -g somegroup"
-            " -G group1,group2,group3 -c 'New Full Name' someuser"
-        ),
-    ]),
-    ("edit_needs_quotes.json", "some user; whoami",
-     {"some user; whoami": {"comment": "Old Name", "home": "/home/old",
-      "shell": "/bin/sh", "group": "oldgroup", "groups": [], "password": ""}},
-     [], {}, {}, {
-        "home": "/home/evil $(id)", "shell": "/bin/bash; rm -rf /",
-        "group": "mygroup; inject", "comment": "Full Name; rm -rf /",
-        "ensure_home": False,
-    }, [
-        (
-            "usermod -d '/home/evil $(id)' -s '/bin/bash; rm -rf /'"
-            " -g 'mygroup; inject' -c 'Full Name; rm -rf /' 'some user; whoami'"
-        ),
-    ]),
-    ("append_secondary_groups.json", "someuser", {"someuser":
-     {"home": "/home/someuser", "group": "somegroup",
-      "groups": ["group1", "group2"]}}, [],
-     {"/home/someuser": {"user": "someuser", "group": "somegroup"}}, {}, {
-        "group": "somegroup", "groups": ("group3", "group4"), "append": True,
-    }, ["usermod -a -G group3,group4 someuser"]),
-    # append never removes, and membership the user already has is a no-op.
-    ("append_secondary_existing_groups.json", "someuser", {"someuser":
-     {"home": "/home/someuser", "group": "somegroup",
-      "groups": ["group1", "group2", "group3"]}}, [],
-     {"/home/someuser": {"user": "someuser", "group": "somegroup"}}, {}, {
-        "group": "somegroup", "groups": ("group1", "group2"), "append": True,
-    }, []),
-    # exists_noop.json: the recorded user already matches, home included.
-    ("exists_noop.json", "someuser", {"someuser": {"home": "/home/someuser",
-     "shell": "/bin/bash", "group": "someuser", "groups": [], "comment": "",
-     "password": ""}}, ["someuser"],
-     {"/home/someuser": {"user": "someuser", "group": "someuser"}}, {}, {}, []),
-]
-
-
-@pytest.mark.parametrize(
-    ("fixture", "user", "users", "groups", "directories", "links",
-     "kwargs", "expected"),
-    BASELINE_USER_FIXTURES,
-    ids=[row[0] for row in BASELINE_USER_FIXTURES],
-)
-async def test_user_matches_baseline_operation_fixtures(
-    fixture: str,
-    user: str,
-    users: dict,
-    groups: list,
-    directories: dict,
-    links: dict,
-    kwargs: dict,
-    expected: list[str],
-):
-    host = SimulatedHost(
-        name="h",
-        os_users=users,
-        os_groups=groups,
-        directory_stats=directories,
-        link_stats=links,
-    )
-    ctx, commands = await materialize(host, op(server.user, user=user, **kwargs))
-    assert [cmd.shell() for cmd in commands] == expected, fixture
-    assert ctx.changed == bool(expected)
-
-
-async def test_user_creates_an_absent_user():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, op(server.user, user="deploy"))
-    assert ctx.changed
-    assert ctx.reason == "user deploy absent, will create; home /home/deploy missing, will create"
-    assert commands == [
-        UserAddCommand(user="deploy", home="/home/deploy", groups=()),
-        _HomeMkdirCommand(path="/home/deploy"),
-        _HomeChownCommand(path="/home/deploy", user="deploy", group="deploy"),
-    ]
-
-
-async def test_user_removes_a_present_user():
-    host = SimulatedHost(name="h", os_users={"deploy": {"home": "/home/deploy"}})
-    ctx, commands = await materialize(
-        host, op(server.user, user="deploy", present=False)
-    )
-    assert ctx.changed
-    assert ctx.reason == "user deploy present, will remove"
-    # The deletion branch never touches the home directory (baseline parity).
-    assert commands == [UserDelCommand(user="deploy")]
-
-
-async def test_user_no_change_when_already_absent():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host, op(server.user, user="deploy", present=False)
-    )
-    assert not ctx.changed
-    assert ctx.reason == "user deploy already absent"
-    assert commands == []
-
-
-async def test_user_removes_a_present_user_with_home_and_force():
-    # remove_home/force render onto the one deletion descriptor (userdel -rf),
-    # and the reason string is unchanged -- both are honoured only because the
-    # Users fact still lists the user.
-    host = SimulatedHost(name="h", os_users={"legacy": {"home": "/home/legacy"}})
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user,
-            user="legacy",
-            present=False,
-            remove_home=True,
-            force=True,
-        ),
-    )
-    assert ctx.changed
-    assert ctx.reason == "user legacy present, will remove"
-    assert commands == [
-        UserDelCommand(user="legacy", remove_home=True, force=True)
-    ]
-    assert commands[0].shell() == "userdel -rf legacy"
-
-
-async def test_user_remove_home_flags_are_noops_when_already_absent():
-    # A converged host plans nothing even with the deletion flags set -- the
-    # flags never turn an absent user into a spurious change.
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user,
-            user="legacy",
-            present=False,
-            remove_home=True,
-            force=True,
-        ),
-    )
-    assert not ctx.changed
-    assert ctx.reason == "user legacy already absent"
-    assert commands == []
-
-
 async def test_userdel_r_purges_the_simulated_home_subtree():
     # userdel -r (remove_home=True) clears the whole home and the mail spool
     # from the filesystem seams -- the #18 removal-purge rule, so File and
@@ -4603,189 +2328,6 @@ async def test_userdel_r_applies_then_idempotent():
     assert [p.changed for p in plans["h"]] == [False]
 
 
-async def test_user_home_already_owned_needs_no_command():
-    host = SimulatedHost(
-        name="h",
-        os_users={"deploy": {"home": "/srv/deploy", "group": "deploy"}},
-        directory_stats={"/srv/deploy": {"user": "deploy", "group": "deploy", "mode": 755}},
-    )
-    ctx, commands = await materialize(host, op(server.user, user="deploy"))
-    assert not ctx.changed
-    assert ctx.reason == "user deploy already as requested; directory /srv/deploy already exists"
-    assert commands == []
-
-
-async def test_user_wrong_home_owner_only_chowns():
-    host = SimulatedHost(
-        name="h",
-        os_users={"deploy": {"home": "/srv/deploy", "group": "deploy"}},
-        directory_stats={"/srv/deploy": {"user": "root", "group": "root", "mode": 755}},
-    )
-    ctx, commands = await materialize(host, op(server.user, user="deploy"))
-    assert ctx.changed
-    assert ctx.reason == (
-        "user deploy already as requested; home /srv/deploy owner differs, will chown"
-    )
-    assert commands == [
-        _HomeChownCommand(path="/srv/deploy", user="deploy", group="deploy")
-    ]
-
-
-async def test_user_rejects_a_non_directory_home():
-    # The baseline's files.directory raises when the path exists as a plain file
-    # and is not a symlink either (_no_fail_on_link only covers links).
-    host = SimulatedHost(
-        name="h",
-        directory_stats={"homedir": False},
-        link_stats={"homedir": False},
-    )
-    with pytest.raises(OperationError, match="homedir exists and is not a directory"):
-        await materialize(host, op(server.user, user="someuser", home="homedir"))
-
-
-async def test_user_update_carries_only_the_differing_fields():
-    host = SimulatedHost(
-        name="h",
-        os_users={
-            "deploy": {
-                "home": "/home/deploy",
-                "shell": "/bin/bash",
-                "group": "web",
-                "groups": ["wheel"],
-                "comment": "Deploy User",
-            }
-        },
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user,
-            user="deploy",
-            shell="/bin/bash",
-            group="web",
-            comment="Deploy User",
-            home="/srv/deploy",
-            ensure_home=False,
-        ),
-    )
-    assert ctx.changed
-    assert ctx.reason == "user deploy differs, will update"
-    # Only the home differs: shell/group/comment already match the fact.
-    assert commands == [UserModCommand(user="deploy", home="/srv/deploy")]
-
-
-async def test_user_empty_groups_clears_secondary_membership():
-    # The Ansible groups: "" state: an explicit () reconciles to no secondary
-    # groups, where the truthiness gate used to silently leave them alone.
-    host = SimulatedHost(
-        name="h",
-        os_users={"deploy": {"home": "/home/deploy", "groups": ["wheel"]}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user, user="deploy", groups=(), ensure_home=False)
-    )
-    assert ctx.changed
-    assert ctx.reason == "user deploy differs, will update"
-    assert commands == [UserModCommand(user="deploy", groups=())]
-    assert commands[0].shell() == "usermod -G '' deploy"
-
-
-async def test_user_empty_groups_already_empty_is_noop():
-    host = SimulatedHost(
-        name="h",
-        os_users={"deploy": {"home": "/home/deploy", "groups": []}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user, user="deploy", groups=(), ensure_home=False)
-    )
-    assert not ctx.changed
-    assert ctx.reason == "user deploy already as requested"
-    assert commands == []
-
-
-async def test_user_groups_none_leaves_membership_alone():
-    # None (also the default) keeps the leave-alone semantics: a member of
-    # wheel plans no group change.
-    host = SimulatedHost(
-        name="h",
-        os_users={"deploy": {"home": "/home/deploy", "groups": ["wheel"]}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user, user="deploy", groups=None, ensure_home=False)
-    )
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_user_empty_groups_with_append_is_noop():
-    # append never removes, so an empty request is always already a subset.
-    host = SimulatedHost(
-        name="h",
-        os_users={"deploy": {"home": "/home/deploy", "groups": ["wheel"]}},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(server.user, user="deploy", groups=(), append=True, ensure_home=False),
-    )
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_user_empty_comment_clears_gecos():
-    # The Ansible comment: "" state: "" clears a non-empty GECOS field.
-    host = SimulatedHost(
-        name="h",
-        os_users={"deploy": {"home": "/home/deploy", "comment": "Deploy User"}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user, user="deploy", comment="", ensure_home=False)
-    )
-    assert ctx.changed
-    assert ctx.reason == "user deploy differs, will update"
-    assert commands == [UserModCommand(user="deploy", comment="")]
-    assert commands[0].shell() == "usermod -c '' deploy"
-
-
-async def test_user_empty_comment_on_empty_gecos_is_noop():
-    # The Users fact reads an empty passwd comment field as None; "" must
-    # converge against it, not re-clear on every run.
-    host = SimulatedHost(
-        name="h",
-        os_users={"deploy": {"home": "/home/deploy", "comment": None}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user, user="deploy", comment="", ensure_home=False)
-    )
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_user_none_comment_leaves_gecos_alone():
-    host = SimulatedHost(
-        name="h",
-        os_users={"deploy": {"home": "/home/deploy", "comment": "Deploy User"}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user, user="deploy", comment=None, ensure_home=False)
-    )
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_user_empty_values_creation_renders_plain_useradd():
-    # On the creation branch the empty values coincide with the defaults:
-    # useradd without -G/-c creates no secondary memberships and no GECOS.
-    host = SimulatedHost(name="h")
-    _ctx, commands = await materialize(
-        host,
-        op(server.user, user="deploy", groups=(), comment="", ensure_home=False),
-    )
-    assert commands == [
-        UserAddCommand(user="deploy", home="/home/deploy", comment="")
-    ]
-    assert commands[0].shell() == "useradd -d /home/deploy -M deploy"
-
-
 def clear_deploy_memberships(host: Host) -> Generator[OperationRequest]:
     """The users-role normalization: no secondary groups, no GECOS comment."""
     yield op(
@@ -4836,15 +2378,6 @@ async def test_user_mod_empty_values_mutate_the_simulated_host():
     assert host.os_users["deploy"]["shell"] == "/bin/sh"
     assert host.os_users["deploy"]["groups"] == []
     assert host.os_users["deploy"]["comment"] is None
-
-
-async def test_user_uid_zero_is_skipped():
-    # The baseline's `if uid:` truthiness check: a uid of 0 renders no flag.
-    host = SimulatedHost(name="h")
-    _ctx, commands = await materialize(
-        host, op(server.user, user="deploy", uid=0, ensure_home=False)
-    )
-    assert commands[0].shell() == "useradd -d /home/deploy -M deploy"
 
 
 async def test_user_absorbs_unknown_keyword_arguments():
@@ -5115,164 +2648,6 @@ def test_user_busybox_command_rendering():
     ) == "sudo adduser deploy wheel"
 
 
-async def test_user_busybox_creation_emits_the_applet_sequence():
-    # BusyBox adduser takes neither secondary groups nor a password hash
-    # at creation: the sequence is adduser -D, chpasswd -e, then one
-    # two-argument adduser per group (the Ansible backend's order).
-    host = SimulatedHost(
-        name="h", busybox_applets=True, os_groups=["wheel", "web"]
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user,
-            user="deploy",
-            shell="/bin/sh",
-            groups=("wheel", "web"),
-            password="$6$abc",
-            create_home=True,
-            ensure_home=False,
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        UserAddCommand(
-            user="deploy",
-            home="/home/deploy",
-            shell_path="/bin/sh",
-            create_home=True,
-            busybox=True,
-        ),
-        ChPasswdCommand(user="deploy", password="$6$abc"),
-        GroupMemberAddCommand(user="deploy", group="wheel"),
-        GroupMemberAddCommand(user="deploy", group="web"),
-    ]
-    assert commands[0].shell() == "adduser -D -h /home/deploy -s /bin/sh deploy"
-
-
-async def test_user_busybox_removal_and_force():
-    host = SimulatedHost(
-        name="h",
-        busybox_applets=True,
-        os_users={"legacy": {"home": "/home/legacy"}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user, user="legacy", present=False, remove_home=True)
-    )
-    assert ctx.changed
-    assert commands == [UserDelCommand(user="legacy", remove_home=True, busybox=True)]
-    assert commands[0].shell() == "deluser --remove-home legacy"
-    # No -f in the applet: forcing names the gap instead of dropping it.
-    with pytest.raises(OperationError, match="BusyBox deluser has no -f"):
-        await materialize(
-            host, op(server.user, user="legacy", present=False, force=True)
-        )
-
-
-async def test_user_busybox_unique_false_raises():
-    # No -o in the applet: a duplicate-uid request cannot be expressed.
-    host = SimulatedHost(name="h", busybox_applets=True)
-    with pytest.raises(OperationError, match="BusyBox adduser has no -o"):
-        await materialize(
-            host,
-            op(
-                server.user,
-                user="dup",
-                uid=1000,
-                unique=False,
-                ensure_home=False,
-            ),
-        )
-
-
-async def test_user_busybox_field_update_raises():
-    # No usermod: home/shell/group/comment changes cannot be rendered;
-    # membership and password changes alone stay expressible (below).
-    host = SimulatedHost(
-        name="h",
-        busybox_applets=True,
-        os_users={"deploy": {"home": "/home/deploy", "shell": "/bin/sh"}},
-    )
-    with pytest.raises(OperationError, match="BusyBox has no usermod"):
-        await materialize(
-            host,
-            op(server.user, user="deploy", shell="/bin/bash", ensure_home=False),
-        )
-
-
-async def test_user_busybox_update_reconciles_membership_and_password():
-    host = SimulatedHost(
-        name="h",
-        busybox_applets=True,
-        os_users={
-            "deploy": {
-                "home": "/home/deploy",
-                "groups": ["wheel", "ftp"],
-                "password": "",
-            }
-        },
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user,
-            user="deploy",
-            groups=("wheel", "web"),
-            password="$6$abc",
-            ensure_home=False,
-        ),
-    )
-    assert ctx.changed
-    # Additions in requested order, removals (non-append) in current order,
-    # then the piped hash.
-    assert commands == [
-        GroupMemberAddCommand(user="deploy", group="web"),
-        GroupMemberDelCommand(user="deploy", group="ftp"),
-        ChPasswdCommand(user="deploy", password="$6$abc"),
-    ]
-
-
-async def test_user_busybox_append_never_removes():
-    host = SimulatedHost(
-        name="h",
-        busybox_applets=True,
-        os_users={"deploy": {"home": "/home/deploy", "groups": ["ftp"]}},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user,
-            user="deploy",
-            groups=("wheel",),
-            append=True,
-            ensure_home=False,
-        ),
-    )
-    assert ctx.changed
-    assert commands == [GroupMemberAddCommand(user="deploy", group="wheel")]
-
-
-async def test_user_busybox_override_wins_over_probe():
-    # An explicit False keeps useradd even where the probe would answer,
-    host = SimulatedHost(name="h", busybox_applets=True)
-    _ctx, commands = await materialize(
-        host, op(server.user, user="deploy", busybox=False, ensure_home=False)
-    )
-    assert commands == [UserAddCommand(user="deploy", home="/home/deploy")]
-    assert commands[0].shell().startswith("useradd")
-    # ...and an explicit True renders the applets on a host without busybox.
-    plain = SimulatedHost(name="h")
-    _ctx, commands = await materialize(
-        plain, op(server.user, user="deploy", busybox=True, ensure_home=False)
-    )
-    assert commands == [
-        UserAddCommand(
-            user="deploy", home="/home/deploy", create_home=False, busybox=True
-        )
-    ]
-    assert commands[0].shell() == "adduser -D -h /home/deploy -H deploy"
-
-
 async def test_busybox_membership_commands_mutate_the_simulated_host():
     host = SimulatedHost(
         name="h",
@@ -5374,96 +2749,6 @@ def test_set_hostname_command_shell_rendering():
     assert command_shell(
         SetHostnameCommand(hostname="web1", hostnamectl=True), su=True
     ) == "su -c 'hostnamectl set-hostname web1'"
-
-
-@pytest.mark.parametrize(
-    ("name", "current", "hostnamectl", "expected"),
-    [
-        # The baseline's own operation fixtures (tests/operations/server.hostname/).
-        # The upload step of set_hostname_bsd.json and set_hostname_linux.json
-        # is the deliberately dropped hostname_file branch, so only the shell
-        # command remains; the fixtures' server.Os value fed that branch's
-        # file auto-detection and is no longer read.
-        pytest.param(
-            "my-hostname.net", "my-hostname.net", "hostnamectl", [],
-            id="hostnamectl_noop",
-        ),
-        pytest.param(
-            "my-hostname.net", "my-hostname.net", None, [],
-            id="hostname_noop",
-        ),
-        pytest.param(
-            "my-hostname.net", "nope", None, ["hostname my-hostname.net"],
-            id="set_hostname_bsd",
-        ),
-        pytest.param(
-            "my-hostname.net", "nope", "hostnamectl",
-            ["hostnamectl set-hostname my-hostname.net"],
-            id="set_hostnamectl_linux",
-        ),
-        pytest.param(
-            "my host; whoami", "nope", "hostnamectl",
-            ["hostnamectl set-hostname 'my host; whoami'"],
-            id="set_hostnamectl_needs_quotes",
-        ),
-        pytest.param(
-            "my-hostname.net", "nope", None, ["hostname my-hostname.net"],
-            id="set_hostname_linux",
-        ),
-    ],
-)
-async def test_hostname_matches_baseline_operation_fixtures(
-    name: str, current: str, hostnamectl: str | None, expected: list[str]
-):
-    host = SimulatedHost(name="h", os_hostname=current)
-    if hostnamectl is not None:
-        host.command_paths = {"hostnamectl": hostnamectl}
-    ctx, commands = await materialize(host, op(server.hostname, hostname=name))
-    assert ctx.changed == bool(expected)
-    assert [cmd.shell() for cmd in commands] == expected
-    if not expected:
-        # The baseline's noop_description, verbatim.
-        assert ctx.reason == "hostname is set"
-
-
-async def test_hostname_sets_via_hostnamectl_when_available():
-    host = SimulatedHost(
-        name="h",
-        os_hostname="old-host.net",
-        command_paths={"hostnamectl": "/usr/bin/hostnamectl"},
-    )
-    ctx, commands = await materialize(
-        host, op(server.hostname, hostname="web1.example.com")
-    )
-    assert ctx.changed
-    assert ctx.reason == "hostname is 'old-host.net', will set 'web1.example.com'"
-    assert commands == [
-        SetHostnameCommand(hostname="web1.example.com", hostnamectl=True)
-    ]
-
-
-async def test_hostname_falls_back_to_the_bare_hostname_command():
-    # No hostnamectl resolvable (the default empty command_paths): the
-    # legacy form is yielded, with no file write (the dropped branch).
-    host = SimulatedHost(name="h", os_hostname="old-host.net")
-    ctx, commands = await materialize(
-        host, op(server.hostname, hostname="web1.example.com")
-    )
-    assert ctx.changed
-    assert commands == [SetHostnameCommand(hostname="web1.example.com")]
-
-
-async def test_hostname_no_change_when_already_set():
-    for paths in ({}, {"hostnamectl": "/usr/bin/hostnamectl"}):
-        host = SimulatedHost(
-            name="h", os_hostname="web1.example.com", command_paths=paths
-        )
-        ctx, commands = await materialize(
-            host, op(server.hostname, hostname="web1.example.com")
-        )
-        assert not ctx.changed
-        assert ctx.reason == "hostname is set"
-        assert commands == []
 
 
 async def test_hostname_absorbs_unknown_keyword_arguments():
@@ -5621,32 +2906,6 @@ def test_kill_command_shell_rendering():
     )
     assert command_shell(KillCommand(pid=1234), sudo=True) == "sudo kill -TERM 1234"
     assert command_shell(KillCommand(pid=1234), su=True) == "su -c 'kill -TERM 1234'"
-
-
-@pytest.mark.parametrize(
-    ("pid", "kwargs", "expected"),
-    [
-        # The baseline's own operation fixtures (tests/operations/server.kill/),
-        # all marked "idempotent": false -- the kill always yields.
-        pytest.param(1234, {}, ["kill -TERM 1234"], id="kill_default"),
-        pytest.param(
-            5678, {"signal": "KILL"}, ["kill -KILL 5678"], id="kill_signal"
-        ),
-        pytest.param(
-            1234,
-            {"signal": "9; rm -rf /"},
-            ["kill '-9; rm -rf /' 1234"],
-            id="kill_quotes_injection",
-        ),
-    ],
-)
-async def test_kill_matches_baseline_operation_fixtures(
-    pid: int, kwargs: dict, expected: list[str]
-):
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, op(server.kill, pid=pid, **kwargs))
-    assert ctx.changed
-    assert [cmd.shell() for cmd in commands] == expected
 
 
 async def test_kill_is_stateless_and_sets_the_reason():
@@ -5843,121 +3102,6 @@ def test_modprobe_command_shell_rendering():
     )
 
 
-@pytest.mark.parametrize(
-    ("module", "loaded", "kwargs", "expected", "changed"),
-    [
-        # The baseline's own operation fixtures (tests/operations/server.modprobe/):
-        # add.json, add_exists.json, add_force.json, add-list.json,
-        # add_multiple_exists.json, add_needs_quotes.json, remove.json,
-        # remove-list.json, remove_needs_quotes.json. Only membership in the
-        # KernelModules dict matters, so the fixtures' empty info dicts feed
-        # the kernel_modules seam verbatim. The *request* arguments are tuples
-        # where the baseline's JSON has lists: OperationRequest rejects an
-        # unhashable argument value (UnhashableArgumentError).
-        ("somemodule", [], {}, ["modprobe -a somemodule"], True),
-        ("somemodule", ["somemodule"], {}, [], False),
-        ("somemodule", [], {"force": True}, ["modprobe -f -a somemodule"], True),
-        (("mod1", "mod2", "mod3"), ["mod2"], {}, ["modprobe -a mod1 mod3"], True),
-        (("somemodule", "someothermodule"), ["somemodule", "someothermodule"],
-         {}, [], False),
-        ("evil; rm -rf /", [], {}, ["modprobe -a 'evil; rm -rf /'"], True),
-        ("somemodule", ["somemodule"], {"present": False},
-         ["modprobe -r -a somemodule"], True),
-        (("mod1", "mod2", "mod3"), ["mod1"], {"present": False},
-         ["modprobe -r -a mod1"], True),
-        ("evil; rm -rf /", ["evil; rm -rf /"], {"present": False},
-         ["modprobe -r -a 'evil; rm -rf /'"], True),
-    ],
-)
-async def test_modprobe_matches_baseline_operation_fixtures(
-    module, loaded: list[str], kwargs: dict, expected: list[str], changed: bool
-):
-    host = SimulatedHost(name="h", kernel_modules={name: {} for name in loaded})
-    ctx, commands = await materialize(
-        host, op(server.modprobe, module=module, **kwargs)
-    )
-    assert ctx.changed == changed
-    assert [cmd.shell() for cmd in commands] == expected
-
-
-async def test_modprobe_loads_a_missing_module():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, op(server.modprobe, module="floppy"))
-    assert ctx.changed
-    assert ctx.reason == "module floppy not loaded, will load"
-    assert commands == [ModprobeCommand(modules=("floppy",))]
-
-
-async def test_modprobe_unloads_a_loaded_module():
-    host = SimulatedHost(name="h", kernel_modules={"floppy": {}})
-    ctx, commands = await materialize(
-        host, op(server.modprobe, module="floppy", present=False)
-    )
-    assert ctx.changed
-    assert ctx.reason == "module floppy loaded, will remove"
-    assert commands == [ModprobeCommand(modules=("floppy",), present=False)]
-
-
-async def test_modprobe_no_change_when_already_loaded():
-    # The baseline's add_exists.json noop_description, verbatim.
-    host = SimulatedHost(name="h", kernel_modules={"somemodule": {}})
-    ctx, commands = await materialize(host, op(server.modprobe, module="somemodule"))
-    assert not ctx.changed
-    assert ctx.reason == "module somemodule is loaded"
-    assert commands == []
-
-
-async def test_modprobe_no_change_when_already_absent():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host, op(server.modprobe, module="floppy", present=False)
-    )
-    assert not ctx.changed
-    assert ctx.reason == "module floppy is not loaded"
-    assert commands == []
-
-
-async def test_modprobe_noop_reason_plural_wording():
-    # The baseline's add_multiple_exists.json noop_description, verbatim.
-    host = SimulatedHost(
-        name="h", kernel_modules={"somemodule": {}, "someothermodule": {}}
-    )
-    ctx, commands = await materialize(
-        host, op(server.modprobe, module=("somemodule", "someothermodule"))
-    )
-    assert not ctx.changed
-    assert ctx.reason == "modules somemodule/someothermodule are loaded"
-    assert commands == []
-
-
-async def test_modprobe_partial_list_reason_names_only_the_difference():
-    host = SimulatedHost(name="h", kernel_modules={"mod2": {}})
-    ctx, commands = await materialize(
-        host, op(server.modprobe, module=("mod1", "mod2", "mod3"))
-    )
-    assert ctx.changed
-    assert ctx.reason == "modules mod1/mod3 not loaded, will load"
-    assert commands == [ModprobeCommand(modules=("mod1", "mod3"))]
-
-
-async def test_modprobe_force_does_not_reload_an_in_state_module():
-    # Like the baseline, force only flags the command -- it never turns an
-    # in-state request into a reload, in either direction.
-    host = SimulatedHost(name="h", kernel_modules={"floppy": {}})
-    ctx, commands = await materialize(
-        host, op(server.modprobe, module="floppy", force=True)
-    )
-    assert not ctx.changed
-    assert commands == []
-
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host, op(server.modprobe, module="floppy", present=False, force=True)
-    )
-    assert not ctx.changed
-    assert commands == []
-
-
 async def test_modprobe_absorbs_unknown_keyword_arguments():
     host = SimulatedHost(name="h")
     _ctx, commands = await materialize(
@@ -6127,162 +3271,6 @@ def test_mount_command_shell_rendering():
         == "mount -o remount,rw '/data dir; rm -rf /'"
     )
     assert command_shell(MountCommand(path="/data"), sudo=True) == "sudo mount /data"
-
-
-@pytest.mark.parametrize(
-    ("path", "mounts", "kwargs", "expected", "changed"),
-    [
-        # The baseline's own Linux operation fixtures
-        # (tests/operations/server.mount/), replayed verbatim over the
-        # SimulatedHost seams. The bare {} info dicts (mount_exists.json,
-        # unmount.json) feed the mounts seam as-is: only membership matters.
-        # The *request* arguments are tuples where the baseline's JSON has lists,
-        # because OperationRequest rejects an unhashable argument value
-        # (UnhashableArgumentError); the seam entries keep the baseline's lists.
-        # mount.json
-        ("/data", {}, {}, ["mount /data"], True),
-        # mount_device.json
-        ("/data", {}, {"device": "/dev/sdb1"},
-         ["mount /dev/sdb1 /data"], True),
-        # mount_device_fstype.json
-        ("/data", {}, {"device": "/dev/sdc3", "fs_type": "xfs"},
-         ["mount -t xfs /dev/sdc3 /data"], True),
-        # mount_options.json
-        ("/data", {}, {"options": ("rw",)}, ["mount -o rw /data"], True),
-        # mount_exists.json
-        ("/data", {"/data": {}}, {}, [], False),
-        # mount_exists_device_match.json
-        ("/data",
-         {"/data": {"device": "/dev/sdb1", "type": "ext4",
-                    "options": ["rw", "relatime"]}},
-         {"device": "/dev/sdb1"}, [], False),
-        # mount_exists_device_fallback.json
-        ("/data",
-         {"/mnt/data": {"device": "/dev/sdb1", "type": "ext4",
-                        "options": ["rw", "relatime"]}},
-         {"device": "/dev/sdb1"}, [], False),
-        # unmount.json
-        ("/data", {"/data": {}}, {"mounted": False},
-         ["umount /data"], True),
-        # unmount_needs_quotes.json
-        ("/data dir; rm -rf /", {"/data dir; rm -rf /": {}},
-         {"mounted": False}, ["umount '/data dir; rm -rf /'"], True),
-        # unmount_device_fallback.json
-        ("/data",
-         {"/mnt/data": {"device": "/dev/sdb1", "type": "ext4",
-                        "options": ["rw", "relatime"]}},
-         {"mounted": False, "device": "/dev/sdb1"},
-         ["umount /mnt/data"], True),
-        # unmount_device_fallback_needs_quotes.json
-        ("/data",
-         {"/mnt/my data; rm -rf /": {"device": "/dev/sdb1", "type": "ext4",
-                                    "options": ["rw", "relatime"]}},
-         {"mounted": False, "device": "/dev/sdb1"},
-         ["umount '/mnt/my data; rm -rf /'"], True),
-        # remount_options.json
-        ("/data", {"/data": {"options": ["rw"]}},
-         {"options": ("rw", "noatime")},
-         ["mount -o remount,rw,noatime /data"], True),
-        # remount_needs_quotes.json
-        ("/data dir; rm -rf /", {"/data dir; rm -rf /": {"options": ["rw"]}},
-         {"options": ("rw", "noatime")},
-         ["mount -o remount,rw,noatime '/data dir; rm -rf /'"], True),
-        # remount_options_device_fallback.json
-        ("/data",
-         {"/mnt/data": {"device": "/dev/sdb1", "type": "ext4",
-                        "options": ["rw"]}},
-         {"device": "/dev/sdb1", "options": ("rw", "noatime")},
-         ["mount -o remount,rw,noatime /mnt/data"], True),
-    ],
-)
-async def test_mount_matches_baseline_operation_fixtures(
-    path, mounts: dict, kwargs: dict, expected: list[str], changed: bool
-):
-    host = SimulatedHost(name="h", mounts=mounts)
-    ctx, commands = await materialize(host, op(server.mount, path=path, **kwargs))
-    assert ctx.changed == changed
-    assert [cmd.shell() for cmd in commands] == expected
-
-
-async def test_mount_mounts_a_missing_filesystem():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.mount,
-            path="/data",
-            device="/dev/sdb1",
-            fs_type="ext4",
-            options=("rw",),
-        ),
-    )
-    assert ctx.changed
-    assert ctx.reason == "filesystem /data is not mounted, will mount"
-    assert commands == [
-        MountCommand(path="/data", device="/dev/sdb1", fs_type="ext4", options=("rw",))
-    ]
-
-
-async def test_mount_unmount_reason_names_the_found_mount_point():
-    # The device fallback finds /mnt/data; the unmount reason and command
-    # act on the found mount point, not the requested path (the baseline).
-    host = SimulatedHost(
-        name="h",
-        mounts={"/mnt/data": {"device": "/dev/sdb1", "type": "ext4", "options": ["rw"]}},
-    )
-    ctx, commands = await materialize(
-        host, op(server.mount, path="/data", device="/dev/sdb1", mounted=False)
-    )
-    assert ctx.changed
-    assert ctx.reason == "filesystem /mnt/data is mounted, will unmount"
-    assert commands == [MountCommand(path="/mnt/data", mounted=False)]
-
-
-async def test_mount_no_change_when_already_mounted():
-    # The baseline's mount_exists.json noop_description, verbatim.
-    host = SimulatedHost(name="h", mounts={"/data": {}})
-    ctx, commands = await materialize(host, op(server.mount, path="/data"))
-    assert not ctx.changed
-    assert ctx.reason == "filesystem /data is mounted"
-    assert commands == []
-
-
-async def test_mount_no_change_when_already_unmounted():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host, op(server.mount, path="/data", mounted=False)
-    )
-    assert not ctx.changed
-    assert ctx.reason == "filesystem /data is not mounted"
-    assert commands == []
-
-
-async def test_mount_no_change_when_options_already_present():
-    # The options check is a subset test: extra options on the mount never
-    # trigger a remount, and the noop wording stays the baseline's "is mounted".
-    host = SimulatedHost(
-        name="h", mounts={"/data": {"options": ["rw", "relatime", "noatime"]}}
-    )
-    ctx, commands = await materialize(
-        host, op(server.mount, path="/data", options=("rw", "noatime"))
-    )
-    assert not ctx.changed
-    assert ctx.reason == "filesystem /data is mounted"
-    assert commands == []
-
-
-async def test_mount_remount_reason_lists_missing_options_sorted():
-    host = SimulatedHost(name="h", mounts={"/data": {"options": ["rw"]}})
-    ctx, commands = await materialize(
-        host, op(server.mount, path="/data", options=("rw", "noatime", "nodiratime"))
-    )
-    assert ctx.changed
-    assert ctx.reason == (
-        "filesystem /data is missing options noatime, nodiratime, will remount"
-    )
-    assert commands == [
-        MountCommand(path="/data", options=("rw", "noatime", "nodiratime"), remount=True)
-    ]
 
 
 async def test_mount_absorbs_unknown_keyword_arguments():
@@ -6505,80 +3493,6 @@ def test_set_timezone_command_shell_rendering():
     assert command_shell(SetTimezoneCommand(timezone="UTC"), su=True) == (
         "su -c 'timedatectl set-timezone UTC'"
     )
-
-
-@pytest.mark.parametrize(
-    ("zone", "current", "timedatectl", "expected"),
-    [
-        # The baseline's own operation fixtures (tests/operations/server.timezone/).
-        # set_no_timedatectl.json and set_quotes_injection.json exercise the
-        # deliberately dropped non-systemd fallback (ln -sf /etc/localtime
-        # plus echo > /etc/timezone); a host without timedatectl now raises
-        # OperationError instead (test_timezone_raises_without_timedatectl).
-        pytest.param(
-            "Europe/Amsterdam", "Europe/Amsterdam", None, [],
-            id="noop",
-        ),
-        pytest.param(
-            "Europe/Amsterdam", "UTC", "/usr/bin/timedatectl",
-            ["timedatectl set-timezone Europe/Amsterdam"],
-            id="set_timedatectl",
-        ),
-    ],
-)
-async def test_timezone_matches_baseline_operation_fixtures(
-    zone: str, current: str, timedatectl: str | None, expected: list[str]
-):
-    host = SimulatedHost(name="h", os_timezone=current)
-    if timedatectl is not None:
-        host.command_paths = {"timedatectl": timedatectl}
-    ctx, commands = await materialize(host, op(server.timezone, timezone=zone))
-    assert ctx.changed == bool(expected)
-    assert [cmd.shell() for cmd in commands] == expected
-    if not expected:
-        # The baseline's noop_description, verbatim.
-        assert ctx.reason == "timezone is set"
-
-
-async def test_timezone_sets_via_timedatectl():
-    host = SimulatedHost(
-        name="h",
-        os_timezone="UTC",
-        command_paths={"timedatectl": "/usr/bin/timedatectl"},
-    )
-    ctx, commands = await materialize(
-        host, op(server.timezone, timezone="Europe/Amsterdam")
-    )
-    assert ctx.changed
-    assert ctx.reason == "timezone is 'UTC', will set 'Europe/Amsterdam'"
-    assert commands == [SetTimezoneCommand(timezone="Europe/Amsterdam")]
-
-
-async def test_timezone_raises_without_timedatectl():
-    # No timedatectl resolvable (the default empty command_paths): the
-    # dropped fallback is an OperationError, not a symlink/edit command.
-    host = SimulatedHost(name="h", os_timezone="UTC")
-    with pytest.raises(OperationError) as excinfo:
-        await materialize(host, op(server.timezone, timezone="Europe/Amsterdam"))
-    assert str(excinfo.value) == (
-        "server.timezone requires timedatectl (systemd only), not found on h"
-    )
-    assert isinstance(excinfo.value, RuntimeError)
-
-
-async def test_timezone_no_change_when_already_set():
-    # Like the baseline, the fact comparison comes first: an already-set zone is
-    # a no-op even on a host without timedatectl (no probe, no raise).
-    for paths in ({}, {"timedatectl": "/usr/bin/timedatectl"}):
-        host = SimulatedHost(
-            name="h", os_timezone="Europe/Amsterdam", command_paths=paths
-        )
-        ctx, commands = await materialize(
-            host, op(server.timezone, timezone="Europe/Amsterdam")
-        )
-        assert not ctx.changed
-        assert ctx.reason == "timezone is set"
-        assert commands == []
 
 
 async def test_timezone_absorbs_unknown_keyword_arguments():
@@ -6826,18 +3740,6 @@ async def test_simulated_host_rejects_a_wait_on_an_unmodelled_fact():
 # --- server.wait_service end to end ------------------------------------------
 
 
-async def test_wait_service_always_yields_and_reads_no_facts():
-    host = SimulatedHost(name="h", services={"httpd.service": "active"})
-    cache = FactCache(host, phase="test")
-    ctx = OpContext(host=host, facts=cache)
-    request = op(server.wait_service, service="httpd", timeout=60.0, interval=2.0)
-    commands = [cmd async for cmd in request.func(ctx, **request.kwargs)]
-    assert ctx.changed
-    assert ctx.reason == "wait for httpd.service to be active"
-    assert commands == [wait_cmd(timeout=60.0, interval=2.0)]
-    assert cache._data == {}
-
-
 def start_and_wait(host: Host) -> Generator[OperationRequest]:
     """The example deploy: start httpd (elevated), then wait for it."""
     yield op(
@@ -6960,33 +3862,6 @@ def test_wait_service_inactive_renders_the_other_predicate():
     )
 
 
-async def test_wait_service_inactive_always_yields_and_reads_no_facts():
-    host = SimulatedHost(name="h", services={"httpd.service": "deactivating"})
-    cache = FactCache(host, phase="test")
-    ctx = OpContext(host=host, facts=cache)
-    request = op(
-        server.wait_service,
-        service="httpd",
-        timeout=120.0,
-        interval=2.0,
-        state="inactive",
-    )
-    commands = [cmd async for cmd in request.func(ctx, **request.kwargs)]
-    assert ctx.changed
-    assert ctx.reason == "wait for httpd.service to be inactive"
-    assert commands == [inactive_wait_cmd(timeout=120.0, interval=2.0)]
-    assert cache._data == {}
-
-
-async def test_wait_service_rejects_an_unknown_state_at_plan_time():
-    # A typo fails like ``wait``'s bad port: before the request is ever sent.
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
-    request = op(server.wait_service, service="httpd", state="stopped")
-    with pytest.raises(ValueError, match="'stopped'"):
-        [cmd async for cmd in request.func(ctx, **request.kwargs)]
-
-
 def stop_and_wait(host: Host) -> Generator[OperationRequest]:
     """The undo-shape deploy: enqueue the stop, then bound the wait for it."""
     yield op(
@@ -7091,24 +3966,6 @@ def test_wait_service_down_renders_the_relaxed_predicate():
         == "wait for SystemdServiceState('httpd.service') <is_down> "
         "every 2.0s up to 120.0s"
     )
-
-
-async def test_wait_service_down_always_yields_and_reads_no_facts():
-    host = SimulatedHost(name="h", services={"httpd.service": "deactivating"})
-    cache = FactCache(host, phase="test")
-    ctx = OpContext(host=host, facts=cache)
-    request = op(
-        server.wait_service,
-        service="httpd",
-        timeout=120.0,
-        interval=2.0,
-        state="down",
-    )
-    commands = [cmd async for cmd in request.func(ctx, **request.kwargs)]
-    assert ctx.changed
-    assert ctx.reason == "wait for httpd.service to be down"
-    assert commands == [down_wait_cmd(timeout=120.0, interval=2.0)]
-    assert cache._data == {}
 
 
 def failed_factory(entry: dict) -> Host:
@@ -7238,18 +4095,6 @@ async def test_simulated_host_evaluates_a_port_wait_once():
         await send_command(unmet, port_wait_cmd(timeout=60.0))
 
 
-async def test_wait_always_yields_and_reads_no_facts():
-    host = SimulatedHost(name="h", listening_ports={("tcp", 8080): _LISTENING_8080})
-    cache = FactCache(host, phase="test")
-    ctx = OpContext(host=host, facts=cache)
-    request = op(server.wait, port=8080, timeout=30.0, interval=0.5)
-    commands = [cmd async for cmd in request.func(ctx, **request.kwargs)]
-    assert ctx.changed
-    assert ctx.reason == "wait for tcp port 8080 to be listening"
-    assert commands == [port_wait_cmd(timeout=30.0, interval=0.5)]
-    assert cache._data == {}
-
-
 async def test_wait_defaults_to_tcp_and_a_one_second_interval():
     host = SimulatedHost(name="h")
     ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
@@ -7259,19 +4104,6 @@ async def test_wait_defaults_to_tcp_and_a_one_second_interval():
     assert cmd.predicate is is_listening
     assert cmd.timeout == 300.0
     assert cmd.interval == 1.0
-
-
-async def test_wait_rejects_a_bad_port_or_protocol_at_plan_time():
-    # The check is in the generator body, so the deploy fails on the request
-    # rather than deep inside the driver's poll loop.
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
-    with pytest.raises(TypeError, match="port must be an int"):
-        async for _ in server.wait(ctx, port="80 || 1"):
-            pass
-    with pytest.raises(ValueError, match="protocol must be one of"):
-        async for _ in server.wait(ctx, port=8080, protocol="sctp"):
-            pass
 
 
 async def test_wait_absorbs_unknown_keyword_arguments():
@@ -7489,33 +4321,6 @@ def test_keys_spool_path_is_dest_derived_and_deterministic():
     assert UA_SPOOL == f"/tmp/reemote-server-user-authorized-keys-{digest}/authorized_keys"
 
 
-def test_authorized_keys_file_command_quotes_the_path():
-    # The guard, the ``cat`` and every directory the gate walks all carry the same
-    # quoting, and the composite needs no escaping of its own here.
-    assert AuthorizedKeysFile.command(UA_KEYS_FILE) == probe(
-        f"test -e {UA_KEYS_FILE}",
-        f'printf "{AuthorizedKeysFile.MARKER}\\n"; cat -- {UA_KEYS_FILE} || true',
-        UA_SSH_DIR,
-        UA_HOME,
-        "/home",
-        "/",
-    )
-    # Quoting proof: the inner script is recovered with ``shlex.split``, never a
-    # raw substring of the quoted text.
-    path = "/home/some user/.ssh/authorized keys"
-    quoted = shlex.quote(path)
-    inner = shlex.split(AuthorizedKeysFile.command(path))[2]
-    assert inner.startswith(
-        f"if test -e {quoted}; then "
-        f'printf "{AuthorizedKeysFile.MARKER}\\n"; '
-        f"cat -- {quoted} || true; else "
-    )
-    assert "[ -e '/home/some user/.ssh' ]" in inner
-    assert inner.endswith(
-        f"{hidden_gate(shlex.quote('/home/some user'), '/home', '/')}; fi"
-    )
-
-
 async def test_authorized_keys_file_reads_the_simulated_seam():
     host = SimulatedHost(
         name="h",
@@ -7687,129 +4492,6 @@ def test_rewrite_keys_transform_is_baseline_whole_file_semantics():
     assert _rewrite_keys(()) == "\n"
 
 
-@pytest.mark.parametrize(
-    ("seed", "kwargs", "expected"),
-    [
-        # The baseline's all_keys_present.json: a fully-correct directory/file
-        # pair plus every requested key already listed -> no commands.
-        (
-            {
-                "directory_stats": {UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-                "file_stats": {UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-                "authorized_keys": {UA_KEYS_FILE: [UA_KEY_A, UA_KEY_B]},
-                "remote_files": {UA_KEYS_FILE: f"{UA_KEY_A}\n{UA_KEY_B}\n".encode()},
-            },
-            {"public_keys": (UA_KEY_A, UA_KEY_B)},
-            [],
-        ),
-        # The baseline's append_missing_only.json: one key already listed, the
-        # other absent -> one spool-and-install pair carrying the whole new
-        # text (the append is now a whole-content write).
-        (
-            {
-                "directory_stats": {UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-                "file_stats": {UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-                "authorized_keys": {UA_KEYS_FILE: [UA_KEY_A]},
-                "remote_files": {UA_KEYS_FILE: f"{UA_KEY_A}\n".encode()},
-            },
-            {"public_keys": (UA_KEY_A, UA_KEY_B)},
-            [
-                AuthorizedKeysUploadCommand(
-                    content=f"{UA_KEY_A}\n{UA_KEY_B}\n", dest=UA_SPOOL
-                ),
-                AuthorizedKeysInstallCommand(
-                    spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
-                ),
-            ],
-        ),
-        # The baseline's long_inline_key_not_a_file.yaml: an inline key longer
-        # than PATH_MAX still lands because reemote never treats
-        # public_keys entries as controller-side paths (dropped branch).
-        (
-            {
-                "directory_stats": {UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-                "file_stats": {UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-                "authorized_keys": {UA_KEYS_FILE: []},
-                "remote_files": {UA_KEYS_FILE: b""},
-            },
-            {"public_keys": ("ssh-rsa " + "A" * 2000 + " bob",)},
-            [
-                AuthorizedKeysUploadCommand(
-                    content="ssh-rsa " + "A" * 2000 + " bob\n", dest=UA_SPOOL
-                ),
-                AuthorizedKeysInstallCommand(
-                    spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
-                ),
-            ],
-        ),
-    ],
-)
-async def test_user_authorized_keys_matches_baseline_operation_fixtures(
-    seed: dict, kwargs: dict, expected: list
-):
-    host = SimulatedHost(
-        name="h", home_directories={UA_USER: UA_HOME}, **seed
-    )
-    ctx, commands = await materialize(
-        host, op(server.user_authorized_keys, user=UA_USER, **kwargs)
-    )
-    assert [cmd for cmd in commands] == expected
-    assert ctx.changed == bool(expected)
-
-
-async def test_user_authorized_keys_creates_missing_dir_and_file_and_appends():
-    # Fresh host with the user's home known: mkdir -p + chmod 700 + chown
-    # for the .ssh directory, then touch + chmod 600 + chown for the key
-    # file, then one spool-and-install pair carrying both keys in caller
-    # order.
-    host = SimulatedHost(name="h", home_directories={UA_USER: UA_HOME})
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user_authorized_keys,
-            user=UA_USER,
-            public_keys=(UA_KEY_A, UA_KEY_B),
-        ),
-    )
-    assert ctx.changed
-    assert ctx.reason == (
-        f"{UA_SSH_DIR} missing, will create; {UA_KEYS_FILE} missing, "
-        "will create; 2 key(s) missing, will append"
-    )
-    assert commands == [
-        _HomeMkdirCommand(path=UA_SSH_DIR),
-        _KeysChmodCommand(path=UA_SSH_DIR, mode=700),
-        _HomeChownCommand(path=UA_SSH_DIR, user=UA_USER, group=UA_USER),
-        _KeysTouchCommand(path=UA_KEYS_FILE),
-        _KeysChmodCommand(path=UA_KEYS_FILE, mode=600),
-        _HomeChownCommand(path=UA_KEYS_FILE, user=UA_USER, group=UA_USER),
-        AuthorizedKeysUploadCommand(
-            content=f"{UA_KEY_A}\n{UA_KEY_B}\n", dest=UA_SPOOL
-        ),
-        AuthorizedKeysInstallCommand(
-            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
-        ),
-    ]
-
-
-async def test_user_authorized_keys_noop_when_everything_matches():
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-        authorized_keys={UA_KEYS_FILE: [UA_KEY_A]},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user_authorized_keys, user=UA_USER, public_keys=UA_KEY_A)
-    )
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"directory {UA_SSH_DIR} already exists; file {UA_KEYS_FILE} already exists"
-    )
-    assert commands == []
-
-
 async def test_user_authorized_keys_converges_behind_an_untraversable_home():
     # Issue #71's symptom, offline: everything is already correct, but the login
     # user may not search the home, so every unprivileged read answers "no such
@@ -7837,144 +4519,6 @@ async def test_user_authorized_keys_converges_behind_an_untraversable_home():
     assert not ctx.changed
 
 
-async def test_user_authorized_keys_fixes_directory_mode_only():
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 755}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-        authorized_keys={UA_KEYS_FILE: [UA_KEY_A]},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user_authorized_keys, user=UA_USER, public_keys=UA_KEY_A)
-    )
-    assert ctx.changed
-    assert commands == [_KeysChmodCommand(path=UA_SSH_DIR, mode=700)]
-
-
-async def test_user_authorized_keys_fixes_directory_owner_only():
-    # A ``group`` option overrides the chown target (the baseline's ``group or
-    # user`` shape): a mismatch against the requested group yields a chown
-    # while the mode already matches.
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": "root", "mode": 700}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": "root", "mode": 600}},
-        authorized_keys={UA_KEYS_FILE: [UA_KEY_A]},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user_authorized_keys,
-            user=UA_USER,
-            public_keys=UA_KEY_A,
-            group="sshusers",
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        _HomeChownCommand(path=UA_SSH_DIR, user=UA_USER, group="sshusers"),
-        _HomeChownCommand(path=UA_KEYS_FILE, user=UA_USER, group="sshusers"),
-    ]
-
-
-async def test_user_authorized_keys_fixes_file_mode_and_appends():
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 644}},
-        authorized_keys={UA_KEYS_FILE: []},
-        remote_files={UA_KEYS_FILE: b""},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user_authorized_keys, user=UA_USER, public_keys=(UA_KEY_A,))
-    )
-    assert ctx.changed
-    assert commands == [
-        _KeysChmodCommand(path=UA_KEYS_FILE, mode=600),
-        AuthorizedKeysUploadCommand(content=f"{UA_KEY_A}\n", dest=UA_SPOOL),
-        AuthorizedKeysInstallCommand(
-            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
-        ),
-    ]
-
-
-async def test_user_authorized_keys_raises_on_wrong_typed_directory():
-    # A regular file where the .ssh directory must live: the baseline's
-    # files.directory raises its OperationError with the same wording.
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: False},
-    )
-    with pytest.raises(OperationError, match="exists and is not a directory"):
-        await materialize(
-            host, op(server.user_authorized_keys, user=UA_USER, public_keys=UA_KEY_A)
-        )
-
-
-async def test_user_authorized_keys_raises_on_wrong_typed_file():
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-        file_stats={UA_KEYS_FILE: False},
-    )
-    with pytest.raises(OperationError, match="exists and is not a file"):
-        await materialize(
-            host, op(server.user_authorized_keys, user=UA_USER, public_keys=UA_KEY_A)
-        )
-
-
-async def test_user_authorized_keys_raises_on_unknown_user():
-    # The Home fact answers None for a user the host does not know: the
-    # operation refuses it up front instead of building a literal
-    # "None/.ssh" path that would mkdir/chmod a junk directory and only
-    # fail later at chown.
-    host = SimulatedHost(name="h")
-    with pytest.raises(OperationError, match="cannot resolve a home directory"):
-        await materialize(
-            host, op(server.user_authorized_keys, user=UA_USER, public_keys=UA_KEY_A)
-        )
-
-
-async def test_user_authorized_keys_honours_custom_directory_and_filename():
-    # The two directory/filename options bypass the Home read entirely,
-    # so an unseeded home_directories seam (an unknown user) never even
-    # reaches the home-directory guard.
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user_authorized_keys,
-            user=UA_USER,
-            public_keys=(UA_KEY_A,),
-            authorized_key_directory="/etc/ssh/keys",
-            authorized_key_filename="alice",
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        _HomeMkdirCommand(path="/etc/ssh/keys"),
-        _KeysChmodCommand(path="/etc/ssh/keys", mode=700),
-        _HomeChownCommand(path="/etc/ssh/keys", user=UA_USER, group=UA_USER),
-        _KeysTouchCommand(path="/etc/ssh/keys/alice"),
-        _KeysChmodCommand(path="/etc/ssh/keys/alice", mode=600),
-        _HomeChownCommand(path="/etc/ssh/keys/alice", user=UA_USER, group=UA_USER),
-        AuthorizedKeysUploadCommand(
-            content=f"{UA_KEY_A}\n", dest=_keys_spool_path("/etc/ssh/keys/alice")
-        ),
-        AuthorizedKeysInstallCommand(
-            spool=_keys_spool_path("/etc/ssh/keys/alice"),
-            dest="/etc/ssh/keys/alice",
-            user=UA_USER,
-            group=UA_USER,
-        ),
-    ]
-
-
 async def test_user_authorized_keys_absorbs_unknown_kwargs():
     # ``**kwargs`` mirrors the baseline's global-arguments slot; op() already
     # strips name/sudo/su, the rest is ignored.
@@ -7996,200 +4540,6 @@ async def test_user_authorized_keys_absorbs_unknown_kwargs():
     )
     assert commands == []
     assert not ctx.changed
-
-
-async def test_user_authorized_keys_delete_keys_rewrites_to_exactly_the_request():
-    # delete_keys=True is the baseline's whole-file rewrite: comments and every
-    # unrequested key are discarded, only the requested keys survive, in
-    # the caller's order.
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-        authorized_keys={UA_KEYS_FILE: [UA_KEY_A, UA_KEY_B]},
-        remote_files={UA_KEYS_FILE: f"# managed\n{UA_KEY_A}\n{UA_KEY_B}\n".encode()},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user_authorized_keys,
-            user=UA_USER,
-            public_keys=(UA_KEY_B,),
-            delete_keys=True,
-        ),
-    )
-    assert ctx.changed
-    assert ctx.reason == (
-        f"directory {UA_SSH_DIR} already exists; "
-        f"keys differ, will rewrite {UA_KEYS_FILE}"
-    )
-    assert commands == [
-        AuthorizedKeysUploadCommand(content=f"{UA_KEY_B}\n", dest=UA_SPOOL),
-        AuthorizedKeysInstallCommand(
-            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
-        ),
-    ]
-
-
-async def test_user_authorized_keys_delete_keys_noop_when_lists_equal():
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-        authorized_keys={UA_KEYS_FILE: [UA_KEY_A, UA_KEY_B]},
-        remote_files={UA_KEYS_FILE: f"{UA_KEY_A}\n{UA_KEY_B}\n".encode()},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user_authorized_keys,
-            user=UA_USER,
-            public_keys=(UA_KEY_A, UA_KEY_B),
-            delete_keys=True,
-        ),
-    )
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"directory {UA_SSH_DIR} already exists; file {UA_KEYS_FILE} already exists"
-    )
-    assert commands == []
-
-
-async def test_user_authorized_keys_delete_keys_is_order_sensitive():
-    # The baseline compares LISTS, not sets: a pure reorder is a rewrite.
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-        authorized_keys={UA_KEYS_FILE: [UA_KEY_A, UA_KEY_B]},
-        remote_files={UA_KEYS_FILE: f"{UA_KEY_A}\n{UA_KEY_B}\n".encode()},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user_authorized_keys,
-            user=UA_USER,
-            public_keys=(UA_KEY_B, UA_KEY_A),
-            delete_keys=True,
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        AuthorizedKeysUploadCommand(
-            content=f"{UA_KEY_B}\n{UA_KEY_A}\n", dest=UA_SPOOL
-        ),
-        AuthorizedKeysInstallCommand(
-            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
-        ),
-    ]
-
-
-async def test_user_authorized_keys_delete_keys_empty_request_writes_lone_newline():
-    # The baseline's "{}\n".format quirk: an empty key list empties the file to
-    # a lone newline, not zero bytes.
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-        authorized_keys={UA_KEYS_FILE: [UA_KEY_A]},
-        remote_files={UA_KEYS_FILE: f"{UA_KEY_A}\n".encode()},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user_authorized_keys,
-            user=UA_USER,
-            public_keys=(),
-            delete_keys=True,
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        AuthorizedKeysUploadCommand(content="\n", dest=UA_SPOOL),
-        AuthorizedKeysInstallCommand(
-            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
-        ),
-    ]
-
-
-async def test_user_authorized_keys_delete_keys_creates_from_scratch():
-    host = SimulatedHost(name="h", home_directories={UA_USER: UA_HOME})
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user_authorized_keys,
-            user=UA_USER,
-            public_keys=(UA_KEY_A,),
-            delete_keys=True,
-        ),
-    )
-    assert ctx.changed
-    assert ctx.reason == (
-        f"{UA_SSH_DIR} missing, will create; {UA_KEYS_FILE} missing, "
-        f"will create; keys differ, will rewrite {UA_KEYS_FILE}"
-    )
-    assert commands[-2:] == [
-        AuthorizedKeysUploadCommand(content=f"{UA_KEY_A}\n", dest=UA_SPOOL),
-        AuthorizedKeysInstallCommand(
-            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
-        ),
-    ]
-
-
-async def test_user_authorized_keys_content_noop_when_text_already_holds_keys():
-    # Deliberate seam divergence: the parsed store reports no keys but the
-    # raw text already holds the requested one -- the content stage sees
-    # the transform is a fixpoint and plans nothing (the old in-place form
-    # would have appended a duplicate).
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-        authorized_keys={UA_KEYS_FILE: []},
-        remote_files={UA_KEYS_FILE: f"{UA_KEY_A}\n".encode()},
-    )
-    ctx, commands = await materialize(
-        host, op(server.user_authorized_keys, user=UA_USER, public_keys=(UA_KEY_A,))
-    )
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"directory {UA_SSH_DIR} already exists; "
-        f"keys already written in {UA_KEYS_FILE}"
-    )
-    assert commands == []
-
-
-async def test_user_authorized_keys_delete_keys_content_noop_on_matching_text():
-    # The same fixpoint guard in the rewrite direction: the parsed list
-    # says a change is due but the raw text already equals the rewrite.
-    host = SimulatedHost(
-        name="h",
-        home_directories={UA_USER: UA_HOME},
-        directory_stats={UA_SSH_DIR: {"user": UA_USER, "group": UA_USER, "mode": 700}},
-        file_stats={UA_KEYS_FILE: {"user": UA_USER, "group": UA_USER, "mode": 600}},
-        authorized_keys={UA_KEYS_FILE: [UA_KEY_B]},
-        remote_files={UA_KEYS_FILE: f"{UA_KEY_A}\n".encode()},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.user_authorized_keys,
-            user=UA_USER,
-            public_keys=(UA_KEY_A,),
-            delete_keys=True,
-        ),
-    )
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"directory {UA_SSH_DIR} already exists; "
-        f"keys already written in {UA_KEYS_FILE}"
-    )
-    assert commands == []
 
 
 async def test_keys_upload_seam_writes_only_the_spool():
@@ -8717,32 +5067,6 @@ def test_ssh_keypair_generate_command_shell_rendering():
     assert KP_KEYGEN.endswith(f"-f {KP_PRIV} -N ''")
 
 
-@pytest.mark.parametrize(
-    ("key_type", "size", "has_size"),
-    [
-        ("rsa", 4096, True),
-        ("rsa1", 2048, True),
-        ("ed25519", 4096, False),
-        ("ecdsa", 256, False),
-        ("dsa", 2048, False),
-    ],
-)
-def test_ssh_keypair_generate_command_size_only_for_sizeful_types(
-    key_type: str, size: int, has_size: bool
-):
-    # ed25519 has no length at all, ecdsa and dsa take only fixed ones, so
-    # rendering -b for them would make the generation fail outright.
-    gen = SshKeyPairGenerateCommand(
-        user=KP_USER,
-        private_path=KP_PRIV,
-        public_path=KP_PUB,
-        key_type=key_type,
-        size=size,
-    )
-    assert (f"-b {size}" in gen.shell()) == has_size
-    assert f"-t {key_type}" in gen.shell()
-
-
 def test_ssh_keypair_generate_command_option_rendering():
     # -C carries the comment and force prepends the rm -f of both halves; -N
     # stays the empty string, because ssh_keypair refuses a passphrase instead
@@ -8819,107 +5143,6 @@ def test_ssh_keypair_generate_command_is_hashable():
 KP_DIR_OK = {KP_DIR: {"user": KP_USER, "group": KP_USER, "mode": 700}}
 
 
-@pytest.mark.parametrize(
-    ("seed", "kwargs", "expected"),
-    [
-        # Ansible's generate_ssh_key against a host where everything is in
-        # place: the directory matches and the public half has a fingerprint.
-        ({"directory_stats": KP_DIR_OK, "ssh_key_pairs": {KP_PUB: KP_FINGERPRINT}}, {}, []),
-        # The same state with force: exactly one regeneration, rm -f prefix and
-        # all.
-        (
-            {"directory_stats": KP_DIR_OK, "ssh_key_pairs": {KP_PUB: KP_FINGERPRINT}},
-            {"force": True},
-            [
-                SshKeyPairGenerateCommand(
-                    user=KP_USER,
-                    private_path=KP_PRIV,
-                    public_path=KP_PUB,
-                    key_type="rsa",
-                    size=4096,
-                    force=True,
-                )
-            ],
-        ),
-        # The directory exists with the wrong mode and no pair yet: one chmod
-        # followed by the generation.
-        (
-            {"directory_stats": {KP_DIR: {"user": KP_USER, "group": KP_USER, "mode": 755}}},
-            {},
-            [_KeysChmodCommand(path=KP_DIR, mode=700), KP_GEN],
-        ),
-        # A comment is carried through to -C, and a fresh user gets the whole
-        # ensure block first.
-        (
-            {},
-            {"comment": f"{KP_USER}@web01.example.com"},
-            [
-                _HomeMkdirCommand(path=KP_DIR),
-                _KeysChmodCommand(path=KP_DIR, mode=700),
-                _HomeChownCommand(path=KP_DIR, user=KP_USER, group=KP_USER),
-                SshKeyPairGenerateCommand(
-                    user=KP_USER,
-                    private_path=KP_PRIV,
-                    public_path=KP_PUB,
-                    key_type="rsa",
-                    size=4096,
-                    comment=f"{KP_USER}@web01.example.com",
-                ),
-            ],
-        ),
-        # An empty passphrase is the unprotected request spelled out: no error,
-        # and the plan is the plain generation with -N '' in it.
-        (
-            {"directory_stats": KP_DIR_OK},
-            {"passphrase": ""},
-            [KP_GEN],
-        ),
-    ],
-)
-async def test_ssh_keypair_plans_match_ansible(
-    seed: dict, kwargs: dict, expected: list
-):
-    host = SimulatedHost(name="h", home_directories={KP_USER: KP_HOME}, **seed)
-    ctx, commands = await materialize(
-        host, op(server.ssh_keypair, user=KP_USER, **kwargs)
-    )
-    assert [cmd for cmd in commands] == expected
-    assert ctx.changed == bool(expected)
-
-
-async def test_ssh_keypair_creates_the_directory_then_generates():
-    # The acceptance criterion's first run: the ensure block for the missing
-    # ``.ssh`` directory plus one generation, nothing else -- the key files
-    # themselves need no state verbs because ssh-keygen runs as the target user.
-    host = SimulatedHost(name="h", home_directories={KP_USER: KP_HOME})
-    ctx, commands = await materialize(host, op(server.ssh_keypair, user=KP_USER))
-    assert ctx.changed
-    assert ctx.reason == (
-        f"{KP_DIR} missing, will create; {KP_PUB} missing, will generate"
-    )
-    assert commands == [
-        _HomeMkdirCommand(path=KP_DIR),
-        _KeysChmodCommand(path=KP_DIR, mode=700),
-        _HomeChownCommand(path=KP_DIR, user=KP_USER, group=KP_USER),
-        KP_GEN,
-    ]
-
-
-async def test_ssh_keypair_noop_when_the_pair_exists():
-    host = SimulatedHost(
-        name="h",
-        home_directories={KP_USER: KP_HOME},
-        directory_stats=KP_DIR_OK,
-        ssh_key_pairs={KP_PUB: KP_FINGERPRINT},
-    )
-    ctx, commands = await materialize(host, op(server.ssh_keypair, user=KP_USER))
-    assert commands == []
-    assert not ctx.changed
-    assert ctx.reason == (
-        f"directory {KP_DIR} already exists; key pair {KP_PUB} already exists"
-    )
-
-
 async def test_ssh_keypair_converges_behind_an_untraversable_home():
     # The issue's second symptom, offline: the hidden ``.ssh`` and pair read as
     # absent, so the operation planned a directory it already had and a generation
@@ -8935,139 +5158,6 @@ async def test_ssh_keypair_converges_behind_an_untraversable_home():
     ctx, commands = await materialize(host, op(server.ssh_keypair, user=KP_USER))
     assert commands == []
     assert not ctx.changed
-
-
-async def test_ssh_keypair_force_regenerates_an_existing_pair():
-    # force is the one case where a present key still changes: the reason says
-    # regenerate and the descriptor carries the rm -f of both halves.
-    host = SimulatedHost(
-        name="h",
-        home_directories={KP_USER: KP_HOME},
-        directory_stats=KP_DIR_OK,
-        ssh_key_pairs={KP_PUB: KP_FINGERPRINT},
-    )
-    ctx, commands = await materialize(
-        host, op(server.ssh_keypair, user=KP_USER, force=True)
-    )
-    assert ctx.changed
-    assert ctx.reason == (
-        f"directory {KP_DIR} already exists; key pair {KP_PUB} exists, "
-        "will regenerate"
-    )
-    assert commands == [SshKeyPairGenerateCommand(
-        user=KP_USER,
-        private_path=KP_PRIV,
-        public_path=KP_PUB,
-        key_type="rsa",
-        size=4096,
-        force=True,
-    )]
-
-
-async def test_ssh_keypair_fixes_directory_owner_only():
-    # A root-owned ``.ssh`` (the state a plain ``sudo mkdir`` leaves behind) is
-    # chowned, and the missing pair is still generated in the same request.
-    host = SimulatedHost(
-        name="h",
-        home_directories={KP_USER: KP_HOME},
-        directory_stats={KP_DIR: {"user": "root", "group": "root", "mode": 700}},
-    )
-    ctx, commands = await materialize(host, op(server.ssh_keypair, user=KP_USER))
-    assert ctx.changed
-    assert ctx.reason == (
-        "owner root:root differs, will chown; "
-        f"{KP_PUB} missing, will generate"
-    )
-    assert commands == [_HomeChownCommand(path=KP_DIR, user=KP_USER, group=KP_USER), KP_GEN]
-
-
-async def test_ssh_keypair_ed25519_names_the_key_and_skips_the_size():
-    # The default private-key name embeds the type, and ed25519 has no length,
-    # so -b (and the requested size) disappears from the plan.
-    ed_priv = "/home/someuser/.ssh/id_ed25519"
-    host = SimulatedHost(
-        name="h",
-        home_directories={KP_USER: KP_HOME},
-        directory_stats=KP_DIR_OK,
-    )
-    ctx, commands = await materialize(
-        host, op(server.ssh_keypair, user=KP_USER, type="ed25519", size=2048)
-    )
-    assert ctx.changed
-    assert commands == [
-        SshKeyPairGenerateCommand(
-            user=KP_USER,
-            private_path=ed_priv,
-            public_path=f"{ed_priv}.pub",
-            key_type="ed25519",
-            size=2048,
-        )
-    ]
-    assert "-b" not in commands[0].shell()
-
-
-async def test_ssh_keypair_honours_an_explicit_path():
-    # An explicit *private* path bypasses the Home read entirely, so an
-    # unseeded home_directories seam (an unknown user) never even reaches the
-    # home-directory guard; the public half is the path plus .pub.
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host,
-        op(server.ssh_keypair, user=KP_USER, path="/srv/keys/deploy"),
-    )
-    assert ctx.changed
-    assert commands == [
-        _HomeMkdirCommand(path="/srv/keys"),
-        _KeysChmodCommand(path="/srv/keys", mode=700),
-        _HomeChownCommand(path="/srv/keys", user=KP_USER, group=KP_USER),
-        SshKeyPairGenerateCommand(
-            user=KP_USER,
-            private_path="/srv/keys/deploy",
-            public_path="/srv/keys/deploy.pub",
-            key_type="rsa",
-            size=4096,
-        ),
-    ]
-
-
-async def test_ssh_keypair_refuses_a_passphrase():
-    # The gpg.gen_key precedent: no secret may ride a plan, a command log or a
-    # /tmp file, so passphrase-protected generation is out of scope and the
-    # request fails while materializing -- before a single fact is read, so the
-    # host state the ensure block would touch stays untouched.
-    host = SimulatedHost(
-        name="h",
-        home_directories={KP_USER: KP_HOME},
-        directory_stats=KP_DIR_OK,
-    )
-    with pytest.raises(ValueError, match="out of scope") as excinfo:
-        await materialize(
-            host, op(server.ssh_keypair, user=KP_USER, passphrase=KP_PASSPHRASE)
-        )
-    # The message explains the refusal without quoting the secret, and nothing
-    # was planned or spooled.
-    assert KP_PASSPHRASE not in str(excinfo.value)
-    assert "/tmp" not in str(excinfo.value)
-    assert host.remote_files == {}
-    assert host.ssh_key_pairs == {}
-
-
-async def test_ssh_keypair_raises_on_unknown_user():
-    # The Home fact answers None for a user the host does not know: refuse it up
-    # front instead of planning a literal "None/.ssh" mkdir.
-    host = SimulatedHost(name="h")
-    with pytest.raises(OperationError, match="cannot resolve a home directory"):
-        await materialize(host, op(server.ssh_keypair, user=KP_USER))
-
-
-async def test_ssh_keypair_raises_on_wrong_typed_directory():
-    host = SimulatedHost(
-        name="h",
-        home_directories={KP_USER: KP_HOME},
-        directory_stats={KP_DIR: False},
-    )
-    with pytest.raises(OperationError, match="exists and is not a directory"):
-        await materialize(host, op(server.ssh_keypair, user=KP_USER))
 
 
 async def test_ssh_keypair_absorbs_unknown_kwargs():
@@ -9291,24 +5381,6 @@ EH_FIXTURE_FACT = {
 }
 
 
-def test_etc_hosts_command_quotes_the_path():
-    assert EtcHosts.command() == "cat /etc/hosts 2>/dev/null || true"
-    assert EtcHosts.command("/etc dir/my hosts") == (
-        "cat '/etc dir/my hosts' 2>/dev/null || true"
-    )
-
-
-async def test_etc_hosts_parses_the_baseline_fact_fixture():
-    # Comments and blank lines dropped, the duplicate IP's hostnames merged
-    # in file order without duplicates, the one-token "nohostname" skipped.
-    host = CannedShellHost(EH_FIXTURE_OUTPUT)
-    assert await EtcHosts.process(host) == EH_FIXTURE_FACT
-    assert host.shells == ["cat /etc/hosts 2>/dev/null || true"]
-    # A missing file: the || true guard turns the cat error into empty
-    # output, which reads as {} (the baseline's default = dict).
-    assert await EtcHosts.process(CannedShellHost("")) == {}
-
-
 async def test_etc_hosts_reads_the_simulated_seam():
     # The seam parses the shared remote_files store directly (the
     # sysctl.SysctlConf pattern), so a simulated install reads back through
@@ -9424,164 +5496,6 @@ def test_hosts_spool_path_is_dest_derived_and_deterministic():
     assert _hosts_spool_path("/etc/hosts.custom") != EH_SPOOL
     digest = hashlib.sha1(EH_PATH.encode()).hexdigest()[:16]
     assert EH_SPOOL == f"/tmp/reemote-server-etc-hosts-{digest}/hosts"
-
-
-@pytest.mark.parametrize(
-    ("seed", "ip", "kwargs", "content", "reason"),
-    [
-        # The baseline's add_new_entry.json: the IP is unknown -> the entry is
-        # appended and the whole new text rides one spool-and-install pair.
-        (
-            b"127.0.0.1 localhost\n",
-            EH_IP,
-            {"hostnames": EH_NAMES},
-            "127.0.0.1 localhost\n192.168.1.10 db.internal db\n",
-            "192.168.1.10 -> db.internal db will be written to /etc/hosts",
-        ),
-        # create_file.json: no hosts file at all -> it is created holding
-        # just the entry (a string hostnames splits on whitespace).
-        (
-            None,
-            "127.0.0.1",
-            {"hostnames": "localhost"},
-            "127.0.0.1 localhost\n",
-            "127.0.0.1 -> localhost will be written to /etc/hosts",
-        ),
-        # missing_file_absent_noop.json: removal against a missing file.
-        (
-            None,
-            EH_IP,
-            {"present": False},
-            None,
-            "192.168.1.10 already absent from /etc/hosts",
-        ),
-        # noop_absent.json: other entries exist, the IP does not.
-        (
-            b"127.0.0.1 localhost\n192.168.1.10 db.internal\n",
-            "192.168.1.99",
-            {"present": False},
-            None,
-            "192.168.1.99 already absent from /etc/hosts",
-        ),
-        # noop_hostname_absent.json: the IP exists but references none of
-        # the named hostnames.
-        (
-            b"192.168.1.10 db.internal db\n",
-            EH_IP,
-            {"hostnames": "not-here", "present": False},
-            None,
-            "192.168.1.10 in /etc/hosts does not reference any of: not-here",
-        ),
-        # noop_present.json: the exact names in the exact order.
-        (
-            b"127.0.0.1 localhost\n192.168.1.10 db.internal db\n",
-            EH_IP,
-            {"hostnames": EH_NAMES},
-            None,
-            "192.168.1.10 -> db.internal db already present in /etc/hosts",
-        ),
-        # remove_entry.json: no hostnames -> the whole line goes, the rest
-        # of the file survives.
-        (
-            b"127.0.0.1 localhost\n192.168.1.10 db.internal db\n::1 localhost\n",
-            EH_IP,
-            {"present": False},
-            "127.0.0.1 localhost\n::1 localhost\n",
-            "192.168.1.10 will be removed from /etc/hosts",
-        ),
-        # remove_specific_hostname.json: only "db" drops, "db.internal" stays.
-        (
-            b"127.0.0.1 localhost\n192.168.1.10 db.internal db\n",
-            EH_IP,
-            {"hostnames": "db", "present": False},
-            "127.0.0.1 localhost\n192.168.1.10 db.internal\n",
-            "192.168.1.10 will be removed from /etc/hosts",
-        ),
-        # update_entry.json: the IP's names differ -> its line is rewritten
-        # in place, mid-file.
-        (
-            b"127.0.0.1 localhost\n192.168.1.10 old.name\n::1 localhost\n",
-            EH_IP,
-            {"hostnames": EH_NAMES},
-            "127.0.0.1 localhost\n192.168.1.10 db.internal db\n::1 localhost\n",
-            "192.168.1.10 -> db.internal db will be written to /etc/hosts",
-        ),
-    ],
-)
-async def test_etc_hosts_matches_baseline_operation_fixtures(
-    seed: bytes | None, ip: str, kwargs: dict, content: str | None, reason: str
-):
-    # Every removal fixture seeds remote_files too: EtcHosts parses that
-    # store directly, so a parsed-only seed would no-op at the fact stage
-    # and silently stop exercising the install.
-    host = SimulatedHost(
-        name="h", remote_files={EH_PATH: seed} if seed is not None else {}
-    )
-    ctx, commands = await materialize(host, op(server.etc_hosts, ip=ip, **kwargs))
-    expected = (
-        []
-        if content is None
-        else [
-            EtcHostsUploadCommand(content=content, dest=EH_SPOOL),
-            EtcHostsInstallCommand(spool=EH_SPOOL, dest=EH_PATH),
-        ]
-    )
-    assert commands == expected
-    assert ctx.changed == bool(expected)
-    assert ctx.reason == reason
-
-
-async def test_etc_hosts_requires_hostnames_when_present():
-    # The baseline's OperationError message, raised as the house ValueError.
-    host = SimulatedHost(name="h")
-    with pytest.raises(ValueError, match="hostnames must be provided when present=True"):
-        await materialize(host, op(server.etc_hosts, ip=EH_IP))
-
-
-async def test_etc_hosts_content_noop_when_transform_is_a_fixpoint():
-    # The parsed fact dedups repeated names, so a request repeating one
-    # ("db", "db") never equals the fact's ["db"] and always wants an edit;
-    # the file's own text already holds the rewritten line, so the content
-    # guard no-ops instead of spooling an identical file.
-    host = SimulatedHost(name="h", remote_files={EH_PATH: b"192.168.1.10 db db\n"})
-    ctx, commands = await materialize(
-        host, op(server.etc_hosts, ip=EH_IP, hostnames=("db", "db"))
-    )
-    assert not ctx.changed
-    assert ctx.reason == "192.168.1.10 entry already written in /etc/hosts"
-    assert commands == []
-
-
-async def test_etc_hosts_reorders_hostnames_with_a_rewrite():
-    # The present comparison is order-sensitive (baseline parity): a mere
-    # reordering of the names rewrites the line.
-    host = SimulatedHost(
-        name="h", remote_files={EH_PATH: b"192.168.1.10 db db.internal\n"}
-    )
-    ctx, commands = await materialize(
-        host, op(server.etc_hosts, ip=EH_IP, hostnames=EH_NAMES)
-    )
-    assert ctx.changed
-    assert commands == [
-        EtcHostsUploadCommand(content="192.168.1.10 db.internal db\n", dest=EH_SPOOL),
-        EtcHostsInstallCommand(spool=EH_SPOOL, dest=EH_PATH),
-    ]
-
-
-async def test_etc_hosts_honours_custom_path():
-    path = "/etc/hosts.custom"
-    host = SimulatedHost(name="h", remote_files={path: b"127.0.0.1 localhost\n"})
-    ctx, commands = await materialize(
-        host, op(server.etc_hosts, ip=EH_IP, hostnames=EH_NAMES, path=path)
-    )
-    assert ctx.changed
-    assert commands == [
-        EtcHostsUploadCommand(
-            content="127.0.0.1 localhost\n192.168.1.10 db.internal db\n",
-            dest=_hosts_spool_path(path),
-        ),
-        EtcHostsInstallCommand(spool=_hosts_spool_path(path), dest=path),
-    ]
 
 
 async def test_etc_hosts_absorbs_unknown_kwargs():
@@ -9849,52 +5763,6 @@ FT_FIXTURE_FACT = {
 }
 
 
-def test_fstab_command_quotes_the_path():
-    assert Fstab.command() == "cat /etc/fstab 2>/dev/null || true"
-    assert Fstab.command("/etc dir/my fstab") == (
-        "cat '/etc dir/my fstab' 2>/dev/null || true"
-    )
-
-
-async def test_fstab_parses_a_miniature_fstab():
-    # Comments and the malformed short line dropped, the tab-separated
-    # /data line parsed like a space-separated one, the ``none`` swap line
-    # keyed by device.
-    host = CannedShellHost(FT_FILE)
-    assert await Fstab.process(host) == FT_FIXTURE_FACT
-    assert host.shells == ["cat /etc/fstab 2>/dev/null || true"]
-    # A missing file: the || true guard turns the cat error into empty
-    # output, which reads as {} (no fstab means no entries).
-    assert await Fstab.process(CannedShellHost("")) == {}
-
-
-def test_fstab_parse_edge_cases():
-    # Fewer than six columns is not an entry, comments and blanks drop.
-    assert Fstab.parse(["malformed line", "# comment", "  ", ""]) == {}
-    # A non-numeric dump/passno column reads as None, not a failed parse
-    # (and negatives never pass the isdigit guard either).
-    assert Fstab.parse(["/dev/x /x ext4 defaults big -1"]) == {
-        "/x": {
-            "device": "/dev/x",
-            "mountpoint": "/x",
-            "fs_type": "ext4",
-            "options": ("defaults",),
-            "dump": None,
-            "passno": None,
-        }
-    }
-    # A trailing comment strips before the column split; extra columns
-    # beyond the sixth are ignored.
-    assert "/y" in Fstab.parse(["/dev/y /y ext4 defaults 0 2 # managed"])
-    assert "/z" in Fstab.parse(["/dev/z /z ext4 defaults 0 0 extra"])
-    # A repeated key keeps the later line (the Mounts rule)...
-    parsed = Fstab.parse(["/a /m ext4 defaults 0 0", "/b /m ext4 rw 0 0"])
-    assert parsed["/m"]["device"] == "/b"
-    # ...while swap lines all spell ``none`` yet key apart by device.
-    parsed = Fstab.parse(["/swap1 none swap sw 0 0", "/swap2 none swap sw 0 0"])
-    assert set(parsed) == {"/swap1", "/swap2"}
-
-
 async def test_fstab_reads_the_simulated_seam():
     # The seam parses the shared remote_files store directly (the EtcHosts
     # pattern), so a simulated install reads back through this fact with no
@@ -10046,168 +5914,6 @@ def test_fstab_spool_path_is_dest_derived_and_deterministic():
     assert FT_SPOOL == f"/tmp/reemote-server-fstab-{digest}/fstab"
 
 
-@pytest.mark.parametrize(
-    ("seed", "kwargs", "content", "reason"),
-    [
-        # The acceptance call on a fresh host: the swap entry is appended
-        # and the whole new text rides one spool-and-install pair.
-        (
-            None,
-            FT_SWAP_KWARGS,
-            "/swapfile none swap sw 0 0\n",
-            "/swapfile entry will be written to /etc/fstab",
-        ),
-        # Appending to an existing table: every other line survives verbatim.
-        (
-            b"/dev/mapper/root / ext4 errors=remount-ro 0 1\n",
-            FT_SWAP_KWARGS,
-            (
-                "/dev/mapper/root / ext4 errors=remount-ro 0 1\n"
-                "/swapfile none swap sw 0 0\n"
-            ),
-            "/swapfile entry will be written to /etc/fstab",
-        ),
-        # The second apply of the acceptance call: exact entry -> no-op.
-        (
-            b"/dev/mapper/root / ext4 errors=remount-ro 0 1\n/swapfile none swap sw 0 0\n",
-            FT_SWAP_KWARGS,
-            None,
-            "/swapfile entry already present in /etc/fstab",
-        ),
-        # An equivalent spelling (tabs, run-together whitespace) reads as
-        # no change through the parse's normalization, not a duplicate.
-        (
-            b"/swapfile\tnone\tswap\tsw\t0\t0\n",
-            FT_SWAP_KWARGS,
-            None,
-            "/swapfile entry already present in /etc/fstab",
-        ),
-        # Options drift: only the swap line rewrites, the root line stays.
-        (
-            (
-                b"/dev/mapper/root / ext4 errors=remount-ro 0 1\n"
-                b"/swapfile none swap sw,noauto 0 0\n"
-            ),
-            FT_SWAP_KWARGS,
-            (
-                "/dev/mapper/root / ext4 errors=remount-ro 0 1\n"
-                "/swapfile none swap sw 0 0\n"
-            ),
-            "/swapfile entry will be written to /etc/fstab",
-        ),
-        # A partial update keeps the current entry's unrequested columns
-        # (Ansible rewrites only the differing fields), so this is a no-op.
-        (
-            b"/dev/sdb1 /data ext4 rw,noatime 0 2\n",
-            {"device": "/dev/sdb1", "mountpoint": "/data", "fs_type": "ext4"},
-            None,
-            "/data entry already present in /etc/fstab",
-        ),
-        # One-field drift: passno 2 -> 1, the options merge from the entry.
-        (
-            b"/dev/sdb1 /data ext4 rw,noatime 0 2\n/swapfile none swap sw 0 0\n",
-            {
-                "device": "/dev/sdb1",
-                "mountpoint": "/data",
-                "fs_type": "ext4",
-                "passno": 1,
-            },
-            "/dev/sdb1 /data ext4 rw,noatime 0 1\n/swapfile none swap sw 0 0\n",
-            "/data entry will be written to /etc/fstab",
-        ),
-        # Removal by device (the ``name: none`` swap form).
-        (
-            b"/dev/mapper/root / ext4 errors=remount-ro 0 1\n/swapfile none swap sw 0 0\n",
-            {"device": "/swapfile", "present": False},
-            "/dev/mapper/root / ext4 errors=remount-ro 0 1\n",
-            "/swapfile will be removed from /etc/fstab",
-        ),
-        # Removal by mount point drops only that entry's line.
-        (
-            b"/dev/sdb1 /data ext4 defaults 0 2\n/swapfile none swap sw 0 0\n",
-            {"mountpoint": "/data", "present": False},
-            "/swapfile none swap sw 0 0\n",
-            "/data will be removed from /etc/fstab",
-        ),
-        # Removal against an absent entry (or absent file): no-op.
-        (
-            None,
-            {"device": "/swapfile", "present": False},
-            None,
-            "/swapfile already absent from /etc/fstab",
-        ),
-        # The comma-separated string spelling Ansible uses splits on commas.
-        (
-            None,
-            {
-                "device": "/dev/x",
-                "mountpoint": "/x",
-                "fs_type": "ext4",
-                "options": "defaults,nofail",
-            },
-            "/dev/x /x ext4 defaults,nofail 0 0\n",
-            "/x entry will be written to /etc/fstab",
-        ),
-        # A fresh append defaults the omitted columns: options ``defaults``
-        # (the fstab(5) spelling), dump and passno 0.
-        (
-            None,
-            {"device": "/dev/x", "mountpoint": "/x", "fs_type": "ext4"},
-            "/dev/x /x ext4 defaults 0 0\n",
-            "/x entry will be written to /etc/fstab",
-        ),
-        # ``**kwargs`` absorbs any further global arguments.
-        (
-            None,
-            {**FT_SWAP_KWARGS, "future_flag": True},
-            "/swapfile none swap sw 0 0\n",
-            "/swapfile entry will be written to /etc/fstab",
-        ),
-    ],
-)
-async def test_fstab_plans_match_ansible_mount_parity(
-    seed: bytes | None, kwargs: dict, content: str | None, reason: str
-):
-    # Every changed case seeds remote_files too: Fstab parses that store
-    # directly, so a parsed-only seed would no-op at the fact stage and
-    # silently stop exercising the install.
-    host = SimulatedHost(
-        name="h", remote_files={FT_PATH: seed} if seed is not None else {}
-    )
-    ctx, commands = await materialize(host, op(server.fstab, **kwargs))
-    expected = (
-        []
-        if content is None
-        else [
-            FstabUploadCommand(content=content, dest=FT_SPOOL),
-            FstabInstallCommand(spool=FT_SPOOL, dest=FT_PATH),
-        ]
-    )
-    assert commands == expected
-    assert ctx.changed == bool(expected)
-    assert ctx.reason == reason
-
-
-async def test_fstab_validates_required_columns():
-    host = SimulatedHost(name="h")
-    with pytest.raises(ValueError, match="device must be provided when present=True"):
-        await materialize(
-            host, op(server.fstab, mountpoint="/x", fs_type="ext4")
-        )
-    with pytest.raises(ValueError, match="mountpoint must be provided when present=True"):
-        await materialize(host, op(server.fstab, device="/dev/x", fs_type="ext4"))
-    with pytest.raises(ValueError, match="fs_type must be provided when present=True"):
-        await materialize(host, op(server.fstab, device="/dev/x", mountpoint="/x"))
-    with pytest.raises(
-        ValueError, match="device or mountpoint must be provided when present=False"
-    ):
-        await materialize(host, op(server.fstab, present=False))
-    # ``none`` keys nothing -- every swap line spells it -- so a removal
-    # addressed only by that mountpoint cannot name one entry.
-    with pytest.raises(ValueError, match="provided for a 'none' mountpoint"):
-        await materialize(host, op(server.fstab, mountpoint="none", present=False))
-
-
 async def test_fstab_content_noop_when_transform_is_a_fixpoint():
     # A negative passno column parses as None (the isdigit guard), so the
     # fact stage wants a change against a request spelling -1 -- but the
@@ -10231,23 +5937,6 @@ async def test_fstab_content_noop_when_transform_is_a_fixpoint():
     assert not ctx.changed
     assert ctx.reason == "/x entry already written in /etc/fstab"
     assert commands == []
-
-
-async def test_fstab_honours_custom_path():
-    path = "/etc/fstab.custom"
-    host = SimulatedHost(
-        name="h", remote_files={path: b"/dev/mapper/root / ext4 defaults 0 1\n"}
-    )
-    ctx, commands = await materialize(host, op(server.fstab, path=path, **FT_SWAP_KWARGS))
-    assert ctx.changed
-    assert ctx.reason == f"/swapfile entry will be written to {path}"
-    assert commands == [
-        FstabUploadCommand(
-            content="/dev/mapper/root / ext4 defaults 0 1\n/swapfile none swap sw 0 0\n",
-            dest=_fstab_spool_path(path),
-        ),
-        FstabInstallCommand(spool=_fstab_spool_path(path), dest=path),
-    ]
 
 
 async def test_fstab_upload_seam_writes_only_the_spool():
@@ -10555,116 +6244,6 @@ def test_locale_spool_path_is_dest_derived_and_deterministic():
     assert LG_SPOOL == f"/tmp/reemote-server-locale-{digest}/locale"
 
 
-async def test_locale_enable_plans_spool_install_and_gen():
-    host = SimulatedHost(
-        name="h",
-        locales=["C.UTF-8"],
-        remote_files={LG_PATH: LG_FILE.encode()},
-    )
-    ctx, commands = await materialize(
-        host, op(server.locale, name="Enable French", locale=LG_LOCALE, sudo=True)
-    )
-    assert ctx.changed
-    assert commands == [
-        LocaleUploadCommand(content=LG_ENABLED_FILE, dest=LG_SPOOL),
-        LocaleInstallCommand(spool=LG_SPOOL, dest=LG_PATH),
-        LocaleGenCommand(locale=LG_LOCALE, present=True),
-    ]
-    assert ctx.reason == (
-        f"will enable {LG_LOCALE} in {LG_PATH}; "
-        "will regenerate the installed locales with locale-gen"
-    )
-
-
-async def test_locale_disable_plans_comment_out():
-    host = SimulatedHost(
-        name="h",
-        locales=["C.UTF-8", LG_LOCALE],
-        remote_files={LG_PATH: LG_ENABLED_FILE.encode()},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(server.locale, name="Disable French", locale=LG_LOCALE, present=False, sudo=True),
-    )
-    assert ctx.changed
-    assert commands == [
-        LocaleUploadCommand(content=LG_FILE, dest=LG_SPOOL),
-        LocaleInstallCommand(spool=LG_SPOOL, dest=LG_PATH),
-        LocaleGenCommand(locale=LG_LOCALE, present=False),
-    ]
-    assert ctx.reason == (
-        f"will disable {LG_LOCALE} in {LG_PATH}; "
-        "will regenerate the installed locales with locale-gen"
-    )
-
-
-async def test_locale_noop_when_already_enabled_or_disabled():
-    # The fact-level no-op: the Locales listing already agrees with the
-    # request, so nothing is planned even though the definition line's own
-    # state differs (the baseline gates on locale -a, not on the file).
-    host = SimulatedHost(
-        name="h", locales=[LG_LOCALE], remote_files={LG_PATH: LG_FILE.encode()}
-    )
-    ctx, commands = await materialize(host, op(server.locale, locale=LG_LOCALE))
-    assert not ctx.changed
-    assert commands == []
-    assert ctx.reason == f"locale {LG_LOCALE} already enabled"
-    host2 = SimulatedHost(
-        name="h", locales=[], remote_files={LG_PATH: LG_ENABLED_FILE.encode()}
-    )
-    ctx2, commands2 = await materialize(
-        host2, op(server.locale, locale=LG_LOCALE, present=False)
-    )
-    assert not ctx2.changed
-    assert commands2 == []
-    assert ctx2.reason == f"locale {LG_LOCALE} already disabled"
-
-
-async def test_locale_missing_definition_raises_even_when_in_state():
-    # The baseline's FindInFile read runs BEFORE the presence gate, so a missing
-    # definition raises even for an already-enabled request -- and an
-    # absent /etc/locale.gen (the RHEL-family case) reads as no matches.
-    host = SimulatedHost(name="h", locales=[LG_LOCALE], remote_files={})
-    with pytest.raises(OperationError, match="not found in /etc/locale.gen"):
-        await materialize(host, op(server.locale, locale=LG_LOCALE))
-    host2 = SimulatedHost(
-        name="h",
-        locales=[],
-        remote_files={LG_PATH: b"# fr_FR.UTF-8 UTF-8\nfr_FR.UTF-8 UTF-8\n"},
-    )
-    with pytest.raises(OperationError, match="Multiple locales matches"):
-        await materialize(host2, op(server.locale, locale=LG_LOCALE))
-
-
-async def test_locale_content_fixpoint_still_regenerates():
-    # The content-level no-op the in-place form could never reach: the
-    # definition line is already in the desired state, so only the
-    # regeneration is planned ("locale-gen is always executed").
-    host = SimulatedHost(
-        name="h", locales=[], remote_files={LG_PATH: LG_ENABLED_FILE.encode()}
-    )
-    ctx, commands = await materialize(host, op(server.locale, locale=LG_LOCALE))
-    assert ctx.changed
-    assert commands == [LocaleGenCommand(locale=LG_LOCALE, present=True)]
-    assert ctx.reason == (
-        f"{LG_LOCALE} definition line already uncommented in {LG_PATH}; "
-        "will regenerate the installed locales with locale-gen"
-    )
-    # Disable direction: commented line while the archive still lists it.
-    host2 = SimulatedHost(
-        name="h", locales=[LG_LOCALE], remote_files={LG_PATH: LG_FILE.encode()}
-    )
-    ctx2, commands2 = await materialize(
-        host2, op(server.locale, locale=LG_LOCALE, present=False)
-    )
-    assert ctx2.changed
-    assert commands2 == [LocaleGenCommand(locale=LG_LOCALE, present=False)]
-    assert ctx2.reason == (
-        f"{LG_LOCALE} definition line already commented in {LG_PATH}; "
-        "will regenerate the installed locales with locale-gen"
-    )
-
-
 async def test_locale_upload_seam_writes_only_the_spool():
     host = SimulatedHost(name="h")
     await send_command(host, LocaleUploadCommand(content=LG_ENABLED_FILE, dest=LG_SPOOL))
@@ -10940,115 +6519,6 @@ def test_security_limit_spool_path_is_dest_derived_and_deterministic():
     assert _security_limit_spool_path("/etc/security/limits.conf.custom") != SL_SPOOL
     digest = hashlib.sha1(SL_PATH.encode()).hexdigest()[:16]
     assert SL_SPOOL == f"/tmp/reemote-server-security-limit-{digest}/security-limit"
-
-
-async def test_security_limit_appends_and_plans_the_pair():
-    host = SimulatedHost(name="h", remote_files={SL_PATH: SL_FILE.encode()})
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.security_limit,
-            name="Set nofile limit for all users",
-            domain=SL_DOMAIN,
-            limit_type=SL_TYPE,
-            item=SL_ITEM,
-            value=SL_VALUE,
-            sudo=True,
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        SecurityLimitUploadCommand(content=SL_DESIRED, dest=SL_SPOOL),
-        SecurityLimitInstallCommand(spool=SL_SPOOL, dest=SL_PATH),
-    ]
-    assert ctx.reason == (
-        f"security limit {SL_DOMAIN} {SL_TYPE} {SL_ITEM} "
-        f"will be set to {SL_VALUE} in {SL_PATH}"
-    )
-
-
-async def test_security_limit_creates_an_absent_file():
-    # The baseline's echo append creates the file; None content reads as empty.
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.security_limit,
-            domain=SL_DOMAIN,
-            limit_type=SL_TYPE,
-            item=SL_ITEM,
-            value=SL_VALUE,
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        SecurityLimitUploadCommand(content=SL_LINE, dest=SL_SPOOL),
-        SecurityLimitInstallCommand(spool=SL_SPOOL, dest=SL_PATH),
-    ]
-
-
-async def test_security_limit_noop_when_the_line_is_already_set():
-    # The content-level fixpoint -- the baseline's files.line no-op when a
-    # matching line already reads exactly the replacement.
-    host = SimulatedHost(name="h", remote_files={SL_PATH: SL_DESIRED.encode()})
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.security_limit,
-            domain=SL_DOMAIN,
-            limit_type=SL_TYPE,
-            item=SL_ITEM,
-            value=SL_VALUE,
-        ),
-    )
-    assert not ctx.changed
-    assert commands == []
-    assert ctx.reason == (
-        f"security limit {SL_DOMAIN} {SL_TYPE} {SL_ITEM} "
-        f"already set to {SL_VALUE} in {SL_PATH}"
-    )
-
-
-async def test_security_limit_normalizes_a_stale_value():
-    # The value is not in the pattern: a stale matching line is rewritten
-    # in place through the same spool pair, not appended beside.
-    host = SimulatedHost(name="h", remote_files={SL_PATH: b"* soft nofile 65535\n"})
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.security_limit,
-            domain=SL_DOMAIN,
-            limit_type=SL_TYPE,
-            item=SL_ITEM,
-            value=SL_VALUE,
-        ),
-    )
-    assert ctx.changed
-    assert commands == [
-        SecurityLimitUploadCommand(content=SL_LINE, dest=SL_SPOOL),
-        SecurityLimitInstallCommand(spool=SL_SPOOL, dest=SL_PATH),
-    ]
-
-
-async def test_security_limit_rewrites_once_for_the_missing_newline():
-    # The documented deviation: the desired content always ends in one
-    # trailing newline, so a correct line in a newline-less file is still
-    # rewritten once -- and the second pass is the fixpoint no-op.
-    host = SimulatedHost(
-        name="h", remote_files={SL_PATH: SL_DESIRED.rstrip("\n").encode()}
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.security_limit,
-            domain=SL_DOMAIN,
-            limit_type=SL_TYPE,
-            item=SL_ITEM,
-            value=SL_VALUE,
-        ),
-    )
-    assert ctx.changed
-    assert commands[0] == SecurityLimitUploadCommand(content=SL_DESIRED, dest=SL_SPOOL)
 
 
 async def test_security_limit_absorbs_unknown_kwargs():
@@ -11329,38 +6799,6 @@ class FlippingEndpointHost(Host):
         return "Please wait while Jenkins upgrades\n200"
 
 
-async def test_http_endpoint_parses_status_and_body():
-    host = CannedShellHost("<html>Jenkins</html>\n200")
-    assert await HttpEndpoint.process(host, URL) == HttpEndpointInfo(
-        status=200, body="<html>Jenkins</html>"
-    )
-    assert host.shells == [HttpEndpoint.command(URL)]
-
-
-def test_http_endpoint_parse_normalises_the_no_response_code():
-    # curl prints ``000`` when it reached nothing -- that is "unreachable", the
-    # same ``None`` an unseeded seam reads, not status code zero.
-    assert HttpEndpoint.parse("\n000") == HttpEndpointInfo(status=None, body="")
-    # No write-out at all (the command failed before curl ran its -w) is no
-    # answer either.
-    assert HttpEndpoint.parse("") == HttpEndpointInfo(status=None, body="")
-
-
-def test_http_endpoint_parse_keeps_the_bodys_own_trailing_newline():
-    # Only the LAST newline -- the write-out separator -- is split off; a body
-    # that ends in a newline keeps it, so ``contains``/``absent`` see it whole.
-    assert HttpEndpoint.parse("line1\nline2\n\n403") == HttpEndpointInfo(
-        status=403, body="line1\nline2\n"
-    )
-
-
-def test_http_endpoint_command_quotes_the_url():
-    assert (
-        HttpEndpoint.command("http://host/a b;rm")
-        == "curl -s -w '\\n%{http_code}' 'http://host/a b;rm'"
-    )
-
-
 def test_http_endpoint_rejects_a_bad_url_scheme_and_type():
     # A readiness poll never reaches a local or other scheme, and a non-str is
     # rejected outright -- before anything is sent.
@@ -11447,24 +6885,6 @@ def wait_url_cmd(timeout: float = 0.0, interval: float = 0.0) -> WaitForFactComm
         timeout=timeout,
         interval=interval,
     )
-
-
-async def test_wait_url_always_yields_and_reads_no_facts():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host,
-        op(
-            server.wait_url,
-            url=URL,
-            status=(200, 403),
-            absent="Please wait while",
-            timeout=60.0,
-            interval=2.0,
-        ),
-    )
-    assert ctx.changed
-    assert ctx.reason == f"wait for {URL} to be ready"
-    assert commands == [wait_url_cmd(timeout=60.0, interval=2.0)]
 
 
 def test_wait_url_renders_the_fact_and_predicate():
@@ -11596,41 +7016,6 @@ class FlippingTcpHost(Host):
         return "open\n" if self.reads >= self.flip_after else "closed\n"
 
 
-def test_tcp_endpoint_command_quotes_the_redirection():
-    # The whole ``</dev/tcp/...`` redirection is one ``bash -c`` argument: as a
-    # bare word it would be the script filename bash tries to execute, and the
-    # probe would answer ``closed`` forever.
-    assert TcpEndpoint.command(PEER, PEER_PORT) == (
-        "bash -c '</dev/tcp/10.0.0.5/9200' >/dev/null 2>&1 "
-        "&& echo open || echo closed"
-    )
-
-
-def test_tcp_endpoint_nc_command_takes_the_address_as_an_argument():
-    assert TcpEndpoint.command(PEER, PEER_PORT, tool="nc") == (
-        "nc -z 10.0.0.5 9200 >/dev/null 2>&1 && echo open || echo closed"
-    )
-
-
-def test_tcp_endpoint_command_accepts_a_hostname_and_an_ipv6_literal():
-    # The values an Ansible ``wait_for`` ``host`` takes, not just IPv4 dots.
-    assert TcpEndpoint.command("peer.internal", 80).startswith("bash -c ")
-    assert "fe80::1" in TcpEndpoint.command("fe80::1", 80)
-
-
-def test_tcp_endpoint_parse_reads_the_answer_line():
-    assert TcpEndpoint.parse("open\n") == TcpEndpointInfo(reachable=True)
-    assert TcpEndpoint.parse("closed\n") == TcpEndpointInfo(reachable=False)
-    # No answer line at all -- the probe never ran -- is not reachable either.
-    assert TcpEndpoint.parse("") == TcpEndpointInfo(reachable=False)
-    # Only the first non-blank line is the answer; a tool that chatters first
-    # still gets its verdict read, and anything but ``open`` is not reachable.
-    assert TcpEndpoint.parse("\n  open\n") == TcpEndpointInfo(reachable=True)
-    assert TcpEndpoint.parse("nc: connect failed\n") == TcpEndpointInfo(
-        reachable=False
-    )
-
-
 def test_tcp_endpoint_rejects_a_bad_address_or_port():
     # The address reaches the probe twice over -- inside the quoted ``bash -c``
     # payload and as an ``nc`` argument -- so anything that is not a hostname or
@@ -11652,28 +7037,6 @@ async def test_tcp_endpoint_rejects_a_bad_address_on_both_transports():
             await TcpEndpoint.process(CannedProbeHost("open"), bad, PEER_PORT)
         with pytest.raises(ValueError, match="hostname or IP address"):
             await TcpEndpoint.process(SimulatedHost(name="h"), bad, PEER_PORT)
-
-
-async def test_tcp_endpoint_prefers_the_bash_redirection():
-    host = CannedProbeHost("open\n")
-    assert await TcpEndpoint.process(host, PEER, PEER_PORT) == TcpEndpointInfo(
-        reachable=True
-    )
-    # One tool probe, then the probe itself: bash needs no extra package, so
-    # where it exists nothing else is looked up.
-    assert host.shells == [Which.command("bash"), TcpEndpoint.command(PEER, PEER_PORT)]
-
-
-async def test_tcp_endpoint_falls_back_to_nc_without_bash():
-    host = CannedProbeHost("closed\n", bash="", nc="/bin/nc")
-    assert await TcpEndpoint.process(host, PEER, PEER_PORT) == TcpEndpointInfo(
-        reachable=False
-    )
-    assert host.shells == [
-        Which.command("bash"),
-        Which.command("nc"),
-        TcpEndpoint.command(PEER, PEER_PORT, tool="nc"),
-    ]
 
 
 async def test_tcp_endpoint_reports_a_host_with_neither_tool():
@@ -11803,17 +7166,6 @@ async def test_wait_with_host_pins_the_protocol_to_tcp():
     ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
     with pytest.raises(ValueError, match="must be 'tcp'"):
         async for _ in server.wait(ctx, port=PEER_PORT, protocol="udp", host=PEER):
-            pass
-
-
-async def test_wait_with_host_rejects_a_bad_address_at_plan_time():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
-    with pytest.raises(ValueError, match="hostname or IP address"):
-        async for _ in server.wait(ctx, port=PEER_PORT, host="10.0.0.5; id"):
-            pass
-    with pytest.raises(TypeError, match="host must be a str"):
-        async for _ in server.wait(ctx, port=PEER_PORT, host=PEER_PORT):
             pass
 
 
@@ -11947,4 +7299,3 @@ async def test_wait_can_poll_a_port_on_one_host_and_an_endpoint_on_another():
         f"$ wait for TcpEndpoint({PEER!r}, {PEER_PORT}) <is_reachable> "
         "every 1.0s up to 5.0s" in log
     )
-

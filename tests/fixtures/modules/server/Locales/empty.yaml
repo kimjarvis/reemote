@@ -1,0 +1,3 @@
+command: locale -a
+output: []
+fact: []

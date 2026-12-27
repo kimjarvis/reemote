@@ -1,0 +1,8 @@
+args:
+- floppy
+kwargs:
+  present: false
+facts:
+  server.KernelModules: {}
+commands: []
+reason: module floppy is not loaded

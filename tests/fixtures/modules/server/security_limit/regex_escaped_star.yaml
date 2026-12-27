@@ -1,0 +1,13 @@
+kwargs:
+  domain: '*'
+  limit_type: soft
+  item: nofile
+  value: unlimited
+facts:
+  server.AuthorizedKeysFile path=/etc/security/limits.conf: "anything\tsoft\tnofile\t1024\n"
+commands:
+- command_type: SecurityLimitUploadCommand
+  content: "anything\tsoft\tnofile\t1024\n*\tsoft\tnofile\tunlimited\n"
+  dest: /tmp/reemote-server-security-limit-1ce401dce7454fc0/security-limit
+- sh -c 'mkdir -p /etc/security && cp /tmp/reemote-server-security-limit-1ce401dce7454fc0/security-limit /etc/security/limits.conf && chmod 0644 /etc/security/limits.conf && rm -rf /tmp/reemote-server-security-limit-1ce401dce7454fc0'
+reason: security limit * soft nofile will be set to unlimited in /etc/security/limits.conf

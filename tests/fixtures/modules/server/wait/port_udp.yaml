@@ -1,0 +1,6 @@
+kwargs:
+  port: 53
+  protocol: udp
+commands:
+- wait: WaitForFactCommand
+reason: wait for udp port 53 to be listening

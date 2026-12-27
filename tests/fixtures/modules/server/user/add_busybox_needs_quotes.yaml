@@ -1,0 +1,20 @@
+args:
+- bad user
+kwargs:
+  busybox: true
+  home: /home/my home
+  shell: /bin/my shell
+  comment: Full Name; rm -rf /
+  group: sec group
+  groups:
+  - g one
+facts:
+  server.Users: {}
+  server.Groups: []
+  server._HomeDirectory path=/home/my home: null
+commands:
+- adduser -D -G 'sec group' -g 'Full Name; rm -rf /' -h '/home/my home' -s '/bin/my shell' -H 'bad user'
+- adduser 'bad user' 'g one'
+- mkdir -p '/home/my home'
+- chown 'bad user':'sec group' '/home/my home'
+reason: user bad user absent, will create; home /home/my home missing, will create

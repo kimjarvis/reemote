@@ -1,0 +1,10 @@
+args:
+- nginx
+kwargs:
+  reloaded: true
+  soft_reload: true
+facts:
+  systemd.SystemdServiceState machine=None, service=nginx.service, user_mode=False, user_name=None: active
+commands:
+- systemctl reload-or-try-restart nginx.service
+reason: nginx.service already running; nginx.service will reload-or-try-restart

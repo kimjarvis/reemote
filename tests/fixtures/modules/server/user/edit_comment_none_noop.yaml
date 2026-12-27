@@ -1,0 +1,13 @@
+args:
+- deploy
+kwargs:
+  comment: null
+  ensure_home: false
+facts:
+  server.Users:
+    deploy:
+      home: /home/deploy
+      comment: Deploy User
+  server.Groups: []
+commands: []
+reason: user deploy already as requested

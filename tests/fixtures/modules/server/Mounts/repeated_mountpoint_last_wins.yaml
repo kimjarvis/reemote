@@ -1,0 +1,10 @@
+command: cat /proc/self/mountinfo
+output:
+- 1 0 8:1 / /data rw,relatime shared:5 - ext4 /dev/sda1 ro,nosuid,nodev
+- 2 0 8:2 / /data ro - xfs /dev/sdb2 rw
+fact:
+  /data:
+    device: /dev/sdb2
+    type: xfs
+    options:
+    - ro

@@ -1,0 +1,7 @@
+arg: python3
+command: command -v python3 || true
+output:
+- ''
+- '  /usr/bin/python3  '
+- /bin/python
+fact: /usr/bin/python3

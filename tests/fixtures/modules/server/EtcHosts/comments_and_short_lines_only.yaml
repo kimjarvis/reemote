@@ -1,0 +1,7 @@
+command: cat /etc/hosts 2>/dev/null || true
+output:
+- '# header'
+- ''
+- nohostname
+- '   '
+fact: {}

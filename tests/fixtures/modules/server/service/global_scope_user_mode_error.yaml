@@ -1,0 +1,10 @@
+args:
+- foo
+kwargs:
+  running: null
+  enabled: true
+  user_mode: true
+  global_scope: true
+exception:
+  name: ValueError
+  message: global_scope cannot be combined with user_mode, machine, or user_name

@@ -1,0 +1,11 @@
+args:
+- fr_FR.UTF-8
+facts:
+  server.Locales:
+  - C
+  - fr_FR.UTF-8
+  server.AuthorizedKeysFile path=/etc/locale.gen: |
+    # en_US.UTF-8 UTF-8
+exception:
+  name: OperationError
+  message: Locale fr_FR.UTF-8 not found in /etc/locale.gen

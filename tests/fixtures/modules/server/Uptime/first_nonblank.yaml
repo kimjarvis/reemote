@@ -1,0 +1,6 @@
+command: cut -d. -f1 /proc/uptime
+output:
+- ''
+- ' 86400 '
+- '999'
+fact: 86400

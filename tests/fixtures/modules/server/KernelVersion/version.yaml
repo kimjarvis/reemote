@@ -1,0 +1,4 @@
+command: uname -r
+output:
+- 6.8.0-45-generic
+fact: 6.8.0-45-generic

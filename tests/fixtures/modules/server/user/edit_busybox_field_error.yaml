@@ -1,0 +1,25 @@
+args:
+- alice
+kwargs:
+  shell: /bin/sh
+  busybox: true
+  ensure_home: false
+facts:
+  server.Users:
+    alice:
+      home: /home/alice
+      comment: Alice
+      shell: /bin/bash
+      group: alice
+      groups:
+      - sudo
+      uid: 1000
+      gid: 1000
+      lastlog: null
+      login_time: null
+      password: $oldhash$
+  server.Groups:
+  - alice
+exception:
+  name: OperationError
+  message: 'cannot update user alice: BusyBox has no usermod, home/shell/group/comment changes are unsupported'

@@ -1,0 +1,8 @@
+args:
+- dev team; rm -rf /
+facts:
+  server.Groups: []
+  server._BusyboxApplets: false
+commands:
+- groupadd 'dev team; rm -rf /'
+reason: group dev team; rm -rf / absent, will create

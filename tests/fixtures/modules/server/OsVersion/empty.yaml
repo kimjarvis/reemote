@@ -1,0 +1,3 @@
+command: uname -r
+output: []
+fact: ''

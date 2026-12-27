@@ -1,0 +1,9 @@
+args:
+- developers
+kwargs:
+  gid: 0
+facts:
+  server.Groups:
+  - developers
+commands: []
+reason: group developers already present

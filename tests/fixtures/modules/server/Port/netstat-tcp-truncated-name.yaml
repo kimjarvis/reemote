@@ -1,0 +1,12 @@
+arg:
+  port: 22
+  protocol: tcp
+command: netstat -tlnp 2>/dev/null | awk '$4 ~ /:22$/'
+output:
+- tcp        0      0 0.0.0.0:22              0.0.0.0:*               LISTEN      2316/sshd [listener
+fact:
+  listening: true
+  process: sshd
+  pid: 2316
+shell_results:
+  command -v ss || true: ''

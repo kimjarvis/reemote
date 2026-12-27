@@ -1,0 +1,11 @@
+args:
+- alice
+facts:
+  server.Home user=alice: /home/alice
+  server.SshKeyPair path=/home/alice/.ssh/id_rsa.pub, user=alice: SHA256:abcdef1234567890
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: alice
+    mode: 700
+commands: []
+reason: directory /home/alice/.ssh already exists; key pair /home/alice/.ssh/id_rsa.pub already exists

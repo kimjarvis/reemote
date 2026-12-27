@@ -1,0 +1,7 @@
+args:
+- floppy
+facts:
+  server.KernelModules: {}
+commands:
+- modprobe -a floppy
+reason: module floppy not loaded, will load

@@ -1,0 +1,9 @@
+args:
+- logstash
+kwargs:
+  state: down
+  timeout: 120.0
+  interval: 2.0
+commands:
+- wait: WaitForFactCommand
+reason: wait for logstash.service to be down

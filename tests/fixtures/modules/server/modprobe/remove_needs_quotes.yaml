@@ -1,0 +1,13 @@
+args:
+- x; rm -rf /
+kwargs:
+  present: false
+facts:
+  server.KernelModules:
+    x; rm -rf /:
+      size: '32768'
+      instances: 0
+      state: Live
+commands:
+- modprobe -r -a 'x; rm -rf /'
+reason: module x; rm -rf / loaded, will remove

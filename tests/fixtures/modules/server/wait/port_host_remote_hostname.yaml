@@ -1,0 +1,6 @@
+kwargs:
+  port: 5432
+  host: db.internal
+commands:
+- wait: WaitForFactCommand
+reason: wait for tcp endpoint db.internal:5432 to accept connections

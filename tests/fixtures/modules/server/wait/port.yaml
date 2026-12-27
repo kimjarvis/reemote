@@ -1,0 +1,5 @@
+kwargs:
+  port: 22
+commands:
+- wait: WaitForFactCommand
+reason: wait for tcp port 22 to be listening

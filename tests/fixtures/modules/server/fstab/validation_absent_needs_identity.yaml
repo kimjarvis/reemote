@@ -1,0 +1,5 @@
+kwargs:
+  present: false
+exception:
+  name: ValueError
+  message: device or mountpoint must be provided when present=False

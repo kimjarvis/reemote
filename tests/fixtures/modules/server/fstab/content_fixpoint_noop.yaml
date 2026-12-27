@@ -1,0 +1,18 @@
+kwargs:
+  device: /dev/sdb1
+  mountpoint: /mnt/data
+  fs_type: ext4
+facts:
+  server.Fstab path=/etc/fstab:
+    /mnt/data:
+      device: /dev/old
+      mountpoint: /mnt/data
+      fs_type: ext4
+      options:
+      - defaults
+      dump: 0
+      passno: 0
+  server.AuthorizedKeysFile path=/etc/fstab: |
+    /dev/sdb1 /mnt/data ext4 defaults 0 0
+commands: []
+reason: /mnt/data entry already written in /etc/fstab

@@ -1,0 +1,9 @@
+args:
+- developers
+kwargs:
+  busybox: true
+facts:
+  server.Groups: []
+commands:
+- addgroup developers
+reason: group developers absent, will create

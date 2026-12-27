@@ -1,0 +1,7 @@
+args:
+- logstash
+kwargs:
+  state: inactive
+commands:
+- wait: WaitForFactCommand
+reason: wait for logstash.service to be inactive

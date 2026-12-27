@@ -1,0 +1,15 @@
+args:
+- deploy
+facts:
+  server.Users:
+    deploy:
+      home: /srv/deploy
+      group: deploy
+  server.Groups: []
+  server._HomeDirectory path=/srv/deploy:
+    user: root
+    group: root
+    mode: 755
+commands:
+- chown deploy:deploy /srv/deploy
+reason: user deploy already as requested; home /srv/deploy owner differs, will chown

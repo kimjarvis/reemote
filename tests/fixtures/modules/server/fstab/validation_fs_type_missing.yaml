@@ -1,0 +1,6 @@
+kwargs:
+  device: /dev/sdb1
+  mountpoint: /mnt/data
+exception:
+  name: ValueError
+  message: fs_type must be provided when present=True

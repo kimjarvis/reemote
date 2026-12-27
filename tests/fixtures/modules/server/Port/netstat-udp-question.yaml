@@ -1,0 +1,12 @@
+arg:
+  port: 53
+  protocol: udp
+command: netstat -ulnp 2>/dev/null | awk '$4 ~ /:53$/'
+output:
+- udp 0 0 0.0.0.0:53 0.0.0.0:* ?
+fact:
+  listening: true
+  process: null
+  pid: null
+shell_results:
+  command -v ss || true: ''

@@ -1,0 +1,7 @@
+kwargs:
+  port: 443
+  timeout: 60
+  interval: 0.5
+commands:
+- wait: WaitForFactCommand
+reason: wait for tcp port 443 to be listening

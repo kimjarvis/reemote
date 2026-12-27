@@ -1,0 +1,15 @@
+args:
+- dev team; rm -rf /
+kwargs:
+  gid: 2000
+facts:
+  server.Groups:
+  - dev team; rm -rf /
+  server.GroupDetails:
+    dev team; rm -rf /:
+      gid: 1000
+      members: []
+  server._BusyboxApplets: false
+commands:
+- groupmod -g 2000 'dev team; rm -rf /'
+reason: group dev team; rm -rf / gid 1000 differs from requested 2000, will modify

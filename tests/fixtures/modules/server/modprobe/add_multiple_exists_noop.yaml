@@ -1,0 +1,12 @@
+args:
+- - a
+  - b
+facts:
+  server.KernelModules:
+    a: &id001
+      size: '32768'
+      instances: 0
+      state: Live
+    b: *id001
+commands: []
+reason: modules a/b are loaded

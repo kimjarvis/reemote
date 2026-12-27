@@ -1,0 +1,11 @@
+args:
+- developers
+kwargs:
+  busybox: true
+  system: true
+  gid: 4000
+facts:
+  server.Groups: []
+commands:
+- addgroup -S -g 4000 developers
+reason: group developers absent, will create

@@ -1,0 +1,27 @@
+args:
+- alice
+kwargs:
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 new@laptop
+facts:
+  server.Home user=alice: /home/alice
+  server._KeysPathStat directory=True, path=/home/alice/.ssh:
+    user: alice
+    group: alice
+    mode: 700
+  server._KeysPathStat directory=False, path=/home/alice/.ssh/authorized_keys:
+    user: alice
+    group: alice
+    mode: 600
+  server.AuthorizedKeys path=/home/alice/.ssh/authorized_keys, user=alice:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+  server.AuthorizedKeysFile path=/home/alice/.ssh/authorized_keys: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+commands:
+- command_type: AuthorizedKeysUploadCommand
+  content: |
+    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 alice@laptop
+    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 new@laptop
+  dest: /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys
+- sh -c 'mkdir -p /home/alice/.ssh && cp /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys /home/alice/.ssh/authorized_keys && chown alice:alice /home/alice/.ssh/authorized_keys && chmod 600 /home/alice/.ssh/authorized_keys && rm -rf /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341'
+reason: directory /home/alice/.ssh already exists; 1 key(s) missing, will append

@@ -1,0 +1,14 @@
+args:
+- 192.168.1.10
+kwargs:
+  hostnames:
+  - db.internal
+  - db
+facts:
+  server.EtcHosts path=/etc/hosts:
+    192.168.1.10:
+    - old
+  server.AuthorizedKeysFile path=/etc/hosts: |
+    192.168.1.10 db.internal db
+commands: []
+reason: 192.168.1.10 entry already written in /etc/hosts
