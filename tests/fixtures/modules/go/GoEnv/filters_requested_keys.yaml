@@ -1,0 +1,13 @@
+arg:
+  keys:
+  - GOPATH
+  - GOBIN
+  - NOPE
+command: command -v go >/dev/null 2>&1 || exit 0; go env
+output:
+- GOBIN=''
+- GOMODCACHE='/root/go/pkg/mod'
+- GOPATH='/root/go'
+fact:
+  GOPATH: /root/go
+  GOBIN: ''

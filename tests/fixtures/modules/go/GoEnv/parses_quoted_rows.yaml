@@ -1,0 +1,13 @@
+command: command -v go >/dev/null 2>&1 || exit 0; go env
+output:
+- GOBIN=''
+- GOCACHE='/root/.cache/go-build'
+- GOFLAGS='-mod=vendor -trimpath'
+- GOPATH='/root/go'
+- GOPROXY='https://proxy.golang.org,direct'
+fact:
+  GOBIN: ''
+  GOCACHE: /root/.cache/go-build
+  GOFLAGS: -mod=vendor -trimpath
+  GOPATH: /root/go
+  GOPROXY: https://proxy.golang.org,direct

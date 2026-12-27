@@ -1,0 +1,5 @@
+arg: example.com/a'b;echo bad
+command: go list -m -json 'example.com/a'"'"'b;echo bad@latest'
+output:
+- '{"Version": "v1.9.0"}'
+fact: v1.9.0

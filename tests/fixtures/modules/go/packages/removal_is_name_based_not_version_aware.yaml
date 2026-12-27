@@ -1,0 +1,11 @@
+args:
+- - github.com/foo/bar=v9.9.9
+kwargs:
+  present: false
+facts:
+  go.GoPackages:
+  - path: github.com/foo/bar
+    version: v1.0.0
+commands:
+- BINDIR=$(go env GOBIN); if [ -z "$BINDIR" ]; then GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; BINDIR="${GOPATH%%:*}/bin"; fi; rm -f "$BINDIR"/bar
+reason: 1 package(s) to remove

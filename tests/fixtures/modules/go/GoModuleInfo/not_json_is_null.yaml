@@ -1,0 +1,5 @@
+arg: /srv/app
+command: command -v go >/dev/null 2>&1 || exit 0; cd /srv/app 2>/dev/null && go mod edit -json 2>/dev/null
+output:
+- not json
+fact: null

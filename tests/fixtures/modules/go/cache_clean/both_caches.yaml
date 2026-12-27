@@ -1,0 +1,7 @@
+kwargs:
+  clear_build_cache: true
+  clear_mod_cache: true
+facts: {}
+commands:
+- go clean -cache -modcache
+reason: clean build cache, module cache

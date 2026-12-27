@@ -1,0 +1,5 @@
+arg: /out/tool
+command: command -v go >/dev/null 2>&1 || exit 0; go version -m /out/tool 2>/dev/null
+output:
+- "\tpath\texample.com/orphan"
+fact: null

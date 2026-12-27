@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - github.com/bitmagnet-io/bitmagnet
+  _doas: true
+elevated: true
+facts:
+  go.GoPackages: []
+commands:
+- doas -n go install github.com/bitmagnet-io/bitmagnet@latest
+reason: 1 package(s) to install

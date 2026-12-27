@@ -1,0 +1,13 @@
+kwargs:
+  packages:
+  - github.com/foo/bar/cmd/mytool
+  present: false
+  _sudo: true
+elevated: true
+facts:
+  go.GoPackages:
+  - path: github.com/foo/bar/cmd/mytool
+    version: v1.2.3
+commands:
+- sudo BINDIR=$(go env GOBIN); if [ -z "$BINDIR" ]; then GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; BINDIR="${GOPATH%%:*}/bin"; fi; rm -f "$BINDIR"/mytool
+reason: 1 package(s) to remove

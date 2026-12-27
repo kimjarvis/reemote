@@ -1,0 +1,11 @@
+kwargs:
+  settings:
+  - - GOFLAGS
+    - null
+  - - GONOSUMCHECK
+    - null
+facts:
+  go.GoEnv keys=('GOFLAGS', 'GONOSUMCHECK'):
+    GOFLAGS: ''
+commands: []
+reason: settings already in place

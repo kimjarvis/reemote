@@ -1,0 +1,5 @@
+arg: example.com/x
+command: go list -m -json example.com/x@latest
+output:
+- not json
+fact: null

@@ -1,0 +1,17 @@
+kwargs:
+  src_dir: /srv/app
+  output_path: /out/bin/app
+facts:
+  go.GoVersion:
+    version: 1.23.4
+    raw: go version go1.23.4 linux/amd64
+    goos: linux
+    goarch: amd64
+  go.GoBinaryBuildInfo path=/out/bin/app:
+    go_version: go1.23.4
+    path: ''
+    module_path: ''
+    module_version: ''
+    settings: {}
+commands: []
+reason: /out/bin/app already built with the current toolchain

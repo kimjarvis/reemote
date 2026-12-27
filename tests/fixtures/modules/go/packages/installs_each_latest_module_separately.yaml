@@ -1,0 +1,9 @@
+args:
+- - golang.org/x/tools/cmd/stringer
+  - mvdan.cc/gofumpt
+facts:
+  go.GoPackages: []
+commands:
+- go install golang.org/x/tools/cmd/stringer@latest
+- go install mvdan.cc/gofumpt@latest
+reason: 2 package(s) to install

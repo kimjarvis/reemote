@@ -1,0 +1,8 @@
+arg: example.com/tools
+command: go list -m -json example.com/tools@latest
+output:
+- '{'
+- '  "Path": "example.com/tools",'
+- '  "Version": "v1.2.3"'
+- '}'
+fact: v1.2.3

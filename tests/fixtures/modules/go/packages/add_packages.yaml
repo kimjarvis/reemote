@@ -1,6 +1,7 @@
 args:
-  - ["github.com/bitmagnet-io/bitmagnet"]
+- - github.com/bitmagnet-io/bitmagnet
 facts:
-  go.GoPackages: {}
+  go.GoPackages: []
 commands:
-  - go install github.com/bitmagnet-io/bitmagnet@latest
+- go install github.com/bitmagnet-io/bitmagnet@latest
+reason: 1 package(s) to install

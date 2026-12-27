@@ -371,8 +371,32 @@
       "note": "Rewritten to reemote first-line '...upstream' parser; ahead/behind details, no upstream, empty output and quoting."
     },
     "go.GoPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten pyinfra 'go version -m' fixture to reemote sorted list[GoPackageInfo] entries ({path, version[, module_path]}); first-GOPATH BINDIR guard command; (devel) rows skipped and module_path kept when it differs from path."
+    },
+    "go.GoLatestVersion": {
+      "status": "enabled",
+      "note": "Reemote-native fact: guarded 'go list -m -json <module>@latest' shlex-quoted query; parse reads Version string or null on empty/malformed/non-object JSON."
+    },
+    "go.GoVersion": {
+      "status": "enabled",
+      "note": "Reemote-native fact: self-guarded 'go version && go env GOOS GOARCH'; parse reads the go-prefixed third header field, raw header and bare GOOS/GOARCH lines; fewer than three non-blank lines reads null."
+    },
+    "go.GoEnv": {
+      "status": "enabled",
+      "note": "Reemote-native fact: self-guarded full 'go env' listing parsed as KEY='VALUE' (one matched quote pair stripped, noise skipped); filtered reads narrow the mapping in process keeping requested order."
+    },
+    "go.GoInstalledSDKs": {
+      "status": "enabled",
+      "note": "Reemote-native fact: POSIX loop over shlex-quoted search dirs printing <path>TAB<version line>; parse maps stripped version -> path with later scan winning and devel/untabbed rows dropped."
+    },
+    "go.GoModuleInfo": {
+      "status": "enabled",
+      "note": "Reemote-native fact: guarded shlex-quoted 'cd <path> && go mod edit -json'; parse lifts Module.Path/Go and direct Require entries into GoModInfo or null."
+    },
+    "go.GoBinaryBuildInfo": {
+      "status": "enabled",
+      "note": "Reemote-native fact: guarded 'go version -m <path>'; parse reads header compiler go_version (prefix kept), path/mod rows and both build row forms into GoBuildInfo or null."
     },
     "gpg.GpgKey": {
       "status": "disabled",
@@ -1222,8 +1246,20 @@
       "note": "Rewritten to reemote _DirectoryExists facts and dropped user/group chown kwargs; create/remove/pull/up-to-date branches, errors, from_remote_branch, quoting and elevation. Renamed space-bearing upstream case 'pull_rebase from_remote_branch' to pull_rebase_from_remote_branch."
     },
     "go.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten pyinfra fixtures to reemote GoInstallCommand/GoRemoveCommand with = pin spelling translated to @ tokens; reads GoPackages (and GoLatestVersion for latest unpinned candidates); single-package install commands in request order, name-based batched removal, registry-aware latest upgrade, operation error on missing latest answer and elevation."
+    },
+    "go.env": {
+      "status": "enabled",
+      "note": "Reemote-native operation: persists go env settings via GoEnvSetCommand/GoEnvUnsetCommand reading GoEnv filtered by requested keys; unset fires only for non-empty current values, unset batch precedes set batch; values sorted/shlex-quoted."
+    },
+    "go.cache_clean": {
+      "status": "enabled",
+      "note": "Reemote-native stateless operation yielding GoCleanCommand for build/module cache flags; selecting neither is a no-op."
+    },
+    "go.build": {
+      "status": "enabled",
+      "note": "Reemote-native operation: GoBuildCommand sh -c chain (mkdir -p, cd, go build) with tags/ldflags quoting; idempotence compares GoVersion against GoBinaryBuildInfo embedded go_version; force skips fact reads."
     },
     "gpg.dearmor": {
       "status": "disabled",

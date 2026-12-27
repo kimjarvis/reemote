@@ -1,0 +1,4 @@
+arg: /srv/weird $dir
+command: command -v go >/dev/null 2>&1 || exit 0; go version -m '/srv/weird $dir' 2>/dev/null
+output: []
+fact: null

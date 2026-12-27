@@ -1,0 +1,13 @@
+kwargs:
+  settings:
+  - - GONOSUMCHECK
+    - null
+  - - GOFLAGS
+    - null
+facts:
+  go.GoEnv keys=('GOFLAGS', 'GONOSUMCHECK'):
+    GONOSUMCHECK: '1'
+    GOFLAGS: -x
+commands:
+- go env -u GOFLAGS GONOSUMCHECK
+reason: unset GOFLAGS, GONOSUMCHECK

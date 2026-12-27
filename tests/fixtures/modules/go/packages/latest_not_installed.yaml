@@ -1,8 +1,9 @@
 args:
-  - ["github.com/foo/bar"]
+- - github.com/foo/bar
 kwargs:
   latest: true
 facts:
-  go.GoPackages: {}
+  go.GoPackages: []
 commands:
-  - go install github.com/foo/bar@latest
+- go install github.com/foo/bar@latest
+reason: 1 package(s) to install

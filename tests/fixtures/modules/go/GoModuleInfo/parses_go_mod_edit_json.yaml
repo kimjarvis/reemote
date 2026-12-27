@@ -1,0 +1,9 @@
+arg: /srv/app
+command: command -v go >/dev/null 2>&1 || exit 0; cd /srv/app 2>/dev/null && go mod edit -json 2>/dev/null
+output:
+- '{"Module": {"Path": "example.com/app"}, "Go": "1.23", "Require": [{"Path": "github.com/gin-gonic/gin", "Version": "v1.10.0"}, {"Path": "github.com/go-playground/validator", "Version": "v10.20.0", "Indirect": true}]}'
+fact:
+  module: example.com/app
+  go: '1.23'
+  require:
+    github.com/gin-gonic/gin: v1.10.0

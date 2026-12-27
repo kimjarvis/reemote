@@ -1,0 +1,11 @@
+args:
+- - honnef.co/go/tools/cmd/staticcheck=v0.6.1
+  - mvdan.cc/gofumpt
+  - github.com/x/y
+facts:
+  go.GoPackages: []
+commands:
+- go install honnef.co/go/tools/cmd/staticcheck@v0.6.1
+- go install mvdan.cc/gofumpt@latest
+- go install github.com/x/y@latest
+reason: 3 package(s) to install

@@ -1,0 +1,10 @@
+command: command -v go >/dev/null 2>&1 || exit 0; go version && go env GOOS GOARCH
+output:
+- go version go1.23.4 linux/amd64
+- linux
+- amd64
+fact:
+  version: 1.23.4
+  raw: go version go1.23.4 linux/amd64
+  goos: linux
+  goarch: amd64

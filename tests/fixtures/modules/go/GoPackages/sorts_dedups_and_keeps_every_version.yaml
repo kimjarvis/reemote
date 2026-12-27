@@ -1,0 +1,21 @@
+command: BINDIR=$(go env GOBIN); if [ -z "$BINDIR" ]; then GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; BINDIR="${GOPATH%%:*}/bin"; fi; ! test -d "$BINDIR" || find "$BINDIR" -maxdepth 1 -type f -perm -u+x -exec go version -m {} + 2>/dev/null
+output:
+- '/go/bin/z: go1.22.0'
+- "\tpath\texample.com/z"
+- "\tmod\texample.com/z\tv1.0.0\th1:z"
+- '/go/bin/a-old: go1.22.0'
+- "\tpath\texample.com/a"
+- "\tmod\texample.com/a\tv0.10.0\th1:a2"
+- '/go/bin/a: go1.22.0'
+- "\tpath\texample.com/a"
+- "\tmod\texample.com/a\tv0.9.0\th1:a1"
+- '/go/bin/a-copy: go1.22.0'
+- "\tpath\texample.com/a"
+- "\tmod\texample.com/a\tv0.9.0\th1:a1"
+fact:
+- path: example.com/a
+  version: v0.10.0
+- path: example.com/a
+  version: v0.9.0
+- path: example.com/z
+  version: v1.0.0

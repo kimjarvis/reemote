@@ -1,0 +1,11 @@
+kwargs:
+  settings:
+  - - GOPROXY
+    - 'off'
+  - - GOFLAGS
+    - -mod=vendor -trimpath
+facts:
+  go.GoEnv keys=('GOFLAGS', 'GOPROXY'): {}
+commands:
+- go env -w 'GOFLAGS=-mod=vendor -trimpath' GOPROXY=off
+reason: set GOFLAGS, GOPROXY

@@ -1,0 +1,7 @@
+args:
+- - evil.co/x; rm -rf /
+facts:
+  go.GoPackages: []
+commands:
+- go install 'evil.co/x; rm -rf /@latest'
+reason: 1 package(s) to install

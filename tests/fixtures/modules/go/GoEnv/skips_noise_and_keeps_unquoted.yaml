@@ -1,0 +1,6 @@
+command: command -v go >/dev/null 2>&1 || exit 0; go env
+output:
+- '# go env output'
+- GOVERSION=go1.24.4
+fact:
+  GOVERSION: go1.24.4

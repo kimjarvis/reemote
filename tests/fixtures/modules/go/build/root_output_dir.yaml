@@ -1,0 +1,13 @@
+kwargs:
+  src_dir: /srv/app
+  output_path: /app
+facts:
+  go.GoVersion:
+    version: 1.23.4
+    raw: go version go1.23.4 linux/amd64
+    goos: linux
+    goarch: amd64
+  go.GoBinaryBuildInfo path=/app: null
+commands:
+- sh -c 'mkdir -p / && cd /srv/app && go build -o /app .'
+reason: /app missing, will build

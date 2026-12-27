@@ -1,0 +1,4 @@
+facts: {}
+commands:
+- go clean -cache
+reason: clean build cache

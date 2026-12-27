@@ -1,0 +1,3 @@
+command: for d in /usr/local /opt; do for b in "$d"/go*/bin/go "$d"/*/bin/go; do [ -x "$b" ] && printf '%s\t%s\n' "$b" "$("$b" version 2>/dev/null)"; done; done
+output: []
+fact: {}

@@ -1,0 +1,27 @@
+arg: /usr/local/bin/api
+command: command -v go >/dev/null 2>&1 || exit 0; go version -m /usr/local/bin/api 2>/dev/null
+output:
+- '/usr/local/bin/api: go1.23.4'
+- "\tpath\texample.com/app/cmd/api"
+- "\tmod\texample.com/app\tv1.4.2\th1:zzz"
+- "\tbuild\t-buildmode=exe"
+- "\tbuild\t-compiler=gc"
+- "\tbuild\tCGO_ENABLED=0"
+- "\tbuild\tGOARCH=amd64"
+- "\tbuild\tGOOS=linux"
+- "\tbuild\tvcs.revision\tabc123def456"
+- "\tbuild\tvcs.time\t2026-01-02T03:04:05Z"
+- "\tdep\tgithub.com/gin-gonic/gin\tv1.10.0\th1:ggg"
+fact:
+  go_version: go1.23.4
+  path: example.com/app/cmd/api
+  module_path: example.com/app
+  module_version: v1.4.2
+  settings:
+    buildmode: exe
+    compiler: gc
+    CGO_ENABLED: '0'
+    GOARCH: amd64
+    GOOS: linux
+    vcs.revision: abc123def456
+    vcs.time: '2026-01-02T03:04:05Z'

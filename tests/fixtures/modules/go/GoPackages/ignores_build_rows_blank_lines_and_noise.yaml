@@ -1,0 +1,13 @@
+command: BINDIR=$(go env GOBIN); if [ -z "$BINDIR" ]; then GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; BINDIR="${GOPATH%%:*}/bin"; fi; ! test -d "$BINDIR" || find "$BINDIR" -maxdepth 1 -type f -perm -u+x -exec go version -m {} + 2>/dev/null
+output:
+- ''
+- '/go/bin/tool: go1.22.0'
+- "\tpath\texample.com/tool"
+- "\tmod\texample.com/tool\tv0.1.0\th1:t"
+- "\tbuild\tvcs=git"
+- "\tbuildInformation\t"
+- ''
+- 'find: ''go'': No such file or directory'
+fact:
+- path: example.com/tool
+  version: v0.1.0

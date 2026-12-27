@@ -1,0 +1,13 @@
+args:
+- - example.com/tool=latest
+kwargs:
+  latest: true
+facts:
+  go.GoPackages:
+  - path: example.com/tool
+    version: v1
+  - path: example.com/tool
+    version: v2
+  go.GoLatestVersion module=example.com/tool: v2
+commands: []
+reason: all packages present

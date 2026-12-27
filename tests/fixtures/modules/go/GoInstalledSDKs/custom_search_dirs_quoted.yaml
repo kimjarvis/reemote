@@ -1,0 +1,8 @@
+arg:
+  search_dirs:
+  - /srv/weird $dir
+command: for d in '/srv/weird $dir'; do for b in "$d"/go*/bin/go "$d"/*/bin/go; do [ -x "$b" ] && printf '%s\t%s\n' "$b" "$("$b" version 2>/dev/null)"; done; done
+output:
+- "/srv/weird $dir/go/bin/go\tgo version go1.24.0 linux/amd64"
+fact:
+  1.24.0: /srv/weird $dir/go/bin/go

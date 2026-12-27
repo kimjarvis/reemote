@@ -1,0 +1,11 @@
+arg: /out/tool
+command: command -v go >/dev/null 2>&1 || exit 0; go version -m /out/tool 2>/dev/null
+output:
+- '/out/tool: devel'
+- "\tpath\texample.com/tool"
+fact:
+  go_version: ''
+  path: example.com/tool
+  module_path: ''
+  module_version: ''
+  settings: {}

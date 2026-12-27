@@ -1,0 +1,7 @@
+kwargs:
+  _sudo: true
+elevated: true
+facts: {}
+commands:
+- sudo go clean -cache
+reason: clean build cache

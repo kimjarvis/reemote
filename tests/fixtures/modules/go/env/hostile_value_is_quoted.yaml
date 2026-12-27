@@ -1,0 +1,9 @@
+kwargs:
+  settings:
+  - - GOPROXY
+    - https://proxy; rm -rf /
+facts:
+  go.GoEnv keys=('GOPROXY',): {}
+commands:
+- go env -w 'GOPROXY=https://proxy; rm -rf /'
+reason: set GOPROXY

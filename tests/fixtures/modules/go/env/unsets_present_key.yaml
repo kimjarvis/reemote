@@ -1,0 +1,10 @@
+kwargs:
+  settings:
+  - - GOFLAGS
+    - null
+facts:
+  go.GoEnv keys=('GOFLAGS',):
+    GOFLAGS: -x
+commands:
+- go env -u GOFLAGS
+reason: unset GOFLAGS

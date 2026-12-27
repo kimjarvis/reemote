@@ -1,7 +1,8 @@
 args:
-  - ["github.com/foo/bar@latest"]
+- - github.com/foo/bar=latest
 facts:
   go.GoPackages:
-    github.com/foo/bar: ["v1.2.3"]
+  - path: github.com/foo/bar
+    version: v1.2.3
 commands: []
-noop_description: "package github.com/foo/bar is installed (v1.2.3)"
+reason: all packages present

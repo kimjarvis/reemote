@@ -1,0 +1,13 @@
+kwargs:
+  settings:
+  - - GOPROXY
+    - 'off'
+  - - GOFLAGS
+    - -x
+facts:
+  go.GoEnv keys=('GOFLAGS', 'GOPROXY'):
+    GOPROXY: 'on'
+    GOFLAGS: -x
+commands:
+- go env -w GOPROXY=off
+reason: set GOPROXY

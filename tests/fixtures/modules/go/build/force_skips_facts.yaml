@@ -1,0 +1,8 @@
+kwargs:
+  src_dir: /srv/app
+  output_path: /out/bin/app
+  force: true
+facts: {}
+commands:
+- sh -c 'mkdir -p /out/bin && cd /srv/app && go build -o /out/bin/app .'
+reason: forced build of /out/bin/app

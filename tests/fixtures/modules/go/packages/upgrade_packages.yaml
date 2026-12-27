@@ -1,9 +1,12 @@
 args:
-  - ["github.com/foo/bar"]
+- - github.com/foo/bar
 kwargs:
   latest: true
 facts:
   go.GoPackages:
-    github.com/foo/bar: ["v1.2.3"]
+  - path: github.com/foo/bar
+    version: v1.2.3
+  go.GoLatestVersion module=github.com/foo/bar: v1.3.0
 commands:
-  - go install github.com/foo/bar@latest
+- go install github.com/foo/bar@latest
+reason: 1 package(s) to upgrade

@@ -1,0 +1,9 @@
+args:
+- - github.com/foo/bar=v0.9.*
+facts:
+  go.GoPackages:
+  - path: github.com/foo/bar
+    version: v1.0.0
+commands:
+- go install 'github.com/foo/bar@v0.9.*'
+reason: 1 package(s) to install

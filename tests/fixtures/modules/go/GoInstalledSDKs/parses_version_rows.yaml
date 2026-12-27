@@ -1,0 +1,10 @@
+command: for d in /usr/local /opt; do for b in "$d"/go*/bin/go "$d"/*/bin/go; do [ -x "$b" ] && printf '%s\t%s\n' "$b" "$("$b" version 2>/dev/null)"; done; done
+output:
+- "/usr/local/go/bin/go\tgo version go1.23.4 linux/amd64"
+- "/usr/local/go1.22.10/bin/go\tgo version go1.22.10 linux/amd64"
+- "/opt/go/bin/go\tgo version go1.23.4 linux/amd64"
+- "/usr/local/notgo/bin/go\tgo version devel linux/amd64"
+- garbage without a tab
+fact:
+  1.22.10: /usr/local/go1.22.10/bin/go
+  1.23.4: /opt/go/bin/go

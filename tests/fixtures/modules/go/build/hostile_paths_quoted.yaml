@@ -1,0 +1,13 @@
+kwargs:
+  src_dir: /srv/weird $dir
+  output_path: /out/my app; echo bad
+facts:
+  go.GoVersion:
+    version: 1.23.4
+    raw: go version go1.23.4 linux/amd64
+    goos: linux
+    goarch: amd64
+  go.GoBinaryBuildInfo path=/out/my app; echo bad: null
+commands:
+- sh -c 'mkdir -p /out && cd '"'"'/srv/weird $dir'"'"' && go build -o '"'"'/out/my app; echo bad'"'"' .'
+reason: /out/my app; echo bad missing, will build

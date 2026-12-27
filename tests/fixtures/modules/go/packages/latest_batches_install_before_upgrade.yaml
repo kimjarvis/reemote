@@ -1,0 +1,16 @@
+args:
+- - github.com/foo/bar
+  - github.com/new/tool
+  - pin/co/x=v1
+kwargs:
+  latest: true
+facts:
+  go.GoPackages:
+  - path: github.com/foo/bar
+    version: v1.2.3
+  go.GoLatestVersion module=github.com/foo/bar: v1.3.0
+commands:
+- go install github.com/new/tool@latest
+- go install pin/co/x@v1
+- go install github.com/foo/bar@latest
+reason: 2 package(s) to install; 1 package(s) to upgrade

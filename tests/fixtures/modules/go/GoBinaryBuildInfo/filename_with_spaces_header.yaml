@@ -1,0 +1,12 @@
+arg: /opt/my tool/app
+command: command -v go >/dev/null 2>&1 || exit 0; go version -m '/opt/my tool/app' 2>/dev/null
+output:
+- '/opt/my tool/app: go1.24.4'
+- "\tpath\texample.com/app"
+- "\tmod\texample.com/app\tv1.0.0"
+fact:
+  go_version: go1.24.4
+  path: example.com/app
+  module_path: example.com/app
+  module_version: v1.0.0
+  settings: {}

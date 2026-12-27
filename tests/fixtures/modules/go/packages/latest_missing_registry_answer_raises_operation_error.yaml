@@ -1,0 +1,13 @@
+args:
+- - example.com/tool
+kwargs:
+  latest: true
+facts:
+  go.GoPackages:
+  - path: example.com/tool
+    version: v1
+  go.GoLatestVersion module=example.com/tool: null
+commands: []
+exception:
+  name: OperationError
+  message: 'go: no latest version found for module ''example.com/tool'''

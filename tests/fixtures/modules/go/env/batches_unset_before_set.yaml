@@ -1,0 +1,13 @@
+kwargs:
+  settings:
+  - - GOOLD
+    - null
+  - - GONEW
+    - v
+facts:
+  go.GoEnv keys=('GONEW', 'GOOLD'):
+    GOOLD: keep
+commands:
+- go env -u GOOLD
+- go env -w GONEW=v
+reason: unset GOOLD; set GONEW
