@@ -1,0 +1,8 @@
+arg:
+  method: user
+command: flatpak remote-ls --user --app --updates --columns=application 2>/dev/null || true
+output:
+- Application ID
+- org.gimp.GIMP
+fact:
+- org.gimp.GIMP

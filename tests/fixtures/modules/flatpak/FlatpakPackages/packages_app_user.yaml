@@ -1,0 +1,14 @@
+arg:
+  method: user
+command: flatpak list --user --app --columns=application 2>/dev/null || true
+output:
+- Application ID
+- com.bitwarden.desktop
+- com.mattermost.Desktop
+- org.videolan.VLC
+- tv.kodi.Kodi
+fact:
+- com.bitwarden.desktop
+- com.mattermost.Desktop
+- org.videolan.VLC
+- tv.kodi.Kodi

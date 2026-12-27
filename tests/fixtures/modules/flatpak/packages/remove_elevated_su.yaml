@@ -1,0 +1,13 @@
+elevated: true
+kwargs:
+  packages:
+  - org.videolan.VLC
+  present: false
+  _su: true
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.videolan.VLC
+commands:
+- su -c 'flatpak uninstall --system --noninteractive org.videolan.VLC'
+reason: 1 package(s) to remove

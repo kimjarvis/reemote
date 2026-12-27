@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+  method: global
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: flatpak method must be 'system' or 'user'

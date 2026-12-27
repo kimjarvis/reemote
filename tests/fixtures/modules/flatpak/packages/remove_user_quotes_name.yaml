@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - x; reboot
+  present: false
+  method: user
+facts:
+  flatpak.FlatpakPackages:
+    method=user:
+    - x; reboot
+commands:
+- flatpak uninstall --user --noninteractive 'x; reboot'
+reason: 1 package(s) to remove

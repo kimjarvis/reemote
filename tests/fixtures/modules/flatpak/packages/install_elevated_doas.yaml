@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  packages:
+  - org.videolan.VLC
+  _doas: true
+facts:
+  flatpak.FlatpakPackages:
+    method=system: []
+commands:
+- doas -n flatpak install --system --noninteractive org.videolan.VLC
+reason: 1 package(s) to install

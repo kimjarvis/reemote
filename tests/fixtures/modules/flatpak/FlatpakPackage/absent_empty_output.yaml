@@ -1,0 +1,4 @@
+arg: foo
+command: flatpak info --system foo 2>/dev/null || true
+output: []
+fact: null

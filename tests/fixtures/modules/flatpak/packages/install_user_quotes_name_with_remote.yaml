@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - x; reboot
+  remote: flathub
+  method: user
+facts:
+  flatpak.FlatpakPackages:
+    method=user: []
+commands:
+- flatpak install --user --noninteractive flathub 'x; reboot'
+reason: 1 package(s) to install

@@ -1,0 +1,14 @@
+kwargs:
+  packages:
+  - org.videolan.VLC;touch /tmp/pwned
+  latest: true
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.videolan.VLC;touch /tmp/pwned
+  flatpak.FlatpakUpdates:
+    method=system:
+    - org.videolan.VLC;touch /tmp/pwned
+commands:
+- flatpak update --system --noninteractive 'org.videolan.VLC;touch /tmp/pwned'
+reason: 1 package(s) to update

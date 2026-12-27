@@ -1,0 +1,4 @@
+arg: org.videolan.VLC;touch /tmp/pwned
+command: flatpak info --system 'org.videolan.VLC;touch /tmp/pwned' 2>/dev/null || true
+output: []
+fact: null

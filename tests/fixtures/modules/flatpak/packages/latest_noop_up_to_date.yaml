@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+  latest: true
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.videolan.VLC
+  flatpak.FlatpakUpdates:
+    method=system: []
+commands: []
+reason: all packages present and up to date

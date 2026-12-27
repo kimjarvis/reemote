@@ -1,0 +1,4 @@
+command: flatpak list --system --app --columns=application 2>/dev/null || true
+output:
+- Application ID
+fact: []

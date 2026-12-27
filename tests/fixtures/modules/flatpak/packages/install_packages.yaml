@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+  - tv.kodi.Kodi
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.videolan.VLC
+commands:
+- flatpak install --system --noninteractive tv.kodi.Kodi
+reason: 1 package(s) to install

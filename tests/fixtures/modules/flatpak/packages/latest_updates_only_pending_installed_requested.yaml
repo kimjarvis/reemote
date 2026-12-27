@@ -1,0 +1,18 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+  - org.gimp.GIMP
+  latest: true
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.videolan.VLC
+    - org.gimp.GIMP
+  flatpak.FlatpakUpdates:
+    method=system:
+    - org.videolan.VLC
+    - tv.kodi.Kodi
+    - not.requested
+commands:
+- flatpak update --system --noninteractive org.videolan.VLC
+reason: 1 package(s) to update

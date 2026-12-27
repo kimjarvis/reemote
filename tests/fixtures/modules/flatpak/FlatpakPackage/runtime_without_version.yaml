@@ -1,0 +1,16 @@
+arg: org.freedesktop.Platform
+command: flatpak info --system org.freedesktop.Platform 2>/dev/null || true
+output:
+- ''
+- Runtime org.freedesktop.Platform
+- ''
+- '          ID: org.freedesktop.Platform'
+- '         Ref: runtime/org.freedesktop.Platform/x86_64/23.08'
+- '        Arch: x86_64'
+- '      Branch: 23.08'
+- '      Origin: flathub'
+- 'Installation: system'
+fact:
+  id: org.freedesktop.Platform
+  ref: runtime/org.freedesktop.Platform/x86_64/23.08
+  version: ''

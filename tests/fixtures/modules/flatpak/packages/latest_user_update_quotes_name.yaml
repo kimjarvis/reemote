@@ -1,0 +1,15 @@
+kwargs:
+  packages:
+  - x; reboot
+  latest: true
+  method: user
+facts:
+  flatpak.FlatpakPackages:
+    method=user:
+    - x; reboot
+  flatpak.FlatpakUpdates:
+    method=user:
+    - x; reboot
+commands:
+- flatpak update --user --noninteractive 'x; reboot'
+reason: 1 package(s) to update

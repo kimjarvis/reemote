@@ -1,0 +1,12 @@
+kwargs:
+  packages: org.videolan.VLC
+  remote: flathub
+  method: user
+facts:
+  flatpak.FlatpakPackages:
+    method=user:
+    - org.videolan.VLC
+  flatpak.FlatpakUpdates:
+    method=user: []
+commands: []
+reason: all packages present and up to date

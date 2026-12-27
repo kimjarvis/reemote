@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+  present: false
+  purge: true
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.videolan.VLC
+commands:
+- flatpak uninstall --system --noninteractive org.videolan.VLC
+reason: 1 package(s) to remove

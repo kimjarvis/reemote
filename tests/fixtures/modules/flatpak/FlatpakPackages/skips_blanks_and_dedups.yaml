@@ -1,0 +1,11 @@
+command: flatpak list --system --app --columns=application 2>/dev/null || true
+output:
+- Application ID
+- org.videolan.VLC
+- ''
+- org.videolan.VLC
+- '   tv.kodi.Kodi  '
+- Application
+fact:
+- org.videolan.VLC
+- tv.kodi.Kodi

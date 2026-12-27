@@ -1,0 +1,16 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+  - org.gimp.GIMP
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.videolan.VLC
+    - org.gimp.GIMP
+  flatpak.FlatpakUpdates:
+    method=system:
+    - org.videolan.VLC
+    - not.requested
+commands:
+- flatpak update --system --noninteractive org.videolan.VLC
+reason: 1 package(s) to update

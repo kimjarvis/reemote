@@ -1,0 +1,14 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+  - org.gimp.GIMP
+  remote: flathub
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.gimp.GIMP
+  flatpak.FlatpakUpdates:
+    method=system: []
+commands:
+- flatpak install --system --noninteractive flathub org.videolan.VLC
+reason: 1 package(s) to install

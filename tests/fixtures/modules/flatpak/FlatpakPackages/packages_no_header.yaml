@@ -1,0 +1,7 @@
+command: flatpak list --system --app --columns=application 2>/dev/null || true
+output: &id001
+- com.bitwarden.desktop
+- com.mattermost.Desktop
+- org.videolan.VLC
+- tv.kodi.Kodi
+fact: *id001

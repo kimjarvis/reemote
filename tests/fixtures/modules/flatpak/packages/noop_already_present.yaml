@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.videolan.VLC
+commands: []
+reason: all packages present

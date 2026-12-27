@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  packages:
+  - org.videolan.VLC
+  _sudo: true
+facts:
+  flatpak.FlatpakPackages:
+    method=system: []
+commands:
+- sudo flatpak install --system --noninteractive org.videolan.VLC
+reason: 1 package(s) to install

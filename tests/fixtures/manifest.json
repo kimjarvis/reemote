@@ -295,12 +295,16 @@
       "note": "SHA384 digest via sha384sum/shasum/sha384 fallback chain."
     },
     "flatpak.FlatpakPackage": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote guarded 'flatpak info --system/--user <shlex-quoted package> 2>/dev/null || true'; returns FlatpakPackageInfo or None (absent/error output) with empty-string version default for runtimes."
     },
     "flatpak.FlatpakPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten to reemote 'flatpak list --system/--user --app --columns=application 2>/dev/null || true'; pyinfra app/scope arguments migrated to method; header/blank rows skipped, IDs deduped in listing order, unavailable tool reads []."
+    },
+    "flatpak.FlatpakUpdates": {
+      "status": "enabled",
+      "note": "Reemote-native fact: 'flatpak remote-ls --system/--user --app --updates --columns=application 2>/dev/null || true'; parses pending application IDs with header/blank/duplicate filtering and empty output []."
     },
     "gem.GemPackages": {
       "status": "disabled",
@@ -1142,8 +1146,15 @@
       "note": "Tar/zip formats, extra_opts, checksum pin, mode/owner reconciliation, creates guard and error branches. URL control-side fetch covered in tests/core/test_files_unarchive.py; remote_src not supported."
     },
     "flatpak.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "purge"
+      ],
+      "note": "Reads flatpak.FlatpakPackages keyed method=system/user (FlatpakPackage is not read); renders --system/--user --noninteractive with remote before shell-quoted names. pyinfra user bool migrated to method; purge kwarg is unsupported/dropped (no --delete-data; tested via allowed_dropped_kwargs). latest reads FlatpakUpdates only when installed requested IDs exist."
+    },
+    "flatpak.latest": {
+      "status": "enabled",
+      "note": "Reemote-native dedicated operation delegating to flatpak.packages(present=True, latest=True); installs missing then updates only pending installed requested IDs from FlatpakUpdates in the selected method scope."
     },
     "gem.packages": {
       "status": "disabled",

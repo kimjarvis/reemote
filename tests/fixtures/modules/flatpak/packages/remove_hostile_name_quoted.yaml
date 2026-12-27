@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - org.videolan.VLC;touch /tmp/pwned
+  present: false
+facts:
+  flatpak.FlatpakPackages:
+    method=system:
+    - org.videolan.VLC;touch /tmp/pwned
+commands:
+- flatpak uninstall --system --noninteractive 'org.videolan.VLC;touch /tmp/pwned'
+reason: 1 package(s) to remove

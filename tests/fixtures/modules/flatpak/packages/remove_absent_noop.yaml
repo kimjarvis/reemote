@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+  present: false
+facts:
+  flatpak.FlatpakPackages:
+    method=system: []
+commands: []
+reason: no packages to remove

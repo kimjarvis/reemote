@@ -1,0 +1,5 @@
+arg: not_found.test.test
+command: flatpak info --system not_found.test.test 2>/dev/null || true
+output:
+- 'error: not_found.test.test/*unspecified*/*unspecified* not installed'
+fact: null

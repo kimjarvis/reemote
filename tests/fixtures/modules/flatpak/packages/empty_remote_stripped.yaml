@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - org.videolan.VLC
+  remote: '   '
+facts:
+  flatpak.FlatpakPackages:
+    method=system: []
+commands:
+- flatpak install --system --noninteractive org.videolan.VLC
+reason: 1 package(s) to install

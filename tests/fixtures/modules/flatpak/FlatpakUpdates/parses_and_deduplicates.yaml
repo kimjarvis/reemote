@@ -1,0 +1,13 @@
+arg:
+  method: user
+command: flatpak remote-ls --user --app --updates --columns=application 2>/dev/null || true
+output:
+- Application ID
+- org.videolan.VLC
+- ''
+- org.videolan.VLC
+- '  org.gimp.GIMP  '
+- Application
+fact:
+- org.videolan.VLC
+- org.gimp.GIMP

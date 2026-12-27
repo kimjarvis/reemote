@@ -1,0 +1,16 @@
+elevated: true
+kwargs:
+  packages:
+  - x; reboot
+  method: user
+  _sudo: true
+facts:
+  flatpak.FlatpakPackages:
+    method=user:
+    - x; reboot
+  flatpak.FlatpakUpdates:
+    method=user:
+    - x; reboot
+commands:
+- sudo flatpak update --user --noninteractive 'x; reboot'
+reason: 1 package(s) to update

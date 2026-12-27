@@ -1,8 +1,7 @@
-arg: true
-command: flatpak list --user --columns=application
-requires_command: flatpak
+arg: user
+command: flatpak list --user --app --columns=application 2>/dev/null || true
 output:
-  - Application ID
-  - org.videolan.VLC
+- Application ID
+- org.videolan.VLC
 fact:
-  - org.videolan.VLC
+- org.videolan.VLC
