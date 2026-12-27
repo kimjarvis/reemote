@@ -4,7 +4,7 @@
 """Example: a site-wide privilege policy over unprivileged third-party roles.
 
 This is a *usage* example, not part of the library. It builds on
-``dnf_packages.py`` (same two-phase ``run`` flow over the real asyncssh
+``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
 transport) and shows the third composition scenario: role functions written
 elsewhere -- here, as if by a colleague targeting a root login -- that carry
 no elevation flags at all, adopted under a site policy that connects as an

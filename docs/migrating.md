@@ -1078,8 +1078,11 @@ come from `download.docker.com`, and the role pairs the key download with an
 
 reemote's answer is
 [`files.download_url`][reemote.modules.files.files.download_url]: it takes the same
-`url`/`dest`/`mode`/`checksum` and lands the body at a root-owned path in one
-`sudo=True` request. This retires the workaround the key-import operations force
+`url`/`dest`/`mode`/`checksum` and lands the body at a remote path in one
+request — `sudo=True` for a root-owned target, no escalation for a
+login-user-writable one. Ownership and permissions are the request's:
+`user`/`group`/`mode` set the file's owner, group and mode and forward to the
+install. This retires the workaround the key-import operations force
 — [`dnf.key`][reemote.modules.dnf.dnf.key], `apt.key` and `gpg.key` each
 *reject* a URL `src` and push the fetch onto the caller as a hand-rolled
 `urllib.request` + `io.BytesIO` — and it is the general URL fetch the package
@@ -1134,8 +1137,10 @@ destination already holds. Neither operation subsumes the other: pick
 ### The process
 
 1. **Yield the `files.download_url` request.** Pass `url` (an `http(s)` URL) and
-   `dest` (the root-owned target). Flag `sudo=True`: an `/etc` file needs root
-   for the install half.
+   `dest` (the target path). Flag `sudo=True` for a root-owned target such as
+   `/etc` (no escalation for a path the login user can write): ownership and
+   permissions are set by the request's `sudo`/`doas`/`su` plus `user`/`group`/
+   `mode`.
 2. **Pin the `checksum` in production.** The Ansible
    `"<algorithm>:<hexdigest>"` spelling verifies the fetched bytes before
    anything is written, and — because the body runs once per phase (prepare,

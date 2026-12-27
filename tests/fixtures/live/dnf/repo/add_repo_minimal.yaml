@@ -1,0 +1,44 @@
+description: dnf.repo writes a minimal repository file with mode 0644 and the exact
+  constructed content, then removes it in teardown.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+setup:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveRepo
+    present: false
+kwargs:
+  src: ReemoteLiveRepo
+  description: Reemote live test repository
+  baseurl: https://reemote.example.invalid/repo/$releasever/$basearch/
+  gpgkey: https://reemote.example.invalid/gpg
+expect:
+  changed: true
+  reason: repo file /etc/yum.repos.d/ReemoteLiveRepo.repo missing or differs from
+    the desired content
+  facts:
+  - fact: dnf.DnfRepoFile
+    arg:
+    - /etc/yum.repos.d/ReemoteLiveRepo.repo
+    equals: |
+      [ReemoteLiveRepo]
+      name=Reemote live test repository
+      baseurl=https://reemote.example.invalid/repo/$releasever/$basearch/
+      enabled=1
+      gpgcheck=1
+      gpgkey=https://reemote.example.invalid/gpg
+  shell:
+  - cmd: stat -c %a /etc/yum.repos.d/ReemoteLiveRepo.repo
+    exit_status: 0
+    stdout_contains: '644'
+idempotence: true
+teardown:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveRepo
+    present: false

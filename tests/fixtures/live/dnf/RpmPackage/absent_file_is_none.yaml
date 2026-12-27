@@ -1,0 +1,11 @@
+description: dnf.RpmPackage returns None for a missing .rpm path.
+tier: isolated
+families:
+- RedHat
+arg: ${RUN_DIR}/missing.rpm
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/missing.rpm'
+    exit_status: 0

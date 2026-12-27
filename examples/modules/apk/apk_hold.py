@@ -58,23 +58,16 @@ entries -- the bare name with the world constraint, operator included, as its
 ``version``): a name is held exactly when its
 world constraint already matches the wanted pin, so re-running is a no-op and
 re-pinning to a *different* version is detected as a change. The script yields
-the core-package hold and the release-all twice (the single ``openssl`` pin
-once) to show that idempotence across the two phases: in the
-prepare phase nothing is sent and one fact cache is shared, so the world stays
-as the host has it -- both core-package holds and the ``openssl`` pin plan as
-changes (when the host does not already carry those exact pins) while both
-releases plan as no-ops (nothing is held in the shared-cache view); in the
-apply phase the cache is recreated per step, so the first hold writes the
-pins, the second sees them present and is a no-op, the ``openssl`` pin is
-written, the first release then drops all three, and the second release sees
-them gone and is a no-op.
-
-A pair of read-only facts taken before the run -- ``ApkInstalledPackages`` and
-``ApkHeldPackages`` -- tell the example what the host looked like: the deploy
-and a cleanup run in a ``finally`` remove ``openssl`` only when the example
-installed it itself, and restore any hold that was already present before the
-example's release-all dropped it. The deploy is therefore self-restoring, and
-the ``finally`` cleanup is a safety net if the deploy fails partway.
+the request forms live fixtures do not already cover: a tuple holding several
+core packages at their installed versions (``busybox`` and ``musl`` together),
+a bare-string ``openssl`` pin with an explicit ``>=3.0`` constraint, and a
+multi-package release of all three holds. A pair of read-only facts taken
+before the run -- ``ApkInstalledPackages`` and ``ApkHeldPackages`` -- tell the
+example what the host looked like: the deploy and a cleanup run in a
+``finally`` remove ``openssl`` only when the example installed it itself, and
+restore any hold that was already present before the example's release-all
+dropped it. The deploy is therefore self-restoring, and the ``finally`` cleanup
+is a safety net if the deploy fails partway.
 
 Holding and releasing both write the root-owned apk database and world file,
 so every request is flagged ``doas=True`` and the driver elevates its
@@ -230,13 +223,6 @@ def make_deploy(
         )
         yield op(
             apk.hold,
-            name="Re-hold core packages (no-op)",
-            packages=HELD_PACKAGES,
-            doas=True,
-            when=is_alpine,
-        )
-        yield op(
-            apk.hold,
             name="Pin openssl to an explicit >=3.0 constraint",
             packages=PINNED_PACKAGE,
             version=PINNED_VERSION,
@@ -246,14 +232,6 @@ def make_deploy(
         yield op(
             apk.hold,
             name="Release every hold",
-            packages=ALL_HELD,
-            present=False,
-            doas=True,
-            when=is_alpine,
-        )
-        yield op(
-            apk.hold,
-            name="Re-release every hold (no-op)",
             packages=ALL_HELD,
             present=False,
             doas=True,

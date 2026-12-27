@@ -1,0 +1,11 @@
+description: dnf.DnfRepoFile returns None for a repository file that does not exist.
+tier: isolated
+families:
+- RedHat
+arg: ${RUN_DIR}/missing.repo
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/missing.repo'
+    exit_status: 0

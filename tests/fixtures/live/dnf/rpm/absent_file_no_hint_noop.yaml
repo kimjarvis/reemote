@@ -1,0 +1,24 @@
+description: dnf.rpm for an absent staged file with no package hint reports changed=false
+  and sends no commands.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 60
+setup:
+- shell: rm -f /tmp/reemote-live-dnf-missing-sl.rpm
+  timeout: 30
+kwargs:
+  src: /tmp/reemote-live-dnf-missing-sl.rpm
+expect:
+  changed: false
+  reason: rpm /tmp/reemote-live-dnf-missing-sl.rpm is absent and no package= given,
+    nothing to do
+  shell:
+  - cmd: test ! -e /tmp/reemote-live-dnf-missing-sl.rpm
+    exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+- shell: rm -f /tmp/reemote-live-dnf-missing-sl.rpm
+  timeout: 30

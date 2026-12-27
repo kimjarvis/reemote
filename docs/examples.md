@@ -156,19 +156,13 @@ sub-directory. Pick a page from the navigation, or start from this table:
     instead (each run targets every Alpine host and skips the other families;
     the reversible examples undo their own host changes — the package, virtual
     and hold examples restore the pre-run state from read-only snapshots and
-    repeat the restoration in a `finally`, while `apk_repository.py` pins its
-    community line to the release each Alpine host's own `ApkRepositories`
-    snapshot names and takes that line back in a `finally`, rather than
-    writing the CDN's `latest-stable` alias — an alias in a fixed-release
-    host's file makes apk prefer a newer candidate for a shared package name,
-    one requiring a soname no configured repository provides, and the failure
-    surfaces hundreds of scripts later in some other directory's `apk add`;
-    `apk_upgrade.py` and `apk_autoremove.py` are irreversible and make no
-    cleanup pass, though the clean demo hosts make autoremove a no-op; the
-    directory's standalone `provision_apk.py --inventory inventory.json
-    --present True`/`False` is an explicit no-op because `apk` ships with
-    Alpine, every script takes `--inventory`, and the dry-then-apply scripts
-    also take `--check`), the
+    repeat the restoration in a `finally`, while `apk_upgrade.py` is
+    irreversible and makes no cleanup pass; the scripts demonstrate only the
+    forms not already covered by the live fixtures under
+    `tests/fixtures/live/apk/`; the directory's standalone `provision_apk.py
+    --inventory inventory.json --present True`/`False` is an explicit no-op
+    because `apk` ships with Alpine, every script takes `--inventory`, and the
+    dry-then-apply scripts also take `--check`), the
     [`openrc` examples](examples/modules/openrc.md) guard on `is_alpine` too
     (each run targets every Alpine host and skips the other families; the six
     read-only fact scripts cover `OpenrcStatus`, `OpenrcEnabled`,
@@ -191,9 +185,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `SUPPORTED_FAMILIES = ("RedHat",)`; their standalone `provision_dnf.py
     --inventory inventory.json --present True`/`False` is an explicit no-op
     because `dnf` and `rpm` ship with the family, every script takes
-    `--inventory`, the dry-then-apply scripts also take `--check`, and each
-    example undoes its own host changes — except `dnf_update.py`, whose
-    whole-system upgrade is irreversible), the
+    `--inventory`, both also take `--check`, and the scripts demonstrate only
+    the forms not already covered by the live fixtures under
+    `tests/fixtures/live/dnf/`: `dnf_rpm.py` covers the `package`/`version`
+    identity-hint fallback and self-restores its staged rpm, while
+    `dnf_update.py`'s whole-system upgrade is irreversible and makes no
+    cleanup pass), the
     [`apt` examples](examples/modules/apt.md) on `is_ubuntu` (the inventory
     file holds hosts in the `Ubuntu` family alongside hosts in other families,
     so each run targets the Ubuntu hosts and skips every other one; the

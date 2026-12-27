@@ -1,0 +1,30 @@
+description: dnf.repo present=False on an absent repository file reports changed=false
+  and sends no commands.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+setup:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveRepo
+    present: false
+kwargs:
+  src: ReemoteLiveRepo
+  present: false
+expect:
+  changed: false
+  reason: repo file already absent (/etc/yum.repos.d/ReemoteLiveRepo.repo)
+  shell:
+  - cmd: test ! -e /etc/yum.repos.d/ReemoteLiveRepo.repo
+    exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveRepo
+    present: false

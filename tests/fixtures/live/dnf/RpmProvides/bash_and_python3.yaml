@@ -1,0 +1,18 @@
+description: dnf.RpmProvides resolves the bash and python3 capabilities to their installed
+  providing packages.
+tier: isolated
+families:
+- RedHat
+arg:
+  capabilities:
+  - bash
+  - python3
+expect:
+  contains:
+  - capability: bash
+    name: bash
+  - capability: python3
+    name: python3
+  shell:
+  - cmd: rpm -q --whatprovides bash >/dev/null
+    exit_status: 0

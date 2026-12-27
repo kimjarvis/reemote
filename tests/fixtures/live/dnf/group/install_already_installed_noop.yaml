@@ -1,0 +1,35 @@
+description: dnf.group on an already-installed group reports changed=false and sends
+  no commands.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 600
+setup:
+- op: dnf.group
+  sudo: true
+  timeout: 300
+  kwargs:
+    group: Headless Management
+    present: true
+    groups: mandatory
+kwargs:
+  group: Headless Management
+  present: true
+  groups: mandatory
+expect:
+  changed: false
+  reason: dnf group Headless Management is already installed
+  shell:
+  - cmd: sh -c "dnf -q group list --installed | grep -q 'Headless Management'"
+    exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+- op: dnf.group
+  sudo: true
+  timeout: 300
+  kwargs:
+    group: Headless Management
+    present: false

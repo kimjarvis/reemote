@@ -1,0 +1,17 @@
+description: dnf.makecache with no repo scope refreshes every enabled repository;
+  the operation is stateless.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+expect:
+  changed: true
+  reason: dnf makecache
+  shell:
+  - cmd: test -d /var/cache/dnf
+    exit_status: 0
+idempotence: false
+notes: dnf.makecache is stateless and always refreshes metadata, so pass 2 would also
+  report a change.

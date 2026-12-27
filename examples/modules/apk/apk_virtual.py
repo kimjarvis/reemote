@@ -48,25 +48,18 @@ Idempotence reads the ``ApkExplicitPackages`` fact (the world names): the
 group is present exactly when its tag appears in ``/etc/apk/world``, so
 ``present=True`` creates it with ``apk add -t`` only when the tag is absent
 and ``present=False`` removes it with ``apk del`` only when the tag is
-present. A read-only ``ApkExplicitPackages`` snapshot taken before the run
-records which managed tags were already in the world: a tag the host already
-carried is left untouched in both directions (neither created nor removed),
-because ``ApkExplicitPackages`` reports only world names and not a virtual
-group's member list, so restoring a pre-existing group's membership is not
-possible. The script covers every ``packages`` input form: a tuple of members
-for the build-deps group, a bare string for a single-member group, and
-``None`` for a group with no members (which plans no command and reports that
-no packages were requested). The build-deps create and remove are each yielded
-twice, the single-member create once and its remove twice, to show
-idempotence across the two phases: in the prepare phase nothing is sent and
-one fact cache is shared, so the tags are still absent and the *create*
-requests plan as changes while the *remove* requests plan as no-ops; in the
-apply phase the cache is recreated per step, so the first build-deps create
-installs the group, its repeat sees it present and is a no-op, the
-single-member create installs its group, then the removes drop the groups and
-their repeats see them gone and are no-ops. The deploy is therefore
-self-restoring, and a cleanup run in a ``finally`` removes the tags this run
-created again as a safety net if the deploy fails partway.
+present. The script covers the two ``packages`` input forms live fixtures do not
+already demonstrate: a tuple of members for the multi-member build-deps group
+and a bare string for a single-member group. A read-only
+``ApkExplicitPackages`` snapshot taken before the run records which managed tags
+were already in the world: a tag the host already carried is left untouched in
+both directions (neither created nor removed), because ``ApkExplicitPackages``
+reports only world names and not a virtual group's member list, so restoring a
+pre-existing group's membership is not possible. Each managed group is created
+and then removed, so the teardown also exercises ``present=False`` on an
+existing group. The deploy is therefore self-restoring, and a cleanup run in a
+``finally`` removes the tags this run created again as a safety net if the
+deploy fails partway.
 
 Creating and removing both write the root-owned apk database and world file,
 so every request is flagged ``doas=True`` and the driver elevates its
@@ -137,21 +130,17 @@ from provision_apk import inventory_parser
 # toolchain a compile step wraps itself in).
 VIRTUAL_TAG = ".build-deps"
 
-# A second, single-member group whose member is passed as a bare string, and a
-# tag requested with no member list at all (the operation reports that no
-# packages were requested and plans no command).
+# A second, single-member group whose member is passed as a bare string.
 SINGLE_TAG = ".single-dep"
 SINGLE_PACKAGE = "tree"
-NOOP_TAG = ".no-members"
 
 # The tags this example manages; a tag already present in the pre-run world
 # snapshot is left untouched.
 MANAGED_TAGS = (VIRTUAL_TAG, SINGLE_TAG)
 
 # The member packages the virtual group depends on, as a tuple --
-# OperationRequest kwargs must stay hashable. Shared by both create requests
-# below so they carry identical operation kwargs (only the log ``name``
-# differs). A *lightweight* but genuine compile toolchain: tcc (the Tiny C
+# OperationRequest kwargs must stay hashable. A *lightweight* but genuine
+# compile toolchain: tcc (the Tiny C
 # Compiler, ~25 KiB installed) plus the musl C headers and make. The full gcc
 # toolchain is deliberately not used -- gcc alone is ~159 MiB installed and
 # does not fit the small demo Alpine host's disk (the earlier ``gcc`` member
@@ -201,13 +190,8 @@ def make_deploy(
     *snapshot* maps each Alpine host name to the managed tags already present
     in ``/etc/apk/world`` before the run. The returned generator looks the host
     up in that plain mapping, so both phases schedule identically and a tag the
-    host already carried is left untouched. The first build-deps create installs
-    that group; its repeat carries the same arguments and is a guaranteed no-op
-    in the apply phase, because the first create is already visible through the
-    fresh per-step fact cache. The
-    single-member group is created once, then the remove requests tear the
-    groups down, each repeat a no-op for the same reason; a ``packages=None``
-    request plans no command.
+    host already carried is left untouched. Each managed group is created and
+    then removed, so the teardown exercises removal of an existing group.
 
     Creating and removing both write the root-owned apk database and world
     file, so every request is flagged ``doas=True`` (the host has no ``sudo``)
@@ -228,14 +212,6 @@ def make_deploy(
                 doas=True,
                 when=is_alpine,
             )
-            yield op(
-                apk.virtual,
-                name="Re-create build-deps virtual group (no-op)",
-                tag=VIRTUAL_TAG,
-                packages=BUILD_DEPS,
-                doas=True,
-                when=is_alpine,
-            )
         if SINGLE_TAG not in preexisting:
             yield op(
                 apk.virtual,
@@ -245,14 +221,6 @@ def make_deploy(
                 doas=True,
                 when=is_alpine,
             )
-        yield op(
-            apk.virtual,
-            name="Request a group with no member packages (no-op)",
-            tag=NOOP_TAG,
-            packages=None,
-            doas=True,
-            when=is_alpine,
-        )
         if VIRTUAL_TAG not in preexisting:
             yield op(
                 apk.virtual,
@@ -262,26 +230,10 @@ def make_deploy(
                 doas=True,
                 when=is_alpine,
             )
-            yield op(
-                apk.virtual,
-                name="Re-remove build-deps virtual group (no-op)",
-                tag=VIRTUAL_TAG,
-                present=False,
-                doas=True,
-                when=is_alpine,
-            )
         if SINGLE_TAG not in preexisting:
             yield op(
                 apk.virtual,
                 name="Remove single-member virtual group",
-                tag=SINGLE_TAG,
-                present=False,
-                doas=True,
-                when=is_alpine,
-            )
-            yield op(
-                apk.virtual,
-                name="Re-remove single-member virtual group (no-op)",
                 tag=SINGLE_TAG,
                 present=False,
                 doas=True,

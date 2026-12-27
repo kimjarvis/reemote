@@ -1,0 +1,20 @@
+description: dnf.makecache refreshes metadata scoped to the baseos repo; the operation
+  is stateless.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+kwargs:
+  repos:
+  - baseos
+expect:
+  changed: true
+  reason: dnf makecache (baseos)
+  shell:
+  - cmd: test -d /var/cache/dnf
+    exit_status: 0
+idempotence: false
+notes: dnf.makecache is stateless and always refreshes metadata, so pass 2 would also
+  report a change.

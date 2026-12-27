@@ -1,0 +1,32 @@
+description: dnf.module enabled=False disables the postgresql module, converges on
+  pass 2, and resets the module in teardown.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- shell: dnf -y -q module reset postgresql
+  sudo: true
+  timeout: 120
+- op: dnf.module
+  sudo: true
+  timeout: 120
+  kwargs:
+    module: postgresql
+    stream: '16'
+kwargs:
+  module: postgresql
+  enabled: false
+expect:
+  changed: true
+  reason: dnf module postgresql not disabled, will disable
+  shell:
+  - cmd: sh -c "dnf -q module list --disabled | grep -q 'postgresql'"
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: dnf -y -q module reset postgresql
+  sudo: true
+  timeout: 120

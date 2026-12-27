@@ -1,0 +1,10 @@
+description: dnf.DnfDisabledModules returns an empty list on a RedHat host with no
+  modular streams disabled.
+tier: isolated
+families:
+- RedHat
+expect:
+  fact: []
+  shell:
+  - cmd: dnf -q module list --disabled
+    exit_status: 0

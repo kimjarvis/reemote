@@ -4,7 +4,7 @@
 """Example: gather the ``server.Arch`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/dnf/dnf_enabled_modules.py``, it reads a single **fact**
+``examples/modules/apk/apk_apk_package.py``, it reads a single **fact**
 directly over the *real SSH transport* (asyncssh) instead of driving the
 two-phase execution model:
 

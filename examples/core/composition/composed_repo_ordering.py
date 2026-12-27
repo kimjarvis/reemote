@@ -4,7 +4,7 @@
 """Example: ordering guarantees across roles -- repositories before packages.
 
 This is a *usage* example, not part of the library. It builds on
-``dnf_packages.py`` (same two-phase ``run`` flow over the real asyncssh
+``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
 transport) and shows the fourth composition scenario: a package that only
 resolves once an extra index is in place, and ``compose`` making that ordering
 explicit and reusable.

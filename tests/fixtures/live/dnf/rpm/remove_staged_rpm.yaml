@@ -1,0 +1,41 @@
+description: dnf.rpm present=False removes the installed package named by the staged
+  .rpm file and converges on pass 2.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- shell: rm -f /tmp/reemote-live-dnf-sl.rpm
+  timeout: 30
+- shell: "EL=$(rpm -E %{rhel})\nif [ \"$EL\" = \"9\" ]; then\n  URL=https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/Packages/s/sl-5.02-1.el9.x86_64.rpm\n\
+    else\n  URL=https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/Packages/s/sl-5.02-1.el10_1.x86_64.rpm\n\
+    fi\ncurl -fsSL -o /tmp/reemote-live-dnf-sl.rpm \"$URL\""
+  timeout: 120
+- op: dnf.rpm
+  sudo: true
+  timeout: 120
+  kwargs:
+    src: /tmp/reemote-live-dnf-sl.rpm
+    package: sl
+kwargs:
+  src: /tmp/reemote-live-dnf-sl.rpm
+  present: false
+expect:
+  changed: true
+  reason: rpm /tmp/reemote-live-dnf-sl.rpm installed, will remove
+  shell:
+  - cmd: sh -c '! rpm -q sl'
+    exit_status: 0
+idempotence: true
+teardown:
+- op: dnf.rpm
+  sudo: true
+  timeout: 120
+  kwargs:
+    src: /tmp/reemote-live-dnf-sl.rpm
+    package: sl
+    present: false
+- shell: rm -f /tmp/reemote-live-dnf-sl.rpm
+  timeout: 30

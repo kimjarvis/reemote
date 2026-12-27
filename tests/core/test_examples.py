@@ -223,28 +223,17 @@ SNAPSHOT_ARGS = {
         "examples/modules/lxd/lxd_image_alias.py",
         "build_alias_image",
     ): lambda name: {name: "0" * 64},
-    # Both apk repository deploys close over the same per-host pinned source,
-    # read off the pre-deploy ApkRepositories snapshot; one versioned URL is the
-    # shape community_source() returns.
-    (
-        "examples/modules/apk/apk_repository.py",
-        "build_community_deploy",
-    ): lambda name: {name: "https://dl-cdn.alpinelinux.org/alpine/v3.22/community"},
-    (
-        "examples/modules/apk/apk_repository.py",
-        "build_restore_deploy",
-    ): lambda name: {name: "https://dl-cdn.alpinelinux.org/alpine/v3.22/community"},
     # The apk packages deploy and cleanup close over the pre-deploy
-    # ApkInstalledPackages snapshot; an empty preinstalled set and one
-    # busybox version make both factories build every request.
+    # ApkInstalledPackages snapshot of example names already installed; an empty
+    # preinstalled set makes both factories build every request.
     (
         "examples/modules/apk/apk_packages.py",
         "make_deploy",
-    ): lambda name: {name: (frozenset(), "1.36.1-r0")},
+    ): lambda name: {name: frozenset()},
     (
         "examples/modules/apk/apk_packages.py",
         "build_cleanup",
-    ): lambda name: {name: (frozenset(), "1.36.1-r0")},
+    ): lambda name: {name: frozenset()},
     # The apk hold deploy and cleanup close over the pre-deploy installed-name
     # set and prior held constraints snapshot; no preinstalled packages and no
     # prior holds make both factories build every request.

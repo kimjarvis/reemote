@@ -10,14 +10,12 @@ asyncssh connections: point ``--inventory`` at your own file to target your
 machines.
 
 Unlike ``apk.packages`` or the simulation-gated ``apk.upgrade``, ``apk.update``
-has no idempotence gate. Every invocation yields ``apk update`` (or
-``apk update --no-cache``) and reports a change, so a repeat also refreshes the
-indexes. The first request exercises the default ``no_cache=False`` form, the
-second ``no_cache=True`` bypassing ``/var/cache/apk``, and the third repeats the
-``no_cache=True`` form to demonstrate that stateless behavior rather than
-convergence. Sequence a refresh before package operations when newly published
-repository metadata is required; it is not an implicit prefix of either
-operation.
+has no idempotence gate. Every invocation yields ``apk update`` and reports a
+change, so a repeat also refreshes the indexes. The script yields the same
+default refresh request twice to demonstrate that stateless behavior rather
+than convergence, which live fixtures (single-pass only) do not cover. Sequence
+a refresh before package operations when newly published repository metadata
+is required; it is not an implicit prefix of either operation.
 
 The requests carry ``doas=True`` because apk writes the root-owned package
 cache. Stock Alpine has no ``sudo``; reemote's passwordless ``doas -n`` needs a
@@ -71,7 +69,7 @@ def is_alpine(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Refresh indexes with default flags, with ``--no-cache``, then repeat."""
+    """Refresh indexes with the default flags, then repeat identically."""
     yield op(
         apk.update,
         name="Refresh apk indexes",
@@ -80,15 +78,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         apk.update,
-        name="Refresh apk indexes without cache",
-        no_cache=True,
-        doas=True,
-        when=is_alpine,
-    )
-    yield op(
-        apk.update,
         name="Refresh apk indexes again (always runs)",
-        no_cache=True,
         doas=True,
         when=is_alpine,
     )
@@ -118,7 +108,7 @@ async def main(argv: list[str] | None = None) -> None:
         if args.check:
             return
 
-        # Real run: all three refresh requests execute on eligible hosts.
+        # Real run: both refresh requests execute on eligible hosts.
         plans, report, _hosts = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None

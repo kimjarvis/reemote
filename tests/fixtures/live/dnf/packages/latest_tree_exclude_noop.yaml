@@ -1,0 +1,38 @@
+description: dnf.packages latest=True with exclude reports no change for an installed,
+  up-to-date "tree".
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: true
+kwargs:
+  packages:
+  - tree
+  latest: true
+  exclude:
+  - nano
+expect:
+  changed: false
+  reason: all packages present
+  shell:
+  - cmd: rpm -q tree
+    exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: false

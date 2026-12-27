@@ -4,7 +4,7 @@
 """Example: layered environments assembled from static configuration.
 
 This is a *usage* example, not part of the library. It builds on
-``dnf_packages.py`` (same two-phase ``run`` flow over the real asyncssh
+``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
 transport) and shows the second composition scenario: staging and
 production deploys differing only in *which* roles are assembled.
 

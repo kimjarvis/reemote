@@ -173,9 +173,10 @@ TARGET_FAMILIES = ("Ubuntu", "RedHat")
 REPO_BASE = "https://download.docker.com/linux"
 
 #: The rpm short id of the Docker Release (CE rpm) signing key served at
-#: ``<base>/centos/gpg`` -- the same key the docker role pins (verified live in
-#: ``examples/modules/dnf/dnf_key.py``. ``DOCKER_KEY_ID`` gates the
-#: ``dnf.key`` import on the ``RpmGpgKeys`` fact (D4).
+#: ``<base>/centos/gpg`` -- the same key the docker role pins (verified by the
+#: live ``dnf.key`` scenarios under ``tests/fixtures/live/dnf/key/``).
+#: ``DOCKER_KEY_ID`` gates the ``dnf.key`` import on the ``RpmGpgKeys`` fact
+#: (D4).
 DOCKER_KEY_ID = "621E9F35"
 
 #: ``deb822_repository: name: docker`` -- the base name of both the ``.sources``

@@ -1,0 +1,18 @@
+description: dnf.clean removes cached baseos packages; the operation is stateless.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+kwargs:
+  what: packages
+  repos:
+  - baseos
+expect:
+  changed: true
+  reason: dnf clean packages (baseos)
+  shell:
+  - cmd: test -d /var/cache/dnf
+    exit_status: 0
+idempotence: false
+notes: dnf.clean is stateless and always reports a change, so pass 2 is not asserted.

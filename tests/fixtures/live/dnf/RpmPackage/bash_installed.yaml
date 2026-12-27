@@ -1,0 +1,11 @@
+description: dnf.RpmPackage reads the name and version of the installed bash package.
+tier: isolated
+families:
+- RedHat
+arg: bash
+expect:
+  contains:
+    name: bash
+  shell:
+  - cmd: rpm -q bash >/dev/null
+    exit_status: 0

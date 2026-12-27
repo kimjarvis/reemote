@@ -1,0 +1,34 @@
+description: dnf.module enabling an already-enabled postgresql stream reports changed=false
+  and sends no commands.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- shell: dnf -y -q module reset postgresql
+  sudo: true
+  timeout: 120
+- op: dnf.module
+  sudo: true
+  timeout: 120
+  kwargs:
+    module: postgresql
+    stream: '16'
+kwargs:
+  module: postgresql
+  stream: '16'
+  enabled: true
+expect:
+  changed: false
+  reason: dnf module postgresql:16 is already enabled
+  shell:
+  - cmd: sh -c "dnf -q module list --enabled | grep -q 'postgresql'"
+    exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+- shell: dnf -y -q module reset postgresql
+  sudo: true
+  timeout: 120

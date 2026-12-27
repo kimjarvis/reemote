@@ -232,8 +232,8 @@ YUM_DEFAULT_SEGMENT = "centos"
 
 #: The rpm short id of the Docker Release (CE rpm) signing key published at
 #: ``<repo_url>/<segment>/gpg`` -- the last 8 hex digits of fingerprint
-#: ``060A61C51B558A7F742B77AAC52FEB6B621E9F35``, verified from the live key in
-#: ``examples/modules/dnf/dnf_key.py``. Pinned so :func:`redhat_setup`'s
+#: ``060A61C51B558A7F742B77AAC52FEB6B621E9F35``, verified from the live key
+#: (``tests/fixtures/live/dnf/key/``). Pinned so :func:`redhat_setup`'s
 #: ``dnf.key`` gates the import on the ``RpmGpgKeys`` fact (D9), the
 #: ``EPEL_KEY_IDS`` precedent from repo_epel.
 DOCKER_KEY_ID = "621E9F35"

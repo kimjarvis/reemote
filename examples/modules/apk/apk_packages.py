@@ -59,32 +59,21 @@ both from this operation -- use the standalone ``apk.update`` and
 ``apk.upgrade`` operations instead -- so those keywords are absorbed with
 no effect here.
 
-The requests exercise every input form and branch of the operation: a
-``packages=None`` request (no packages requested, so no command is planned);
-the baseline tuple; a bare string naming one package; a literal pin on
-``busybox`` at the version the host already has (a no-op); a wildcard pin on
-``curl`` together with ``no_cache=True`` and ``no_scripts=True`` (which add
-``--no-cache`` and ``--no-scripts``, bypassing the package cache and skipping
-post-install triggers and scriptlets, on the install path and the ``latest``
-upgrade path alike), yielded only when ``curl`` was absent from the pre-run
-snapshot so an already-installed ``curl`` is never upgraded; ``latest=True``
-over the baseline packages the example installed; and the removal direction
-with ``present=False``.
-
-The script yields the *same* baseline install request twice to show
-idempotence across the two phases: the prepare phase plans both as changes
-(nothing is installed yet, so both compare against the same pre-deployment
-state), while the apply phase installs on the first and reports the second
-as a no-op, because the fresh per-step fact cache now sees the packages the
-first step installed. The wildcard pin, the ``latest`` upgrade and the
-removal requests follow the same pattern: the first runs and its repeat is a
-no-op against the fresh fact cache. A read-only ``ApkInstalledPackages``
-snapshot taken before the run tells the example which packages it installed
-itself, so the deploy's removals and the cleanup run in a ``finally`` remove
-only those packages -- anything that was already installed stays in place,
-and the wildcard pin on ``curl`` is skipped if ``curl`` was already present.
-The deploy is therefore self-restoring, and the ``finally`` cleanup is a
-safety net if the deploy fails partway.
+The script yields the request forms live fixtures do not already cover: a
+tuple naming two packages (``htop`` and ``tree``) so one request installs both;
+a wildcard pin on ``curl`` together with ``no_cache=True`` and
+``no_scripts=True`` (which add ``--no-cache`` and ``--no-scripts``, bypassing
+the package cache and skipping post-install triggers and scriptlets, on the
+install path and the ``latest`` upgrade path alike), yielded only when ``curl``
+was absent from the pre-run snapshot so an already-installed ``curl`` is never
+upgraded; and the removal direction with ``present=False`` for the packages the
+example installed itself. A read-only ``ApkInstalledPackages`` snapshot taken
+before the run tells the example which packages it installed itself, so the
+deploy's removal and the cleanup run in a ``finally`` remove only those
+packages -- anything that was already installed stays in place, and the
+wildcard pin on ``curl`` is skipped if ``curl`` was already present. The
+deploy is therefore self-restoring, and the ``finally`` cleanup is a safety net
+if the deploy fails partway.
 
 Installing packages writes to the root-owned apk database, so the requests
 are flagged ``doas=True`` and the driver elevates their commands. ``doas``
@@ -115,7 +104,7 @@ families, so the run visibly installs and removes on the Alpine hosts and skips 
 other one. ``--check`` (``-c``) stops after the dry plan without touching any host.
 
 Guarding per request is the operation-side counterpart of what the read-only
-fact example ``apk_apk_packages.py`` does for a gather: ``gather_fact`` takes
+fact example ``apk_apk_package.py`` does for a gather: ``gather_fact`` takes
 no ``when`` parameter, so there the predicate filters the host list before
 the fan-out, while a deploy request carries the guard itself and the driver
 skips it per host.
@@ -157,9 +146,8 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_apk import inventory_parser
 
-# The packages to ensure, as a tuple -- OperationRequest kwargs must stay
-# hashable. Shared by both baseline requests below so they carry identical
-# operation kwargs (only the log ``name`` differs).
+# The packages installed together in one request, as a tuple --
+# OperationRequest kwargs must stay hashable.
 BASELINE_PACKAGES = ("htop", "tree")
 
 # Every package this example may install, so the removal requests and the
@@ -186,72 +174,51 @@ def is_alpine(host: Host) -> bool:
     return host.family == "Alpine"
 
 
-async def _read_installed(
+async def _read_snapshot(
     inventory: list[dict[str, Any]],
-) -> dict[str, list[dict[str, Any]]]:
-    """One unprivileged ``ApkInstalledPackages`` pass over the Alpine hosts only.
+) -> dict[str, frozenset[str]]:
+    """Read the pre-run installed example packages over the Alpine hosts only.
 
-    ``gather_fact`` has no ``when`` parameter, so the predicate filters the
-    materialized hosts before the fan-out -- a skipped host is never connected,
-    exactly as a skipped request is never materialized. Every connection opened
-    here is closed again, whatever the gather raises.
+    Maps each Alpine host name to the set of example package names installed
+    before the run. ``gather_fact`` has no ``when`` parameter, so the predicate
+    filters the materialized hosts before the fan-out -- a skipped host is never
+    connected, exactly as a skipped request is never materialized. Every
+    connection opened here is closed again, whatever the gather raises.
     """
     hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
         alpine_hosts = [host for host in hosts if is_alpine(host)]
-        return await gather_fact(alpine_hosts, ApkInstalledPackages)
+        installed = await gather_fact(alpine_hosts, ApkInstalledPackages)
     finally:
         await asyncio.gather(*(host.aclose() for host in hosts))
+    return {
+        host.name: frozenset(
+            entry["name"]
+            for entry in installed[host.name]
+            if entry["name"] in EXAMPLE_PACKAGES
+        )
+        for host in alpine_hosts
+    }
 
 
 def make_deploy(
-    snapshot: dict[str, tuple[frozenset[str], str]],
+    snapshot: dict[str, frozenset[str]],
 ) -> Callable[[Host], Generator[OperationRequest]]:
-    """Deploy factory: install, pin, upgrade and remove -- closing over *snapshot*.
+    """Deploy factory: install the uncovered forms, then remove only the new ones.
 
-    *snapshot* maps each Alpine host name to the set of package names installed
-    before the run and the host's installed ``busybox`` version (the literal pin
-    target). The returned generator looks the host up in that plain mapping, so
-    both phases schedule identically and a package that was already installed is
-    never upgraded or removed by the example.
+    *snapshot* maps each Alpine host name to the package names installed before
+    the run. The returned generator looks the host up in that plain mapping, so
+    both phases schedule identically: the tuple install and the wildcard pin run
+    for every host, while the removal carries only names the example installed
+    itself -- packages present before the run are left untouched.
     """
 
     def install_packages(host: Host) -> Generator[OperationRequest]:
-        preinstalled, busybox_version = snapshot.get(
-            host.name, (frozenset(), "0.0.0-r0")
-        )
+        preinstalled = snapshot.get(host.name, frozenset())
         yield op(
             apk.packages,
-            name="Request no packages (no-op)",
-            packages=None,
-            doas=True,
-            when=is_alpine,
-        )
-        yield op(
-            apk.packages,
-            name="Install baseline packages",
+            name="Install two packages in one request",
             packages=BASELINE_PACKAGES,
-            doas=True,
-            when=is_alpine,
-        )
-        yield op(
-            apk.packages,
-            name="Re-install baseline packages (no-op)",
-            packages=BASELINE_PACKAGES,
-            doas=True,
-            when=is_alpine,
-        )
-        yield op(
-            apk.packages,
-            name="Install one package by bare name (no-op after baseline)",
-            packages="htop",
-            doas=True,
-            when=is_alpine,
-        )
-        yield op(
-            apk.packages,
-            name="Pin busybox to its installed version (no-op)",
-            packages=(f"busybox={busybox_version}",),
             doas=True,
             when=is_alpine,
         )
@@ -260,27 +227,6 @@ def make_deploy(
                 apk.packages,
                 name="Install with a wildcard pin and modifiers",
                 packages=(WILDCARD_PIN_PACKAGE,),
-                no_cache=True,
-                no_scripts=True,
-                doas=True,
-                when=is_alpine,
-            )
-            yield op(
-                apk.packages,
-                name="Re-apply the wildcard pin (no-op)",
-                packages=(WILDCARD_PIN_PACKAGE,),
-                no_cache=True,
-                no_scripts=True,
-                doas=True,
-                when=is_alpine,
-            )
-        to_upgrade = tuple(pkg for pkg in BASELINE_PACKAGES if pkg not in preinstalled)
-        if to_upgrade:
-            yield op(
-                apk.packages,
-                name="Upgrade the installed baseline packages (latest)",
-                packages=to_upgrade,
-                latest=True,
                 no_cache=True,
                 no_scripts=True,
                 doas=True,
@@ -296,20 +242,12 @@ def make_deploy(
                 doas=True,
                 when=is_alpine,
             )
-            yield op(
-                apk.packages,
-                name="Re-remove the example packages (no-op)",
-                packages=to_remove,
-                present=False,
-                doas=True,
-                when=is_alpine,
-            )
 
     return install_packages
 
 
 def build_cleanup(
-    snapshot: dict[str, tuple[frozenset[str], str]],
+    snapshot: dict[str, frozenset[str]],
 ) -> Callable[[Host], Generator[OperationRequest]]:
     """Cleanup factory: remove the packages this example installed as a safety net.
 
@@ -320,9 +258,7 @@ def build_cleanup(
     """
 
     def cleanup_packages(host: Host) -> Generator[OperationRequest]:
-        preinstalled, _busybox_version = snapshot.get(
-            host.name, (frozenset(), "0.0.0-r0")
-        )
+        preinstalled = snapshot.get(host.name, frozenset())
         to_remove = tuple(pkg for pkg in EXAMPLE_PACKAGES if pkg not in preinstalled)
         if not to_remove:
             return
@@ -349,24 +285,17 @@ async def main(argv: list[str] | None = None) -> None:
         print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # The snapshot, taken before anything is written: which packages were
-        # already installed decides what the example upgrades and removes.
-        installed = await _read_installed(inventory)
+        # The snapshot, taken before anything is written: which example
+        # packages were already installed decides what the example removes.
+        snapshot = await _read_snapshot(inventory)
         skipped = sorted(
-            entry["host"] for entry in inventory if entry["host"] not in installed
+            entry["host"] for entry in inventory if entry["host"] not in snapshot
         )
         if skipped:
             print("== Skipped (when guard is_alpine): " + ", ".join(skipped) + " ==")
-        if not installed:
+        if not snapshot:
             print("\n== No host in the 'Alpine' family; nothing to do ==")
             return
-        snapshot: dict[str, tuple[frozenset[str], str]] = {}
-        for name, entries in installed.items():
-            versions_by_name: dict[str, list[str]] = {}
-            for entry in entries:
-                versions_by_name.setdefault(entry["name"], []).append(entry["version"])
-            busybox_version = versions_by_name.get("busybox", ["0.0.0-r0"])[-1]
-            snapshot[name] = (frozenset(versions_by_name), busybox_version)
 
         # Build both deploys ONCE, before either phase of either run: each closes
         # over the same frozen snapshot, so the two phases agree by construction.

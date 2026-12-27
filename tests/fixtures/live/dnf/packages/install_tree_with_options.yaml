@@ -1,0 +1,44 @@
+description: dnf.packages installs "tree" with nobest, allowerasing, exclude, repo
+  scoping and extra_install_args, then removes it in teardown.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: false
+kwargs:
+  packages:
+  - tree
+  present: true
+  nobest: true
+  allowerasing: true
+  exclude:
+  - nano
+  repos:
+  - baseos
+  - appstream
+  extra_install_args: -q
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  shell:
+  - cmd: rpm -q tree
+    exit_status: 0
+    stdout_contains: tree-
+idempotence: true
+teardown:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: false

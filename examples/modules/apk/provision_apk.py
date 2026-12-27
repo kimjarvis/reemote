@@ -17,11 +17,9 @@ are explicit no-ops: ``--present True`` reports that there is nothing to
 install, and ``--present False`` reports that there is nothing to uninstall.
 Neither half opens an SSH connection or changes a host. The examples
 themselves undo the host changes they make -- removing packages they
-installed, releasing holds they wrote, removing virtual groups they created
-and taking repository lines back -- while ``apk_upgrade.py`` upgrades the
-whole system and cannot restore prior package versions, and
-``apk_autoremove.py`` purges pre-existing orphaned packages that cannot be
-reinstalled from the example's own state.
+installed, releasing holds they wrote and removing virtual groups they
+created -- while ``apk_upgrade.py`` upgrades the whole system and cannot
+restore prior package versions.
 
 The module is both importable (``from provision_apk import inventory_parser``)
 and a standalone program. Pass the inventory file with ``--inventory``

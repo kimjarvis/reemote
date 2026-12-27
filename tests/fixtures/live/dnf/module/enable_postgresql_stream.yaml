@@ -1,0 +1,27 @@
+description: dnf.module enables the postgresql 16 modular stream on an EL9 host, converges
+  on pass 2, and resets the module in teardown.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- shell: dnf -y -q module reset postgresql
+  sudo: true
+  timeout: 120
+kwargs:
+  module: postgresql
+  stream: '16'
+  enabled: true
+expect:
+  changed: true
+  reason: dnf module postgresql:16 not enabled, will enable
+  shell:
+  - cmd: sh -c "dnf -q module list --enabled | grep -q 'postgresql'"
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: dnf -y -q module reset postgresql
+  sudo: true
+  timeout: 120

@@ -3215,7 +3215,14 @@ async def install(
     validate: str | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Install text or binary content at a root-owned path via spool-and-install.
+    """Install text or binary content at a path via spool-and-install.
+
+    The destination is not root-only: the install runs as the login user for a
+    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
+    elevates it for a root-owned path such as ``/etc``. Ownership and
+    permissions are the request's -- ``user``/``group``/``mode`` set the
+    file's owner, group and permissions, so ``sudo=True, user="deploy"`` lands
+    a protected-directory file owned by a service account.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -3226,9 +3233,10 @@ async def install(
         mode (str, optional): The installed file's permissions as
             octal-digit text (``"0644"``, ``"600"``). Defaults to "0644".
         user (str | None, optional): The user to own the installed file.
-            Defaults to None (root, the elevated install's owner).
+            Defaults to None (the install's owner: root for an elevated
+            request, the login user otherwise).
         group (str | None, optional): The group to own the installed file.
-            Defaults to None (root).
+            Defaults to None (the install owner's group).
         validate (str | None, optional): A command template run on the spooled
             ``/tmp`` file between the transfer and the install; a non-zero exit
             aborts the install and leaves the destination untouched. The
@@ -3239,8 +3247,7 @@ async def install(
 
     Yields:
         Command: The spool transfer, the optional validation of the spooled
-            file, and the elevated install command, only when the content
-            differs.
+            file, and the install command, only when the content differs.
 
     **Raises:**
 
@@ -3280,7 +3287,7 @@ async def install(
         Examples can be found in ``examples/modules/files/files_install.py``.
     """
 
-    # A reemote original: the generic "write content to a root-owned path"
+    # A reemote original: the generic "write content to a path"
     # operation the namespace-specific spool-and-install operations
     # (``apt.sources_file``, ``dnf.repo``, ``systemd.dropin``) each spell
     # out for their own config paths. ``files.put``/``files.edit`` ride
@@ -3417,7 +3424,15 @@ async def transform(
     validate: str | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Edit a root-owned remote file through a pure content transform.
+    """Edit a remote file through a pure content transform.
+
+    The destination is not root-only: the install runs as the login user for a
+    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
+    elevates it for a root-owned path such as ``/etc``. Ownership and
+    permissions are the request's -- ``user``/``group``/``mode`` forward to
+    the install and set the written file's owner, group and permissions, so
+    ``sudo=True, user="deploy"`` lands a protected-directory file owned by a
+    service account.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -3440,7 +3455,7 @@ async def transform(
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: The spool transfer and the elevated install command, when the
+        Command: The spool transfer and the install command, when the
             transformed content differs from the file's current text.
 
     **Raises:**
@@ -3478,7 +3493,7 @@ async def transform(
         Examples can be found in ``examples/modules/files/files_transform.py``.
     """
 
-    # The root-owned sibling of ``files.edit``: the same contract for the
+    # The spool-and-install sibling of ``files.edit``: the same contract for the
     # caller-supplied *pure* ``transform`` -- read the file's current text with
     # the ``FileContents`` fact, hand it (``None`` when the file is absent) to
     # ``transform`` -- but a different *write mechanism*. ``files.edit`` writes
@@ -3623,7 +3638,15 @@ async def ini_option(
     validate: str | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Set one option in one section of a root-owned INI file.
+    """Set one option in one section of an INI file.
+
+    The destination is not root-only: the install runs as the login user for a
+    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
+    elevates it for a root-owned path such as ``/etc``. Ownership and
+    permissions are the request's -- ``user``/``group``/``mode`` forward to
+    the install and set the written file's owner, group and permissions, so
+    ``sudo=True, user="deploy"`` lands a protected-directory file owned by a
+    service account.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -3653,7 +3676,7 @@ async def ini_option(
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: The spool transfer and the elevated install command, when the
+        Command: The spool transfer and the install command, when the
             edited content differs from the file's current text.
 
     **Raises:**
@@ -4498,6 +4521,14 @@ async def htpasswd(
 ) -> AsyncGenerator[Command]:
     """Add, update or remove one entry in an Apache htpasswd file.
 
+    The destination is not root-only: the install runs as the login user for a
+    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
+    elevates it for a root-owned path such as ``/etc``. Ownership and
+    permissions are the request's -- ``owner``/``group``/``mode`` forward to
+    the install and set the written file's owner, group and permissions, so
+    ``sudo=True, owner="root"`` lands a protected-directory file owned by
+    root.
+
     Args:
         ctx (OpContext): Execution context for the operation.
         path (str): The remote htpasswd file to manage (eg
@@ -4529,7 +4560,7 @@ async def htpasswd(
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: The spool transfer and the elevated install command, only
+        Command: The spool transfer and the install command, only
             when the managed line changes.
 
     **Raises:**
@@ -4803,7 +4834,14 @@ async def download_url(
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Download a text or binary file from a URL to the controller, then
-    install it at a (root-owned) path on the host.
+    install it at a path on the host.
+
+    The destination is not root-only: the install runs as the login user for a
+    path that user can write, and ``sudo=True``/``doas=True``/``su=True``
+    elevates it for a root-owned path such as ``/etc``. Ownership and
+    permissions are the request's -- ``user``/``group``/``mode`` forward to
+    the install, so ``sudo=True, user="deploy"`` lands a protected-directory
+    file owned by a service account.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -4819,9 +4857,10 @@ async def download_url(
             and the apply install byte-identical content. Defaults to None
             (fetch without verification).
         user (str | None, optional): The user to own the installed file.
-            Defaults to None (root, the elevated install's owner).
+            Defaults to None (the install's owner: root for an elevated
+            request, the login user otherwise).
         group (str | None, optional): The group to own the installed file.
-            Defaults to None (root).
+            Defaults to None (the install owner's group).
         validate (str | None, optional): A command template run on the spooled
             ``/tmp`` file between the transfer and the install, forwarded
             straight to ``files.install``; a non-zero exit aborts the install
@@ -4831,8 +4870,8 @@ async def download_url(
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: The spool transfer and the elevated install command, only when
-            the downloaded content differs from the file's current content.
+        Command: The spool transfer and the install command, only when the
+            downloaded content differs from the file's current content.
 
     **Raises:**
 
@@ -4879,11 +4918,12 @@ async def download_url(
     # ``.sources`` file pulled from a vendor URL): instead of pushing the fetch
     # onto the caller -- the hand-rolled ``urllib.request`` + ``io.BytesIO``
     # recipe ``dnf.key``/``apt.key``/``gpg.key`` force, since each *rejects* a
-    # URL ``src`` -- this takes the URL and lands it at a root-owned path in
-    # ONE ``sudo=True`` request. It is the general URL fetch the package
-    # modules point a text ``.repo``/key-file download at: ``dnf.repo``/
-    # ``dnf.rpm``/``apt.deb`` reject a URL ``src`` because they build or
-    # install a host-side (binary) file, not because reemote cannot download.
+    # URL ``src`` -- this takes the URL and lands it at a remote path in
+    # ONE request (``sudo=True`` for a root-owned target). It is the general
+    # URL fetch the package modules point a text ``.repo``/key-file download
+    # at: ``dnf.repo``/``dnf.rpm``/``apt.deb`` reject a URL ``src`` because
+    # they build or install a host-side (binary) file, not because reemote
+    # cannot download.
     #
     # The write is delegated to ``files.install`` (the project's rule for a
     # derived content-producing files operation) and the fetch half to

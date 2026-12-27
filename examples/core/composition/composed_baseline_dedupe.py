@@ -4,7 +4,7 @@
 """Example: independently written roles sharing a baseline, deduplicated.
 
 This is a *usage* example, not part of the library. It builds on
-``dnf_packages.py`` (same two-phase ``run`` flow over the real asyncssh
+``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
 transport) and shows the first composition scenario: roles written in
 isolation that each declare the same prerequisite.
 

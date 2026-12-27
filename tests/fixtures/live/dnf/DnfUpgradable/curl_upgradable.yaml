@@ -1,0 +1,13 @@
+description: dnf.DnfUpgradable includes curl when a newer candidate is available from
+  the configured repositories.
+tier: isolated
+families:
+- RedHat
+requires_egress: true
+expect:
+  contains:
+  - name: curl
+  shell:
+  - cmd: dnf -q check-update
+    exit_status: 100
+    stdout_contains: curl

@@ -1,0 +1,35 @@
+description: dnf.packages present=False on an absent "tree" reports changed=false
+  and sends no commands.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+setup:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: false
+kwargs:
+  packages:
+  - tree
+  present: false
+expect:
+  changed: false
+  reason: no packages to remove
+  shell:
+  - cmd: sh -c '! rpm -q tree'
+    exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: false

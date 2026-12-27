@@ -1,0 +1,37 @@
+description: dnf.packages with a wildcard pin ("tree=*") and clean=True runs dnf clean
+  and treats the installed tree as present.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 300
+setup:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: true
+kwargs:
+  packages:
+  - tree=*
+  clean: true
+expect:
+  changed: true
+  reason: dnf clean; all packages present
+  shell:
+  - cmd: rpm -q tree
+    exit_status: 0
+    stdout_contains: tree-
+idempotence: false
+notes: clean=True always runs dnf clean and reports a change, so pass 2 would also
+  report a change.
+teardown:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: false

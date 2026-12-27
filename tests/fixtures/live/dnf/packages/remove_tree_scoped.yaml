@@ -1,0 +1,40 @@
+description: dnf.packages removes "tree" with disable_repos, enable_repos and extra_uninstall_args
+  and converges on pass 2.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: true
+kwargs:
+  packages:
+  - tree
+  present: false
+  disable_repos:
+  - appstream
+  enable_repos:
+  - baseos
+  extra_uninstall_args: -q
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  shell:
+  - cmd: sh -c '! rpm -q tree'
+    exit_status: 0
+idempotence: true
+teardown:
+- op: dnf.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - tree
+    present: false

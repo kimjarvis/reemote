@@ -1,0 +1,49 @@
+description: dnf.repo writes every extended option in fixed line order with mode 0600
+  because proxy_password is set.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+setup:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveExtended
+    present: false
+kwargs:
+  src: ReemoteLiveExtended
+  description: Reemote live extended repository
+  baseurl: https://reemote.example.invalid/repo/$releasever/$basearch/
+  enabled: false
+  gpgcheck: false
+  gpgkey: https://reemote.example.invalid/gpg
+  repo_gpgcheck: true
+  includepkgs: reemote-*
+  proxy: http://proxy.example.invalid:3128/
+  proxy_username: reemote
+  proxy_password: secret
+  module_hotfixes: true
+  priority: 10
+  skip_if_unavailable: true
+expect:
+  changed: true
+  reason: repo file /etc/yum.repos.d/ReemoteLiveExtended.repo missing or differs from
+    the desired content
+  shell:
+  - cmd: stat -c %a /etc/yum.repos.d/ReemoteLiveExtended.repo
+    exit_status: 0
+    stdout_contains: '600'
+  - cmd: cat /etc/yum.repos.d/ReemoteLiveExtended.repo
+    sudo: true
+    exit_status: 0
+    stdout_contains: proxy_password=secret
+idempotence: false
+notes: The repo file is mode 0600 because proxy_password is set, so the unprivileged
+  DnfRepoFile read used for convergence returns empty; pass 2 is not asserted.
+teardown:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveExtended
+    present: false

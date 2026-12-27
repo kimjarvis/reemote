@@ -1,0 +1,13 @@
+description: dnf.DnfAvailableGroups lists the available package groups (Development
+  Tools and Headless Management) on RedHat hosts.
+tier: isolated
+families:
+- RedHat
+requires_egress: true
+expect:
+  contains:
+  - name: Development Tools
+  - name: Headless Management
+  shell:
+  - cmd: sh -c "dnf -q group list --available | grep -q 'Headless Management'"
+    exit_status: 0

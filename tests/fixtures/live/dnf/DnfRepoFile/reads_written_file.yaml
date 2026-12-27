@@ -1,0 +1,17 @@
+description: dnf.DnfRepoFile reads the exact raw content of an existing repository
+  file under ${RUN_DIR}.
+tier: isolated
+families:
+- RedHat
+setup:
+- shell: mkdir -p '${RUN_DIR}' && printf '[main]\ngpgcheck=1\n' > '${RUN_DIR}/sample.repo'
+  timeout: 30
+arg: ${RUN_DIR}/sample.repo
+expect:
+  fact: |
+    [main]
+    gpgcheck=1
+  shell:
+  - cmd: cat '${RUN_DIR}/sample.repo'
+    exit_status: 0
+    stdout_contains: gpgcheck=1

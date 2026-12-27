@@ -1,0 +1,33 @@
+description: dnf.module enabled=False on an already-disabled module reports changed=false
+  and sends no commands.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- shell: dnf -y -q module reset postgresql
+  sudo: true
+  timeout: 120
+- op: dnf.module
+  sudo: true
+  timeout: 120
+  kwargs:
+    module: postgresql
+    enabled: false
+kwargs:
+  module: postgresql
+  enabled: false
+expect:
+  changed: false
+  reason: dnf module postgresql is already disabled
+  shell:
+  - cmd: sh -c "dnf -q module list --disabled | grep -q 'postgresql'"
+    exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+- shell: dnf -y -q module reset postgresql
+  sudo: true
+  timeout: 120

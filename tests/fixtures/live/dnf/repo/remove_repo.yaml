@@ -1,0 +1,31 @@
+description: dnf.repo present=False removes an existing repository file and converges
+  on pass 2.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+setup:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveRepo
+    description: Reemote live test repository
+    baseurl: https://reemote.example.invalid/repo/$releasever/$basearch/
+    gpgkey: https://reemote.example.invalid/gpg
+kwargs:
+  src: ReemoteLiveRepo
+  present: false
+expect:
+  changed: true
+  reason: repo file /etc/yum.repos.d/ReemoteLiveRepo.repo present, will remove
+  shell:
+  - cmd: test ! -e /etc/yum.repos.d/ReemoteLiveRepo.repo
+    exit_status: 0
+idempotence: true
+teardown:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveRepo
+    present: false

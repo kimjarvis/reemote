@@ -1,0 +1,32 @@
+description: dnf.group present=False for an uninstalled group reports changed=false
+  and sends no commands.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+setup:
+- op: dnf.group
+  sudo: true
+  timeout: 300
+  kwargs:
+    group: Headless Management
+    present: false
+kwargs:
+  group: Headless Management
+  present: false
+expect:
+  changed: false
+  reason: dnf group Headless Management is not installed
+  shell:
+  - cmd: sh -c "! dnf -q group list --installed | grep -q 'Headless Management'"
+    exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+- op: dnf.group
+  sudo: true
+  timeout: 300
+  kwargs:
+    group: Headless Management
+    present: false

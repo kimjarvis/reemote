@@ -464,9 +464,14 @@ change, then a cleanup pass removes the demo file and directory.
 
 `files.download_url` (a reemote original) is the general download-to-path operation
 every package-repository role needs: it takes an `http(s)` `url` and lands its
-body at a root-owned `dest` in one elevated request, retiring the hand-rolled
+body at a `dest` in one request, retiring the hand-rolled
 `urllib.request` + `io.BytesIO` workaround that `dnf.key`/`apt.key`/`gpg.key`
-force (each *rejects* a URL `src`). The fetch is *control-side* — the control
+force (each *rejects* a URL `src`). The destination is not root-only: ownership
+and permissions are the request's — `sudo`/`doas`/`su` elevates the install for
+a root-owned path (this example targets a demo directory under `/etc`, hence
+the family-aware escalation) while a login-user-writable `dest` needs none, and
+`user`/`group`/`mode` set the installed file's owner, group and permissions.
+The fetch is *control-side* — the control
 machine opens the connection (`urllib` in a worker thread), not the target host,
 so the download works when only the control side has internet egress and the host
 never needs `curl`/`wget`. The body rides the shared `_fetch_url_verified`

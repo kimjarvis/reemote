@@ -298,9 +298,6 @@ class DnfPackages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_packages.py``.
     """
 
     # The installed-package listing, with one deliberate extension:
@@ -388,9 +385,6 @@ class DnfUpgradable:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_dnf_upgradable.py``.
     """
 
     # ``dnf check-update`` exits 100 when upgrades are available, unlike most
@@ -517,9 +511,6 @@ class DnfRepositories:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_repositories.py``.
     """
 
     # Every ``[section]`` of the dnf
@@ -629,9 +620,6 @@ class DnfRepoFile:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_repo.py``.
     """
 
     # The fact ``dnf.repo`` reads to make its write idempotent: where
@@ -724,9 +712,6 @@ class DnfEnabledModules:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_enabled_modules.py``.
     """
 
     # Every row of the
@@ -796,9 +781,6 @@ class DnfDisabledModules:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_disabled_modules.py``.
     """
 
     # Every row of the
@@ -871,9 +853,6 @@ class DnfInstalledModules:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_installed_modules.py``.
     """
 
     # The counterpart of ``DnfEnabledModules``: where that fact reports the
@@ -997,9 +976,6 @@ class DnfGroups:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_groups.py``.
     """
 
     # Fills a gap: there is no other way to ask which package
@@ -1056,9 +1032,6 @@ class DnfAvailableGroups:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_available_groups.py``.
     """
 
     # The counterpart of ``DnfGroups``: parses ``dnf group list --available`` and
@@ -1137,9 +1110,6 @@ class DnfRepoList:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_repo_list.py``.
     """
 
     # Where ``DnfRepositories`` parses the ``.repo`` *configuration* files -- and
@@ -1352,9 +1322,6 @@ class RpmProvides:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/rpm_provides.py``.
     """
 
     # The provides-side companion to the names-only ``DnfPackages`` read
@@ -1532,9 +1499,6 @@ class RpmGpgKeys:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/rpm_gpg_keys.py``.
     """
 
     # A reemote-original fact (there is no other rpm-keyring fact): it fills the
@@ -2064,8 +2028,6 @@ async def packages(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/dnf/dnf_packages.py``.
     """
 
     # ``dnf.packages``: install, remove and update packages.
@@ -2644,8 +2606,6 @@ async def repo(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/dnf/dnf_repo.py``.
     """
 
     # ``dnf.repo``: add, remove or update a repository file.
@@ -2843,8 +2803,6 @@ async def makecache(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/dnf/dnf_makecache.py``.
     """
 
     # A reemote original (there is no other makecache operation), mirroring the
@@ -2914,8 +2872,6 @@ async def clean(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/dnf/dnf_clean.py``.
     """
 
     # A reemote original (there is no other clean operation), mirroring the
@@ -3321,8 +3277,6 @@ async def key(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/dnf/dnf_key.py``.
     """
 
     # ``dnf.key`` -- import direction.
@@ -3505,8 +3459,6 @@ async def module(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/dnf/dnf_module.py``.
     """
 
     # ``dnf.module``: enable or disable a module stream.
@@ -3739,8 +3691,6 @@ async def group(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/dnf/dnf_group.py``.
     """
 
     # ``dnf.group``: install or remove a package group -- the operation the

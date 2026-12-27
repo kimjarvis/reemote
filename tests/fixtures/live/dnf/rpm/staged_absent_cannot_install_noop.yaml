@@ -1,0 +1,25 @@
+description: dnf.rpm present=True with a package hint but an absent staged file and
+  no installed package reports changed=false.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 60
+setup:
+- shell: rm -f /tmp/reemote-live-dnf-missing-sl.rpm
+  timeout: 30
+kwargs:
+  src: /tmp/reemote-live-dnf-missing-sl.rpm
+  package: sl
+expect:
+  changed: false
+  reason: rpm sl not installed and staged file /tmp/reemote-live-dnf-missing-sl.rpm
+    absent, cannot install
+  shell:
+  - cmd: sh -c '! rpm -q sl'
+    exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+- shell: rm -f /tmp/reemote-live-dnf-missing-sl.rpm
+  timeout: 30

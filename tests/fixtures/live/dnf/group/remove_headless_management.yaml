@@ -1,0 +1,33 @@
+description: dnf.group present=False removes an installed group and its packages,
+  converging on pass 2.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+requires_egress: true
+timeout: 600
+setup:
+- op: dnf.group
+  sudo: true
+  timeout: 300
+  kwargs:
+    group: Headless Management
+    present: true
+    groups: mandatory
+kwargs:
+  group: Headless Management
+  present: false
+expect:
+  changed: true
+  reason: dnf group Headless Management installed, will remove
+  shell:
+  - cmd: sh -c "! dnf -q group list --installed | grep -q 'Headless Management'"
+    exit_status: 0
+idempotence: true
+teardown:
+- op: dnf.group
+  sudo: true
+  timeout: 300
+  kwargs:
+    group: Headless Management
+    present: false

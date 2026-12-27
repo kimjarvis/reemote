@@ -1,0 +1,15 @@
+description: dnf.DnfRepoList reports baseos and appstream as enabled repositories.
+tier: isolated
+families:
+- RedHat
+requires_egress: true
+expect:
+  contains:
+  - repoid: baseos
+    status: enabled
+  - repoid: appstream
+    status: enabled
+  shell:
+  - cmd: dnf -q repolist --enabled
+    exit_status: 0
+    stdout_contains: baseos

@@ -93,18 +93,10 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**apk_apk_autoremovable.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_apk_autoremovable.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
-| [**apk_apk_explicit_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_apk_explicit_packages.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
-| [**apk_apk_held_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_apk_held_packages.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
 | [**apk_apk_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_apk_package.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
-| [**apk_apk_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_apk_packages.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
-| [**apk_apk_repositories.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_apk_repositories.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
-| [**apk_apk_repositories_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_apk_repositories_file.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
 | [**apk_apk_upgradable.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_apk_upgradable.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
-| [**apk_autoremove.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_autoremove.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
 | [**apk_hold.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_hold.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
 | [**apk_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_packages.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
-| [**apk_repository.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_repository.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
 | [**apk_update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_update.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
 | [**apk_upgrade.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_upgrade.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
 | [**apk_virtual.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_virtual.py) | 🚫 | 🚫 | ✅ | ✅ | 🚫 | 🚫 | 🚫 |
@@ -209,28 +201,8 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**dnf_available_groups.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_available_groups.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_clean.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_clean.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_disabled_modules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_disabled_modules.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_dnf_upgradable.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_dnf_upgradable.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_enabled_modules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_enabled_modules.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_group.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_group.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_groups.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_groups.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_installed_modules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_installed_modules.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_installed_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_installed_packages.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_key.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_key.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_makecache.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_makecache.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_module.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_module.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_packages.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_repo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_repo.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_repo_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_repo_file.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_repo_list.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_repo_list.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**dnf_repositories.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_repositories.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
 | [**dnf_rpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_rpm.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
 | [**dnf_update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_update.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**rpm_gpg_keys.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/rpm_gpg_keys.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**rpm_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/rpm_package.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
-| [**rpm_provides.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/rpm_provides.py) | ✅ | ✅ | 🚫 | 🚫 | 🚫 | 🚫 | 🚫 |
 
 ### `examples/modules/docker_compose_v2`
 

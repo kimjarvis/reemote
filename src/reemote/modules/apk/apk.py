@@ -248,9 +248,6 @@ class ApkAutoremovablePackages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apk/apk_apk_autoremovable.py``.
     """
 
     # The apk counterpart of ``apt.AptAutoremovable`` and a reemote original:
@@ -371,9 +368,6 @@ class ApkExplicitPackages:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apk/apk_apk_explicit_packages.py``.
     """
 
     # A reemote original: nothing else separates the packages an
@@ -497,9 +491,6 @@ class ApkHeldPackages:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apk/apk_apk_held_packages.py``.
     """
 
     # The apk counterpart of ``apt.AptHeldPackages``: a list of
@@ -619,9 +610,6 @@ class ApkInstalledPackages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apk/apk_apk_packages.py``.
     """
 
     # The same
@@ -979,9 +967,6 @@ class ApkRepositories:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apk/apk_apk_repositories.py``.
     """
 
     #
@@ -1085,9 +1070,6 @@ class ApkRepositoriesFile:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apk/apk_apk_repositories_file.py``.
     """
 
     # The raw-content fact of this namespace (the ``AptSourcesFile``/
@@ -2205,8 +2187,6 @@ async def autoremove(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
             when=is_alpine,          # optional eligibility guard
         )
         ```
-
-        Examples can be found in ``examples/modules/apk/apk_autoremove.py``.
     """
 
     # The apk counterpart of ``apt.auto_remove`` and a reemote original:
@@ -2442,8 +2422,6 @@ async def repository(
             doas=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apk/apk_repository.py``.
     """
 
     # A reemote original modeled on ``apt.repo`` -- and, like it since that

@@ -39,7 +39,7 @@ while a bare ``-p icmp``/``-p ipv6-icmp`` rule demonstrates nothing here
 (and never converges, because ``iptables-save`` omits the ``-m`` token an
 options-free protocol rule's definition carries). So ``main`` first reads
 each RedHat host's ``/etc/os-release`` control-side -- one read-only
-``gather_action`` + ``Shell``, like the ``dnf_module`` stream probe -- and
+``gather_action`` + ``Shell`` -- and
 only deploys the ICMP rules on hosts whose distribution major is below 10
 (plus every Ubuntu host). An EL10-style host is skipped cleanly by the
 ``supports_icmp_matchers`` guard, so the same script proves the matcher

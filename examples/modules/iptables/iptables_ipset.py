@@ -40,11 +40,10 @@ every ``ipset`` call on it -- the ``IpSets`` read this operation checks
 idempotence against above all -- answers ``Kernel error received: Invalid
 argument`` and exits 1. That is a property of the running kernel, not of the
 distribution name, so ``main`` probes it control-side first -- one read-only,
-elevated ``gather_action`` + ``Shell`` running ``ipset list -n``, the
-``dnf_module`` stream probe's shape -- and freezes the hosts that answered as
-the table the ``when`` guard below reads. A host whose kernel refused the
-probe is skipped instead of failing, so the same script proves set
-idempotence where sets exist and exits 0 everywhere.
+elevated ``gather_action`` + ``Shell`` running ``ipset list -n`` -- and
+freezes the hosts that answered as the table the ``when`` guard below reads.
+A host whose kernel refused the probe is skipped instead of failing, so the
+same script proves set idempotence where sets exist and exits 0 everywhere.
 
 The deploy yields the same request twice: in the prepare phase (where
 nothing is sent) both plan as changes, but in the apply phase the second

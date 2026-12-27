@@ -64,16 +64,16 @@ retired modularity -- DNF5 lists no modules at all, so that same
 and its flat AppStream build (16 there, not 13) is already new enough. The
 helper therefore does not assume the module exists: ``provision_postgresql``
 probes each RedHat host control-side (``dnf -y module list postgresql``,
-elevated and read-only, exactly as the standalone ``dnf_module`` example does)
-before the install and records the stream each really offers in
-:data:`PG_STREAMS`. ``install_postgresql_dnf`` gates the ``dnf.module`` request
-on that table (``when=has_postgresql_module``), so an EL9 host enables its
-stream first while an EL10 host skips the module and ``dnf.packages`` installs
-the plain ``postgresql-server`` from the base repository -- the service step
-below brings it up either way. Ubuntu needs no such choice: its ``postgresql``
-default dependency already points at a version (16 on the demo host) that
-supports the whole namespace. Alpine's ``postgresql17`` package likewise ships
-PostgreSQL 17, new enough for every statement.
+elevated and read-only) before the install and records the stream each
+really offers in :data:`PG_STREAMS`. ``install_postgresql_dnf`` gates the
+``dnf.module`` request on that table (``when=has_postgresql_module``), so an
+EL9 host enables its stream first while an EL10 host skips the module and
+``dnf.packages`` installs the plain ``postgresql-server`` from the base
+repository -- the service step below brings it up either way. Ubuntu needs no
+such choice: its ``postgresql`` default dependency already points at a version
+(16 on the demo host) that supports the whole namespace. Alpine's
+``postgresql17`` package likewise ships PostgreSQL 17, new enough for every
+statement.
 
 Cluster initialization has no operation counterpart -- reemote's ``postgresql``
 namespace manages catalog objects, not the storage cluster -- so it rides a
@@ -203,8 +203,7 @@ REDHAT_PG_STREAM = "16"
 #: Control-side listing probed once per RedHat host ahead of the install, and
 #: non-interactively (``-y``, elevated -- an unprivileged listing can stall on a
 #: repo's vendor GPG-import prompt). An EL10 host without modular metadata exits
-#: non-zero with an empty table, which parses as no streams. The same probe the
-#: standalone ``dnf_module`` example uses.
+#: non-zero with an empty table, which parses as no streams.
 MODULE_LIST_COMMAND = f"dnf -y module list {REDHAT_PG_MODULE}"
 
 #: The probe's outcome, frozen by :func:`provision_postgresql` before either

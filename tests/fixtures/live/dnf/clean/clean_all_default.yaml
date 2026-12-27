@@ -1,0 +1,15 @@
+description: dnf.clean with default what=all clears every cache kind; the operation
+  is stateless.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+expect:
+  changed: true
+  reason: dnf clean all
+  shell:
+  - cmd: test -d /var/cache/dnf
+    exit_status: 0
+idempotence: false
+notes: dnf.clean is stateless and always reports a change, so pass 2 is not asserted.

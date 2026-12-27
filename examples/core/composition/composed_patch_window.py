@@ -4,7 +4,7 @@
 """Example: patch-window deploys -- the same roles, different intent.
 
 This is a *usage* example, not part of the library. It builds on
-``dnf_packages.py`` (same two-phase ``run`` flow over the real asyncssh
+``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
 transport) and shows the sixth composition scenario: one package list
 driving two different deploys -- a normal "ensure installed" run and a
 patch-window run that upgrades the same packages.

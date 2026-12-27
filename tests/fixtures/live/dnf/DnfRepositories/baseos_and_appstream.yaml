@@ -1,0 +1,18 @@
+description: dnf.DnfRepositories lists baseos and appstream with their options from
+  /etc/yum.repos.d.
+tier: isolated
+families:
+- RedHat
+expect:
+  contains:
+  - repoid: baseos
+    options:
+      enabled: '1'
+      gpgcheck: '1'
+  - repoid: appstream
+    options:
+      enabled: '1'
+      gpgcheck: '1'
+  shell:
+  - cmd: sh -c "grep -Fqs '[baseos]' /etc/yum.repos.d/*.repo"
+    exit_status: 0

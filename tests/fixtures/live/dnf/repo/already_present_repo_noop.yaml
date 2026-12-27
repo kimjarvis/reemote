@@ -1,0 +1,42 @@
+description: dnf.repo on an existing identical repository file reports changed=false
+  and sends no commands.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+setup:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveRepo
+    description: Reemote live test repository
+    baseurl: https://reemote.example.invalid/repo/$releasever/$basearch/
+    gpgkey: https://reemote.example.invalid/gpg
+kwargs:
+  src: ReemoteLiveRepo
+  description: Reemote live test repository
+  baseurl: https://reemote.example.invalid/repo/$releasever/$basearch/
+  gpgkey: https://reemote.example.invalid/gpg
+expect:
+  changed: false
+  reason: repo file already up to date (/etc/yum.repos.d/ReemoteLiveRepo.repo)
+  facts:
+  - fact: dnf.DnfRepoFile
+    arg:
+    - /etc/yum.repos.d/ReemoteLiveRepo.repo
+    equals: |
+      [ReemoteLiveRepo]
+      name=Reemote live test repository
+      baseurl=https://reemote.example.invalid/repo/$releasever/$basearch/
+      enabled=1
+      gpgcheck=1
+      gpgkey=https://reemote.example.invalid/gpg
+expect_no_commands: true
+idempotence: true
+teardown:
+- op: dnf.repo
+  sudo: true
+  kwargs:
+    src: ReemoteLiveRepo
+    present: false

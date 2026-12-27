@@ -534,15 +534,12 @@ named by `--inventory` (e.g. `inventory.json`) — validated with
 `validate_inventory` before any host is materialized — and guard the gather
 with an `is_alpine` `when` predicate that filters the host list before
 `gather_fact`'s fan-out, since `gather_fact` takes no `when` parameter of its
-own. They gather `ApkInstalledPackages` (`apk_apk_packages.py`),
-`ApkExplicitPackages` (`apk_apk_explicit_packages.py`), `ApkHeldPackages`
-(`apk_apk_held_packages.py`), `ApkAutoremovablePackages`
-(`apk_apk_autoremovable.py`), `ApkUpgradable` with default flags and with all
-three flags set (`apk_apk_upgradable.py`), `ApkRepositories`
-(`apk_apk_repositories.py`), `ApkRepositoriesFile` for the real file and an
-absent path (`apk_apk_repositories_file.py`) or `ApkPackage` for a present and
-an absent package (`apk_apk_package.py`) on the Alpine hosts only with
-[`gather_fact`][reemote.drivers.gather_fact], printing each result as JSON.
+own. They gather `ApkUpgradable` with default flags and with all three flags
+set (`apk_apk_upgradable.py`) or `ApkPackage` for a package whose dependency and
+provides lists are populated (`apk_apk_package.py`) on the Alpine hosts only
+with [`gather_fact`][reemote.drivers.gather_fact], printing each result as
+JSON. The other apk facts and operation forms are covered by the live fixtures
+under `tests/fixtures/live/apk/`.
 
 The standalone `provision_apk.py` helper keeps
 `SUPPORTED_FAMILIES = ("Alpine",)`; because `apk` ships with Alpine, both its
@@ -552,28 +549,23 @@ required `--inventory` file and the dry-then-apply scripts support `--check`
 to stop after the plan without touching a host.
 
 The operation examples are self-restoring where the host allows it: the
-`apk_packages.py` script demonstrates `apk.packages` — installing packages by
-name with version-pin idempotence (verbatim for a literal pin, `fnmatch` for a
-wildcard one), the `packages=None`/string/tuple forms, `latest`,
-`no_cache`/`no_scripts` and `present=False` removals — using a pre-run
-`ApkInstalledPackages` snapshot so its removals and `finally` cleanup take
-back only packages it installed. The `apk_virtual.py` script creates tuple,
-bare-string and `None` virtual groups, removes them, and repeats the removal
-in `finally`, using a pre-run `ApkExplicitPackages` snapshot so a managed
-tag the host already carried is left untouched and cleanup removes only the
-tags the run created; the `apk_hold.py` script holds installed-version pins, pins
-`openssl` explicitly, releases and then restores prior holds and removes only
-an `openssl` it installed; the `apk_repository.py` script ensures the
-community repository line per host from that host's own `ApkRepositories`
-snapshot (never the CDN's `latest-stable` alias, which would mix releases and
-break package resolution) and reverses the write in `finally` with one
-`apk.update` after it. The `apk_update.py` script demonstrates the stateless
-`apk.update` (default, `--no-cache` and repeat); `apk_upgrade.py` yields the
-default simulation-gated upgrade twice plus a flagged reconciliation
+`apk_packages.py` script demonstrates the `apk.packages` forms live fixtures do
+not cover — a tuple installing two packages at once, a wildcard pin (`fnmatch`
+version match) with `no_cache`/`no_scripts` together, and `present=False`
+removals — using a pre-run `ApkInstalledPackages` snapshot so its removal and
+`finally` cleanup take back only packages it installed. The `apk_virtual.py`
+script creates a multi-member tuple group and a bare-string single-member group,
+removes both in the deploy and repeats the removal in `finally`, using a
+pre-run `ApkExplicitPackages` snapshot so a managed tag the host already
+carried is left untouched and cleanup removes only the tags the run created;
+the `apk_hold.py` script holds a two-package tuple at installed versions, pins
+`openssl` with a bare string and explicit constraint, releases all holds in one
+tuple request and then restores prior holds and removes only an `openssl` it
+installed; the `apk_update.py` script demonstrates the stateless `apk.update`
+by yielding the same default refresh twice; `apk_upgrade.py` yields the default
+simulation-gated upgrade twice plus a flagged reconciliation
 (`available`/`no_cache`/`no_scripts`) — an irreversible whole-system upgrade
-with no cleanup pass, so review it before running; `apk_autoremove.py` yields
-the orphan purge twice — also irreversible for pre-existing orphans and a
-no-op on clean hosts. All scripts are rendered on the
-[apk examples page](../examples/modules/apk.md).
+with no cleanup pass, so review it before running. All scripts are rendered on
+the [apk examples page](../examples/modules/apk.md).
 
 --->

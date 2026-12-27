@@ -4,7 +4,7 @@
 """Example: gather the ``openrc.OpenrcRunlevels`` fact on real Alpine servers.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/apk/apk_apk_repositories.py``, it reads a single **fact** directly
+``examples/modules/apk/apk_apk_package.py``, it reads a single **fact** directly
 over the *real SSH transport* (asyncssh) instead of driving the two-phase execution
 model -- but the target host is not hard-coded: the inventory comes from the file
 named by ``--inventory`` (e.g. ``inventory.json``):

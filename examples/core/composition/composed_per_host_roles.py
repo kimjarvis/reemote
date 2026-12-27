@@ -4,7 +4,7 @@
 """Example: per-host variation keyed on static inventory data.
 
 This is a *usage* example, not part of the library. It builds on
-``dnf_packages.py`` (same two-phase ``run`` flow over the real asyncssh
+``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
 transport) and shows the fifth composition scenario: one deploy whose
 request sequence differs per host -- extra canary tooling on one machine
 only -- without endangering the determinism guard.

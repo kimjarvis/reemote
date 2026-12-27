@@ -1,0 +1,10 @@
+description: dnf.DnfInstalledModules returns an empty list on a RedHat host with no
+  installed modular streams.
+tier: isolated
+families:
+- RedHat
+expect:
+  fact: []
+  shell:
+  - cmd: dnf -q module list --installed
+    exit_status: 0

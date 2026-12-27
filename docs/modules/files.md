@@ -308,7 +308,7 @@ place with `files.move` flagged `sudo=True` — or written in one deploy with
 `files.install` below.
 
 `files.install` is a reemote original: the generic "write text or binary
-content to a root-owned path" operation the namespace-specific
+content to a path" operation the namespace-specific
 spool-and-install operations
 (`apt.sources_file`, `dnf.repo`, `systemd.dropin`) each spell out for their own
 config paths. It reads the destination's current content — `FileContents` for
@@ -370,7 +370,7 @@ There is no `present=False` branch — `files.file(present=False)` owns removal.
 Installing under `/etc` needs root, so flag the request `sudo=True`; the
 transfer stays unprivileged regardless.
 
-`files.transform` is the root-owned sibling of `files.edit` and a reemote
+`files.transform` is the spool-and-install sibling of `files.edit` and a reemote
 original: it applies the same caller-supplied *pure* `transform`
 (`str | None -> str`) to a file's current text, but writes the result through
 the spool-and-install path instead of `files.edit`'s unprivileged scp. It reads
@@ -402,7 +402,7 @@ mode does not re-install every deploy. Editing under `/etc` needs root, so
 flag the request `sudo=True`; the spool transfer stays unprivileged regardless.
 
 `files.ini_option` is Ansible `ini_file` parity (issue #24): it sets one
-option in one section of a root-owned INI file, preserving every other
+option in one section of an INI file, preserving every other
 section, option, comment and blank line. It is `files.transform` with the
 section-scoped edit built in — read `FileContents`, apply a pure helper that
 rewrites only the one active option line inside the named section (`=` and
@@ -504,9 +504,11 @@ control-side fetch before that operation became `files.download_url`, so its old
 dropped by `**kwargs`.
 
 `files.download_url` is the general download-to-path operation and a reemote
-original: it takes an `http(s)` `url` and lands its body at a (root-owned)
-`dest` in one `sudo=True` request, retiring the hand-rolled `urllib.request` +
-`io.BytesIO` workaround that `dnf.key`/`apt.key`/`gpg.key` force (each
+original: it takes an `http(s)` `url` and lands its body at a remote `dest` in
+one request — elevated with `sudo=True` (or `doas=True`/`su=True`) for a
+root-owned path, unprivileged for a path the login user can write — retiring
+the hand-rolled `urllib.request` + `io.BytesIO` workaround that
+`dnf.key`/`apt.key`/`gpg.key` force (each
 *rejects* a URL `src`) and giving the package modules a text URL fetch to point
 at (`dnf.repo`/`dnf.rpm`/`apt.deb` reject a URL `src` because they build or
 install a host-side binary file, not because reemote cannot download). The fetch is *control-side* — the control machine
@@ -541,9 +543,14 @@ sudo=True)`.
 `http(s)` (a `file:`/`ftp:` scheme raises `ValueError` before any fetch), and
 idempotence and the two-tier text read-back (a file the login user cannot read is
 re-read elevated) are install's; a binary install's sha1 read-back is
-unprivileged, so give it a login-readable mode. Downloading
-under `/etc` needs root, so flag the request `sudo=True`; the spool transfer
-stays unprivileged regardless. See
+unprivileged, so give it a login-readable mode. The destination's ownership
+and permissions are the request's: `sudo=True`/`doas=True`/`su=True` elevates
+the install so a root-owned path (under `/etc`, say) can be written — without
+it the install runs as the login user, for a user-owned destination — and
+`user`/`group`/`mode` set the file's owner, group and permissions, so
+`sudo=True, user="deploy"` lands a protected-directory file owned by a
+service account. The spool transfer stays
+unprivileged regardless. See
 [Migrating a URL download](../migrating.md#migrating-a-url-download-get_url)
 for the `get_url`/`rpm_key` mapping.
 

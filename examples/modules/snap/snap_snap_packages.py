@@ -4,7 +4,7 @@
 """Example: gather the ``snap.SnapPackages`` fact on real Ubuntu and RedHat servers.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/apk/apk_apk_packages.py``, it reads a **fact** directly over
+``examples/modules/apk/apk_apk_package.py``, it reads a **fact** directly over
 the *real SSH transport* (asyncssh) instead of driving the two-phase execution
 model -- but the target host is not hard-coded: the inventory comes from the
 file named by ``--inventory`` (e.g. ``inventory.json``):

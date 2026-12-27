@@ -4,7 +4,7 @@
 """Example: gather the ``apt.AptKeys`` fact on a real Ubuntu server.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/dnf/dnf_enabled_modules.py``, it reads a single **fact** directly
+``examples/modules/apk/apk_apk_package.py``, it reads a single **fact** directly
 over the *real SSH transport* (asyncssh) instead of driving the two-phase execution
 model -- the target hosts are not hard-coded: the inventory comes from the file named by
 ``--inventory`` (e.g. ``inventory.json``):

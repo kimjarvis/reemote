@@ -69,7 +69,55 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "dnf.DnfAvailableGroups": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.DnfDisabledModules": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.DnfEnabledModules": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.DnfGroups": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.DnfInstalledModules": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "dnf.DnfPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.DnfRepoFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.DnfRepoList": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.DnfRepositories": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.DnfUpgradable": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.RpmGpgKeys": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "dnf.RpmPackage": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "dnf.RpmProvides": {
       "status": "enabled",
       "tier": "isolated"
     },
@@ -411,7 +459,35 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "dnf.clean": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "dnf.group": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "dnf.key": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "dnf.makecache": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "dnf.module": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "dnf.packages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "dnf.repo": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "dnf.rpm": {
       "status": "enabled",
       "tier": "system-wide"
     },
