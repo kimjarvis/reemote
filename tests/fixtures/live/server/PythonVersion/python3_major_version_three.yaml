@@ -1,0 +1,12 @@
+description: Live server.PythonVersion coverage for python3 major version three.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/PythonVersion/custom_command.yaml
+expect:
+  contains:
+    major: 3
+  shell:
+  - cmd: python3 -c 'import sys; sys.exit(0 if sys.version_info.major == 3 else 1)'

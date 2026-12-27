@@ -1,0 +1,9 @@
+description: Live server.Fqdn coverage for redhat fqdn matches hostname.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/Fqdn/empty.yaml
+expect:
+  fact: dev-alma10
+  shell:
+  - cmd: test "$(hostname -f 2>/dev/null || uname -n)" = dev-alma10

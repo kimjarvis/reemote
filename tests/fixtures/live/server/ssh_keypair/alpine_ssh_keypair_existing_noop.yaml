@@ -1,0 +1,23 @@
+description: Live server.ssh_keypair coverage for alpine ssh keypair existing noop.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/ssh_keypair/dir_wrong_owner_but_existing_noop.yaml
+doas: true
+setup:
+- shell: mkdir -p '/tmp/reemote-fixture-live/server-key-ak-existing' && chmod 700 '/tmp/reemote-fixture-live/server-key-ak-existing' && printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINhygBdTQEXbV/Iv7jIPVImmqYdt2zEul6WdtjoyxV4k reemote-live-fixture' > '/tmp/reemote-fixture-live/server-key-ak-existing/id_ed25519.pub' && chmod 600 '/tmp/reemote-fixture-live/server-key-ak-existing/id_ed25519.pub'
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-key-ak-existing'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: alpine
+  type: ed25519
+  path: /tmp/reemote-fixture-live/server-key-ak-existing/id_ed25519
+expect:
+  changed: false
+  reason: directory /tmp/reemote-fixture-live/server-key-ak-existing already exists; key pair /tmp/reemote-fixture-live/server-key-ak-existing/id_ed25519.pub already exists
+  shell:
+  - cmd: grep -q reemote-live-fixture '/tmp/reemote-fixture-live/server-key-ak-existing/id_ed25519.pub'
+idempotence: true
+expect_no_commands: true

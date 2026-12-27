@@ -1,0 +1,35 @@
+description: Live server.group coverage for ur group modify gid.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/group/add.yaml
+sudo: true
+setup:
+- shell: sh -c 'delgroup '"'"'reomotelivegidmod'"'"' 2>/dev/null || groupdel '"'"'reomotelivegidmod'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+- op: server.group
+  kwargs:
+    group: reomotelivegidmod
+    gid: 4242
+  sudo: true
+teardown:
+- shell: sh -c 'delgroup '"'"'reomotelivegidmod'"'"' 2>/dev/null || groupdel '"'"'reomotelivegidmod'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  group: reomotelivegidmod
+  gid: 4243
+expect:
+  changed: true
+  reason: group reomotelivegidmod gid 4242 differs from requested 4243, will modify
+  facts:
+  - fact: server.GroupDetails
+    contains:
+      reomotelivegidmod:
+        gid: 4243
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^reomotelivegidmod:x:4243:'"'"' /etc/group'
+idempotence: true
+timeout: 30

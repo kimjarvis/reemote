@@ -1,0 +1,28 @@
+description: Live server.user coverage for alpine user create.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user/add_basic.yaml
+doas: true
+setup:
+- shell: sh -c 'deluser '"'"'reomoteliveuser'"'"' 2>/dev/null || userdel '"'"'reomoteliveuser'"'"' 2>/dev/null || true; rm -rf '"'"'/home/reomoteliveuser'"'"'; delgroup '"'"'reomoteliveuser'"'"' 2>/dev/null || groupdel '"'"'reomoteliveuser'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+teardown:
+- shell: sh -c 'deluser '"'"'reomoteliveuser'"'"' 2>/dev/null || userdel '"'"'reomoteliveuser'"'"' 2>/dev/null || true; rm -rf '"'"'/home/reomoteliveuser'"'"'; delgroup '"'"'reomoteliveuser'"'"' 2>/dev/null || groupdel '"'"'reomoteliveuser'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: reomoteliveuser
+expect:
+  changed: true
+  reason: user reomoteliveuser absent, will create; home /home/reomoteliveuser missing, will create
+  facts:
+  - fact: server.Users
+    contains:
+      reomoteliveuser:
+        home: /home/reomoteliveuser
+  shell:
+  - cmd: sh -c 'id reomoteliveuser >/dev/null && test -d /home/reomoteliveuser && test "$(stat -c %U /home/reomoteliveuser)" = reomoteliveuser'
+idempotence: true
+timeout: 60

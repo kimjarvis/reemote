@@ -1,0 +1,10 @@
+description: Live server.Uptime coverage for uptime seconds available.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Uptime/empty.yaml
+expect:
+  shell:
+  - cmd: test "$(cut -d. -f1 /proc/uptime)" -ge 0

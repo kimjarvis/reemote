@@ -1,0 +1,28 @@
+description: Live server.group coverage for alpine group delete.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/group/add.yaml
+doas: true
+setup:
+- shell: sh -c 'delgroup '"'"'reomotelivegrpdel'"'"' 2>/dev/null || groupdel '"'"'reomotelivegrpdel'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+- op: server.group
+  kwargs:
+    group: reomotelivegrpdel
+  doas: true
+teardown:
+- shell: sh -c 'delgroup '"'"'reomotelivegrpdel'"'"' 2>/dev/null || groupdel '"'"'reomotelivegrpdel'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  group: reomotelivegrpdel
+  present: false
+expect:
+  changed: true
+  reason: group reomotelivegrpdel present, will remove
+  shell:
+  - cmd: sh -c '! grep -q '"'"'^reomotelivegrpdel:'"'"' /etc/group'
+idempotence: true
+timeout: 30

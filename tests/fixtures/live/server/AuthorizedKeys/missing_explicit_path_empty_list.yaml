@@ -1,0 +1,14 @@
+description: Live server.AuthorizedKeys coverage for missing explicit path empty list.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/AuthorizedKeys/custom_path.yaml
+arg:
+  user: root
+  path: ${RUN_DIR}/ak-missing/authorized_keys
+expect:
+  fact: []
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/ak-missing/authorized_keys'

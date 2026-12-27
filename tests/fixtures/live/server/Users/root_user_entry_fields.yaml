@@ -1,0 +1,14 @@
+description: Live server.Users coverage for root user entry fields.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Users/blank_lines.yaml
+expect:
+  contains:
+    root:
+      uid: 0
+      gid: 0
+      home: /root
+      group: root

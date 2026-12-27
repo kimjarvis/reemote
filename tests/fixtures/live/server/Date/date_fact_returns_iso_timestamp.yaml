@@ -1,0 +1,10 @@
+description: Live server.Date coverage for date fact returns iso timestamp.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Date/date.yaml
+expect:
+  shell:
+  - cmd: date +%Y-%m-%dT%H:%M:%S%z | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'

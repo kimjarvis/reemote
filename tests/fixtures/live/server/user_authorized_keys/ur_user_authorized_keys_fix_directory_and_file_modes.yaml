@@ -1,0 +1,32 @@
+description: Live server.user_authorized_keys coverage for ur user authorized keys fix directory and file modes.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user_authorized_keys/all_keys_present.yaml
+sudo: true
+setup:
+- shell: mkdir -p '/tmp/reemote-fixture-live/server-ak-ur-modes/.ssh' && chmod 755 '/tmp/reemote-fixture-live/server-ak-ur-modes/.ssh' && printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha' > '/tmp/reemote-fixture-live/server-ak-ur-modes/.ssh/authorized_keys' && chmod 644 '/tmp/reemote-fixture-live/server-ak-ur-modes/.ssh/authorized_keys'
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-ak-ur-modes'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: supervisor
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  authorized_key_directory: /tmp/reemote-fixture-live/server-ak-ur-modes/.ssh
+expect:
+  changed: true
+  reason: mode 755 differs, will chmod 700; mode 644 differs, will chmod 600
+  facts:
+  - fact: server.AuthorizedKeys
+    arg:
+      user: supervisor
+      path: /tmp/reemote-fixture-live/server-ak-ur-modes/.ssh/authorized_keys
+    equals:
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  shell:
+  - cmd: sh -c 'test "$(stat -c %a '"'"'/tmp/reemote-fixture-live/server-ak-ur-modes/.ssh'"'"')" = 700 && test "$(stat -c %a '"'"'/tmp/reemote-fixture-live/server-ak-ur-modes/.ssh/authorized_keys'"'"')" = 600'
+idempotence: true
+timeout: 60

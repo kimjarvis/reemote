@@ -1,0 +1,9 @@
+description: Live server.Fqdn coverage for alpine fqdn matches hostname.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/Fqdn/empty.yaml
+expect:
+  fact: dev-alpine325
+  shell:
+  - cmd: test "$(hostname -f 2>/dev/null || uname -n)" = dev-alpine325

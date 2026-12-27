@@ -1,0 +1,11 @@
+description: Live server.Env coverage for redhat env user variable.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/Env/empty.yaml
+arg:
+- USER
+expect:
+  fact: supervisor
+  shell:
+  - cmd: test "$(id -un)" = supervisor

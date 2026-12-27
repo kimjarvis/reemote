@@ -1,0 +1,14 @@
+description: Live server.AuthorizedKeysFile coverage for missing file returns none.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/AuthorizedKeysFile/content.yaml
+arg:
+- ${RUN_DIR}/akf-missing/keyfile
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/akf-missing/keyfile'

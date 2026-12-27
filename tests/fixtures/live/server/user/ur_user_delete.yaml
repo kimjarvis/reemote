@@ -1,0 +1,29 @@
+description: Live server.user coverage for ur user delete.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user/add_basic.yaml
+sudo: true
+setup:
+- shell: sh -c 'deluser '"'"'reomoteliveuserdel'"'"' 2>/dev/null || userdel '"'"'reomoteliveuserdel'"'"' 2>/dev/null || true; rm -rf '"'"'/home/reomoteliveuserdel'"'"'; delgroup '"'"'reomoteliveuserdel'"'"' 2>/dev/null || groupdel '"'"'reomoteliveuserdel'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+- op: server.user
+  kwargs:
+    user: reomoteliveuserdel
+  sudo: true
+teardown:
+- shell: sh -c 'deluser '"'"'reomoteliveuserdel'"'"' 2>/dev/null || userdel '"'"'reomoteliveuserdel'"'"' 2>/dev/null || true; rm -rf '"'"'/home/reomoteliveuserdel'"'"'; delgroup '"'"'reomoteliveuserdel'"'"' 2>/dev/null || groupdel '"'"'reomoteliveuserdel'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: reomoteliveuserdel
+  present: false
+expect:
+  changed: true
+  reason: user reomoteliveuserdel present, will remove
+  shell:
+  - cmd: sh -c '! grep -q '"'"'^reomoteliveuserdel:'"'"' /etc/passwd'
+idempotence: true
+timeout: 60

@@ -1,0 +1,17 @@
+description: Live server.mount coverage for alpine mount noop root.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/mount/elevated_sudo.yaml
+doas: true
+kwargs:
+  path: /
+  mounted: true
+expect:
+  changed: false
+  reason: filesystem / is mounted
+  shell:
+  - cmd: sh -c 'grep -q '"'"' / '"'"' /proc/self/mountinfo'
+idempotence: true
+expect_no_commands: true
+timeout: 30

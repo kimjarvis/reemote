@@ -1,0 +1,16 @@
+description: Live server.modprobe coverage for alpine modprobe noop isofs loaded.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/modprobe/add_exists_noop.yaml
+doas: true
+kwargs:
+  module: isofs
+expect:
+  changed: false
+  reason: module isofs is loaded
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^isofs '"'"' /proc/modules'
+idempotence: true
+expect_no_commands: true
+timeout: 30

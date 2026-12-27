@@ -1,0 +1,9 @@
+description: Live server.LinuxName coverage for ubuntu linux name ubuntu.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/LinuxName/arch_linux.yaml
+expect:
+  fact: Ubuntu
+  shell:
+  - cmd: grep -q '^ID=ubuntu$' /etc/os-release

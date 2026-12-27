@@ -1,0 +1,12 @@
+description: Live server.KernelModules coverage for isofs loaded.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/KernelModules/empty.yaml
+expect:
+  contains:
+    isofs: {}
+  shell:
+  - cmd: grep -q '^isofs ' /proc/modules

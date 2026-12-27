@@ -1,0 +1,12 @@
+description: Live server.HasGui coverage for headless host false.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/HasGui/gui_absent.yaml
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test ! -d /usr/share/xsessions || test -z "$(ls -A /usr/share/xsessions 2>/dev/null)"

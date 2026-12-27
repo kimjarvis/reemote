@@ -1,0 +1,19 @@
+description: Live server.AuthorizedKeysFile coverage for content exact with trailing newline.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/AuthorizedKeysFile/content.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/akf-content' && printf 'alpha\nbeta\n' > '${RUN_DIR}/akf-content/keyfile'
+arg:
+- ${RUN_DIR}/akf-content/keyfile
+expect:
+  fact: 'alpha
+
+    beta
+
+    '
+  shell:
+  - cmd: test -s '${RUN_DIR}/akf-content/keyfile'

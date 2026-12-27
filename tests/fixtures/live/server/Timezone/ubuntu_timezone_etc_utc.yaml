@@ -1,0 +1,9 @@
+description: Live server.Timezone coverage for ubuntu timezone etc utc.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/Timezone/empty.yaml
+expect:
+  fact: Etc/UTC
+  shell:
+  - cmd: test "$(readlink -f /etc/localtime)" = /usr/share/zoneinfo/Etc/UTC

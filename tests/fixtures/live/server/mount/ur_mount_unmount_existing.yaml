@@ -1,0 +1,25 @@
+description: Live server.mount coverage for ur mount unmount existing.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/mount/elevated_sudo.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p '"'"'/tmp/reemote-fixture-live/server-mnt-ur-unmount'"'"' && mount -t tmpfs tmpfs '"'"'/tmp/reemote-fixture-live/server-mnt-ur-unmount'"'"''
+  check: true
+  sudo: true
+teardown:
+- shell: sh -c 'umount '"'"'/tmp/reemote-fixture-live/server-mnt-ur-unmount'"'"' 2>/dev/null || true; rm -rf '"'"'/tmp/reemote-fixture-live/server-mnt-ur-unmount'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  path: /tmp/reemote-fixture-live/server-mnt-ur-unmount
+  mounted: false
+expect:
+  changed: true
+  reason: filesystem /tmp/reemote-fixture-live/server-mnt-ur-unmount is mounted, will unmount
+  shell:
+  - cmd: sh -c '! grep -q '"'"' /tmp/reemote-fixture-live/server-mnt-ur-unmount '"'"' /proc/self/mountinfo'
+idempotence: true
+timeout: 30

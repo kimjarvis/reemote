@@ -1,0 +1,9 @@
+description: Live server.Hostname coverage for alpine hostname uname.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/Hostname/empty.yaml
+expect:
+  fact: dev-alpine325
+  shell:
+  - cmd: test "$(uname -n)" = dev-alpine325

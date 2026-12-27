@@ -1,0 +1,23 @@
+description: server.kill is stateless and always reports changed=True and yields the kill command; idempotence=false is required, and signal '0' only probes process existence without delivering a signal.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/kill/default_term.yaml
+sudo: true
+kwargs:
+  pid: 1
+  signal: '0'
+expect:
+  changed: true
+  reason: kill process 1 with signal 0
+  facts:
+  - fact: server.Processes
+    contains:
+      '1':
+        user: root
+  shell:
+  - cmd: sh -c 'test -d /proc/1'
+idempotence: false
+notes: server.kill is stateless and always reports changed=True and yields the kill command; idempotence=false is required, and signal '0' only probes process existence without delivering a signal.
+timeout: 30

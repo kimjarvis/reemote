@@ -1,0 +1,11 @@
+description: Live server.Env coverage for ubuntu env user variable.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/Env/empty.yaml
+arg:
+- USER
+expect:
+  fact: supervisor
+  shell:
+  - cmd: test "$(id -un)" = supervisor

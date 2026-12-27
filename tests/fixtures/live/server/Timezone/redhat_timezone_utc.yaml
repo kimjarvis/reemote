@@ -1,0 +1,9 @@
+description: Live server.Timezone coverage for redhat timezone utc.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/Timezone/empty.yaml
+expect:
+  fact: UTC
+  shell:
+  - cmd: test "$(readlink -f /etc/localtime)" = /usr/share/zoneinfo/UTC

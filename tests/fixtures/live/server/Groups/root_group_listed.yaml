@@ -1,0 +1,10 @@
+description: Live server.Groups coverage for root group listed.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Groups/empty.yaml
+expect:
+  contains:
+  - root

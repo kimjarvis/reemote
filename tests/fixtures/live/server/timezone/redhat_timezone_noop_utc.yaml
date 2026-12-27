@@ -1,0 +1,16 @@
+description: Live server.timezone coverage for redhat timezone noop utc.
+tier: system-wide
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/timezone/elevated_sudo.yaml
+sudo: true
+kwargs:
+  timezone: UTC
+expect:
+  changed: false
+  reason: timezone is set
+  shell:
+  - cmd: sh -c 'test "$(readlink -f /etc/localtime)" = /usr/share/zoneinfo/UTC'
+idempotence: true
+expect_no_commands: true
+timeout: 30

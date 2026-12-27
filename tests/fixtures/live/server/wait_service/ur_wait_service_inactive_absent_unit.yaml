@@ -1,0 +1,22 @@
+description: 'server.wait_service polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached state.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/wait_service/default_active.yaml
+kwargs:
+  service: reemote-absent-unit.service
+  state: inactive
+  timeout: 15
+  interval: 1
+expect:
+  changed: true
+  reason: wait for reemote-absent-unit.service to be inactive
+  facts:
+  - fact: server.SystemdServiceState
+    arg:
+    - reemote-absent-unit.service
+    equals: inactive
+idempotence: false
+notes: 'server.wait_service polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached state.'
+timeout: 30

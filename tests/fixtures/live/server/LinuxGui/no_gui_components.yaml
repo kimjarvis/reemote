@@ -1,0 +1,11 @@
+description: Live server.LinuxGui coverage for no gui components.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/LinuxGui/empty.yaml
+expect:
+  fact: []
+  shell:
+  - cmd: test ! -d /usr/share/xsessions || test -z "$(ls -A /usr/share/xsessions 2>/dev/null)"

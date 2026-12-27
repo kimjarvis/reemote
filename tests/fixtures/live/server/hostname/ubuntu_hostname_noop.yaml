@@ -1,0 +1,16 @@
+description: Live server.hostname coverage for ubuntu hostname noop.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/hostname/elevated_sudo.yaml
+sudo: true
+kwargs:
+  hostname: dev-ubuntu26
+expect:
+  changed: false
+  reason: hostname is set
+  shell:
+  - cmd: sh -c 'test "$(uname -n)" = dev-ubuntu26'
+idempotence: true
+expect_no_commands: true
+timeout: 30

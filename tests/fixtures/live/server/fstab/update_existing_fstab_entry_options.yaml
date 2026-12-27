@@ -1,0 +1,40 @@
+description: Live server.fstab coverage for update existing fstab entry options.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/fstab/add_append_to_existing_file.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/server-fstab-update' && printf 'UUID=abc /mnt/live ext4 rw 0 2\n' > '/tmp/reemote-fixture-live/server-fstab-update/fstab'
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/server-fstab-update'; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  device: UUID=abc
+  mountpoint: /mnt/live
+  fs_type: ext4
+  options:
+  - rw
+  - noatime
+  dump: 0
+  passno: 2
+  path: /tmp/reemote-fixture-live/server-fstab-update/fstab
+expect:
+  changed: true
+  reason: /mnt/live entry will be written to /tmp/reemote-fixture-live/server-fstab-update/fstab
+  facts:
+  - fact: server.Fstab
+    arg:
+    - /tmp/reemote-fixture-live/server-fstab-update/fstab
+    contains:
+      /mnt/live:
+        device: UUID=abc
+        options:
+        - rw
+        - noatime
+        dump: 0
+        passno: 2
+  shell:
+  - cmd: grep -q '^UUID=abc /mnt/live ext4 rw,noatime 0 2$' '/tmp/reemote-fixture-live/server-fstab-update/fstab'
+idempotence: true

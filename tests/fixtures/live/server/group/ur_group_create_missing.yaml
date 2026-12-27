@@ -1,0 +1,28 @@
+description: Live server.group coverage for ur group create missing.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/group/add.yaml
+sudo: true
+setup:
+- shell: sh -c 'delgroup '"'"'reomotelivegrp'"'"' 2>/dev/null || groupdel '"'"'reomotelivegrp'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+teardown:
+- shell: sh -c 'delgroup '"'"'reomotelivegrp'"'"' 2>/dev/null || groupdel '"'"'reomotelivegrp'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  group: reomotelivegrp
+expect:
+  changed: true
+  reason: group reomotelivegrp absent, will create
+  facts:
+  - fact: server.Groups
+    contains:
+    - reomotelivegrp
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^reomotelivegrp:'"'"' /etc/group'
+idempotence: true
+timeout: 30

@@ -1,0 +1,16 @@
+description: Live server.timezone coverage for ubuntu timezone noop etc utc.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/timezone/elevated_sudo.yaml
+sudo: true
+kwargs:
+  timezone: Etc/UTC
+expect:
+  changed: false
+  reason: timezone is set
+  shell:
+  - cmd: sh -c 'test "$(readlink -f /etc/localtime)" = /usr/share/zoneinfo/Etc/UTC'
+idempotence: true
+expect_no_commands: true
+timeout: 30

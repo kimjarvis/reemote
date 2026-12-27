@@ -1,0 +1,16 @@
+description: Live server.timezone coverage for alpine timezone noop localtime path.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/timezone/elevated_sudo.yaml
+doas: true
+kwargs:
+  timezone: /etc/localtime
+expect:
+  changed: false
+  reason: timezone is set
+  shell:
+  - cmd: sh -c 'test ! -e /etc/localtime'
+idempotence: true
+expect_no_commands: true
+timeout: 30

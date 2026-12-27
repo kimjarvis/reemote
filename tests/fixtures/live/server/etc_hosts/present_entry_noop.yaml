@@ -1,0 +1,24 @@
+description: Live server.etc_hosts coverage for present entry noop.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/etc_hosts/add_new_entry.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/server-eh-noop' && printf '10.9.9.9 livebox\n' > '/tmp/reemote-fixture-live/server-eh-noop/hosts'
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/server-eh-noop'; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  ip: 10.9.9.9
+  hostnames:
+  - livebox
+  path: /tmp/reemote-fixture-live/server-eh-noop/hosts
+expect:
+  changed: false
+  reason: 10.9.9.9 -> livebox already present in /tmp/reemote-fixture-live/server-eh-noop/hosts
+  shell:
+  - cmd: grep -q '^10.9.9.9 livebox$' '/tmp/reemote-fixture-live/server-eh-noop/hosts'
+idempotence: true
+expect_no_commands: true

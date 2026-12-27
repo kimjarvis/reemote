@@ -1,0 +1,31 @@
+description: Live server.security_limit coverage for alpine security limit update existing.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/security_limit/append_from_none.yaml
+doas: true
+setup:
+- shell: "sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'*\thard\tnofile\t1024'\"'\"' > /etc/security/limits.conf'"
+  check: true
+  doas: true
+teardown:
+- shell: sh -c 'rm -f /etc/security/limits.conf'
+  check: false
+  doas: true
+kwargs:
+  domain: '*'
+  limit_type: hard
+  item: nofile
+  value: 65536
+expect:
+  changed: true
+  reason: security limit * hard nofile will be set to 65536 in /etc/security/limits.conf
+  facts:
+  - fact: server.AuthorizedKeysFile
+    arg:
+    - /etc/security/limits.conf
+    equals: "*\thard\tnofile\t65536\n"
+  shell:
+  - cmd: sh -c 'grep -q '"'"'65536'"'"' /etc/security/limits.conf'
+idempotence: true
+timeout: 30

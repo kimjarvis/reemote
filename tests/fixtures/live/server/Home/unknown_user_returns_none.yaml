@@ -1,0 +1,14 @@
+description: Live server.Home coverage for unknown user returns none.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Home/empty.yaml
+arg:
+- reemote_absent_user
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: '! grep -q ''^reemote_absent_user:'' /etc/passwd'

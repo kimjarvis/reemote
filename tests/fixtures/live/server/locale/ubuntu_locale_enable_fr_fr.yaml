@@ -1,0 +1,29 @@
+description: Live server.locale coverage for ubuntu locale enable fr fr.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/locale/already_in_state_still_checks_definition.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/locale-bak-enable'"'"' && cp -a /etc/locale.gen '"'"'${RUN_DIR}/locale-bak-enable/locale.gen'"'"' && tar -C / -cpf '"'"'${RUN_DIR}/locale-bak-enable/usr-lib-locale.tar'"'"' usr/lib/locale'
+  check: true
+  sudo: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -rf /usr/lib/locale && tar -C / -xpf '"'"'${RUN_DIR}/locale-bak-enable/usr-lib-locale.tar'"'"' && cp -a '"'"'${RUN_DIR}/locale-bak-enable/locale.gen'"'"' /etc/locale.gen && rm -rf '"'"'${RUN_DIR}/locale-bak-enable'"'"''
+  check: false
+  sudo: true
+  timeout: 120
+kwargs:
+  locale: fr_FR.UTF-8
+expect:
+  changed: true
+  reason: will enable fr_FR.UTF-8 in /etc/locale.gen; will regenerate the installed locales with locale-gen
+  facts:
+  - fact: server.Locales
+    contains:
+    - fr_FR.UTF-8
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^fr_FR.UTF-8 UTF-8$'"'"' /etc/locale.gen'
+idempotence: true
+timeout: 180

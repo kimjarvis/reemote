@@ -1,0 +1,34 @@
+description: Live server.etc_hosts coverage for add new ip entry.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/etc_hosts/add_new_entry.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/server-eh-add' && printf '# head\n10.0.0.1 host1\n' > '/tmp/reemote-fixture-live/server-eh-add/hosts'
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/server-eh-add'; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  ip: 10.9.9.9
+  hostnames:
+  - livebox
+  - livebox-alias
+  path: /tmp/reemote-fixture-live/server-eh-add/hosts
+expect:
+  changed: true
+  reason: 10.9.9.9 -> livebox livebox-alias will be written to /tmp/reemote-fixture-live/server-eh-add/hosts
+  facts:
+  - fact: server.EtcHosts
+    arg:
+    - /tmp/reemote-fixture-live/server-eh-add/hosts
+    equals:
+      10.0.0.1:
+      - host1
+      10.9.9.9:
+      - livebox
+      - livebox-alias
+  shell:
+  - cmd: grep -q '^10.9.9.9 livebox livebox-alias$' '/tmp/reemote-fixture-live/server-eh-add/hosts' && grep -q '^# head$' '/tmp/reemote-fixture-live/server-eh-add/hosts'
+idempotence: true

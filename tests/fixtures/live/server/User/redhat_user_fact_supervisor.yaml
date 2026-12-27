@@ -1,0 +1,9 @@
+description: Live server.User coverage for redhat user fact supervisor.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/User/empty.yaml
+expect:
+  fact: supervisor
+  shell:
+  - cmd: test "$(id -un)" = supervisor

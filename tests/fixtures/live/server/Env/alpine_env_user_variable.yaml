@@ -1,0 +1,11 @@
+description: Live server.Env coverage for alpine env user variable.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/Env/empty.yaml
+arg:
+- USER
+expect:
+  fact: alpine
+  shell:
+  - cmd: test "$(id -un)" = alpine

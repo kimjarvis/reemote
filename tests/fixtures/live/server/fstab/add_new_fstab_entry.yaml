@@ -1,0 +1,42 @@
+description: Live server.fstab coverage for add new fstab entry.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/fstab/add_append_to_existing_file.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/server-fstab-add' && printf '# fstab\n/dev/sda1 / ext4 defaults 0 1\n' > '/tmp/reemote-fixture-live/server-fstab-add/fstab'
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/server-fstab-add'; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  device: /dev/sdz1
+  mountpoint: /mnt/live
+  fs_type: ext4
+  options:
+  - defaults
+  - noatime
+  dump: 0
+  passno: 2
+  path: /tmp/reemote-fixture-live/server-fstab-add/fstab
+expect:
+  changed: true
+  reason: /mnt/live entry will be written to /tmp/reemote-fixture-live/server-fstab-add/fstab
+  facts:
+  - fact: server.Fstab
+    arg:
+    - /tmp/reemote-fixture-live/server-fstab-add/fstab
+    contains:
+      /mnt/live:
+        device: /dev/sdz1
+        mountpoint: /mnt/live
+        fs_type: ext4
+        options:
+        - defaults
+        - noatime
+        dump: 0
+        passno: 2
+  shell:
+  - cmd: grep -q '^/dev/sdz1 /mnt/live ext4 defaults,noatime 0 2$' '/tmp/reemote-fixture-live/server-fstab-add/fstab'
+idempotence: true

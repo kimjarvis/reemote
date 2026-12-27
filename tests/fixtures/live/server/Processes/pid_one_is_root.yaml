@@ -1,0 +1,13 @@
+description: Live server.Processes coverage for pid one is root.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Processes/busybox_all.yaml
+expect:
+  contains:
+    '1':
+      user: root
+  shell:
+  - cmd: test -d /proc/1

@@ -1,0 +1,16 @@
+description: Live server.hostname coverage for redhat hostname noop.
+tier: system-wide
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/hostname/elevated_sudo.yaml
+sudo: true
+kwargs:
+  hostname: dev-alma10
+expect:
+  changed: false
+  reason: hostname is set
+  shell:
+  - cmd: sh -c 'test "$(uname -n)" = dev-alma10'
+idempotence: true
+expect_no_commands: true
+timeout: 30

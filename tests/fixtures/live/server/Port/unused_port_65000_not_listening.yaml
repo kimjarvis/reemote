@@ -1,0 +1,12 @@
+description: Live server.Port coverage for unused port 65000 not listening.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Port/empty.yaml
+arg:
+- 65000
+expect:
+  contains:
+    listening: false

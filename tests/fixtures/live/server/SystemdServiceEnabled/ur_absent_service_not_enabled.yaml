@@ -1,0 +1,13 @@
+description: Live server.SystemdServiceEnabled coverage for ur absent service not enabled.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/SystemdServiceEnabled/disabled.yaml
+arg:
+- reemote-absent-unit.service
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test -z "$(systemctl show -p UnitFileState --value reemote-absent-unit.service 2>/dev/null)"

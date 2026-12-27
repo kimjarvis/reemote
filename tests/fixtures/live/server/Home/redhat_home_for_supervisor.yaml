@@ -1,0 +1,11 @@
+description: Live server.Home coverage for redhat home for supervisor.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/Home/empty.yaml
+arg:
+- supervisor
+expect:
+  fact: /home/supervisor
+  shell:
+  - cmd: test -d /home/supervisor

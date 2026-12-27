@@ -1,0 +1,22 @@
+description: Live server.timezone coverage for ubuntu timezone set and restore.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/timezone/elevated_sudo.yaml
+sudo: true
+teardown:
+- shell: sh -c 'timedatectl set-timezone Etc/UTC'
+  check: true
+  sudo: true
+kwargs:
+  timezone: Europe/Paris
+expect:
+  changed: true
+  reason: timezone is 'Etc/UTC', will set 'Europe/Paris'
+  facts:
+  - fact: server.Timezone
+    equals: Europe/Paris
+  shell:
+  - cmd: sh -c 'test "$(readlink -f /etc/localtime)" = /usr/share/zoneinfo/Europe/Paris'
+idempotence: true
+timeout: 30

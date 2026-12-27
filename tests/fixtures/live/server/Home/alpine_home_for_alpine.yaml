@@ -1,0 +1,11 @@
+description: Live server.Home coverage for alpine home for alpine.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/Home/empty.yaml
+arg:
+- alpine
+expect:
+  fact: /home/alpine
+  shell:
+  - cmd: test -d /home/alpine

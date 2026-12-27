@@ -1,0 +1,18 @@
+description: Live server.AuthorizedKeys coverage for explicit path parses keys.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/AuthorizedKeys/custom_path.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/ak-custom' && printf '# comment\n\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha\n   \nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyBravo00000000000000000000000000 live-bravo\n' > '${RUN_DIR}/ak-custom/authorized_keys'
+arg:
+  user: root
+  path: ${RUN_DIR}/ak-custom/authorized_keys
+expect:
+  fact:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyBravo00000000000000000000000000 live-bravo
+  shell:
+  - cmd: grep -q live-alpha '${RUN_DIR}/ak-custom/authorized_keys'

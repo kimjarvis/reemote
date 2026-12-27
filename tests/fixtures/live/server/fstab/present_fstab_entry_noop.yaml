@@ -1,0 +1,25 @@
+description: options/dump/passno are omitted so the op keeps the parsed entry's columns; the JSON-normalized harvested Fstab fact replays with list options, which matches this branch exactly.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/fstab/add_append_to_existing_file.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/server-fstab-noop' && printf '/dev/sdz1 /mnt/live ext4 defaults 0 2\n' > '/tmp/reemote-fixture-live/server-fstab-noop/fstab'
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/server-fstab-noop'; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  device: /dev/sdz1
+  mountpoint: /mnt/live
+  fs_type: ext4
+  path: /tmp/reemote-fixture-live/server-fstab-noop/fstab
+expect:
+  changed: false
+  reason: /mnt/live entry already present in /tmp/reemote-fixture-live/server-fstab-noop/fstab
+  shell:
+  - cmd: grep -q '/mnt/live' '/tmp/reemote-fixture-live/server-fstab-noop/fstab'
+idempotence: true
+expect_no_commands: true
+notes: options/dump/passno are omitted so the op keeps the parsed entry's columns; the JSON-normalized harvested Fstab fact replays with list options, which matches this branch exactly.

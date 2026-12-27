@@ -1,0 +1,9 @@
+description: Live server.LinuxName coverage for redhat linux name almalinux.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/LinuxName/arch_linux.yaml
+expect:
+  fact: AlmaLinux
+  shell:
+  - cmd: grep -qE '^ID="?almalinux"?$' /etc/os-release

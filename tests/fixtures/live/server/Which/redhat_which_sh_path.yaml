@@ -1,0 +1,11 @@
+description: Live server.Which coverage for redhat which sh path.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/Which/builtin_name.yaml
+arg:
+- sh
+expect:
+  fact: /usr/bin/sh
+  shell:
+  - cmd: test -x /usr/bin/sh

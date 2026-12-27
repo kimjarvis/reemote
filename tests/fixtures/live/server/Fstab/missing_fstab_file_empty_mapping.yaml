@@ -1,0 +1,13 @@
+description: Live server.Fstab coverage for missing fstab file empty mapping.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Fstab/custom_path.yaml
+arg:
+- ${RUN_DIR}/fstab-custom/missing-fstab
+expect:
+  fact: {}
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/fstab-custom/missing-fstab'

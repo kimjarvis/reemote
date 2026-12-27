@@ -137,7 +137,155 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "server.Arch": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.AuthorizedKeys": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.AuthorizedKeysFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Date": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Env": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.EtcHosts": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.FipsEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Fqdn": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Fstab": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.GroupDetails": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Groups": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.HasGui": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Home": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Hostname": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.HttpEndpoint": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.InitSystem": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Kernel": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.KernelModules": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.KernelVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Last": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "server.LinuxDistribution": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.LinuxGui": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.LinuxName": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Locales": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.LsbRelease": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Mounts": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Port": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Processes": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.PythonVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.SshKeyPair": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.SystemdServiceEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.SystemdServiceState": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.TcpEndpoint": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Timezone": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Uptime": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.User": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Users": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.Which": {
       "status": "enabled",
       "tier": "isolated"
     },
@@ -296,6 +444,70 @@
       "tier": "isolated"
     },
     "files.unarchive": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.etc_hosts": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.fstab": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.group": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "server.hostname": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "server.kill": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "server.locale": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "server.modprobe": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "server.mount": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "server.security_limit": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "server.ssh_keypair": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.timezone": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "server.user": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "server.user_authorized_keys": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.wait": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.wait_service": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "server.wait_url": {
       "status": "enabled",
       "tier": "isolated"
     },

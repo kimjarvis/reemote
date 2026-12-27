@@ -1,0 +1,26 @@
+description: server.ssh_keypair with force=True removes and regenerates the key pair on every call, so pass 2 also reports changed=True and sends commands.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/ssh_keypair/dir_wrong_owner_but_existing_noop.yaml
+sudo: true
+setup:
+- shell: mkdir -p '/tmp/reemote-fixture-live/server-key-ur-force' && chmod 700 '/tmp/reemote-fixture-live/server-key-ur-force' && printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINhygBdTQEXbV/Iv7jIPVImmqYdt2zEul6WdtjoyxV4k reemote-live-fixture' > '/tmp/reemote-fixture-live/server-key-ur-force/id_ed25519.pub' && chmod 600 '/tmp/reemote-fixture-live/server-key-ur-force/id_ed25519.pub'
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-key-ur-force'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: supervisor
+  type: ed25519
+  path: /tmp/reemote-fixture-live/server-key-ur-force/id_ed25519
+  force: true
+expect:
+  changed: true
+  reason: directory /tmp/reemote-fixture-live/server-key-ur-force already exists; key pair /tmp/reemote-fixture-live/server-key-ur-force/id_ed25519.pub exists, will regenerate
+  shell:
+  - cmd: sh -c 'test -f '"'"'/tmp/reemote-fixture-live/server-key-ur-force/id_ed25519'"'"' && test -f '"'"'/tmp/reemote-fixture-live/server-key-ur-force/id_ed25519.pub'"'"' && ! ssh-keygen -lf '"'"'/tmp/reemote-fixture-live/server-key-ur-force/id_ed25519.pub'"'"' | grep -q '"'"'SHA256:AyJGWgh5rAWKxYPgfE5jeCjkTshR7XyI/R7/Hg+/S1Q'"'"''
+idempotence: false
+notes: server.ssh_keypair with force=True removes and regenerates the key pair on every call, so pass 2 also reports changed=True and sends commands.
+timeout: 60

@@ -1,0 +1,25 @@
+description: Live server.user_authorized_keys coverage for alpine user authorized keys matching keys noop.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user_authorized_keys/all_keys_present.yaml
+doas: true
+setup:
+- shell: mkdir -p '/tmp/reemote-fixture-live/server-ak-ak-noop/.ssh' && chmod 700 '/tmp/reemote-fixture-live/server-ak-ak-noop/.ssh' && printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha' > '/tmp/reemote-fixture-live/server-ak-ak-noop/.ssh/authorized_keys' && chmod 600 '/tmp/reemote-fixture-live/server-ak-ak-noop/.ssh/authorized_keys'
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-ak-ak-noop'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: alpine
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  authorized_key_directory: /tmp/reemote-fixture-live/server-ak-ak-noop/.ssh
+expect:
+  changed: false
+  reason: directory /tmp/reemote-fixture-live/server-ak-ak-noop/.ssh already exists; file /tmp/reemote-fixture-live/server-ak-ak-noop/.ssh/authorized_keys already exists
+  shell:
+  - cmd: grep -q live-alpha '/tmp/reemote-fixture-live/server-ak-ak-noop/.ssh/authorized_keys'
+idempotence: true
+expect_no_commands: true
+timeout: 60

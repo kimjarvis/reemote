@@ -1,0 +1,26 @@
+description: Live server.modprobe coverage for ur modprobe noop dummy absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/modprobe/add_exists_noop.yaml
+sudo: true
+setup:
+- shell: sh -c 'modprobe -r '"'"'dummy'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+teardown:
+- shell: sh -c 'modprobe -r '"'"'dummy'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  module: dummy
+  present: false
+expect:
+  changed: false
+  reason: module dummy is not loaded
+  shell:
+  - cmd: sh -c '! grep -q '"'"'^dummy '"'"' /proc/modules'
+idempotence: true
+expect_no_commands: true
+timeout: 30

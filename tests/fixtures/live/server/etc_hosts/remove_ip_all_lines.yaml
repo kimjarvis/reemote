@@ -1,0 +1,29 @@
+description: Live server.etc_hosts coverage for remove ip all lines.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/etc_hosts/add_new_entry.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/server-eh-remove-ip' && printf '10.9.9.9 gone\n10.0.0.1 keep\n' > '/tmp/reemote-fixture-live/server-eh-remove-ip/hosts'
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/server-eh-remove-ip'; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  ip: 10.9.9.9
+  present: false
+  path: /tmp/reemote-fixture-live/server-eh-remove-ip/hosts
+expect:
+  changed: true
+  reason: 10.9.9.9 will be removed from /tmp/reemote-fixture-live/server-eh-remove-ip/hosts
+  facts:
+  - fact: server.EtcHosts
+    arg:
+    - /tmp/reemote-fixture-live/server-eh-remove-ip/hosts
+    equals:
+      10.0.0.1:
+      - keep
+  shell:
+  - cmd: '! grep -q ''^10.9.9.9 '' ''/tmp/reemote-fixture-live/server-eh-remove-ip/hosts'''
+idempotence: true

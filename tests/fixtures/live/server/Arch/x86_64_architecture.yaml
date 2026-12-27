@@ -1,0 +1,9 @@
+description: Live server.Arch coverage for x86 64 architecture.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Arch/arch.yaml
+expect:
+  fact: x86_64

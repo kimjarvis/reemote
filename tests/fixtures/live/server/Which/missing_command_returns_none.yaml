@@ -1,0 +1,14 @@
+description: Live server.Which coverage for missing command returns none.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Which/builtin_name.yaml
+arg:
+- reemote-no-such-command-xyz
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: '! command -v reemote-no-such-command-xyz >/dev/null 2>&1'

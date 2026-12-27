@@ -1,0 +1,11 @@
+description: Live server.Which coverage for ubuntu which sh path.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/Which/builtin_name.yaml
+arg:
+- sh
+expect:
+  fact: /usr/bin/sh
+  shell:
+  - cmd: test -x /usr/bin/sh

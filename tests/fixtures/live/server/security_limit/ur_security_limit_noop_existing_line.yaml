@@ -1,0 +1,30 @@
+description: Live server.security_limit coverage for ur security limit noop existing line.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/security_limit/append_from_none.yaml
+sudo: true
+setup:
+- shell: "sh -c 'mkdir -p '\"'\"'${RUN_DIR}/limits-bak-noop'\"'\"' && cp -a /etc/security/limits.conf '\"'\"'${RUN_DIR}/limits-bak-noop/limits.conf'\"'\"' && printf '\"'\"'%s\\n'\"'\"' '\"'\"'*\thard\tnofile\t65536'\"'\"' >> /etc/security/limits.conf'"
+  check: true
+  sudo: true
+  timeout: 60
+teardown:
+- shell: sh -c 'cp -a '"'"'${RUN_DIR}/limits-bak-noop/limits.conf'"'"' /etc/security/limits.conf && rm -rf '"'"'${RUN_DIR}/limits-bak-noop'"'"''
+  check: false
+  sudo: true
+  timeout: 60
+kwargs:
+  domain: '*'
+  limit_type: hard
+  item: nofile
+  value: 65536
+expect:
+  changed: false
+  reason: security limit * hard nofile already set to 65536 in /etc/security/limits.conf
+  shell:
+  - cmd: sh -c 'test "$(grep -cE '"'"'^\*[[:space:]]+hard[[:space:]]+nofile[[:space:]]+65536$'"'"' /etc/security/limits.conf)" = 1'
+idempotence: true
+expect_no_commands: true
+timeout: 30

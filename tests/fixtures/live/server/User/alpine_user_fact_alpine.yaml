@@ -1,0 +1,9 @@
+description: Live server.User coverage for alpine user fact alpine.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/User/empty.yaml
+expect:
+  fact: alpine
+  shell:
+  - cmd: test "$(id -un)" = alpine

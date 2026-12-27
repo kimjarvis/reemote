@@ -1,0 +1,9 @@
+description: Live server.Fqdn coverage for ubuntu fqdn matches hostname.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/Fqdn/empty.yaml
+expect:
+  fact: dev-ubuntu26
+  shell:
+  - cmd: test "$(hostname -f 2>/dev/null || uname -n)" = dev-ubuntu26

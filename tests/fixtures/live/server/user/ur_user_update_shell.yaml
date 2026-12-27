@@ -1,0 +1,35 @@
+description: Live server.user coverage for ur user update shell.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user/add_basic.yaml
+sudo: true
+setup:
+- shell: sh -c 'deluser '"'"'reomoteliveupd'"'"' 2>/dev/null || userdel '"'"'reomoteliveupd'"'"' 2>/dev/null || true; rm -rf '"'"'/home/reomoteliveupd'"'"'; delgroup '"'"'reomoteliveupd'"'"' 2>/dev/null || groupdel '"'"'reomoteliveupd'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+- op: server.user
+  kwargs:
+    user: reomoteliveupd
+    shell: /bin/sh
+  sudo: true
+teardown:
+- shell: sh -c 'deluser '"'"'reomoteliveupd'"'"' 2>/dev/null || userdel '"'"'reomoteliveupd'"'"' 2>/dev/null || true; rm -rf '"'"'/home/reomoteliveupd'"'"'; delgroup '"'"'reomoteliveupd'"'"' 2>/dev/null || groupdel '"'"'reomoteliveupd'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: reomoteliveupd
+  shell: /bin/bash
+expect:
+  changed: true
+  reason: user reomoteliveupd differs, will update; directory /home/reomoteliveupd already exists
+  facts:
+  - fact: server.Users
+    contains:
+      reomoteliveupd:
+        shell: /bin/bash
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^reomoteliveupd:.*:/bin/bash$'"'"' /etc/passwd'
+idempotence: true
+timeout: 60

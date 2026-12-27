@@ -1,0 +1,30 @@
+description: Live server.group coverage for ur group create with gid.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/group/add.yaml
+sudo: true
+setup:
+- shell: sh -c 'delgroup '"'"'reomotelivegid'"'"' 2>/dev/null || groupdel '"'"'reomotelivegid'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+teardown:
+- shell: sh -c 'delgroup '"'"'reomotelivegid'"'"' 2>/dev/null || groupdel '"'"'reomotelivegid'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  group: reomotelivegid
+  gid: 4242
+expect:
+  changed: true
+  reason: group reomotelivegid absent, will create
+  facts:
+  - fact: server.GroupDetails
+    contains:
+      reomotelivegid:
+        gid: 4242
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^reomotelivegid:x:4242:'"'"' /etc/group'
+idempotence: true
+timeout: 30

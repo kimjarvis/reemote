@@ -1,0 +1,12 @@
+description: Live server.FipsEnabled coverage for fips disabled on all hosts.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/FipsEnabled/disabled.yaml
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test ! -r /proc/sys/crypto/fips_enabled || grep -qx 0 /proc/sys/crypto/fips_enabled

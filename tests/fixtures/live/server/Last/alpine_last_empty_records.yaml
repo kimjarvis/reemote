@@ -1,0 +1,9 @@
+description: Live server.Last coverage for alpine last empty records.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/Last/empty.yaml
+expect:
+  fact: []
+  shell:
+  - cmd: test -z "$(last 2>/dev/null | grep -v '^USER ' | sed '/^[[:space:]]*$/d')"

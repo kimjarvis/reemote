@@ -1,0 +1,17 @@
+description: Live server.modprobe coverage for ur modprobe noop isofs loaded.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/modprobe/add_exists_noop.yaml
+sudo: true
+kwargs:
+  module: isofs
+expect:
+  changed: false
+  reason: module isofs is loaded
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^isofs '"'"' /proc/modules'
+idempotence: true
+expect_no_commands: true
+timeout: 30

@@ -1,0 +1,9 @@
+description: Live server.Hostname coverage for redhat hostname uname.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/Hostname/empty.yaml
+expect:
+  fact: dev-alma10
+  shell:
+  - cmd: test "$(uname -n)" = dev-alma10

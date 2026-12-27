@@ -1,0 +1,34 @@
+description: Live server.mount coverage for ur mount remount add option.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/mount/elevated_sudo.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p '"'"'/tmp/reemote-fixture-live/server-mnt-ur-remount'"'"' && mount -t tmpfs tmpfs '"'"'/tmp/reemote-fixture-live/server-mnt-ur-remount'"'"''
+  check: true
+  sudo: true
+teardown:
+- shell: sh -c 'umount '"'"'/tmp/reemote-fixture-live/server-mnt-ur-remount'"'"' 2>/dev/null || true; rm -rf '"'"'/tmp/reemote-fixture-live/server-mnt-ur-remount'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  path: /tmp/reemote-fixture-live/server-mnt-ur-remount
+  mounted: true
+  options:
+  - noatime
+expect:
+  changed: true
+  reason: filesystem /tmp/reemote-fixture-live/server-mnt-ur-remount is missing options noatime, will remount
+  facts:
+  - fact: server.Mounts
+    contains:
+      /tmp/reemote-fixture-live/server-mnt-ur-remount:
+        type: tmpfs
+        options:
+        - noatime
+  shell:
+  - cmd: sh -c 'grep -q '"'"' /tmp/reemote-fixture-live/server-mnt-ur-remount '"'"' /proc/self/mountinfo'
+idempotence: true
+timeout: 30

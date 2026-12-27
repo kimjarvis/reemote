@@ -1,0 +1,9 @@
+description: Live server.Timezone coverage for alpine timezone localtime path.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/Timezone/empty.yaml
+expect:
+  fact: /etc/localtime
+  shell:
+  - cmd: test ! -e /etc/localtime

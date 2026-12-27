@@ -1,0 +1,17 @@
+description: Live server.locale coverage for ubuntu locale noop disabled fr fr.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/locale/already_in_state_still_checks_definition.yaml
+sudo: true
+kwargs:
+  locale: fr_FR.UTF-8
+  present: false
+expect:
+  changed: false
+  reason: locale fr_FR.UTF-8 already disabled
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^# fr_FR.UTF-8 UTF-8$'"'"' /etc/locale.gen'
+idempotence: true
+expect_no_commands: true
+timeout: 30

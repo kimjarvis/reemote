@@ -1,0 +1,9 @@
+description: Live server.Hostname coverage for ubuntu hostname uname.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/Hostname/empty.yaml
+expect:
+  fact: dev-ubuntu26
+  shell:
+  - cmd: test "$(uname -n)" = dev-ubuntu26

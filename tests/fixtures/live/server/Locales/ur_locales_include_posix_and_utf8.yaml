@@ -1,0 +1,13 @@
+description: Live server.Locales coverage for ur locales include posix and utf8.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/Locales/default.yaml
+expect:
+  contains:
+  - POSIX
+  - C.UTF-8
+  - en_US.UTF-8
+  shell:
+  - cmd: locale -a | grep -qi '^POSIX$'

@@ -1,0 +1,27 @@
+description: Live server.modprobe coverage for alpine modprobe load dummy.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/modprobe/add_exists_noop.yaml
+doas: true
+setup:
+- shell: sh -c 'modprobe -r '"'"'dummy'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+teardown:
+- shell: sh -c 'modprobe -r '"'"'dummy'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  module: dummy
+expect:
+  changed: true
+  reason: module dummy not loaded, will load
+  facts:
+  - fact: server.KernelModules
+    contains:
+      dummy: {}
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^dummy '"'"' /proc/modules'
+idempotence: true
+timeout: 30

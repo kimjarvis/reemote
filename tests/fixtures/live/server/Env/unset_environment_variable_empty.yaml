@@ -1,0 +1,13 @@
+description: Live server.Env coverage for unset environment variable empty.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Env/empty.yaml
+arg:
+- REEMOTE_LIVE_UNSET_VARIABLE
+expect:
+  fact: ''
+  shell:
+  - cmd: test -z "${REEMOTE_LIVE_UNSET_VARIABLE-}"

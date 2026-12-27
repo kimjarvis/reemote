@@ -1,0 +1,32 @@
+description: Live server.etc_hosts coverage for update existing ip names.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/etc_hosts/add_new_entry.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/server-eh-update' && printf '10.9.9.9 oldname\n' > '/tmp/reemote-fixture-live/server-eh-update/hosts'
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/server-eh-update'; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  ip: 10.9.9.9
+  hostnames:
+  - newname
+  - alias
+  path: /tmp/reemote-fixture-live/server-eh-update/hosts
+expect:
+  changed: true
+  reason: 10.9.9.9 -> newname alias will be written to /tmp/reemote-fixture-live/server-eh-update/hosts
+  facts:
+  - fact: server.EtcHosts
+    arg:
+    - /tmp/reemote-fixture-live/server-eh-update/hosts
+    equals:
+      10.9.9.9:
+      - newname
+      - alias
+  shell:
+  - cmd: '! grep -q oldname ''/tmp/reemote-fixture-live/server-eh-update/hosts'''
+idempotence: true

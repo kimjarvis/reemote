@@ -1,0 +1,13 @@
+description: Live server.EtcHosts coverage for default hosts contains loopback.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/EtcHosts/comments_and_short_lines_only.yaml
+expect:
+  contains:
+    127.0.0.1:
+    - localhost
+  shell:
+  - cmd: grep -q localhost /etc/hosts

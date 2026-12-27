@@ -1,0 +1,11 @@
+description: Live server.GroupDetails coverage for root group gid zero.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/GroupDetails/empty.yaml
+expect:
+  contains:
+    root:
+      gid: 0

@@ -1,0 +1,18 @@
+description: Live server.EtcHosts coverage for custom path parses and merges ips.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/EtcHosts/comments_and_short_lines_only.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/hosts-custom' && printf '# head\n10.9.8.7 live-a\n10.9.8.7 live-b live-a\n' > '${RUN_DIR}/hosts-custom/hosts'
+arg:
+- ${RUN_DIR}/hosts-custom/hosts
+expect:
+  contains:
+    10.9.8.7:
+    - live-a
+    - live-b
+  shell:
+  - cmd: grep -q live-b '${RUN_DIR}/hosts-custom/hosts'

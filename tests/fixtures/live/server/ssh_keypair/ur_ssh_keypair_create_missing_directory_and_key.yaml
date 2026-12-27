@@ -1,0 +1,22 @@
+description: Live server.ssh_keypair coverage for ur ssh keypair create missing directory and key.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/ssh_keypair/dir_wrong_owner_but_existing_noop.yaml
+sudo: true
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-key-ur-create'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: supervisor
+  type: ed25519
+  path: /tmp/reemote-fixture-live/server-key-ur-create/id_ed25519
+expect:
+  changed: true
+  reason: /tmp/reemote-fixture-live/server-key-ur-create missing, will create; /tmp/reemote-fixture-live/server-key-ur-create/id_ed25519.pub missing, will generate
+  shell:
+  - cmd: sh -c 'test -f '"'"'/tmp/reemote-fixture-live/server-key-ur-create/id_ed25519'"'"' && test -f '"'"'/tmp/reemote-fixture-live/server-key-ur-create/id_ed25519.pub'"'"' && ssh-keygen -lf '"'"'/tmp/reemote-fixture-live/server-key-ur-create/id_ed25519.pub'"'"' >/dev/null'
+idempotence: true
+timeout: 60

@@ -1,0 +1,11 @@
+description: Live server.Last coverage for redhat last contains boot record.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/Last/empty.yaml
+expect:
+  contains:
+  - user: reboot
+    tty: system boot
+  shell:
+  - cmd: last -Fwi 2>/dev/null | grep -q 'system boot'

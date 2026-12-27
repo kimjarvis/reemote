@@ -1,0 +1,22 @@
+description: Live server.hostname coverage for redhat hostname set and restore.
+tier: system-wide
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/hostname/elevated_sudo.yaml
+sudo: true
+teardown:
+- shell: sh -c 'hostnamectl set-hostname dev-alma10'
+  check: true
+  sudo: true
+kwargs:
+  hostname: reemote-live-host
+expect:
+  changed: true
+  reason: hostname is 'dev-alma10', will set 'reemote-live-host'
+  facts:
+  - fact: server.Hostname
+    equals: reemote-live-host
+  shell:
+  - cmd: sh -c 'test "$(uname -n)" = reemote-live-host'
+idempotence: true
+timeout: 30

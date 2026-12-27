@@ -1,0 +1,30 @@
+description: Live server.locale coverage for ubuntu locale disable en us.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/locale/already_in_state_still_checks_definition.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/locale-bak-disable'"'"' && cp -a /etc/locale.gen '"'"'${RUN_DIR}/locale-bak-disable/locale.gen'"'"' && tar -C / -cpf '"'"'${RUN_DIR}/locale-bak-disable/usr-lib-locale.tar'"'"' usr/lib/locale'
+  check: true
+  sudo: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -rf /usr/lib/locale && tar -C / -xpf '"'"'${RUN_DIR}/locale-bak-disable/usr-lib-locale.tar'"'"' && cp -a '"'"'${RUN_DIR}/locale-bak-disable/locale.gen'"'"' /etc/locale.gen && rm -rf '"'"'${RUN_DIR}/locale-bak-disable'"'"''
+  check: false
+  sudo: true
+  timeout: 120
+kwargs:
+  locale: en_US.UTF-8
+  present: false
+expect:
+  changed: true
+  reason: will disable en_US.UTF-8 in /etc/locale.gen; will regenerate the installed locales with locale-gen
+  facts:
+  - fact: server.Locales
+    contains:
+    - POSIX
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^# en_US.UTF-8 UTF-8$'"'"' /etc/locale.gen && ! locale -a | grep -qi '"'"'^en_US'"'"''
+idempotence: true
+timeout: 180

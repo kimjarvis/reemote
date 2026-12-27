@@ -1,0 +1,21 @@
+description: 'server.wait_service polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached state.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/wait_service/default_active.yaml
+kwargs:
+  service: dbus.service
+  timeout: 15
+  interval: 1
+expect:
+  changed: true
+  reason: wait for dbus.service to be active
+  facts:
+  - fact: server.SystemdServiceState
+    arg:
+    - dbus.service
+    equals: active
+idempotence: false
+notes: 'server.wait_service polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached state.'
+timeout: 30

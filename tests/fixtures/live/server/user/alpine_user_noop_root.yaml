@@ -1,0 +1,16 @@
+description: Live server.user coverage for alpine user noop root.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user/add_basic.yaml
+doas: true
+kwargs:
+  user: root
+expect:
+  changed: false
+  reason: user root already as requested; directory /root already exists
+  shell:
+  - cmd: sh -c 'test -d /root'
+idempotence: true
+expect_no_commands: true
+timeout: 30

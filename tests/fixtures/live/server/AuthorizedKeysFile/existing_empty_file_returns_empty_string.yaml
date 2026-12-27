@@ -1,0 +1,15 @@
+description: Live server.AuthorizedKeysFile coverage for existing empty file returns empty string.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/AuthorizedKeysFile/content.yaml
+setup:
+- shell: 'mkdir -p ''${RUN_DIR}/akf-empty'' && : > ''${RUN_DIR}/akf-empty/keyfile'''
+arg:
+- ${RUN_DIR}/akf-empty/keyfile
+expect:
+  fact: ''
+  shell:
+  - cmd: test -f '${RUN_DIR}/akf-empty/keyfile' && test ! -s '${RUN_DIR}/akf-empty/keyfile'

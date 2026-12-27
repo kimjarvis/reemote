@@ -1,0 +1,29 @@
+description: Live server.security_limit coverage for ur security limit write new line.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/security_limit/append_from_none.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/limits-bak-new'"'"' && cp -a /etc/security/limits.conf '"'"'${RUN_DIR}/limits-bak-new/limits.conf'"'"''
+  check: true
+  sudo: true
+  timeout: 60
+teardown:
+- shell: sh -c 'cp -a '"'"'${RUN_DIR}/limits-bak-new/limits.conf'"'"' /etc/security/limits.conf && rm -rf '"'"'${RUN_DIR}/limits-bak-new'"'"''
+  check: false
+  sudo: true
+  timeout: 60
+kwargs:
+  domain: '*'
+  limit_type: soft
+  item: nofile
+  value: 4096
+expect:
+  changed: true
+  reason: security limit * soft nofile will be set to 4096 in /etc/security/limits.conf
+  shell:
+  - cmd: sh -c 'test "$(grep -cE '"'"'^\*[[:space:]]+soft[[:space:]]+nofile[[:space:]]+4096$'"'"' /etc/security/limits.conf)" = 1'
+idempotence: true
+timeout: 30

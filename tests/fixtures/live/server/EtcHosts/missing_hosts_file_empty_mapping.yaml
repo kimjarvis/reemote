@@ -1,0 +1,13 @@
+description: Live server.EtcHosts coverage for missing hosts file empty mapping.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/EtcHosts/comments_and_short_lines_only.yaml
+arg:
+- ${RUN_DIR}/hosts-custom/missing-hosts
+expect:
+  fact: {}
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/hosts-custom/missing-hosts'

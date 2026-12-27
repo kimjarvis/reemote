@@ -1,0 +1,14 @@
+description: Live server.HttpEndpoint coverage for ur http endpoint closed port no status.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/HttpEndpoint/body_trailing_newline.yaml
+arg:
+- http://127.0.0.1:38479/status
+expect:
+  fact:
+    status: null
+    body: ''
+  shell:
+  - cmd: test "$(curl -s -o /dev/null -w "%{http_code}" --max-time 2 http://127.0.0.1:38479/status)" = 000

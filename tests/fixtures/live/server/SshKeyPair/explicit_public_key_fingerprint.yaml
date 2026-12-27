@@ -1,0 +1,16 @@
+description: Live server.SshKeyPair coverage for explicit public key fingerprint.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/SshKeyPair/custom_path.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/sshpair-fact' && printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINhygBdTQEXbV/Iv7jIPVImmqYdt2zEul6WdtjoyxV4k reemote-live-fixture' > '${RUN_DIR}/sshpair-fact/id_ed25519.pub'
+arg:
+  user: root
+  path: ${RUN_DIR}/sshpair-fact/id_ed25519.pub
+expect:
+  fact: SHA256:AyJGWgh5rAWKxYPgfE5jeCjkTshR7XyI/R7/Hg+/S1Q
+  shell:
+  - cmd: ssh-keygen -lf '${RUN_DIR}/sshpair-fact/id_ed25519.pub'

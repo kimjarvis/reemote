@@ -1,0 +1,12 @@
+description: Live server.Fstab coverage for default fstab contains root entry.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Fstab/custom_path.yaml
+expect:
+  contains:
+    /: {}
+  shell:
+  - cmd: grep -qE '[[:space:]]/[[:space:]]' /etc/fstab

@@ -1,0 +1,13 @@
+description: Live server.Home coverage for root home directory.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Home/empty.yaml
+arg:
+- root
+expect:
+  fact: /root
+  shell:
+  - cmd: test -d /root

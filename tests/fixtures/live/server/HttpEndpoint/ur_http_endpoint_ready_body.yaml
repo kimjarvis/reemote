@@ -1,0 +1,21 @@
+description: Live server.HttpEndpoint coverage for ur http endpoint ready body.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/HttpEndpoint/body_trailing_newline.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/http-b-ready' && printf 'reemote-ready\n' > '${RUN_DIR}/http-b-ready/ready' && (nohup python3 -m http.server 38471 --bind 127.0.0.1 --directory '${RUN_DIR}/http-b-ready' >/dev/null 2>&1 </dev/null & echo $! > '${RUN_DIR}/http-38471.pid') && sleep 1
+teardown:
+- shell: if test -f '${RUN_DIR}/http-38471.pid'; then kill "$(cat '${RUN_DIR}/http-38471.pid')" 2>/dev/null || true; fi; rm -rf '${RUN_DIR}/http-b-ready' '${RUN_DIR}/http-38471.pid'
+  check: false
+arg:
+- http://127.0.0.1:38471/ready
+expect:
+  fact:
+    status: 200
+    body: 'reemote-ready
+
+      '
+  shell:
+  - cmd: curl -s http://127.0.0.1:38471/ready | grep -qx reemote-ready

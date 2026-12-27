@@ -1,0 +1,11 @@
+description: Live server.LsbRelease coverage for ubuntu lsb release fields.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/server/LsbRelease/colon_in_value.yaml
+expect:
+  contains:
+    id: Ubuntu
+    release: '26.04'
+  shell:
+  - cmd: lsb_release -ca | grep -q '^Distributor ID:[[:space:]]*Ubuntu$' && lsb_release -ca | grep -q '^Release:[[:space:]]*26.04$'

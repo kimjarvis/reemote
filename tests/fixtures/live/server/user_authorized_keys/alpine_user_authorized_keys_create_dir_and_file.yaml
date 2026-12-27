@@ -1,0 +1,29 @@
+description: Live server.user_authorized_keys coverage for alpine user authorized keys create dir and file.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user_authorized_keys/all_keys_present.yaml
+doas: true
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-ak-ak-create'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: alpine
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  authorized_key_directory: /tmp/reemote-fixture-live/server-ak-ak-create/.ssh
+expect:
+  changed: true
+  reason: /tmp/reemote-fixture-live/server-ak-ak-create/.ssh missing, will create; /tmp/reemote-fixture-live/server-ak-ak-create/.ssh/authorized_keys missing, will create; 1 key(s) missing, will append
+  facts:
+  - fact: server.AuthorizedKeys
+    arg:
+      user: alpine
+      path: /tmp/reemote-fixture-live/server-ak-ak-create/.ssh/authorized_keys
+    equals:
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  shell:
+  - cmd: grep -q live-alpha '/tmp/reemote-fixture-live/server-ak-ak-create/.ssh/authorized_keys'
+idempotence: true
+timeout: 60

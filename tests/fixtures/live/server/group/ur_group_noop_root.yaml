@@ -1,0 +1,17 @@
+description: Live server.group coverage for ur group noop root.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/group/add.yaml
+sudo: true
+kwargs:
+  group: root
+expect:
+  changed: false
+  reason: group root already present
+  shell:
+  - cmd: sh -c 'grep -q '"'"'^root:'"'"' /etc/group'
+idempotence: true
+expect_no_commands: true
+timeout: 30

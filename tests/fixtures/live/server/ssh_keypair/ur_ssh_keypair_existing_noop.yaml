@@ -1,0 +1,24 @@
+description: Live server.ssh_keypair coverage for ur ssh keypair existing noop.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/ssh_keypair/dir_wrong_owner_but_existing_noop.yaml
+sudo: true
+setup:
+- shell: mkdir -p '/tmp/reemote-fixture-live/server-key-ur-existing' && chmod 700 '/tmp/reemote-fixture-live/server-key-ur-existing' && printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINhygBdTQEXbV/Iv7jIPVImmqYdt2zEul6WdtjoyxV4k reemote-live-fixture' > '/tmp/reemote-fixture-live/server-key-ur-existing/id_ed25519.pub' && chmod 600 '/tmp/reemote-fixture-live/server-key-ur-existing/id_ed25519.pub'
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-key-ur-existing'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: supervisor
+  type: ed25519
+  path: /tmp/reemote-fixture-live/server-key-ur-existing/id_ed25519
+expect:
+  changed: false
+  reason: directory /tmp/reemote-fixture-live/server-key-ur-existing already exists; key pair /tmp/reemote-fixture-live/server-key-ur-existing/id_ed25519.pub already exists
+  shell:
+  - cmd: grep -q reemote-live-fixture '/tmp/reemote-fixture-live/server-key-ur-existing/id_ed25519.pub'
+idempotence: true
+expect_no_commands: true

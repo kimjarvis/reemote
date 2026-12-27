@@ -1,0 +1,23 @@
+description: Live server.etc_hosts coverage for absent ip noop.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/etc_hosts/add_new_entry.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/server-eh-absent-noop' && printf '10.0.0.1 keep\n' > '/tmp/reemote-fixture-live/server-eh-absent-noop/hosts'
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/server-eh-absent-noop'; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  ip: 10.9.9.9
+  present: false
+  path: /tmp/reemote-fixture-live/server-eh-absent-noop/hosts
+expect:
+  changed: false
+  reason: 10.9.9.9 already absent from /tmp/reemote-fixture-live/server-eh-absent-noop/hosts
+  shell:
+  - cmd: grep -q '^10.0.0.1 keep$' '/tmp/reemote-fixture-live/server-eh-absent-noop/hosts'
+idempotence: true
+expect_no_commands: true

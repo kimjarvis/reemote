@@ -1,0 +1,26 @@
+description: Live server.user_authorized_keys coverage for ur user authorized keys matching keys noop.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user_authorized_keys/all_keys_present.yaml
+sudo: true
+setup:
+- shell: mkdir -p '/tmp/reemote-fixture-live/server-ak-ur-noop/.ssh' && chmod 700 '/tmp/reemote-fixture-live/server-ak-ur-noop/.ssh' && printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha' > '/tmp/reemote-fixture-live/server-ak-ur-noop/.ssh/authorized_keys' && chmod 600 '/tmp/reemote-fixture-live/server-ak-ur-noop/.ssh/authorized_keys'
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-ak-ur-noop'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: supervisor
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  authorized_key_directory: /tmp/reemote-fixture-live/server-ak-ur-noop/.ssh
+expect:
+  changed: false
+  reason: directory /tmp/reemote-fixture-live/server-ak-ur-noop/.ssh already exists; file /tmp/reemote-fixture-live/server-ak-ur-noop/.ssh/authorized_keys already exists
+  shell:
+  - cmd: grep -q live-alpha '/tmp/reemote-fixture-live/server-ak-ur-noop/.ssh/authorized_keys'
+idempotence: true
+expect_no_commands: true
+timeout: 60

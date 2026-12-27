@@ -85,10 +85,10 @@ def fake_world(monkeypatch) -> _FakeWorld:
 
 def test_phase4_pin_and_exports():
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert pyproject["tool"]["uv"]["sources"]["reemote-testing"]["tag"] == "v0.4.0"
+    assert pyproject["tool"]["uv"]["sources"]["reemote-testing"]["tag"] == "v0.5.0"
     import importlib.metadata as md
 
-    assert md.version("reemote-testing") == "0.4.0"
+    assert md.version("reemote-testing") == "0.5.0"
     for name in (
         "RecordingHost",
         "RecordingFactCache",

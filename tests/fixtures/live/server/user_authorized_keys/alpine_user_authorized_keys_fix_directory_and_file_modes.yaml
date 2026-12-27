@@ -1,0 +1,31 @@
+description: Live server.user_authorized_keys coverage for alpine user authorized keys fix directory and file modes.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user_authorized_keys/all_keys_present.yaml
+doas: true
+setup:
+- shell: mkdir -p '/tmp/reemote-fixture-live/server-ak-ak-modes/.ssh' && chmod 755 '/tmp/reemote-fixture-live/server-ak-ak-modes/.ssh' && printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha' > '/tmp/reemote-fixture-live/server-ak-ak-modes/.ssh/authorized_keys' && chmod 644 '/tmp/reemote-fixture-live/server-ak-ak-modes/.ssh/authorized_keys'
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-ak-ak-modes'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: alpine
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  authorized_key_directory: /tmp/reemote-fixture-live/server-ak-ak-modes/.ssh
+expect:
+  changed: true
+  reason: mode 755 differs, will chmod 700; mode 644 differs, will chmod 600
+  facts:
+  - fact: server.AuthorizedKeys
+    arg:
+      user: alpine
+      path: /tmp/reemote-fixture-live/server-ak-ak-modes/.ssh/authorized_keys
+    equals:
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  shell:
+  - cmd: sh -c 'test "$(stat -c %a '"'"'/tmp/reemote-fixture-live/server-ak-ak-modes/.ssh'"'"')" = 700 && test "$(stat -c %a '"'"'/tmp/reemote-fixture-live/server-ak-ak-modes/.ssh/authorized_keys'"'"')" = 600'
+idempotence: true
+timeout: 60

@@ -1,0 +1,9 @@
+description: Live server.InitSystem coverage for redhat init system systemd.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/InitSystem/dinit.yaml
+expect:
+  fact: systemd
+  shell:
+  - cmd: test -d /run/systemd/system

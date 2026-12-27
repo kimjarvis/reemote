@@ -1,0 +1,12 @@
+description: Live server.Port coverage for ssh port 22 listening.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Port/empty.yaml
+arg:
+- 22
+expect:
+  contains:
+    listening: true

@@ -1,0 +1,9 @@
+description: Live server.Kernel coverage for kernel name linux.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/Kernel/empty.yaml
+expect:
+  fact: Linux

@@ -1,0 +1,15 @@
+description: Live server.SshKeyPair coverage for missing public key returns none.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/SshKeyPair/custom_path.yaml
+arg:
+  user: root
+  path: ${RUN_DIR}/sshpair-missing/id_ed25519.pub
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/sshpair-missing/id_ed25519.pub'

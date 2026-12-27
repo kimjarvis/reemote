@@ -1,0 +1,17 @@
+description: Live server.user coverage for ur user noop root.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user/add_basic.yaml
+sudo: true
+kwargs:
+  user: root
+expect:
+  changed: false
+  reason: user root already as requested; directory /root already exists
+  shell:
+  - cmd: sh -c 'test -d /root'
+idempotence: true
+expect_no_commands: true
+timeout: 30

@@ -1,0 +1,9 @@
+description: Live server.InitSystem coverage for alpine init system openrc.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/InitSystem/dinit.yaml
+expect:
+  fact: openrc
+  shell:
+  - cmd: test -x /sbin/openrc

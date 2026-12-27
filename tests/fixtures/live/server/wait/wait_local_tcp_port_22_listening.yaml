@@ -1,0 +1,24 @@
+description: 'server.wait polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached fact state.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/wait/elevated_still_wait.yaml
+kwargs:
+  port: 22
+  protocol: tcp
+  timeout: 15
+  interval: 1
+expect:
+  changed: true
+  reason: wait for tcp port 22 to be listening
+  facts:
+  - fact: server.Port
+    arg:
+    - 22
+    contains:
+      listening: true
+idempotence: false
+notes: 'server.wait polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached fact state.'
+timeout: 30

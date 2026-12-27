@@ -1,0 +1,32 @@
+description: Live server.user_authorized_keys coverage for alpine user authorized keys append missing key.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user_authorized_keys/all_keys_present.yaml
+doas: true
+setup:
+- shell: mkdir -p '/tmp/reemote-fixture-live/server-ak-ak-append/.ssh' && chmod 700 '/tmp/reemote-fixture-live/server-ak-ak-append/.ssh' && printf '%s\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyBravo00000000000000000000000000 live-bravo' > '/tmp/reemote-fixture-live/server-ak-ak-append/.ssh/authorized_keys' && chmod 600 '/tmp/reemote-fixture-live/server-ak-ak-append/.ssh/authorized_keys'
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-fixture-live/server-ak-ak-append'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: alpine
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  authorized_key_directory: /tmp/reemote-fixture-live/server-ak-ak-append/.ssh
+expect:
+  changed: true
+  reason: directory /tmp/reemote-fixture-live/server-ak-ak-append/.ssh already exists; 1 key(s) missing, will append
+  facts:
+  - fact: server.AuthorizedKeys
+    arg:
+      user: alpine
+      path: /tmp/reemote-fixture-live/server-ak-ak-append/.ssh/authorized_keys
+    equals:
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyBravo00000000000000000000000000 live-bravo
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  shell:
+  - cmd: sh -c 'grep -q live-bravo '"'"'/tmp/reemote-fixture-live/server-ak-ak-append/.ssh/authorized_keys'"'"' && grep -q live-alpha '"'"'/tmp/reemote-fixture-live/server-ak-ak-append/.ssh/authorized_keys'"'"''
+idempotence: true
+timeout: 60

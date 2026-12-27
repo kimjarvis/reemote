@@ -1,0 +1,9 @@
+description: Live server.LinuxName coverage for alpine linux name alpine.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/LinuxName/arch_linux.yaml
+expect:
+  fact: Alpine
+  shell:
+  - cmd: grep -q '^ID=alpine$' /etc/os-release

@@ -1,0 +1,32 @@
+description: Live server.etc_hosts coverage for remove named hostnames only.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/etc_hosts/add_new_entry.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-fixture-live/server-eh-remove-name' && printf '10.9.9.9 keep drop other\n' > '/tmp/reemote-fixture-live/server-eh-remove-name/hosts'
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fixture-live/server-eh-remove-name'; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  ip: 10.9.9.9
+  hostnames:
+  - drop
+  present: false
+  path: /tmp/reemote-fixture-live/server-eh-remove-name/hosts
+expect:
+  changed: true
+  reason: 10.9.9.9 will be removed from /tmp/reemote-fixture-live/server-eh-remove-name/hosts
+  facts:
+  - fact: server.EtcHosts
+    arg:
+    - /tmp/reemote-fixture-live/server-eh-remove-name/hosts
+    equals:
+      10.9.9.9:
+      - keep
+      - other
+  shell:
+  - cmd: grep -q '^10.9.9.9 keep other$' '/tmp/reemote-fixture-live/server-eh-remove-name/hosts'
+idempotence: true

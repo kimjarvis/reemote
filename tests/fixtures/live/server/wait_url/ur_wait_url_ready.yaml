@@ -1,0 +1,30 @@
+description: 'server.wait_url polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached state.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/wait_url/bad_scheme_error.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/http-b-wait' && printf 'reemote-ready\n' > '${RUN_DIR}/http-b-wait/ready' && (nohup python3 -m http.server 38473 --bind 127.0.0.1 --directory '${RUN_DIR}/http-b-wait' >/dev/null 2>&1 </dev/null & echo $! > '${RUN_DIR}/http-38473.pid') && sleep 1
+teardown:
+- shell: if test -f '${RUN_DIR}/http-38473.pid'; then kill "$(cat '${RUN_DIR}/http-38473.pid')" 2>/dev/null || true; fi; rm -rf '${RUN_DIR}/http-b-wait' '${RUN_DIR}/http-38473.pid'
+  check: false
+kwargs:
+  url: http://127.0.0.1:38473/ready
+  status:
+  - 200
+  contains: reemote-ready
+  timeout: 15
+  interval: 1
+expect:
+  changed: true
+  reason: wait for http://127.0.0.1:38473/ready to be ready
+  facts:
+  - fact: server.HttpEndpoint
+    arg:
+    - http://127.0.0.1:38473/ready
+    contains:
+      status: 200
+idempotence: false
+notes: 'server.wait_url polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached state.'
+timeout: 30

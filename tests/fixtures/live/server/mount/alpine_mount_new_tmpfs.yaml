@@ -1,0 +1,33 @@
+description: The device fallback matches an existing mount whose device equals the requested device; a generic 'tmpfs' device would match unrelated tmpfs mounts (e.g. /run) and skip the mount, so use a unique tmpfs source name.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/mount/elevated_sudo.yaml
+doas: true
+setup:
+- shell: sh -c 'mkdir -p '"'"'/tmp/reemote-fixture-live/server-mnt-alpine-new'"'"''
+  check: true
+  doas: true
+teardown:
+- shell: sh -c 'umount '"'"'/tmp/reemote-fixture-live/server-mnt-alpine-new'"'"' 2>/dev/null || true; rm -rf '"'"'/tmp/reemote-fixture-live/server-mnt-alpine-new'"'"'; rmdir -- '"'"'/tmp/reemote-fixture-live'"'"' 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  path: /tmp/reemote-fixture-live/server-mnt-alpine-new
+  mounted: true
+  device: reomote-live-tmpfs
+  fs_type: tmpfs
+expect:
+  changed: true
+  reason: filesystem /tmp/reemote-fixture-live/server-mnt-alpine-new is not mounted, will mount
+  facts:
+  - fact: server.Mounts
+    contains:
+      /tmp/reemote-fixture-live/server-mnt-alpine-new:
+        type: tmpfs
+        device: reomote-live-tmpfs
+  shell:
+  - cmd: sh -c 'grep -q '"'"' /tmp/reemote-fixture-live/server-mnt-alpine-new '"'"' /proc/self/mountinfo'
+idempotence: true
+notes: The device fallback matches an existing mount whose device equals the requested device; a generic 'tmpfs' device would match unrelated tmpfs mounts (e.g. /run) and skip the mount, so use a unique tmpfs source name.
+timeout: 30

@@ -1,0 +1,29 @@
+description: Live server.security_limit coverage for ur security limit update stale line.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/security_limit/append_from_none.yaml
+sudo: true
+setup:
+- shell: "sh -c 'mkdir -p '\"'\"'${RUN_DIR}/limits-bak-upd'\"'\"' && cp -a /etc/security/limits.conf '\"'\"'${RUN_DIR}/limits-bak-upd/limits.conf'\"'\"' && printf '\"'\"'%s\\n'\"'\"' '\"'\"'*\thard\tnofile\t1024'\"'\"' >> /etc/security/limits.conf'"
+  check: true
+  sudo: true
+  timeout: 60
+teardown:
+- shell: sh -c 'cp -a '"'"'${RUN_DIR}/limits-bak-upd/limits.conf'"'"' /etc/security/limits.conf && rm -rf '"'"'${RUN_DIR}/limits-bak-upd'"'"''
+  check: false
+  sudo: true
+  timeout: 60
+kwargs:
+  domain: '*'
+  limit_type: hard
+  item: nofile
+  value: 65536
+expect:
+  changed: true
+  reason: security limit * hard nofile will be set to 65536 in /etc/security/limits.conf
+  shell:
+  - cmd: sh -c 'test "$(grep -cE '"'"'^\*[[:space:]]+hard[[:space:]]+nofile[[:space:]]+65536$'"'"' /etc/security/limits.conf)" = 1 && ! grep -qE '"'"'^\*[[:space:]]+hard[[:space:]]+nofile[[:space:]]+1024'"'"' /etc/security/limits.conf'
+idempotence: true
+timeout: 30

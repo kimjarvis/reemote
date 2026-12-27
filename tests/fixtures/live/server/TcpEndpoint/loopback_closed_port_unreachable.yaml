@@ -1,0 +1,13 @@
+description: Live server.TcpEndpoint coverage for loopback closed port unreachable.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/TcpEndpoint/bash_closed.yaml
+arg:
+- 127.0.0.1
+- 65000
+expect:
+  contains:
+    reachable: false

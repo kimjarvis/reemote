@@ -1,0 +1,12 @@
+description: Live server.SystemdServiceEnabled coverage for ur dbus service enabled or static.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/SystemdServiceEnabled/disabled.yaml
+arg:
+- dbus.service
+expect:
+  fact: true
+  shell:
+  - cmd: systemctl show -p UnitFileState --value dbus.service | grep -qE '^(enabled|static)$'

@@ -1,0 +1,12 @@
+description: Live server.SystemdServiceState coverage for ur dbus service active.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/SystemdServiceState/active.yaml
+arg:
+- dbus.service
+expect:
+  fact: active
+  shell:
+  - cmd: systemctl show -p ActiveState --value dbus.service | grep -qx active
