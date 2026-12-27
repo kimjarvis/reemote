@@ -1,0 +1,10 @@
+kwargs:
+  path: backup
+  command: /bin/job
+  user: root
+  minute: 0
+  hour: 2
+facts:
+  crontab.CronFile doas=False, path=/etc/cron.d/backup, su=False, sudo=False: "00 02 * * * root /bin/job\n"
+commands: []
+reason: cron file entry root /bin/job already up to date

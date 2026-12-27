@@ -1,0 +1,12 @@
+args:
+- this_is_a_command
+kwargs:
+  cron_name: a-name
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: "* * * * * apt update\n"
+commands:
+- command_type: CrontabUploadCommand
+  content: "* * * * * apt update\n\n# reemote-name=a-name\n* * * * * this_is_a_command\n"
+  dest: /tmp/reemote-crontab-1a281d1b471cd4fe/crontab
+- sh -c 'crontab /tmp/reemote-crontab-1a281d1b471cd4fe/crontab && rm -rf /tmp/reemote-crontab-1a281d1b471cd4fe'
+reason: crontab entry this_is_a_command absent, will add

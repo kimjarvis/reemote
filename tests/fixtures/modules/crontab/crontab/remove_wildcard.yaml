@@ -1,18 +1,12 @@
 args:
-  - find /tmp -name '*.log' -delete
+- find /tmp -name '*.log' -delete
 kwargs:
   present: false
 facts:
-  crontab.Crontab:
-    user=None:
-      find /tmp -name '*.log' -delete:
-        minute: "*"
-        hour: "*"
-        month: "*"
-        day_of_week: "*"
-        day_of_month: "*"
-        comments: []
+  crontab.Crontab doas=False, su=False, sudo=False: "* * * * * find /tmp -name '*.log' -delete\n"
 commands:
-  - crontab -l > _tempfile_
-  - sed -i.a-timestamp '/.*find \/tmp -name '"'"'\*\.log'"'"' -delete.*/d' _tempfile_ && rm -f _tempfile_.a-timestamp
-  - crontab _tempfile_
+- command_type: CrontabUploadCommand
+  content: ''
+  dest: /tmp/reemote-crontab-01aa22806d70b563/crontab
+- sh -c 'crontab /tmp/reemote-crontab-01aa22806d70b563/crontab && rm -rf /tmp/reemote-crontab-01aa22806d70b563'
+reason: crontab entry find /tmp -name '*.log' -delete present, will remove

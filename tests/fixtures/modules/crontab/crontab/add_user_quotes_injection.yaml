@@ -1,0 +1,14 @@
+args:
+- this_is_a_command
+kwargs:
+  user: x; reboot
+  _sudo: true
+elevated: true
+facts:
+  crontab.Crontab doas=False, su=False, sudo=True: ''
+commands:
+- command_type: CrontabUploadCommand
+  content: "* * * * * this_is_a_command\n"
+  dest: /tmp/reemote-crontab-181cfbaa836ee021/crontab
+- sudo sh -c 'crontab /tmp/reemote-crontab-181cfbaa836ee021/crontab && rm -rf /tmp/reemote-crontab-181cfbaa836ee021'
+reason: crontab entry this_is_a_command absent, will add

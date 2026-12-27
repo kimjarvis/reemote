@@ -1,0 +1,10 @@
+kwargs:
+  path: backup
+  command: /bin/job
+  user: root
+  present: false
+facts:
+  crontab.CronFile doas=False, path=/etc/cron.d/backup, su=False, sudo=False: "\n0 2 * * * root /bin/job\n"
+commands:
+- rm -f -- /etc/cron.d/backup
+reason: cron file entry root /bin/job present, will remove

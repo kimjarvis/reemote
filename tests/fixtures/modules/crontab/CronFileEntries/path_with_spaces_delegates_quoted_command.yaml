@@ -1,0 +1,15 @@
+arg:
+  path: /etc/cron.d/my file
+command: sh -c 'test -e '"'"'/etc/cron.d/my file'"'"' || exit 0; printf "#reemote-cron-file\n"; cat -- '"'"'/etc/cron.d/my file'"'"''
+output: "#reemote-cron-file\n0 2 * * * root /bin/job\n"
+fact:
+- command: /bin/job
+  env: ''
+  minute: 0
+  hour: 2
+  day_of_month: "*"
+  month: "*"
+  day_of_week: "*"
+  special_time: ''
+  user: root
+  comments: []

@@ -1,16 +1,13 @@
 args:
-  - echo done
+- echo done
 kwargs:
   cron_name: anchors
   special_time: "@daily"
 facts:
-  crontab.Crontab:
-    user=None:
-      echo $HOME ^x$:
-        special_time: "@weekly"
-        comments:
-          - "# pyinfra-name=anchors"
+  crontab.Crontab doas=False, su=False, sudo=False: "# reemote-name=anchors\n@weekly echo $HOME ^x$\n"
 commands:
-  - 'crontab -l > _tempfile_'
-  - 'sed -i.a-timestamp ''s/.*echo $HOME ^x$.*/@daily echo done/'' _tempfile_ && rm -f _tempfile_.a-timestamp'
-  - 'crontab _tempfile_'
+- command_type: CrontabUploadCommand
+  content: "# reemote-name=anchors\n@daily echo done\n"
+  dest: /tmp/reemote-crontab-1d872837c893360d/crontab
+- sh -c 'crontab /tmp/reemote-crontab-1d872837c893360d/crontab && rm -rf /tmp/reemote-crontab-1d872837c893360d'
+reason: crontab entry echo done schedule differs, will update

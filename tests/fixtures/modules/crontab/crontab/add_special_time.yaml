@@ -1,0 +1,12 @@
+args:
+- this_is_a_command
+kwargs:
+  special_time: "@reboot"
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: ''
+commands:
+- command_type: CrontabUploadCommand
+  content: "@reboot this_is_a_command\n"
+  dest: /tmp/reemote-crontab-181cfbaa836ee021/crontab
+- sh -c 'crontab /tmp/reemote-crontab-181cfbaa836ee021/crontab && rm -rf /tmp/reemote-crontab-181cfbaa836ee021'
+reason: crontab entry this_is_a_command absent, will add

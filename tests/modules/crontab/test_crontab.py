@@ -1,28 +1,28 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Tests for the crontab module: fact, descriptors and operation.
+"""Tests for the crontab module: helpers, seams and integration.
 
-Covers ``reemote.modules.crontab.crontab``: the private helpers
+Covers the ``reemote.modules.crontab.crontab`` surfaces the YAML fixture suite
+cannot model: the private schedule/table and cron-file helpers
 (``_schedule_value``, ``_desired_fields``, ``_render``, ``_parse_line``,
-``_fields_differ``, ``_find_entry`` and ``_edit_crontab``'s keyed whole-table
-add/update/remove); the ``Crontab`` whole-table fact (command rendering,
-``parse`` rejoin, the ``crontab_text`` seam read and the real-transport
-fallback) and its structured ``CrontabEntries`` companion (pyinfra's
-``crontab.Crontab`` fact fixtures -- simple/comments/env_variables, reused
-verbatim -- the malformed-line skip, the seam read through ``Crontab`` and
-the ``FactCache`` caching); the two typed descriptors (the non-shell spool transfer's
-``__str__`` and the elevated install's ``sh -c`` shell); the ``crontab``
-operation (idempotence against the seam, every pyinfra option branch reused
-from the upstream operation tests -- add/add_named/add_special_time/
-add_existing/edit/remove/change_*_special_time, the list schedule fields and
-``**kwargs`` absorbing an unknown argument); the seam mutation through
-``send_command``; the end-to-end plan/apply/dry/lockstep and determinism
-guards; and the exports.
+``_fields_differ``, ``_find_entry``, ``_edit_crontab``,
+``_parse_cron_file_line``, ``_render_cron_file``, ``_cron_file_path``,
+``_find_cron_file_entry`` and ``_edit_cron_file``); ``Crontab.parse``'s
+trailing-newline rejoin; the ``SimulatedHost`` seams (the raw fact reads and
+their flag-addressed stores, the ``CrontabEntries``/``CronFile``/
+``CronFileEntries``/``CronFiles`` reads through them and ``FactCache``
+caching); the descriptor structural and quoting contracts (the non-shell spool
+transfer, the ``sh -c`` install/remove shells and the spool-path derivation);
+``cron_file``'s install ownership repair; ``**kwargs`` absorption; the
+``send_command`` seam mutators; the end-to-end plan/apply/dry-run/lockstep and
+determinism guards; and the exports.
+
+The fixture harness covers the fact output shapes plus operation command
+lists, reasons and validation failures under ``tests/fixtures/modules/crontab/``.
 """
 
 import hashlib
-import shlex
 from collections.abc import Generator
 
 import pytest
@@ -85,44 +85,6 @@ INVENTORY = [
 _SPOOL = _spool_path("this_is_a_command", None)
 _SPOOL_DIR = _SPOOL.rsplit("/", 1)[0]
 _NAMED_SPOOL = _spool_path("this_is_a_command", "a-name")
-
-
-class CannedShellHost(Host):
-    """Returns fixed stdout from ``run_shell`` instead of connecting."""
-
-    def __init__(self, stdout: str):
-        super().__init__(name="canned")
-        self._stdout = stdout
-        self.shells: list[str] = []
-
-    async def run_shell(self, shell: str, *, check: bool = False) -> str:
-        self.shells.append(shell)
-        return self._stdout
-
-
-class CannedPrivilegedHost(Host):
-    """Returns fixed stdout from ``run_shell_privileged`` instead of connecting.
-
-    Records the flags each elevated read carried and refuses the unprivileged
-    tier outright, so a test proves a flagged read never silently falls back to
-    the login user's table (issue #86).
-    """
-
-    def __init__(self, stdout: str):
-        super().__init__(name="canned")
-        self._stdout = stdout
-        self.privileged: list[dict[str, bool]] = []
-        self.shells: list[str] = []
-
-    async def run_shell(self, shell: str, *, check: bool = False) -> str:
-        raise AssertionError("a flagged crontab read must not use the login tier")
-
-    async def run_shell_privileged(
-        self, shell: str, *, sudo: bool = False, su: bool = False, doas: bool = False
-    ) -> str:
-        self.privileged.append({"sudo": sudo, "su": su, "doas": doas})
-        self.shells.append(shell)
-        return self._stdout
 
 
 async def materialize(host: Host, request: OperationRequest):
@@ -392,10 +354,6 @@ def test_edit_crontab_remove_is_idempotent():
 # --- Crontab fact --------------------------------------------------------------
 
 
-def test_crontab_command_lists_the_user_table():
-    assert Crontab.command() == "crontab -l 2>/dev/null || true"
-
-
 def test_crontab_parse_rejoins_with_one_trailing_newline():
     assert Crontab.parse([]) == ""
     assert Crontab.parse(["* * * * * cmd"]) == "* * * * * cmd\n"
@@ -407,40 +365,6 @@ async def test_crontab_reads_the_simulated_seam():
     assert await Crontab.process(host) == "*/5 * * * * /usr/bin/ping\n"
     # A user with no crontab reads as the empty string, not a fallback shell.
     assert await Crontab.process(SimulatedHost(name="h")) == ""
-
-
-async def test_crontab_falls_back_to_the_shell_without_the_seam():
-    host = CannedShellHost("* * * * * this_is_a_command\n")
-    assert await Crontab.process(host) == "* * * * * this_is_a_command\n"
-    assert host.shells == ["crontab -l 2>/dev/null || true"]
-
-
-async def test_crontab_flagged_read_uses_the_privileged_tier():
-    # The guard command is reused verbatim -- ``|| true`` keeps the exit at 0 so
-    # an elevated read of a table that does not exist answers "" instead of
-    # raising -- only the tier changes.
-    host = CannedPrivilegedHost("0 1 * * 0 /bin/tar cf /tmp/etc_bup.tar /etc\n")
-    assert (
-        await Crontab.process(host, sudo=True)
-        == "0 1 * * 0 /bin/tar cf /tmp/etc_bup.tar /etc\n"
-    )
-    assert host.privileged == [{"sudo": True, "su": False, "doas": False}]
-
-
-async def test_crontab_su_and_doas_also_flag_the_read():
-    # ``su``/``doas`` elevate to their own inventory run-as user, and all three
-    # combine the way the install does.
-    for kwargs, expected in (
-        ({"su": True}, {"sudo": False, "su": True, "doas": False}),
-        ({"doas": True}, {"sudo": False, "su": False, "doas": True}),
-        (
-            {"sudo": True, "su": True},
-            {"sudo": True, "su": True, "doas": False},
-        ),
-    ):
-        host = CannedPrivilegedHost("@reboot cmd\n")
-        assert await Crontab.process(host, **kwargs) == "@reboot cmd\n"
-        assert host.privileged == [expected]
 
 
 async def test_crontab_read_picks_the_store_the_flags_address():
@@ -461,129 +385,6 @@ async def test_crontab_read_picks_the_store_the_flags_address():
 
 
 # --- CrontabEntries fact ---------------------------------------------------------
-
-
-def test_crontab_entries_parses_pyinfra_simple_fixture():
-    # pyinfra's ``tests/facts/crontab.Crontab/simple.json`` output, verbatim
-    # -- the first line is tab-separated -- against its fixture fact, with
-    # the total-entry form's empty fields added (reemote spells an
-    # inapplicable field ``""``/``[]`` rather than omitting the key).
-    output = (
-        "*\t*\t*\t*\t*\tapt update\n"
-        "0 0 * * * apt install -fy\n"
-        "@daily echo daily"
-    )
-    assert CrontabEntries.parse(output) == [
-        {
-            "command": "apt update",
-            "env": "",
-            "minute": "*",
-            "hour": "*",
-            "day_of_month": "*",
-            "month": "*",
-            "day_of_week": "*",
-            "special_time": "",
-            "comments": [],
-        },
-        {
-            "command": "apt install -fy",
-            "env": "",
-            "minute": 0,
-            "hour": 0,
-            "day_of_month": "*",
-            "month": "*",
-            "day_of_week": "*",
-            "special_time": "",
-            "comments": [],
-        },
-        {
-            "command": "echo daily",
-            "env": "",
-            "minute": "",
-            "hour": "",
-            "day_of_month": "",
-            "month": "",
-            "day_of_week": "",
-            "special_time": "@daily",
-            "comments": [],
-        },
-    ]
-
-
-def test_crontab_entries_parses_pyinfra_comments_fixture():
-    # ``tests/facts/crontab.Crontab/comments.json``: the comment lines
-    # immediately preceding an entry ride in its ``comments``.
-    output = (
-        "* * * * * apt update\n"
-        "# this is a comment\n"
-        "# another line in the comment, wut!\n"
-        "0 0 * * * apt install -fy"
-    )
-    entries = CrontabEntries.parse(output)
-    assert entries[0]["comments"] == []
-    assert entries[1]["comments"] == [
-        "# this is a comment",
-        "# another line in the comment, wut!",
-    ]
-
-
-def test_crontab_entries_parses_pyinfra_env_variables_fixtures():
-    # ``env_variables.json`` (issue #979's crash fix) and
-    # ``env_variables_spaced_and_lowercase.json``, verbatim: env lines become
-    # entries carrying the whole line, not schedule entries.
-    entries = CrontabEntries.parse(
-        "MAILTO=me@example.com\n"
-        "CRON_TZ=Europe/Amsterdam\n"
-        "@reboot echo rebooted\n"
-        "0 0 * * * apt update"
-    )
-    assert [e["env"] for e in entries] == [
-        "MAILTO=me@example.com",
-        "CRON_TZ=Europe/Amsterdam",
-        "",
-        "",
-    ]
-    assert entries[2]["special_time"] == "@reboot"
-    assert entries[2]["command"] == "echo rebooted"
-    assert entries[3]["command"] == "apt update"
-    entries = CrontabEntries.parse(
-        "MAILTO = me@example.com\n"
-        "cron_tz = Europe/Amsterdam\n"
-        "SHELL=/bin/bash\n"
-        "0 * * * * echo hi"
-    )
-    # Spaces around ``=`` and a lowercase name still read as env lines, the
-    # line kept verbatim -- and the spaced fields never reach the schedule
-    # branch to be misparsed.
-    assert [e["env"] for e in entries] == [
-        "MAILTO = me@example.com",
-        "cron_tz = Europe/Amsterdam",
-        "SHELL=/bin/bash",
-        "",
-    ]
-    assert entries[3]["minute"] == 0
-    assert entries[3]["command"] == "echo hi"
-
-
-def test_crontab_entries_int_normalization():
-    # Digits become ints (pyinfra's try_int), cron operator strings do not.
-    entry = CrontabEntries.parse("05 */5 1 JAN fri cmd")[0]
-    assert entry["minute"] == 5
-    assert entry["hour"] == "*/5"
-    assert entry["day_of_month"] == 1
-    assert entry["month"] == "JAN"
-    assert entry["day_of_week"] == "fri"
-
-
-def test_crontab_entries_skips_malformed_lines():
-    # A short line has no command -- pyinfra's unpack would raise, reemote
-    # skips it -- and a bare ``@nickname`` without a command is no entry
-    # either. A trailing comment with no following entry is dropped.
-    assert CrontabEntries.parse("* * * *\n@daily\n# trailing\n") == []
-
-
-def test_crontab_entries_empty_table_reads_as_empty_list():
-    assert CrontabEntries.parse("") == []
 
 
 async def test_crontab_entries_reads_the_seam_through_the_raw_fact():
@@ -611,43 +412,9 @@ async def test_crontab_entries_reads_the_seam_through_the_raw_fact():
     assert await CrontabEntries.process(SimulatedHost(name="h")) == []
 
 
-async def test_crontab_entries_falls_back_to_the_shell_without_the_seam():
-    # The delegation reuses the raw fact's guarded command verbatim.
-    host = CannedShellHost("* * * * * this_is_a_command\n")
-    assert await CrontabEntries.process(host) == [
-        {
-            "command": "this_is_a_command",
-            "env": "",
-            "minute": "*",
-            "hour": "*",
-            "day_of_month": "*",
-            "month": "*",
-            "day_of_week": "*",
-            "special_time": "",
-            "comments": [],
-        }
-    ]
-    assert host.shells == ["crontab -l 2>/dev/null || true"]
-
-
-async def test_crontab_entries_forwards_the_flags_to_the_raw_fact():
+async def test_crontab_entries_reads_the_matching_seam_for_the_flags():
     # No second transport path and no second seam: the structured fact delegates
     # to ``Crontab``, identity included.
-    host = CannedPrivilegedHost("* * * * * this_is_a_command\n")
-    assert await CrontabEntries.process(host, doas=True) == [
-        {
-            "command": "this_is_a_command",
-            "env": "",
-            "minute": "*",
-            "hour": "*",
-            "day_of_month": "*",
-            "month": "*",
-            "day_of_week": "*",
-            "special_time": "",
-            "comments": [],
-        }
-    ]
-    assert host.privileged == [{"sudo": False, "su": False, "doas": True}]
     seam_host = SimulatedHost(
         name="h", crontab_text="* * * * * login\n", elevated_crontab_text="@daily root\n"
     )
@@ -732,118 +499,6 @@ def test_spool_path_is_entry_derived_and_lives_in_a_subdir():
 
 
 # --- crontab operation ---------------------------------------------------------
-
-
-async def test_operation_add_yields_spool_then_install():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host, op(crontab.crontab, command="this_is_a_command")
-    )
-    assert ctx.changed
-    assert ctx.reason == "crontab entry this_is_a_command absent, will add"
-    assert commands == [
-        CrontabUploadCommand(content="* * * * * this_is_a_command\n", dest=_SPOOL),
-        CrontabInstallCommand(spool=_SPOOL),
-    ]
-
-
-async def test_operation_no_change_when_entry_in_state():
-    host = SimulatedHost(name="h", crontab_text="* * * * * this_is_a_command\n")
-    ctx, commands = await materialize(
-        host, op(crontab.crontab, command="this_is_a_command")
-    )
-    assert not ctx.changed
-    assert ctx.reason == "crontab entry this_is_a_command already up to date"
-    assert commands == []
-
-
-async def test_operation_named_example_from_pyinfra_docs():
-    # The documented weekly-backup example: cron_name + day_of_week/hour/minute.
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host,
-        op(
-            crontab.crontab,
-            command="/bin/tar cf /tmp/etc_bup.tar /etc",
-            cron_name="backup_etc",
-            day_of_week=0,
-            hour=1,
-            minute=0,
-        ),
-    )
-    assert ctx.changed
-    spool = _spool_path("/bin/tar cf /tmp/etc_bup.tar /etc", "backup_etc")
-    assert commands == [
-        CrontabUploadCommand(
-            content=(
-                "# reemote-name=backup_etc\n"
-                "0 1 * * 0 /bin/tar cf /tmp/etc_bup.tar /etc\n"
-            ),
-            dest=spool,
-        ),
-        CrontabInstallCommand(spool=spool),
-    ]
-    # A repeat with the entry now installed is a no-op.
-    host.crontab_text = commands[0].content
-    ctx, commands = await materialize(
-        host,
-        op(
-            crontab.crontab,
-            command="/bin/tar cf /tmp/etc_bup.tar /etc",
-            cron_name="backup_etc",
-            day_of_week=0,
-            hour=1,
-            minute=0,
-        ),
-    )
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_operation_special_time_example_from_pyinfra_docs():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host,
-        op(
-            crontab.crontab,
-            command="/usr/bin/mkdir /var/run/my_directory",
-            special_time="@reboot",
-        ),
-    )
-    assert ctx.changed
-    assert commands[0].content == "@reboot /usr/bin/mkdir /var/run/my_directory\n"
-
-
-async def test_operation_update_replaces_the_line():
-    host = SimulatedHost(name="h", crontab_text="* * * * * /usr/bin/ping 127.0.0.1\n")
-    ctx, commands = await materialize(
-        host, op(crontab.crontab, command="/usr/bin/ping 127.0.0.1", minute="*/5")
-    )
-    assert ctx.changed
-    assert ctx.reason.endswith("schedule differs, will update")
-    assert commands[0].content == "*/5 * * * * /usr/bin/ping 127.0.0.1\n"
-
-
-async def test_operation_list_schedule_field_is_comma_joined():
-    # op() rejects a list argument (unhashable), so the multi-value spelling
-    # reaches the generator directly -- the list joins with commas.
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
-    commands = [
-        cmd
-        async for cmd in crontab.crontab(ctx, command="cmd", hour=[8, 12, 18])
-    ]
-    assert commands[0].content == "* 8,12,18 * * * cmd\n"
-
-
-async def test_operation_remove_present_false():
-    host = SimulatedHost(name="h", crontab_text="* * * * * this_is_a_command\n")
-    ctx, commands = await materialize(
-        host, op(crontab.crontab, command="this_is_a_command", present=False)
-    )
-    assert ctx.changed
-    assert ctx.reason == "crontab entry this_is_a_command present, will remove"
-    assert commands[0].content == ""
 
 
 async def test_operation_absorbs_unknown_kwargs():
@@ -1131,91 +786,13 @@ def test_edit_cron_file_add_update_and_remove_preserves_other_lines():
     assert text is None
 
 
-def test_cron_file_entries_parses_users_special_times_env_and_comments():
-    entries = CronFileEntries.parse(
-        "# system jobs\n"
-        "MAILTO=root\n"
-        "05 1 * * 0 root /bin/job --force\n"
-        "@daily app /bin/app\n"
-        "* * * * * /bin/malformed\n"
-    )
-    assert entries == [
-        {
-            "command": "",
-            "env": "MAILTO=root",
-            "minute": "",
-            "hour": "",
-            "day_of_month": "",
-            "month": "",
-            "day_of_week": "",
-            "special_time": "",
-            "user": "",
-            "comments": ["# system jobs"],
-        },
-        {
-            "command": "/bin/job --force",
-            "env": "",
-            "minute": 5,
-            "hour": 1,
-            "day_of_month": "*",
-            "month": "*",
-            "day_of_week": 0,
-            "special_time": "",
-            "user": "root",
-            "comments": [],
-        },
-        {
-            "command": "/bin/app",
-            "env": "",
-            "minute": "",
-            "hour": "",
-            "day_of_month": "",
-            "month": "",
-            "day_of_week": "",
-            "special_time": "@daily",
-            "user": "app",
-            "comments": [],
-        },
-    ]
-
-
-def test_cron_file_command_self_wraps_and_preserves_cat_failures():
-    command = CronFile.command("/etc/cron.d/backup")
-    assert command == (
-        "sh -c 'test -e /etc/cron.d/backup || exit 0; "
-        "printf \"#reemote-cron-file\\n\"; cat -- /etc/cron.d/backup'"
-    )
-    payload = shlex.split(CronFile.command("/etc/cron.d/my file"))[2]
-    assert "test -e '/etc/cron.d/my file' || exit 0" in payload
-    assert "cat -- '/etc/cron.d/my file'" in payload
-
-
-async def test_cron_file_fact_distinguishes_absent_empty_and_present():
+async def test_cron_file_fact_reads_the_remote_files_seam():
     path = "/etc/cron.d/backup"
     assert await CronFile.process(SimulatedHost(name="h"), path) is None
     assert await CronFile.process(SimulatedHost(name="h", remote_files={path: b""}), path) == ""
     text = "0 2 * * * root /bin/job\n"
     host = SimulatedHost(name="h", remote_files={path: text.encode()})
     assert await CronFile.process(host, path) == text
-    # The real-transport path uses the marker to make the same distinction.
-    canned = CannedShellHost("#reemote-cron-file\n" + text)
-    assert await CronFile.process(canned, path) == text
-    assert canned.shells == [CronFile.command(path)]
-    assert await CronFile.process(CannedShellHost(""), path) is None
-
-
-async def test_cron_file_fact_forwards_privilege_flags():
-    host = CannedPrivilegedHost("#reemote-cron-file\n@daily root /bin/job\n")
-    assert await CronFile.process(host, "/etc/cron.d/backup", sudo=True) == (
-        "@daily root /bin/job\n"
-    )
-    assert host.privileged == [{"sudo": True, "su": False, "doas": False}]
-    assert host.shells == [CronFile.command("/etc/cron.d/backup")]
-    assert host.shells[0].startswith("sh -c ")
-
-    absent = CannedPrivilegedHost("")
-    assert await CronFile.process(absent, "/etc/cron.d/missing", sudo=True) is None
-    assert absent.shells == [CronFile.command("/etc/cron.d/missing")]
 
 
 async def test_cron_file_entries_reads_through_raw_fact():
@@ -1227,35 +804,6 @@ async def test_cron_file_entries_reads_through_raw_fact():
     assert entries[0]["user"] == "root"
     assert entries[0]["command"] == "/bin/job"
     assert await CronFileEntries.process(SimulatedHost(name="h"), path) == []
-
-
-def test_cron_files_command_self_wraps_with_unambiguous_records():
-    command = CronFiles.COMMAND
-    assert command.startswith("sh -c ")
-    payload = shlex.split(command)[2]
-    assert 'test -f "$f" || continue' in payload
-    assert 'printf "#reemote-cron-files\\000%s\\000" "$f"' in payload
-    assert 'cat -- "$f" || exit $?' in payload
-    assert payload.endswith('printf "\\000"; done')
-
-
-def test_cron_files_parses_nul_records_without_trailing_newlines():
-    output = (
-        "#reemote-cron-files\0/etc/cron.d/a\0"
-        "0 2 * * * root /bin/a\n"
-        "#reemote-cron-files /etc/cron.d/not-a-record\0"
-        "#reemote-cron-files\0/etc/cron.d/b\0"
-        "@daily app /bin/b\0"
-        "#reemote-cron-files\0/etc/cron.d/empty\0"
-        "\0"
-    )
-    files = CronFiles.parse(output)
-    assert list(files) == ["/etc/cron.d/a", "/etc/cron.d/b", "/etc/cron.d/empty"]
-    assert len(files["/etc/cron.d/a"]) == 1
-    assert files["/etc/cron.d/a"][0]["command"] == "/bin/a"
-    assert files["/etc/cron.d/b"][0]["special_time"] == "@daily"
-    assert files["/etc/cron.d/empty"] == []
-    assert CronFiles.parse("") == {}
 
 
 async def test_cron_files_projects_only_direct_non_hidden_regular_files():
@@ -1271,22 +819,6 @@ async def test_cron_files_projects_only_direct_non_hidden_regular_files():
     )
     files = await CronFiles.process(host)
     assert list(files) == ["/etc/cron.d/a", "/etc/cron.d/b"]
-    canned = CannedShellHost(
-        "#reemote-cron-files\0/etc/cron.d/a\0"
-        "0 2 * * * root /bin/a\n\0"
-    )
-    assert await CronFiles.process(canned) == {
-        "/etc/cron.d/a": CronFiles.parse(canned._stdout)["/etc/cron.d/a"]
-    }
-    assert canned.shells == [CronFiles.COMMAND]
-
-
-async def test_cron_files_fact_elevates_one_self_wrapped_shell():
-    host = CannedPrivilegedHost("")
-    assert await CronFiles.process(host, sudo=True) == {}
-    assert host.privileged == [{"sudo": True, "su": False, "doas": False}]
-    assert host.shells == [CronFiles.COMMAND]
-    assert host.shells[0].startswith("sh -c ")
 
 
 def test_cron_file_descriptors_render_and_hash():
@@ -1308,7 +840,7 @@ def test_cron_file_descriptors_render_and_hash():
     assert _cron_file_spool_path("/etc/cron.d/other") != _SYSTEM_SPOOL
 
 
-async def test_cron_file_operation_adds_required_user_and_is_idempotent():
+async def test_cron_file_operation_round_trips_through_the_install_seam():
     host = SimulatedHost(name="h")
     request = op(
         crontab.cron_file,
@@ -1321,12 +853,6 @@ async def test_cron_file_operation_adds_required_user_and_is_idempotent():
     )
     ctx, commands = await materialize(host, request)
     assert ctx.changed
-    assert commands == [
-        CronFileUploadCommand(
-            content="0 2 * * * root /bin/job\n", dest=_SYSTEM_SPOOL
-        ),
-        CronFileInstallCommand(spool=_SYSTEM_SPOOL, dest="/etc/cron.d/backup"),
-    ]
     for command in commands:
         await send_command(host, command, sudo=True)
     assert host.remote_files["/etc/cron.d/backup"] == b"0 2 * * * root /bin/job\n"
@@ -1357,31 +883,7 @@ async def test_cron_file_install_repairs_existing_ownership():
     assert host.file_stats[path]["mode"] == 644
 
 
-async def test_cron_file_operation_updates_user_schedule_and_command():
-    path = "/etc/cron.d/backup"
-    host = SimulatedHost(
-        name="h",
-        remote_files={path: b"# reemote-name=backup\n0 2 * * * root /bin/old\n"},
-    )
-    ctx, commands = await materialize(
-        host,
-        op(
-            crontab.cron_file,
-            path=path,
-            command="/bin/new",
-            user="app",
-            cron_name="backup",
-            minute=30,
-            hour=3,
-        ),
-    )
-    assert ctx.changed
-    assert commands[0].content == (
-        "# reemote-name=backup\n30 3 * * * app /bin/new\n"
-    )
-
-
-async def test_cron_file_operation_removes_last_entry_and_file():
+async def test_cron_file_remove_round_trips_through_the_seam():
     path = "/etc/cron.d/backup"
     host = SimulatedHost(
         name="h", remote_files={path: b"0 2 * * * root /bin/job\n"}
@@ -1396,23 +898,12 @@ async def test_cron_file_operation_removes_last_entry_and_file():
     )
     ctx, commands = await materialize(host, request)
     assert ctx.changed
-    assert commands == [CronFileRemoveCommand(path=path)]
     await send_command(host, commands[0], sudo=True)
     assert path not in host.remote_files
     assert path not in host.existing_files
     ctx, commands = await materialize(host, request)
     assert not ctx.changed
     assert commands == []
-
-
-async def test_cron_file_operation_validates_required_user():
-    host = SimulatedHost(name="h")
-    for user in ("", "root user", "root\n"):
-        with pytest.raises(ValueError, match="one non-empty token"):
-            await materialize(
-                host,
-                op(crontab.cron_file, path="backup", command="/bin/job", user=user),
-            )
 
 
 def schedule_system_backup(host: Host) -> Generator[OperationRequest]:

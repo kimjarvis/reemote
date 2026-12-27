@@ -1,0 +1,10 @@
+args:
+- this_is_a_command
+kwargs:
+  minute: 5
+  hour: 1
+  day_of_week: 0
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: "05 1 * * 0 this_is_a_command\n"
+commands: []
+reason: crontab entry this_is_a_command already up to date

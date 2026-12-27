@@ -1,0 +1,13 @@
+args:
+- /bin/new
+kwargs:
+  cron_name: backup_etc
+  special_time: "@daily"
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: "# reemote-name=backup_etc\n0 1 * * 0 /bin/tar cf /tmp/etc.tar /etc\n* * * * * other\n"
+commands:
+- command_type: CrontabUploadCommand
+  content: "# reemote-name=backup_etc\n@daily /bin/new\n* * * * * other\n"
+  dest: /tmp/reemote-crontab-7e70024fc07a7e84/crontab
+- sh -c 'crontab /tmp/reemote-crontab-7e70024fc07a7e84/crontab && rm -rf /tmp/reemote-crontab-7e70024fc07a7e84'
+reason: crontab entry /bin/new schedule differs, will update

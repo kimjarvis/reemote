@@ -1,0 +1,5 @@
+arg:
+  doas: true
+command: doas -n crontab -l 2>/dev/null || true
+output: "@daily root_cmd\n"
+fact: "@daily root_cmd\n"

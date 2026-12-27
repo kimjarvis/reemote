@@ -1,0 +1,3 @@
+command: sh -c 'for f in /etc/cron.d/*; do test -f "$f" || continue; printf "#reemote-cron-files\000%s\000" "$f"; cat -- "$f" || exit $?; printf "\000"; done'
+output: "#reemote-other\0/etc/cron.d/a\0@daily root /bin/a\0"
+fact: {}

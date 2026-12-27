@@ -1,0 +1,6 @@
+arg:
+  sudo: true
+  su: true
+command: sudo su -c 'crontab -l 2>/dev/null || true'
+output: "0 0 * * * root_cmd\n"
+fact: "0 0 * * * root_cmd\n"

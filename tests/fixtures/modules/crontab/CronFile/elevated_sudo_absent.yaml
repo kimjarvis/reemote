@@ -1,0 +1,6 @@
+arg:
+  path: /etc/cron.d/backup
+  sudo: true
+command: sudo sh -c 'test -e /etc/cron.d/backup || exit 0; printf "#reemote-cron-file\n"; cat -- /etc/cron.d/backup'
+output: ''
+fact: null

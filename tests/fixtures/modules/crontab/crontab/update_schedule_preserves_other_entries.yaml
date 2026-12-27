@@ -1,0 +1,12 @@
+args:
+- this_is_a_command
+kwargs:
+  minute: "*/5"
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: "0 1 * * 0 apt update\n* * * * * this_is_a_command\n"
+commands:
+- command_type: CrontabUploadCommand
+  content: "0 1 * * 0 apt update\n*/5 * * * * this_is_a_command\n"
+  dest: /tmp/reemote-crontab-181cfbaa836ee021/crontab
+- sh -c 'crontab /tmp/reemote-crontab-181cfbaa836ee021/crontab && rm -rf /tmp/reemote-crontab-181cfbaa836ee021'
+reason: crontab entry this_is_a_command schedule differs, will update

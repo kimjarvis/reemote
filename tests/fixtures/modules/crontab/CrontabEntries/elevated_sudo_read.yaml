@@ -1,0 +1,14 @@
+arg:
+  sudo: true
+command: sudo crontab -l 2>/dev/null || true
+output: "* * * * * root cmd\n"
+fact:
+- command: root cmd
+  env: ''
+  minute: "*"
+  hour: "*"
+  day_of_month: "*"
+  month: "*"
+  day_of_week: "*"
+  special_time: ''
+  comments: []

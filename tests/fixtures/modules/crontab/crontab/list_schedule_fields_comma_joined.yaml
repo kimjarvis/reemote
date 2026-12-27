@@ -1,0 +1,15 @@
+args:
+- cmd
+kwargs:
+  hour:
+  - 8
+  - 12
+  - 18
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: ''
+commands:
+- command_type: CrontabUploadCommand
+  content: "* 8,12,18 * * * cmd\n"
+  dest: /tmp/reemote-crontab-8b4ca18dd02d4c11/crontab
+- sh -c 'crontab /tmp/reemote-crontab-8b4ca18dd02d4c11/crontab && rm -rf /tmp/reemote-crontab-8b4ca18dd02d4c11'
+reason: crontab entry cmd absent, will add

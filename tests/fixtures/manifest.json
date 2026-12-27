@@ -73,8 +73,24 @@
       "note": "Native reemote-only fact leaf: config.toml/legacy config file chain command, TOML parse, explicit cargo_home quoting, empty/malformed -> {}."
     },
     "crontab.Crontab": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream crontab.Crontab raw cases to reemote raw `crontab -l` text fact including privilege-flag command variants; structured output moved to crontab.CrontabEntries."
+    },
+    "crontab.CrontabEntries": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: structured CrontabEntries TypedDict parsing migrated from upstream crontab.Crontab fixtures (dropped user kwarg; user quotes-injection case omitted)."
+    },
+    "crontab.CronFile": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: CronFile raw content fact with absent/empty/present marker, quoting and sudo read."
+    },
+    "crontab.CronFileEntries": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: CronFileEntries structured parse with required user column."
+    },
+    "crontab.CronFiles": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: CronFiles NUL-framed /etc/cron.d loop command and parsing."
     },
     "deb.DebPackage": {
       "status": "disabled",
@@ -916,8 +932,16 @@
       "note": "Native reemote-only op leaf: path cargo clean direction (trailing slash stripped in shell, raw path in reason), guarded registry/git cache removal, cargo_home scoping, no-op and sudo path elevation."
     },
     "crontab.crontab": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "interpolate_variables",
+        "user"
+      ],
+      "note": "Rewritten to spool-and-install CrontabUploadCommand + CrontabInstallCommand; pyinfra user and interpolate_variables kwargs are deliberately dropped (tested via allowed_dropped_kwargs)."
+    },
+    "crontab.cron_file": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: relative path resolution under /etc/cron.d, spool+install/remove descriptors, required user validation and elevation."
     },
     "dnf.key": {
       "status": "disabled",

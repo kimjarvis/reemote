@@ -1,0 +1,39 @@
+command: crontab -l 2>/dev/null || true
+output: "MAILTO = me@example.com\ncron_tz = Europe/Amsterdam\nSHELL=/bin/bash\n0 * * * * echo hi\n"
+fact:
+- command: ''
+  env: MAILTO = me@example.com
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: ''
+  comments: []
+- command: ''
+  env: cron_tz = Europe/Amsterdam
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: ''
+  comments: []
+- command: ''
+  env: SHELL=/bin/bash
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: ''
+  comments: []
+- command: echo hi
+  env: ''
+  minute: 0
+  hour: "*"
+  day_of_month: "*"
+  month: "*"
+  day_of_week: "*"
+  special_time: ''
+  comments: []

@@ -1,17 +1,13 @@
-# https://github.com/pyinfra-dev/pyinfra/issues/2026
 args:
-  - borg prune --glob-archives daily-* --keep-last 6
+- borg prune --glob-archives daily-* --keep-last 6
 kwargs:
   cron_name: backup
   special_time: "@daily"
 facts:
-  crontab.Crontab:
-    user=None:
-      borg prune --glob-archives weekly-* --keep-last 6:
-        special_time: "@weekly"
-        comments:
-          - "# pyinfra-name=backup"
+  crontab.Crontab doas=False, su=False, sudo=False: "# reemote-name=backup\n@weekly borg prune --glob-archives weekly-* --keep-last 6\n"
 commands:
-  - crontab -l > _tempfile_
-  - sed -i.a-timestamp 's/.*borg prune --glob-archives weekly-\* --keep-last 6.*/@daily borg prune --glob-archives daily-* --keep-last 6/' _tempfile_ && rm -f _tempfile_.a-timestamp
-  - crontab _tempfile_
+- command_type: CrontabUploadCommand
+  content: "# reemote-name=backup\n@daily borg prune --glob-archives daily-* --keep-last 6\n"
+  dest: /tmp/reemote-crontab-bbb43ec84b9e1d86/crontab
+- sh -c 'crontab /tmp/reemote-crontab-bbb43ec84b9e1d86/crontab && rm -rf /tmp/reemote-crontab-bbb43ec84b9e1d86'
+reason: crontab entry borg prune --glob-archives daily-* --keep-last 6 schedule differs, will update

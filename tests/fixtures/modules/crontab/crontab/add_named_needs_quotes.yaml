@@ -1,0 +1,12 @@
+args:
+- backup /etc; rm -rf /
+kwargs:
+  cron_name: evil job; $(whoami)
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: ''
+commands:
+- command_type: CrontabUploadCommand
+  content: "# reemote-name=evil job; $(whoami)\n* * * * * backup /etc; rm -rf /\n"
+  dest: /tmp/reemote-crontab-2a9ce473b20dc381/crontab
+- sh -c 'crontab /tmp/reemote-crontab-2a9ce473b20dc381/crontab && rm -rf /tmp/reemote-crontab-2a9ce473b20dc381'
+reason: crontab entry backup /etc; rm -rf / absent, will add

@@ -1,0 +1,5 @@
+arg:
+  su: true
+command: su -c 'crontab -l 2>/dev/null || true'
+output: "@reboot root_cmd\n"
+fact: "@reboot root_cmd\n"

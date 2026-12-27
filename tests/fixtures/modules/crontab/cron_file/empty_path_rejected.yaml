@@ -1,0 +1,9 @@
+kwargs:
+  path: ''
+  command: /bin/job
+  user: root
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: cron file path must not be empty

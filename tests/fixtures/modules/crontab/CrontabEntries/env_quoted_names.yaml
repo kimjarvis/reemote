@@ -1,0 +1,39 @@
+command: crontab -l 2>/dev/null || true
+output: "\"MY VAR\"=1\n'OTHER'=two\nPLAIN = value\n0 * * * * cmd\n"
+fact:
+- command: ''
+  env: "\"MY VAR\"=1"
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: ''
+  comments: []
+- command: ''
+  env: "'OTHER'=two"
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: ''
+  comments: []
+- command: ''
+  env: PLAIN = value
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: ''
+  comments: []
+- command: cmd
+  env: ''
+  minute: 0
+  hour: "*"
+  day_of_month: "*"
+  month: "*"
+  day_of_week: "*"
+  special_time: ''
+  comments: []

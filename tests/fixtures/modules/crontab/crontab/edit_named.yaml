@@ -1,0 +1,13 @@
+args:
+- command_to_be 'with_a_quoted_argument'
+kwargs:
+  month: 1
+  cron_name: name of cron
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: "# reemote-name=name of cron\n* * * * * command_to_change\n"
+commands:
+- command_type: CrontabUploadCommand
+  content: "# reemote-name=name of cron\n* * * 1 * command_to_be 'with_a_quoted_argument'\n"
+  dest: /tmp/reemote-crontab-60cf8a0bc30d02c3/crontab
+- sh -c 'crontab /tmp/reemote-crontab-60cf8a0bc30d02c3/crontab && rm -rf /tmp/reemote-crontab-60cf8a0bc30d02c3'
+reason: crontab entry command_to_be 'with_a_quoted_argument' schedule differs, will update

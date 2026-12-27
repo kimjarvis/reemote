@@ -1,0 +1,9 @@
+kwargs:
+  path: backup
+  command: /bin/job
+  user: root
+  present: false
+facts:
+  crontab.CronFile doas=False, path=/etc/cron.d/backup, su=False, sudo=False: "MAILTO=root\n0 2 * * * root /bin/other\n"
+commands: []
+reason: cron file entry root /bin/job already absent

@@ -1,17 +1,14 @@
 args:
-  - echo changed
+- echo changed
 kwargs:
   cron_name: backslash
   special_time: "@daily"
   interpolate_variables: true
 facts:
-  crontab.Crontab:
-    user=None:
-      echo foo\bar $HOME `date`:
-        special_time: "@weekly"
-        comments:
-          - "# pyinfra-name=backslash"
+  crontab.Crontab doas=False, su=False, sudo=False: "# reemote-name=backslash\n@weekly echo foo\\bar $HOME `date`\n"
 commands:
-  - 'crontab -l > _tempfile_'
-  - 'sed -i.a-timestamp "s/.*echo foo\\\\bar \$HOME \`date\`.*/@daily echo changed/" _tempfile_ && rm -f _tempfile_.a-timestamp'
-  - 'crontab _tempfile_'
+- command_type: CrontabUploadCommand
+  content: "# reemote-name=backslash\n@daily echo changed\n"
+  dest: /tmp/reemote-crontab-45257ab144a2e413/crontab
+- sh -c 'crontab /tmp/reemote-crontab-45257ab144a2e413/crontab && rm -rf /tmp/reemote-crontab-45257ab144a2e413'
+reason: crontab entry echo changed schedule differs, will update

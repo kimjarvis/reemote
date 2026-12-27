@@ -1,0 +1,16 @@
+arg:
+  path: /etc/cron.d/backup
+command: sh -c 'test -e /etc/cron.d/backup || exit 0; printf "#reemote-cron-file\n"; cat -- /etc/cron.d/backup'
+output: "#reemote-cron-file\n* * * * * /bin/no-user\n@daily /bin/no-user\n# trailing\nMAILTO=root\n"
+fact:
+- command: ''
+  env: MAILTO=root
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: ''
+  user: ''
+  comments:
+  - "# trailing"

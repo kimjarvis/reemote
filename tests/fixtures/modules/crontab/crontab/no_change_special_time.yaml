@@ -1,0 +1,8 @@
+args:
+- this_is_a_command
+kwargs:
+  special_time: "@reboot"
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: "@reboot this_is_a_command\n"
+commands: []
+reason: crontab entry this_is_a_command already up to date

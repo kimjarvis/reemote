@@ -1,0 +1,21 @@
+command: crontab -l 2>/dev/null || true
+output: "* * * * * apt update\n0 0 * * * apt install -fy\n"
+fact:
+- command: apt update
+  env: ''
+  minute: "*"
+  hour: "*"
+  day_of_month: "*"
+  month: "*"
+  day_of_week: "*"
+  special_time: ''
+  comments: []
+- command: apt install -fy
+  env: ''
+  minute: 0
+  hour: 0
+  day_of_month: "*"
+  month: "*"
+  day_of_week: "*"
+  special_time: ''
+  comments: []

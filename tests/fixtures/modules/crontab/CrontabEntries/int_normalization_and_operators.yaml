@@ -1,0 +1,21 @@
+command: crontab -l 2>/dev/null || true
+output: "05 */5 1 JAN fri cmd\n00 07 01 02 03 digits\n"
+fact:
+- command: cmd
+  env: ''
+  minute: 5
+  hour: "*/5"
+  day_of_month: 1
+  month: JAN
+  day_of_week: fri
+  special_time: ''
+  comments: []
+- command: digits
+  env: ''
+  minute: 0
+  hour: 7
+  day_of_month: 1
+  month: 2
+  day_of_week: 3
+  special_time: ''
+  comments: []

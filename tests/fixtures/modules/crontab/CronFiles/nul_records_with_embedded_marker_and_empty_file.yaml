@@ -1,0 +1,26 @@
+command: sh -c 'for f in /etc/cron.d/*; do test -f "$f" || continue; printf "#reemote-cron-files\000%s\000" "$f"; cat -- "$f" || exit $?; printf "\000"; done'
+output: "#reemote-cron-files\0/etc/cron.d/a\00 2 * * * root /bin/a\n#reemote-cron-files /etc/cron.d/not-a-record\0#reemote-cron-files\0/etc/cron.d/b\0@daily app /bin/b\0#reemote-cron-files\0/etc/cron.d/empty\0\0"
+fact:
+  /etc/cron.d/a:
+  - command: /bin/a
+    env: ''
+    minute: 0
+    hour: 2
+    day_of_month: "*"
+    month: "*"
+    day_of_week: "*"
+    special_time: ''
+    user: root
+    comments: []
+  /etc/cron.d/b:
+  - command: /bin/b
+    env: ''
+    minute: ''
+    hour: ''
+    day_of_month: ''
+    month: ''
+    day_of_week: ''
+    special_time: "@daily"
+    user: app
+    comments: []
+  /etc/cron.d/empty: []

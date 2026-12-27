@@ -1,0 +1,39 @@
+command: crontab -l 2>/dev/null || true
+output: "MAILTO=me@example.com\nCRON_TZ=Europe/Amsterdam\n@reboot echo rebooted\n0 0 * * * apt update\n"
+fact:
+- command: ''
+  env: MAILTO=me@example.com
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: ''
+  comments: []
+- command: ''
+  env: CRON_TZ=Europe/Amsterdam
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: ''
+  comments: []
+- command: echo rebooted
+  env: ''
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: "@reboot"
+  comments: []
+- command: apt update
+  env: ''
+  minute: 0
+  hour: 0
+  day_of_month: "*"
+  month: "*"
+  day_of_week: "*"
+  special_time: ''
+  comments: []

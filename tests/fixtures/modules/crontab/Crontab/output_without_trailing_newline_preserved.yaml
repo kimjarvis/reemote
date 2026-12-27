@@ -1,0 +1,5 @@
+command: crontab -l 2>/dev/null || true
+output:
+- a
+- b
+fact: "a\nb"

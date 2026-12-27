@@ -1,0 +1,15 @@
+kwargs:
+  path: backup
+  command: /bin/app
+  user: app
+  special_time: "@weekly"
+  minute: 5
+  hour: 1
+facts:
+  crontab.CronFile doas=False, path=/etc/cron.d/backup, su=False, sudo=False: null
+commands:
+- command_type: CronFileUploadCommand
+  content: "@weekly app /bin/app\n"
+  dest: /tmp/reemote-cron-file-614789aeb7ce3407/cron.d
+- sh -c 'mkdir -p /etc/cron.d && cp -- /tmp/reemote-cron-file-614789aeb7ce3407/cron.d /etc/cron.d/backup && chown root:root /etc/cron.d/backup && chmod 0644 /etc/cron.d/backup && rm -rf /tmp/reemote-cron-file-614789aeb7ce3407'
+reason: cron file entry app /bin/app absent, will add

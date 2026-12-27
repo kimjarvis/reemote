@@ -1,0 +1,5 @@
+arg:
+  sudo: true
+command: sudo sh -c 'for f in /etc/cron.d/*; do test -f "$f" || continue; printf "#reemote-cron-files\000%s\000" "$f"; cat -- "$f" || exit $?; printf "\000"; done'
+output: ''
+fact: {}

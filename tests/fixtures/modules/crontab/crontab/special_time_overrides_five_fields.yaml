@@ -1,0 +1,14 @@
+args:
+- /usr/bin/mkdir /var/run/my_directory
+kwargs:
+  special_time: "@reboot"
+  minute: 5
+  hour: 1
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: ''
+commands:
+- command_type: CrontabUploadCommand
+  content: "@reboot /usr/bin/mkdir /var/run/my_directory\n"
+  dest: /tmp/reemote-crontab-2466482a269c84f9/crontab
+- sh -c 'crontab /tmp/reemote-crontab-2466482a269c84f9/crontab && rm -rf /tmp/reemote-crontab-2466482a269c84f9'
+reason: crontab entry /usr/bin/mkdir /var/run/my_directory absent, will add

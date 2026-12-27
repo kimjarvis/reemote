@@ -1,0 +1,9 @@
+kwargs:
+  path: backup
+  command: /bin/job
+  user: "root\n"
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: system cron user must be one non-empty token

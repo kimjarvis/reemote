@@ -1,19 +1,13 @@
 args:
-  - echo foo\bar $HOME `date`
+- echo foo\bar $HOME `date`
 kwargs:
   present: false
   interpolate_variables: true
 facts:
-  crontab.Crontab:
-    user=None:
-      echo foo\bar $HOME `date`:
-        minute: "*"
-        hour: "*"
-        month: "*"
-        day_of_week: "*"
-        day_of_month: "*"
-        comments: []
+  crontab.Crontab doas=False, su=False, sudo=False: "* * * * * echo foo\\bar $HOME `date`\n"
 commands:
-  - 'crontab -l > _tempfile_'
-  - 'sed -i.a-timestamp "/.*echo foo\\\\bar \$HOME \`date\`.*/d" _tempfile_ && rm -f _tempfile_.a-timestamp'
-  - 'crontab _tempfile_'
+- command_type: CrontabUploadCommand
+  content: ''
+  dest: /tmp/reemote-crontab-c731c0bd44bdcc16/crontab
+- sh -c 'crontab /tmp/reemote-crontab-c731c0bd44bdcc16/crontab && rm -rf /tmp/reemote-crontab-c731c0bd44bdcc16'
+reason: crontab entry echo foo\bar $HOME `date` present, will remove

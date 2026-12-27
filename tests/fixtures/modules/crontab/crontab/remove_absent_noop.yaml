@@ -1,0 +1,8 @@
+args:
+- this_is_a_command
+kwargs:
+  present: false
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: "* * * * * apt update\n"
+commands: []
+reason: crontab entry this_is_a_command already absent

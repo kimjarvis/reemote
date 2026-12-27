@@ -1,0 +1,24 @@
+command: crontab -l 2>/dev/null || true
+output: "\n# note\n\n@daily echo daily\n0 0 * * * apt update\n"
+fact:
+- command: echo daily
+  env: ''
+  minute: ''
+  hour: ''
+  day_of_month: ''
+  month: ''
+  day_of_week: ''
+  special_time: "@daily"
+  comments:
+  - ''
+  - "# note"
+  - ''
+- command: apt update
+  env: ''
+  minute: 0
+  hour: 0
+  day_of_month: "*"
+  month: "*"
+  day_of_week: "*"
+  special_time: ''
+  comments: []

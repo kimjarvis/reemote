@@ -1,0 +1,11 @@
+args:
+- /bin/tar cf /tmp/etc_bup.tar /etc
+kwargs:
+  cron_name: backup_etc
+  day_of_week: 0
+  hour: 1
+  minute: 0
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: "# reemote-name=backup_etc\n0 1 * * 0 /bin/tar cf /tmp/etc_bup.tar /etc\n"
+commands: []
+reason: crontab entry /bin/tar cf /tmp/etc_bup.tar /etc already up to date

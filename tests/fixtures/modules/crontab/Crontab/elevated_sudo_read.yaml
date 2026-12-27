@@ -1,0 +1,5 @@
+arg:
+  sudo: true
+command: sudo crontab -l 2>/dev/null || true
+output: "0 1 * * 0 root_entry\n"
+fact: "0 1 * * 0 root_entry\n"

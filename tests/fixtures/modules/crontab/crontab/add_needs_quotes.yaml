@@ -1,0 +1,10 @@
+args:
+- backup /etc; rm -rf /
+facts:
+  crontab.Crontab doas=False, su=False, sudo=False: ''
+commands:
+- command_type: CrontabUploadCommand
+  content: "* * * * * backup /etc; rm -rf /\n"
+  dest: /tmp/reemote-crontab-847ef25da5f0b8b8/crontab
+- sh -c 'crontab /tmp/reemote-crontab-847ef25da5f0b8b8/crontab && rm -rf /tmp/reemote-crontab-847ef25da5f0b8b8'
+reason: crontab entry backup /etc; rm -rf / absent, will add
