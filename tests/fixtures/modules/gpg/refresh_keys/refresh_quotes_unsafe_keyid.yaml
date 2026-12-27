@@ -1,0 +1,8 @@
+kwargs:
+  keyids:
+  - a b
+  - ABCDEF12
+facts: {}
+commands:
+- gpg --batch --refresh-keys 'a b' ABCDEF12
+reason: refresh GPG keys ['a b', 'ABCDEF12']

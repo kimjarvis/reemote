@@ -1,0 +1,9 @@
+kwargs:
+  src: |
+    bytesio:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN reemote test key material
+    -----END PGP PUBLIC KEY BLOCK-----
+facts: {}
+exception:
+  name: ValueError
+  message: '`dest` must be provided for installation'

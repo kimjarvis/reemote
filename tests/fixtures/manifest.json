@@ -399,20 +399,32 @@
       "note": "Reemote-native fact: guarded 'go version -m <path>'; parse reads header compiler go_version (prefix kept), path/mod rows and both build row forms into GoBuildInfo or null."
     },
     "gpg.GpgKey": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten: key_from_file retyped to list[GpgKeyInfo] with subkey lists; key_from_url dropped (reemote GpgKey.command rejects URL src); added empty-output, shlex-quoting and truncated-record cases."
+    },
+    "gpg.GpgKeyDetails": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream pyinfra counterpart) running 'gpg --list-keys --with-colons -- <keyid>' into GpgKeyMetadata or None; fixtures cover quoting, expires, uids, subkeys and cut-record None branches."
     },
     "gpg.GpgKeyrings": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten: fact retyped to list of {path,format,keys}; commands use the per-file temporary GNUPGHOME sweep; added marker-only, truncated-record and list-vs-string directory cases."
     },
     "gpg.GpgKeys": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten: fact retyped to list[GpgKeyInfo]; keyring command quoting; added pre-pub ignore, last-subkey, empty and incomplete-record cases."
     },
     "gpg.GpgSecretKeys": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten: fact retyped to list[GpgKeyInfo] from sec/ssb records; added keyring quoting, pub-record ignore, incomplete and empty-output cases."
+    },
+    "gpg.GpgTrust": {
+      "status": "enabled",
+      "note": "Reemote-native fact parsing 'gpg --batch --export-ownertrust 2>/dev/null || true' into list[GpgKeyTrust]; fixtures cover numeric-level mapping, unknown numbers and noise lines."
+    },
+    "gpg.GpgVerify": {
+      "status": "enabled",
+      "note": "Reemote-native fact parsing '[GNUPG:]' status lines into GpgVerification; fixtures cover attached/detached quoting, precedence (GOODSIG>BADSIG>NO_PUBKEY>ERRSIG) and error fallback."
     },
     "hardware.BlockDevices": {
       "status": "disabled",
@@ -1262,12 +1274,36 @@
       "note": "Reemote-native operation: GoBuildCommand sh -c chain (mkdir -p, cd, go build) with tags/ldflags quoting; idempotence compares GoVersion against GoBinaryBuildInfo embedded go_version; force skips fact reads."
     },
     "gpg.dearmor": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten: stateless src->dest dearmor command with shlex quoting; upstream custom_mode fixture replaced by custom_dest (mode parameter dropped, fixed 0644)."
+    },
+    "gpg.delete_key": {
+      "status": "enabled",
+      "note": "Reemote-native operation deleting a key from the default keychain; fixtures cover fingerprint resolution/fallback, secret selection, absence no-op, elevation and validation."
+    },
+    "gpg.export_key": {
+      "status": "enabled",
+      "note": "Reemote-native operation exporting a key to a target file; fixtures cover armor/secret variants, quoting, sudo elevation and validation errors."
+    },
+    "gpg.gen_key": {
+      "status": "enabled",
+      "note": "Reemote-native operation generating an unprotected key; fixtures cover default/custom parameters, exact-uid idempotence, elevation and validation."
+    },
+    "gpg.import_key": {
+      "status": "enabled",
+      "note": "Reemote-native operation importing an IO stream into the keychain or explicit dest keyring; fixtures cover default-keychain/dest idempotence, secret keychain selection, quoting, elevation and validation errors."
     },
     "gpg.key": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten: stream-only install spool+install and selective/full removal over GpgKeyrings; upstream keyserver fixtures dropped (moved to gpg.refresh_keys) and custom_mode dropped (fixed 0644 mode); added idempotence, quoting, validation, selective-removal and sibling-keyring scoping cases."
+    },
+    "gpg.refresh_keys": {
+      "status": "enabled",
+      "note": "Reemote-native operation refreshing all or named keys (the keyserver touchpoint dropped from gpg.key); fixtures cover all/string/list/empty keyids, quoting and elevation."
+    },
+    "gpg.trust": {
+      "status": "enabled",
+      "note": "Reemote-native operation setting ownertrust; fixtures cover all five level values, 5/6 ultimate idempotence, rewrite, elevation and validation."
     },
     "iptables.chain": {
       "status": "disabled",

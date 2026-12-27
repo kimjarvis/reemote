@@ -1,0 +1,7 @@
+kwargs:
+  keyid: ABCDEF12
+  dest: ''
+facts: {}
+exception:
+  name: ValueError
+  message: gpg.export_key requires a non-empty dest path on the target host

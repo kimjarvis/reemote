@@ -1,0 +1,3 @@
+command: gpg --list-keys --with-colons
+output: []
+fact: []

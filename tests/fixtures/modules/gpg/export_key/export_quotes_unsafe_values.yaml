@@ -1,0 +1,7 @@
+kwargs:
+  keyid: a b;rm -rf
+  dest: /tmp/my key.gpg
+facts: {}
+commands:
+- sh -c 'mkdir -p /tmp && gpg --batch --yes --export '"'"'a b;rm -rf'"'"' > '"'"'/tmp/my key.gpg'"'"''
+reason: export GPG key a b;rm -rf to /tmp/my key.gpg

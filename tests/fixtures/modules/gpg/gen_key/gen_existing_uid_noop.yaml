@@ -1,0 +1,14 @@
+kwargs:
+  real_name: Vendor Key
+  email: vendor@example.com
+facts:
+  gpg.GpgKeys:
+  - id: ABCDEF1234567890
+    validity: '-'
+    length: 4096
+    subkeys: []
+    fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+    uid_hash: ABC123DEF456
+    uid: Vendor Key <vendor@example.com>
+commands: []
+reason: GPG key for Vendor Key <vendor@example.com> already exists

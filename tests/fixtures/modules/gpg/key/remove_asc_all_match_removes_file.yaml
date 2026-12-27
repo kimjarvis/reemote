@@ -1,0 +1,19 @@
+kwargs:
+  dest: /etc/apt/keyrings/vendor.asc
+  keyid: '0xABCDEF12'
+  present: false
+facts:
+  gpg.GpgKeyrings directories=('/etc/apt/keyrings',):
+  - path: /etc/apt/keyrings/vendor.asc
+    format: asc
+    keys:
+    - id: ABCDEF1234567890
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+      uid_hash: ABC123DEF456
+      uid: Vendor Key <vendor@example.com>
+commands:
+- rm -f /etc/apt/keyrings/vendor.asc
+reason: remove GPG keys ['0xABCDEF12'] from /etc/apt/keyrings/vendor.asc

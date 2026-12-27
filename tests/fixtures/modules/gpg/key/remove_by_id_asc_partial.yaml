@@ -1,0 +1,26 @@
+kwargs:
+  dest: /etc/apt/keyrings/vendor.asc
+  keyid: '0xABCDEF12'
+  present: false
+facts:
+  gpg.GpgKeyrings directories=('/etc/apt/keyrings',):
+  - path: /etc/apt/keyrings/vendor.asc
+    format: asc
+    keys:
+    - id: ABCDEF1234567890
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+      uid_hash: ABC123DEF456
+      uid: Vendor Key <vendor@example.com>
+    - id: '1111222233334444'
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: 1111222233334444AAAA2222BBBB3333CCCC4444
+      uid_hash: HASH2
+      uid: Other Key <other@example.com>
+exception:
+  name: ValueError
+  message: 'Cannot remove individual keys from armored keyring ''/etc/apt/keyrings/vendor.asc'': the file contains other keys and cannot be edited in-place. Remove the file explicitly with present=False and no keyid.'

@@ -1,0 +1,20 @@
+kwargs:
+  dest: /etc/apt/keyrings/custom.gpg
+  keyid: '0xAABBCCDD11223344AABBCCDD112233440011CAFE'
+  present: false
+facts:
+  gpg.GpgKeyrings directories=('/etc/apt/keyrings',):
+  - path: /etc/apt/keyrings/custom.gpg
+    format: gpg
+    keys:
+    - id: 112233440011CAFE
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: AABBCCDD11223344AABBCCDD112233440011CAFE
+      uid_hash: HASH5
+      uid: Custom Key <custom@example.com>
+commands:
+- sh -c 'home=$(mktemp -d) || exit; trap "rm -rf \"$home\"" 0; GNUPGHOME="$home" gpg --batch --yes --no-default-keyring --keyring /etc/apt/keyrings/custom.gpg --delete-keys AABBCCDD11223344AABBCCDD112233440011CAFE'
+- sh -c 'home=$(mktemp -d) || exit; trap "rm -rf \"$home\"" 0; GNUPGHOME="$home" gpg --batch --no-default-keyring --keyring /etc/apt/keyrings/custom.gpg --list-keys 2>/dev/null | grep -q '"'"'^pub'"'"' || rm -f /etc/apt/keyrings/custom.gpg'
+reason: remove GPG keys ['0xAABBCCDD11223344AABBCCDD112233440011CAFE'] from /etc/apt/keyrings/custom.gpg

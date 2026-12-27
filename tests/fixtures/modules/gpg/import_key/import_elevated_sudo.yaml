@@ -1,0 +1,19 @@
+kwargs:
+  src: |
+    bytesio:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN reemote test key material
+    -----END PGP PUBLIC KEY BLOCK-----
+  _sudo: true
+facts: {}
+elevated: true
+commands:
+- command_type: GpgImportUploadCommand
+  src:
+    stream: BytesIO
+    content: |
+      -----BEGIN PGP PUBLIC KEY BLOCK-----
+      mQIN reemote test key material
+      -----END PGP PUBLIC KEY BLOCK-----
+  dest: /tmp/reemote-gpg-import-d60a5e9f424bfe4c/import.gpg
+- sudo sh -c 'gpg --batch --yes --import /tmp/reemote-gpg-import-d60a5e9f424bfe4c/import.gpg && rm -rf /tmp/reemote-gpg-import-d60a5e9f424bfe4c'
+reason: import GPG key from <stream>

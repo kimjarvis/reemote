@@ -1,0 +1,10 @@
+kwargs:
+  dest: /etc/apt/keyrings/test.gpg
+  present: false
+  _sudo: true
+facts:
+  gpg._KeyringFileExists path=/etc/apt/keyrings/test.gpg: true
+elevated: true
+commands:
+- sudo rm -f /etc/apt/keyrings/test.gpg
+reason: remove GPG keyring file /etc/apt/keyrings/test.gpg

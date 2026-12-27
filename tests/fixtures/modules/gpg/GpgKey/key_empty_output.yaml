@@ -1,0 +1,4 @@
+arg: /some/key/file
+command: gpg --with-colons /some/key/file
+output: []
+fact: []

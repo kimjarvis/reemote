@@ -1,0 +1,7 @@
+arg: 3B2CE2047E4DBF5B
+command: gpg --list-keys --with-colons -- 3B2CE2047E4DBF5B 2>/dev/null || true
+output:
+- pub:u:2048:1:3B2CE2047E4DBF5B
+- pub:u:2048:1
+- 'pub:u:2048:1:'
+fact: null

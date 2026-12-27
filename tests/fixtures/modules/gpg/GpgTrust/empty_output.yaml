@@ -1,0 +1,3 @@
+command: gpg --batch --export-ownertrust 2>/dev/null || true
+output: []
+fact: []

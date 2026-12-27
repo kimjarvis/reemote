@@ -1,0 +1,3 @@
+command: gpg --list-secret-keys --with-colons
+output: []
+fact: []

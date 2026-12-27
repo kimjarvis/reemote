@@ -1,0 +1,5 @@
+kwargs: {}
+facts: {}
+commands:
+- gpg --batch --refresh-keys
+reason: refresh all GPG keys

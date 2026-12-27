@@ -1,0 +1,4 @@
+arg: /tmp/some key;rm -rf.gpg
+command: gpg --with-colons '/tmp/some key;rm -rf.gpg'
+output: []
+fact: []

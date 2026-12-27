@@ -1,0 +1,7 @@
+kwargs:
+  fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+  level: always
+facts: {}
+exception:
+  name: ValueError
+  message: Invalid trust level 'always'; expected one of unknown, never, marginal, full, ultimate

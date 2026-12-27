@@ -1,0 +1,6 @@
+arg: /tmp/report.txt.sig
+command: gpg --batch --status-fd 1 --verify /tmp/report.txt.sig 2>/dev/null || true
+output: []
+fact:
+  valid: false
+  status: error

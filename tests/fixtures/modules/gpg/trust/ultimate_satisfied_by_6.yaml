@@ -1,0 +1,10 @@
+kwargs:
+  fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+  level: ultimate
+facts:
+  gpg.GpgTrust:
+  - fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+    ownertrust: 6
+    level: ultimate
+commands: []
+reason: GPG trust for ABCDEF1234567890FEDCBA0987654321ABCDEF12 already ultimate

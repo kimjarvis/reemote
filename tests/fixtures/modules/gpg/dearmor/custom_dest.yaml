@@ -1,0 +1,7 @@
+kwargs:
+  src: /tmp/key.asc
+  dest: /etc/apt/keyrings/key.gpg
+facts: {}
+commands:
+- sh -c 'mkdir -p /etc/apt/keyrings && gpg --batch --yes --dearmor -o /etc/apt/keyrings/key.gpg /tmp/key.asc && chmod 0644 /etc/apt/keyrings/key.gpg'
+reason: dearmor /tmp/key.asc to /etc/apt/keyrings/key.gpg

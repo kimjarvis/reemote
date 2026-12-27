@@ -1,0 +1,7 @@
+kwargs:
+  _sudo: true
+facts: {}
+elevated: true
+commands:
+- sudo gpg --batch --refresh-keys
+reason: refresh all GPG keys

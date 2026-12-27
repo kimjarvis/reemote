@@ -1,0 +1,13 @@
+command: gpg --batch --export-ownertrust 2>/dev/null || true
+output:
+- '# List of assigned trustvalues, created Sat 07 Nov 2026 16:06:29 GMT'
+- '# (Use "gpg --import-ownertrust" to restore them)'
+- 'F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B:6:'
+- '90BF793E5302AE071A0BA68703BBACD22001B8B0:4:'
+fact:
+- fingerprint: F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B
+  ownertrust: 6
+  level: ultimate
+- fingerprint: 90BF793E5302AE071A0BA68703BBACD22001B8B0
+  ownertrust: 4
+  level: full

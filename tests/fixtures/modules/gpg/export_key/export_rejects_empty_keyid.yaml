@@ -1,0 +1,7 @@
+kwargs:
+  keyid: ''
+  dest: /tmp/exported.gpg
+facts: {}
+exception:
+  name: ValueError
+  message: gpg.export_key requires a non-empty keyid

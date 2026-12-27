@@ -1,0 +1,14 @@
+arg: /tmp/report.txt.sig
+command: gpg --batch --status-fd 1 --verify /tmp/report.txt.sig 2>/dev/null || true
+output:
+- '[GNUPG:] NEWSIG probe@example.com'
+- '[GNUPG:] KEY_CONSIDERED F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B 0'
+- '[GNUPG:] SIG_ID Rpi45LYaU15TQjjN024SqVt6Os0 2026-11-07 1794067733'
+- '[GNUPG:] GOODSIG 3B2CE2047E4DBF5B Trust Probe <probe@example.com>'
+- '[GNUPG:] VALIDSIG F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B 2026-11-07 1794067733 0 4 0 1 10 00 F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B'
+- '[GNUPG:] TRUST_ULTIMATE 0 pgp probe@example.com'
+fact:
+  valid: true
+  status: goodsig
+  keyid: 3B2CE2047E4DBF5B
+  signer: Trust Probe <probe@example.com>

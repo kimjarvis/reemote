@@ -1,0 +1,7 @@
+kwargs:
+  src: ''
+  dest: /tmp/test.gpg
+facts: {}
+exception:
+  name: ValueError
+  message: gpg.dearmor requires a non-empty src path on the target host

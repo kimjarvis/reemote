@@ -1,0 +1,14 @@
+kwargs:
+  keyid: '0x34567890'
+facts:
+  gpg.GpgKeys:
+  - id: ABCDEF1234567890
+    validity: '-'
+    length: 4096
+    subkeys: []
+    fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+    uid_hash: ABC123DEF456
+    uid: Vendor Key <vendor@example.com>
+commands:
+- gpg --batch --yes --delete-keys ABCDEF1234567890FEDCBA0987654321ABCDEF12
+reason: delete GPG key 0x34567890

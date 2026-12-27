@@ -1,0 +1,6 @@
+kwargs:
+  src: /tmp/key.asc
+facts: {}
+exception:
+  name: ValueError
+  message: 'gpg.import_key does not support a filename/URL src (reemote takes IO streams, not controller-side file locations); pass the key content as an IO-like object, got: ''/tmp/key.asc'''

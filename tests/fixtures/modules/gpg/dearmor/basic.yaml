@@ -1,0 +1,7 @@
+kwargs:
+  src: /tmp/test.asc
+  dest: /tmp/test.gpg
+facts: {}
+commands:
+- sh -c 'mkdir -p /tmp && gpg --batch --yes --dearmor -o /tmp/test.gpg /tmp/test.asc && chmod 0644 /tmp/test.gpg'
+reason: dearmor /tmp/test.asc to /tmp/test.gpg

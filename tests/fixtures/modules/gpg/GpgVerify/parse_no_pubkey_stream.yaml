@@ -1,0 +1,11 @@
+arg: /tmp/report.txt.sig
+command: gpg --batch --status-fd 1 --verify /tmp/report.txt.sig 2>/dev/null || true
+output:
+- '[GNUPG:] NEWSIG probe@example.com'
+- '[GNUPG:] ERRSIG 3B2CE2047E4DBF5B 1 10 00 1794067733 9 F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B'
+- '[GNUPG:] NO_PUBKEY 3B2CE2047E4DBF5B'
+- '[GNUPG:] FAILURE gpg-exit 33554433'
+fact:
+  valid: false
+  status: no_pubkey
+  keyid: 3B2CE2047E4DBF5B

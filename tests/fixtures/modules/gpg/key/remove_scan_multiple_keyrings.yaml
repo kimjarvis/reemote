@@ -1,0 +1,32 @@
+kwargs:
+  keyid: '0xABCDEF12'
+  present: false
+  working_dirs:
+  - /etc/apt/keyrings
+  - /usr/share/keyrings
+facts:
+  gpg.GpgKeyrings directories=('/etc/apt/keyrings', '/usr/share/keyrings'):
+  - path: /etc/apt/keyrings/vendor.gpg
+    format: gpg
+    keys:
+    - id: ABCDEF1234567890
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+      uid_hash: ABC123DEF456
+      uid: Vendor Key <vendor@example.com>
+  - path: /usr/share/keyrings/other.gpg
+    format: gpg
+    keys:
+    - id: '9999888877776666'
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: '9999888877776666555544443333222211110000'
+      uid_hash: HASH4
+      uid: Other Key <other@example.com>
+commands:
+- sh -c 'home=$(mktemp -d) || exit; trap "rm -rf \"$home\"" 0; GNUPGHOME="$home" gpg --batch --yes --no-default-keyring --keyring /etc/apt/keyrings/vendor.gpg --delete-keys ABCDEF1234567890FEDCBA0987654321ABCDEF12'
+- sh -c 'home=$(mktemp -d) || exit; trap "rm -rf \"$home\"" 0; GNUPGHOME="$home" gpg --batch --no-default-keyring --keyring /etc/apt/keyrings/vendor.gpg --list-keys 2>/dev/null | grep -q '"'"'^pub'"'"' || rm -f /etc/apt/keyrings/vendor.gpg'
+reason: remove GPG keys ['0xABCDEF12'] from /etc/apt/keyrings/vendor.gpg

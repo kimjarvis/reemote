@@ -1,0 +1,30 @@
+kwargs:
+  src: |
+    bytesio:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN reemote test key material
+    -----END PGP PUBLIC KEY BLOCK-----
+  dest: /etc/apt/keyrings/vendor.gpg
+  keyid: DEADBEEF
+facts:
+  gpg.GpgKeyrings directories=('/etc/apt/keyrings',):
+  - path: /etc/apt/keyrings/vendor.gpg
+    format: gpg
+    keys:
+    - id: ABCDEF1234567890
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+      uid_hash: ABC123DEF456
+      uid: Vendor Key <vendor@example.com>
+commands:
+- command_type: GpgImportUploadCommand
+  src:
+    stream: BytesIO
+    content: |
+      -----BEGIN PGP PUBLIC KEY BLOCK-----
+      mQIN reemote test key material
+      -----END PGP PUBLIC KEY BLOCK-----
+  dest: /tmp/reemote-gpg-import-3be8fa55867a5ffc/import.gpg
+- sh -c 'mkdir -p /etc/apt/keyrings && mkdir -p -m 700 /tmp/reemote-gpg-import-3be8fa55867a5ffc/gnupg && GNUPGHOME=/tmp/reemote-gpg-import-3be8fa55867a5ffc/gnupg gpg --batch --yes --no-default-keyring --keyring /etc/apt/keyrings/vendor.gpg --import /tmp/reemote-gpg-import-3be8fa55867a5ffc/import.gpg && chmod 0644 /etc/apt/keyrings/vendor.gpg && rm -rf /tmp/reemote-gpg-import-3be8fa55867a5ffc'
+reason: import GPG key from <stream> into /etc/apt/keyrings/vendor.gpg

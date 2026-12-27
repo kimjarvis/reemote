@@ -1,0 +1,18 @@
+kwargs:
+  src: |
+    bytesio:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN reemote test key material
+    -----END PGP PUBLIC KEY BLOCK-----
+  dest: /etc/apt/keyrings/my key;rm.gpg
+facts: {}
+commands:
+- command_type: GpgImportUploadCommand
+  src:
+    stream: BytesIO
+    content: |
+      -----BEGIN PGP PUBLIC KEY BLOCK-----
+      mQIN reemote test key material
+      -----END PGP PUBLIC KEY BLOCK-----
+  dest: /tmp/reemote-gpg-import-2df6e1b71f861044/import.gpg
+- sh -c 'mkdir -p /etc/apt/keyrings && mkdir -p -m 700 /tmp/reemote-gpg-import-2df6e1b71f861044/gnupg && GNUPGHOME=/tmp/reemote-gpg-import-2df6e1b71f861044/gnupg gpg --batch --yes --no-default-keyring --keyring '"'"'/etc/apt/keyrings/my key;rm.gpg'"'"' --import /tmp/reemote-gpg-import-2df6e1b71f861044/import.gpg && chmod 0644 '"'"'/etc/apt/keyrings/my key;rm.gpg'"'"' && rm -rf /tmp/reemote-gpg-import-2df6e1b71f861044'
+reason: import GPG key from <stream> into /etc/apt/keyrings/my key;rm.gpg

@@ -1,0 +1,7 @@
+kwargs:
+  src: /tmp/test.asc
+  dest: ''
+facts: {}
+exception:
+  name: ValueError
+  message: gpg.dearmor requires a non-empty dest path on the target host

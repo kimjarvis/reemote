@@ -1,0 +1,7 @@
+kwargs:
+  dest: /etc/apt/keyrings/test.gpg
+  present: false
+facts:
+  gpg._KeyringFileExists path=/etc/apt/keyrings/test.gpg: false
+commands: []
+reason: GPG keyring file /etc/apt/keyrings/test.gpg already absent

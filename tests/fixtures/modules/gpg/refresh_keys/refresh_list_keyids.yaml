@@ -1,0 +1,8 @@
+kwargs:
+  keyids:
+  - ABCDEF12
+  - '0x1234ABCD'
+facts: {}
+commands:
+- gpg --batch --refresh-keys ABCDEF12 0x1234ABCD
+reason: refresh GPG keys ['ABCDEF12', '0x1234ABCD']

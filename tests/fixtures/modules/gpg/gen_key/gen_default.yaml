@@ -1,0 +1,8 @@
+kwargs:
+  real_name: Kim Jarvis
+  email: kim@example.com
+facts:
+  gpg.GpgKeys: []
+commands:
+- 'sh -c ''printf ''"''"''%s\n''"''"'' ''"''"''Key-Type: rsa''"''"'' ''"''"''Key-Length: 4096''"''"'' ''"''"''Name-Real: Kim Jarvis''"''"'' ''"''"''Name-Email: kim@example.com''"''"'' ''"''"''Expire-Date: never''"''"'' %no-protection | gpg --batch --gen-key'''
+reason: generate GPG key for Kim Jarvis <kim@example.com>

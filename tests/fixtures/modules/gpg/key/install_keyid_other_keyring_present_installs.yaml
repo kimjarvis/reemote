@@ -1,0 +1,40 @@
+kwargs:
+  src: |
+    bytesio:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN reemote test key material
+    -----END PGP PUBLIC KEY BLOCK-----
+  dest: /etc/apt/keyrings/vendor.gpg
+  keyid: '0xABCDEF12'
+facts:
+  gpg.GpgKeyrings directories=('/etc/apt/keyrings',):
+  - path: /etc/apt/keyrings/sibling.gpg
+    format: gpg
+    keys:
+    - id: ABCDEF1234567890
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+      uid_hash: SIBLINGHASH1
+      uid: Sibling Key <sibling@example.com>
+  - path: /etc/apt/keyrings/vendor.gpg
+    format: gpg
+    keys:
+    - id: DEADBEEF12345678
+      validity: '-'
+      length: 4096
+      subkeys: []
+      fingerprint: DEADBEEF12345678FEDCBA0987654321DEADBEEF
+      uid_hash: OTHERHASH1
+      uid: Other Key <other@example.com>
+commands:
+- command_type: GpgKeyUploadCommand
+  src:
+    stream: BytesIO
+    content: |
+      -----BEGIN PGP PUBLIC KEY BLOCK-----
+      mQIN reemote test key material
+      -----END PGP PUBLIC KEY BLOCK-----
+  dest: /tmp/reemote-gpg-key-3be8fa55867a5ffc/key.gpg
+- sh -c 'mkdir -p /etc/apt/keyrings && if grep -q '"'"'BEGIN PGP PUBLIC KEY BLOCK'"'"' /tmp/reemote-gpg-key-3be8fa55867a5ffc/key.gpg; then gpg --batch --yes --dearmor -o /etc/apt/keyrings/vendor.gpg /tmp/reemote-gpg-key-3be8fa55867a5ffc/key.gpg; else cp /tmp/reemote-gpg-key-3be8fa55867a5ffc/key.gpg /etc/apt/keyrings/vendor.gpg; fi && chmod 0644 /etc/apt/keyrings/vendor.gpg && rm -rf /tmp/reemote-gpg-key-3be8fa55867a5ffc'
+reason: install GPG key from <stream> to /etc/apt/keyrings/vendor.gpg

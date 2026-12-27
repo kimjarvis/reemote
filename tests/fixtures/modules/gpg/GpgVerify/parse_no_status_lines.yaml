@@ -1,0 +1,10 @@
+arg: /tmp/report.txt.sig
+command: gpg --batch --status-fd 1 --verify /tmp/report.txt.sig 2>/dev/null || true
+output:
+- 'gpg: Signature made Sat 07 Nov 2026'
+- 'gpg: no valid OpenPGP data found.'
+- '[GNUPG:] NEWSIG probe@example.com'
+- '[GNUPG:] FAILURE gpg-exit 33554433'
+fact:
+  valid: false
+  status: error

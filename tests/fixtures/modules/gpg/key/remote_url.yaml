@@ -1,0 +1,7 @@
+kwargs:
+  src: https://example.com/key.asc
+  dest: /etc/apt/keyrings/test.gpg
+facts: {}
+exception:
+  name: ValueError
+  message: 'gpg.key does not support a filename/URL src (reemote takes IO streams, not controller-side file locations); pass the key content as an IO-like object, got: ''https://example.com/key.asc'''

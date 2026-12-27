@@ -1,0 +1,15 @@
+kwargs:
+  real_name: Other Name
+  email: vendor@example.com
+facts:
+  gpg.GpgKeys:
+  - id: ABCDEF1234567890
+    validity: '-'
+    length: 4096
+    subkeys: []
+    fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+    uid_hash: ABC123DEF456
+    uid: Vendor Key <vendor@example.com>
+commands:
+- 'sh -c ''printf ''"''"''%s\n''"''"'' ''"''"''Key-Type: rsa''"''"'' ''"''"''Key-Length: 4096''"''"'' ''"''"''Name-Real: Other Name''"''"'' ''"''"''Name-Email: vendor@example.com''"''"'' ''"''"''Expire-Date: never''"''"'' %no-protection | gpg --batch --gen-key'''
+reason: generate GPG key for Other Name <vendor@example.com>

@@ -1,0 +1,8 @@
+kwargs:
+  fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+  level: marginal
+facts:
+  gpg.GpgTrust: []
+commands:
+- sh -c 'printf '"'"'%s:%d:\n'"'"' ABCDEF1234567890FEDCBA0987654321ABCDEF12 3 | gpg --batch --import-ownertrust'
+reason: set GPG trust for ABCDEF1234567890FEDCBA0987654321ABCDEF12 to marginal

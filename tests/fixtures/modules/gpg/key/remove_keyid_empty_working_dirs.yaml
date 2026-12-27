@@ -1,0 +1,8 @@
+kwargs:
+  present: false
+  keyid: '0xABCDEF12'
+  working_dirs: []
+facts: {}
+exception:
+  name: ValueError
+  message: For removal, either `dest` or both `keyid` and `working_dirs` must be provided

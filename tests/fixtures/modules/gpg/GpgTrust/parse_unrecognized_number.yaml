@@ -1,0 +1,7 @@
+command: gpg --batch --export-ownertrust 2>/dev/null || true
+output:
+- '9999999999999999999999999999999999999999:9:'
+fact:
+- fingerprint: '9999999999999999999999999999999999999999'
+  ownertrust: 9
+  level: unknown

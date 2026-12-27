@@ -1,0 +1,12 @@
+arg: /tmp/report.txt.sig
+command: gpg --batch --status-fd 1 --verify /tmp/report.txt.sig 2>/dev/null || true
+output:
+- '[GNUPG:] NEWSIG probe@example.com'
+- '[GNUPG:] KEY_CONSIDERED F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B 0'
+- '[GNUPG:] BADSIG 3B2CE2047E4DBF5B Trust Probe <probe@example.com>'
+- '[GNUPG:] FAILURE gpg-exit 33554433'
+fact:
+  valid: false
+  status: badsig
+  keyid: 3B2CE2047E4DBF5B
+  signer: Trust Probe <probe@example.com>

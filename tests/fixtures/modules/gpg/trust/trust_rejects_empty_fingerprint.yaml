@@ -1,0 +1,7 @@
+kwargs:
+  fingerprint: ''
+  level: full
+facts: {}
+exception:
+  name: ValueError
+  message: gpg.trust requires a non-empty fingerprint

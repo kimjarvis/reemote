@@ -1,0 +1,7 @@
+kwargs:
+  src: /tmp/my key.asc
+  dest: /tmp/out dir/key.gpg
+facts: {}
+commands:
+- sh -c 'mkdir -p '"'"'/tmp/out dir'"'"' && gpg --batch --yes --dearmor -o '"'"'/tmp/out dir/key.gpg'"'"' '"'"'/tmp/my key.asc'"'"' && chmod 0644 '"'"'/tmp/out dir/key.gpg'"'"''
+reason: dearmor /tmp/my key.asc to /tmp/out dir/key.gpg

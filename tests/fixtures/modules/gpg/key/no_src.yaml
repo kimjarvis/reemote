@@ -1,0 +1,6 @@
+kwargs:
+  dest: /etc/apt/keyrings/test.gpg
+facts: {}
+exception:
+  name: ValueError
+  message: '`src` must be provided for installation'

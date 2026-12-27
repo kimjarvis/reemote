@@ -1,0 +1,16 @@
+kwargs:
+  keyid: '0xABCDEF12'
+  _sudo: true
+facts:
+  gpg.GpgKeys:
+  - id: ABCDEF1234567890
+    validity: '-'
+    length: 4096
+    subkeys: []
+    fingerprint: ABCDEF1234567890FEDCBA0987654321ABCDEF12
+    uid_hash: ABC123DEF456
+    uid: Vendor Key <vendor@example.com>
+elevated: true
+commands:
+- sudo gpg --batch --yes --delete-keys ABCDEF1234567890FEDCBA0987654321ABCDEF12
+reason: delete GPG key 0xABCDEF12

@@ -1,0 +1,19 @@
+arg: 3B2CE2047E4DBF5B
+command: gpg --list-keys --with-colons -- 3B2CE2047E4DBF5B 2>/dev/null || true
+output:
+- 'pub:u:2048:1:3B2CE2047E4DBF5B:1794067588:::u:::escarESCA::::::23::0:'
+- 'fpr:::::::::F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B:'
+- 'uid:u::::1794067588::HASH1::Trust Probe <probe@example.com>::::::::::0:'
+- 'uid:u::::1794067588::HASH2::Second UID <second@example.com>::::::::::0:'
+fact:
+  id: 3B2CE2047E4DBF5B
+  fingerprint: F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B
+  validity: u
+  length: 2048
+  algo: '1'
+  created: '1794067588'
+  capabilities: escarESCA
+  uids:
+  - Trust Probe <probe@example.com>
+  - Second UID <second@example.com>
+  subkeys: []

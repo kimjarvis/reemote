@@ -1,0 +1,11 @@
+kwargs:
+  real_name: A B'c
+  email: e(x)@x.com
+  algo: eddsa
+  length: 2048
+  expire: 2y
+facts:
+  gpg.GpgKeys: []
+commands:
+- 'sh -c ''printf ''"''"''%s\n''"''"'' ''"''"''Key-Type: eddsa''"''"'' ''"''"''Key-Length: 2048''"''"'' ''"''"''Name-Real: A B''"''"''"''"''"''"''"''"''c''"''"'' ''"''"''Name-Email: e(x)@x.com''"''"'' ''"''"''Expire-Date: 2y''"''"'' %no-protection | gpg --batch --gen-key'''
+reason: generate GPG key for A B'c <e(x)@x.com>

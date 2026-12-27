@@ -1,0 +1,8 @@
+kwargs:
+  keyid: ABCDEF12
+  dest: /tmp/exported.gpg
+  armor: true
+facts: {}
+commands:
+- sh -c 'mkdir -p /tmp && gpg --batch --yes --armor --export ABCDEF12 > /tmp/exported.gpg'
+reason: export GPG key ABCDEF12 to /tmp/exported.gpg

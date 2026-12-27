@@ -1,0 +1,6 @@
+kwargs:
+  keyid: ''
+facts: {}
+exception:
+  name: ValueError
+  message: gpg.delete_key requires a non-empty keyid

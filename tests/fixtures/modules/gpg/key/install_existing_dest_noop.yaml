@@ -1,0 +1,10 @@
+kwargs:
+  src: |
+    bytesio:-----BEGIN PGP PUBLIC KEY BLOCK-----
+    mQIN reemote test key material
+    -----END PGP PUBLIC KEY BLOCK-----
+  dest: /etc/apt/keyrings/test.gpg
+facts:
+  gpg._KeyringFileExists path=/etc/apt/keyrings/test.gpg: true
+commands: []
+reason: GPG keyring /etc/apt/keyrings/test.gpg already exists

@@ -1,0 +1,7 @@
+kwargs:
+  real_name: Kim Jarvis
+  email: ''
+facts: {}
+exception:
+  name: ValueError
+  message: gpg.gen_key requires a non-empty email

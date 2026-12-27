@@ -1,0 +1,6 @@
+kwargs:
+  present: false
+facts: {}
+exception:
+  name: ValueError
+  message: For removal, either `dest` or both `keyid` and `working_dirs` must be provided

@@ -1,0 +1,4 @@
+arg: DEADBEEFDEADBEEF
+command: gpg --list-keys --with-colons -- DEADBEEFDEADBEEF 2>/dev/null || true
+output: []
+fact: null

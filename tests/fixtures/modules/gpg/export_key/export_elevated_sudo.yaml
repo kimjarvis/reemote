@@ -1,0 +1,9 @@
+kwargs:
+  keyid: ABCDEF12
+  dest: /tmp/exported.gpg
+  _sudo: true
+facts: {}
+elevated: true
+commands:
+- sudo sh -c 'mkdir -p /tmp && gpg --batch --yes --export ABCDEF12 > /tmp/exported.gpg'
+reason: export GPG key ABCDEF12 to /tmp/exported.gpg

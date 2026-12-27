@@ -1,0 +1,7 @@
+arg: 3B2CE2047E4DBF5B
+command: gpg --list-keys --with-colons -- 3B2CE2047E4DBF5B 2>/dev/null || true
+output:
+- 'pub:u:2048:1:3B2CE2047E4DBF5B:1794067588:::u::'
+- 'fpr:::::::::F8FCE1E7C282D5025B12B05E3B2CE2047E4DBF5B:'
+- 'uid:u::::1794067588::183CA80A66A0635E594A2FC1872FF5A6D76F3CCE::Trust Probe <probe@example.com>::::::::::0:'
+fact: null
