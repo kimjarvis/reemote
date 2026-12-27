@@ -1,0 +1,35 @@
+description: >-
+  apk.repository with present=false removes an untagged bare repository URL
+  from /etc/apk/repositories and converges on pass 2.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/repository/remove_absent_repo_noop.yaml
+args: []
+kwargs:
+  src: https://example.invalid/alpine/community
+  present: false
+doas: true
+timeout: 300
+setup:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: https://example.invalid/alpine/community
+      present: true
+expect:
+  changed: true
+  shell:
+    - cmd: "grep -q '^https://example.invalid/alpine/community$' /etc/apk/repositories"
+      exit_status: 1
+idempotence: true
+teardown:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: https://example.invalid/alpine/community
+      present: false
+notes: >-
+  Setup adds the untagged line; the scenario removes it and the grep oracle
+  exits 1 to prove it is gone.

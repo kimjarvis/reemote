@@ -1,0 +1,21 @@
+description: >-
+  apk.virtual with packages=None reports no packages requested and sends no
+  commands, even when the tag is absent from /etc/apk/world.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/virtual/empty_members_noop.yaml
+args: []
+kwargs:
+  tag: reemote-live-empty-vg
+  packages: null
+  present: true
+doas: true
+timeout: 300
+expect:
+  changed: false
+  reason: no packages requested for virtual package reemote-live-empty-vg
+expect_no_commands: true
+notes: >-
+  packages=None from the example (the offline fixture used []); the operation
+  reports no packages requested without yielding a command, so no setup or
+  teardown is needed.

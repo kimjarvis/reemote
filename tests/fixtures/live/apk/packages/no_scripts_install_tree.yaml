@@ -1,0 +1,39 @@
+description: >-
+  apk.packages installs tree with no_scripts=true (rendering apk add
+  --no-scripts tree), then converges on pass 2.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/packages/no_scripts_install.yaml
+args: []
+kwargs:
+  packages:
+  - tree
+  no_scripts: true
+requires_egress: true
+doas: true
+timeout: 300
+setup:
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs:
+      packages:
+      - tree
+      present: false
+expect:
+  changed: true
+  shell:
+    - cmd: apk info -e tree
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs:
+      packages:
+      - tree
+      present: false
+notes: >-
+  no_scripts: true borrowed from the offline fixture; package name nginx ->
+  tree. Teardown removes tree.

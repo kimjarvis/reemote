@@ -1,0 +1,14 @@
+description: >-
+  ApkRepositoriesFile returns None for an absent path rather than an empty
+  string, keeping a missing file distinguishable from an existing empty one.
+tier: isolated
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/ApkRepositoriesFile/missing_file_is_none.yaml
+arg:
+  path: /etc/apk/repositories.reemote-live-absent
+expect:
+  fact: null
+  allow_none: true
+  shell:
+    - cmd: test ! -e /etc/apk/repositories.reemote-live-absent
+      exit_status: 0

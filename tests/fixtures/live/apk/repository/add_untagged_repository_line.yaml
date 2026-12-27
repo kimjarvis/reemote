@@ -1,0 +1,41 @@
+description: >-
+  apk.repository adds an untagged bare repository URL to /etc/apk/repositories
+  via the spool-and-install path, reports the parsed entry with an empty tag,
+  and converges on pass 2.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/repository/add_repo_to_missing_file.yaml
+args: []
+kwargs:
+  src: https://example.invalid/alpine/community
+  present: true
+doas: true
+timeout: 300
+setup:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: https://example.invalid/alpine/community
+      present: false
+expect:
+  changed: true
+  facts:
+    - fact: apk.ApkRepositories
+      contains:
+        - url: https://example.invalid/alpine/community
+          tag: ""
+  shell:
+    - cmd: "grep -q '^https://example.invalid/alpine/community$' /etc/apk/repositories"
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: https://example.invalid/alpine/community
+      present: false
+notes: >-
+  Untagged bare URL pointed at an invalid host so nothing ever fetches it;
+  setup/teardown remove the line.

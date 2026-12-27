@@ -1,0 +1,44 @@
+description: >-
+  apk.packages with latest=true upgrades an installed unpinned package via
+  apk upgrade --no-cache --no-scripts tree. The latest path is blind (it
+  re-runs on every pass), so pass-2 idempotence is intentionally not enforced.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/packages/latest_with_both_modifiers.yaml
+args: []
+kwargs:
+  packages:
+  - tree
+  latest: true
+  no_cache: true
+  no_scripts: true
+requires_egress: true
+doas: true
+timeout: 300
+setup:
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs:
+      packages:
+      - tree
+expect:
+  changed: true
+  reason: 1 package(s) to upgrade
+  shell:
+    - cmd: apk info -e tree
+      exit_status: 0
+idempotence: false
+teardown:
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs:
+      packages:
+      - tree
+      present: false
+notes: >-
+  latest plus both modifiers borrowed from the offline fixture (nginx -> tree).
+  The latest path upgrades already-installed unpinned names without checking
+  whether an upgrade exists, so it always reports changed=True and re-runs on
+  pass 2; idempotence is therefore false rather than a failure.
