@@ -1,0 +1,7 @@
+command: gem list --local
+output:
+- 'stringio (default: 3.0.1)'
+- stringio (3.0.1)
+fact:
+- name: stringio
+  version: 3.0.1

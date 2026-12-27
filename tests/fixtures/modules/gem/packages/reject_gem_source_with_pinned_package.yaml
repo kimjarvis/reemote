@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - rails=8.0.0
+  gem_source: /tmp/rails.gem
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: gem_source requires exactly one bare gem name and latest=False

@@ -1,0 +1,17 @@
+kwargs:
+  packages:
+  - paint
+  latest: true
+  user_install: true
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=True:
+    - name: paint
+      version: 2.3.0
+  gem.GemRemoteVersions:
+    gem_bin=gem, gem_home=None, gem_path=None, name=paint, norc=True, pre_release=False, repository=None:
+    - name: paint
+      version: 2.4.0
+commands:
+- gem install --norc --user-install --no-document paint:2.4.0
+reason: 1 package(s) to upgrade

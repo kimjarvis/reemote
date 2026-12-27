@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - rails;touch /tmp/pwned
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=False: []
+commands:
+- gem install --norc --no-user-install --no-document 'rails;touch /tmp/pwned'
+reason: 1 package(s) to install

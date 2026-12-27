@@ -1,0 +1,8 @@
+kwargs:
+  packages:
+  - rails
+  gem_source: /tmp/rails.gem
+facts: {}
+commands:
+- gem install --norc --no-user-install --no-document /tmp/rails.gem
+reason: install rails from local gem source

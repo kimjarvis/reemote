@@ -1,0 +1,9 @@
+command: gem list --local
+output:
+- 'rake (13.2.1, default: 13.1.0)'
+fact:
+- name: rake
+  version: 13.1.0
+  default: true
+- name: rake
+  version: 13.2.1

@@ -1,0 +1,4 @@
+command: gem list --local
+output:
+- '*** LOCAL GEMS ***'
+fact: []

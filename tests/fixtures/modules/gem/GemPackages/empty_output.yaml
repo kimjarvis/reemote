@@ -1,0 +1,3 @@
+command: gem list --local
+output: []
+fact: []

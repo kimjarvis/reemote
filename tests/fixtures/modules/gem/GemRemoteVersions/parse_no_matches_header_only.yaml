@@ -1,0 +1,6 @@
+arg:
+  name: rails
+command: gem list --remote --all --exact rails --norc
+output:
+- '*** REMOTE GEMS ***'
+fact: []

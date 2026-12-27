@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - rspec
+  bindir: /usr/local/bin
+  gem_home: /opt/gems
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=/opt/gems, gem_path=None, user_install=False: []
+commands:
+- GEM_HOME=/opt/gems gem install --norc --no-user-install --bindir /usr/local/bin --no-document rspec
+reason: 1 package(s) to install

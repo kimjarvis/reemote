@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - rails
+  gem_home: /opt/gems
+  gem_path: /usr/share
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=/opt/gems, gem_path=/usr/share, user_install=False: []
+commands:
+- GEM_HOME=/opt/gems GEM_PATH=/usr/share gem install --norc --no-user-install --no-document rails
+reason: 1 package(s) to install

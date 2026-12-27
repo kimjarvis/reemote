@@ -1,0 +1,6 @@
+arg:
+  gem_bin: /opt/bin/gem; x
+command: GEM_HOME_DIR="$('/opt/bin/gem; x' env | sed -n 's/.*--install-dir=\([^[:space:]"]*\).*/\1/p; s/.*--install-dir \([^[:space:]"]*\).*/\1/p')"; [ -z "$GEM_HOME_DIR" ] && GEM_HOME_DIR="$('/opt/bin/gem; x' env home)"; printf '%s\n' "$GEM_HOME_DIR"
+output:
+- /usr/local/share/gems
+fact: /usr/local/share/gems

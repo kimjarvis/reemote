@@ -1,0 +1,11 @@
+arg:
+  name: nokogiri
+  pre_release: true
+command: gem list --remote --all --exact nokogiri --norc --prerelease
+output:
+- nokogiri (1.16.5.pre1, 1.16.4 x86_64-linux)
+fact:
+- name: nokogiri
+  version: 1.16.5.pre1
+- name: nokogiri
+  version: 1.16.4

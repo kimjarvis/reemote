@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - rails
+  user_install: true
+  override_platform_install_dir: true
+  gem_source: /tmp/rails.gem
+facts:
+  gem.GemUserInstallDir:
+    gem_bin=gem: /custom/gems
+commands:
+- gem install --norc --no-user-install --install-dir /custom/gems --bindir /custom/gems/bin --no-document /tmp/rails.gem
+reason: install rails from local gem source

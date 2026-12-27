@@ -1,0 +1,13 @@
+kwargs:
+  packages:
+  - rails
+  user_install: true
+  override_platform_install_dir: true
+facts:
+  gem.GemUserInstallDir:
+    gem_bin=gem: /custom/gems
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=True: []
+commands:
+- gem install --norc --no-user-install --install-dir /custom/gems --bindir /custom/gems/bin --no-document rails
+reason: 1 package(s) to install

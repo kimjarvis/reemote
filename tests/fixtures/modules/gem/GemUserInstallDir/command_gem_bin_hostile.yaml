@@ -1,0 +1,6 @@
+arg:
+  gem_bin: /opt/bin/gem; x
+command: GEM_USER_DIR="$('/opt/bin/gem; x' env user_gemhome 2>/dev/null)"; [ -z "$GEM_USER_DIR" ] && GEM_USER_DIR="$('/opt/bin/gem; x' env | sed -n 's/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p')"; printf '%s\n' "$GEM_USER_DIR"
+output:
+- /home/dev/.local/share/gem/ruby
+fact: /home/dev/.local/share/gem/ruby

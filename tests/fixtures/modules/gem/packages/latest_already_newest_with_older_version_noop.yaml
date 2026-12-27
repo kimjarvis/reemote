@@ -1,0 +1,19 @@
+kwargs:
+  packages:
+  - rails
+  latest: true
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=False:
+    - name: rails
+      version: 7.0.0
+    - name: rails
+      version: 8.0.0
+  gem.GemRemoteVersions:
+    gem_bin=gem, gem_home=None, gem_path=None, name=rails, norc=True, pre_release=False, repository=None:
+    - name: rails
+      version: 8.0.0
+    - name: rails
+      version: 7.1.0
+commands: []
+reason: all packages present

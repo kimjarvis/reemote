@@ -1,42 +1,26 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Tests for the gem module: the ``GemPackages`` fact and ``gem.packages``.
+"""Tests for the gem module beyond the YAML fixture corpus.
 
-Covers ``reemote.modules.gem.gem.GemPackages`` -- the installed RubyGems
-packages as ``GemPackageInfo`` entries -- both over the real-transport path (a
-``CannedShellHost`` returning canned ``gem list --local`` output, including the
-shapes a live gem prints that pyinfra's ``[0-9.]+`` regex silently drops: a
-multi-version row, a ``default:`` annotation, a platform tag and a name
-carrying a ``.``) and through the ``SimulatedHost`` seam, plus the
-``user_install``/``gem_home``/``gem_path``/``gem_bin`` arguments threading the
-gem scope and the ``gather_fact`` fan-out. The ``GemHome`` fact and the
-store gate it backs -- removals queue only against what ``gem uninstall`` can
-reach (issue #120), read from the store gem's own default options point at and
-from the identity the request escalates to (issue #132) -- are covered on both
-paths too.
+The fact and operation fixture cases under ``tests/fixtures/modules/gem/`` cover
+``GemPackages``/``GemRemoteVersions``/``GemUserInstallDir``/``GemHome``
+command-and-parse behavior and the ``gem.packages`` install/upgrade/remove
+matrix (pins, glob pins, latest, elevation, scope validation, store gate,
+local gem source and platform override). What remains here is what the fixture
+harness does not model:
 
-The user-scope pin and the home-store resolution are command substitutions, so
-they are additionally executed against a ``gem`` shim placed first on ``PATH``:
-what decides idempotence on a real host is the value the shell resolves, not
-the spelling of the command.
-
-The ``gem.packages`` operation -- a pyinfra port reading ``GemPackages``,
-extended to the surface the Ansible ``gem`` module needs (issue #57) -- is
-exercised over its three command descriptors (``GemInstallCommand`` /
-``GemUpdateCommand`` / ``GemRemoveCommand``), their rendering (``gem install``/
-``gem update``/``gem uninstall`` with the deterministic ``--[no-]user-install``
-scope flag, the non-interactive ``-a``/``--version``/``-x``/``-I`` removal
-flags and the ``GEM_HOME``/``GEM_PATH`` command environment), elevation and
-shell quoting, the version-aware idempotence (exact ``=`` pins translated to
-gem's ``:`` install token and to ``--version`` on removal), the ``latest``
-upgrade path, removal subsumption of a pin by a bare name, the removal
-store gate (an RPM-provided or default gem is skipped with a reason, not
-queued to fail, issue #120), the
-``user_install``/``gem_home`` scope validation, the ``SimulatedHost`` seam
-dispatch (per-scope stores holding a version list per name), and end to end
-through ``run`` / ``run_prepare`` + ``run_apply`` (sudo elevation, per-step
-fresh-cache no-ops, and a dry run).
+- pure private helpers (``_split_version``, ``_gem_package_spec``,
+  ``_gem_split_spec``, ``_gem_env``, ``_scope_key`` and the glob-pin gate);
+- the user-scope pin and home-store chain really resolving, executed against a
+  ``gem`` shim placed first on ``PATH``;
+- ``SimulatedHost`` fact seams, copy semantics and ``send_command`` mutators;
+- real-transport routing/privileged store reads (``_RoutingShellHost``),
+  ``gather_fact`` fan-out and command failure surfacing;
+- structural descriptor rendering (``GemUpdateCommand``, empty token lists) and
+  exports, plus unknown ``**kwargs`` absorption;
+- multi-step end-to-end ``run``/``run_prepare``+``run_apply``/dry-run
+  convergence.
 
 ``asyncio_mode = "auto"`` lets the async tests run without decorators.
 """
@@ -50,7 +34,6 @@ import pytest
 
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
-    command_shell,
     format_log,
     gather_fact,
     run,
@@ -155,60 +138,6 @@ def test_scope_key_names_the_gem_store():
     assert _scope_key(gem_home="/opt/gems") == "gem_home=/opt/gems"
     assert _scope_key(gem_path="/opt/gems") == "gem_path=/opt/gems"
     assert _scope_key(user_install=True, gem_home="/opt") == "gem_home=/opt"
-
-
-# --- Fact: command parity -----------------------------------------------------
-
-
-def test_gem_packages_command_is_the_local_listing():
-    """``gem list --local``, pyinfra's own probe: the locally installed gems,
-    not the remote index."""
-    assert GemPackages.command() == "gem list --local"
-
-
-def test_gem_packages_command_pins_the_user_store():
-    """``gem list`` has no ``--user-install`` flag, so the user scope is
-    addressed by path: the resolved user gem directory pinned into both
-    ``GEM_HOME`` and ``GEM_PATH``, so the listing reads exactly the tree a
-    ``--user-install`` command writes. ``gem env user_gemhome`` is asked first
-    and the ``gem env`` label read is the fallback, because the verb does not
-    exist before RubyGems 3.3."""
-    assert GemPackages.command(user_install=True) == (
-        'GEM_USER_DIR="$(gem env user_gemhome 2>/dev/null)"; '
-        '[ -z "$GEM_USER_DIR" ] && '
-        'GEM_USER_DIR="$(gem env | sed -n '
-        "'s/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p')\"; "
-        "printf '%s\\n' \"$GEM_USER_DIR\"; "
-        'GEM_HOME="$GEM_USER_DIR" GEM_PATH="$GEM_USER_DIR" gem list --local'
-    )
-
-
-def test_gem_packages_command_threads_the_overrides():
-    """An explicit ``GEM_HOME``/``GEM_PATH`` relocates the whole store, user
-    flag or not, and renders as the assignments gem reads."""
-    assert GemPackages.command(gem_home="/opt/gems") == (
-        "GEM_HOME=/opt/gems gem list --local"
-    )
-    assert GemPackages.command(gem_home="/opt/gems", gem_path="/usr/share") == (
-        "GEM_HOME=/opt/gems GEM_PATH=/usr/share gem list --local"
-    )
-
-
-def test_gem_packages_command_threads_the_executable():
-    """Ansible's ``executable``: a relocated gem is named verbatim (and quoted
-    when it carries a metacharacter), so an rbenv/rvm shim is addressable."""
-    assert GemPackages.command(gem_bin="/usr/local/bin/gem") == (
-        "/usr/local/bin/gem list --local"
-    )
-
-
-def test_gem_packages_command_quotes_a_hostile_override():
-    """A path carrying a metacharacter is quoted, so it never reaches the
-    remote shell unescaped."""
-    hostile = "/opt/gems; rm -rf /"
-    assert GemPackages.command(gem_home=hostile) == (
-        f"GEM_HOME={shlex.quote(hostile)} gem list --local"
-    )
 
 
 # --- Fact: the user-store pin really resolves (shell execution) ---------------
@@ -463,88 +392,6 @@ def test_gem_home_pre_fix_verb_chooses_the_wrong_store(tmp_path):
     )
 
 
-# --- Fact: real-transport parsing (live gem shapes) ---------------------------
-
-# A listing as a live gem prints it: the header, a single-version row, a
-# multi-version row, a ``default:`` annotation (kept as the entry's
-# ``default`` flag), a trailing `` default`` and a platform-suffixed version.
-LISTING_OUTPUT = """\
-*** LOCAL GEMS ***
-
-pydash (3.48)
-json (2.6.3, 2.6.1)
-stringio (default: 3.0.1)
-bigdecimal (3.1.4 default)
-nokogiri (1.16.5 x86_64-linux)
-"""
-
-
-async def test_gem_packages_parses_the_listing():
-    """Over the real-transport path every ``name (versions)`` row contributes
-    one entry per version; the header is discarded, versions are sorted, both
-    ``default`` spellings survive as the flag, and the gathered command is
-    the fact's own."""
-    host = CannedShellHost(LISTING_OUTPUT)
-    assert await GemPackages.process(host) == [
-        _entry("bigdecimal", "3.1.4", default=True),
-        _entry("json", "2.6.1"),
-        _entry("json", "2.6.3"),
-        _entry("nokogiri", "1.16.5"),
-        _entry("pydash", "3.48"),
-        _entry("stringio", "3.0.1", default=True),
-    ]
-    assert host.last_shell == GemPackages.command()
-
-
-async def test_gem_packages_parses_pyinfras_fixture():
-    """pyinfra's own fact fixture: ``pydash (3.48)`` reads as the single
-    ``{"pydash": ["3.48"]}`` entry -- reemote reports it as one
-    ``GemPackageInfo``."""
-    assert await GemPackages.process(CannedShellHost("pydash (3.48)\n")) == [
-        _entry("pydash", "3.48")
-    ]
-
-
-async def test_gem_packages_keeps_rows_pyinfras_regex_drops():
-    """Deliberate widening of pyinfra's ``^([a-zA-Z0-9\\-\\+\\_]+)\\s\\(([0-9\\.]+)\\)$``:
-    a name carrying a ``.``, a multi-version row and a prerelease version all
-    survive here, where pyinfra silently discards them."""
-    output = "io-console (0.6.0)\nrails (7.1.0, 7.0.0)\ncandidate (1.1.0.beta4)\n"
-    assert await GemPackages.process(CannedShellHost(output)) == [
-        _entry("candidate", "1.1.0.beta4"),
-        _entry("io-console", "0.6.0"),
-        _entry("rails", "7.0.0"),
-        _entry("rails", "7.1.0"),
-    ]
-
-
-async def test_gem_packages_unparsable_output_reads_empty():
-    """The bare-store answer (only a header) and output with no listing rows at
-    all read as ``[]``, the counterpart of pyinfra's ``default = dict``."""
-    assert await GemPackages.process(CannedShellHost("*** LOCAL GEMS ***\n")) == []
-    assert await GemPackages.process(CannedShellHost("")) == []
-    assert await GemPackages.process(CannedShellHost("gem: not found")) == []
-
-
-def test_gem_packages_default_annotation_survives_parsing():
-    """Issue #120: the annotation is provenance, not noise -- the removal gate
-    needs it to tell a Ruby-shipped gem from an installed one. A pair printed
-    *both* annotated and plainly (reinstalled over) is an ordinary install,
-    whichever row came first: the copy in the writable store IS removable."""
-    assert GemPackages.parse(["stringio (default: 3.0.1)"]) == [
-        _entry("stringio", "3.0.1", default=True)
-    ]
-    assert GemPackages.parse(["bigdecimal (3.1.4 default)"]) == [
-        _entry("bigdecimal", "3.1.4", default=True)
-    ]
-    assert GemPackages.parse(
-        ["stringio (default: 3.0.1)", "stringio (3.0.1)"]
-    ) == [_entry("stringio", "3.0.1")]
-    assert GemPackages.parse(
-        ["rake (13.2.1, default: 13.1.0)"]
-    ) == [_entry("rake", "13.1.0", default=True), _entry("rake", "13.2.1")]
-
-
 # --- Fact: SimulatedHost seam -------------------------------------------------
 
 
@@ -599,16 +446,6 @@ async def test_gem_packages_seam_returns_copies():
     assert await GemPackages.process(host) == [_entry("a", "1"), _entry("b", "2")]
 
 
-async def test_gem_packages_threads_scope_over_the_real_path():
-    """The operation's scope arguments reach the fact's command, so the listing
-    always reports the tree the commands mutate."""
-    host = CannedShellHost("")
-    await GemPackages.process(host, user_install=True)
-    assert host.last_shell == GemPackages.command(user_install=True)
-    await GemPackages.process(host, gem_home="/opt/gems")
-    assert host.last_shell == GemPackages.command(gem_home="/opt/gems")
-
-
 async def test_gather_fact_gem_packages_fans_out():
     """Across a simulated fleet each host answers from its own seam store,
     keyed by host name."""
@@ -621,62 +458,10 @@ async def test_gather_fact_gem_packages_fans_out():
 # --- Operation: command descriptors -------------------------------------------
 
 
-def test_gem_install_command_renders_the_system_scope():
-    """The scope flag is rendered in *both* directions, so the tree written is
-    always the one the fact read -- never gem's own writable-GEM_HOME
-    heuristic."""
-    assert GemInstallCommand(packages=("rails:7.1.0", "rspec")).shell() == (
-        "gem install --norc --no-user-install --no-document rails:7.1.0 rspec"
-    )
-
-
-def test_gem_install_command_renders_the_user_scope():
-    assert GemInstallCommand(packages=("paint",), user_install=True).shell() == (
-        "gem install --norc --user-install --no-document paint"
-    )
-
-
-def test_gem_install_command_threads_bindir_and_env():
-    """Ansible's ``bindir`` and the ``GEM_HOME``/``GEM_PATH`` overrides render
-    immediately before ``gem`` (the assignments) and after the verb (bindir)."""
-    cmd = GemInstallCommand(
-        packages=("rspec",), bindir="/usr/local/bin", gem_home="/opt/gems"
-    )
-    assert cmd.shell() == (
-        "GEM_HOME=/opt/gems gem install --norc --no-user-install "
-        "--bindir /usr/local/bin --no-document rspec"
-    )
-
-
-def test_gem_install_command_quotes_a_hostile_token():
-    """A metacharacter inside a token stays quoted, so it never reaches the
-    remote shell unescaped."""
-    hostile = "rails;touch /tmp/pwned"
-    assert GemInstallCommand(packages=(hostile,)).shell() == (
-        f"gem install --norc --no-user-install --no-document {shlex.quote(hostile)}"
-    )
-
-
 def test_gem_update_command_renders_the_update_verb():
     """pyinfra's ``upgrade_command``: ``gem update``, bare names only."""
     assert GemUpdateCommand(packages=("rails",)).shell() == (
         "gem update --norc --no-user-install --no-document rails"
-    )
-
-
-def test_gem_remove_command_renders_non_interactive_flags():
-    """A deliberate deviation from pyinfra's bare ``gem uninstall <pkg>``,
-    which stops at prompts an unattended deploy cannot answer: an unpinned
-    removal carries ``-a`` (all versions), a pinned one ``--version``, and both
-    carry ``-x`` (drop executables) and ``-I`` (ignore dependents)."""
-    assert GemRemoveCommand(names=("bower",)).shell() == (
-        "gem uninstall --norc --no-user-install -a -x -I bower"
-    )
-    assert GemRemoveCommand(names=("rails",), version="7.1.0").shell() == (
-        "gem uninstall --norc --no-user-install --version 7.1.0 -x -I rails"
-    )
-    assert GemRemoveCommand(names=("paint",), user_install=True).shell() == (
-        "gem uninstall --norc --user-install -a -x -I paint"
     )
 
 
@@ -692,137 +477,7 @@ def test_gem_commands_omit_empty_lists():
     )
 
 
-def test_gem_commands_are_elevated_by_sudo():
-    """Installing into the root-owned system store needs root, so the request's
-    ``sudo=True`` prefixes the rendered shell (the run-as user comes from the
-    inventory ``privilege``, never the operation)."""
-    cmd = GemInstallCommand(packages=("rails",))
-    assert (
-        command_shell(cmd) == "gem install --norc --no-user-install --no-document rails"
-    )
-    assert command_shell(cmd, sudo=True) == (
-        "sudo gem install --norc --no-user-install --no-document rails"
-    )
-    remove = GemRemoveCommand(names=("rails",))
-    assert command_shell(remove, su=True) == f"su -c {shlex.quote(remove.shell())}"
-
-
-# --- Operation: idempotence ---------------------------------------------------
-
-
-async def test_gem_packages_installs_missing_packages():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rspec", "rails"))]
-    assert ctx.changed
-    assert ctx.reason == "2 package(s) to install"
-    assert commands == [GemInstallCommand(packages=("rspec", "rails"))]
-
-
-async def test_gem_packages_no_change_when_present():
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails",))]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"  # recorded even when unchanged
-    assert commands == []
-
-
-async def test_gem_packages_accepts_a_bare_string():
-    """pyinfra accepts ``packages="rails"`` as shorthand for a one-item list."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages="rails")]
-    assert commands == [GemInstallCommand(packages=("rails",))]
-
-
-async def test_gem_packages_none_is_a_noop():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx)]
-    assert not ctx.changed
-    assert ctx.reason == "no packages requested"
-    assert commands == []
-
-
-async def test_gem_packages_installs_only_the_missing_pin():
-    """pyinfra's ``add_packages`` shape: rails is installed at 7.0.0, so the
-    ``rails=7.1.0`` pin is a delta and is fed to gem as ``rails:7.1.0``."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails=7.1.0", "rspec"))]
-    assert ctx.reason == "2 package(s) to install"
-    assert commands == [GemInstallCommand(packages=("rails:7.1.0", "rspec"))]
-
-
-async def test_gem_packages_pin_present_only_on_exact_version():
-    """A *literal* pinned ``<pkg>=<version>`` is present only when that exact
-    version is installed (``ensure_packages``' rule, apt's/apk's/npm's)."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails=7.1.0",))]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-async def test_gem_packages_present_when_any_installed_version_matches():
-    """gem keeps several versions side by side, so a pin is satisfied when the
-    requested version is *one of* the installed ones -- not only the newest."""
-    host = SimulatedHost(
-        name="h", gem_packages={"system": {"rails": ["7.0.0", "7.1.0"]}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails=7.0.0",))]
-    assert not ctx.changed
-    assert commands == []
-
-
 # --- Operation: wildcard version pins (issue #81) --------------------------------
-
-
-async def test_gem_packages_glob_pin_matches_an_installed_version():
-    """Issue #81: ``rails=7.1.*`` is satisfied by an installed ``7.1.0`` -- the
-    gate compares a wildcard pin with ``fnmatch``, so the request converges
-    instead of reinstalling every run."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails=7.1.*",))]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-async def test_gem_packages_glob_pin_installs_when_no_version_matches():
-    """The same request on a gem at another line -- or absent -- is a change;
-    the ``:7.1.*`` token needs no translation beyond gem's ``:`` join (gem
-    resolves the quoted glob itself)."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails=7.1.*",))]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to install"
-    assert commands == [GemInstallCommand(packages=("rails:7.1.*",))]
-    assert (
-        commands[0].shell()
-        == "gem install --norc --no-user-install --no-document 'rails:7.1.*'"
-    )
-
-    absent = SimulatedHost(name="h")
-    ctx2 = OpContext(host=absent, facts=FactCache(absent, phase="prepare"))
-    commands2 = [c async for c in gem.packages(ctx2, packages=("rails=7.1.*",))]
-    assert commands2 == [GemInstallCommand(packages=("rails:7.1.*",))]
-
-
-async def test_gem_packages_literal_pin_stays_exact():
-    """Issue #81 leaves the exact-match path untouched: ``7.1`` carries no glob
-    metacharacter, so it is a literal pin that does not match the installed
-    ``7.1.0`` and installs."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails=7.1",))]
-    assert ctx.changed
-    assert commands == [GemInstallCommand(packages=("rails:7.1",))]
 
 
 def test_gem_version_glob_pin_helpers():
@@ -845,43 +500,6 @@ def test_gem_version_glob_pin_helpers():
     assert _pin_satisfied_by_any("7.1.*", ["7.0.0", "7.1.0"])
     assert not _pin_satisfied_by_any("7.1.*", ["7.0.0", "8.0.0"])
     assert not _pin_satisfied_by_any("7.1.*", [])
-
-
-async def test_gem_packages_removal_matches_a_glob_pin():
-    """The removal gate shares the pin comparison, so ``rails=7.1.*`` removes a
-    gem holding a matching 7.1.x (as its own ``--version`` command) and leaves
-    one at another line alone."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails=7.1.*",), present=False)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to remove"
-    assert commands == [GemRemoveCommand(names=("rails",), version="7.1.*")]
-
-    other = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
-    ctx2 = OpContext(host=other, facts=FactCache(other, phase="prepare"))
-    commands2 = [
-        c async for c in gem.packages(ctx2, packages=("rails=7.1.*",), present=False)
-    ]
-    assert not ctx2.changed
-    assert ctx2.reason == "no packages to remove"
-    assert commands2 == []
-
-
-async def test_gem_packages_latest_skips_a_glob_pinned_name():
-    """A wildcard pin still declares a version, so the gem is *pinned* and never
-    joins the ``latest`` upgrade set -- even though the presence gate now matches
-    its installed 7.1.x."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails=7.1.*",), latest=True)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
 
 
 async def test_gem_install_seam_glob_pin_resolves_a_matching_version():
@@ -940,122 +558,6 @@ async def test_gem_packages_glob_pin_end_to_end_converges():
     assert plans3["h"][0].reason == "all packages present"
 
 
-# --- Operation: latest --------------------------------------------------------
-
-
-async def test_gem_packages_latest_upgrades_installed_unpinned_packages():
-    """``latest`` installs the newest exact remote version: missing gems are
-    installed first, then outdated installed gems, with no ``gem update``."""
-    host = SimulatedHost(
-        name="h",
-        gem_packages={"system": {"rails": ["7.0.0"]}},
-        gem_remote_versions={"rails": ["7.1.0"], "rspec": ["3.13.0"]},
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails", "rspec"), latest=True)
-    ]
-    assert commands == [
-        GemInstallCommand(packages=("rspec:3.13.0",)),
-        GemInstallCommand(packages=("rails:7.1.0",)),
-    ]
-    assert ctx.reason == "1 package(s) to install; 1 package(s) to upgrade"
-
-
-async def test_gem_packages_latest_skips_version_pins():
-    """A pinned ``<pkg>=<version>`` is never an upgrade candidate."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails=7.1.0",), latest=True)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "all packages present"
-    assert commands == []
-
-
-# --- Operation: removal -------------------------------------------------------
-
-
-async def test_gem_packages_removes_an_installed_bare_name():
-    """A bare name removes *all* versions (the ``-a`` flag)."""
-    host = SimulatedHost(
-        name="h", gem_packages={"system": {"rails": ["7.0.0", "7.1.0"]}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails",), present=False)]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to remove"
-    assert commands == [GemRemoveCommand(names=("rails",))]
-    assert (
-        commands[0].shell() == "gem uninstall --norc --no-user-install -a -x -I rails"
-    )
-
-
-async def test_gem_packages_removes_a_matched_pin_as_its_own_command():
-    """A pinned removal is its own command with ``--version``, since
-    ``gem uninstall`` has no ``name:version`` token."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails=7.1.0",), present=False)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "1 package(s) to remove"
-    assert commands == [GemRemoveCommand(names=("rails",), version="7.1.0")]
-
-
-async def test_gem_packages_removal_skips_a_mismatched_pin():
-    """pyinfra's version-aware removal: ``rails=7.1.0`` is *not* removed while
-    only 7.0.0 is installed, because the pin is what the request asked to be
-    absent."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails=7.1.0",), present=False)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "no packages to remove"
-    assert commands == []
-
-
-async def test_gem_packages_removal_of_an_absent_package_is_a_noop():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails",), present=False)]
-    assert not ctx.changed
-    assert ctx.reason == "no packages to remove"
-    assert commands == []
-
-
-async def test_gem_packages_bare_removal_subsumes_a_pin_on_the_same_name():
-    """A bare name removes all versions with ``-a``, so a pin on the same name
-    rides that removal rather than becoming a second ``--version`` command."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in gem.packages(
-            ctx, packages=("rails", "rails=7.1.0"), present=False
-        )
-    ]
-    assert commands == [GemRemoveCommand(names=("rails",))]
-    assert ctx.reason == "1 package(s) to remove"
-
-
-async def test_gem_packages_removal_batches_bare_names():
-    """Several bare names share one ``-a`` removal command, in request order."""
-    host = SimulatedHost(
-        name="h", gem_packages={"system": {"rails": ["7.1.0"], "rspec": ["3.12.0"]}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails", "rspec"), present=False)
-    ]
-    assert commands == [GemRemoveCommand(names=("rails", "rspec"))]
-    assert ctx.reason == "2 package(s) to remove"
-
-
 # --- Operation: removal store gate (issue #120) --------------------------------
 
 
@@ -1074,75 +576,6 @@ class _RoutingShellHost(Host):
             if needle in shell:
                 return SimpleNamespace(exit_status=0, stdout=stdout, stderr="")
         return SimpleNamespace(exit_status=0, stdout="", stderr="")
-
-
-async def test_gem_packages_removal_skips_gems_outside_the_home_store():
-    """The alma10 shape: ``gem list`` sees the RPM-provided bundler through
-    the GEM_PATH, but the home store the uninstaller writes holds only rake.
-    Bundler is skipped with a reason -- the teardown completes instead of
-    dying on ``Gem::InstallError``."""
-    host = SimulatedHost(
-        name="h",
-        gem_home_dir="/usr/local/share/gems",
-        gem_packages={
-            "system": {"bundler": ["2.5.22"], "rake": ["13.2.1"]},
-            "gem_home=/usr/local/share/gems": {"rake": ["13.2.1"]},
-        },
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in gem.packages(
-            ctx, packages=("bundler", "rake"), present=False
-        )
-    ]
-    assert ctx.changed
-    assert commands == [GemRemoveCommand(names=("rake",))]
-    assert ctx.reason == (
-        "1 package(s) to remove; not removable by gem (default or outside "
-        "the writable store): bundler"
-    )
-
-
-async def test_gem_packages_removal_without_a_home_keeps_the_plain_view():
-    """An unseeded ``gem_home_dir`` answers ``None``, so the gate reads the
-    scope listing alone -- every pre-gate removal test keeps this path, and
-    the fact never touches the transport."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"bundler": ["2.5.22"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("bundler",), present=False)]
-    assert ctx.changed
-    assert commands == [GemRemoveCommand(names=("bundler",))]
-    assert ctx.reason == "1 package(s) to remove"
-
-
-async def test_gem_packages_pinned_scopes_are_not_home_gated():
-    """``user_install`` and an explicit ``gem_home``/``gem_path`` request
-    already name the tree the commands mutate -- that's the listing the gate
-    queues from, so the *system* home must not veto removals there."""
-    host = SimulatedHost(
-        name="h",
-        gem_home_dir="/usr/local/share/gems",
-        gem_packages={
-            "user-install": {"bundler": ["2.5.22"]},
-            "gem_home=/opt/gems": {"paint": ["2.3.0"]},
-        },
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in gem.packages(
-            ctx, packages=("bundler",), present=False, user_install=True
-        )
-    ]
-    assert commands == [GemRemoveCommand(names=("bundler",), user_install=True)]
-    commands = [
-        c
-        async for c in gem.packages(
-            ctx, packages=("paint",), present=False, gem_home="/opt/gems"
-        )
-    ]
-    assert commands == [GemRemoveCommand(names=("paint",), gem_home="/opt/gems")]
 
 
 async def test_gem_packages_removal_gate_reads_the_home_store_for_real():
@@ -1249,97 +682,7 @@ async def test_gem_packages_store_gate_end_to_end_converges():
     )
 
 
-# --- Operation: scope ---------------------------------------------------------
-
-
-async def test_gem_packages_user_install_and_overrides_are_exclusive():
-    """``user_install`` and an explicit ``gem_home``/``gem_path`` are two ways
-    of choosing the store, so the combination is refused up front -- both are
-    static request data, so raising here cannot make the two phases disagree."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="one scope choice, not both"):
-        _ = [
-            c
-            async for c in gem.packages(
-                ctx, packages=("rails",), user_install=True, gem_home="/opt/gems"
-            )
-        ]
-    with pytest.raises(ValueError, match="one scope choice, not both"):
-        _ = [
-            c
-            async for c in gem.packages(
-                ctx, packages=("rails",), user_install=True, gem_path="/opt/gems"
-            )
-        ]
-
-
-async def test_gem_packages_user_scope_reads_and_writes_one_tree():
-    """``user_install`` keys the fact read *and* every command with the user
-    scope, so the user tree -- not the system one -- converges."""
-    host = SimulatedHost(name="h", gem_packages={"user-install": {"paint": ["2.3.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in gem.packages(ctx, packages=("paint", "rspec"), user_install=True)
-    ]
-    assert ctx.changed
-    assert commands == [GemInstallCommand(packages=("rspec",), user_install=True)]
-    assert (
-        commands[0].shell() == "gem install --norc --user-install --no-document rspec"
-    )
-
-
-async def test_gem_packages_gem_home_keys_the_relocated_store():
-    """The relocated ``GEM_HOME`` the request names is the tree the fact reads,
-    so a gem installed in the system store is not mistaken for one under
-    ``/opt/gems``."""
-    host = SimulatedHost(
-        name="h",
-        gem_packages={"system": {"rails": ["7.1.0"]}, "gem_home=/opt/gems": {}},
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails",), gem_home="/opt/gems")
-    ]
-    assert ctx.reason == "1 package(s) to install"
-    assert commands[0].shell() == (
-        "GEM_HOME=/opt/gems gem install --norc --no-user-install --no-document rails"
-    )
-
-
 # --- Remote versions and user directory facts ---------------------------------
-
-
-def test_gem_remote_versions_command_is_exact_and_checked_shape():
-    assert GemRemoteVersions.command("rails") == (
-        "gem list --remote --all --exact rails --norc"
-    )
-    assert GemRemoteVersions.command(
-        "rails",
-        repository="https://gems.example.com",
-        pre_release=True,
-        norc=False,
-        gem_home="/opt/gems",
-        gem_bin="/opt/bin/gem",
-    ) == (
-        "GEM_HOME=/opt/gems /opt/bin/gem list --remote --all --exact rails "
-        "--source https://gems.example.com --prerelease"
-    )
-
-
-def test_gem_remote_versions_preserves_newest_first_and_deduplicates():
-    output = [
-        "rails (8.0.0, 7.1.0 x86_64-linux, 7.1.0, 6.1.0)",
-        "rails-extra (99.0.0)",
-        "*** REMOTE GEMS ***",
-    ]
-    assert GemRemoteVersions.parse(output, "rails") == [
-        _entry("rails", "8.0.0"),
-        _entry("rails", "7.1.0"),
-        _entry("rails", "6.1.0"),
-    ]
-    assert GemRemoteVersions.parse([], "rails") == []
 
 
 async def test_gem_remote_versions_reads_seam_and_gathers_per_host():
@@ -1366,20 +709,6 @@ async def test_gem_remote_versions_command_failure_is_not_absence():
     assert "--remote" in host.last_shell
 
 
-def test_gem_user_install_dir_command_and_parse():
-    assert GemUserInstallDir.command() == (
-        'GEM_USER_DIR="$(gem env user_gemhome 2>/dev/null)"; '
-        '[ -z "$GEM_USER_DIR" ] && '
-        'GEM_USER_DIR="$(gem env | sed -n '
-        "'s/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p')\"; "
-        "printf '%s\\n' \"$GEM_USER_DIR\""
-    )
-    assert (
-        GemUserInstallDir.parse(["", " /home/gem gems/ruby "]) == "/home/gem gems/ruby"
-    )
-    assert GemUserInstallDir.parse([]) is None
-
-
 async def test_gem_user_install_dir_seam_is_non_none():
     host = SimulatedHost(name="h")
     assert await GemUserInstallDir.process(host) == host.gem_user_install_dir
@@ -1387,84 +716,12 @@ async def test_gem_user_install_dir_seam_is_non_none():
 
 # --- Fact: GemHome -------------------------------------------------------------
 
-# The ``sed`` program the store chain runs, spelled out here so a change to it
-# has to be a deliberate one: it keeps gem's ``--install-dir`` default option,
-# written with either separator, and stops at a blank or the configuration
-# line's closing double quote.
-_HOME_DIR_SED = (
-    r's/.*--install-dir=\([^[:space:]"]*\).*/\1/p; '
-    r's/.*--install-dir \([^[:space:]"]*\).*/\1/p'
-)
-
-
-class _RecordingShellHost(Host):
-    """Records every shell the transport actually ran -- the escalation prefix
-    and all -- and answers each with one canned directory line."""
-
-    def __init__(self, stdout: str):
-        super().__init__(name="recording")
-        self._stdout = stdout
-        self.shells: list[str] = []
-
-    async def _run_shell(self, shell: str) -> SimpleNamespace:
-        self.shells.append(shell)
-        return SimpleNamespace(exit_status=0, stdout=self._stdout, stderr="")
-
-
-def test_gem_home_command_and_parse():
-    """gem's own default options are read first and the ``gem env home`` verb
-    is the fallback (issue #132); the parse takes the first nonempty line,
-    stripped, and answers ``None`` on nothing -- an absent store is the gate's
-    "stay on the plain view" answer."""
-    assert GemHome.command() == (
-        'GEM_HOME_DIR="$(gem env | sed -n '
-        f"'{_HOME_DIR_SED}')\"; "
-        '[ -z "$GEM_HOME_DIR" ] && '
-        'GEM_HOME_DIR="$(gem env home)"; '
-        "printf '%s\\n' \"$GEM_HOME_DIR\""
-    )
-    hostile = "/opt/bin/gem; x"
-    rendered = GemHome.command(gem_bin=hostile)
-    assert rendered.startswith(f'GEM_HOME_DIR="$({shlex.quote(hostile)} env | sed -n ')
-    assert f"{shlex.quote(hostile)} env home" in rendered
-    assert GemHome.parse(["", " /usr/local/share/gems "]) == "/usr/local/share/gems"
-    assert GemHome.parse([]) is None
-    assert GemHome.parse(["\n"]) is None
-
-
-async def test_gem_home_reads_the_real_path():
-    host = CannedShellHost("/usr/local/share/gems\n")
-    assert await GemHome.process(host) == "/usr/local/share/gems"
-    assert host.last_shell == GemHome.command()
-
 
 def test_gem_home_command_is_valid_shell():
     """The chain is assignments, a test, a substitution and a printf, so a
     stray quote would break every real read while the offline suite stayed
     green -- the rendered shell is therefore parsed before it is trusted."""
     subprocess.run(["sh", "-n"], input=GemHome.command(), text=True, check=True)
-
-
-async def test_gem_home_elevated_read_asks_the_mutating_identity():
-    """The configuration default is baked per identity: on the same CentOS
-    Stream 9 machine root's ``gem env`` carries the ``--install-dir`` the
-    ``sudo gem uninstall`` honours and the login user's does not, so a flagged
-    read rides ``run_shell_privileged`` (issue #86's channel) -- and the
-    compound self-wraps in ``sh -c`` so sudo elevates the substitutions rather
-    than only their first word (issue #69's rule)."""
-    host = _RecordingShellHost("/usr/local/share/gems\n")
-    assert await GemHome.process(host, sudo=True) == "/usr/local/share/gems"
-    (shell,) = host.shells
-    assert shlex.split(shell)[:3] == ["sudo", "sh", "-c"]
-    assert shlex.split(shell)[3] == GemHome.command()
-
-
-async def test_gem_home_unprivileged_read_stays_on_the_login_shell():
-    """Without a flag nothing is escalated -- the read is an ordinary
-    ``run_shell``, exactly as the pre-#132 fact ran it."""
-    host = _RecordingShellHost("/usr/share/gems\n")
-    assert await GemHome.process(host) == "/usr/share/gems"
-    assert host.shells == [GemHome.command()]
 
 
 async def test_gem_home_seam_default_is_the_absent_answer():
@@ -1478,28 +735,6 @@ async def test_gem_home_seam_default_is_the_absent_answer():
 
 
 # --- Latest remote-version matrix ---------------------------------------------
-
-
-async def test_gem_latest_already_newest_with_older_version_is_noop():
-    host = SimulatedHost(
-        name="h",
-        gem_packages={"system": {"rails": ["7.0.0", "8.0.0"]}},
-        gem_remote_versions={"rails": ["8.0.0", "7.1.0"]},
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in gem.packages(ctx, packages=("rails",), latest=True)]
-    assert not ctx.changed
-    assert commands == []
-    assert ctx.reason == "all packages present"
-
-
-async def test_gem_latest_empty_remote_answer_raises():
-    from reemote.core import OperationError
-
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["8.0.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(OperationError, match="no remote version.*rails"):
-        _ = [c async for c in gem.packages(ctx, packages=("rails",), latest=True)]
 
 
 async def test_gem_latest_end_to_end_converges_and_dry_sends_nothing():
@@ -1523,72 +758,6 @@ async def test_gem_latest_end_to_end_converges_and_dry_sends_nothing():
     assert not plans["h"][0].changed
 
 
-# --- New installation controls -------------------------------------------------
-
-
-def test_gem_install_command_renders_all_controls_and_quotes_values():
-    cmd = GemInstallCommand(
-        packages=("nokogiri",),
-        repository="https://gems.example.com/a b",
-        build_flags="--use-system-libraries",
-        include_dependencies=False,
-        force=True,
-        norc=False,
-        pre_release=True,
-        include_doc=True,
-        env_shebang=True,
-    )
-    assert cmd.shell() == (
-        "gem install --source 'https://gems.example.com/a b' --no-user-install "
-        "--ignore-dependencies --pre --document --env-shebang --force "
-        "nokogiri -- --use-system-libraries"
-    )
-
-
-def test_gem_install_local_source_uses_artifact_not_package_tokens():
-    cmd = GemInstallCommand(packages=("ignored",), gem_source="/tmp/a gem;evil.gem")
-    assert cmd.shell().endswith(f"{shlex.quote('/tmp/a gem;evil.gem')}")
-    assert "ignored" not in cmd.shell()
-
-
-def test_gem_remove_command_renders_force_norc_and_install_dir():
-    cmd = GemRemoveCommand(
-        names=("rails",), force=True, norc=False, install_dir="/opt/user gems"
-    )
-    assert cmd.shell() == (
-        "gem uninstall --no-user-install --install-dir '/opt/user gems' "
-        "--force -a -x -I rails"
-    )
-
-
-async def test_gem_packages_local_source_is_deliberately_stateless():
-    host = SimulatedHost(name="h")
-    for _ in range(2):
-        ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-        commands = [
-            c
-            async for c in gem.packages(
-                ctx, packages=("rails",), gem_source="/tmp/rails.gem"
-            )
-        ]
-        assert ctx.changed
-        assert commands == [
-            GemInstallCommand(packages=("rails",), gem_source="/tmp/rails.gem")
-        ]
-
-
-async def test_gem_packages_local_source_is_ignored_for_absent():
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["8.0.0"]}})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in gem.packages(
-            ctx, packages=("rails",), gem_source="/tmp/rails.gem", present=False
-        )
-    ]
-    assert commands == [GemRemoveCommand(names=("rails",))]
-
-
 async def test_gem_local_source_simulation_keeps_requested_identity():
     host = SimulatedHost(name="h")
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
@@ -1600,99 +769,6 @@ async def test_gem_local_source_simulation_keeps_requested_identity():
     ]
     await send_command(host, commands[0])
     assert host.gem_packages == {"system": {"rails": [""]}}
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"repository": "https://gems.example.com"},
-        {"packages": None},
-        {"latest": True},
-        {"packages": ("rails=8.0.0",)},
-        {"packages": ("rails", "rspec")},
-    ],
-)
-async def test_gem_packages_rejects_invalid_local_source_combinations(kwargs):
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    options = {"packages": ("rails",), "gem_source": "/tmp/rails.gem", **kwargs}
-    with pytest.raises(ValueError):
-        _ = [c async for c in gem.packages(ctx, **options)]
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"user_install": False},
-        {"gem_home": "/opt/gems"},
-        {"gem_path": "/opt/gems"},
-    ],
-)
-async def test_gem_packages_rejects_invalid_platform_override(kwargs):
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    options = {
-        "packages": ("rails",),
-        "user_install": True,
-        "override_platform_install_dir": True,
-        **kwargs,
-    }
-    with pytest.raises(ValueError):
-        _ = [c async for c in gem.packages(ctx, **options)]
-
-
-async def test_gem_packages_platform_override_install_and_remove():
-    host = SimulatedHost(name="h", gem_user_install_dir="/custom/gems")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in gem.packages(
-            ctx,
-            packages=("rails",),
-            user_install=True,
-            override_platform_install_dir=True,
-        )
-    ]
-    assert commands[0].install_dir == "/custom/gems"
-    assert commands[0].bindir == "/custom/gems/bin"
-    assert "no-user-install --install-dir /custom/gems" in commands[0].shell()
-    await send_command(host, commands[0])
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in gem.packages(
-            ctx,
-            packages=("rails",),
-            user_install=True,
-            override_platform_install_dir=True,
-            present=False,
-        )
-    ]
-    assert commands[0].install_dir == "/custom/gems"
-
-
-async def test_gem_latest_forwards_repository_and_prerelease_to_remote_fact():
-    class RecordingHost(SimulatedHost):
-        async def run_shell(self, shell, **kwargs):
-            self.last_shell = shell
-            return "rails (8.0.0.pre, 7.1.0)"
-
-    host = RecordingHost(name="h", gem_remote_versions=None)
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in gem.packages(
-            ctx,
-            packages=("rails",),
-            latest=True,
-            repository="https://gems.example.com",
-            pre_release=True,
-        )
-    ]
-    assert "gem list --remote" in host.last_shell
-    assert "--source https://gems.example.com --prerelease" in host.last_shell
-    assert commands[0].packages == ("rails:8.0.0.pre",)
-    assert "gem list --remote" in host.last_shell
 
 
 async def test_gem_simulation_bare_install_resolves_remote_newest():

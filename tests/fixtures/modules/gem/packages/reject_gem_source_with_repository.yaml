@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - rails
+  gem_source: /tmp/rails.gem
+  repository: https://gems.example.com
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: gem.packages takes gem_source or repository, not both

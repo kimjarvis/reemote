@@ -306,9 +306,21 @@
       "status": "enabled",
       "note": "Reemote-native fact: 'flatpak remote-ls --system/--user --app --updates --columns=application 2>/dev/null || true'; parses pending application IDs with header/blank/duplicate filtering and empty output []."
     },
+    "gem.GemHome": {
+      "status": "enabled",
+      "note": "Reemote-native fact: resolves the writable gem store via gem's --install-dir default option then gem env home; parse takes the first nonempty trimmed line or null; sudo/su/doas reads self-wrap in sh -c under the mutating identity."
+    },
     "gem.GemPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten pyinfra 'gem list --local' fixture to list[GemPackageInfo]; user_install pins GEM_HOME/GEM_PATH via gem env user_gemhome then the gem env label fallback; gem_home/gem_path/gem_bin overrides render as env assignments with shlex quoting; parse keeps multi-version, default: annotations, platform tags and dotted names, sorted and deduped."
+    },
+    "gem.GemRemoteVersions": {
+      "status": "enabled",
+      "note": "Reemote-native fact: 'gem list --remote --all --exact <name>' with --norc/--source/--prerelease options and env overrides; parses exact-name rows newest-first preserving RubyGems order, deduplicated and platform-stripped."
+    },
+    "gem.GemUserInstallDir": {
+      "status": "enabled",
+      "note": "Reemote-native fact: resolves the invoking user's gem directory via gem env user_gemhome then the gem env USER INSTALLATION DIRECTORY label fallback; parse returns the first nonempty trimmed line or null."
     },
     "git.GitBranch": {
       "status": "disabled",
@@ -1157,8 +1169,8 @@
       "note": "Reemote-native dedicated operation delegating to flatpak.packages(present=True, latest=True); installs missing then updates only pending installed requested IDs from FlatpakUpdates in the selected method scope."
     },
     "gem.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten pyinfra install/remove fixtures to reemote GemInstallCommand/GemRemoveCommand; reads GemPackages (and GemHome + home-pinned GemPackages for plain-scope removals, GemUserInstallDir for override_platform_install_dir, GemRemoteVersions for latest). Pins <pkg>=<version> translate to gem's <pkg>:<version> and --version; removals use -a or --version with -x -I; user_install/user scope validation, store gate, local gem_source stateless install and platform override covered."
     },
     "git.bare_repo": {
       "status": "disabled",

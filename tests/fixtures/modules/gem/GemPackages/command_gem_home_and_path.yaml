@@ -1,0 +1,9 @@
+arg:
+  gem_home: /opt/gems
+  gem_path: /usr/share
+command: GEM_HOME=/opt/gems GEM_PATH=/usr/share gem list --local
+output:
+- pydash (3.48)
+fact:
+- name: pydash
+  version: '3.48'

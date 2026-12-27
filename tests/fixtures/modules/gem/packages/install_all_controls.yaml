@@ -1,0 +1,17 @@
+kwargs:
+  packages:
+  - nokogiri
+  repository: https://gems.example.com/a b
+  build_flags: --use-system-libraries
+  include_dependencies: false
+  force: true
+  norc: false
+  pre_release: true
+  include_doc: true
+  env_shebang: true
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=False: []
+commands:
+- gem install --source 'https://gems.example.com/a b' --no-user-install --ignore-dependencies --pre --document --env-shebang --force nokogiri -- --use-system-libraries
+reason: 1 package(s) to install

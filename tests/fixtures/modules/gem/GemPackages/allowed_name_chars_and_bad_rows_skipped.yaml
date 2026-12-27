@@ -1,0 +1,10 @@
+command: gem list --local
+output:
+- 'WARNING:  loading ...'
+- foo_bar+baz-qux.1 (1.2.3)
+- broken (1.0
+- trailing (1.0) junk
+- (nameless) (1.0)
+fact:
+- name: foo_bar+baz-qux.1
+  version: 1.2.3

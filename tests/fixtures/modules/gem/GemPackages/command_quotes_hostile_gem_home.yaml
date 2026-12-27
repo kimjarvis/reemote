@@ -1,0 +1,8 @@
+arg:
+  gem_home: /opt/gems; rm -rf /
+command: GEM_HOME='/opt/gems; rm -rf /' gem list --local
+output:
+- pydash (3.48)
+fact:
+- name: pydash
+  version: '3.48'

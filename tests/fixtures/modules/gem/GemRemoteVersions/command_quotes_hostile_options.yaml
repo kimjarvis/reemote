@@ -1,0 +1,11 @@
+arg:
+  name: rails
+  repository: https://gems.example.com/a b
+  gem_path: /opt/my gems
+  gem_bin: /opt/bin/gem; x
+command: GEM_PATH='/opt/my gems' '/opt/bin/gem; x' list --remote --all --exact rails --norc --source 'https://gems.example.com/a b'
+output:
+- rails (1.0.0)
+fact:
+- name: rails
+  version: 1.0.0

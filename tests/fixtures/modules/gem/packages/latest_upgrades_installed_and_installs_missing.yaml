@@ -1,0 +1,21 @@
+kwargs:
+  packages:
+  - rails
+  - rspec
+  latest: true
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=False:
+    - name: rails
+      version: 7.0.0
+  gem.GemRemoteVersions:
+    gem_bin=gem, gem_home=None, gem_path=None, name=rails, norc=True, pre_release=False, repository=None:
+    - name: rails
+      version: 7.1.0
+    gem_bin=gem, gem_home=None, gem_path=None, name=rspec, norc=True, pre_release=False, repository=None:
+    - name: rspec
+      version: 3.13.0
+commands:
+- gem install --norc --no-user-install --no-document rspec:3.13.0
+- gem install --norc --no-user-install --no-document rails:7.1.0
+reason: 1 package(s) to install; 1 package(s) to upgrade

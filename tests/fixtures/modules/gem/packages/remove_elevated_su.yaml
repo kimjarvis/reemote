@@ -1,0 +1,16 @@
+kwargs:
+  packages:
+  - rails
+  present: false
+  _su: true
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=False:
+    - name: rails
+      version: 7.1.0
+  gem.GemHome:
+    doas=False, gem_bin=gem, su=True, sudo=False: null
+commands:
+- su -c 'gem uninstall --norc --no-user-install -a -x -I rails'
+reason: 1 package(s) to remove
+elevated: true

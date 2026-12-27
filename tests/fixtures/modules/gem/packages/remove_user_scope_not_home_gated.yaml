@@ -1,0 +1,13 @@
+kwargs:
+  packages:
+  - bundler
+  present: false
+  user_install: true
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=True:
+    - name: bundler
+      version: 2.5.22
+commands:
+- gem uninstall --norc --user-install -a -x -I bundler
+reason: 1 package(s) to remove

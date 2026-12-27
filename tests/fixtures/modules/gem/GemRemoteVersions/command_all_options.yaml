@@ -1,0 +1,15 @@
+arg:
+  name: rails
+  repository: https://gems.example.com
+  pre_release: true
+  norc: false
+  gem_home: /opt/gems
+  gem_bin: /opt/bin/gem
+command: GEM_HOME=/opt/gems /opt/bin/gem list --remote --all --exact rails --source https://gems.example.com --prerelease
+output:
+- rails (8.0.0.pre, 7.1.0)
+fact:
+- name: rails
+  version: 8.0.0.pre
+- name: rails
+  version: 7.1.0

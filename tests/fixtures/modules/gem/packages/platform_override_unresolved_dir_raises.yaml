@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - rails
+  user_install: true
+  override_platform_install_dir: true
+facts:
+  gem.GemUserInstallDir:
+    gem_bin=gem: null
+commands: []
+exception:
+  name: OperationError
+  message: 'gem: could not resolve the user installation directory'

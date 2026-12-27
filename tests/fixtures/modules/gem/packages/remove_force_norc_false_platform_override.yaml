@@ -1,0 +1,18 @@
+kwargs:
+  packages:
+  - rails
+  user_install: true
+  override_platform_install_dir: true
+  present: false
+  force: true
+  norc: false
+facts:
+  gem.GemUserInstallDir:
+    gem_bin=gem: /opt/user gems
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=True:
+    - name: rails
+      version: 7.1.0
+commands:
+- gem uninstall --no-user-install --install-dir '/opt/user gems' --force -a -x -I rails
+reason: 1 package(s) to remove

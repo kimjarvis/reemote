@@ -1,0 +1,8 @@
+arg:
+  user_install: true
+command: GEM_USER_DIR="$(gem env user_gemhome 2>/dev/null)"; [ -z "$GEM_USER_DIR" ] && GEM_USER_DIR="$(gem env | sed -n 's/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p')"; printf '%s\n' "$GEM_USER_DIR"; GEM_HOME="$GEM_USER_DIR" GEM_PATH="$GEM_USER_DIR" gem list --local
+output:
+- colorize (1.1.0)
+fact:
+- name: colorize
+  version: 1.1.0

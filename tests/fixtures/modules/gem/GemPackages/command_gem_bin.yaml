@@ -1,0 +1,8 @@
+arg:
+  gem_bin: /usr/local/bin/gem
+command: /usr/local/bin/gem list --local
+output:
+- railties (7.1.0)
+fact:
+- name: railties
+  version: 7.1.0

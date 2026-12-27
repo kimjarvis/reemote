@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - rspec
+  - rails
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=False: []
+commands:
+- gem install --norc --no-user-install --no-document rspec rails
+reason: 2 package(s) to install

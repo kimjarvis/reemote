@@ -1,0 +1,22 @@
+kwargs:
+  packages:
+  - bundler
+  - rake
+  present: false
+  _sudo: true
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=False:
+    - name: bundler
+      version: 2.5.22
+    - name: rake
+      version: 13.2.1
+    gem_bin=gem, gem_home=/usr/local/share/gems, gem_path=/usr/local/share/gems, user_install=False:
+    - name: rake
+      version: 13.2.1
+  gem.GemHome:
+    doas=False, gem_bin=gem, su=False, sudo=True: /usr/local/share/gems
+commands:
+- sudo gem uninstall --norc --no-user-install -a -x -I rake
+reason: '1 package(s) to remove; not removable by gem (default or outside the writable store): bundler'
+elevated: true

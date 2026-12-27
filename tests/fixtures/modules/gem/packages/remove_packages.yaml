@@ -1,0 +1,14 @@
+args:
+- rubyenv
+kwargs:
+  present: false
+facts:
+  gem.GemPackages:
+    gem_bin=gem, gem_home=None, gem_path=None, user_install=False:
+    - name: rubyenv
+      version: 1.0.0
+  gem.GemHome:
+    doas=False, gem_bin=gem, su=False, sudo=False: null
+commands:
+- gem uninstall --norc --no-user-install -a -x -I rubyenv
+reason: 1 package(s) to remove

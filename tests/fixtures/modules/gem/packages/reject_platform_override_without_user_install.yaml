@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - rails
+  override_platform_install_dir: true
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: override_platform_install_dir requires user_install=True

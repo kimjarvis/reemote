@@ -1,0 +1,7 @@
+kwargs:
+  gem_source: /tmp/rails.gem
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: gem_source requires exactly one bare gem name and latest=False

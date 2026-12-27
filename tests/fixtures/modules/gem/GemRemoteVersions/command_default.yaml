@@ -1,0 +1,12 @@
+arg:
+  name: rails
+command: gem list --remote --all --exact rails --norc
+output:
+- rails (8.0.0, 7.1.0, 6.1.0)
+fact:
+- name: rails
+  version: 8.0.0
+- name: rails
+  version: 7.1.0
+- name: rails
+  version: 6.1.0
