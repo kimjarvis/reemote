@@ -1,0 +1,41 @@
+description: >-
+  apk.repository adds a tagged @reemote-live repository line to
+  /etc/apk/repositories via the spool-and-install path, reports the parsed
+  entry, and converges on pass 2.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/repository/add_tagged_repo_preserves_comments_and_newline.yaml
+doas: true
+timeout: 300
+args: []
+kwargs:
+  src: '@reemote-live https://example.invalid/alpine/main'
+  present: true
+setup:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: '@reemote-live https://example.invalid/alpine/main'
+      present: false
+expect:
+  changed: true
+  facts:
+    - fact: apk.ApkRepositories
+      contains:
+        - url: https://example.invalid/alpine/main
+          tag: reemote-live
+  shell:
+    - cmd: "grep -q '@reemote-live https://example.invalid/alpine/main' /etc/apk/repositories"
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: '@reemote-live https://example.invalid/alpine/main'
+      present: false
+notes: >-
+  Tagged src borrowed from the offline fixture and pointed at an invalid URL so
+  nothing ever fetches it; setup/teardown remove the line.

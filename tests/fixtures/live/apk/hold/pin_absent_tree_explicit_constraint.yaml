@@ -1,0 +1,45 @@
+description: >-
+  apk.hold with an explicit constraint installs and pins an absent tree package
+  in one apk add 'tree>=1' without needing an installed version, converging on
+  pass 2.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/hold/explicit_operator_constraint.yaml
+args: []
+kwargs:
+  packages: [tree]
+  version: ">=1"
+requires_egress: true
+doas: true
+timeout: 300
+setup:
+  - op: apk.hold
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+expect:
+  changed: true
+  facts:
+    - fact: apk.ApkHeldPackages
+      contains:
+        - name: tree
+          version: ">=1"
+  shell:
+    - cmd: "apk info -e tree"
+      exit_status: 0
+teardown:
+  - op: apk.hold
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+notes: >-
+  Covers the documented explicit-version path for a package that is not yet
+  installed; setup removes any tree hold and package, teardown restores both.

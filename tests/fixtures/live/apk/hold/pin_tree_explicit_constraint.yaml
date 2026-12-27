@@ -1,0 +1,41 @@
+description: >-
+  apk.hold with an explicit operator-led version constraint pins the installed
+  tree package to ">=1" (apk add 'tree>=1') and converges on pass 2.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/hold/explicit_operator_constraint.yaml
+args: []
+kwargs:
+  packages: [tree]
+  version: ">=1"
+requires_egress: true
+doas: true
+timeout: 300
+setup:
+  - op: apk.hold
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: true}
+expect:
+  changed: true
+  facts:
+    - fact: apk.ApkHeldPackages
+      contains:
+        - name: tree
+          version: ">=1"
+teardown:
+  - op: apk.hold
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+notes: >-
+  Explicit ">=1" operator constraint (offline fixture used openssh ~9.7); setup
+  ensures tree is installed and unheld, teardown releases and removes it.

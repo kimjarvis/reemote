@@ -1,0 +1,40 @@
+description: >-
+  apk.packages installs tree from a glob pin "tree=2*" (rendered as apk add
+  'tree~2'), then converges on pass 2 because the installed 2.x version
+  satisfies the wildcard pin.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/packages/glob_pin_prefix_translated.yaml
+args: []
+kwargs:
+  packages: ["tree=2*"]
+requires_egress: true
+doas: true
+timeout: 300
+setup:
+  - op: apk.hold
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+expect:
+  changed: true
+  shell:
+    - cmd: "apk info -e tree"
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: apk.hold
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+  - op: apk.packages
+    doas: true
+    timeout: 300
+    kwargs: {packages: [tree], present: false}
+notes: >-
+  Glob pin borrowed from the offline fixture; nodejs=16* -> tree=2* (both hosts
+  ship tree 2.x). Teardown releases the world constraint then removes tree.

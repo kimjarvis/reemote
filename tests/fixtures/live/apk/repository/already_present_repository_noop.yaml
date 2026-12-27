@@ -1,0 +1,36 @@
+description: >-
+  apk.repository is a no-op when the tagged repository line is already present
+  in /etc/apk/repositories.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/repository/add_existing_repo_noop.yaml
+doas: true
+timeout: 300
+args: []
+kwargs:
+  src: '@reemote-live https://example.invalid/alpine/main'
+  present: true
+setup:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: '@reemote-live https://example.invalid/alpine/main'
+      present: true
+expect:
+  changed: false
+  shell:
+    - cmd: "grep -q '@reemote-live https://example.invalid/alpine/main' /etc/apk/repositories"
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: '@reemote-live https://example.invalid/alpine/main'
+      present: false
+notes: >-
+  Tagged src borrowed from the offline repository fixtures and pointed at an
+  invalid URL; setup adds the line and teardown removes it.

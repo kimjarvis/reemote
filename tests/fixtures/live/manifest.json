@@ -343,6 +343,10 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "apk.repository": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "apk.update": {
       "status": "enabled",
       "tier": "system-wide"

@@ -1,0 +1,22 @@
+description: >-
+  apk.packages treats a literal pin as satisfied when that exact version is
+  installed, so doas=6.8.2-r8 is a no-op on hosts carrying doas 6.8.2-r8.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/packages/exact_pin_satisfied_noop.yaml
+args: []
+kwargs:
+  packages: ["doas=6.8.2-r8"]
+doas: true
+timeout: 300
+expect:
+  changed: false
+  shell:
+    - cmd: "apk info -e doas"
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
+notes: >-
+  Literal pin borrowed from the offline fixture (nginx=1.23.0-r0 -> doas
+  =6.8.2-r8, verified on both alpine325 and alpine322). Update the pin if the
+  hosts' doas version changes.

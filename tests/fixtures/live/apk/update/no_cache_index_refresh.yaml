@@ -1,0 +1,18 @@
+description: >-
+  apk.update with no_cache=True refreshes repository indexes via
+  apk update --no-cache; the stateless refresh always reports changed.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/update/no_cache_update.yaml
+args: []
+kwargs:
+  no_cache: true
+requires_egress: true
+doas: true
+timeout: 300
+expect:
+  changed: true
+idempotence: false
+notes: >-
+  no_cache borrowed from the offline no_cache_update fixture. Stateless apk
+  update always reports changed=True on pass 2.

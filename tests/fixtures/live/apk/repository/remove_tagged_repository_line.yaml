@@ -1,0 +1,35 @@
+description: >-
+  apk.repository with present=false removes a tagged repository line from
+  /etc/apk/repositories and converges on pass 2.
+tier: system-wide
+families: [Alpine]
+seeded_from: tests/fixtures/modules/apk/repository/remove_repo_preserves_other_lines.yaml
+doas: true
+timeout: 300
+args: []
+kwargs:
+  src: '@reemote-live https://example.invalid/alpine/main'
+  present: false
+setup:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: '@reemote-live https://example.invalid/alpine/main'
+      present: true
+expect:
+  changed: true
+  shell:
+    - cmd: "grep -q '@reemote-live https://example.invalid/alpine/main' /etc/apk/repositories"
+      exit_status: 1
+idempotence: true
+teardown:
+  - op: apk.repository
+    doas: true
+    timeout: 300
+    kwargs:
+      src: '@reemote-live https://example.invalid/alpine/main'
+      present: false
+notes: >-
+  Setup adds the tagged line; the scenario removes it and the grep oracle exits
+  1 to prove it is gone.
