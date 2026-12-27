@@ -618,6 +618,53 @@ async def test_git_config_end_to_end_set_then_noop():
     assert entry2.reason == "git config user.name is set to kim"
 
 
+async def test_git_config_end_to_end_mixed_case_key_converges():
+    # git reports section/variable names lowercased; a mixed-case write lands
+    # under that canonical spelling in the simulated store and the second run
+    # matches it through key normalization, as real git does.
+
+    def deploy(host):
+        yield op(
+            git.config,
+            name="Set the default branch",
+            key="init.defaultBranch",
+            value="main",
+        )
+
+    host = SimulatedHost(name="h")
+
+    def factory(entry):
+        return host
+
+    _plans, report, _hosts = await run(
+        [{"host": "h", "family": "Ubuntu", "connection": {}}], deploy, host_factory=factory
+    )
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (
+        GitConfigCommand(key="init.defaultBranch", value="main"),
+    )
+    assert host.git_configs == {"global": {"init.defaultbranch": ["main"]}}
+
+    _plans2, report2, _hosts2 = await run(
+        [{"host": "h", "family": "Ubuntu", "connection": {}}], deploy, host_factory=factory
+    )
+    (entry2,) = report2.log
+    assert not entry2.changed
+    assert entry2.reason == "git config init.defaultBranch is set to main"
+
+    # A mixed-case key already stored in the seam normalizes the same way.
+    seeded = SimulatedHost(
+        name="seeded", git_configs={"global": {"Init.DefaultBranch": ["main"]}}
+    )
+    ctx, commands = await materialize_config(
+        seeded, key="init.defaultBranch", value="main"
+    )
+    assert commands == []
+    assert not ctx.changed
+    assert ctx.reason == "git config init.defaultBranch is set to main"
+
+
 async def test_git_config_dry_run_sends_nothing():
     # dry=True materializes the plan (changed, one command) but mutates no
     # simulated state -- the write is only planned, never sent.

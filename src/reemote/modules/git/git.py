@@ -95,6 +95,25 @@ _SUBMODULE_STATES = {
 }
 
 
+# --- Shared helpers ----------------------------------------------------------
+
+
+def _normalize_config_key(key: str) -> str:
+    """Normalize a git config key the way ``git config -l`` reports it.
+
+    The section and variable name are case-insensitive (lowercased) while a
+    subsection between them stays case-sensitive, the baseline's
+    ``_normalise_config_key`` rule: ``init.defaultBranch`` matches the stored
+    ``init.defaultbranch``, whereas ``Remote.Origin.URL`` still differs from
+    ``remote.origin.url``. Both ``git.config``'s comparison and the simulated
+    ``git config`` write use it so a mixed-case key converges.
+    """
+    parts = key.split(".")
+    parts[0] = parts[0].lower()
+    parts[-1] = parts[-1].lower()
+    return ".".join(parts)
+
+
 # --- Facts -------------------------------------------------------------------
 
 
@@ -1672,7 +1691,10 @@ async def config(
     # single-valued key is written only when its current value list is not
     # exactly ``[value]``; a ``multi_value`` key is written only when ``value``
     # is absent from the current list. Otherwise the operation is a no-op
-    # carrying the ``git config <key> is set to <value>`` reason.
+    # carrying the ``git config <key> is set to <value>`` reason. Keys compare
+    # through ``_normalize_config_key`` on both the stored entries and the
+    # requested key, so a mixed-case key matches the canonical spelling git
+    # stores while a subsection's case stays significant.
     #
     # For a ``repo`` scope the baseline reads the existing config only when
     # ``repo/.git`` is a directory (its ``files.Directory`` gate), so reemote
@@ -1708,15 +1730,19 @@ async def config(
         existing_items = await ctx.facts.get(GitConfig, system=system)
     elif await ctx.facts.get(_DirectoryExists, posixpath.join(repo, ".git")):
         existing_items = await ctx.facts.get(GitConfig, repo=repo)
-    existing_config = {item["key"]: item["values"] for item in existing_items}
+    existing_config = {
+        _normalize_config_key(item["key"]): item["values"]
+        for item in existing_items
+    }
+    normalized_key = _normalize_config_key(key)
 
-    if not multi_value and existing_config.get(key) != [value]:
+    if not multi_value and existing_config.get(normalized_key) != [value]:
         ctx.changed = True
         ctx.reason = f"git config {key} will be set to {value}"
         yield GitConfigCommand(
             key=key, value=value, multi_value=False, repo=repo, system=system
         )
-    elif multi_value and value not in existing_config.get(key, []):
+    elif multi_value and value not in existing_config.get(normalized_key, []):
         ctx.changed = True
         ctx.reason = f"git config {key} will add {value}"
         yield GitConfigCommand(
@@ -2118,7 +2144,10 @@ async def repo(
         remote_changed = False
         if update:
             existing_config = await ctx.facts.get(GitConfig, repo=dest)
-            config_values = {item["key"]: item["values"] for item in existing_config}
+            config_values = {
+                _normalize_config_key(item["key"]): item["values"]
+                for item in existing_config
+            }
             existing_remote = config_values.get("remote.origin.url")
             remote_changed = existing_remote is not None and existing_remote != [src]
             if remote_changed:

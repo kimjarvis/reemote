@@ -1226,7 +1226,7 @@
     },
     "git.config": {
       "status": "enabled",
-      "note": "Rewritten pyinfra config fixtures to reemote GitConfig list facts, shlex-quoted keys/values and exact reasons; global/system/local scopes, multi_value, repo/.git gate, no-op branches and sudo/su/doas elevation. Two upstream mixed-case-key fixtures are omitted pending a bucket-4 reemote key-normalisation defect (recorded in triage reference)."
+      "note": "Rewritten pyinfra config fixtures to reemote GitConfig list facts, shlex-quoted keys/values and exact reasons; global/system/local scopes, multi_value, repo/.git gate, no-op branches, mixed-case key normalisation and sudo/su/doas elevation."
     },
     "git.repo": {
       "status": "enabled",

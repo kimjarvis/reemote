@@ -553,6 +553,7 @@ from reemote.modules.git.git import (
     GitTagInfo,
     GitWorktreeAddCommand,
     GitWorktreeRemoveCommand,
+    _normalize_config_key,
 )
 from reemote.modules.go.go import (
     GoBuildCommand,
@@ -8551,10 +8552,14 @@ class SimulatedHost(Host):
         value back and is a no-op. A ``multi_value`` write appends the value to
         the key's list when absent (``git config --add``), leaving any existing
         entries; a single-valued write replaces the key's list with exactly
-        ``[value]`` (``git config <key> <value>``).
+        ``[value]`` (``git config <key> <value>``). The key is normalized
+        the way ``git config -l`` reports it (section and variable
+        lowercased, subsection case preserved), so a mixed-case key reads
+        back under its canonical spelling and converges.
         """
         scope = repo if repo is not None else ("system" if system else "global")
         config = self.git_configs.setdefault(scope, {})
+        key = _normalize_config_key(key)
         if multi_value:
             values = config.setdefault(key, [])
             if value not in values:

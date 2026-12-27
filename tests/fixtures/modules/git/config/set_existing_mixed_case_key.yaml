@@ -1,0 +1,11 @@
+args:
+- init.defaultBranch
+- main
+facts:
+  git.GitConfig:
+    repo=None, system=False:
+    - key: init.defaultbranch
+      values:
+      - main
+commands: []
+reason: git config init.defaultBranch is set to main
