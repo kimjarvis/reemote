@@ -1,0 +1,18 @@
+args:
+- someuser
+kwargs:
+  max_connections: 500
+  max_connections_per_hour: 5
+  max_queries_per_hour: 50
+  max_updates_per_hour: 10
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    someuser@localhost:
+      max_connections: 0
+      max_questions: 0
+      max_updates: 10
+      max_user_connections: 500
+commands:
+- mysql -Be 'ALTER USER "someuser"@"localhost" WITH MAX_QUERIES_PER_HOUR 50 MAX_CONNECTIONS_PER_HOUR
+  5'
+reason: mysql user someuser@localhost will be altered

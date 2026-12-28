@@ -1,0 +1,10 @@
+args:
+- SELECT 1
+kwargs:
+  mysql_host: 127.0.0.1
+  mysql_password: somepass
+  mysql_port: 100
+  mysql_user: someuser
+commands:
+- mysql -u someuser -h 127.0.0.1 -P 100 -Be 'SELECT 1'
+reason: mysql SQL will be executed

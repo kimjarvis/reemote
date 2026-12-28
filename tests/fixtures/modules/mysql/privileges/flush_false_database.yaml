@@ -1,0 +1,13 @@
+args:
+- someuser
+- - SELECT
+kwargs:
+  database: mydb
+  flush: false
+facts:
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : '`mydb`.*': []
+commands:
+- mysql -Be 'GRANT SELECT ON `mydb`.* TO "someuser"@"localhost"'
+reason: 'privileges will be granted: SELECT'

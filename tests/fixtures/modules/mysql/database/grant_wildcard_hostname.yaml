@@ -1,0 +1,16 @@
+args:
+- somedb
+kwargs:
+  user: someuser
+  user_hostname: '%'
+  user_privileges: SELECT
+facts:
+  mysql.MysqlDatabases mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+  ? mysql.MysqlUserGrants hostname=%, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : '`somedb`.*': []
+commands:
+- mysql -Be 'CREATE DATABASE `somedb`'
+- mysql -Be 'GRANT SELECT ON `somedb`.* TO "someuser"@"%"'
+- mysql -Be 'FLUSH PRIVILEGES'
+reason: 'mysql database somedb will be created; privileges will be granted: SELECT'

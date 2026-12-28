@@ -1,0 +1,16 @@
+args:
+- shop
+- - t1
+kwargs:
+  mysql_user: root
+  mysql_host: db.local
+  mysql_port: 3307
+  mysql_database: mysql
+  mysql_defaults_file: /root/.my.cnf
+  _sudo: true
+  action: analyze
+commands:
+- sudo mysql --defaults-extra-file=/root/.my.cnf mysql -u root -h db.local -P 3307
+  -Be 'ANALYZE TABLE `shop`.`t1`'
+reason: mysql analyze will run on 1 table(s) in shop
+elevated: true

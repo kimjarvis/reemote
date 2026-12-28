@@ -1,0 +1,10 @@
+arg:
+  mysql_user: app
+  mysql_host: db.local
+  mysql_port: 3307
+command: mysql -u app -h db.local -P 3307 -Be 'SHOW GLOBAL VARIABLES'
+output:
+- "Variable_name\tValue"
+- "max_connections\t151"
+fact:
+  max_connections: '151'

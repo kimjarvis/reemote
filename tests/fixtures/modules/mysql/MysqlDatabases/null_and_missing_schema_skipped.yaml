@@ -1,0 +1,14 @@
+command: mysql -Be 'SELECT * FROM information_schema.SCHEMATA'
+output:
+- "CATALOG_NAME\tSCHEMA_NAME\tDEFAULT_CHARACTER_SET_NAME\tDEFAULT_COLLATION_NAME\t\
+  SQL_PATH"
+- "def\t\tutf8\tutf8_general_ci\tNULL"
+- "def\tapp\tNULL\tNULL\tNULL"
+- "def\tshort\tlatin1"
+fact:
+  app:
+    character_set: null
+    collation_name: null
+  short:
+    character_set: latin1
+    collation_name: null

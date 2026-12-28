@@ -1,0 +1,17 @@
+command: mysql -Be 'SELECT * FROM information_schema.SCHEMATA'
+output: []
+exit_status: 1
+stderr: 'ERROR 1045 (28000): Access denied for user ''root''@''localhost'' (using
+  password: NO)'
+shell_results:
+  sudo mysql -Be 'SELECT * FROM information_schema.SCHEMATA':
+    exit_status: 0
+    stdout:
+    - "CATALOG_NAME\tSCHEMA_NAME\tDEFAULT_CHARACTER_SET_NAME\tDEFAULT_COLLATION_NAME\t\
+      SQL_PATH"
+    - "def\tinformation_schema\tutf8\tutf8_general_ci\tNULL"
+    stderr: ''
+fact:
+  information_schema:
+    character_set: utf8
+    collation_name: utf8_general_ci

@@ -1,0 +1,10 @@
+command: mysql -Be 'SHOW GLOBAL VARIABLES'
+output:
+- "Variable_name\tValue"
+- "max_connections\t151"
+- "sql_mode\tSTRICT_TRANS_TABLES"
+- "innodb_buffer_pool_size\t134217728"
+fact:
+  max_connections: '151'
+  sql_mode: STRICT_TRANS_TABLES
+  innodb_buffer_pool_size: '134217728'

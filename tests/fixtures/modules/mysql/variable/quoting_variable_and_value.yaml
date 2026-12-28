@@ -1,0 +1,9 @@
+args:
+- my`var
+- a'b
+facts:
+  mysql.MysqlVariables mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    my`var: other
+commands:
+- mysql -Be 'SET GLOBAL `my``var` = '"'"'a'"'"''"'"'b'"'"''
+reason: mysql variable my`var will be set to a'b

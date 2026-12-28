@@ -1,0 +1,9 @@
+args:
+- app_ro
+kwargs:
+  members:
+  - alice@
+facts: {}
+exception:
+  name: ValueError
+  message: mysql.role members must be user@host accounts, got 'alice@'

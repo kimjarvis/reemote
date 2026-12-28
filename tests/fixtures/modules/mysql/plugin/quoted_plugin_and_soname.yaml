@@ -1,0 +1,9 @@
+args:
+- my`plugin
+kwargs:
+  soname: it's.so
+facts:
+  mysql.MysqlPlugins mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: []
+commands:
+- mysql -Be 'INSTALL PLUGIN `my``plugin` SONAME '"'"'it'"'"''"'"'s.so'"'"''
+reason: mysql plugin my`plugin will be installed

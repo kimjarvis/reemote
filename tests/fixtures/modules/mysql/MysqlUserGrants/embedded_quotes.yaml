@@ -1,0 +1,9 @@
+arg:
+  user: we"ird
+  hostname: h"ost
+command: mysql -Be 'SHOW GRANTS FOR "we""ird"@"h""ost"' || true
+output:
+- GRANT SELECT ON `db`.* TO `someuser`@`localhost`
+fact:
+  '`db`.*':
+  - SELECT

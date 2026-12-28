@@ -1,0 +1,9 @@
+args:
+- somefile
+kwargs:
+  database: somedb
+  _sudo: true
+commands:
+- sudo sh -c 'mkdir -p . && mysqldump somedb > somefile'
+reason: mysql dump will be written to somefile
+elevated: true

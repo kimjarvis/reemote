@@ -1,0 +1,20 @@
+args:
+- someuser
+kwargs:
+  auth_plugin: caching_sha2_password
+  require: X509
+  require_cipher: AES256
+  require_issuer: issuer
+  require_subject: subject
+  max_connections: 10
+  max_queries_per_hour: 20
+  max_updates_per_hour: 30
+  max_connections_per_hour: 40
+  user_hostname: '%'
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- mysql -Be 'CREATE USER "someuser"@"%" IDENTIFIED WITH caching_sha2_password REQUIRE
+  CIPHER '"'"'AES256'"'"' ISSUER '"'"'issuer'"'"' SUBJECT '"'"'subject'"'"' WITH MAX_USER_CONNECTIONS
+  10 MAX_QUERIES_PER_HOUR 20 MAX_UPDATES_PER_HOUR 30 MAX_CONNECTIONS_PER_HOUR 40'
+reason: mysql user someuser@% will be created

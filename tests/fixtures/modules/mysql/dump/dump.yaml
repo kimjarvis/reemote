@@ -1,0 +1,9 @@
+args:
+- somefile
+kwargs:
+  database: somedb
+  mysql_password: somepass
+  mysql_user: root
+commands:
+- sh -c 'mkdir -p . && mysqldump somedb -u root > somefile'
+reason: mysql dump will be written to somefile

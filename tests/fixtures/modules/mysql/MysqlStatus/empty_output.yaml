@@ -1,0 +1,3 @@
+command: mysql -Be 'SHOW GLOBAL STATUS'
+output: []
+fact: {}

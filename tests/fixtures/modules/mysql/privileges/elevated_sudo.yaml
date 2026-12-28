@@ -1,0 +1,14 @@
+args:
+- someuser
+- - SELECT
+kwargs:
+  _sudo: true
+facts:
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : '*.*': []
+commands:
+- sudo mysql -Be 'GRANT SELECT ON *.* TO "someuser"@"localhost"'
+- sudo mysql -Be 'FLUSH PRIVILEGES'
+reason: 'privileges will be granted: SELECT'
+elevated: true

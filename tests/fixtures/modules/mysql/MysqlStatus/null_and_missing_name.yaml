@@ -1,0 +1,9 @@
+command: mysql -Be 'SHOW GLOBAL STATUS'
+output:
+- "Variable_name\tValue"
+- "NULL\t123"
+- "Empty_val\tNULL"
+- "Uptime\t42"
+fact:
+  Empty_val: ''
+  Uptime: '42'

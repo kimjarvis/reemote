@@ -1,0 +1,15 @@
+arg:
+  mysql_user: appuser
+  mysql_host: db.local
+  mysql_port: 3307
+command: mysql -u appuser -h db.local -P 3307 -Be 'SELECT * FROM mysql.user'
+output:
+- "Host\tUser\tplugin\taccount_locked\tmax_questions\tmax_statement_time"
+- "%\tapp\tcaching_sha2_password\tY\t100\t0.5"
+fact:
+  app@%:
+    plugin: caching_sha2_password
+    account_locked: true
+    max_questions: 100
+    max_statement_time: '0.5'
+    privileges: []

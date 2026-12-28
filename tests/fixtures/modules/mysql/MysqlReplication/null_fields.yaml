@@ -1,0 +1,14 @@
+command: mysql -Be 'SHOW REPLICA STATUS'
+output:
+- "Channel_Name\tSource_Host\tSource_Port\tSource_User\tReplica_IO_Running\tReplica_SQL_Running\t\
+  Seconds_Behind_Source\tLast_Error"
+- "\tNULL\tNULL\tNULL\tNULL\tNULL\t\tNULL"
+fact:
+- channel: ''
+  source_host: ''
+  source_port: 0
+  source_user: ''
+  io_running: ''
+  sql_running: ''
+  seconds_behind_source: null
+  last_error: ''

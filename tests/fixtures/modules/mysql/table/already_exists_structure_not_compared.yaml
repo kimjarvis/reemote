@@ -1,0 +1,18 @@
+args:
+- shop
+- t
+kwargs:
+  columns:
+  - id INT
+facts:
+  ? mysql.MysqlTables database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None
+  : - name: t
+      engine: InnoDB
+      rows: 0
+      data_length: 0
+      index_length: 0
+      collation: null
+      comment: ''
+commands: []
+reason: mysql table shop.t already exists (structure is not compared)

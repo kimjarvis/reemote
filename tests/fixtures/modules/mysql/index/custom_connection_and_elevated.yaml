@@ -1,0 +1,22 @@
+args:
+- shop
+- t
+- idx_a
+kwargs:
+  mysql_user: root
+  mysql_host: db.local
+  mysql_port: 3307
+  mysql_database: mysql
+  mysql_defaults_file: /root/.my.cnf
+  _sudo: true
+  columns:
+  - a
+facts:
+  ? mysql.MysqlIndexes database=shop, mysql_database=mysql, mysql_defaults_file=/root/.my.cnf,
+    mysql_host=db.local, mysql_port=3307, mysql_user=root, table=t
+  : []
+commands:
+- sudo mysql --defaults-extra-file=/root/.my.cnf mysql -u root -h db.local -P 3307
+  -Be 'CREATE INDEX `idx_a` USING BTREE ON `shop`.`t` (a)'
+reason: mysql index idx_a will be created
+elevated: true

@@ -1,0 +1,12 @@
+args:
+- shop
+- t
+- idx_a
+kwargs:
+  columns:
+  - a
+  index_type: RTREE
+facts: {}
+exception:
+  name: ValueError
+  message: mysql.index index_type must be BTREE, HASH, FULLTEXT or SPATIAL

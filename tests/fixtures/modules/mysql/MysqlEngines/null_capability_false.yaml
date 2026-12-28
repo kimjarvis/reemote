@@ -1,0 +1,12 @@
+command: mysql -Be 'SELECT ENGINE, SUPPORT, COMMENT, TRANSACTIONS, XA, SAVEPOINTS
+  FROM information_schema.ENGINES'
+output:
+- "ENGINE\tSUPPORT\tCOMMENT\tTRANSACTIONS\tXA\tSAVEPOINTS"
+- "ARCHIVE\tNULL\tNULL\tNULL\tNULL\tNULL"
+fact:
+- name: ARCHIVE
+  support: ''
+  comment: ''
+  transactions: false
+  xa: false
+  savepoints: false

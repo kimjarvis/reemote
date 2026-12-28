@@ -1,0 +1,7 @@
+arg:
+- shop
+command: mysql -Be 'SELECT TABLE_NAME, ENGINE, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH,
+  TABLE_COLLATION, TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA
+  = '"'"'shop'"'"' ORDER BY TABLE_NAME'
+output: []
+fact: []

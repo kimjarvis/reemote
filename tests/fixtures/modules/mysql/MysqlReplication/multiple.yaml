@@ -1,0 +1,23 @@
+command: mysql -Be 'SHOW REPLICA STATUS'
+output:
+- "Channel_Name\tSource_Host\tSource_Port\tSource_User\tReplica_IO_Running\tReplica_SQL_Running\t\
+  Seconds_Behind_Source\tLast_Error"
+- "\t192.168.0.10\t3306\trepl\tYes\tYes\t0\t"
+- "ch1\t192.168.0.11\t3307\trepl\tConnecting\tNo\tNULL\tError text"
+fact:
+- channel: ''
+  source_host: 192.168.0.10
+  source_port: 3306
+  source_user: repl
+  io_running: 'Yes'
+  sql_running: 'Yes'
+  seconds_behind_source: 0
+  last_error: ''
+- channel: ch1
+  source_host: 192.168.0.11
+  source_port: 3307
+  source_user: repl
+  io_running: Connecting
+  sql_running: 'No'
+  seconds_behind_source: null
+  last_error: Error text

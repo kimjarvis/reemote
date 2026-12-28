@@ -1,0 +1,23 @@
+args:
+- shop
+- t
+- idx_a
+kwargs:
+  columns:
+  - a
+  unique: true
+  index_type: HASH
+facts:
+  ? mysql.MysqlIndexes database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, table=t
+  : - name: idx_a
+      table: t
+      columns:
+      - a
+      - b
+      unique: false
+      index_type: BTREE
+exception:
+  name: OperationError
+  message: mysql index idx_a exists with a different definition (columns, index_type,
+    unique differ); drop it first to rebuild

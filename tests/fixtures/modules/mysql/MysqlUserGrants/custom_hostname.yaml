@@ -1,0 +1,9 @@
+arg:
+  user: someuser
+  hostname: '%'
+command: mysql -Be 'SHOW GRANTS FOR "someuser"@"%"' || true
+output:
+- GRANT SELECT ON `app`.* TO `someuser`@`%`
+fact:
+  '`app`.*':
+  - SELECT

@@ -1,0 +1,15 @@
+args:
+- shop
+- t
+- idx_hash
+kwargs:
+  columns:
+  - a
+  index_type: HASH
+facts:
+  ? mysql.MysqlIndexes database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, table=t
+  : []
+commands:
+- mysql -Be 'CREATE INDEX `idx_hash` USING HASH ON `shop`.`t` (a)'
+reason: mysql index idx_hash will be created

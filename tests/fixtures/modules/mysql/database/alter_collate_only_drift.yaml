@@ -1,0 +1,12 @@
+args:
+- somedb
+kwargs:
+  collate: utf8_bin
+facts:
+  mysql.MysqlDatabases mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    somedb:
+      character_set: utf8
+      collation_name: utf8_general_ci
+commands:
+- mysql -Be 'ALTER DATABASE `somedb` COLLATE `utf8_bin`'
+reason: mysql database somedb will be altered

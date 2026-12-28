@@ -1,0 +1,4 @@
+command: mysql -Be 'SELECT ENGINE, SUPPORT, COMMENT, TRANSACTIONS, XA, SAVEPOINTS
+  FROM information_schema.ENGINES'
+output: []
+fact: []

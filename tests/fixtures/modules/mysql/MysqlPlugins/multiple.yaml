@@ -1,0 +1,17 @@
+command: mysql -Be 'SELECT PLUGIN_NAME, PLUGIN_STATUS, PLUGIN_TYPE, PLUGIN_LIBRARY,
+  PLUGIN_LICENSE FROM information_schema.PLUGINS'
+output:
+- "PLUGIN_NAME\tPLUGIN_STATUS\tPLUGIN_TYPE\tPLUGIN_LIBRARY\tPLUGIN_LICENSE"
+- "InnoDB\tACTIVE\tSTORAGE ENGINE\tNULL\tGPL"
+- "validate_password\tACTIVE\tVALIDATE PASSWORD\tvalidate_password.so\tGPL"
+fact:
+- name: InnoDB
+  status: ACTIVE
+  type: STORAGE ENGINE
+  library: null
+  license: GPL
+- name: validate_password
+  status: ACTIVE
+  type: VALIDATE PASSWORD
+  library: validate_password.so
+  license: GPL

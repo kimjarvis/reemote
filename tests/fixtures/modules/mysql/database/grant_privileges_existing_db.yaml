@@ -1,0 +1,18 @@
+args:
+- somedb
+kwargs:
+  user: someuser
+  user_privileges:
+  - SELECT
+  - INSERT
+facts:
+  mysql.MysqlDatabases mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    somedb: {}
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : '`somedb`.*': []
+commands:
+- mysql -Be 'GRANT INSERT, SELECT ON `somedb`.* TO "someuser"@"localhost"'
+- mysql -Be 'FLUSH PRIVILEGES'
+reason: 'mysql database somedb already exists; privileges will be granted: INSERT,
+  SELECT'

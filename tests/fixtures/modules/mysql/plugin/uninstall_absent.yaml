@@ -1,0 +1,8 @@
+args:
+- validate_password
+kwargs:
+  present: false
+facts:
+  mysql.MysqlPlugins mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: []
+commands: []
+reason: mysql plugin validate_password is not installed

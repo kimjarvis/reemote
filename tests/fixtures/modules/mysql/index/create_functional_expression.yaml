@@ -1,0 +1,14 @@
+args:
+- shop
+- t
+- idx_expr
+kwargs:
+  columns:
+  - (lower(email))
+facts:
+  ? mysql.MysqlIndexes database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, table=t
+  : []
+commands:
+- mysql -Be 'CREATE INDEX `idx_expr` USING BTREE ON `shop`.`t` ((lower(email)))'
+reason: mysql index idx_expr will be created

@@ -1,0 +1,10 @@
+args:
+- somedb
+kwargs:
+  user: someuser
+  user_privileges: []
+facts:
+  mysql.MysqlDatabases mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- mysql -Be 'CREATE DATABASE `somedb`'
+reason: mysql database somedb will be created

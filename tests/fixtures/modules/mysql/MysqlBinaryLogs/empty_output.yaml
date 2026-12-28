@@ -1,0 +1,3 @@
+command: mysql -Be 'SHOW BINARY LOGS' || true
+output: []
+fact: []

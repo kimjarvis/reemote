@@ -1,0 +1,12 @@
+facts:
+  mysql.MysqlReplication mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+  - channel: ''
+    source_host: src
+    source_port: 3306
+    source_user: repl
+    io_running: 'Yes'
+    sql_running: 'Yes'
+    seconds_behind_source: null
+    last_error: ''
+commands: []
+reason: mysql replica threads are already running

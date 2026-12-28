@@ -1,0 +1,9 @@
+args:
+- my`role
+kwargs:
+  role_hostname: h`ost
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- mysql -Be 'CREATE ROLE `my``role`@`h``ost`'
+reason: mysql role my`role@h`ost will be created

@@ -1,0 +1,24 @@
+arg:
+- shop
+command: mysql -Be 'SELECT TABLE_NAME, ENGINE, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH,
+  TABLE_COLLATION, TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA
+  = '"'"'shop'"'"' ORDER BY TABLE_NAME'
+output:
+- "TABLE_NAME\tENGINE\tTABLE_ROWS\tDATA_LENGTH\tINDEX_LENGTH\tTABLE_COLLATION\tTABLE_COMMENT"
+- "t\tInnoDB\t100\t16384\t8192\tutf8mb4_0900_ai_ci\t"
+- "v\tNULL\tNULL\tNULL\tNULL\tNULL\tVIEW"
+fact:
+- name: t
+  engine: InnoDB
+  rows: 100
+  data_length: 16384
+  index_length: 8192
+  collation: utf8mb4_0900_ai_ci
+  comment: ''
+- name: v
+  engine: null
+  rows: 0
+  data_length: 0
+  index_length: 0
+  collation: null
+  comment: VIEW

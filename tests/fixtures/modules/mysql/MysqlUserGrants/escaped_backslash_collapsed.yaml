@@ -1,0 +1,8 @@
+arg:
+- someuser
+command: mysql -Be 'SHOW GRANTS FOR "someuser"@"localhost"' || true
+output:
+- GRANT SELECT ON `a\\b`.* TO `someuser`@`localhost`
+fact:
+  '`a\b`.*':
+  - SELECT

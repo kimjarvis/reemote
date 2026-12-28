@@ -1,0 +1,7 @@
+args:
+- app_ro
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    app_ro@%: {}
+commands: []
+reason: mysql role app_ro@% already exists

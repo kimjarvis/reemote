@@ -1,0 +1,15 @@
+args:
+- somedb
+kwargs:
+  user: someuser
+  user_privileges: ALL
+facts:
+  mysql.MysqlDatabases mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : {}
+commands:
+- mysql -Be 'CREATE DATABASE `somedb`'
+- mysql -Be 'GRANT ALL ON `somedb`.* TO "someuser"@"localhost"'
+- mysql -Be 'FLUSH PRIVILEGES'
+reason: 'mysql database somedb will be created; privileges will be granted: ALL'

@@ -1,0 +1,21 @@
+arg:
+  database: sh'op
+  mysql_user: ro'ot
+  mysql_host: db host
+  mysql_port: 3307
+  mysql_defaults_file: /root/my cnf
+command: mysql --defaults-extra-file='/root/my cnf' -u 'ro'"'"'ot' -h 'db host' -P
+  3307 -Be 'SELECT TABLE_NAME, ENGINE, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH, TABLE_COLLATION,
+  TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA = '"'"'sh'"'"''"'"'op'"'"'
+  ORDER BY TABLE_NAME'
+output:
+- "TABLE_NAME\tENGINE\tTABLE_ROWS\tDATA_LENGTH\tINDEX_LENGTH\tTABLE_COLLATION\tTABLE_COMMENT"
+- "t\tInnoDB\t5\t1024\t512\tutf8mb4_bin\t"
+fact:
+- name: t
+  engine: InnoDB
+  rows: 5
+  data_length: 1024
+  index_length: 512
+  collation: utf8mb4_bin
+  comment: ''

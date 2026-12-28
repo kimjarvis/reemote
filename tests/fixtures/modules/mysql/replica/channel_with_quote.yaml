@@ -1,0 +1,15 @@
+kwargs:
+  channel: it's
+facts:
+  mysql.MysqlReplication mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+  - channel: it's
+    source_host: src
+    source_port: 3306
+    source_user: repl
+    io_running: 'No'
+    sql_running: 'No'
+    seconds_behind_source: null
+    last_error: ''
+commands:
+- mysql -Be 'START REPLICA FOR CHANNEL '"'"'it'"'"''"'"'s'"'"''
+reason: mysql replica threads will be started

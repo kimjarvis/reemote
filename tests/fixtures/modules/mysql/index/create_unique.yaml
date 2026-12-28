@@ -1,0 +1,15 @@
+args:
+- shop
+- t
+- idx_a
+kwargs:
+  columns:
+  - a
+  unique: true
+facts:
+  ? mysql.MysqlIndexes database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, table=t
+  : []
+commands:
+- mysql -Be 'CREATE UNIQUE INDEX `idx_a` USING BTREE ON `shop`.`t` (a)'
+reason: mysql index idx_a will be created

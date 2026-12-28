@@ -1,0 +1,9 @@
+args:
+- sql_mode
+- a\b'c
+facts:
+  mysql.MysqlVariables mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    sql_mode: x
+commands:
+- mysql -Be 'SET GLOBAL `sql_mode` = '"'"'a\\b'"'"''"'"'c'"'"''
+reason: mysql variable sql_mode will be set to a\b'c

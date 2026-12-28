@@ -1,0 +1,19 @@
+command: mysql -Be 'SELECT ENGINE, SUPPORT, COMMENT, TRANSACTIONS, XA, SAVEPOINTS
+  FROM information_schema.ENGINES'
+output:
+- "ENGINE\tSUPPORT\tCOMMENT\tTRANSACTIONS\tXA\tSAVEPOINTS"
+- "InnoDB\tDEFAULT\tSupports transactions, row-level locking\tYES\tYES\tYES"
+- "MyISAM\tYES\tMyISAM storage engine\tNO\tNO\tNO"
+fact:
+- name: InnoDB
+  support: DEFAULT
+  comment: Supports transactions, row-level locking
+  transactions: true
+  xa: true
+  savepoints: true
+- name: MyISAM
+  support: 'YES'
+  comment: MyISAM storage engine
+  transactions: false
+  xa: false
+  savepoints: false

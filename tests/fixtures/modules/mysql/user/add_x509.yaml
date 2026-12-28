@@ -1,0 +1,10 @@
+args:
+- someuser
+kwargs:
+  require: X509
+  user_hostname: localwhat
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- mysql -Be 'CREATE USER "someuser"@"localwhat" REQUIRE X509'
+reason: mysql user someuser@localwhat will be created

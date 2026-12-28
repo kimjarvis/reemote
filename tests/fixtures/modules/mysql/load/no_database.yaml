@@ -1,0 +1,7 @@
+args:
+- somefile
+kwargs:
+  mysql_user: root
+commands:
+- sh -c 'mysql -u root < somefile'
+reason: mysql load will read somefile

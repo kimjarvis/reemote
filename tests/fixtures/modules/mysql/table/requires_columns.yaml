@@ -1,0 +1,7 @@
+args:
+- shop
+- t
+facts: {}
+exception:
+  name: ValueError
+  message: mysql.table requires columns when present=True

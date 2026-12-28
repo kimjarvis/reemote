@@ -1,0 +1,10 @@
+args:
+- someuser
+kwargs:
+  require: SSL
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    someuser@localhost:
+      ssl_type: ANY
+commands: []
+reason: mysql user someuser@localhost already exists

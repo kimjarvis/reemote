@@ -1,0 +1,6 @@
+args:
+- max_connections
+facts: {}
+exception:
+  name: ValueError
+  message: mysql.variable requires value when present=True

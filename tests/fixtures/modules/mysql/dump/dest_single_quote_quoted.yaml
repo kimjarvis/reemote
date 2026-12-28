@@ -1,0 +1,7 @@
+args:
+- it's.sql
+kwargs:
+  database: somedb
+commands:
+- sh -c 'mkdir -p . && mysqldump somedb > '"'"'it'"'"'"'"'"'"'"'"'s.sql'"'"''
+reason: mysql dump will be written to it's.sql

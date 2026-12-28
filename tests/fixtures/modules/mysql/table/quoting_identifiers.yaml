@@ -1,0 +1,16 @@
+args:
+- my`db
+- t`1
+kwargs:
+  columns:
+  - id INT
+  engine: InnoDB
+  comment: say "hi"
+facts:
+  ? mysql.MysqlTables database=my`db, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None
+  : []
+commands:
+- mysql -Be 'CREATE TABLE `my``db`.`t``1` (id INT) ENGINE = `InnoDB` COMMENT = '"'"'say
+  "hi"'"'"''
+reason: mysql table my`db.t`1 will be created

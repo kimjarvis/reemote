@@ -1,0 +1,10 @@
+arg:
+  mysql_user: app
+  mysql_host: db.local
+  mysql_port: 3307
+command: mysql -u app -h db.local -P 3307 -Be 'SHOW GLOBAL STATUS'
+output:
+- "Variable_name\tValue"
+- "Uptime\t12345"
+fact:
+  Uptime: '12345'

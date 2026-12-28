@@ -1,0 +1,16 @@
+args:
+- shop
+- t
+- idx_geom
+kwargs:
+  columns:
+  - geom
+  index_type: SPATIAL
+  unique: true
+facts:
+  ? mysql.MysqlIndexes database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, table=t
+  : []
+commands:
+- mysql -Be 'CREATE SPATIAL INDEX `idx_geom` ON `shop`.`t` (geom)'
+reason: mysql index idx_geom will be created

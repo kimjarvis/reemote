@@ -1,0 +1,6 @@
+facts:
+  mysql.MysqlReplication mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: []
+exception:
+  name: OperationError
+  message: mysql replication is not configured on the default channel; configure the
+    source before starting the replica

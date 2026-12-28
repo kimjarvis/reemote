@@ -1,0 +1,10 @@
+command: mysql -Be 'SHOW GLOBAL STATUS'
+output:
+- "Variable_name\tValue"
+- "Uptime\t12345"
+- "Threads_connected\t3"
+- "Ssl_session_cache_hits\t"
+fact:
+  Uptime: '12345'
+  Threads_connected: '3'
+  Ssl_session_cache_hits: ''

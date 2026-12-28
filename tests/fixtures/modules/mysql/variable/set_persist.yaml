@@ -1,0 +1,11 @@
+args:
+- max_connections
+- 200
+kwargs:
+  persist: true
+facts:
+  mysql.MysqlVariables mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    max_connections: '151'
+commands:
+- mysql -Be 'SET PERSIST `max_connections` = 200'
+reason: mysql variable max_connections will be set to 200

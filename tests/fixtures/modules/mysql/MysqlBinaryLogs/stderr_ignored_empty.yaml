@@ -1,0 +1,5 @@
+command: mysql -Be 'SHOW BINARY LOGS' || true
+output: []
+exit_status: 1
+stderr: 'ERROR 1381 (HY000): You are not using binary logging'
+fact: []

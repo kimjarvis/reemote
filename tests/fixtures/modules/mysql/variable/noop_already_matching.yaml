@@ -1,0 +1,8 @@
+args:
+- max_connections
+- 151
+facts:
+  mysql.MysqlVariables mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    max_connections: '151'
+commands: []
+reason: mysql variable max_connections is already 151

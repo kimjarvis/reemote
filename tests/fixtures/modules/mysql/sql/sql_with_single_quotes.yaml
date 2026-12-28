@@ -1,0 +1,5 @@
+args:
+- SELECT 'a'
+commands:
+- mysql -Be 'SELECT '"'"'a'"'"''
+reason: mysql SQL will be executed

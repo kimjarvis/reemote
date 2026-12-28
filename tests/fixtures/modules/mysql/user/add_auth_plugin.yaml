@@ -1,0 +1,9 @@
+args:
+- someuser
+kwargs:
+  auth_plugin: auth_socket
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- mysql -Be 'CREATE USER "someuser"@"localhost" IDENTIFIED WITH auth_socket'
+reason: mysql user someuser@localhost will be created

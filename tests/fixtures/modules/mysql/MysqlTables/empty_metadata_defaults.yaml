@@ -1,0 +1,16 @@
+arg:
+- shop
+command: mysql -Be 'SELECT TABLE_NAME, ENGINE, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH,
+  TABLE_COLLATION, TABLE_COMMENT FROM information_schema.TABLES WHERE TABLE_SCHEMA
+  = '"'"'shop'"'"' ORDER BY TABLE_NAME'
+output:
+- "TABLE_NAME\tENGINE\tTABLE_ROWS\tDATA_LENGTH\tINDEX_LENGTH\tTABLE_COLLATION\tTABLE_COMMENT"
+- "t\t\t\t\t\t\t"
+fact:
+- name: t
+  engine: null
+  rows: 0
+  data_length: 0
+  index_length: 0
+  collation: null
+  comment: ''

@@ -1,0 +1,10 @@
+args:
+- someuser
+kwargs:
+  require: X509
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    someuser@localhost:
+      ssl_type: X509
+commands: []
+reason: mysql user someuser@localhost already exists

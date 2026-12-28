@@ -1,0 +1,13 @@
+arg:
+- someuser
+command: mysql -Be 'SHOW GRANTS FOR "someuser"@"localhost"' || true
+output:
+- GRANT `ro`@`%` TO `someuser`@`localhost`
+- GRANT `r1`@`localhost`,`r2`@`%` TO `someuser`@`localhost`
+fact:
+  '`ro`@`%`':
+  - ROLE
+  '`r1`@`localhost`':
+  - ROLE
+  '`r2`@`%`':
+  - ROLE

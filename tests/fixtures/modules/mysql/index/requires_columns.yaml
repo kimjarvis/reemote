@@ -1,0 +1,8 @@
+args:
+- shop
+- t
+- idx_a
+facts: {}
+exception:
+  name: ValueError
+  message: mysql.index requires columns when present=True

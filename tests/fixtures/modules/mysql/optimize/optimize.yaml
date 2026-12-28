@@ -1,0 +1,7 @@
+args:
+- shop
+- - t1
+  - t2
+commands:
+- mysql -Be 'OPTIMIZE TABLE `shop`.`t1`, `shop`.`t2`'
+reason: mysql optimize will run on 2 table(s) in shop

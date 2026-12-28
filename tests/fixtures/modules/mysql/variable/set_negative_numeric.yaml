@@ -1,0 +1,9 @@
+args:
+- interactive_timeout
+- -1
+facts:
+  mysql.MysqlVariables mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    interactive_timeout: '28800'
+commands:
+- mysql -Be 'SET GLOBAL `interactive_timeout` = -1'
+reason: mysql variable interactive_timeout will be set to -1

@@ -1,0 +1,6 @@
+args:
+- my`db
+- - t`1
+commands:
+- mysql -Be 'OPTIMIZE TABLE `my``db`.`t``1`'
+reason: mysql optimize will run on 1 table(s) in my`db

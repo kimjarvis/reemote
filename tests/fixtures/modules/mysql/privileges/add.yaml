@@ -1,0 +1,14 @@
+args:
+- someuser
+- - SELECT
+  - INSERT
+  - DELETE
+facts:
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : '*.*':
+    - DELETE
+commands:
+- mysql -Be 'GRANT INSERT, SELECT ON *.* TO "someuser"@"localhost"'
+- mysql -Be 'FLUSH PRIVILEGES'
+reason: 'privileges will be granted: INSERT, SELECT'

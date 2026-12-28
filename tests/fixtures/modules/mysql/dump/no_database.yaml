@@ -1,0 +1,5 @@
+args:
+- dump.sql
+commands:
+- sh -c 'mkdir -p . && mysqldump > dump.sql'
+reason: mysql dump will be written to dump.sql

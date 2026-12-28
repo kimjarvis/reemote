@@ -1,0 +1,12 @@
+command: mysql -Be 'SHOW BINARY LOGS' || true
+output:
+- "Log_name\tFile_size\tEncrypted"
+- "binlog.000001\t157\tYes"
+- "binlog.000002\t2049\tNo"
+fact:
+- name: binlog.000001
+  size: 157
+  encrypted: true
+- name: binlog.000002
+  size: 2049
+  encrypted: false

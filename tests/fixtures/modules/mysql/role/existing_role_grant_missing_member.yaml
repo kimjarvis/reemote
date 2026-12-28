@@ -1,0 +1,15 @@
+args:
+- app_ro
+kwargs:
+  members:
+  - alice@localhost
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    app_ro@%: {}
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=alice
+  : {}
+commands:
+- mysql -Be 'GRANT `app_ro`@`%` TO "alice"@"localhost"'
+reason: mysql role app_ro@% already exists; mysql role app_ro@% will be granted to
+  alice@localhost

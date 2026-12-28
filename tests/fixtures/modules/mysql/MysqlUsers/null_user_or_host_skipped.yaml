@@ -1,0 +1,12 @@
+command: mysql -Be 'SELECT * FROM mysql.user'
+output:
+- "Host\tUser\tplugin\tSelect_priv"
+- "\t\tunix_socket\tN"
+- "%\t\tunix_socket\tN"
+- "NULL\tNULL\tunix_socket\tN"
+- "localhost\tapp\tunix_socket\tY"
+fact:
+  app@localhost:
+    plugin: unix_socket
+    privileges:
+    - Select

@@ -1,0 +1,6 @@
+args:
+- validate_password
+facts: {}
+exception:
+  name: ValueError
+  message: mysql.plugin requires soname when present=True

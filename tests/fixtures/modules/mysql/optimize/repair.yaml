@@ -1,0 +1,8 @@
+args:
+- shop
+- - t1
+kwargs:
+  action: repair
+commands:
+- mysql -Be 'REPAIR TABLE `shop`.`t1`'
+reason: mysql repair will run on 1 table(s) in shop

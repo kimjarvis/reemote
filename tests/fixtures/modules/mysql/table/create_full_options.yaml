@@ -1,0 +1,18 @@
+args:
+- shop
+- t
+kwargs:
+  columns:
+  - id INT
+  engine: InnoDB
+  charset: utf8mb4
+  collate: utf8mb4_bin
+  comment: it's a table
+facts:
+  ? mysql.MysqlTables database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None
+  : []
+commands:
+- mysql -Be 'CREATE TABLE `shop`.`t` (id INT) ENGINE = `InnoDB` DEFAULT CHARSET =
+  `utf8mb4` COLLATE = `utf8mb4_bin` COMMENT = '"'"'it'"'"''"'"'s a table'"'"''
+reason: mysql table shop.t will be created

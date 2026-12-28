@@ -1,0 +1,8 @@
+args:
+- shop
+- - t1
+kwargs:
+  action: check
+commands:
+- mysql -Be 'CHECK TABLE `shop`.`t1`'
+reason: mysql check will run on 1 table(s) in shop

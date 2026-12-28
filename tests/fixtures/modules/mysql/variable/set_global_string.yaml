@@ -1,0 +1,9 @@
+args:
+- sql_mode
+- STRICT_TRANS_TABLES,NO_ZERO_DATE
+facts:
+  mysql.MysqlVariables mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    sql_mode: STRICT_ALL_TABLES
+commands:
+- mysql -Be 'SET GLOBAL `sql_mode` = '"'"'STRICT_TRANS_TABLES,NO_ZERO_DATE'"'"''
+reason: mysql variable sql_mode will be set to STRICT_TRANS_TABLES,NO_ZERO_DATE

@@ -608,17 +608,57 @@
       "status": "enabled",
       "note": "Reemote-native fact; fixtures cover pool volume listings, custom/instance entries, empty output, remote/project commands and unsafe-name quoting."
     },
+    "mysql.MysqlBinaryLogs": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): SHOW BINARY LOGS parse to [{name, size, encrypted}], optional encrypted column, skipped missing log names, stderr-ignored empty output and custom connection."
+    },
+    "mysql.MysqlColumns": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): information_schema COLUMNS query parse to column metadata per field, empty-field defaults, empty output and quoted connection operands."
+    },
+    "mysql.MysqlConnections": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): SHOW FULL PROCESSLIST parse to connection rows with null field handling, empty output and custom connection."
+    },
     "mysql.MysqlDatabases": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: mysql -Be information_schema SCHEMATA query parse to {name: {character_set, collation_name}}, short/null rows, empty output, quoted connection operands, defaults-file and Access-denied elevated re-read; requires_command dropped."
+    },
+    "mysql.MysqlEngines": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): SHOW ENGINES parse to {name: {...}} with null capability columns, empty output and custom connection."
+    },
+    "mysql.MysqlIndexes": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): SHOW INDEX FROM table parse to list of index rows with optional table narrowing, null column skipping, empty output and quoted connection operands."
+    },
+    "mysql.MysqlPlugins": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): SHOW PLUGINS parse to list of plugin rows with null status/type/library, empty output and custom connection."
+    },
+    "mysql.MysqlReplication": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): SHOW REPLICA STATUS parse to replica state with non-replica empty output, null fields and custom connection."
+    },
+    "mysql.MysqlStatus": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): SHOW GLOBAL STATUS parse to {name: value}, null/missing name handling, empty output and custom connection."
+    },
+    "mysql.MysqlTables": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): information_schema TABLES query parse to {name: metadata}, empty metadata defaults, empty output and quoted connection operands."
     },
     "mysql.MysqlUserGrants": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: mysql -Be SHOW GRANTS parse to {target: privileges} with role grants, GRANT OPTION, escaped backslashes, embedded account quotes, empty grants, custom hostname and Access-denied elevated re-read; requires_command dropped."
     },
     "mysql.MysqlUsers": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: mysql -Be mysql.user query parse to {user@host: {...}} with privilege/boolean/max_* columns, null user/host skipping, empty output and custom connection; requires_command dropped."
+    },
+    "mysql.MysqlVariables": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): SHOW GLOBAL VARIABLES parse to {name: value}, null/missing name handling, empty output and custom connection."
     },
     "npm.NpmPackages": {
       "status": "enabled",
@@ -1691,28 +1731,79 @@
       "note": "Reemote-native fact operation; fixtures cover custom create/delete/noops, non-custom collision OperationErrors, remote/project scoping, quoting and validation."
     },
     "mysql.database": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: MysqlDatabases/MysqlUserGrants-gated CREATE/ALTER/DROP DATABASE with quoted identifiers, collate/charset drift, user privilege grant + FLUSH, idempotent no-ops with reasons, dropped mysql_password, embedded backtick quoting and sudo.",
+      "allowed_dropped_kwargs": [
+        "mysql_password"
+      ]
     },
     "mysql.dump": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: stateless sh -c mkdir -p && mysqldump with quoted dest/database and connection operands, defaults-file, sudo; mysql_password dropped (allowed_dropped_kwargs).",
+      "allowed_dropped_kwargs": [
+        "mysql_password"
+      ]
+    },
+    "mysql.index": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): MysqlIndexes-gated CREATE/DROP INDEX with BTREE/HASH/FULLTEXT/SPATIAL, unique/functional columns, drift OperationErrors, validation ValueErrors, quoted identifiers, no-op reasons and custom connection + sudo."
+    },
+    "mysql.kill": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): KILL [QUERY] connection id command with custom connection and sudo."
     },
     "mysql.load": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: stateless sh -c mysql < file with quoted paths/database and connection operands, sudo; mysql_password dropped (allowed_dropped_kwargs).",
+      "allowed_dropped_kwargs": [
+        "mysql_password"
+      ]
+    },
+    "mysql.optimize": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): OPTIMIZE/ANALYZE/CHECK/REPAIR TABLE for one or more quoted tables, action and empty-table ValueErrors, custom connection and sudo."
+    },
+    "mysql.plugin": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): MysqlPlugins-gated INSTALL/UNINSTALL PLUGIN with SONAME/library drift, builtin uninstall ValueError, soname requirement, validation reasons and custom connection + sudo."
     },
     "mysql.privileges": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: MysqlUserGrants-gated GRANT/REVOKE with ALL/USAGE normalization, GRANT OPTION two-step revoke/combined grant, ROLE exclusion, wildcard hostnames, account/identifier quoting, dropped mysql_password, flush option and sudo.",
+      "allowed_dropped_kwargs": [
+        "mysql_password"
+      ]
+    },
+    "mysql.replica": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): MysqlReplication-gated START/STOP REPLICA and RESET REPLICA with named channels, stateless reset overrides, missing-channel reasons, quote handling and custom connection + sudo."
+    },
+    "mysql.role": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): MysqlUsers/MysqlUserGrants-gated CREATE/DROP ROLE and member GRANT with sorted members, existing membership no-op, user@host validation, quoted identifiers and custom connection + sudo."
     },
     "mysql.sql": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: mysql -Be SQL execution with database/defaults-file/connection operands, embedded single-quote quoting, dropped mysql_password and sudo.",
+      "allowed_dropped_kwargs": [
+        "mysql_password"
+      ]
+    },
+    "mysql.table": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): MysqlTables-gated CREATE/DROP TABLE with columns/engine/charset/collate/comment, exists reason ignoring structure, requires-columns ValueError, quoted identifiers and custom connection + sudo."
     },
     "mysql.user": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: MysqlUsers/MysqlUserGrants-gated CREATE/ALTER/DROP USER with auth plugin, SSL/X509 require clauses, resource limits, privilege grants + FLUSH, validation OperationErrors, no-op reasons, dropped password/mysql_password and sudo.",
+      "allowed_dropped_kwargs": [
+        "password",
+        "mysql_password"
+      ]
+    },
+    "mysql.variable": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): MysqlVariables-gated SET GLOBAL/PERSIST variable with numeric vs literal rendering, no-op reason, stateless persist reset, unknown/requires-value ValueErrors, quoted identifiers/values and custom connection + sudo."
     },
     "npm.packages": {
       "status": "enabled",

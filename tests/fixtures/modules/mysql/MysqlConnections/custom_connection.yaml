@@ -1,0 +1,17 @@
+arg:
+  mysql_user: app
+  mysql_host: db.local
+  mysql_port: 3307
+command: mysql -u app -h db.local -P 3307 -Be 'SELECT ID, USER, HOST, DB, COMMAND,
+  TIME, STATE FROM information_schema.PROCESSLIST'
+output:
+- "ID\tUSER\tHOST\tDB\tCOMMAND\tTIME\tSTATE"
+- "9\tapp\tlocalhost\tappdb\tSleep\t5\t"
+fact:
+- id: 9
+  user: app
+  host: localhost
+  database: appdb
+  command: Sleep
+  time: 5
+  state: null

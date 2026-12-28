@@ -1,0 +1,24 @@
+arg:
+  database: sh'op
+  table: t
+  mysql_user: ro'ot
+  mysql_host: db host
+  mysql_port: 3307
+  mysql_defaults_file: /root/my cnf
+command: mysql --defaults-extra-file='/root/my cnf' -u 'ro'"'"'ot' -h 'db host' -P
+  3307 -Be 'SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY,
+  EXTRA, COLUMN_COMMENT, ORDINAL_POSITION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA
+  = '"'"'sh'"'"''"'"'op'"'"' AND TABLE_NAME = '"'"'t'"'"' ORDER BY ORDINAL_POSITION'
+output:
+- "COLUMN_NAME\tCOLUMN_TYPE\tIS_NULLABLE\tCOLUMN_DEFAULT\tCOLUMN_KEY\tEXTRA\tCOLUMN_COMMENT\t\
+  ORDINAL_POSITION"
+- "id\tint\tNO\t1\tPRI\t\tauto\t1"
+fact:
+- name: id
+  type: int
+  nullable: false
+  default: '1'
+  key: PRI
+  extra: ''
+  comment: auto
+  position: 1

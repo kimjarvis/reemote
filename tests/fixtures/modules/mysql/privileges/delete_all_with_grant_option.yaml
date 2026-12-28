@@ -1,0 +1,14 @@
+args:
+- someuser
+- []
+facts:
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : '*.*':
+    - ALL
+    - GRANT OPTION
+commands:
+- mysql -Be 'REVOKE GRANT OPTION ON *.* FROM "someuser"@"localhost"'
+- mysql -Be 'REVOKE ALL PRIVILEGES ON *.* FROM "someuser"@"localhost"'
+- mysql -Be 'FLUSH PRIVILEGES'
+reason: 'privileges will be revoked: ALL, GRANT OPTION'

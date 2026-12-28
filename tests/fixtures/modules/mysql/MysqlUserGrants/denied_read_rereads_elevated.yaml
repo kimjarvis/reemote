@@ -1,0 +1,16 @@
+arg:
+- someuser
+command: mysql -Be 'SHOW GRANTS FOR "someuser"@"localhost"' || true
+output: []
+exit_status: 0
+stderr: 'ERROR 1045 (28000): Access denied for user ''root''@''localhost'' (using
+  password: NO)'
+shell_results:
+  sudo mysql -Be 'SHOW GRANTS FOR "someuser"@"localhost"' || true:
+    exit_status: 0
+    stdout:
+    - GRANT USAGE ON *.* TO `someuser`@`localhost`
+    stderr: ''
+fact:
+  '*.*':
+  - USAGE

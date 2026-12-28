@@ -1,0 +1,9 @@
+args:
+- no_such_var
+- '1'
+facts:
+  mysql.MysqlVariables mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    max_connections: '151'
+exception:
+  name: ValueError
+  message: unknown mysql system variable no_such_var

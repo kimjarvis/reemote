@@ -1,0 +1,11 @@
+args:
+- someuser
+- - SELECT
+facts:
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : '*.*':
+    - SELECT
+    - ROLE
+commands: []
+reason: mysql privileges are already correct

@@ -1,0 +1,28 @@
+arg:
+- shop
+- t
+command: mysql -Be 'SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT,
+  COLUMN_KEY, EXTRA, COLUMN_COMMENT, ORDINAL_POSITION FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = '"'"'shop'"'"' AND TABLE_NAME = '"'"'t'"'"' ORDER BY ORDINAL_POSITION'
+output:
+- "COLUMN_NAME\tCOLUMN_TYPE\tIS_NULLABLE\tCOLUMN_DEFAULT\tCOLUMN_KEY\tEXTRA\tCOLUMN_COMMENT\t\
+  ORDINAL_POSITION"
+- "id\tint unsigned\tNO\tNULL\tPRI\tauto_increment\t\t1"
+- "email\tvarchar(255)\tYES\tNULL\tUNI\t\tThe email\t2"
+fact:
+- name: id
+  type: int unsigned
+  nullable: false
+  default: null
+  key: PRI
+  extra: auto_increment
+  comment: ''
+  position: 1
+- name: email
+  type: varchar(255)
+  nullable: true
+  default: null
+  key: UNI
+  extra: ''
+  comment: The email
+  position: 2

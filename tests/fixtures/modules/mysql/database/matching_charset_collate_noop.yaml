@@ -1,0 +1,12 @@
+args:
+- somedb
+kwargs:
+  charset: utf8
+  collate: utf8_general_ci
+facts:
+  mysql.MysqlDatabases mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    somedb:
+      character_set: utf8
+      collation_name: utf8_general_ci
+commands: []
+reason: mysql database somedb already exists

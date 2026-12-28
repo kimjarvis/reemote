@@ -1,0 +1,7 @@
+args:
+- max_connections
+kwargs:
+  present: false
+commands:
+- mysql -Be 'RESET PERSIST `max_connections`'
+reason: mysql variable max_connections persisted override will be reset

@@ -1,0 +1,11 @@
+args:
+- app_ro
+kwargs:
+  present: false
+  role_hostname: localhost
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    app_ro@localhost: {}
+commands:
+- mysql -Be 'DROP ROLE `app_ro`@`localhost`'
+reason: mysql role app_ro@localhost will be dropped

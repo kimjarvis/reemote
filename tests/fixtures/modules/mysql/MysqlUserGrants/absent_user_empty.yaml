@@ -1,0 +1,5 @@
+arg:
+- someuser
+command: mysql -Be 'SHOW GRANTS FOR "someuser"@"localhost"' || true
+output: []
+fact: {}

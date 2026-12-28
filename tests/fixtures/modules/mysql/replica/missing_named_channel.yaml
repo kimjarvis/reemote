@@ -1,0 +1,16 @@
+kwargs:
+  channel: ch1
+facts:
+  mysql.MysqlReplication mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+  - channel: ''
+    source_host: src
+    source_port: 3306
+    source_user: repl
+    io_running: 'No'
+    sql_running: 'No'
+    seconds_behind_source: null
+    last_error: ''
+exception:
+  name: OperationError
+  message: mysql replication is not configured on channel ch1; configure the source
+    before starting the replica

@@ -1,0 +1,10 @@
+args:
+- someuser
+- - SELECT
+  - INSERT
+kwargs:
+  table: mytable
+facts: {}
+exception:
+  name: OperationError
+  message: Cannot apply MySQL privileges on *.`mytable`, no database provided

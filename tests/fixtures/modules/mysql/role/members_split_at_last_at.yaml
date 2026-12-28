@@ -1,0 +1,12 @@
+args:
+- app_ro
+kwargs:
+  members:
+  - weird@name@localhost
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- mysql -Be 'CREATE ROLE `app_ro`@`%`'
+- mysql -Be 'GRANT `app_ro`@`%` TO "weird@name"@"localhost"'
+reason: mysql role app_ro@% will be created; mysql role app_ro@% will be granted to
+  weird@name@localhost

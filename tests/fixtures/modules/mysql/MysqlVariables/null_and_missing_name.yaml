@@ -1,0 +1,9 @@
+command: mysql -Be 'SHOW GLOBAL VARIABLES'
+output:
+- "Variable_name\tValue"
+- "NULL\t123"
+- "sort_buffer_size\tNULL"
+- "max_connections\t151"
+fact:
+  sort_buffer_size: ''
+  max_connections: '151'

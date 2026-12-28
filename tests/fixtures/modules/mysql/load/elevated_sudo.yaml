@@ -1,0 +1,9 @@
+args:
+- somefile
+kwargs:
+  database: somedb
+  _sudo: true
+commands:
+- sudo sh -c 'mysql somedb < somefile'
+reason: mysql load will read somefile
+elevated: true

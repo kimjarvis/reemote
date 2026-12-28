@@ -1,0 +1,16 @@
+args:
+- someuser
+kwargs:
+  require: X509
+  require_cipher: a-cipher
+  require_issuer: a-issuer
+  require_subject: a-subject
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    someuser@localhost:
+      ssl_type: X509
+      ssl_cipher: a-cipher
+      x509_issuer: a-issuer
+      x509_subject: a-subject
+commands: []
+reason: mysql user someuser@localhost already exists

@@ -1,0 +1,11 @@
+command: mysql -Be 'SELECT PLUGIN_NAME, PLUGIN_STATUS, PLUGIN_TYPE, PLUGIN_LIBRARY,
+  PLUGIN_LICENSE FROM information_schema.PLUGINS'
+output:
+- "PLUGIN_NAME\tPLUGIN_STATUS\tPLUGIN_TYPE\tPLUGIN_LIBRARY\tPLUGIN_LICENSE"
+- "NULL\tNULL\tNULL\tNULL\tNULL"
+fact:
+- name: ''
+  status: ''
+  type: ''
+  library: null
+  license: null

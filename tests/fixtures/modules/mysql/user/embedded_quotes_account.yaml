@@ -1,0 +1,9 @@
+args:
+- we"ird
+kwargs:
+  user_hostname: h"ost
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- mysql -Be 'CREATE USER "we""ird"@"h""ost"'
+reason: mysql user we"ird@h"ost will be created

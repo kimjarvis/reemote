@@ -1,0 +1,20 @@
+command: mysql -Be 'SELECT ID, USER, HOST, DB, COMMAND, TIME, STATE FROM information_schema.PROCESSLIST'
+output:
+- "ID\tUSER\tHOST\tDB\tCOMMAND\tTIME\tSTATE"
+- "7\tapp\tlocalhost:51234\tshop\tQuery\t12\tSending data"
+- "8\tevent_scheduler\tlocalhost\tNULL\tDaemon\t999\tWaiting on empty queue"
+fact:
+- id: 7
+  user: app
+  host: localhost:51234
+  database: shop
+  command: Query
+  time: 12
+  state: Sending data
+- id: 8
+  user: event_scheduler
+  host: localhost
+  database: null
+  command: Daemon
+  time: 999
+  state: Waiting on empty queue

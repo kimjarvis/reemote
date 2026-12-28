@@ -1,0 +1,16 @@
+args:
+- someuser
+kwargs:
+  privileges:
+  - SELECT
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    someuser@localhost: {}
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : {}
+commands:
+- mysql -Be 'GRANT SELECT ON *.* TO "someuser"@"localhost"'
+- mysql -Be 'FLUSH PRIVILEGES'
+reason: 'mysql user someuser@localhost already exists; privileges will be granted:
+  SELECT'

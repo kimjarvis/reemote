@@ -1,0 +1,20 @@
+arg:
+  database: sh'op
+  mysql_user: ro'ot
+  mysql_host: db host
+  mysql_port: 3307
+  mysql_defaults_file: /root/my cnf
+command: mysql --defaults-extra-file='/root/my cnf' -u 'ro'"'"'ot' -h 'db host' -P
+  3307 -Be 'SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME,
+  INDEX_TYPE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = '"'"'sh'"'"''"'"'op'"'"'
+  ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX'
+output:
+- "TABLE_NAME\tINDEX_NAME\tNON_UNIQUE\tSEQ_IN_INDEX\tCOLUMN_NAME\tINDEX_TYPE"
+- "t\tPRIMARY\t0\t1\tid\tBTREE"
+fact:
+- name: PRIMARY
+  table: t
+  columns:
+  - id
+  unique: true
+  index_type: BTREE

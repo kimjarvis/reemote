@@ -1,0 +1,10 @@
+args:
+- /tmp/it's.sql
+kwargs:
+  database: somedb
+  mysql_defaults_file: /root/.my.cnf
+  mysql_user: root
+commands:
+- sh -c 'mkdir -p /tmp && mysqldump --defaults-extra-file=/root/.my.cnf somedb -u
+  root > '"'"'/tmp/it'"'"'"'"'"'"'"'"'s.sql'"'"''
+reason: mysql dump will be written to /tmp/it's.sql

@@ -1,0 +1,13 @@
+args:
+- shop
+- t
+kwargs:
+  columns:
+  - id INT
+facts:
+  ? mysql.MysqlTables database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None
+  : - name: other
+commands:
+- mysql -Be 'CREATE TABLE `shop`.`t` (id INT)'
+reason: mysql table shop.t will be created

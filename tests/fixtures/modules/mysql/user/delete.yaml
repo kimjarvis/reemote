@@ -1,0 +1,11 @@
+args:
+- someuser
+kwargs:
+  present: false
+  user_hostname: localwhat
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    someuser@localwhat: {}
+commands:
+- mysql -Be 'DROP USER "someuser"@"localwhat"'
+reason: mysql user someuser@localwhat will be dropped

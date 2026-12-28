@@ -1,0 +1,13 @@
+arg:
+  mysql_user: myuser
+  mysql_host: myhost
+  mysql_port: 3306
+command: mysql -u myuser -h myhost -P 3306 -Be 'SELECT * FROM information_schema.SCHEMATA'
+output:
+- "CATALOG_NAME\tSCHEMA_NAME\tDEFAULT_CHARACTER_SET_NAME\tDEFAULT_COLLATION_NAME\t\
+  SQL_PATH"
+- "def\tinformation_schema\tutf8\tutf8_general_ci\tNULL"
+fact:
+  information_schema:
+    character_set: utf8
+    collation_name: utf8_general_ci

@@ -1,0 +1,3 @@
+command: mysql -Be 'SELECT * FROM information_schema.SCHEMATA'
+output: []
+fact: {}

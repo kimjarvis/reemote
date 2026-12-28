@@ -1,0 +1,9 @@
+args:
+- shop
+- - t1
+kwargs:
+  action: vacuum
+facts: {}
+exception:
+  name: ValueError
+  message: mysql.optimize action must be optimize, analyze, check or repair

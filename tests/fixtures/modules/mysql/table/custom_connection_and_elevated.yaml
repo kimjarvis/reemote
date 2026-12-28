@@ -1,0 +1,21 @@
+args:
+- shop
+- t
+kwargs:
+  mysql_user: root
+  mysql_host: db.local
+  mysql_port: 3307
+  mysql_database: mysql
+  mysql_defaults_file: /root/.my.cnf
+  _sudo: true
+  columns:
+  - id INT
+facts:
+  ? mysql.MysqlTables database=shop, mysql_database=mysql, mysql_defaults_file=/root/.my.cnf,
+    mysql_host=db.local, mysql_port=3307, mysql_user=root
+  : []
+commands:
+- sudo mysql --defaults-extra-file=/root/.my.cnf mysql -u root -h db.local -P 3307
+  -Be 'CREATE TABLE `shop`.`t` (id INT)'
+reason: mysql table shop.t will be created
+elevated: true

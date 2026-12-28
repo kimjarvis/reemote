@@ -1,0 +1,5 @@
+kwargs:
+  reset: true
+commands:
+- mysql -Be 'STOP REPLICA; RESET REPLICA ALL'
+reason: mysql replication will be stopped and reset

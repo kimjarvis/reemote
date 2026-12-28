@@ -1,0 +1,9 @@
+args:
+- shop
+- - t1
+  - t2
+kwargs:
+  action: analyze
+commands:
+- mysql -Be 'ANALYZE TABLE `shop`.`t1`, `shop`.`t2`'
+reason: mysql analyze will run on 2 table(s) in shop

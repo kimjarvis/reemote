@@ -1,0 +1,19 @@
+args:
+- max_connections
+- 200
+kwargs:
+  mysql_user: root
+  mysql_host: db.local
+  mysql_port: 3307
+  mysql_database: mysql
+  mysql_defaults_file: /root/.my.cnf
+  _sudo: true
+facts:
+  ? mysql.MysqlVariables mysql_database=mysql, mysql_defaults_file=/root/.my.cnf,
+    mysql_host=db.local, mysql_port=3307, mysql_user=root
+  : max_connections: '151'
+commands:
+- sudo mysql --defaults-extra-file=/root/.my.cnf mysql -u root -h db.local -P 3307
+  -Be 'SET GLOBAL `max_connections` = 200'
+reason: mysql variable max_connections will be set to 200
+elevated: true

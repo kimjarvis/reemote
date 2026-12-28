@@ -1,0 +1,13 @@
+args:
+- someuser
+- SELECT
+kwargs:
+  user_hostname: '%'
+facts:
+  ? mysql.MysqlUserGrants hostname=%, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : '*.*': []
+commands:
+- mysql -Be 'GRANT SELECT ON *.* TO "someuser"@"%"'
+- mysql -Be 'FLUSH PRIVILEGES'
+reason: 'privileges will be granted: SELECT'

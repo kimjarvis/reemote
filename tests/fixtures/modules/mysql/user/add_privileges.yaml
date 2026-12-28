@@ -1,0 +1,17 @@
+args:
+- someuser
+kwargs:
+  privileges:
+  - SELECT
+  user_hostname: localwhat
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+  ? mysql.MysqlUserGrants hostname=localwhat, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : {}
+commands:
+- mysql -Be 'CREATE USER "someuser"@"localwhat"'
+- mysql -Be 'GRANT SELECT ON *.* TO "someuser"@"localwhat"'
+- mysql -Be 'FLUSH PRIVILEGES'
+reason: 'mysql user someuser@localwhat will be created; privileges will be granted:
+  SELECT'

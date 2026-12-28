@@ -1,0 +1,12 @@
+args:
+- someuser
+- []
+facts:
+  ? mysql.MysqlUserGrants hostname=localhost, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, user=someuser
+  : '*.*':
+    - USAGE
+commands:
+- mysql -Be 'REVOKE USAGE ON *.* FROM "someuser"@"localhost"'
+- mysql -Be 'FLUSH PRIVILEGES'
+reason: 'privileges will be revoked: USAGE'

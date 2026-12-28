@@ -1,0 +1,12 @@
+args:
+- somedb
+kwargs:
+  present: false
+  user: someuser
+  user_privileges: ALL
+facts:
+  mysql.MysqlDatabases mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    somedb: {}
+commands:
+- mysql -Be 'DROP DATABASE `somedb`'
+reason: mysql database somedb will be dropped

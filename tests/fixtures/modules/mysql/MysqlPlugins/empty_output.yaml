@@ -1,0 +1,4 @@
+command: mysql -Be 'SELECT PLUGIN_NAME, PLUGIN_STATUS, PLUGIN_TYPE, PLUGIN_LIBRARY,
+  PLUGIN_LICENSE FROM information_schema.PLUGINS'
+output: []
+fact: []

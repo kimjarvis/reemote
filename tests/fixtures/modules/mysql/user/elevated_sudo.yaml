@@ -1,0 +1,10 @@
+args:
+- someuser
+kwargs:
+  _sudo: true
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- sudo mysql -Be 'CREATE USER "someuser"@"localhost"'
+reason: mysql user someuser@localhost will be created
+elevated: true

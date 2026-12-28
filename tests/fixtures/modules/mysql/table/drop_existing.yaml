@@ -1,0 +1,12 @@
+args:
+- shop
+- t
+kwargs:
+  present: false
+facts:
+  ? mysql.MysqlTables database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None
+  : - name: t
+commands:
+- mysql -Be 'DROP TABLE `shop`.`t`'
+reason: mysql table shop.t will be dropped

@@ -1,0 +1,14 @@
+args:
+- my`db
+- t
+- idx`x
+kwargs:
+  columns:
+  - a
+facts:
+  ? mysql.MysqlIndexes database=my`db, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, table=t
+  : []
+commands:
+- mysql -Be 'CREATE INDEX `idx``x` USING BTREE ON `my``db`.`t` (a)'
+reason: mysql index idx`x will be created

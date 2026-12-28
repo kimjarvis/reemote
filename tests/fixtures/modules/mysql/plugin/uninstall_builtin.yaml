@@ -1,0 +1,15 @@
+args:
+- InnoDB
+kwargs:
+  present: false
+facts:
+  mysql.MysqlPlugins mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+  - name: InnoDB
+    status: ACTIVE
+    type: STORAGE ENGINE
+    library: null
+    license: GPL
+exception:
+  name: OperationError
+  message: mysql plugin InnoDB is built-in and cannot be uninstalled; disable it through
+    server configuration instead

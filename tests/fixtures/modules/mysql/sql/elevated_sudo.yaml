@@ -1,0 +1,9 @@
+args:
+- SELECT 1
+kwargs:
+  database: appdb
+  _sudo: true
+commands:
+- sudo mysql appdb -Be 'SELECT 1'
+reason: mysql SQL will be executed
+elevated: true

@@ -1,0 +1,7 @@
+args:
+- shop
+- []
+facts: {}
+exception:
+  name: ValueError
+  message: mysql.optimize requires at least one table

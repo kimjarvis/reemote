@@ -1,0 +1,8 @@
+args:
+- someuser
+kwargs:
+  require_cipher: a-cipher
+facts: {}
+exception:
+  name: OperationError
+  message: Cannot set `require_cipher` if `require` is not "X509"

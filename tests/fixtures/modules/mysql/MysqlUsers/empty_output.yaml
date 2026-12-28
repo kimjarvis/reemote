@@ -1,0 +1,3 @@
+command: mysql -Be 'SELECT * FROM mysql.user'
+output: []
+fact: {}

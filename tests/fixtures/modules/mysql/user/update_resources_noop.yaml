@@ -1,0 +1,16 @@
+args:
+- someuser
+kwargs:
+  max_connections: 500
+  max_queries_per_hour: 50
+  max_updates_per_hour: 10
+  max_connections_per_hour: 5
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+    someuser@localhost:
+      max_user_connections: 500
+      max_questions: 50
+      max_updates: 10
+      max_connections: 5
+commands: []
+reason: mysql user someuser@localhost already exists

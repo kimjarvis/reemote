@@ -1,0 +1,9 @@
+args:
+- ghost
+kwargs:
+  present: false
+  user_hostname: '%'
+facts:
+  mysql.MysqlUsers mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands: []
+reason: mysql user ghost@% does not exist

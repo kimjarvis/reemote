@@ -1,0 +1,13 @@
+args:
+- validate_password
+kwargs:
+  soname: validate_password.so
+facts:
+  mysql.MysqlPlugins mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None:
+  - name: validate_password
+    status: ACTIVE
+    type: VALIDATE PASSWORD
+    library: validate_password.so
+    license: GPL
+commands: []
+reason: mysql plugin validate_password is already installed

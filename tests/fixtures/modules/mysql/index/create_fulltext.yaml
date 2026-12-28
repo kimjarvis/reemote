@@ -1,0 +1,15 @@
+args:
+- shop
+- t
+- idx_body
+kwargs:
+  columns:
+  - body
+  index_type: FULLTEXT
+facts:
+  ? mysql.MysqlIndexes database=shop, mysql_database=None, mysql_defaults_file=None,
+    mysql_host=None, mysql_port=None, mysql_user=None, table=t
+  : []
+commands:
+- mysql -Be 'CREATE FULLTEXT INDEX `idx_body` ON `shop`.`t` (body)'
+reason: mysql index idx_body will be created

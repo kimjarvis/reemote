@@ -1,0 +1,7 @@
+args:
+- my`db
+facts:
+  mysql.MysqlDatabases mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- mysql -Be 'CREATE DATABASE `my``db`'
+reason: mysql database my`db will be created

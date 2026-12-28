@@ -1,0 +1,10 @@
+args:
+- somedb
+kwargs:
+  charset: UTF-8
+  collate: utf8_bin
+facts:
+  mysql.MysqlDatabases mysql_database=None, mysql_defaults_file=None, mysql_host=None, mysql_port=None, mysql_user=None: {}
+commands:
+- mysql -Be 'CREATE DATABASE `somedb` COLLATE `utf8_bin` CHARSET `UTF-8`'
+reason: mysql database somedb will be created

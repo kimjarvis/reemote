@@ -1,0 +1,9 @@
+args:
+- SELECT 1
+kwargs:
+  database: somedb
+  mysql_defaults_file: /root/.my.cnf
+  mysql_user: root
+commands:
+- mysql --defaults-extra-file=/root/.my.cnf somedb -u root -Be 'SELECT 1'
+reason: mysql SQL will be executed

@@ -1,0 +1,16 @@
+arg:
+  mysql_user: app
+  mysql_host: db.local
+  mysql_port: 3307
+command: mysql -u app -h db.local -P 3307 -Be 'SELECT ENGINE, SUPPORT, COMMENT, TRANSACTIONS,
+  XA, SAVEPOINTS FROM information_schema.ENGINES'
+output:
+- "ENGINE\tSUPPORT\tCOMMENT\tTRANSACTIONS\tXA\tSAVEPOINTS"
+- "MEMORY\tYES\tHash based\tNO\tNO\tNO"
+fact:
+- name: MEMORY
+  support: 'YES'
+  comment: Hash based
+  transactions: false
+  xa: false
+  savepoints: false

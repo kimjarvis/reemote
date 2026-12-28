@@ -1,0 +1,15 @@
+command: mysql -Be 'SELECT * FROM mysql.user'
+output:
+- "Host\tUser\tSelect_priv\tDrop_priv\tpassword_expired\tis_role\taccount_locked\t\
+  max_updates\tmax_connections\tmax_user_connections"
+- "localhost\tmonitor\tY\tN\tY\tN\tY\t10\tabc\t0"
+fact:
+  monitor@localhost:
+    password_expired: true
+    is_role: false
+    account_locked: true
+    max_updates: 10
+    max_connections: abc
+    max_user_connections: 0
+    privileges:
+    - Select

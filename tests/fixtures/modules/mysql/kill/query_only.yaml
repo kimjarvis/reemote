@@ -1,0 +1,7 @@
+args:
+- 42
+kwargs:
+  query_only: true
+commands:
+- mysql -Be 'KILL QUERY 42'
+reason: mysql query on connection 42 will be killed

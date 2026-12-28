@@ -1,0 +1,12 @@
+command: mysql -Be 'SELECT ID, USER, HOST, DB, COMMAND, TIME, STATE FROM information_schema.PROCESSLIST'
+output:
+- "ID\tUSER\tHOST\tDB\tCOMMAND\tTIME\tSTATE"
+- "\tNULL\tNULL\tNULL\tNULL\t\tNULL"
+fact:
+- id: 0
+  user: null
+  host: null
+  database: null
+  command: null
+  time: 0
+  state: null

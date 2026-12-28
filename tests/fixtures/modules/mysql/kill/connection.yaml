@@ -1,0 +1,5 @@
+args:
+- 42
+commands:
+- mysql -Be 'KILL 42'
+reason: mysql connection 42 will be killed

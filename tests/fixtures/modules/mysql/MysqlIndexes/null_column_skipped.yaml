@@ -1,0 +1,23 @@
+arg:
+- shop
+command: mysql -Be 'SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, SEQ_IN_INDEX, COLUMN_NAME,
+  INDEX_TYPE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = '"'"'shop'"'"'
+  ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX'
+output:
+- "TABLE_NAME\tINDEX_NAME\tNON_UNIQUE\tSEQ_IN_INDEX\tCOLUMN_NAME\tINDEX_TYPE"
+- "t\tidx_expr\t1\t1\tNULL\tBTREE"
+- "t\tidx_expr\t1\t2\t(lower(email))\tBTREE"
+- "t\tidx_single\t1\t1\temail\tBTREE"
+fact:
+- name: idx_expr
+  table: t
+  columns:
+  - (lower(email))
+  unique: false
+  index_type: BTREE
+- name: idx_single
+  table: t
+  columns:
+  - email
+  unique: false
+  index_type: BTREE
