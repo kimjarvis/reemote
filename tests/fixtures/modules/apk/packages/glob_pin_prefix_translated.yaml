@@ -1,6 +1,7 @@
 args:
 - - nodejs=16*
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages:
   - name: nodejs
     version: 18.2.0-r0

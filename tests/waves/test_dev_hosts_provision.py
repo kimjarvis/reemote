@@ -9,15 +9,15 @@ import pathlib
 
 import pytest
 from pydantic import ValidationError
-from reemote.provision.dev_hosts import DevHostsProvisionVars
-from reemote.provision.dev_hosts import provision as provision_wave
 
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
 from reemote.modules import qm
+from scripts.dev_hosts import DevHostsProvisionVars
+from scripts.dev_hosts import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.provision.dev_hosts.provision")
+provision_module = importlib.import_module("scripts.dev_hosts.provision")
 
 PROVISION_ROLE = "dev_hosts.provision"
 NODE_NAME = "proxmox"

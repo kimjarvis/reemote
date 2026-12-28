@@ -3,6 +3,7 @@ args:
 kwargs:
   _sudo: true
 facts:
+  apt._AptProvides: []
   apt.AptPackages: []
 elevated: true
 commands:

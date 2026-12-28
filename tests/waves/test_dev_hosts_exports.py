@@ -25,7 +25,7 @@ def test_dev_hosts_wave_all_exports_vars_and_provision():
 
 
 def test_dev_hosts_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.provision.dev_hosts.provision")
+    module = importlib.import_module("scripts.dev_hosts.provision")
     assert module.provision is provision.dev_hosts.provision
     assert module.DevHostsProvisionVars is provision.dev_hosts.DevHostsProvisionVars
 

@@ -3,6 +3,7 @@ kwargs:
   - nginx
   no_scripts: true
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages: []
 commands:
 - apk add --no-scripts nginx

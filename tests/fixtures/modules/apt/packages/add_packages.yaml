@@ -4,6 +4,7 @@ args:
     - something=1.0
     - another=1.1
 facts:
+  apt._AptProvides: []
   apt.AptPackages:
     - name: something
       versions:

@@ -5,6 +5,7 @@ kwargs:
   latest: true
   no_cache: true
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages:
   - name: curl
     version: 8.13.0-r0

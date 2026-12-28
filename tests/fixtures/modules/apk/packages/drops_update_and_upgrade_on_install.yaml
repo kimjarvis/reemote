@@ -4,6 +4,7 @@ kwargs:
   update: true
   upgrade: true
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages: []
 commands:
 - apk add curl

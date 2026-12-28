@@ -1,6 +1,7 @@
 args:
   - git=1.0
 facts:
+  apt._AptProvides: []
   apt.AptPackages:
     - name: git
       versions: []

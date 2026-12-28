@@ -6,6 +6,7 @@ kwargs:
   default_release: bookworm
   extra_install_args: --extra-install-arg
 facts:
+  apt._AptProvides: []
   apt.AptPackages:
     - name: git
       versions:

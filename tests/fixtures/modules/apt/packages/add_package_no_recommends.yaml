@@ -3,6 +3,7 @@ args:
 kwargs:
   no_recommends: true
 facts:
+  apt._AptProvides: []
   apt.AptPackages: []
 commands:
   - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install --no-install-recommends git

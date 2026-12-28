@@ -6,6 +6,7 @@ args:
 kwargs:
   wait_for_lock: true
 facts:
+  apt._AptProvides: []
   apt.AptPackages:
     - name: something
       versions:

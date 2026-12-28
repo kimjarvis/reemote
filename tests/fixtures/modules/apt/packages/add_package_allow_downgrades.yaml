@@ -3,6 +3,7 @@ args:
 kwargs:
   allow_downgrades: true
 facts:
+  apt._AptProvides: []
   apt.AptPackages: []
 commands:
   - DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install --allow-downgrades git

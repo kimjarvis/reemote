@@ -4,6 +4,7 @@ kwargs:
   packages:
   - nginx
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages: []
 commands:
 - sudo apk add nginx

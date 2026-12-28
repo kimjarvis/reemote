@@ -3,6 +3,7 @@ args:
 kwargs:
   upgrade: true
 facts:
+  apt._AptProvides: []
   apt.SimulateOperationWillChange:
     command=upgrade:
       upgraded: 3

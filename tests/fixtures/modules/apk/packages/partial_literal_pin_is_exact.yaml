@@ -2,6 +2,7 @@ kwargs:
   packages:
   - nodejs=16
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages:
   - name: nodejs
     version: 16.20.2-r0

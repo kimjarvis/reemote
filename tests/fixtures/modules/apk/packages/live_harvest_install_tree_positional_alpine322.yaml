@@ -3,6 +3,7 @@ args:
 kwargs:
   _doas: true
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages:
   - name: alpine-base
     version: 3.22.8-r0

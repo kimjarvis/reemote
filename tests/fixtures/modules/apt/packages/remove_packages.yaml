@@ -5,6 +5,7 @@ args:
 kwargs:
   present: false
 facts:
+  apt._AptProvides: []
   apt.AptPackages:
     - name: git
       versions:

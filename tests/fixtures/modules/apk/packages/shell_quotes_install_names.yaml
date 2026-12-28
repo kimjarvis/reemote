@@ -2,6 +2,7 @@ kwargs:
   packages:
   - nginx;touch /tmp/pwned
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages: []
 commands:
 - apk add 'nginx;touch /tmp/pwned'

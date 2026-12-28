@@ -4,6 +4,7 @@ kwargs:
   no_cache: true
   _doas: true
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages:
   - name: alpine-base
     version: 3.25.0-r0

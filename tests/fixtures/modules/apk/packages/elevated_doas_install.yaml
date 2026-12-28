@@ -3,6 +3,7 @@ kwargs:
   packages:
   - curl
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages: []
 elevated: true
 commands:

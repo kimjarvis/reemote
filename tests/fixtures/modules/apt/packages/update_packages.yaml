@@ -3,6 +3,7 @@ args:
 kwargs:
   update: true
 facts:
+  apt._AptProvides: []
   apt.AptPackages: []
 commands:
   - apt-get update

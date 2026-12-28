@@ -1,0 +1,12 @@
+args:
+- - procps
+facts:
+  apk.ApkInstalledPackages:
+  - name: procps-ng
+    version: 3.6.0-r0
+  apk._ApkProvides:
+  - capability: procps
+    name: procps-ng
+    version: ''
+commands: []
+reason: all packages present

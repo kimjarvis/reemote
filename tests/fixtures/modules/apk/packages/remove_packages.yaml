@@ -4,6 +4,7 @@ args:
 kwargs:
   present: false
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages:
   - name: curl
     version: 1.0-r0

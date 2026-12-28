@@ -1,6 +1,7 @@
 args:
 - - curl=8.14.0-r0
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages:
   - name: curl
     version: 8.13.0-r0

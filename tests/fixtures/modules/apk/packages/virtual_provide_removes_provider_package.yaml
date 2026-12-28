@@ -1,0 +1,15 @@
+args:
+- - procps
+kwargs:
+  present: false
+facts:
+  apk.ApkInstalledPackages:
+  - name: procps-ng
+    version: 3.6.0-r0
+  apk._ApkProvides:
+  - capability: procps
+    name: procps-ng
+    version: ''
+commands:
+- apk del procps-ng
+reason: 1 package(s) to remove

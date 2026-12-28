@@ -1,0 +1,13 @@
+args:
+- - postgresql-contrib
+facts:
+  apt.AptPackages:
+  - name: postgresql
+    versions:
+    - '16.0'
+  apt._AptProvides:
+  - capability: postgresql-contrib
+    name: postgresql
+    version: ''
+commands: []
+reason: all packages present

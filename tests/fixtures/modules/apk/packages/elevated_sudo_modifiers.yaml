@@ -6,6 +6,7 @@ kwargs:
   no_cache: true
   no_scripts: true
 facts:
+  apk._ApkProvides: []
   apk.ApkInstalledPackages: []
 commands:
 - sudo apk add --no-cache --no-scripts nginx

@@ -2,6 +2,7 @@ args:
   - - git
     - curl
 facts:
+  apt._AptProvides: []
   apt.AptPackages:
     - name: git
       versions:

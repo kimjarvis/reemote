@@ -1,6 +1,7 @@
 args:
   - - nginx=1.24.0-1
 facts:
+  apt._AptProvides: []
   apt.AptPackages:
     - name: nginx
       versions:

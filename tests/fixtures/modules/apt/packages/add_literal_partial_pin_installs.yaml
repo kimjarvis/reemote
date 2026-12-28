@@ -1,6 +1,7 @@
 args:
   - - nodejs=16
 facts:
+  apt._AptProvides: []
   apt.AptPackages:
     - name: nodejs
       versions:
