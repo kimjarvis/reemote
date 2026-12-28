@@ -1,0 +1,9 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: icmp
+  icmpv6_type: 128
+exception:
+  name: ValueError
+  message: iptables icmpv6_type/icmpv6_code requires protocol='ipv6-icmp' (protocol='icmp')

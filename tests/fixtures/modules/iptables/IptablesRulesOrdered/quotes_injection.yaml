@@ -1,0 +1,6 @@
+arg:
+  table: na;t
+  chain: IN;PUT
+command: iptables -t 'na;t' -L 'IN;PUT' -n -v -x --line-numbers || sudo -n iptables -t 'na;t' -L 'IN;PUT' -n -v -x --line-numbers
+output: []
+fact: []

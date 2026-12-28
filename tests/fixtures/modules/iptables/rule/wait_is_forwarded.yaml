@@ -1,0 +1,13 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  append: false
+  position: 1
+  version: 6
+  wait: 5
+facts:
+  iptables.Ip6tablesRules table=filter: []
+commands:
+- ip6tables -t filter -I INPUT 1 -w 5 -j ACCEPT
+reason: iptables INPUT rule will be added

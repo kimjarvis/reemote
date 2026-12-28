@@ -1,0 +1,7 @@
+args:
+- /tmp/my rules.v4
+facts:
+  iptables.IptablesPersistence path=/tmp/my rules.v4: false
+commands:
+- sh -c 'iptables-restore < '"'"'/tmp/my rules.v4'"'"''
+reason: iptables rules drifted from /tmp/my rules.v4, will restore

@@ -1,0 +1,10 @@
+args:
+- INPUT
+- LOG
+kwargs:
+  log_level: 4
+facts:
+  iptables.IptablesRules table=filter: []
+commands:
+- iptables -t filter -A INPUT -j LOG --log-level 4
+reason: iptables INPUT rule will be added

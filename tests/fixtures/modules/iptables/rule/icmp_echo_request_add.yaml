@@ -1,0 +1,11 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: icmp
+  icmp_type: echo-request
+facts:
+  iptables.IptablesRules table=filter: []
+commands:
+- iptables -t filter -A INPUT -p icmp --icmp-type 8 -j ACCEPT
+reason: iptables INPUT rule will be added

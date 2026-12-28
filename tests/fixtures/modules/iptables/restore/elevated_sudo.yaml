@@ -1,0 +1,10 @@
+args:
+- /tmp/rules.v4
+kwargs:
+  _sudo: true
+facts:
+  iptables.IptablesPersistence path=/tmp/rules.v4: false
+elevated: true
+commands:
+- sudo sh -c 'iptables-restore < /tmp/rules.v4'
+reason: iptables rules drifted from /tmp/rules.v4, will restore

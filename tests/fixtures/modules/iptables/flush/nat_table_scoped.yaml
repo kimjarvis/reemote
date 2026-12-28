@@ -1,0 +1,9 @@
+kwargs:
+  table: nat
+facts:
+  iptables.IptablesRules table=nat:
+  - chain: PREROUTING
+    jump: DNAT
+commands:
+- iptables -t nat -F
+reason: iptables table nat holds 1 rule(s), will flush

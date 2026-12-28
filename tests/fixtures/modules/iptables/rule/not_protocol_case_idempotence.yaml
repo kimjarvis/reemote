@@ -1,0 +1,12 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  not_protocol: UDP
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    jump: DROP
+    not_protocol: udp
+commands: []
+reason: iptables INPUT rule exists

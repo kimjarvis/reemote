@@ -1,0 +1,8 @@
+kwargs:
+  _sudo: true
+facts:
+  iptables.IptablesPersistence path=/etc/iptables/rules.v4: false
+elevated: true
+commands:
+- sudo sh -c 'iptables-save > /etc/iptables/rules.v4'
+reason: iptables rules drifted from /etc/iptables/rules.v4, will save

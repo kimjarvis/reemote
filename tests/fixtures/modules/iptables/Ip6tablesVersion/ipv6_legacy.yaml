@@ -1,0 +1,7 @@
+command: ip6tables --version
+output: 'ip6tables v1.8.9 (legacy)
+
+  '
+fact:
+  version: 1.8.9
+  backend: legacy

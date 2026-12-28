@@ -1,0 +1,3 @@
+command: ipset list || sudo -n ipset list
+output: []
+fact: {}

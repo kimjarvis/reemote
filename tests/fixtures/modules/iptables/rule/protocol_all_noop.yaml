@@ -1,0 +1,12 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: all
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    protocol: all
+    jump: ACCEPT
+commands: []
+reason: iptables INPUT rule exists

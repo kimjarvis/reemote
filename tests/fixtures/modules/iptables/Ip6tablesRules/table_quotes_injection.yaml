@@ -1,0 +1,5 @@
+arg:
+  table: nat;reboot
+command: ip6tables-save -t 'nat;reboot' || sudo -n ip6tables-save -t 'nat;reboot'
+output: []
+fact: []

@@ -1,0 +1,11 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  wait: true
+facts:
+  iptables.IptablesChains table=filter:
+    INPUT: ACCEPT
+commands:
+- iptables -t filter -P INPUT DROP -w
+reason: iptables chain INPUT policy will be set to DROP

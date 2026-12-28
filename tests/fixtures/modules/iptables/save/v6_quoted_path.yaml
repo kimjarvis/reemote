@@ -1,0 +1,9 @@
+args:
+- /tmp/my rules.v6
+kwargs:
+  version: 6
+facts:
+  iptables.Ip6tablesPersistence path=/tmp/my rules.v6: false
+commands:
+- sh -c 'ip6tables-save > '"'"'/tmp/my rules.v6'"'"''
+reason: iptables rules drifted from /tmp/my rules.v6, will save

@@ -1,0 +1,10 @@
+kwargs:
+  version: 6
+  wait: true
+facts:
+  iptables.Ip6tablesRules table=filter:
+  - chain: INPUT
+    jump: ACCEPT
+commands:
+- ip6tables -t filter -F -w
+reason: iptables table filter holds 1 rule(s), will flush

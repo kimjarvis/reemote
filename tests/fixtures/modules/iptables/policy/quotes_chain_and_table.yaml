@@ -1,0 +1,11 @@
+args:
+- IN;PUT
+- DROP
+kwargs:
+  table: fi;lter
+facts:
+  iptables.IptablesChains table=fi;lter:
+    IN;PUT: ACCEPT
+commands:
+- iptables -t 'fi;lter' -P 'IN;PUT' DROP
+reason: iptables chain IN;PUT policy will be set to DROP

@@ -1,0 +1,4 @@
+facts:
+  iptables.IptablesRules table=filter: []
+commands: []
+reason: iptables table filter holds no rules

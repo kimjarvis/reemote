@@ -1,0 +1,10 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  not_protocol: UDP
+facts:
+  iptables.IptablesRules table=filter: []
+commands:
+- iptables -t filter -A INPUT ! -p udp -j DROP
+reason: iptables INPUT rule will be added

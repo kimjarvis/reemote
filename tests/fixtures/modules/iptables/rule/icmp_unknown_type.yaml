@@ -1,0 +1,9 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: icmp
+  icmp_type: bogus
+exception:
+  name: ValueError
+  message: unknown ICMP type 'bogus' (not a number or a known name)

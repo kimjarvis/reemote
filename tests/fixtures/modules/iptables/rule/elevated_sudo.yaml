@@ -1,0 +1,11 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  _sudo: true
+facts:
+  iptables.IptablesRules table=filter: []
+elevated: true
+commands:
+- sudo iptables -t filter -A INPUT -j ACCEPT
+reason: iptables INPUT rule will be added

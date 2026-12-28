@@ -1,0 +1,8 @@
+args:
+- /tmp/rules.v6
+kwargs:
+  version: 6
+facts:
+  iptables.Ip6tablesPersistence path=/tmp/rules.v6: true
+commands: []
+reason: iptables rules already match /tmp/rules.v6

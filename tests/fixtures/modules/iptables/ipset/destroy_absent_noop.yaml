@@ -1,0 +1,8 @@
+args:
+- blacklist
+kwargs:
+  present: false
+facts:
+  iptables.IpSets: {}
+commands: []
+reason: ipset blacklist does not exist

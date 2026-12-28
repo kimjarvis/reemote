@@ -1,0 +1,9 @@
+args:
+- MYCHAIN
+kwargs:
+  wait: true
+facts:
+  iptables.IptablesChains table=filter: {}
+commands:
+- iptables -t filter -N MYCHAIN -w
+reason: iptables chain MYCHAIN will be created

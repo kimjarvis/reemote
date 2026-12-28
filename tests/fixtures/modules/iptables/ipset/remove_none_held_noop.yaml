@@ -1,0 +1,18 @@
+args:
+- blacklist
+kwargs:
+  entries:
+  - 10.0.0.9
+  present: false
+facts:
+  iptables.IpSets:
+    blacklist:
+      type: hash:ip
+      revision: 4
+      header: family inet hashsize 1024 maxelem 65536
+      size_in_memory: 448
+      references: 0
+      members:
+      - 10.0.0.5
+commands: []
+reason: ipset blacklist holds none of the listed entries

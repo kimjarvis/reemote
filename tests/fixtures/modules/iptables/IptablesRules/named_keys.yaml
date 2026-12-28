@@ -1,0 +1,18 @@
+command: iptables-save -t filter || sudo -n iptables-save -t filter
+output:
+- '-A INPUT -s 10.0.0.0/8 -d 192.168.0.0/16 ! -p udp ! -d 172.16.0.1 ! -i eth1 ! -o eth2 --log-prefix ''drop: '' -j DROP --to-source 1.1.1.1 --to-ports 8080 --extra-token abc'
+fact:
+- chain: INPUT
+  source: 10.0.0.0/8
+  destination: 192.168.0.0/16
+  not_protocol: udp
+  not_destination: 172.16.0.1
+  not_in_interface: eth1
+  not_out_interface: eth2
+  log_prefix: 'drop: '
+  jump: DROP
+  to_source: 1.1.1.1
+  to_ports: '8080'
+  extras:
+  - - --extra-token
+    - abc

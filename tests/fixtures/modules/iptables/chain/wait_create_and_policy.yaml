@@ -1,0 +1,11 @@
+args:
+- INPUT
+kwargs:
+  policy: DROP
+  wait: 30
+facts:
+  iptables.IptablesChains table=filter: {}
+commands:
+- iptables -t filter -N INPUT -w 30
+- iptables -t filter -P INPUT DROP -w 30
+reason: iptables chain INPUT will be created; iptables chain INPUT policy will be set to DROP

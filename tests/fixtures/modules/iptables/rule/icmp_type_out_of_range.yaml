@@ -1,0 +1,9 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: icmp
+  icmp_type: 256
+exception:
+  name: ValueError
+  message: ICMP type must be 0-255 (got 256)

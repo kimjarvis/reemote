@@ -1,12 +1,11 @@
 arg:
   table: nat
-command: ip6tables-save -t nat
-requires_command: ip6tables-save
+command: ip6tables-save -t nat || sudo -n ip6tables-save -t nat
 output:
-  - "*nat"
-  - ":PREROUTING ACCEPT [0:0]"
-  - ":POSTROUTING ACCEPT [0:0]"
-  - "COMMIT"
+- '*nat'
+- :PREROUTING ACCEPT [0:0]
+- :POSTROUTING ACCEPT [0:0]
+- COMMIT
 fact:
   PREROUTING: ACCEPT
   POSTROUTING: ACCEPT

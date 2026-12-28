@@ -1,0 +1,8 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  wait: -1
+exception:
+  name: ValueError
+  message: wait must be a boolean or a non-negative integer (got -1)

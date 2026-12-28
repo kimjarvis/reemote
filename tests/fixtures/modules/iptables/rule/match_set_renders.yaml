@@ -1,0 +1,12 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  match_set:
+  - blacklist
+  - src
+facts:
+  iptables.IptablesRules table=filter: []
+commands:
+- iptables -t filter -A INPUT -m set --match-set blacklist src -j DROP
+reason: iptables INPUT rule will be added

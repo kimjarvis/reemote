@@ -1,0 +1,8 @@
+args:
+- PREROUTING
+- DNAT
+kwargs:
+  to_destination: 8.8.8.8
+exception:
+  name: ValueError
+  message: iptables only supports to_destination on the nat table and the DNAT jump (table=filter, jump=DNAT)

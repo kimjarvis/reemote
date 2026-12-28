@@ -1,0 +1,11 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  version: 6
+  source: 2001:db8::1
+facts:
+  iptables.Ip6tablesRules table=filter: []
+commands:
+- ip6tables -t filter -A INPUT -s 2001:db8::1 -j ACCEPT
+reason: iptables INPUT rule will be added

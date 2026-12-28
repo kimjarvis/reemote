@@ -1,0 +1,24 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: tcp
+  ctstate:
+  - ESTABLISHED
+  - RELATED
+  present: false
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    protocol: tcp
+    jump: ACCEPT
+    extras:
+    - - --ctstate
+      - RELATED,ESTABLISHED
+    - - -m
+      - conntrack
+    - - -m
+      - tcp
+commands:
+- iptables -t filter -D INPUT -p tcp -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+reason: iptables INPUT rule will be deleted

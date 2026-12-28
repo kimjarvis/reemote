@@ -1,0 +1,12 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  _sudo: true
+facts:
+  iptables.IptablesChains table=filter:
+    INPUT: ACCEPT
+elevated: true
+commands:
+- sudo iptables -t filter -P INPUT DROP
+reason: iptables chain INPUT policy will be set to DROP

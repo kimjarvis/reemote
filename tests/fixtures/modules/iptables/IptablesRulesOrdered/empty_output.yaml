@@ -1,0 +1,3 @@
+command: iptables -t filter -L -n -v -x --line-numbers || sudo -n iptables -t filter -L -n -v -x --line-numbers
+output: []
+fact: []

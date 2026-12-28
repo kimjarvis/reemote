@@ -1,0 +1,5 @@
+arg:
+  table: nat;reboot
+command: iptables-save -t 'nat;reboot' || sudo -n iptables-save -t 'nat;reboot'
+output: []
+fact: []

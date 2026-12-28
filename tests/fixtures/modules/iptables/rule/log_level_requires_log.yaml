@@ -1,0 +1,8 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  log_level: 4
+exception:
+  name: ValueError
+  message: iptables only supports log_level with the LOG jump (jump=ACCEPT)

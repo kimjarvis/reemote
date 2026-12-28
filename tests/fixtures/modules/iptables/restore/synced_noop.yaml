@@ -1,0 +1,6 @@
+args:
+- /tmp/rules.v4
+facts:
+  iptables.IptablesPersistence path=/tmp/rules.v4: true
+commands: []
+reason: iptables rules already match /tmp/rules.v4

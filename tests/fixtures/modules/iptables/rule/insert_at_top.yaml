@@ -1,0 +1,10 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  append: false
+facts:
+  iptables.IptablesRules table=filter: []
+commands:
+- iptables -t filter -I INPUT -j DROP
+reason: iptables INPUT rule will be added

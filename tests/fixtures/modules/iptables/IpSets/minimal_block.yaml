@@ -1,0 +1,11 @@
+command: ipset list || sudo -n ipset list
+output:
+- 'Name: empty'
+fact:
+  empty:
+    type: ''
+    revision: 0
+    header: ''
+    size_in_memory: 0
+    references: 0
+    members: []

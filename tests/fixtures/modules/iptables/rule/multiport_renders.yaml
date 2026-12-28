@@ -1,0 +1,15 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: tcp
+  destination_ports:
+  - 80
+  - 443
+  source_ports:
+  - 8000:9000
+facts:
+  iptables.IptablesRules table=filter: []
+commands:
+- iptables -t filter -A INPUT -p tcp -m multiport --dports 80,443 -m multiport --sports 8000:9000 -j ACCEPT
+reason: iptables INPUT rule will be added

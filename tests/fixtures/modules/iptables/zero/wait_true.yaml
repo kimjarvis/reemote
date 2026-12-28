@@ -1,0 +1,7 @@
+args:
+- INPUT
+kwargs:
+  wait: true
+commands:
+- iptables -t filter -Z INPUT -w
+reason: iptables chain INPUT counters will be zeroed

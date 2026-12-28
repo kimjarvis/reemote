@@ -1,0 +1,15 @@
+arg:
+  chain: FORWARD
+command: iptables -t filter -L FORWARD -n -v -x --line-numbers || sudo -n iptables -t filter -L FORWARD -n -v -x --line-numbers
+output:
+- Chain INPUT (policy ACCEPT 12 packets, 720 bytes)
+- num   pkts bytes target     prot opt in     out     source               destination
+- 1     1420 85200 ACCEPT     tcp  --  eth0   *       0.0.0.0/0            192.168.1.10         tcp dpt:22
+- 2        0     0 DROP       all  --  *      *       10.0.0.5             0.0.0.0/0
+- ''
+- Chain FORWARD (policy DROP 0 packets, 0 bytes)
+- num   pkts bytes target     prot opt in     out     source               destination
+- Chain OUTPUT (policy ACCEPT 9 packets, 540 bytes)
+- num   pkts bytes target     prot opt in     out     source               destination
+- 1       17  1020 ACCEPT     all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
+fact: []

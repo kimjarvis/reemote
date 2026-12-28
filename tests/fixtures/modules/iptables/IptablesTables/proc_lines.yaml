@@ -1,0 +1,11 @@
+command: cat /proc/net/ip_tables_names 2>/dev/null || true
+output:
+- mangle
+- nat
+- filter
+- ''
+- ''
+fact:
+- mangle
+- nat
+- filter

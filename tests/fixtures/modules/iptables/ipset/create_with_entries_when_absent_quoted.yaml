@@ -1,0 +1,12 @@
+args:
+- black;list
+kwargs:
+  set_type: hash:net
+  entries:
+  - 1.2.3.4;id
+facts:
+  iptables.IpSets: {}
+commands:
+- ipset create 'black;list' hash:net -exist
+- ipset add 'black;list' '1.2.3.4;id' -exist
+reason: 'ipset black;list will be created (hash:net); ipset black;list entries will be added: 1.2.3.4;id'

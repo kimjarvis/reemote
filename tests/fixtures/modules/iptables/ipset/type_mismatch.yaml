@@ -1,0 +1,16 @@
+args:
+- blacklist
+kwargs:
+  set_type: hash:ip
+facts:
+  iptables.IpSets:
+    blacklist:
+      type: hash:net
+      revision: 4
+      header: family inet hashsize 1024 maxelem 65536
+      size_in_memory: 448
+      references: 0
+      members: []
+exception:
+  name: ValueError
+  message: ipset blacklist exists with type 'hash:net', not 'hash:ip'; destroy it first to change its type

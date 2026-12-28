@@ -1,0 +1,8 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  icmp_type: echo-request
+exception:
+  name: ValueError
+  message: iptables icmp_type requires protocol='icmp' (protocol=None)

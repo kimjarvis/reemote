@@ -1,0 +1,10 @@
+args:
+- MYCHAIN
+kwargs:
+  _sudo: true
+facts:
+  iptables.IptablesChains table=filter: {}
+elevated: true
+commands:
+- sudo iptables -t filter -N MYCHAIN
+reason: iptables chain MYCHAIN will be created

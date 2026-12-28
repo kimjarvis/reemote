@@ -1,0 +1,8 @@
+command: iptables-save -t filter || sudo -n iptables-save -t filter
+output:
+- '# header'
+- '*filter'
+- :INPUT ACCEPT [0:0]
+- COMMIT
+- ''
+fact: []

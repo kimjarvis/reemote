@@ -1,0 +1,11 @@
+arg:
+  table: nat
+command: iptables-save -t nat || sudo -n iptables-save -t nat
+output:
+- '*nat'
+- :PREROUTING ACCEPT [0:0]
+- :POSTROUTING ACCEPT [0:0]
+- COMMIT
+fact:
+  PREROUTING: ACCEPT
+  POSTROUTING: ACCEPT

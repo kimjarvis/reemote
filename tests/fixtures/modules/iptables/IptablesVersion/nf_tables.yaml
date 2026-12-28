@@ -1,0 +1,7 @@
+command: iptables --version
+output: 'iptables v1.8.9 (nf_tables)
+
+  '
+fact:
+  version: 1.8.9
+  backend: nf_tables

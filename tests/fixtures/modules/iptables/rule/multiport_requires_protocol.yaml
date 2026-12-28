@@ -1,0 +1,9 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  destination_ports:
+  - 80
+exception:
+  name: ValueError
+  message: iptables cannot filter by destination_port/source_port without a protocol

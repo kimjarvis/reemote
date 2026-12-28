@@ -1,0 +1,8 @@
+args:
+- PREROUTING
+- REDIRECT
+kwargs:
+  to_ports: 8.8.8.8
+exception:
+  name: ValueError
+  message: iptables only supports to_ports on the nat table and the REDIRECT jump (table=filter, jump=REDIRECT)

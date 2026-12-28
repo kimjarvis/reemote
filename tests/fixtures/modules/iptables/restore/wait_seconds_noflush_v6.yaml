@@ -1,0 +1,11 @@
+args:
+- /tmp/rules.v6
+kwargs:
+  version: 6
+  noflush: true
+  wait: 15
+facts:
+  iptables.Ip6tablesPersistence path=/tmp/rules.v6: false
+commands:
+- sh -c 'ip6tables-restore -w 15 -n < /tmp/rules.v6'
+reason: iptables rules drifted from /tmp/rules.v6, will restore

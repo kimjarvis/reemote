@@ -1,0 +1,6 @@
+kwargs:
+  _sudo: true
+elevated: true
+commands:
+- sudo iptables -t filter -Z
+reason: iptables table filter counters will be zeroed

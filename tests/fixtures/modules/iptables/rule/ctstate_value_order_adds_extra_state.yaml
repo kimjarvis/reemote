@@ -1,0 +1,32 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: tcp
+  destination_port: 22
+  ctstate:
+  - ESTABLISHED
+  - RELATED
+  - INVALID
+  comment: allow-established-ssh
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    protocol: tcp
+    jump: ACCEPT
+    extras:
+    - - --comment
+      - allow-established-ssh
+    - - --ctstate
+      - RELATED,ESTABLISHED
+    - - --dport
+      - '22'
+    - - -m
+      - comment
+    - - -m
+      - conntrack
+    - - -m
+      - tcp
+commands:
+- iptables -t filter -A INPUT -p tcp --dport 22 -m conntrack --ctstate ESTABLISHED,RELATED,INVALID -m comment --comment allow-established-ssh -j ACCEPT
+reason: iptables INPUT rule will be added

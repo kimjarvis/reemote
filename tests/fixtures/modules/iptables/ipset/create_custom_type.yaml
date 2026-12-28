@@ -1,0 +1,9 @@
+args:
+- blacklist
+kwargs:
+  set_type: hash:net
+facts:
+  iptables.IpSets: {}
+commands:
+- ipset create blacklist hash:net -exist
+reason: ipset blacklist will be created (hash:net)

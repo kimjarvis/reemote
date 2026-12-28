@@ -1,0 +1,7 @@
+args:
+- MYCHAIN
+facts:
+  iptables.IptablesChains table=filter:
+    MYCHAIN: '-'
+commands: []
+reason: iptables chain MYCHAIN exists

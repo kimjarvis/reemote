@@ -1,0 +1,9 @@
+args:
+- /tmp/rules.v4
+kwargs:
+  wait: true
+facts:
+  iptables.IptablesPersistence path=/tmp/rules.v4: false
+commands:
+- sh -c 'iptables-restore -w < /tmp/rules.v4'
+reason: iptables rules drifted from /tmp/rules.v4, will restore

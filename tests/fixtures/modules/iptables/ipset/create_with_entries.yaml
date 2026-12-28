@@ -1,0 +1,13 @@
+args:
+- blacklist
+kwargs:
+  entries:
+  - 192.168.100.5
+  - 10.0.0.5
+facts:
+  iptables.IpSets: {}
+commands:
+- ipset create blacklist hash:ip -exist
+- ipset add blacklist 10.0.0.5 -exist
+- ipset add blacklist 192.168.100.5 -exist
+reason: 'ipset blacklist will be created (hash:ip); ipset blacklist entries will be added: 10.0.0.5, 192.168.100.5'

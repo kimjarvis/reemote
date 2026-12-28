@@ -1,0 +1,12 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  source: 10.0.0.5
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    jump: ACCEPT
+    source: 10.0.0.5/32
+commands: []
+reason: iptables INPUT rule exists

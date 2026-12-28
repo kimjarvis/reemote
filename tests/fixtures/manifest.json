@@ -489,20 +489,60 @@
       "note": "Reemote-native swapon --show parser; fixtures cover active listings, empty/header-only false and blank/header skips."
     },
     "iptables.Ip6tablesChains": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: IPv6 chains parsed from ip6tables-save -t <table> with sudo fallback; added table quoting, nat and empty-output cases."
+    },
+    "iptables.Ip6tablesPersistence": {
+      "status": "enabled",
+      "note": "Reemote-native fact comparing ip6tables-save against the persistence file (default /etc/iptables/rules.v6) through root fallback; fixtures cover synced/drifted/empty and spaced paths."
     },
     "iptables.Ip6tablesRules": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: IPv6 rule parser from ip6tables-save -t <table> with sudo fallback; added table quoting and empty-output cases."
+    },
+    "iptables.Ip6tablesRulesOrdered": {
+      "status": "enabled",
+      "note": "Reemote-native fact parsing ip6tables -t <table> -L -n -v -x --line-numbers rows into chain/order/counter dicts; fixtures cover IPv6 rows and empty output."
+    },
+    "iptables.Ip6tablesTables": {
+      "status": "enabled",
+      "note": "Reemote-native fact reading /proc/net/ip6_tables_names into ordered table names; fixtures cover populated and empty output."
+    },
+    "iptables.Ip6tablesVersion": {
+      "status": "enabled",
+      "note": "Reemote-native fact parsing ip6tables --version into {version, backend} or None; fixtures cover legacy backend and unparseable output."
+    },
+    "iptables.IpSets": {
+      "status": "enabled",
+      "note": "Reemote-native fact parsing ipset list output into per-set type/revision/header/memory/references/members; fixtures cover multiple sets, malformed numerics, minimal block and empty output."
     },
     "iptables.IptablesChains": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: chains parsed from iptables-save -t <table> with sudo fallback; added table quoting, nat, user-chain dash policy and empty-output cases."
+    },
+    "iptables.IptablesModules": {
+      "status": "enabled",
+      "note": "Reemote-native fact listing xt_* kernel modules from lsmod; fixtures cover header/foreign skips and empty output."
+    },
+    "iptables.IptablesPersistence": {
+      "status": "enabled",
+      "note": "Reemote-native fact comparing iptables-save against the persistence file (default /etc/iptables/rules.v4) through root fallback; fixtures cover synced/drifted/empty/foreign output, whitespace and custom/spaced paths."
     },
     "iptables.IptablesRules": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: IPv4 rule parser covering named keys, negation, extras with spaces, conntrack negation and non-rule skips; added table quoting and empty-output cases."
+    },
+    "iptables.IptablesRulesOrdered": {
+      "status": "enabled",
+      "note": "Reemote-native fact parsing iptables -t <table> -L -n -v -x --line-numbers rows into chain/order/counter dicts; fixtures cover chain filtering, headerless skips, quoting and empty output."
+    },
+    "iptables.IptablesTables": {
+      "status": "enabled",
+      "note": "Reemote-native fact reading /proc/net/ip_tables_names into ordered table names; fixtures cover populated and empty output."
+    },
+    "iptables.IptablesVersion": {
+      "status": "enabled",
+      "note": "Reemote-native fact parsing iptables --version into {version, backend} or None; fixtures cover nf_tables/legacy backends, pre-1.8 legacy default, unparseable and empty output."
     },
     "lxd.LxdContainers": {
       "status": "enabled",
@@ -1392,12 +1432,36 @@
       "note": "Reemote-native operation setting ownertrust; fixtures cover all five level values, 5/6 ultimate idempotence, rewrite, elevation and validation."
     },
     "iptables.chain": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: create/edit/delete chains with policy, wait and quoting coverage; added noop, IPv6, nat, validation and sudo elevation cases."
+    },
+    "iptables.flush": {
+      "status": "enabled",
+      "note": "Reemote-native operation flushing table or chain rules with wait options; fixtures cover table/chain scoping, noop branches, IPv6, quoting, validation and elevation."
+    },
+    "iptables.ipset": {
+      "status": "enabled",
+      "note": "Reemote-native operation creating/adding/removing/destroying ipsets via IpSets; fixtures cover entries, type mismatch, noops, quoting and elevation."
+    },
+    "iptables.policy": {
+      "status": "enabled",
+      "note": "Reemote-native operation setting a chain policy validated against ACCEPT/DROP/QUEUE/RETURN with wait options; fixtures cover noop, IPv6, quoting, validation and elevation."
+    },
+    "iptables.restore": {
+      "status": "enabled",
+      "note": "Reemote-native idempotent restore gated by IptablesPersistence/Ip6tablesPersistence; fixtures cover drift/noop, --noflush, wait options, quoting, validation and elevation."
     },
     "iptables.rule": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: append/insert/delete rules with typed matchers, ICMP/ICMPv6 symbolic mapping, multiport/limit/match-set/ctstate, wait options and quoting; added noop, validation and sudo elevation cases. Upstream quotes-port case dropped (see skill findings)."
+    },
+    "iptables.save": {
+      "status": "enabled",
+      "note": "Reemote-native idempotent save gated by IptablesPersistence/Ip6tablesPersistence; fixtures cover drift/noop, default/custom/quoted paths, validation and elevation."
+    },
+    "iptables.zero": {
+      "status": "enabled",
+      "note": "Reemote-native operation zeroing table or chain counters with wait options; fixtures cover table/chain scope, IPv6, nat, quoting, validation and elevation."
     },
     "lxd.container": {
       "status": "enabled",

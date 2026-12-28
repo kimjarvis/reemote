@@ -1,0 +1,10 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  wait: 0
+facts:
+  iptables.IptablesRules table=filter: []
+commands:
+- iptables -t filter -A INPUT -w 0 -j ACCEPT
+reason: iptables INPUT rule will be added

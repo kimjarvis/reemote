@@ -1,0 +1,7 @@
+arg:
+  path: /tmp/my rules.v6
+command: 'sh -c ''live=$(ip6tables-save) || exit $?; live=$(printf ''"''"''%s\n''"''"'' "$live" | sed ''"''"''/^#/d''"''"''); if [ -e ''"''"''/tmp/my rules.v6''"''"'' ] && [ ! -r ''"''"''/tmp/my rules.v6''"''"'' ]; then echo ''"''"''/tmp/my rules.v6''"''"'': Permission denied >&2; exit 1; fi; saved=$(sed ''"''"''/^#/d''"''"'' ''"''"''/tmp/my rules.v6''"''"'' 2>/dev/null || true); [ -n "$live" ] && [ "$live" = "$saved" ] && echo synced || echo drifted'' || sudo -n sh -c ''live=$(ip6tables-save) || exit $?; live=$(printf ''"''"''%s\n''"''"'' "$live" | sed ''"''"''/^#/d''"''"''); if [ -e ''"''"''/tmp/my rules.v6''"''"'' ] && [ ! -r ''"''"''/tmp/my rules.v6''"''"'' ]; then echo ''"''"''/tmp/my rules.v6''"''"'': Permission denied >&2; exit 1; fi; saved=$(sed ''"''"''/^#/d''"''"'' ''"''"''/tmp/my rules.v6''"''"'' 2>/dev/null || true); [ -n "$live" ] && [ "$live" = "$saved" ] && echo synced || echo drifted'''
+output: 'synced
+
+  '
+fact: true

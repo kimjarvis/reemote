@@ -1,0 +1,18 @@
+command: ip6tables -t filter -L -n -v -x --line-numbers || sudo -n ip6tables -t filter -L -n -v -x --line-numbers
+output:
+- Chain INPUT (policy ACCEPT 0 packets, 0 bytes)
+- num   pkts bytes target     prot opt in     out     source               destination
+- 1        5   400 ACCEPT     tcp  --  *      *       ::/0                 ::/0                 tcp dpt:22
+fact:
+- chain: INPUT
+  number: 1
+  packets: 5
+  bytes: 400
+  target: ACCEPT
+  protocol: tcp
+  opt: --
+  in_interface: '*'
+  out_interface: '*'
+  source: ::/0
+  destination: ::/0
+  options: tcp dpt:22

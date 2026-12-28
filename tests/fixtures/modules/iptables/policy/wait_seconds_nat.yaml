@@ -1,0 +1,12 @@
+args:
+- PREROUTING
+- ACCEPT
+kwargs:
+  table: nat
+  wait: 10
+facts:
+  iptables.IptablesChains table=nat:
+    PREROUTING: DROP
+commands:
+- iptables -t nat -P PREROUTING ACCEPT -w 10
+reason: iptables chain PREROUTING policy will be set to ACCEPT

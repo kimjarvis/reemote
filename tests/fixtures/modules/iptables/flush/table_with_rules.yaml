@@ -1,0 +1,9 @@
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    jump: ACCEPT
+  - chain: OUTPUT
+    jump: DROP
+commands:
+- iptables -t filter -F
+reason: iptables table filter holds 2 rule(s), will flush

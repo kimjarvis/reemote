@@ -1,0 +1,8 @@
+args:
+- INPUT
+- NOT_LOG
+kwargs:
+  log_prefix: log-prefix
+exception:
+  name: ValueError
+  message: iptables only supports log_prefix with the LOG jump (jump=NOT_LOG)

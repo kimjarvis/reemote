@@ -1,0 +1,3 @@
+command: ip6tables -t filter -L -n -v -x --line-numbers || sudo -n ip6tables -t filter -L -n -v -x --line-numbers
+output: []
+fact: []

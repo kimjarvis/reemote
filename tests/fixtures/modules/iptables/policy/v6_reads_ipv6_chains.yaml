@@ -1,0 +1,11 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  version: 6
+facts:
+  iptables.Ip6tablesChains table=filter:
+    INPUT: ACCEPT
+commands:
+- ip6tables -t filter -P INPUT DROP
+reason: iptables chain INPUT policy will be set to DROP

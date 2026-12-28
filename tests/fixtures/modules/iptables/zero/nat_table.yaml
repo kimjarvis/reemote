@@ -1,0 +1,5 @@
+kwargs:
+  table: nat
+commands:
+- iptables -t nat -Z
+reason: iptables table nat counters will be zeroed

@@ -1,0 +1,8 @@
+args:
+- FORWARD
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    jump: ACCEPT
+commands: []
+reason: iptables chain FORWARD holds no rules

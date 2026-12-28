@@ -1,0 +1,59 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  version: 6
+  protocol: ipv6-icmp
+  icmpv6_type: router-solicitation
+facts:
+  iptables.Ip6tablesRules table=filter:
+  - chain: INPUT
+    protocol: ipv6-icmp
+    jump: ACCEPT
+    extras:
+    - - --icmpv6-type
+      - '128'
+    - - -m
+      - icmp6
+  - chain: INPUT
+    protocol: ipv6-icmp
+    jump: ACCEPT
+    extras:
+    - - --icmpv6-type
+      - '129'
+    - - -m
+      - icmp6
+  - chain: INPUT
+    protocol: ipv6-icmp
+    jump: ACCEPT
+    extras:
+    - - --icmpv6-type
+      - '133'
+    - - -m
+      - icmp6
+  - chain: INPUT
+    protocol: ipv6-icmp
+    jump: ACCEPT
+    extras:
+    - - --icmpv6-type
+      - '134'
+    - - -m
+      - icmp6
+  - chain: INPUT
+    protocol: ipv6-icmp
+    jump: ACCEPT
+    extras:
+    - - --icmpv6-type
+      - '135'
+    - - -m
+      - icmp6
+  - chain: INPUT
+    protocol: ipv6-icmp
+    jump: ACCEPT
+    extras:
+    - - --icmpv6-type
+      - '136'
+    - - -m
+      - icmp6
+commands: []
+reason: iptables INPUT rule exists

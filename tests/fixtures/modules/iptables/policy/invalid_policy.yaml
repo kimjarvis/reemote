@@ -1,0 +1,6 @@
+args:
+- INPUT
+- REJECT
+exception:
+  name: ValueError
+  message: policy must be ACCEPT, DROP, QUEUE or RETURN (got 'REJECT')

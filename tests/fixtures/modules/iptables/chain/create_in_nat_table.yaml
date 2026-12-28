@@ -1,0 +1,11 @@
+args:
+- PROXY
+kwargs:
+  table: nat
+  policy: DROP
+facts:
+  iptables.IptablesChains table=nat: {}
+commands:
+- iptables -t nat -N PROXY
+- iptables -t nat -P PROXY DROP
+reason: iptables chain PROXY will be created; iptables chain PROXY policy will be set to DROP

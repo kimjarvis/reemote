@@ -1,0 +1,18 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  match_set:
+  - blacklist
+  - src
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    jump: DROP
+    extras:
+    - - --match-set
+      - blacklist src
+    - - -m
+      - set
+commands: []
+reason: iptables INPUT rule exists

@@ -1,0 +1,3 @@
+commands:
+- iptables -t filter -Z
+reason: iptables table filter counters will be zeroed

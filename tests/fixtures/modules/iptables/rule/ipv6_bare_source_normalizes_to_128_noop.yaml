@@ -1,0 +1,13 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  version: 6
+  source: 2001:db8::1
+facts:
+  iptables.Ip6tablesRules table=filter:
+  - chain: INPUT
+    jump: ACCEPT
+    source: 2001:db8::1/128
+commands: []
+reason: iptables INPUT rule exists

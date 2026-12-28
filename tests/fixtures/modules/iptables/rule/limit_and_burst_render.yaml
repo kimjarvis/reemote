@@ -1,0 +1,12 @@
+args:
+- INPUT
+- LOG
+kwargs:
+  log_prefix: 'flood: '
+  limit: 10/min
+  limit_burst: 5
+facts:
+  iptables.IptablesRules table=filter: []
+commands:
+- 'iptables -t filter -A INPUT -m limit --limit 10/min --limit-burst 5 -j LOG --log-prefix ''flood: '''
+reason: iptables INPUT rule will be added

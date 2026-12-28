@@ -1,0 +1,9 @@
+args:
+- MYCHAIN
+kwargs:
+  version: 6
+facts:
+  iptables.Ip6tablesChains table=filter: {}
+commands:
+- ip6tables -t filter -N MYCHAIN
+reason: iptables chain MYCHAIN will be created

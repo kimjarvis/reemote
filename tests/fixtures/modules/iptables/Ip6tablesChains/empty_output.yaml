@@ -1,0 +1,3 @@
+command: ip6tables-save -t filter || sudo -n ip6tables-save -t filter
+output: []
+fact: {}

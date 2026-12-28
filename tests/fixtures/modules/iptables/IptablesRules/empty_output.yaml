@@ -1,0 +1,3 @@
+command: iptables-save -t filter || sudo -n iptables-save -t filter
+output: []
+fact: []

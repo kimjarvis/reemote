@@ -1,0 +1,4 @@
+facts:
+  iptables.IptablesPersistence path=/etc/iptables/rules.v4: true
+commands: []
+reason: iptables rules already match /etc/iptables/rules.v4

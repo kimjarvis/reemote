@@ -1,0 +1,11 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  position: 1
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    jump: DROP
+commands: []
+reason: iptables INPUT rule exists

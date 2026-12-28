@@ -1,0 +1,11 @@
+args:
+- PREROUTING
+- DNAT
+kwargs:
+  to_destination: 10.10.10.10
+  present: false
+  table: nat
+facts:
+  iptables.IptablesRules table=nat: []
+commands: []
+reason: iptables PREROUTING rule does not exists

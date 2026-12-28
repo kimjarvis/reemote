@@ -1,0 +1,11 @@
+args:
+- INPUT
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    jump: ACCEPT
+  - chain: OUTPUT
+    jump: DROP
+commands:
+- iptables -t filter -F INPUT
+reason: iptables chain INPUT holds 1 rule(s), will flush

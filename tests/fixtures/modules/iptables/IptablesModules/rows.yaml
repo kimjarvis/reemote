@@ -1,0 +1,11 @@
+command: lsmod | grep '^xt_' || true
+output:
+- Module                  Size  Used by
+- xt_conntrack           16384  3
+- nf_tables             307200  1234
+- xt_multiport           16384  2
+- xt_set                 20480  1
+fact:
+- xt_conntrack
+- xt_multiport
+- xt_set

@@ -1,0 +1,19 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  version: 6
+  protocol: ipv6-icmp
+  icmpv6_type: 128
+facts:
+  iptables.Ip6tablesRules table=filter:
+  - chain: INPUT
+    protocol: ipv6-icmp
+    jump: ACCEPT
+    extras:
+    - - --icmpv6-type
+      - '128'
+    - - -m
+      - icmp6
+commands: []
+reason: iptables INPUT rule exists

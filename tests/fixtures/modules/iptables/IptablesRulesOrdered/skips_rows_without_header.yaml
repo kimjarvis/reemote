@@ -1,0 +1,6 @@
+command: iptables -t filter -L -n -v -x --line-numbers || sudo -n iptables -t filter -L -n -v -x --line-numbers
+output:
+- 1 0 0 ACCEPT all -- * * 0.0.0.0/0 0.0.0.0/0
+- ''
+- num pkts bytes
+fact: []

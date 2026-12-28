@@ -1,0 +1,7 @@
+kwargs:
+  version: 6
+facts:
+  iptables.Ip6tablesPersistence path=/etc/iptables/rules.v6: false
+commands:
+- sh -c 'ip6tables-save > /etc/iptables/rules.v6'
+reason: iptables rules drifted from /etc/iptables/rules.v6, will save

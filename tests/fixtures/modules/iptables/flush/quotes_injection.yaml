@@ -1,0 +1,11 @@
+args:
+- IN;PUT
+kwargs:
+  table: fi;lter
+facts:
+  iptables.IptablesRules table=fi;lter:
+  - chain: IN;PUT
+    jump: ACCEPT
+commands:
+- iptables -t 'fi;lter' -F 'IN;PUT'
+reason: iptables chain IN;PUT holds 1 rule(s), will flush

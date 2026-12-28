@@ -1,0 +1,14 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: tcp
+  destination_port: 22
+  ctstate:
+  - ESTABLISHED
+  - RELATED
+facts:
+  iptables.IptablesRules table=filter: []
+commands:
+- iptables -t filter -A INPUT -p tcp --dport 22 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+reason: iptables INPUT rule will be added

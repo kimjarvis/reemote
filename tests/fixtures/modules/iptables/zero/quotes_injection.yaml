@@ -1,0 +1,7 @@
+args:
+- IN;PUT
+kwargs:
+  table: fi;lter
+commands:
+- iptables -t 'fi;lter' -Z 'IN;PUT'
+reason: iptables chain IN;PUT counters will be zeroed

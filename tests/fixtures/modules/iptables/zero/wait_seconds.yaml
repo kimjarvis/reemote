@@ -1,0 +1,5 @@
+kwargs:
+  wait: 0
+commands:
+- iptables -t filter -Z -w 0
+reason: iptables table filter counters will be zeroed

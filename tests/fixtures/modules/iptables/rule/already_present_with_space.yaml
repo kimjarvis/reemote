@@ -1,0 +1,14 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  extras: --another 'argument with spaces'
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    extras:
+    - - --another
+      - argument with spaces
+    jump: ACCEPT
+commands: []
+reason: iptables INPUT rule exists

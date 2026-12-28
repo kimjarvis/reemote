@@ -1,0 +1,28 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  version: 6
+  protocol: tcp
+  destination_port: 22
+  ctstate:
+  - ESTABLISHED
+  - RELATED
+  - INVALID
+facts:
+  iptables.Ip6tablesRules table=filter:
+  - chain: INPUT
+    protocol: tcp
+    jump: ACCEPT
+    extras:
+    - - --ctstate
+      - RELATED,ESTABLISHED
+    - - --dport
+      - '22'
+    - - -m
+      - conntrack
+    - - -m
+      - tcp
+commands:
+- ip6tables -t filter -A INPUT -p tcp --dport 22 -m conntrack --ctstate ESTABLISHED,RELATED,INVALID -j ACCEPT
+reason: iptables INPUT rule will be added

@@ -1,0 +1,7 @@
+command: iptables-save -t filter || sudo -n iptables-save -t filter
+output:
+- :MYCHAIN - [0:0]
+- :INPUT ACCEPT [0:0]
+fact:
+  MYCHAIN: '-'
+  INPUT: ACCEPT

@@ -1,0 +1,20 @@
+command: ipset list || sudo -n ipset list
+output:
+- stray preface line
+- 'Name: odd'
+- 'Type: hash:net'
+- 'Revision: abc'
+- 'Header: family inet hashsize 1024 maxelem 65536'
+- 'Size in memory: n/a'
+- 'References: -'
+- 'Members:'
+- 10.0.0.0/24 timeout 60
+fact:
+  odd:
+    type: hash:net
+    revision: 0
+    header: family inet hashsize 1024 maxelem 65536
+    size_in_memory: 0
+    references: 0
+    members:
+    - 10.0.0.0/24

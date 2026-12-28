@@ -1,0 +1,6 @@
+kwargs:
+  version: 6
+facts:
+  iptables.Ip6tablesPersistence path=/etc/iptables/rules.v6: true
+commands: []
+reason: iptables rules already match /etc/iptables/rules.v6

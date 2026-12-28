@@ -1,0 +1,21 @@
+command: iptables-save -t filter || sudo -n iptables-save -t filter
+output:
+- -A INPUT -p tcp -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+- -A INPUT -p tcp -m conntrack ! --ctstate RELATED,ESTABLISHED -j ACCEPT
+fact:
+- chain: INPUT
+  protocol: tcp
+  jump: ACCEPT
+  extras:
+  - - --ctstate
+    - RELATED,ESTABLISHED
+  - - -m
+    - conntrack
+- chain: INPUT
+  protocol: tcp
+  jump: ACCEPT
+  extras:
+  - - '! --ctstate'
+    - RELATED,ESTABLISHED
+  - - -m
+    - conntrack

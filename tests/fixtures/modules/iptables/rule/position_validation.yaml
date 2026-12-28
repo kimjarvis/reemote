@@ -1,0 +1,8 @@
+args:
+- INPUT
+- DROP
+kwargs:
+  position: 0
+exception:
+  name: ValueError
+  message: position must be a positive rule number (got 0)

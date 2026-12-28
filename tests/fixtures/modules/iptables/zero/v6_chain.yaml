@@ -1,0 +1,7 @@
+args:
+- INPUT
+kwargs:
+  version: 6
+commands:
+- ip6tables -t filter -Z INPUT
+reason: iptables chain INPUT counters will be zeroed

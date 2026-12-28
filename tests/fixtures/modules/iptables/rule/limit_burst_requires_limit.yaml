@@ -1,0 +1,8 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  limit_burst: 5
+exception:
+  name: ValueError
+  message: iptables limit_burst requires limit

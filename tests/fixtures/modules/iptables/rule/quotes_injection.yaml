@@ -1,0 +1,12 @@
+args:
+- IN;PUT
+- AC;CEPT
+kwargs:
+  table: fi;lter
+  protocol: tcp
+  destination_port: 22
+facts:
+  iptables.IptablesRules table=fi;lter: []
+commands:
+- iptables -t 'fi;lter' -A 'IN;PUT' -p tcp --dport 22 -j 'AC;CEPT'
+reason: iptables IN;PUT rule will be added

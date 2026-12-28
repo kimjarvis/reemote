@@ -1,0 +1,14 @@
+args:
+- INPUT
+- LOG
+kwargs:
+  log_level: 4
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    jump: LOG
+    extras:
+    - - --log-level
+      - '4'
+commands: []
+reason: iptables INPUT rule exists

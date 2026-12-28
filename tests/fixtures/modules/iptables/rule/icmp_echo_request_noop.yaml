@@ -1,0 +1,18 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: icmp
+  icmp_type: echo-request
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    protocol: icmp
+    jump: ACCEPT
+    extras:
+    - - --icmp-type
+      - '8'
+    - - -m
+      - icmp
+commands: []
+reason: iptables INPUT rule exists

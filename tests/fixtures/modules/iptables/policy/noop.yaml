@@ -1,0 +1,8 @@
+args:
+- INPUT
+- DROP
+facts:
+  iptables.IptablesChains table=filter:
+    INPUT: DROP
+commands: []
+reason: iptables chain INPUT policy is already DROP

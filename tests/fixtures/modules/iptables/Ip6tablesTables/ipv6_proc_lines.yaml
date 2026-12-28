@@ -1,0 +1,7 @@
+command: cat /proc/net/ip6_tables_names 2>/dev/null || true
+output:
+- mangle
+- filter
+fact:
+- mangle
+- filter

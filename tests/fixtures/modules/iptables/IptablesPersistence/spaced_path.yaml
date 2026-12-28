@@ -1,0 +1,7 @@
+arg:
+  path: /tmp/my rules.v4
+command: 'sh -c ''live=$(iptables-save) || exit $?; live=$(printf ''"''"''%s\n''"''"'' "$live" | sed ''"''"''/^#/d''"''"''); if [ -e ''"''"''/tmp/my rules.v4''"''"'' ] && [ ! -r ''"''"''/tmp/my rules.v4''"''"'' ]; then echo ''"''"''/tmp/my rules.v4''"''"'': Permission denied >&2; exit 1; fi; saved=$(sed ''"''"''/^#/d''"''"'' ''"''"''/tmp/my rules.v4''"''"'' 2>/dev/null || true); [ -n "$live" ] && [ "$live" = "$saved" ] && echo synced || echo drifted'' || sudo -n sh -c ''live=$(iptables-save) || exit $?; live=$(printf ''"''"''%s\n''"''"'' "$live" | sed ''"''"''/^#/d''"''"''); if [ -e ''"''"''/tmp/my rules.v4''"''"'' ] && [ ! -r ''"''"''/tmp/my rules.v4''"''"'' ]; then echo ''"''"''/tmp/my rules.v4''"''"'': Permission denied >&2; exit 1; fi; saved=$(sed ''"''"''/^#/d''"''"'' ''"''"''/tmp/my rules.v4''"''"'' 2>/dev/null || true); [ -n "$live" ] && [ "$live" = "$saved" ] && echo synced || echo drifted'''
+output: 'drifted
+
+  '
+fact: false

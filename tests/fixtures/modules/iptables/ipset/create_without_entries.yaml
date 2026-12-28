@@ -1,0 +1,7 @@
+args:
+- empty
+facts:
+  iptables.IpSets: {}
+commands:
+- ipset create empty hash:ip -exist
+reason: ipset empty will be created (hash:ip)

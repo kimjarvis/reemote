@@ -1,0 +1,10 @@
+args:
+- blacklist
+kwargs:
+  _sudo: true
+facts:
+  iptables.IpSets: {}
+elevated: true
+commands:
+- sudo ipset create blacklist hash:ip -exist
+reason: ipset blacklist will be created (hash:ip)

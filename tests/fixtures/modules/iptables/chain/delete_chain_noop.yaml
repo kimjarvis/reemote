@@ -1,0 +1,8 @@
+args:
+- MYCHAIN
+kwargs:
+  present: false
+facts:
+  iptables.IptablesChains table=filter: {}
+commands: []
+reason: iptables chain MYCHAIN does not exist

@@ -1,0 +1,9 @@
+args:
+- MYCHAIN
+kwargs:
+  policy: DROP
+facts:
+  iptables.IptablesChains table=filter:
+    MYCHAIN: DROP
+commands: []
+reason: iptables chain MYCHAIN exists; iptables chain MYCHAIN policy is already DROP

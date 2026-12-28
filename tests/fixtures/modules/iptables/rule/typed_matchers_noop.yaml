@@ -1,0 +1,29 @@
+args:
+- INPUT
+- ACCEPT
+kwargs:
+  protocol: tcp
+  destination_port: 22
+  ctstate:
+  - NEW
+  comment: allow-ssh
+facts:
+  iptables.IptablesRules table=filter:
+  - chain: INPUT
+    protocol: tcp
+    jump: ACCEPT
+    extras:
+    - - --comment
+      - allow-ssh
+    - - --ctstate
+      - NEW
+    - - --dport
+      - '22'
+    - - -m
+      - comment
+    - - -m
+      - conntrack
+    - - -m
+      - tcp
+commands: []
+reason: iptables INPUT rule exists

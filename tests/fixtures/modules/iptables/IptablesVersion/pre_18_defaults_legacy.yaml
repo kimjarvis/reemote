@@ -1,0 +1,7 @@
+command: iptables --version
+output: 'iptables v1.6.0
+
+  '
+fact:
+  version: 1.6.0
+  backend: legacy

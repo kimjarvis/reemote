@@ -1,0 +1,5 @@
+kwargs:
+  version: 5
+exception:
+  name: ValueError
+  message: version must be 4 or 6 (got 5)

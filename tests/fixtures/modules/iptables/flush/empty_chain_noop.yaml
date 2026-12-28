@@ -1,0 +1,6 @@
+args:
+- INPUT
+facts:
+  iptables.IptablesRules table=filter: []
+commands: []
+reason: iptables chain INPUT holds no rules

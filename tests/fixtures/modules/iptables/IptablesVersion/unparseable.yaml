@@ -1,0 +1,5 @@
+command: iptables --version
+output:
+- ''
+- command not found
+fact: null

@@ -1,0 +1,10 @@
+args:
+- MYCHAIN
+kwargs:
+  present: false
+facts:
+  iptables.IptablesChains table=filter:
+    MYCHAIN: ACCEPT
+commands:
+- iptables -t filter -X MYCHAIN
+reason: iptables chain MYCHAIN will be deleted
