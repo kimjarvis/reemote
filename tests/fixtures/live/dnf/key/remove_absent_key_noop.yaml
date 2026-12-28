@@ -6,13 +6,13 @@ families:
 sudo: true
 timeout: 60
 kwargs:
-  keyid: 4172A230
+  keyid: 0FEA800F
   present: false
 expect:
   changed: false
-  reason: GPG key 4172a230 not in the rpm keyring
+  reason: GPG key 0fea800f not in the rpm keyring
   shell:
-  - cmd: sh -c '! rpm -qa gpg-pubkey | grep -qi 4172a230'
+  - cmd: sh -c '! rpm -qa gpg-pubkey | grep -qi 0fea800f'
     exit_status: 0
 expect_no_commands: true
 idempotence: true

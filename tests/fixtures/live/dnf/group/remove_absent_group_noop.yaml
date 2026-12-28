@@ -1,5 +1,4 @@
-description: dnf.group present=False for an uninstalled group reports changed=false
-  and sends no commands.
+description: dnf.group present=False for an uninstalled group reports changed=false and sends no commands.
 tier: system-wide
 families:
 - RedHat
@@ -21,6 +20,7 @@ expect:
   shell:
   - cmd: sh -c "! dnf -q group list --installed | grep -q 'Headless Management'"
     exit_status: 0
+    sudo: true
 expect_no_commands: true
 idempotence: true
 teardown:

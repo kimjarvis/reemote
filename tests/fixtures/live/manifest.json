@@ -560,7 +560,8 @@
       "tier": "system-wide"
     },
     "dnf.module": {
-      "status": "enabled",
+      "status": "disabled",
+      "reason": "EL10 retires dnf modularity (dnf module list reports no modules and module reset postgresql fails with 'missing groups or modules'); scenarios target EL8/EL9 postgresql streams and the live schema has no OS-release filter",
       "tier": "system-wide"
     },
     "dnf.packages": {

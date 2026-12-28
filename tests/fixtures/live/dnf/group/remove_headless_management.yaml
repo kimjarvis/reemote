@@ -1,5 +1,4 @@
-description: dnf.group present=False removes an installed group and its packages,
-  converging on pass 2.
+description: dnf.group present=False removes an installed group and its packages, converging on pass 2.
 tier: system-wide
 families:
 - RedHat
@@ -23,6 +22,7 @@ expect:
   shell:
   - cmd: sh -c "! dnf -q group list --installed | grep -q 'Headless Management'"
     exit_status: 0
+    sudo: true
 idempotence: true
 teardown:
 - op: dnf.group

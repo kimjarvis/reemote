@@ -1,5 +1,5 @@
-description: dnf.group installs the mandatory members of Headless Management, registers
-  the group as installed, converges on pass 2, and removes it in teardown.
+description: dnf.group installs the mandatory members of Headless Management, registers the group as installed,
+  converges on pass 2, and removes it in teardown.
 tier: system-wide
 families:
 - RedHat
@@ -23,6 +23,7 @@ expect:
   shell:
   - cmd: sh -c "dnf -q group list --installed | grep -q 'Headless Management'"
     exit_status: 0
+    sudo: true
 idempotence: true
 teardown:
 - op: dnf.group

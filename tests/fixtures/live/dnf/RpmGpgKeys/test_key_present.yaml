@@ -1,0 +1,44 @@
+description: dnf.RpmGpgKeys lists an imported signing key (setup imports a dedicated test key and teardown
+  removes it).
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 120
+setup:
+- op: dnf.key
+  sudo: true
+  kwargs:
+    src: |
+      io:-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+      mQENBGsyqZcBCACy//nnyBDSzsC5AoMQ+dQcmaeDudiHvTDabBoMkZg6Y+DQ+AbY
+      vs3WOIF/9lHv8kNkHUAN1prAw18skkLpwfLted549d9rgZZ0oE4neijlSbsETLRy
+      JCa0GT8iM2pZggKwo/bSksbj1ObDZT4DzJV27NxDI5Rj0yY7M3HBqitCNrom2u+K
+      Dg4ZIqijm21hjexUUaHWJ5aNp06aCC7tfrZOcVPpEl6Ywf8uanZNtUMjT4pjF1zb
+      kApr9mzxCLvTLC27oU/AL4VDuW3n9UqZ8zKFuUlDFN3n/l98/bTquh23C242N1cF
+      LCWjHig2lET+tsYCaEot7uqt50H0dlz6pcU9ABEBAAG0P1JlZW1vdGUgRml4dHVy
+      ZSBUZXN0IEtleSA8cmVlbW90ZS1maXh0dXJlLXRlc3RAZXhhbXBsZS5pbnZhbGlk
+      PokBTgQTAQoAOBYhBNh0xihTWgRtKBYTNRzUI3YP6oAPBQJrMqmXAhsDBQsJCAcC
+      BhUKCQgLAgQWAgMBAh4BAheAAAoJEBzUI3YP6oAPYKcH/RKpII6m0+iqGKW7ekxC
+      unAMoS7pQeBM0BwmDEIHm8wpLGZebA6B4zTuePY2o2BquOpruOqo4pZMITdmK++q
+      Rjs+iNNCi6fKFF7SJvK9dFOrkuKqWexhUhp1tYXvZscBu8Rxjcxw9e0wdFQ275bj
+      24mL27xNCpDAUPJ7p+WGuXry3sH5egJQwD8cZp0HFD9O5ZZUcgYMXEHS3AEND40M
+      i7yi44XkVbLd9xrpzFCP6dijn8FspeH/MLqACmUEi6ShohDHRNwCvvdUmLmeCmGa
+      xVGtnSmb2OxvfZiC3vZBdpY1qd0WXcivlVcSxqaBVp5o3lL7Cu2C/c+g0/+/cOqx
+      1Qg=
+      =ai5Y
+      -----END PGP PUBLIC KEY BLOCK-----
+    keyid: 0FEA800F
+expect:
+  contains:
+  - keyid: 0fea800f
+  shell:
+  - cmd: sh -c 'rpm -qa gpg-pubkey | grep -qi 0fea800f'
+    exit_status: 0
+teardown:
+- op: dnf.key
+  sudo: true
+  kwargs:
+    keyid: 0FEA800F
+    present: false

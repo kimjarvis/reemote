@@ -1,5 +1,4 @@
-description: dnf.group on an already-installed group reports changed=false and sends
-  no commands.
+description: dnf.group on an already-installed group reports changed=false and sends no commands.
 tier: system-wide
 families:
 - RedHat
@@ -24,6 +23,7 @@ expect:
   shell:
   - cmd: sh -c "dnf -q group list --installed | grep -q 'Headless Management'"
     exit_status: 0
+    sudo: true
 expect_no_commands: true
 idempotence: true
 teardown:

@@ -135,10 +135,35 @@ from urllib.parse import urlparse
 
 from ...commands import Command, TransferCommand
 from ...core import OpContext
-from ...hosts import Host
+from ...hosts import CommandError, CommandNotFoundError, Host, PrivilegeUnavailableError
 from ...trace import load_fact
 
 # --- Facts -------------------------------------------------------------------
+
+
+async def _dnf_listing_stdout(host: Host, command: str) -> str:
+    """Run a dnf listing unprivileged, re-reading elevated on non-zero exit.
+
+    Unprivileged ``dnf`` exits non-zero when cached metadata or a repository's
+    metadata GPG check needs root (for example a root-owned cache or a
+    packagecloud signing-key prompt). Parsing that empty stdout as ``[]`` hides
+    installed groups and pending upgrades, breaking operation idempotence and
+    teardown. A non-zero login-tier exit therefore gets one elevated re-read via
+    ``run_shell_privileged_auto`` (wrapped in ``sh -c`` so sudo/doas elevates a
+    compound command whole), which raises ``CommandError`` or ``PrivilegeError``
+    on failure. Exit 127 raises ``CommandNotFoundError`` without retrying, and
+    a host with no escalation tool raises ``CommandError`` for the original
+    non-zero exit rather than returning a false empty listing.
+    """
+    result = await host.run_shell_result(command, tolerated_exit=True)
+    if result.exit_status == 127:
+        raise CommandNotFoundError(host.name, command, 127, result.stderr)
+    if result.exit_status == 0:
+        return result.stdout or ""
+    try:
+        return await host.run_shell_privileged_auto(f"sh -c {shlex.quote(command)}")
+    except PrivilegeUnavailableError:
+        raise CommandError(host.name, command, result.exit_status, result.stderr) from None
 
 
 def _split_rpm_version(version: str) -> tuple[int, str, str]:
@@ -383,7 +408,7 @@ class DnfUpgradable:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
     """
 
@@ -446,7 +471,7 @@ class DnfUpgradable:
                 {**upgrade}
                 for upgrade in sorted(dnf_upgradable, key=lambda item: item["name"])
             ]
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await _dnf_listing_stdout(host, cls.COMMAND)
         upgrades = cls.parse(stdout.splitlines())
         if not upgrades:
             return []
@@ -710,7 +735,7 @@ class DnfEnabledModules:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
     """
 
@@ -757,7 +782,7 @@ class DnfEnabledModules:
                 for name, stream in sorted(enabled_modules.items())
             ]
         # Real transport: list the enabled modules over asyncssh and parse.
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await _dnf_listing_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -779,7 +804,7 @@ class DnfDisabledModules:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
     """
 
@@ -829,7 +854,7 @@ class DnfDisabledModules:
                 {"name": name, "stream": ""} for name in sorted(disabled_modules)
             ]
         # Real transport: list the disabled modules over asyncssh and parse.
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await _dnf_listing_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -851,7 +876,7 @@ class DnfInstalledModules:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
     """
 
@@ -902,7 +927,7 @@ class DnfInstalledModules:
                 for name, stream in sorted(installed_modules.items())
             ]
         # Real transport: list the installed modules over asyncssh and parse.
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await _dnf_listing_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -974,7 +999,7 @@ class DnfGroups:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
     """
 
@@ -1008,7 +1033,7 @@ class DnfGroups:
             # mutate simulated state.
             return [{"name": name} for name in sorted(installed_groups)]
         # Real transport: list the installed groups over asyncssh and parse.
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await _dnf_listing_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -1030,7 +1055,7 @@ class DnfAvailableGroups:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
     """
 
@@ -1063,7 +1088,7 @@ class DnfAvailableGroups:
             # mutate simulated state.
             return [{"name": name} for name in sorted(available_groups)]
         # Real transport: list the available groups over asyncssh and parse.
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await _dnf_listing_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -1108,7 +1133,7 @@ class DnfRepoList:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
     """
 
@@ -1167,7 +1192,7 @@ class DnfRepoList:
             # each entry dict so callers never mutate simulated state.
             return [dict(repo) for repo in repo_list]
         # Real transport: list the repositories over asyncssh and parse.
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await _dnf_listing_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 

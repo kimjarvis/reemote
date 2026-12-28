@@ -333,7 +333,16 @@ def test_unarmed_explicit_pytest_zero_network_and_notice(_socket_tripwire, tmp_p
         if c.status == "enabled"
     )
     assert f"{expected_cases} passed" in proc.stdout, proc.stdout
-    assert re.search(r"[1-9]\d* skipped", proc.stdout) is None
+    expected_skipped = sum(
+        1
+        for kind in ("facts", "operations")
+        for c in live_conftest.discover_cases(kind)
+        if c.status != "enabled"
+    )
+    if expected_skipped:
+        assert f"{expected_skipped} skipped" in proc.stdout, proc.stdout
+    else:
+        assert re.search(r"[1-9]\d* skipped", proc.stdout) is None
     assert live_conftest.UNARMED_NOTICE in proc.stdout
     assert "executed_pairs=0" in proc.stdout
     assert "selected_hosts=0" in proc.stdout

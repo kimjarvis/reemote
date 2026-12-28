@@ -1,5 +1,4 @@
-description: dnf.DnfEnabledModules returns an empty list on a RedHat host with no
-  modular streams enabled.
+description: dnf.DnfEnabledModules returns an empty list on a RedHat host with no modular streams enabled.
 tier: isolated
 families:
 - RedHat
@@ -8,3 +7,4 @@ expect:
   shell:
   - cmd: dnf -q module list --enabled
     exit_status: 0
+    sudo: true

@@ -3716,3 +3716,193 @@ async def test_determinism_violation_is_a_hard_error():
     with pytest.raises(DeterminismError, match="diverges"):
         await run_apply(runtimes, plans=plans)
 
+
+# Real-transport read cases for the dnf listing facts: each entry is
+# (fact class, seedable SimulatedHost kwargs, output lines, expected fact value).
+_LISTING_FACT_CASES = [
+    (
+        DnfGroups,
+        {"installed_groups": None},
+        ["Installed Groups:", "   Headless Management"],
+        [{"name": "Headless Management"}],
+    ),
+    (
+        DnfAvailableGroups,
+        {"available_groups": None},
+        ["Available Groups:", "   Development Tools"],
+        [{"name": "Development Tools"}],
+    ),
+    (
+        DnfEnabledModules,
+        {"enabled_modules": None},
+        ["postgresql   16 [e]   server   PostgreSQL"],
+        [{"name": "postgresql", "stream": "16"}],
+    ),
+    (
+        DnfDisabledModules,
+        {"disabled_modules": None},
+        ["postgresql   16 [x]   server   PostgreSQL"],
+        [{"name": "postgresql", "stream": "16"}],
+    ),
+    (
+        DnfInstalledModules,
+        {"installed_modules": None},
+        ["postgresql   16 [i]   server   PostgreSQL"],
+        [{"name": "postgresql", "stream": "16"}],
+    ),
+    (
+        DnfRepoList,
+        {"repo_list": None},
+        ["repo id   repo name   status", "baseos   BaseOS   enabled"],
+        [{"repoid": "baseos", "name": "BaseOS", "status": "enabled"}],
+    ),
+    (
+        DnfUpgradable,
+        {"dnf_upgradable": None, "packages": {"curl": ["8.12.1-8.el10"]}},
+        ["curl.x86_64   8.12.1-9.el10_3   baseos"],
+        [
+            {
+                "name": "curl",
+                "installed": "8.12.1-8.el10",
+                "candidate": "8.12.1-9.el10_3",
+            }
+        ],
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("fact_cls", "seams", "lines", "expected"), _LISTING_FACT_CASES
+)
+async def test_dnf_listing_facts_return_login_tier_result_without_elevating(
+    fact_cls, seams, lines, expected
+):
+    host = SimulatedHost(
+        name="h",
+        privilege_tools={"sudo": "usable"},
+        shell_results={
+            fact_cls.COMMAND: {
+                "exit_status": 0,
+                "stdout": "\n".join(lines) + "\n",
+                "stderr": "",
+            }
+        },
+        **seams,
+    )
+    assert await fact_cls.process(host) == expected
+    assert host.ran_shells == [fact_cls.COMMAND]
+
+
+@pytest.mark.parametrize(
+    ("fact_cls", "seams", "lines", "expected"), _LISTING_FACT_CASES
+)
+@pytest.mark.parametrize(
+    ("privilege_tools", "prefix"),
+    [
+        ({"sudo": "usable"}, "sudo"),
+        ({"sudo": "absent", "doas": "usable"}, "doas -n"),
+    ],
+)
+async def test_dnf_listing_facts_elevate_on_unprivileged_nonzero_exit(
+    fact_cls, seams, lines, expected, privilege_tools, prefix
+):
+    elevated = f"{prefix} sh -c {shlex.quote(fact_cls.COMMAND)}"
+    host = SimulatedHost(
+        name="h",
+        privilege_tools=privilege_tools,
+        shell_results={
+            fact_cls.COMMAND: {
+                "exit_status": 1,
+                "stdout": "",
+                "stderr": "Signing key not found: Is this ok [y/N]",
+            },
+            elevated: {
+                "exit_status": 0,
+                "stdout": "\n".join(lines) + "\n",
+                "stderr": "",
+            },
+        },
+        **seams,
+    )
+    assert await fact_cls.process(host) == expected
+    assert host.ran_shells == [fact_cls.COMMAND, elevated]
+
+
+@pytest.mark.parametrize(
+    ("fact_cls", "seams", "lines", "expected"), _LISTING_FACT_CASES
+)
+async def test_dnf_listing_facts_raise_when_elevated_read_also_fails(
+    fact_cls, seams, lines, expected
+):
+    elevated = f"sudo sh -c {shlex.quote(fact_cls.COMMAND)}"
+    host = SimulatedHost(
+        name="h",
+        privilege_tools={"sudo": "usable"},
+        shell_results={
+            fact_cls.COMMAND: {
+                "exit_status": 1,
+                "stdout": "",
+                "stderr": "unprivileged metadata failure",
+            },
+            elevated: {
+                "exit_status": 1,
+                "stdout": "",
+                "stderr": "repo metadata GPG signature check failed",
+            },
+        },
+        **seams,
+    )
+    with pytest.raises(CommandError) as excinfo:
+        await fact_cls.process(host)
+    assert excinfo.value.exit_status == 1
+    assert "repo metadata GPG signature check failed" in excinfo.value.stderr
+    assert host.ran_shells == [fact_cls.COMMAND, elevated]
+
+
+@pytest.mark.parametrize(
+    ("fact_cls", "seams", "lines", "expected"), _LISTING_FACT_CASES
+)
+async def test_dnf_listing_facts_fail_loudly_when_no_elevation_tool_exists(
+    fact_cls, seams, lines, expected
+):
+    host = SimulatedHost(
+        name="h",
+        privilege_tools={},
+        shell_results={
+            fact_cls.COMMAND: {
+                "exit_status": 4,
+                "stdout": "",
+                "stderr": "cannot read repository metadata",
+            }
+        },
+        **seams,
+    )
+    with pytest.raises(CommandError) as excinfo:
+        await fact_cls.process(host)
+    assert excinfo.value.exit_status == 4
+    assert excinfo.value.command == fact_cls.COMMAND
+    assert host.ran_shells == [fact_cls.COMMAND]
+
+
+@pytest.mark.parametrize(
+    ("fact_cls", "seams", "lines", "expected"), _LISTING_FACT_CASES
+)
+async def test_dnf_listing_facts_raise_command_not_found_without_elevating(
+    fact_cls, seams, lines, expected
+):
+    host = SimulatedHost(
+        name="h",
+        privilege_tools={"sudo": "usable"},
+        shell_results={
+            fact_cls.COMMAND: {
+                "exit_status": 127,
+                "stdout": "",
+                "stderr": "sh: dnf: command not found",
+            }
+        },
+        **seams,
+    )
+    with pytest.raises(CommandNotFoundError):
+        await fact_cls.process(host)
+    assert host.ran_shells == [fact_cls.COMMAND]
+
