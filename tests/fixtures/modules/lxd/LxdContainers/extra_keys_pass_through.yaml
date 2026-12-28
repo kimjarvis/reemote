@@ -1,0 +1,11 @@
+command: lxc list --format json --fast
+output:
+- '[{"name": "c1", "status": "Running", "type": "container", "ipv4": "10.0.0.2", "ipv6": "", "snapshots": 2, "architecture": "x86_64"}]'
+fact:
+- name: c1
+  status: Running
+  type: container
+  ipv4: 10.0.0.2
+  ipv6: ''
+  snapshots: 2
+  architecture: x86_64

@@ -1,0 +1,23 @@
+kwargs:
+  instance: web1
+  config:
+  - limits.cpu=2
+  profiles:
+  - default
+  devices:
+  - - eth0
+    - nic
+    - - network=lxdbr0
+facts:
+  lxd.LxdInstanceConfig instance=web1, project=default, remote=:
+    name: web1
+    profiles:
+    - default
+    config:
+      limits.cpu: '2'
+    devices:
+      eth0:
+        type: nic
+        network: lxdbr0
+commands: []
+reason: lxd instance web1 configuration already up to date

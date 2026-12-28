@@ -1,0 +1,8 @@
+kwargs:
+  operation_id: abc
+  cancel: false
+  wait: false
+facts: {}
+exception:
+  name: ValueError
+  message: lxd.operation requires cancel=True or wait=True

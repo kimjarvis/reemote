@@ -1,0 +1,8 @@
+kwargs:
+  instance: a; rm -rf /
+  image: ubuntu:24.04
+facts:
+  lxd.LxdInstances project=default, remote=: []
+commands:
+- lxc launch ubuntu:24.04 'a; rm -rf /' --project default < /dev/null
+reason: lxd instance a; rm -rf / will be created

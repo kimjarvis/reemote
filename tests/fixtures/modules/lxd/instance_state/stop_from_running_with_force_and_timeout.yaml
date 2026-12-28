@@ -1,0 +1,11 @@
+kwargs:
+  instance: web1
+  state: stopped
+  force: true
+  timeout: 30
+facts:
+  lxd.LxdInstanceState instance=web1, project=default, remote=:
+    status: Running
+commands:
+- lxc stop web1 --force --timeout 30 --project default
+reason: lxd instance web1 will be stopped

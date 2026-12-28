@@ -1,0 +1,8 @@
+kwargs:
+  project: web
+  config:
+  - bad
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid config entry ''bad'': expected ''key=value'''

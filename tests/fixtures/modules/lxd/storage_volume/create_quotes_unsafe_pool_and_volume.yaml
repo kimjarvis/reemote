@@ -1,0 +1,8 @@
+kwargs:
+  pool: my pool
+  volume: my vol
+facts:
+  lxd.LxdStorageVolumes pool=my pool, project=default, remote=: []
+commands:
+- lxc storage volume create 'my pool' 'my vol' --project default
+reason: lxd volume my pool/my vol will be created

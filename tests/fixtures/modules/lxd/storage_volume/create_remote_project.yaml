@@ -1,0 +1,10 @@
+kwargs:
+  pool: default
+  volume: data
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdStorageVolumes pool=default, project=apps, remote=prod: []
+commands:
+- lxc storage volume create prod:default data --project apps
+reason: lxd volume default/data will be created

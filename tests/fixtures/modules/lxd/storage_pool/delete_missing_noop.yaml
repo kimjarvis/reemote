@@ -1,0 +1,7 @@
+kwargs:
+  pool: fast
+  present: false
+facts:
+  lxd.LxdStoragePools remote=: []
+commands: []
+reason: lxd storage pool fast does not exist

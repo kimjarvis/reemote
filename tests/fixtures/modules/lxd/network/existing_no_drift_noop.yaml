@@ -1,0 +1,18 @@
+kwargs:
+  network: lxdbr0
+  config:
+  - ipv4.nat=true
+facts:
+  lxd.LxdNetworks project=default, remote=:
+  - name: lxdbr0
+    description: ''
+    type: bridge
+    managed: true
+    status: Created
+    config:
+      ipv4.address: 10.0.0.1/24
+      ipv4.nat: 'true'
+    locations:
+    - none
+commands: []
+reason: lxd network lxdbr0 already exists as configured

@@ -1,0 +1,10 @@
+kwargs:
+  project: web
+  config:
+  - features.images=true
+  remote: prod
+facts:
+  lxd.LxdProjects remote=prod: []
+commands:
+- lxc project create prod:web -c features.images=true
+reason: lxd project web will be created

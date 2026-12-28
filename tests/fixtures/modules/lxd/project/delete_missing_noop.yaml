@@ -1,0 +1,7 @@
+kwargs:
+  project: web
+  present: false
+facts:
+  lxd.LxdProjects remote=: []
+commands: []
+reason: lxd project web does not exist

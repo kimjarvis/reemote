@@ -1,0 +1,10 @@
+command: lxc project list --format json
+output:
+- '[{"name": "default", "description": "Default LXD project", "config": {"features.images": "false", "features.profiles": "false"}, "used_by": []}]'
+fact:
+- name: default
+  description: Default LXD project
+  config:
+    features.images: 'false'
+    features.profiles: 'false'
+  used_by: []

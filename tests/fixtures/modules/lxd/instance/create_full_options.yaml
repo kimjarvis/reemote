@@ -1,0 +1,23 @@
+kwargs:
+  instance: build-vm
+  image: ubuntu:24.04
+  instance_type: vm
+  profiles:
+  - default
+  - vm
+  config:
+  - limits.cpu=2
+  - limits.memory=2GB
+  devices:
+  - - eth0
+    - nic
+    - - network=lxdbr0
+      - nictype=bridged
+  ephemeral: true
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdInstances project=apps, remote=prod: []
+commands:
+- lxc launch ubuntu:24.04 prod:build-vm --vm --ephemeral -p default -p vm -c limits.cpu=2 -c limits.memory=2GB -d eth0,nic,network=lxdbr0,nictype=bridged --project apps < /dev/null
+reason: lxd instance build-vm will be created

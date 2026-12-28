@@ -1,0 +1,12 @@
+kwargs:
+  image: my image
+  present: false
+facts:
+  lxd.LxdImages project=default, remote=:
+  - fingerprint: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    aliases:
+    - name: my image
+      description: ''
+commands:
+- lxc image delete 'my image' --project default
+reason: lxd image my image will be deleted

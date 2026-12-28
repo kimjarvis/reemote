@@ -1,0 +1,27 @@
+arg: a; rm -rf /
+command: lxc query '/1.0/instances/a%3B%20rm%20-rf%20%2F?project=default' 2>/dev/null || true
+output:
+- '{"name": "web1", "description": "", "config": {"limits.cpu": "2", "volatile.base_image": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}, "devices": {"eth0": {"type": "nic", "network": "lxdbr0"}}, "profiles": ["default"], "expanded_config": {"limits.cpu": "2", "limits.memory": "2GB"}, "expanded_devices": {"eth0": {"type": "nic", "network": "lxdbr0"}, "root": {"type": "disk", "path": "/", "pool": "default"}}}'
+fact:
+  name: web1
+  description: ''
+  config:
+    limits.cpu: '2'
+    volatile.base_image: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  devices:
+    eth0:
+      type: nic
+      network: lxdbr0
+  profiles:
+  - default
+  expanded_config:
+    limits.cpu: '2'
+    limits.memory: 2GB
+  expanded_devices:
+    eth0:
+      type: nic
+      network: lxdbr0
+    root:
+      type: disk
+      path: /
+      pool: default

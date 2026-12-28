@@ -1,0 +1,10 @@
+kwargs:
+  instance: web1
+  snapshot: snap0
+facts:
+  lxd.LxdInstanceSnapshots instance=web1, project=default, remote=:
+  - name: snap0
+    description: ''
+    stateful: false
+commands: []
+reason: lxd snapshot web1/snap0 already exists

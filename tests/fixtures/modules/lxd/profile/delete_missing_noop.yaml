@@ -1,0 +1,7 @@
+kwargs:
+  profile: web
+  present: false
+facts:
+  lxd.LxdProfiles project=default, remote=: []
+commands: []
+reason: lxd profile web does not exist

@@ -1,0 +1,16 @@
+kwargs:
+  pool: default
+  driver: zfs
+facts:
+  lxd.LxdStoragePools remote=:
+  - name: default
+    description: ''
+    driver: dir
+    status: Created
+    config:
+      source: /var/lib/lxd/storage-pools/default
+    locations:
+    - none
+exception:
+  name: OperationError
+  message: lxd storage pool default uses dir, cannot become zfs; delete it first

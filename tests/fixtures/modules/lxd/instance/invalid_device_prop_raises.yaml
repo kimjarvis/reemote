@@ -1,0 +1,10 @@
+kwargs:
+  instance: web1
+  devices:
+  - - data
+    - disk
+    - - path
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid config entry ''path'': expected ''key=value'''

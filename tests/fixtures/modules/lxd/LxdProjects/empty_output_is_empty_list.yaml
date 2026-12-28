@@ -1,0 +1,3 @@
+command: lxc project list --format json
+output: []
+fact: []

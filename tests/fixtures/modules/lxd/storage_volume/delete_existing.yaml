@@ -1,0 +1,16 @@
+kwargs:
+  pool: default
+  volume: data
+  present: false
+facts:
+  lxd.LxdStorageVolumes pool=default, project=default, remote=:
+  - name: data
+    description: ''
+    type: custom
+    content_type: filesystem
+    config:
+      size: 10GiB
+    location: none
+commands:
+- lxc storage volume delete default data --project default
+reason: lxd volume default/data will be deleted

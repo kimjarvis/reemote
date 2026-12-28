@@ -1,0 +1,11 @@
+kwargs:
+  alias: ubuntu/24.04
+  fingerprint: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+facts:
+  lxd.LxdImageAliases project=default, remote=:
+  - name: ubuntu/24.04
+    target: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    type: image
+    description: ''
+commands: []
+reason: lxd image alias ubuntu/24.04 already targets e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

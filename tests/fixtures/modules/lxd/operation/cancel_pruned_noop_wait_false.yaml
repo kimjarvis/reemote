@@ -1,0 +1,10 @@
+kwargs:
+  operation_id: abc
+  cancel: true
+  wait: false
+facts:
+  lxd.LxdOperations remote=:
+  - id: other
+    status: Running
+commands: []
+reason: operation abc is no longer registered

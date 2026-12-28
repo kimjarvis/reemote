@@ -1,0 +1,11 @@
+command: lxc operation list --format json
+output:
+- '[{"id": "6d1c2f8e-0000-4000-8000-000000000001", "description": "Starting instance", "status": "Running", "status_code": 103, "may_cancel": true, "err": "", "class": "task"}]'
+fact:
+- id: 6d1c2f8e-0000-4000-8000-000000000001
+  description: Starting instance
+  status: Running
+  status_code: 103
+  may_cancel: true
+  err: ''
+  class: task

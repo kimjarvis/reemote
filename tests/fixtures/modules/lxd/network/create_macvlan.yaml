@@ -1,0 +1,8 @@
+kwargs:
+  network: mvlan
+  network_type: macvlan
+facts:
+  lxd.LxdNetworks project=default, remote=: []
+commands:
+- lxc network create mvlan --type macvlan --project default
+reason: lxd network mvlan will be created

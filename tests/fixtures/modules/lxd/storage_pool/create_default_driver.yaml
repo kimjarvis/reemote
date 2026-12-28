@@ -1,0 +1,7 @@
+kwargs:
+  pool: extra
+facts:
+  lxd.LxdStoragePools remote=: []
+commands:
+- lxc storage create extra dir
+reason: lxd storage pool extra will be created

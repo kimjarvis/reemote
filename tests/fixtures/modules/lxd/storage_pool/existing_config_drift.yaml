@@ -1,0 +1,20 @@
+kwargs:
+  pool: default
+  driver: dir
+  config:
+  - size=20GiB
+  - source=/new
+facts:
+  lxd.LxdStoragePools remote=:
+  - name: default
+    description: ''
+    driver: dir
+    status: Created
+    config:
+      source: /old
+      size: 20GiB
+    locations:
+    - none
+commands:
+- lxc storage set default source /new
+reason: 'lxd storage pool default config will be set: source'

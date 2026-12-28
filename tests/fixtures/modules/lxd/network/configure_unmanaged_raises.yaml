@@ -1,0 +1,14 @@
+kwargs:
+  network: eth0
+  config:
+  - ipv4.nat=true
+facts:
+  lxd.LxdNetworks project=default, remote=:
+  - name: eth0
+    type: physical
+    managed: false
+    status: ''
+    config: {}
+exception:
+  name: OperationError
+  message: lxd network eth0 is unmanaged; refusing to configure it

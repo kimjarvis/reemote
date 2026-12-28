@@ -1,0 +1,27 @@
+kwargs:
+  instance: web1
+  config:
+  - limits.cpu=2
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdInstances project=apps, remote=prod:
+  - name: web1
+    description: ''
+    status: Running
+    type: container
+    architecture: x86_64
+    ephemeral: false
+    profiles:
+    - default
+    config:
+      limits.cpu: '1'
+    devices:
+      eth0:
+        type: nic
+        network: lxdbr0
+    location: none
+  lxd.LxdImages project=apps, remote=prod: []
+commands:
+- lxc config set prod:web1 limits.cpu 2 --project apps
+reason: 'lxd instance web1 will be updated (config keys will be set: limits.cpu)'

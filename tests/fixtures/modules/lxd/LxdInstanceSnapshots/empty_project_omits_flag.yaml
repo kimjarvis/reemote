@@ -1,0 +1,10 @@
+arg:
+  instance: web1
+  project: ''
+command: lxc query '/1.0/instances/web1?recursion=1' 2>/dev/null || true
+output:
+- '{"name": "web1", "snapshots": [{"name": "snap0", "description": "", "stateful": false}]}'
+fact:
+- name: snap0
+  description: ''
+  stateful: false

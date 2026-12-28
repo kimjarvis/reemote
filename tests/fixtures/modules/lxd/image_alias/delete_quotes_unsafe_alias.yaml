@@ -1,0 +1,10 @@
+kwargs:
+  alias: bad alias; rm
+  present: false
+facts:
+  lxd.LxdImageAliases project=default, remote=:
+  - name: bad alias; rm
+    target: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+commands:
+- lxc image alias delete 'bad alias; rm' --project default
+reason: lxd image alias bad alias; rm will be deleted

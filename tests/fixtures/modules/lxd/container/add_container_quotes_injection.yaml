@@ -1,0 +1,8 @@
+kwargs:
+  id: a; rm -rf /
+  image: ubuntu:16.04
+facts:
+  lxd.LxdContainers: []
+commands:
+- lxc launch ubuntu:16.04 'a; rm -rf /' < /dev/null
+reason: container a; rm -rf / will be created

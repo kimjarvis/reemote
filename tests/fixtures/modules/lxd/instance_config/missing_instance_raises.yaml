@@ -1,0 +1,7 @@
+kwargs:
+  instance: ghost
+facts:
+  lxd.LxdInstanceConfig instance=ghost, project=default, remote=: null
+exception:
+  name: OperationError
+  message: lxd instance ghost does not exist

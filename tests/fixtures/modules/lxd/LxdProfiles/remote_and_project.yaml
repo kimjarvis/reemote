@@ -1,0 +1,18 @@
+arg:
+  remote: prod
+  project: apps
+command: 'lxc profile list prod: --format json --project apps'
+output:
+- '[{"name": "default", "description": "Default LXD profile", "config": {"limits.memory": "2GB"}, "devices": {"root": {"type": "disk", "path": "/", "pool": "default"}}, "used_by": ["/1.0/instances/web1"]}]'
+fact:
+- name: default
+  description: Default LXD profile
+  config:
+    limits.memory: 2GB
+  devices:
+    root:
+      type: disk
+      path: /
+      pool: default
+  used_by:
+  - /1.0/instances/web1

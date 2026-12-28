@@ -1,0 +1,22 @@
+arg:
+- web1
+- prod
+- apps
+command: lxc query 'prod:/1.0/instances/web1/state?project=apps' 2>/dev/null || true
+output:
+- '{"status": "Running", "pid": 4242, "processes": 12, "memory": {"usage": 1024, "usage_peak": 2048}, "network": {"eth0": {"addresses": [{"family": "inet", "address": "10.0.0.2", "netmask": "24", "scope": "global"}], "state": "up"}}}'
+fact:
+  status: Running
+  pid: 4242
+  processes: 12
+  memory:
+    usage: 1024
+    usage_peak: 2048
+  network:
+    eth0:
+      addresses:
+      - family: inet
+        address: 10.0.0.2
+        netmask: '24'
+        scope: global
+      state: up

@@ -1,0 +1,4 @@
+arg: default
+command: lxc storage volume list default --format json --project default 2>/dev/null || true
+output: []
+fact: []

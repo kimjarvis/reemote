@@ -1,0 +1,11 @@
+kwargs:
+  instance: web1
+  dest_instance: web2
+  instance_only: true
+  stateless: true
+facts:
+  lxd.LxdInstances project=default, remote=:
+  - name: web1
+commands:
+- lxc copy web1 web2 --instance-only --stateless --project default
+reason: lxd instance web1 will be copied to web2

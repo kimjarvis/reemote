@@ -1,0 +1,9 @@
+kwargs:
+  profile: web
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdProfiles project=apps, remote=prod: []
+commands:
+- lxc profile create prod:web --project apps
+reason: lxd profile web will be updated (profile will be created)

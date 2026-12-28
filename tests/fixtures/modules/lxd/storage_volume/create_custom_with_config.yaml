@@ -1,0 +1,10 @@
+kwargs:
+  pool: default
+  volume: data
+  config:
+  - size=10GiB
+facts:
+  lxd.LxdStorageVolumes pool=default, project=default, remote=: []
+commands:
+- lxc storage volume create default data size=10GiB --project default
+reason: lxd volume default/data will be created

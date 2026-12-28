@@ -1,0 +1,15 @@
+command: lxc image list --format json --project default
+output:
+- '[{"fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "aliases": [{"name": "ubuntu/24.04", "description": ""}], "public": false, "cached": true, "size": 123456, "type": "container", "properties": {"os": "ubuntu", "release": "24.04"}}]'
+fact:
+- fingerprint: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  aliases:
+  - name: ubuntu/24.04
+    description: ''
+  public: false
+  cached: true
+  size: 123456
+  type: container
+  properties:
+    os: ubuntu
+    release: '24.04'

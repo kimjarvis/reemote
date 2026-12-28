@@ -1,0 +1,14 @@
+arg:
+  pool: default
+  project: ''
+command: lxc storage volume list default --format json 2>/dev/null || true
+output:
+- '[{"name": "data", "description": "", "type": "custom", "content_type": "filesystem", "config": {"size": "10GiB"}, "location": "none"}]'
+fact:
+- name: data
+  description: ''
+  type: custom
+  content_type: filesystem
+  config:
+    size: 10GiB
+  location: none

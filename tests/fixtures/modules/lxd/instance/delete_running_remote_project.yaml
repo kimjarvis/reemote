@@ -1,0 +1,27 @@
+kwargs:
+  instance: web1
+  present: false
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdInstances project=apps, remote=prod:
+  - name: web1
+    description: ''
+    status: Running
+    type: container
+    architecture: x86_64
+    ephemeral: false
+    profiles:
+    - default
+    config:
+      limits.cpu: '2'
+      volatile.base_image: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    devices:
+      eth0:
+        type: nic
+        network: lxdbr0
+    location: none
+commands:
+- lxc stop prod:web1 --force --project apps
+- lxc delete prod:web1 --project apps
+reason: lxd instance web1 will be deleted

@@ -1,0 +1,11 @@
+arg: web
+command: lxc project show web --format json 2>/dev/null || true
+output:
+- '{"name": "default", "description": "Default LXD project", "config": {"features.images": "false", "features.profiles": "false"}, "used_by": []}'
+fact:
+  name: default
+  description: Default LXD project
+  config:
+    features.images: 'false'
+    features.profiles: 'false'
+  used_by: []

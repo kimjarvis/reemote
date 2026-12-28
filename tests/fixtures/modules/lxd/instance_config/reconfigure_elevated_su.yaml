@@ -1,0 +1,16 @@
+elevated: true
+kwargs:
+  instance: web1
+  config:
+  - limits.cpu=2
+  _su: true
+facts:
+  lxd.LxdInstanceConfig instance=web1, project=default, remote=:
+    name: web1
+    profiles: []
+    config:
+      limits.cpu: '1'
+    devices: {}
+commands:
+- su -c 'lxc config set web1 limits.cpu 2 --project default'
+reason: 'lxd instance web1 will be reconfigured (config keys will be set: limits.cpu)'

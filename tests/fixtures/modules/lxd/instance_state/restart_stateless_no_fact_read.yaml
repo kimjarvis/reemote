@@ -1,0 +1,7 @@
+kwargs:
+  instance: web1
+  state: restarted
+facts: {}
+commands:
+- lxc restart web1 --project default
+reason: lxd instance web1 will be restarted

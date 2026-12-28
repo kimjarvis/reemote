@@ -1,0 +1,7 @@
+kwargs:
+  instance: web1
+  instance_type: lxd
+facts: {}
+exception:
+  name: ValueError
+  message: instance_type must be 'container' or 'vm', got 'lxd'

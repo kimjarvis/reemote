@@ -1,0 +1,11 @@
+kwargs:
+  pool: default
+  volume: web1
+  present: false
+facts:
+  lxd.LxdStorageVolumes pool=default, project=default, remote=:
+  - name: web1
+    type: container
+exception:
+  name: OperationError
+  message: lxd volume default/web1 is a container volume, managed by LXD; only custom volumes are managed here

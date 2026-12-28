@@ -1,0 +1,9 @@
+kwargs:
+  instance: web1
+  snapshot: snap0
+  restore: true
+  present: false
+facts: {}
+exception:
+  name: ValueError
+  message: lxd.instance_snapshot cannot restore with present=False

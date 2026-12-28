@@ -1,0 +1,11 @@
+kwargs:
+  instance: web1
+  dest_instance: web2
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdInstances project=apps, remote=prod:
+  - name: web1
+commands:
+- lxc copy prod:web1 web2 --project apps
+reason: lxd instance web1 will be copied to web2

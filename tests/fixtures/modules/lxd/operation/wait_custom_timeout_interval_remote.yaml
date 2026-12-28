@@ -1,0 +1,9 @@
+kwargs:
+  operation_id: abc
+  timeout: 60
+  interval: 1.5
+  remote: prod
+facts: {}
+commands:
+- wait: LxdOperationWaitCommand
+reason: wait for operation abc to finish

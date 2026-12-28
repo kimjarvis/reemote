@@ -1,0 +1,8 @@
+kwargs:
+  instance: web1
+  config:
+  - limits.cpu
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid config entry ''limits.cpu'': expected ''key=value'''

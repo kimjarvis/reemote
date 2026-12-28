@@ -1,0 +1,12 @@
+kwargs:
+  instance: web1
+  snapshot: snap0
+  present: false
+facts:
+  lxd.LxdInstanceSnapshots instance=web1, project=default, remote=:
+  - name: snap0
+    description: ''
+    stateful: false
+commands:
+- lxc delete web1/snap0 --project default
+reason: lxd snapshot web1/snap0 will be deleted

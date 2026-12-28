@@ -1,0 +1,12 @@
+kwargs:
+  network: lxdbr1
+  network_type: bridge
+  config:
+  - ipv4.nat=true
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdNetworks project=apps, remote=prod: []
+commands:
+- lxc network create prod:lxdbr1 --type bridge ipv4.nat=true --project apps
+reason: lxd network lxdbr1 will be created

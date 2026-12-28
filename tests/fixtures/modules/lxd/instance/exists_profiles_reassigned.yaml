@@ -1,0 +1,26 @@
+kwargs:
+  instance: web1
+  profiles:
+  - web
+facts:
+  lxd.LxdInstances project=default, remote=:
+  - name: web1
+    description: ''
+    status: Running
+    type: container
+    architecture: x86_64
+    ephemeral: false
+    profiles:
+    - default
+    config:
+      limits.cpu: '2'
+      volatile.base_image: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    devices:
+      eth0:
+        type: nic
+        network: lxdbr0
+    location: none
+  lxd.LxdImages project=default, remote=: []
+commands:
+- lxc profile assign web1 web --project default
+reason: lxd instance web1 will be updated (profiles will be assigned)

@@ -1,0 +1,24 @@
+kwargs:
+  profile: default
+  config:
+  - limits.memory=2GB
+  devices:
+  - - root
+    - disk
+    - - path=/
+      - pool=default
+facts:
+  lxd.LxdProfiles project=default, remote=:
+  - name: default
+    description: Default LXD profile
+    config:
+      limits.memory: 2GB
+    devices:
+      root:
+        type: disk
+        path: /
+        pool: default
+    used_by:
+    - /1.0/instances/web1
+commands: []
+reason: lxd profile default already exists as configured

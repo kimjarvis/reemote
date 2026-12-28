@@ -1,0 +1,15 @@
+kwargs:
+  instance: web1
+  config:
+  - limits.cpu=2
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdInstanceConfig instance=web1, project=apps, remote=prod:
+    name: web1
+    profiles: []
+    config: {}
+    devices: {}
+commands:
+- lxc config set prod:web1 limits.cpu 2 --project apps
+reason: 'lxd instance web1 will be reconfigured (config keys will be set: limits.cpu)'

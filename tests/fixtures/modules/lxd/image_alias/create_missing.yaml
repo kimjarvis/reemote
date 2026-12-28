@@ -1,0 +1,8 @@
+kwargs:
+  alias: ubuntu/24.04
+  fingerprint: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+facts:
+  lxd.LxdImageAliases project=default, remote=: []
+commands:
+- lxc image alias create ubuntu/24.04 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --project default
+reason: lxd image alias ubuntu/24.04 will be created

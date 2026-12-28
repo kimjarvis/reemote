@@ -1,0 +1,7 @@
+kwargs:
+  project: my project
+facts:
+  lxd.LxdProjects remote=: []
+commands:
+- lxc project create 'my project'
+reason: lxd project my project will be created

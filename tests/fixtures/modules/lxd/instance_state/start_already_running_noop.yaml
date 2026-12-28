@@ -1,0 +1,8 @@
+kwargs:
+  instance: web1
+  state: started
+facts:
+  lxd.LxdInstanceState instance=web1, project=default, remote=:
+    status: Running
+commands: []
+reason: lxd instance web1 already started

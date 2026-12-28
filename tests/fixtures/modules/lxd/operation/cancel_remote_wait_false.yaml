@@ -1,0 +1,12 @@
+kwargs:
+  operation_id: abc
+  cancel: true
+  wait: false
+  remote: prod
+facts:
+  lxd.LxdOperations remote=prod:
+  - id: abc
+    status: Running
+commands:
+- lxc operation delete prod:abc
+reason: operation abc will be cancelled

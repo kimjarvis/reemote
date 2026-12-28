@@ -1,0 +1,7 @@
+kwargs:
+  instance: web1
+  present: false
+facts:
+  lxd.LxdInstances project=default, remote=: []
+commands: []
+reason: lxd instance web1 does not exist

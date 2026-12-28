@@ -1,0 +1,7 @@
+kwargs:
+  image: old
+  present: false
+facts:
+  lxd.LxdImages project=default, remote=: []
+commands: []
+reason: lxd image old does not exist

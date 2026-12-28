@@ -1,0 +1,7 @@
+kwargs:
+  project: web
+facts:
+  lxd.LxdProjects remote=: []
+commands:
+- lxc project create web
+reason: lxd project web will be created

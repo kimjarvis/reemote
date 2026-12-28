@@ -1,0 +1,3 @@
+command: lxc operation list --format json
+output: []
+fact: []

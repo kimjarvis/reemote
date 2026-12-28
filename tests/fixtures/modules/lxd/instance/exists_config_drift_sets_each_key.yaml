@@ -1,0 +1,27 @@
+kwargs:
+  instance: web1
+  config:
+  - limits.memory=2GB
+  - limits.cpu=2
+facts:
+  lxd.LxdInstances project=default, remote=:
+  - name: web1
+    description: ''
+    status: Running
+    type: container
+    architecture: x86_64
+    ephemeral: false
+    profiles:
+    - default
+    config:
+      limits.cpu: '1'
+    devices:
+      eth0:
+        type: nic
+        network: lxdbr0
+    location: none
+  lxd.LxdImages project=default, remote=: []
+commands:
+- lxc config set web1 limits.memory 2GB --project default
+- lxc config set web1 limits.cpu 2 --project default
+reason: 'lxd instance web1 will be updated (config keys will be set: limits.cpu, limits.memory)'

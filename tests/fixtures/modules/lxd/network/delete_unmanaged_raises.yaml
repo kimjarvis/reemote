@@ -1,0 +1,13 @@
+kwargs:
+  network: eth0
+  present: false
+facts:
+  lxd.LxdNetworks project=default, remote=:
+  - name: eth0
+    type: physical
+    managed: false
+    status: ''
+    config: {}
+exception:
+  name: OperationError
+  message: lxd network eth0 is unmanaged; refusing to delete it

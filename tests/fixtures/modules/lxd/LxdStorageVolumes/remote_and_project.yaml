@@ -1,0 +1,15 @@
+arg:
+  pool: default
+  remote: prod
+  project: apps
+command: lxc storage volume list prod:default --format json --project apps 2>/dev/null || true
+output:
+- '[{"name": "data", "description": "", "type": "custom", "content_type": "filesystem", "config": {"size": "10GiB"}, "location": "none"}]'
+fact:
+- name: data
+  description: ''
+  type: custom
+  content_type: filesystem
+  config:
+    size: 10GiB
+  location: none

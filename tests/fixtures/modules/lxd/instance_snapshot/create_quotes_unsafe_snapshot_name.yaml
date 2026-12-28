@@ -1,0 +1,8 @@
+kwargs:
+  instance: web1
+  snapshot: a; rm -rf /
+facts:
+  lxd.LxdInstanceSnapshots instance=web1, project=default, remote=: []
+commands:
+- lxc snapshot web1 'a; rm -rf /' --project default
+reason: lxd snapshot web1/a; rm -rf / will be created

@@ -1,0 +1,8 @@
+kwargs:
+  instance: web1
+facts:
+  lxd.LxdInstanceState instance=web1, project=default, remote=:
+    status: Stopped
+commands:
+- lxc start web1 --project default
+reason: lxd instance web1 will be started

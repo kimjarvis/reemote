@@ -1,0 +1,19 @@
+command: lxc network list --format json --project default
+output:
+- '[{"name": "lxdbr0", "description": "", "type": "bridge", "managed": true, "status": "Created", "config": {"ipv4.address": "10.0.0.1/24", "ipv4.nat": "true"}, "locations": ["none"]}, {"name": "eth0", "type": "physical", "managed": false, "status": "", "config": {}}]'
+fact:
+- name: lxdbr0
+  description: ''
+  type: bridge
+  managed: true
+  status: Created
+  config:
+    ipv4.address: 10.0.0.1/24
+    ipv4.nat: 'true'
+  locations:
+  - none
+- name: eth0
+  type: physical
+  managed: false
+  status: ''
+  config: {}

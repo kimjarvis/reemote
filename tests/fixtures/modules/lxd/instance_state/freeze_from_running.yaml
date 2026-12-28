@@ -1,0 +1,9 @@
+kwargs:
+  instance: web1
+  state: frozen
+facts:
+  lxd.LxdInstanceState instance=web1, project=default, remote=:
+    status: Running
+commands:
+- lxc pause web1 --project default
+reason: lxd instance web1 will be frozen

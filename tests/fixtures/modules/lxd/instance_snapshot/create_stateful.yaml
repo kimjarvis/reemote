@@ -1,0 +1,9 @@
+kwargs:
+  instance: web1
+  snapshot: running
+  stateful: true
+facts:
+  lxd.LxdInstanceSnapshots instance=web1, project=default, remote=: []
+commands:
+- lxc snapshot web1 running --stateful --project default
+reason: lxd snapshot web1/running will be created

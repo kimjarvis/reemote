@@ -1,0 +1,10 @@
+kwargs:
+  pool: fast
+  present: false
+facts:
+  lxd.LxdStoragePools remote=:
+  - name: fast
+    driver: dir
+commands:
+- lxc storage delete fast
+reason: lxd storage pool fast will be deleted

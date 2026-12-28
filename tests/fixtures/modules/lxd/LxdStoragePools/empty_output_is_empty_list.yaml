@@ -1,0 +1,3 @@
+command: lxc storage list --format json
+output: []
+fact: []

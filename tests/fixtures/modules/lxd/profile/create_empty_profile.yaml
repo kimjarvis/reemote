@@ -1,0 +1,7 @@
+kwargs:
+  profile: web
+facts:
+  lxd.LxdProfiles project=default, remote=: []
+commands:
+- lxc profile create web --project default
+reason: lxd profile web will be updated (profile will be created)

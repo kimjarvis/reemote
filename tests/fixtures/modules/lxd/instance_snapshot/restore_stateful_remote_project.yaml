@@ -1,0 +1,11 @@
+kwargs:
+  instance: web1
+  snapshot: snap0
+  restore: true
+  stateful: true
+  remote: prod
+  project: apps
+facts: {}
+commands:
+- lxc restore prod:web1 snap0 --stateful --project apps
+reason: lxd instance web1 will be restored to snap0

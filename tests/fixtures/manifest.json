@@ -505,8 +505,68 @@
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
     },
     "lxd.LxdContainers": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixture to YAML; added empty-output and extra-key passthrough cases."
+    },
+    "lxd.LxdImageAliases": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover default/remote/project commands, empty project omitting --project, empty output and entry passthrough."
+    },
+    "lxd.LxdImages": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover default/remote/project commands, empty project omitting --project, empty output and entry passthrough."
+    },
+    "lxd.LxdInstanceConfig": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover guarded lxc query command, remote/project URL encoding, percent-encoded instance/project names and empty output as null."
+    },
+    "lxd.LxdInstanceSnapshots": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover recursive query projection, missing/null snapshots, empty output and remote/project encoding."
+    },
+    "lxd.LxdInstanceState": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover guarded lxc query state command, running/stopped documents, empty output as null and remote/project encoding."
+    },
+    "lxd.LxdInstances": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover full/expanded entries, empty output and remote/project scoped commands."
+    },
+    "lxd.LxdNetworks": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover managed/unmanaged listings, empty output and remote/project commands."
+    },
+    "lxd.LxdOperations": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover operation listings with literal class key, empty output and remote command."
+    },
+    "lxd.LxdProfiles": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover profile listings, empty output and remote/project commands."
+    },
+    "lxd.LxdProjectConfig": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover project show command, remote prefix, unsafe-name quoting and empty output as null."
+    },
+    "lxd.LxdProjects": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover project listings, empty output and remote command."
+    },
+    "lxd.LxdServerInfo": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover lxc query /1.0, remote prefix and empty output as {}."
+    },
+    "lxd.LxdServerResources": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover lxc query /1.0/resources, remote prefix and empty output as {}."
+    },
+    "lxd.LxdStoragePools": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover pool listings, empty output and remote command."
+    },
+    "lxd.LxdStorageVolumes": {
+      "status": "enabled",
+      "note": "Reemote-native fact; fixtures cover pool volume listings, custom/instance entries, empty output, remote/project commands and unsafe-name quoting."
     },
     "mysql.MysqlDatabases": {
       "status": "disabled",
@@ -1340,8 +1400,60 @@
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
     },
     "lxd.container": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixtures to reemote launch/delete shells (running delete force-stops first) with explicit reasons; added sudo elevation."
+    },
+    "lxd.image": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover alias/fingerprint caching, already-cached noops, missing-source ValueError, deletion, remote/project scoping, quoting and sudo elevation."
+    },
+    "lxd.image_alias": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover create/already-targets/repoint/delete noops, missing-fingerprint ValueError, remote/project scoping, quoting and elevation metadata."
+    },
+    "lxd.instance": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover launch with VM/ephemeral/profiles/config/devices, non-destructive reconciliation, image-drift reporting only, type-mismatch OperationError and prepare-time ValueErrors."
+    },
+    "lxd.instance_config": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover profiles/config/device reconciliation, inherited-value drift, noop branches, missing-instance OperationError, validation and remote/project command scoping."
+    },
+    "lxd.instance_copy": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover same-daemon existence checks, flags, cross-remote stateless copies, remote/project commands and empty-destination ValueError."
+    },
+    "lxd.instance_snapshot": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover create/delete/noop/restore branches, stateful flags, stateless restore without fact reads, restore+present=False ValueError and quoting."
+    },
+    "lxd.instance_state": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover all five lifecycle verbs, idempotent start/stop/freeze noops, stateless restart/resume without fact reads, validation and remote/project scoping."
+    },
+    "lxd.network": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover create/delete/config-drift noops, unmanaged and type-mismatch OperationErrors, validation, quoting and remote/project scoping."
+    },
+    "lxd.operation": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover wait dict normalization, cancel+wait ordering, pruned cancel noop, remote cancel and cancel/wait validation."
+    },
+    "lxd.profile": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover create+config+devices, existing drift, noops, delete/missing, validation, quoting and remote/project scoping."
+    },
+    "lxd.project": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover create with/without -c config, LxdProjects/LxdProjectConfig drift, noops, delete, remote scoping, validation and quoting."
+    },
+    "lxd.storage_pool": {
+      "status": "enabled",
+      "note": "Reemote-native operation; fixtures cover create by driver/config, config drift, noops, driver-mismatch OperationError, delete, remote scoping and validation."
+    },
+    "lxd.storage_volume": {
+      "status": "enabled",
+      "note": "Reemote-native fact operation; fixtures cover custom create/delete/noops, non-custom collision OperationErrors, remote/project scoping, quoting and validation."
     },
     "mysql.database": {
       "status": "disabled",

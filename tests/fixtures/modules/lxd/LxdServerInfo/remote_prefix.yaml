@@ -1,0 +1,18 @@
+arg:
+  remote: prod
+command: lxc query prod:/1.0
+output:
+- '{"api_version": "1.0", "api_status": "stable", "api_extensions": ["etag", "instances", "projects"], "auth": "trusted", "config": {}, "environment": {"kernel": "Linux", "server": "lxd", "server_version": "5.21"}}'
+fact:
+  api_version: '1.0'
+  api_status: stable
+  api_extensions:
+  - etag
+  - instances
+  - projects
+  auth: trusted
+  config: {}
+  environment:
+    kernel: Linux
+    server: lxd
+    server_version: '5.21'

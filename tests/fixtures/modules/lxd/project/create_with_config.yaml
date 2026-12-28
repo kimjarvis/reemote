@@ -1,0 +1,11 @@
+kwargs:
+  project: web
+  config:
+  - features.images=true
+  - features.profiles=true
+facts:
+  lxd.LxdProjects remote=:
+  - name: default
+commands:
+- lxc project create web -c features.images=true -c features.profiles=true
+reason: lxd project web will be created

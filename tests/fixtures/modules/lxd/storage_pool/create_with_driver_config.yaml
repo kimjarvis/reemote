@@ -1,0 +1,10 @@
+kwargs:
+  pool: fast
+  driver: zfs
+  config:
+  - source=rpool/lxd
+facts:
+  lxd.LxdStoragePools remote=: []
+commands:
+- lxc storage create fast zfs source=rpool/lxd
+reason: lxd storage pool fast will be created

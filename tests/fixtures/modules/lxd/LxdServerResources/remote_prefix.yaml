@@ -1,0 +1,14 @@
+arg:
+  remote: prod
+command: lxc query prod:/1.0/resources
+output:
+- '{"cpu": {"total": 8}, "memory": {"used": 1024, "total": 8192}, "storage": {"disks": [], "total": 1}}'
+fact:
+  cpu:
+    total: 8
+  memory:
+    used: 1024
+    total: 8192
+  storage:
+    disks: []
+    total: 1

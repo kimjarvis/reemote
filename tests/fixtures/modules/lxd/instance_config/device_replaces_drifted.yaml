@@ -1,0 +1,20 @@
+kwargs:
+  instance: web1
+  devices:
+  - - eth0
+    - nic
+    - - network=lxdbr0
+facts:
+  lxd.LxdInstanceConfig instance=web1, project=default, remote=:
+    name: web1
+    profiles:
+    - default
+    config: {}
+    devices:
+      eth0:
+        type: nic
+        network: old
+commands:
+- lxc config device remove web1 eth0 --project default
+- lxc config device add web1 eth0 nic network=lxdbr0 --project default
+reason: 'lxd instance web1 will be reconfigured (devices will be attached: eth0)'

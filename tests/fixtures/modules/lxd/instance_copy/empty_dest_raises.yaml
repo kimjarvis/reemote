@@ -1,0 +1,7 @@
+kwargs:
+  instance: web1
+  dest_instance: ''
+facts: {}
+exception:
+  name: ValueError
+  message: lxd.instance_copy requires a dest_instance name

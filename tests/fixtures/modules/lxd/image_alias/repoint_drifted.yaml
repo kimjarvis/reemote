@@ -1,0 +1,13 @@
+kwargs:
+  alias: ubuntu/24.04
+  fingerprint: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+facts:
+  lxd.LxdImageAliases project=default, remote=:
+  - name: ubuntu/24.04
+    target: 02f6f3f3270490882a46239c84d4cb4428eabcf695c99933f42667c334c0b4c9
+    type: image
+    description: ''
+commands:
+- lxc image alias delete ubuntu/24.04 --project default
+- lxc image alias create ubuntu/24.04 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --project default
+reason: lxd image alias ubuntu/24.04 will be repointed to e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

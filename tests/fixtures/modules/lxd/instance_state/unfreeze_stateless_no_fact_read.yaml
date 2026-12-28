@@ -1,0 +1,7 @@
+kwargs:
+  instance: web1
+  state: unfrozen
+facts: {}
+commands:
+- lxc resume web1 --project default
+reason: lxd instance web1 will be unfrozen

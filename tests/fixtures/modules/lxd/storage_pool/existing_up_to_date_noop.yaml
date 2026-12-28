@@ -1,0 +1,17 @@
+kwargs:
+  pool: default
+  driver: dir
+  config:
+  - source=/var/lib/lxd/storage-pools/default
+facts:
+  lxd.LxdStoragePools remote=:
+  - name: default
+    description: ''
+    driver: dir
+    status: Created
+    config:
+      source: /var/lib/lxd/storage-pools/default
+    locations:
+    - none
+commands: []
+reason: lxd storage pool default already exists as configured

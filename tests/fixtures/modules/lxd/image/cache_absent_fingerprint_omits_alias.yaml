@@ -1,0 +1,8 @@
+kwargs:
+  image: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  source: ubuntu:24.04
+facts:
+  lxd.LxdImages project=default, remote=: []
+commands:
+- 'lxc image copy ubuntu:24.04 local: --project default'
+reason: lxd image e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 will be cached from ubuntu:24.04

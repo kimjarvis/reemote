@@ -1,0 +1,9 @@
+kwargs:
+  project: web
+  present: false
+facts:
+  lxd.LxdProjects remote=:
+  - name: web
+commands:
+- lxc project delete web
+reason: lxd project web will be deleted

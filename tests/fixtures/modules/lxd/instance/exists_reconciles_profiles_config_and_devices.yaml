@@ -1,0 +1,57 @@
+kwargs:
+  instance: web1
+  image: ubuntu/24.04
+  profiles:
+  - default
+  - web
+  config:
+  - limits.cpu=2
+  - limits.memory=2GB
+  devices:
+  - - eth0
+    - nic
+    - - network=lxdbr0
+  - - data
+    - disk
+    - - path=/srv
+      - pool=default
+facts:
+  lxd.LxdInstances project=default, remote=:
+  - name: web1
+    description: ''
+    status: Running
+    type: container
+    architecture: x86_64
+    ephemeral: false
+    profiles:
+    - default
+    config:
+      limits.cpu: '1'
+      limits.memory: 2GB
+      volatile.base_image: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    devices:
+      eth0:
+        type: nic
+        network: lxdbr0
+      data:
+        type: disk
+        path: /old
+    location: none
+  lxd.LxdImages project=default, remote=:
+  - fingerprint: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    aliases:
+    - name: ubuntu/24.04
+      description: ''
+    public: false
+    cached: true
+    size: 123456
+    type: container
+    properties:
+      os: ubuntu
+      release: '24.04'
+commands:
+- lxc profile assign web1 default,web --project default
+- lxc config set web1 limits.cpu 2 --project default
+- lxc config device remove web1 data --project default
+- lxc config device add web1 data disk path=/srv pool=default --project default
+reason: 'lxd instance web1 will be updated (profiles will be assigned; config keys will be set: limits.cpu; devices will be attached: data)'

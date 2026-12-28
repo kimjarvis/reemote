@@ -1,0 +1,10 @@
+kwargs:
+  alias: current
+  fingerprint: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdImageAliases project=apps, remote=prod: []
+commands:
+- lxc image alias create prod:current e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --project apps
+reason: lxd image alias current will be created

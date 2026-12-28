@@ -1,0 +1,8 @@
+kwargs:
+  image: ubuntu/24.04
+  source: ubuntu:24.04
+facts:
+  lxd.LxdImages project=default, remote=: []
+commands:
+- 'lxc image copy ubuntu:24.04 local: --alias ubuntu/24.04 --project default'
+reason: lxd image ubuntu/24.04 will be cached from ubuntu:24.04

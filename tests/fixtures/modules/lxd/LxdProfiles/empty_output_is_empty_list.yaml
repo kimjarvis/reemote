@@ -1,0 +1,3 @@
+command: lxc profile list --format json --project default
+output: []
+fact: []

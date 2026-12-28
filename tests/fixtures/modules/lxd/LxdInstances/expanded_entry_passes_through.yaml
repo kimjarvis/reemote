@@ -1,0 +1,18 @@
+command: lxc list --format json --project default
+output:
+- '[{"name": "web1", "type": "virtual-machine", "status": "Stopped", "profiles": ["default", "vm"], "config": {"volatile.base_image": "02f6f3f3270490882a46239c84d4cb4428eabcf695c99933f42667c334c0b4c9"}, "devices": {}, "expanded_config": {"limits.cpu": "2"}, "expanded_devices": {"root": {"type": "disk"}}}]'
+fact:
+- name: web1
+  type: virtual-machine
+  status: Stopped
+  profiles:
+  - default
+  - vm
+  config:
+    volatile.base_image: 02f6f3f3270490882a46239c84d4cb4428eabcf695c99933f42667c334c0b4c9
+  devices: {}
+  expanded_config:
+    limits.cpu: '2'
+  expanded_devices:
+    root:
+      type: disk

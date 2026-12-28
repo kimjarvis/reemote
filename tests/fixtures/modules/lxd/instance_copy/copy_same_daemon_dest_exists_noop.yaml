@@ -1,0 +1,9 @@
+kwargs:
+  instance: web1
+  dest_instance: web2
+facts:
+  lxd.LxdInstances project=default, remote=:
+  - name: web1
+  - name: web2
+commands: []
+reason: lxd instance web2 already exists

@@ -1,0 +1,8 @@
+kwargs:
+  instance: web1
+  dest_instance: web1
+  dest_remote: backup
+facts: {}
+commands:
+- lxc copy web1 backup:web1 --project default
+reason: lxd instance web1 will be copied to web1

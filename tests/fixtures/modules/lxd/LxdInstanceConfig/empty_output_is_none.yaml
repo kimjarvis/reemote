@@ -1,0 +1,4 @@
+arg: web1
+command: lxc query '/1.0/instances/web1?project=default' 2>/dev/null || true
+output: []
+fact: null

@@ -1,0 +1,11 @@
+arg:
+  remote: prod
+  project: apps
+command: 'lxc image alias list prod: --format json --project apps'
+output:
+- '[{"name": "ubuntu/24.04", "target": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "type": "image", "description": ""}]'
+fact:
+- name: ubuntu/24.04
+  target: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  type: image
+  description: ''

@@ -1,0 +1,8 @@
+kwargs:
+  instance: web1
+  snapshot: snap0
+  restore: true
+facts: {}
+commands:
+- lxc restore web1 snap0 --project default
+reason: lxd instance web1 will be restored to snap0

@@ -1,0 +1,9 @@
+kwargs:
+  profile: web
+  present: false
+facts:
+  lxd.LxdProfiles project=default, remote=:
+  - name: web
+commands:
+- lxc profile delete web --project default
+reason: lxd profile web will be deleted

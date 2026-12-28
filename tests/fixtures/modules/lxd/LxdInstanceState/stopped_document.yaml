@@ -1,0 +1,8 @@
+arg: web1
+command: lxc query '/1.0/instances/web1/state?project=default' 2>/dev/null || true
+output:
+- '{"status": "Stopped", "status_code": 102, "pid": 0}'
+fact:
+  status: Stopped
+  status_code: 102
+  pid: 0

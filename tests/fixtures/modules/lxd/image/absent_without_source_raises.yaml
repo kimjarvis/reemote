@@ -1,0 +1,7 @@
+kwargs:
+  image: ubuntu/24.04
+facts:
+  lxd.LxdImages project=default, remote=: []
+exception:
+  name: ValueError
+  message: lxd.image requires source to cache the absent image 'ubuntu/24.04'

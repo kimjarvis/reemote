@@ -1,0 +1,3 @@
+command: lxc query /1.0
+output: []
+fact: {}

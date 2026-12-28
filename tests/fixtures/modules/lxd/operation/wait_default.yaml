@@ -1,0 +1,6 @@
+kwargs:
+  operation_id: abc
+facts: {}
+commands:
+- wait: LxdOperationWaitCommand
+reason: wait for operation abc to finish

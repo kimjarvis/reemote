@@ -1,0 +1,20 @@
+kwargs:
+  network: lxdbr0
+  config:
+  - ipv4.nat=false
+  - ipv4.address=10.0.0.1/24
+facts:
+  lxd.LxdNetworks project=default, remote=:
+  - name: lxdbr0
+    description: ''
+    type: bridge
+    managed: true
+    status: Created
+    config:
+      ipv4.address: 10.0.0.1/24
+      ipv4.nat: 'true'
+    locations:
+    - none
+commands:
+- lxc network set lxdbr0 ipv4.nat false --project default
+reason: 'lxd network lxdbr0 config will be set: ipv4.nat'

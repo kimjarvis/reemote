@@ -1,0 +1,24 @@
+kwargs:
+  instance: web1
+  instance_type: container
+facts:
+  lxd.LxdInstances project=default, remote=:
+  - name: web1
+    description: ''
+    status: Running
+    type: virtual-machine
+    architecture: x86_64
+    ephemeral: false
+    profiles:
+    - default
+    config:
+      limits.cpu: '2'
+      volatile.base_image: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    devices:
+      eth0:
+        type: nic
+        network: lxdbr0
+    location: none
+exception:
+  name: OperationError
+  message: lxd instance web1 is a virtual-machine, cannot become container; delete it first

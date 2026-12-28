@@ -1,0 +1,7 @@
+kwargs:
+  network: lxdbr1
+  present: false
+facts:
+  lxd.LxdNetworks project=default, remote=: []
+commands: []
+reason: lxd network lxdbr1 does not exist

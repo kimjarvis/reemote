@@ -1,0 +1,8 @@
+kwargs:
+  pool: fast
+  remote: prod
+facts:
+  lxd.LxdStoragePools remote=prod: []
+commands:
+- lxc storage create prod:fast dir
+reason: lxd storage pool fast will be created

@@ -1,0 +1,11 @@
+kwargs:
+  instance: web1
+  state: started
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdInstanceState instance=web1, project=apps, remote=prod:
+    status: Stopped
+commands:
+- lxc start prod:web1 --project apps
+reason: lxd instance web1 will be started

@@ -1,0 +1,3 @@
+command: lxc image list --format json --project default
+output: []
+fact: []

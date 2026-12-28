@@ -1,0 +1,19 @@
+kwargs:
+  profile: web
+  config:
+  - limits.cpu=2
+  - limits.memory=2GB
+  devices:
+  - - root
+    - disk
+    - - path=/
+      - pool=default
+      - size=20GiB
+facts:
+  lxd.LxdProfiles project=default, remote=: []
+commands:
+- lxc profile create web --project default
+- lxc profile set web limits.cpu 2 --project default
+- lxc profile set web limits.memory 2GB --project default
+- lxc profile device add web root disk path=/ pool=default size=20GiB --project default
+reason: 'lxd profile web will be updated (profile will be created; config keys will be set: limits.cpu, limits.memory; devices will be attached: root)'

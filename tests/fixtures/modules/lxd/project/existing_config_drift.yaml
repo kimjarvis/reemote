@@ -1,0 +1,16 @@
+kwargs:
+  project: web
+  config:
+  - features.images=true
+  - features.profiles=true
+facts:
+  lxd.LxdProjects remote=:
+  - name: web
+  lxd.LxdProjectConfig project=web, remote=:
+    name: web
+    config:
+      features.images: 'false'
+      features.profiles: 'true'
+commands:
+- lxc project set web features.images true
+reason: 'lxd project web config will be set: features.images'

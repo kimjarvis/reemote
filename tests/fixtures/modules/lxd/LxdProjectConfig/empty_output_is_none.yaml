@@ -1,0 +1,4 @@
+arg: web
+command: lxc project show web --format json 2>/dev/null || true
+output: []
+fact: null

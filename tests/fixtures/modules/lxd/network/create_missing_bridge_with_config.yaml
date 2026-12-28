@@ -1,0 +1,11 @@
+kwargs:
+  network: lxdbr1
+  network_type: bridge
+  config:
+  - ipv4.address=10.10.10.1/24
+  - ipv4.nat=true
+facts:
+  lxd.LxdNetworks project=default, remote=: []
+commands:
+- lxc network create lxdbr1 --type bridge ipv4.address=10.10.10.1/24 ipv4.nat=true --project default
+reason: lxd network lxdbr1 will be created

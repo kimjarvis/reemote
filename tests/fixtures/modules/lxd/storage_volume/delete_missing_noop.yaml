@@ -1,0 +1,8 @@
+kwargs:
+  pool: default
+  volume: data
+  present: false
+facts:
+  lxd.LxdStorageVolumes pool=default, project=default, remote=: []
+commands: []
+reason: lxd volume default/data does not exist

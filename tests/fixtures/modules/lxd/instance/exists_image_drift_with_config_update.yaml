@@ -1,0 +1,38 @@
+kwargs:
+  instance: web1
+  image: ubuntu/24.04
+  config:
+  - limits.cpu=2
+facts:
+  lxd.LxdInstances project=default, remote=:
+  - name: web1
+    description: ''
+    status: Running
+    type: container
+    architecture: x86_64
+    ephemeral: false
+    profiles:
+    - default
+    config:
+      limits.cpu: '1'
+      volatile.base_image: 02f6f3f3270490882a46239c84d4cb4428eabcf695c99933f42667c334c0b4c9
+    devices:
+      eth0:
+        type: nic
+        network: lxdbr0
+    location: none
+  lxd.LxdImages project=default, remote=:
+  - fingerprint: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    aliases:
+    - name: ubuntu/24.04
+      description: ''
+    public: false
+    cached: true
+    size: 123456
+    type: container
+    properties:
+      os: ubuntu
+      release: '24.04'
+commands:
+- lxc config set web1 limits.cpu 2 --project default
+reason: 'lxd instance web1 will be updated (config keys will be set: limits.cpu; base image differs from ubuntu/24.04 (not recreated))'

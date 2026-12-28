@@ -1,0 +1,14 @@
+kwargs:
+  instance: web1
+  config:
+  - limits.cpu=2
+facts:
+  lxd.LxdInstanceConfig instance=web1, project=default, remote=:
+    name: web1
+    profiles:
+    - other
+    config:
+      limits.cpu: '2'
+    devices: {}
+commands: []
+reason: lxd instance web1 configuration already up to date

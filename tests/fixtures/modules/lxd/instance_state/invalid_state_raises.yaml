@@ -1,0 +1,7 @@
+kwargs:
+  instance: web1
+  state: running
+facts: {}
+exception:
+  name: ValueError
+  message: state must be one of frozen, restarted, started, stopped, unfrozen, got 'running'

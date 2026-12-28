@@ -1,0 +1,15 @@
+kwargs:
+  project: web
+  config:
+  - features.images=true
+  - features.profiles=true
+facts:
+  lxd.LxdProjects remote=:
+  - name: web
+  lxd.LxdProjectConfig project=web, remote=:
+    name: web
+    config:
+      features.images: 'true'
+      features.profiles: 'true'
+commands: []
+reason: lxd project web already exists as configured

@@ -1,0 +1,12 @@
+command: lxc storage list --format json
+output:
+- '[{"name": "default", "description": "", "driver": "dir", "status": "Created", "config": {"source": "/var/lib/lxd/storage-pools/default"}, "locations": ["none"]}]'
+fact:
+- name: default
+  description: ''
+  driver: dir
+  status: Created
+  config:
+    source: /var/lib/lxd/storage-pools/default
+  locations:
+  - none

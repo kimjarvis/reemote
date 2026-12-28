@@ -1,0 +1,7 @@
+kwargs:
+  alias: old
+  present: false
+facts:
+  lxd.LxdImageAliases project=default, remote=: []
+commands: []
+reason: lxd image alias old does not exist

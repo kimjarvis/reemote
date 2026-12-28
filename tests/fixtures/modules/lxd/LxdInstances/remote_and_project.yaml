@@ -1,0 +1,23 @@
+arg:
+  remote: prod
+  project: apps
+command: 'lxc list prod: --format json --project apps'
+output:
+- '[{"name": "web1", "description": "", "status": "Running", "type": "container", "architecture": "x86_64", "ephemeral": false, "profiles": ["default"], "config": {"limits.cpu": "2", "volatile.base_image": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}, "devices": {"eth0": {"type": "nic", "network": "lxdbr0"}}, "location": "none"}]'
+fact:
+- name: web1
+  description: ''
+  status: Running
+  type: container
+  architecture: x86_64
+  ephemeral: false
+  profiles:
+  - default
+  config:
+    limits.cpu: '2'
+    volatile.base_image: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  devices:
+    eth0:
+      type: nic
+      network: lxdbr0
+  location: none

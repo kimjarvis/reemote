@@ -1,0 +1,12 @@
+kwargs:
+  alias: ubuntu/24.04
+  present: false
+facts:
+  lxd.LxdImageAliases project=default, remote=:
+  - name: ubuntu/24.04
+    target: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    type: image
+    description: ''
+commands:
+- lxc image alias delete ubuntu/24.04 --project default
+reason: lxd image alias ubuntu/24.04 will be deleted

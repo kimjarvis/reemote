@@ -1,0 +1,29 @@
+kwargs:
+  instance: web1
+  devices:
+  - - eth0
+    - nic
+    - - network=lxdbr0
+facts:
+  lxd.LxdInstances project=default, remote=:
+  - name: web1
+    description: ''
+    status: Running
+    type: container
+    architecture: x86_64
+    ephemeral: false
+    profiles:
+    - default
+    config:
+      limits.cpu: '2'
+      volatile.base_image: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    devices:
+      eth0:
+        type: nic
+        network: old
+    location: none
+  lxd.LxdImages project=default, remote=: []
+commands:
+- lxc config device remove web1 eth0 --project default
+- lxc config device add web1 eth0 nic network=lxdbr0 --project default
+reason: 'lxd instance web1 will be updated (devices will be attached: eth0)'

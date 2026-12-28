@@ -1,0 +1,19 @@
+kwargs:
+  instance: web1
+  config:
+  - limits.memory=2GB
+facts:
+  lxd.LxdInstanceConfig instance=web1, project=default, remote=:
+    name: web1
+    profiles:
+    - default
+    config:
+      limits.cpu: '2'
+    devices: {}
+    expanded_config:
+      limits.cpu: '2'
+      limits.memory: 2GB
+    expanded_devices: {}
+commands:
+- lxc config set web1 limits.memory 2GB --project default
+reason: 'lxd instance web1 will be reconfigured (config keys will be set: limits.memory)'

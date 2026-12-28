@@ -1,0 +1,7 @@
+kwargs:
+  instance: web1
+facts:
+  lxd.LxdInstances project=default, remote=: []
+commands:
+- lxc launch ubuntu:24.04 web1 --project default < /dev/null
+reason: lxd instance web1 will be created

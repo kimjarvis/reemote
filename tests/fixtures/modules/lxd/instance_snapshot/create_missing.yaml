@@ -1,0 +1,8 @@
+kwargs:
+  instance: web1
+  snapshot: pre-deploy
+facts:
+  lxd.LxdInstanceSnapshots instance=web1, project=default, remote=: []
+commands:
+- lxc snapshot web1 pre-deploy --project default
+reason: lxd snapshot web1/pre-deploy will be created

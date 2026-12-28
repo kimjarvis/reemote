@@ -1,0 +1,6 @@
+kwargs:
+  alias: current
+facts: {}
+exception:
+  name: ValueError
+  message: lxd.image_alias requires fingerprint when present=True ('current')

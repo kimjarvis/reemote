@@ -1,0 +1,17 @@
+arg:
+  remote: prod
+  project: apps
+command: 'lxc network list prod: --format json --project apps'
+output:
+- '[{"name": "lxdbr0", "description": "", "type": "bridge", "managed": true, "status": "Created", "config": {"ipv4.address": "10.0.0.1/24", "ipv4.nat": "true"}, "locations": ["none"]}]'
+fact:
+- name: lxdbr0
+  description: ''
+  type: bridge
+  managed: true
+  status: Created
+  config:
+    ipv4.address: 10.0.0.1/24
+    ipv4.nat: 'true'
+  locations:
+  - none

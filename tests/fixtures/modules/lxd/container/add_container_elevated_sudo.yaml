@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  id: container1
+  image: ubuntu:16.04
+  _sudo: true
+facts:
+  lxd.LxdContainers: []
+commands:
+- sudo lxc launch ubuntu:16.04 container1 < /dev/null
+reason: container container1 will be created

@@ -1,0 +1,9 @@
+kwargs:
+  id: container1
+  image: ubuntu:16.04
+facts:
+  lxd.LxdContainers:
+  - name: container1
+    status: Running
+commands: []
+reason: container container1 exists

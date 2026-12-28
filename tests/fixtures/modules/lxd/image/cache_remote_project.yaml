@@ -1,0 +1,10 @@
+kwargs:
+  image: ubuntu/24.04
+  source: images:ubuntu/24.04
+  remote: prod
+  project: apps
+facts:
+  lxd.LxdImages project=apps, remote=prod: []
+commands:
+- 'lxc image copy images:ubuntu/24.04 prod: --alias ubuntu/24.04 --project apps'
+reason: lxd image ubuntu/24.04 will be cached from images:ubuntu/24.04
