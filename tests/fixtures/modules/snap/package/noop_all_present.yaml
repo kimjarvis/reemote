@@ -1,0 +1,13 @@
+kwargs:
+  packages:
+  - lxd
+facts:
+  snap.SnapPackage:
+    package=lxd:
+      name: lxd
+      publisher: Canonical✓
+      snap_id: J60k4JY0HppjwOjW8dZdYc8obXKxujRu
+      channel: latest/stable
+      version: 4.0.9-8e2046b
+commands: []
+reason: all packages present

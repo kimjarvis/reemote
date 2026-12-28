@@ -1,0 +1,5 @@
+arg: lxd;reboot
+command: snap get -d 'lxd;reboot'
+output: '{"a": "1"}'
+fact:
+  a: '1'

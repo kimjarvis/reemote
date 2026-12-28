@@ -1,0 +1,14 @@
+kwargs:
+  packages:
+  - nvim
+  classic: true
+facts:
+  snap.SnapPackage:
+    package=nvim:
+      name: nvim
+      publisher: ''
+      snap_id: ''
+      channel: latest/stable
+      version: 0.10.0
+commands: []
+reason: all packages present

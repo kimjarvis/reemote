@@ -1,0 +1,24 @@
+kwargs:
+  packages:
+  - lxd
+  - vlc
+  channel: latest/edge
+  classic: true
+  present: false
+facts:
+  snap.SnapPackage:
+    package=lxd:
+      name: lxd
+      publisher: Canonical✓
+      snap_id: J60k4JY0HppjwOjW8dZdYc8obXKxujRu
+      channel: latest/stable
+      version: 4.0.9-8e2046b
+    package=vlc:
+      name: vlc
+      publisher: VideoLAN**
+      snap_id: RT9mcUhVsRYrDLG8qnvGiy26NKvv6Qkd
+      channel: latest/stable
+      version: 3.0.16
+commands:
+- snap remove lxd vlc
+reason: 2 package(s) to remove

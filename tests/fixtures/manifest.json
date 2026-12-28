@@ -1009,13 +1009,17 @@
     "server.Which": {
       "status": "enabled"
     },
+    "snap.SnapOptions": {
+      "status": "enabled",
+      "note": "Reemote-native fact reading 'snap get -d <package>' (default system, shlex-quoted): nested JSON flattened to dotted keys, scalars stringified, arrays compact sorted JSON; empty/whitespace, 'has no configuration' and no-snap-found outputs read as {}; exit 127 missing client reads {}; known benign non-zero failures read {}; denied login-user reads retried under sudo. Invalid JSON/non-object fact exceptions and unexpected CommandError stay in pytest."
+    },
     "snap.SnapPackage": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: queried as 'snap info <pkg> 2>/dev/null || true' (shlex-quoted name; requires_command dropped because reemote keys presence on the installed row and returns None). Upstream snap-id renamed to snap_id; channel narrowed from tracking (branch dropped); version from the installed row; store-only/empty/not-found outputs read as None; missing optional fields default to empty strings; indented rows ignored; hostile name quoting covered."
     },
     "snap.SnapPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: 'snap list 2>/dev/null || true' (requires_command dropped). Header discarded, leading Name token in listing order, blank lines skipped, duplicates dropped; header-only and empty output read as []."
     },
     "systemd.SystemdEnabled": {
       "status": "disabled",
@@ -1964,9 +1968,13 @@
       "status": "enabled",
       "note": "Reemote-native WaitForFactCommand wait on server.HttpEndpoint (status/body contains) with http/https scheme validation and elevation covered."
     },
+    "snap.options": {
+      "status": "enabled",
+      "note": "Reemote-native operation: [snap:]key=value parsing with last-duplicate-wins and per-namespace ordering, bare assignments fanned to every package, prefixed assignments routed, array canonicalization and equivalent-array convergence, scalar JSON literal preservation under -s, empty-value unset, noop and empty-request reasons, validation ValueErrors and sudo/su/doas elevation. SimulatedHost send_command seam and example tests stay in pytest."
+    },
     "snap.package": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: SnapPackage-gated install/refresh/remove with install-before-refresh yield order, upstream SnapPackages stub dropped (reemote reads only SnapPackage), snap_id key rename, classic applies only to install, noop reasons ('all packages present', 'no packages to remove', 'no packages requested'), package and channel shell quoting, sudo/su/doas elevation. Unknown **kwargs absorption stays in pytest."
     },
     "systemd.service": {
       "status": "disabled",

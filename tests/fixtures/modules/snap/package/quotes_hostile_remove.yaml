@@ -1,0 +1,15 @@
+kwargs:
+  packages:
+  - lxd;touch /tmp/pwned
+  present: false
+facts:
+  snap.SnapPackage:
+    package=lxd;touch /tmp/pwned:
+      name: lxd
+      publisher: Canonical✓
+      snap_id: J60k4JY0HppjwOjW8dZdYc8obXKxujRu
+      channel: latest/stable
+      version: 4.0.9-8e2046b
+commands:
+- snap remove 'lxd;touch /tmp/pwned'
+reason: 1 package(s) to remove

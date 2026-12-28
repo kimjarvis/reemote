@@ -1,0 +1,10 @@
+command: snap get -d system
+output: '{"proxy": {"http": "http://proxy:3128", "https": "https://proxy:3128"}, "refresh": {"timer": "00:00-18:00"}, "enabled": true, "attempts": 3, "ratio": 1.5, "disabled": false}'
+fact:
+  proxy.http: http://proxy:3128
+  proxy.https: https://proxy:3128
+  refresh.timer: 00:00-18:00
+  enabled: 'True'
+  attempts: '3'
+  ratio: '1.5'
+  disabled: 'False'

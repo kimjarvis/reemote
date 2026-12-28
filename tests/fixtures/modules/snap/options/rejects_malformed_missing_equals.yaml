@@ -1,0 +1,8 @@
+kwargs:
+  packages:
+  - lxd
+  options:
+  - missing-equals
+exception:
+  name: ValueError
+  message: Invalid snap option 'missing-equals'; expected [snap:]key=value

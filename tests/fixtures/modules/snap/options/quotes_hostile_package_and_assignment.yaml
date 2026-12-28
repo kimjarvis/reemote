@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - lxd;reboot
+  options:
+  - a=b;reboot
+facts:
+  snap.SnapOptions:
+    package=lxd;reboot: {}
+commands:
+- snap set -s 'lxd;reboot' 'a=b;reboot'
+reason: 1 option(s) to set for lxd;reboot

@@ -1,0 +1,20 @@
+arg: vlc
+command: snap info vlc 2>/dev/null || true
+output:
+- 'name:      vlc'
+- 'summary:   The ultimate media player'
+- 'publisher: VideoLAN**'
+- 'store-url: https://snapcraft.io/vlc'
+- 'contact:   https://www.videolan.org/support/'
+- 'license:   GPL-2.0+'
+- 'description: |'
+- '  VLC is a free and open source cross-platform multimedia player and'
+- '  framework that plays most multimedia files as well as DVDs, Audio CDs,'
+- '  VCDs, and various streaming protocols.'
+- 'snap-id: RT9mcUhVsRYrDLG8qnvGiy26NKvv6Qkd'
+- 'channels:'
+- '  latest/stable:    3.0.24-rc1                  2026-09-22 (4472) 278MB -'
+- '  latest/candidate: 3.0.24-rc1                  2026-09-17 (4472) 278MB -'
+- '  latest/beta:      3.0.24-65-g467f4cf351       2026-11-15 (4586) 275MB -'
+- '  latest/edge:      4.0.0-dev-39758-g5ff4fb8562 2026-11-15 (4587) 351MB -'
+fact: null

@@ -1,0 +1,18 @@
+kwargs:
+  packages:
+  - vlc
+  - present
+  - not_present
+facts:
+  snap.SnapPackage:
+    package=vlc: null
+    package=present:
+      name: present
+      publisher: Acme Corp
+      snap_id: fake-snap-id
+      channel: latest/stable
+      version: 0.0.1
+    package=not_present: null
+commands:
+- snap install vlc not_present --channel=latest/stable
+reason: 2 package(s) to install

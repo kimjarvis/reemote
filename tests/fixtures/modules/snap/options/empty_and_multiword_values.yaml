@@ -1,0 +1,12 @@
+kwargs:
+  packages:
+  - lxd
+  options:
+  - empty=
+  - 'message = hello world '
+facts:
+  snap.SnapOptions:
+    package=lxd: {}
+commands:
+- snap set -s lxd empty= 'message=hello world'
+reason: 2 option(s) to set for lxd

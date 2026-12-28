@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - lxd
+  options:
+  - 'items=[{ "z": 2, "a": 1 }]'
+facts:
+  snap.SnapOptions:
+    package=lxd: {}
+commands:
+- snap set -s lxd 'items=[{"a":1,"z":2}]'
+reason: 1 option(s) to set for lxd

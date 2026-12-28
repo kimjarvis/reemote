@@ -1,0 +1,10 @@
+arg: system
+command: snap get -d system
+output: []
+exit_status: 1
+stderr: 'error: access denied (try with sudo)'
+shell_results:
+  sudo snap get -d system:
+    stdout: '{"proxy": {"http": "http://proxy:3128"}}'
+fact:
+  proxy.http: http://proxy:3128

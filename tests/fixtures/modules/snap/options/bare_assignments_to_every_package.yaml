@@ -1,0 +1,14 @@
+kwargs:
+  packages:
+  - lxd
+  - microk8s
+  options:
+  - core.https_proxy=http://p
+facts:
+  snap.SnapOptions:
+    package=lxd: {}
+    package=microk8s: {}
+commands:
+- snap set -s lxd core.https_proxy=http://p
+- snap set -s microk8s core.https_proxy=http://p
+reason: 1 option(s) to set for lxd; 1 option(s) to set for microk8s

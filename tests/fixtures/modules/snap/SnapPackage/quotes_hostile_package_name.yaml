@@ -1,0 +1,4 @@
+arg: lxd;touch /tmp/pwned
+command: snap info 'lxd;touch /tmp/pwned' 2>/dev/null || true
+output: []
+fact: null

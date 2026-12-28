@@ -1,0 +1,24 @@
+kwargs:
+  packages:
+  - vlc
+  - present
+  - not_present
+  present: false
+facts:
+  snap.SnapPackage:
+    package=vlc:
+      name: vlc
+      publisher: VideoLAN**
+      snap_id: RT9mcUhVsRYrDLG8qnvGiy26NKvv6Qkd
+      channel: latest/stable
+      version: 3.0.16
+    package=present:
+      name: present
+      publisher: Acme Corp
+      snap_id: fake-snap-id
+      channel: latest/stable
+      version: 0.0.1
+    package=not_present: null
+commands:
+- snap remove vlc present
+reason: 2 package(s) to remove

@@ -1,0 +1,6 @@
+arg: lxd
+command: snap get -d lxd
+output: []
+exit_status: 1
+stderr: snap "lxd" has no configuration
+fact: {}

@@ -1,0 +1,3 @@
+command: snap list 2>/dev/null || true
+output: []
+fact: []

@@ -1,0 +1,16 @@
+kwargs:
+  packages:
+  - lxd
+  - microk8s
+  options:
+  - common=yes
+  - lxd:specific=one
+  - microk8s:specific=two
+facts:
+  snap.SnapOptions:
+    package=lxd: {}
+    package=microk8s: {}
+commands:
+- snap set -s lxd common=yes specific=one
+- snap set -s microk8s common=yes specific=two
+reason: 2 option(s) to set for lxd; 2 option(s) to set for microk8s

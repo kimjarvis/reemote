@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - vlc
+  _su: true
+facts:
+  snap.SnapPackage:
+    package=vlc: null
+commands:
+- su -c 'snap install vlc --channel=latest/stable'
+reason: 1 package(s) to install
+elevated: true

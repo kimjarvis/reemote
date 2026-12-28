@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - lxd
+  channel: 4.0/stable
+facts:
+  snap.SnapPackage:
+    package=lxd: null
+commands:
+- snap install lxd --channel=4.0/stable
+reason: 1 package(s) to install

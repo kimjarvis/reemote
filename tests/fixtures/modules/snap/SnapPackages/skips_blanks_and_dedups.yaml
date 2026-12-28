@@ -1,0 +1,10 @@
+command: snap list 2>/dev/null || true
+output:
+- Name  Version  Rev  Tracking  Publisher  Notes
+- core  1  1  latest/stable  canonical  core
+- ''
+- core  1  1  latest/stable  canonical  core
+- '   lxd  4  22753  4.0/stable  canonical  -'
+fact:
+- core
+- lxd

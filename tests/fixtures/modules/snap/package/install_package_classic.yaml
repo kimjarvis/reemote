@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - nvim
+  classic: true
+facts:
+  snap.SnapPackage:
+    package=nvim: null
+commands:
+- snap install --classic nvim --channel=latest/stable
+reason: 1 package(s) to install

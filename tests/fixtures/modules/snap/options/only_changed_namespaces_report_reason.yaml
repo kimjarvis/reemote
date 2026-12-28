@@ -1,0 +1,16 @@
+kwargs:
+  packages:
+  - lxd
+  - microk8s
+  options:
+  - lxd:a=1
+  - microk8s:b=2
+facts:
+  snap.SnapOptions:
+    package=lxd:
+      a: '1'
+    package=microk8s:
+      c: old
+commands:
+- snap set -s microk8s b=2
+reason: 1 option(s) to set for microk8s

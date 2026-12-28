@@ -1,0 +1,17 @@
+kwargs:
+  packages:
+  - lxd
+  channel: latest/edge
+  _doas: true
+facts:
+  snap.SnapPackage:
+    package=lxd:
+      name: lxd
+      publisher: Canonical✓
+      snap_id: J60k4JY0HppjwOjW8dZdYc8obXKxujRu
+      channel: latest/stable
+      version: 4.0.9-8e2046b
+commands:
+- doas -n snap refresh lxd --channel=latest/edge
+reason: 1 package(s) to refresh
+elevated: true

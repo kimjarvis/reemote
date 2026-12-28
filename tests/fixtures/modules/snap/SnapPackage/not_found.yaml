@@ -1,0 +1,5 @@
+arg: foo
+command: snap info foo 2>/dev/null || true
+output:
+- 'error: no snap found for "foo"'
+fact: null

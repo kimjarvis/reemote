@@ -1,0 +1,6 @@
+arg: lxd
+command: snap get -d lxd
+output: []
+exit_status: 127
+stderr: 'bash: snap: command not found'
+fact: {}

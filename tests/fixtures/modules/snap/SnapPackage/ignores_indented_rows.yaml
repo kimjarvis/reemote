@@ -1,0 +1,16 @@
+arg: lxd
+command: snap info lxd 2>/dev/null || true
+output:
+- 'name:      lxd'
+- '  name:      fake'
+- '  installed: 9.9.9            (1)  1MB -'
+- 'publisher: Canonical✓'
+- 'snap-id:      J60k4JY0HppjwOjW8dZdYc8obXKxujRu'
+- 'tracking:     4.0/stable/ubuntu-20.04'
+- 'installed:          4.0.9-8e2046b            (22753)  71MB -'
+fact:
+  name: lxd
+  publisher: Canonical✓
+  snap_id: J60k4JY0HppjwOjW8dZdYc8obXKxujRu
+  channel: 4.0/stable
+  version: 4.0.9-8e2046b

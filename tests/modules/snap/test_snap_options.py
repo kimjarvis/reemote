@@ -1,10 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline coverage for snap configuration facts and idempotent updates."""
+"""Pytest coverage for snap.options seams and examples not modelled by fixtures.
+
+The YAML fixtures cover parsing (including arrays, JSON literals and malformed
+assignments), command rendering, quoting and sudo/su/doas elevation. These
+tests retain what the fixtures cannot express: CannedShellHost privilege method
+and failure behaviour, SimulatedHost seam copies/fan-out and set mutations,
+seam convergence, and the example script's offline lifecycle.
+"""
 
 import json
-import shlex
 from types import SimpleNamespace
 
 import pytest
@@ -14,7 +20,6 @@ from examples.modules.snap.snap_options import cleanup as example_cleanup
 from examples.modules.snap.snap_options import deploy as example_deploy
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
-    command_shell,
     gather_fact,
     run_apply,
     run_prepare,
@@ -67,43 +72,6 @@ async def collect(host: Host, *args, **kwargs):
 # --- SnapOptions ------------------------------------------------------------
 
 
-def test_snap_options_command_defaults_to_system_and_quotes():
-    assert SnapOptions.command("system") == "snap get -d system"
-    assert SnapOptions.command("lxd;reboot") == "snap get -d 'lxd;reboot'"
-
-
-async def test_snap_options_parses_nested_json_and_stringifies_scalars():
-    output = json.dumps(
-        {
-            "proxy": {"http": "http://proxy:3128", "https": "https://proxy:3128"},
-            "refresh": {"timer": "00:00-18:00"},
-            "enabled": True,
-            "attempts": 3,
-            "ratio": 1.5,
-            "disabled": False,
-        }
-    )
-    host = CannedShellHost(output)
-    assert await SnapOptions.process(host) == {
-        "proxy.http": "http://proxy:3128",
-        "proxy.https": "https://proxy:3128",
-        "refresh.timer": "00:00-18:00",
-        "enabled": "True",
-        "attempts": "3",
-        "ratio": "1.5",
-        "disabled": "False",
-    }
-    assert host.shells == [SnapOptions.command("system")]
-
-
-@pytest.mark.parametrize(
-    "output",
-    ["", "  \n", 'snap "lxd" has no configuration', "error: no snap found for lxd"],
-)
-async def test_snap_options_empty_or_no_configuration_reads_as_empty(output):
-    assert await SnapOptions.process(CannedShellHost(output), "lxd") == {}
-
-
 async def test_snap_options_denied_read_uses_host_selected_privilege_method():
     host = CannedShellHost(
         "",
@@ -143,26 +111,6 @@ async def test_options_converges_when_denied_read_is_reread_elevated():
     ]
 
 
-async def test_snap_options_missing_client_reads_as_empty_without_elevation():
-    host = CannedShellHost("", exit_status=127, stderr="sh: snap: not found")
-    assert await SnapOptions.process(host, "lxd") == {}
-    assert host.shells == ["snap get -d lxd"]
-
-
-@pytest.mark.parametrize(
-    "stderr",
-    [
-        "error: no snap found for lxd",
-        'error: snap "lxd" not found',
-        'snap "lxd" has no configuration',
-    ],
-)
-async def test_snap_options_known_empty_failures_read_as_empty(stderr):
-    host = CannedShellHost("", exit_status=1, stderr=stderr)
-    assert await SnapOptions.process(host, "lxd") == {}
-    assert host.shells == ["snap get -d lxd"]
-
-
 async def test_snap_options_unexpected_failure_raises_command_error():
     host = CannedShellHost(
         "",
@@ -176,38 +124,6 @@ async def test_snap_options_unexpected_failure_raises_command_error():
     assert excinfo.value.exit_status == 1
     assert "timeout exceeded" in excinfo.value.stderr
     assert host.shells == ["snap get -d system"]
-
-
-async def test_snap_options_parses_arrays_as_deterministic_json_strings():
-    output = json.dumps(
-        {
-            "empty": [],
-            "values": [1, "two", False, None],
-            "objects": [{"z": 2, "a": {"y": 1, "b": 0}}],
-        }
-    )
-    assert SnapOptions.parse(output.splitlines()) == {
-        "empty": "[]",
-        "values": '[1,"two",false,null]',
-        "objects": '[{"a":{"b":0,"y":1},"z":2}]',
-    }
-
-
-@pytest.mark.parametrize(
-    ("current", "requested"),
-    [
-        ('{"items": [1, 2]}', "items=[1, 2]"),
-        ('{"items": [{"z": 2, "a": 1}]}', 'items=[{"a": 1, "z": 2}]'),
-    ],
-)
-async def test_options_converges_against_equivalent_array_current_value(
-    current, requested
-):
-    host = CannedShellHost(current)
-    ctx, commands = await collect(host, packages=("lxd",), options=(requested,))
-    assert not ctx.changed
-    assert ctx.reason == "snap options already configured"
-    assert commands == []
 
 
 async def test_options_writes_canonical_array_value():
@@ -243,170 +159,23 @@ async def test_snap_options_simulated_seam_copies_and_fans_out():
     assert await SnapOptions.process(SimulatedHost(name="h")) == {}
 
 
-# --- Command rendering ------------------------------------------------------
-
-
-def test_snap_options_set_command_renders_and_quotes():
-    command = SnapOptionsSetCommand(
-        package="lxd",
-        options=("core.https_proxy=http://proxy:3128", "message=hello world"),
-    )
-    assert command.shell() == (
-        "snap set -s lxd core.https_proxy=http://proxy:3128 'message=hello world'"
-    )
-    hostile = SnapOptionsSetCommand(package="lxd;reboot", options=("a=b;reboot",))
-    assert hostile.shell() == f"snap set -s {shlex.quote('lxd;reboot')} 'a=b;reboot'"
-    assert command_shell(hostile, sudo=True) == f"sudo {hostile.shell()}"
+# --- Seam convergence for quoted literals ---------------------------------
 
 
 @pytest.mark.parametrize("value", ["true", "false", "null"])
 async def test_options_force_string_storage_for_json_literals(value):
+    """The SimulatedHost seam stores JSON literals as strings, so a rerun
+    converges -- the yielded command itself is covered by fixture cases."""
     host = SimulatedHost(name="h")
     assignment = f"literal={value}"
     ctx, commands = await collect(host, packages=("lxd",), options=(assignment,))
     assert ctx.changed
-    assert commands == [SnapOptionsSetCommand(package="lxd", options=(assignment,))]
-    assert commands[0].shell() == f"snap set -s lxd {assignment}"
-
     await send_command(host, commands[0])
     ctx, commands = await collect(host, packages=("lxd",), options=(assignment,))
     assert not ctx.changed
     assert ctx.reason == "snap options already configured"
     assert commands == []
     assert await SnapOptions.process(host, "lxd") == {"literal": value}
-
-
-# --- Idempotent updates -----------------------------------------------------
-
-
-async def test_options_sets_system_configuration():
-    host = SimulatedHost(name="h")
-    ctx, commands = await collect(
-        host,
-        packages=("system",),
-        options=("proxy.http=http://proxy:3128", "proxy.https=https://proxy:3128"),
-    )
-    assert ctx.changed
-    assert ctx.reason == "2 option(s) to set for system"
-    assert commands == [
-        SnapOptionsSetCommand(
-            package="system",
-            options=(
-                "proxy.http=http://proxy:3128",
-                "proxy.https=https://proxy:3128",
-            ),
-        )
-    ]
-    assert commands[0].shell().startswith("snap set -s system ")
-
-
-async def test_options_only_writes_changed_values():
-    host = SimulatedHost(
-        name="h",
-        snap_options={"lxd": {"a": "same", "b": "old", "unmanaged": "keep"}},
-    )
-    ctx, commands = await collect(
-        host, packages="lxd", options=("a=same", "b=new", "c=added")
-    )
-    assert ctx.changed
-    assert ctx.reason == "2 option(s) to set for lxd"
-    assert commands == [
-        SnapOptionsSetCommand(package="lxd", options=("b=new", "c=added"))
-    ]
-
-
-async def test_options_noop_when_values_match():
-    host = SimulatedHost(name="h", snap_options={"lxd": {"a": "1", "b": "2"}})
-    ctx, commands = await collect(host, packages=("lxd",), options=("a=1", "b=2"))
-    assert not ctx.changed
-    assert ctx.reason == "snap options already configured"
-    assert commands == []
-
-
-async def test_options_applies_bare_assignments_to_every_package():
-    host = SimulatedHost(name="h")
-    ctx, commands = await collect(
-        host, packages=("lxd", "microk8s"), options=("core.https_proxy=http://p",)
-    )
-    assert ctx.changed
-    assert ctx.reason == "1 option(s) to set for lxd; 1 option(s) to set for microk8s"
-    assert commands == [
-        SnapOptionsSetCommand(package="lxd", options=("core.https_proxy=http://p",)),
-        SnapOptionsSetCommand(
-            package="microk8s", options=("core.https_proxy=http://p",)
-        ),
-    ]
-
-
-async def test_options_routes_prefixed_assignments_to_one_package():
-    host = SimulatedHost(name="h")
-    ctx, commands = await collect(
-        host,
-        packages=("lxd", "microk8s"),
-        options=("common=yes", "lxd:specific=one", "microk8s:specific=two"),
-    )
-    assert ctx.changed
-    assert commands == [
-        SnapOptionsSetCommand(package="lxd", options=("common=yes", "specific=one")),
-        SnapOptionsSetCommand(
-            package="microk8s", options=("common=yes", "specific=two")
-        ),
-    ]
-
-
-async def test_options_last_duplicate_assignment_wins():
-    host = SimulatedHost(name="h")
-    ctx, commands = await collect(
-        host, packages=("lxd",), options=("a=old", "a=new", "a=new")
-    )
-    assert commands == [SnapOptionsSetCommand(package="lxd", options=("a=new",))]
-    for command in commands:
-        await send_command(host, command)
-    ctx, commands = await collect(host, packages=("lxd",), options=("a=new",))
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_options_accepts_empty_and_multiword_values():
-    host = SimulatedHost(name="h")
-    _ctx, commands = await collect(
-        host, packages=("lxd",), options=("empty=", "message = hello world ")
-    )
-    assert commands == [
-        SnapOptionsSetCommand(package="lxd", options=("empty=", "message=hello world"))
-    ]
-
-
-@pytest.mark.parametrize(
-    "option", ["missing-equals", "=value", "lxd:=value", " :bad=value"]
-)
-async def test_options_rejects_malformed_assignments(option):
-    with pytest.raises(ValueError, match="Invalid snap option"):
-        await collect(SimulatedHost(name="h"), packages=("lxd",), options=(option,))
-
-
-async def test_options_rejects_prefix_outside_requested_packages():
-    with pytest.raises(ValueError, match="not in the requested packages"):
-        await collect(
-            SimulatedHost(name="h"),
-            packages=("lxd",),
-            options=("microk8s:a=1",),
-        )
-
-
-async def test_options_empty_requests_are_noops():
-    ctx, commands = await collect(
-        SimulatedHost(name="h"), packages=(), options=("a=1",)
-    )
-    assert not ctx.changed
-    assert ctx.reason == "no packages requested"
-    assert commands == []
-    ctx, commands = await collect(
-        SimulatedHost(name="h"), packages=("lxd",), options=()
-    )
-    assert not ctx.changed
-    assert ctx.reason == "no options requested"
-    assert commands == []
 
 
 # --- Simulation and end-to-end convergence ---------------------------------

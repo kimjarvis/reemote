@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - vlc
+  present: false
+facts:
+  snap.SnapPackage:
+    package=vlc: null
+commands: []
+reason: no packages to remove

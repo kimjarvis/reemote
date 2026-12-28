@@ -1,0 +1,13 @@
+kwargs:
+  packages:
+  - lxd
+  options:
+  - a=old
+  - a=new
+  - a=new
+facts:
+  snap.SnapOptions:
+    package=lxd: {}
+commands:
+- snap set -s lxd a=new
+reason: 1 option(s) to set for lxd

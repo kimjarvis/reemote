@@ -1,0 +1,4 @@
+arg: lxd
+command: snap get -d lxd
+output: ''
+fact: {}

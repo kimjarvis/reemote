@@ -1,0 +1,9 @@
+kwargs:
+  packages:
+  - vlc
+facts:
+  snap.SnapPackage:
+    package=vlc: null
+commands:
+- snap install vlc --channel=latest/stable
+reason: 1 package(s) to install

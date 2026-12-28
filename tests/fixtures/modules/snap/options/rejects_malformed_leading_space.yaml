@@ -1,0 +1,8 @@
+kwargs:
+  packages:
+  - lxd
+  options:
+  - ' :bad=value'
+exception:
+  name: ValueError
+  message: Invalid snap option ' :bad=value'; expected [snap:]key=value

@@ -1,0 +1,15 @@
+kwargs:
+  packages:
+  - lxd
+  channel: 4.0/stable
+facts:
+  snap.SnapPackage:
+    package=lxd:
+      name: lxd
+      publisher: Canonical✓
+      snap_id: J60k4JY0HppjwOjW8dZdYc8obXKxujRu
+      channel: latest/stable
+      version: 5.6-794016a
+commands:
+- snap refresh lxd --channel=4.0/stable
+reason: 1 package(s) to refresh

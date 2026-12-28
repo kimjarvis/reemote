@@ -1,0 +1,7 @@
+kwargs:
+  packages:
+  - lxd
+  options: []
+facts: {}
+commands: []
+reason: no options requested

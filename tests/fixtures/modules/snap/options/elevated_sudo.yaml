@@ -1,0 +1,13 @@
+kwargs:
+  packages:
+  - system
+  options:
+  - proxy.http=http://proxy:3128
+  _sudo: true
+facts:
+  snap.SnapOptions:
+    package=system: {}
+commands:
+- sudo snap set -s system proxy.http=http://proxy:3128
+reason: 1 option(s) to set for system
+elevated: true

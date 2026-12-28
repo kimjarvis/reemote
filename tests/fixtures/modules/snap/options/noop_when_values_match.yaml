@@ -1,0 +1,13 @@
+kwargs:
+  packages:
+  - lxd
+  options:
+  - a=1
+  - b=2
+facts:
+  snap.SnapOptions:
+    package=lxd:
+      a: '1'
+      b: '2'
+commands: []
+reason: snap options already configured

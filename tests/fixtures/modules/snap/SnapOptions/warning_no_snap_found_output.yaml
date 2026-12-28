@@ -1,0 +1,5 @@
+arg: lxd
+command: snap get -d lxd
+output:
+- 'warning: no snap found for lxd'
+fact: {}

@@ -1,0 +1,8 @@
+kwargs:
+  packages:
+  - lxd
+  options:
+  - microk8s:a=1
+exception:
+  name: ValueError
+  message: Snap option 'microk8s:a=1' refers to snap 'microk8s' which is not in the requested packages

@@ -1,0 +1,7 @@
+arg: lxd
+command: snap get -d lxd
+output: '{"empty": [], "values": [1, "two", false, null], "objects": [{"z": 2, "a": {"y": 1, "b": 0}}]}'
+fact:
+  empty: '[]'
+  values: '[1,"two",false,null]'
+  objects: '[{"a":{"b":0,"y":1},"z":2}]'

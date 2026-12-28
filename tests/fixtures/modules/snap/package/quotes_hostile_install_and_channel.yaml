@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - lxd;touch /tmp/pwned
+  channel: latest/stable;reboot
+facts:
+  snap.SnapPackage:
+    package=lxd;touch /tmp/pwned: null
+commands:
+- snap install 'lxd;touch /tmp/pwned' --channel='latest/stable;reboot'
+reason: 1 package(s) to install

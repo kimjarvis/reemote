@@ -1,0 +1,15 @@
+kwargs:
+  packages: lxd
+  options:
+  - a=same
+  - b=new
+  - c=added
+facts:
+  snap.SnapOptions:
+    package=lxd:
+      a: same
+      b: old
+      unmanaged: keep
+commands:
+- snap set -s lxd b=new c=added
+reason: 2 option(s) to set for lxd

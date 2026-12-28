@@ -1,0 +1,11 @@
+arg: lxd
+command: snap info lxd 2>/dev/null || true
+output:
+- 'name:      lxd'
+- 'installed:          4.0.9-8e2046b            (22753)  71MB -'
+fact:
+  name: lxd
+  publisher: ''
+  snap_id: ''
+  channel: ''
+  version: 4.0.9-8e2046b

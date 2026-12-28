@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - vlc
+  _sudo: true
+facts:
+  snap.SnapPackage:
+    package=vlc: null
+commands:
+- sudo snap install vlc --channel=latest/stable
+reason: 1 package(s) to install
+elevated: true
