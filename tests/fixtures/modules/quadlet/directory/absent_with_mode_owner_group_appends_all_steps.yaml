@@ -1,0 +1,10 @@
+kwargs:
+  path: /etc/containers/systemd
+  mode: '0750'
+  owner: root
+  group: root
+facts:
+  quadlet._QuadletDirectory doas=False, path=/etc/containers/systemd, su=False, sudo=False: null
+commands:
+- sh -c 'mkdir -p /etc/containers/systemd && chmod 0750 /etc/containers/systemd && chown root:root /etc/containers/systemd'
+reason: quadlet directory /etc/containers/systemd absent, will create

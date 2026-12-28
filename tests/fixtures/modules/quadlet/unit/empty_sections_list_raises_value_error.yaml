@@ -1,0 +1,8 @@
+kwargs:
+  filename: web.container
+  sections: []
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/web.container: null
+exception:
+  name: ValueError
+  message: '`sections` is required when present=True'

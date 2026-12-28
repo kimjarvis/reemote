@@ -1,0 +1,12 @@
+arg:
+  units:
+  - web app.service
+command: systemctl show -p Id -p LoadState -p ActiveState -p UnitFileState -- 'web app.service'
+output:
+- Id=web app.service
+- LoadState=loaded
+fact:
+  web app.service:
+    load: loaded
+    active: ''
+    enabled: ''

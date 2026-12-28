@@ -1,0 +1,8 @@
+arg:
+  path: /tmp/my dir/a.container
+command: test -e '/tmp/my dir/a.container' && { printf '#reemote-quadlet-conf\n'; cat -- '/tmp/my dir/a.container'; }
+output: |
+  #reemote-quadlet-conf
+  [Container]
+fact: |
+  [Container]

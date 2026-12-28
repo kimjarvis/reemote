@@ -1,0 +1,5 @@
+arg:
+  units: []
+command: 'systemctl show -p Id -p LoadState -p ActiveState -p UnitFileState -- '
+output: []
+fact: {}

@@ -1,0 +1,12 @@
+kwargs:
+  path: /x
+  owner: admin
+  group: admin
+facts:
+  quadlet._QuadletDirectory doas=False, path=/x, su=False, sudo=False:
+    mode: '755'
+    owner: root
+    group: root
+commands:
+- sh -c 'mkdir -p /x && chown admin:admin /x'
+reason: quadlet directory /x needs ownership, will update

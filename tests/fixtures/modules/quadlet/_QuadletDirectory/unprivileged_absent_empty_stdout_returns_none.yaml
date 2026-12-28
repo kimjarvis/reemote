@@ -1,0 +1,6 @@
+arg:
+- /etc/containers/systemd
+command: if [ -d /etc/containers/systemd ]; then printf 'exists\n'; stat -c '%a %U %G' /etc/containers/systemd 2>/dev/null
+  || true; fi
+output: []
+fact: null

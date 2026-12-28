@@ -1,0 +1,18 @@
+kwargs:
+  filename: app.image
+  sections:
+  - - Container
+    - - - Image
+        - alpine
+  daemon_reload: false
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/app.image: null
+commands:
+- command_type: QuadletFileUploadCommand
+  content: |
+    [Container]
+    Image=alpine
+  dest: /tmp/reemote-quadlet-7c6aa2b27ba7eddf/quadlet.conf
+- sh -c 'mkdir -p /etc/containers/systemd && cp /tmp/reemote-quadlet-7c6aa2b27ba7eddf/quadlet.conf /etc/containers/systemd/app.image
+  && chmod 0644 /etc/containers/systemd/app.image && rm -rf /tmp/reemote-quadlet-7c6aa2b27ba7eddf'
+reason: quadlet unit /etc/containers/systemd/app.image missing or differs from the desired sections

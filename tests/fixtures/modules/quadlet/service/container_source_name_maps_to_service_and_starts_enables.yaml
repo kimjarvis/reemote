@@ -1,0 +1,10 @@
+kwargs:
+  unit: web.container
+  state: started
+  enabled: true
+facts:
+  quadlet.QuadletGeneratedUnits units=('web.service',), user_mode=False: {}
+commands:
+- systemctl start web.service
+- systemctl enable web.service
+reason: web.service not running (not-loaded), will start; web.service not enabled, will enable

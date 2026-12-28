@@ -818,6 +818,36 @@
       "status": "enabled",
       "note": "Reemote-native fact (no upstream leaf): pg_tablespace query parsed to list of {oid, name, owner, location}, empty output."
     },
+    "quadlet.QuadletGeneratedUnits": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): blank-line block flush (incl EOF block without blank line), Id/LoadState/ActiveState/UnitFileState -> load/active/enabled defaults '', no-Id blocks and non-kv lines skipped, value keeps later '=', systemctl vs systemctl --user command, empty units returns {} without running shell, unit quoting."
+    },
+    "quadlet.QuadletGeneratorPath": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): COMMAND candidate probe; first non-empty line stripped -> path, blank-prefixed candidates, empty/whitespace-only stdout -> null."
+    },
+    "quadlet.QuadletLint": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): generator stderr merged to stdout (2>&1 1>/dev/null) lines -> {message}, blank-only lines dropped while indentation kept; unprivileged exit 1 tolerated, elevated run_shell_privileged_result exit 1 treated as data; sudo/su/doas and sudo+doas shells. Exit-127 CommandNotFoundError and PrivilegeError stay in pytest (fact harness has no exception: support)."
+    },
+    "quadlet.QuadletUnits": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): tab-separated name/type/mtime parse (float mtime, missing/non-numeric mtime -> 0.0, <2 columns and blanks skipped, extra columns ignored, duplicate last wins), default/custom/quoted paths; SimulatedHost deep-copy seam stays in pytest."
+    },
+    "quadlet.UserLingerEnabled": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): loginctl show-user <quoted user> -p Linger --value; case-insensitive stripped 'yes' on any line -> True, 'no'/empty/unknown -> False."
+    },
+    "quadlet._QuadletConfFile": {
+      "status": "enabled",
+      "target": "quadlet.quadlet._QuadletConfFile",
+      "note": "Native private idempotence fact leaf (target into quadlet.quadlet submodule): marker+newline prefix strip preserving exact body trailing newline, marker-only -> '', missing marker/marker without newline/empty stdout -> None, shell-quoted path. remote_files SimulatedHost seam stays in pytest."
+    },
+    "quadlet._QuadletDirectory": {
+      "status": "enabled",
+      "target": "quadlet.quadlet._QuadletDirectory",
+      "note": "Native private stat fact leaf (target into quadlet.quadlet submodule): bare compound probe unprivileged vs sh -c wrapped probe on sudo/su/doas (declared command authoritative when arg flags break command() binding), first line 'exists' gate, mode/owner/group from second line with '' fills and extras ignored. Run-as sudo_user/su_user/doas_user and directory_stats SimulatedHost seam stay in pytest."
+    },
     "selinux.Booleans": {
       "status": "enabled",
       "note": "Reemote-native fact (no upstream leaf): parses 'getsebool -a' rows into {name: bool}; malformed lines and empty output covered."
@@ -1965,6 +1995,26 @@
     "postgresql.tablespace": {
       "status": "enabled",
       "note": "Reemote-native operation (no upstream leaf): PostgresqlTablespaces-gated CREATE/ALTER OWNER/DROP TABLESPACE with location/owner drift OperationError, requires-location ValueError and custom connection."
+    },
+    "quadlet.directory": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf (no upstream pyinfra module). Reconciles against quadlet._QuadletDirectory composite fact stub (doas/path/su/sudo kwargs): create default/custom mode/owner/group, converged octal equivalence (0755==755), single-aspect and combined mode/ownership updates with exact reasons and chown owner/:group/owner:group forms, empty stored mode/names no-churn, symbolic mode re-apply, int mode 750, invalid octal ValueError, present=False rm -rf/no-op, _sudo/_su/_doas probe forwarding (strict composite stub miss fails) and elevated write commands."
+    },
+    "quadlet.prune": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf (no upstream pyinfra module): QuadletUnits composite path stub (exact path string forwarded); stale = sorted names not in keep_units removed one rm -f per file in name order, exact count/list reason, single daemon-reload after batch; all-kept/empty no-op reasons, default empty keep_units prunes all, daemon_reload=False, rootless user_mode custom path (trailing slash normalized in rm paths only), sudo elevation."
+    },
+    "quadlet.service": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf (no upstream pyinfra module): Quadlet source->systemd name mapping (.container->.service, .pod->-pod.service, .kube->-kube.service, .volume/.network/etc keep suffix, non-suffix verbatim, bare '.container' ValueError); QuadletGeneratedUnits composite units tuple+user_mode stub; started/stopped/restarted/reloaded state rules and exact active/not-loaded reasons; enabled None/True/False incl static treated enabled, combined '; ' reasons and state-before-enable order, user_mode, no_block placement, sudo elevation."
+    },
+    "quadlet.unit": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf (no upstream pyinfra module). Idempotence via quadlet._QuadletConfFile composite path stub: create/update (sha1 spool TransferCommand dict + 0644 sh -c install + systemctl [--user] daemon-reload, deterministic spool, all 7 suffixes, custom/space-quoted paths, daemon_reload=False), content no-op, present=False remove/reload/no-op, sudo/su/doas elevation (upload never elevated), op-body ValueErrors (missing/empty sections, bad suffix before fact read, bad section name, bad option pair, empty values) via exception:."
+    },
+    "quadlet.validate": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf (no upstream pyinfra module): QuadletGeneratorPath gate (bare no-arg fact stub); strict vs strict=False exact dry-run shell strings, custom path in reason (command itself scans standard roots), sudo/su elevation of whole sh -c gate (issue #117), OperationError on missing generator. ctx.changed staying False asserted in pytest because harness checks it only when commands is empty."
     },
     "selinux.autorelabel": {
       "status": "enabled",

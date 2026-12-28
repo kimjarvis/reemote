@@ -1,0 +1,5 @@
+arg:
+- - web.service
+command: systemctl show -p Id -p LoadState -p ActiveState -p UnitFileState -- web.service
+output: []
+fact: {}

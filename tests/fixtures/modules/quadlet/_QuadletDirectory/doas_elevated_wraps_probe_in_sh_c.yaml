@@ -1,0 +1,11 @@
+arg:
+  path: /x
+  doas: true
+command: doas -n sh -c 'if [ -d /x ]; then printf '"'"'exists\n'"'"'; stat -c '"'"'%a %U %G'"'"' /x 2>/dev/null || true; fi'
+output:
+- exists
+- 755 admin admin
+fact:
+  mode: '755'
+  owner: admin
+  group: admin

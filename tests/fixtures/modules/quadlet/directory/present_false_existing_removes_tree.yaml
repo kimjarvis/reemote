@@ -1,0 +1,11 @@
+kwargs:
+  path: /x
+  present: false
+facts:
+  quadlet._QuadletDirectory doas=False, path=/x, su=False, sudo=False:
+    mode: '755'
+    owner: root
+    group: root
+commands:
+- rm -rf /x
+reason: quadlet directory /x present, will remove

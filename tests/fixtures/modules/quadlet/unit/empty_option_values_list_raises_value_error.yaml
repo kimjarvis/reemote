@@ -1,0 +1,11 @@
+kwargs:
+  filename: web.container
+  sections:
+  - - Container
+    - - - PublishPort
+        - []
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/web.container: null
+exception:
+  name: ValueError
+  message: quadlet option 'PublishPort' has no values

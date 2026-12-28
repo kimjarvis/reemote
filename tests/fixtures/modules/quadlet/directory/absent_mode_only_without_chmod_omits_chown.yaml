@@ -1,0 +1,8 @@
+kwargs:
+  path: /x
+  mode: null
+facts:
+  quadlet._QuadletDirectory doas=False, path=/x, su=False, sudo=False: null
+commands:
+- sh -c 'mkdir -p /x'
+reason: quadlet directory /x absent, will create

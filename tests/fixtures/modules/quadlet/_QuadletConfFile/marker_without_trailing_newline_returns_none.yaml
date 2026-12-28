@@ -1,0 +1,6 @@
+arg:
+- /etc/containers/systemd/web.container
+command: test -e /etc/containers/systemd/web.container && { printf '#reemote-quadlet-conf\n'; cat -- /etc/containers/systemd/web.container;
+  }
+output: '#reemote-quadlet-conf'
+fact: null

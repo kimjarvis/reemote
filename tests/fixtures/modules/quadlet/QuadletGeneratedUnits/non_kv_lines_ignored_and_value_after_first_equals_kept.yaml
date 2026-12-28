@@ -1,0 +1,13 @@
+arg:
+- - web.service
+command: systemctl show -p Id -p LoadState -p ActiveState -p UnitFileState -- web.service
+output:
+- garbage output
+- Description=a=b
+- Id=web.service
+- UnitFileState=enabled=indirect
+fact:
+  web.service:
+    load: ''
+    active: ''
+    enabled: enabled=indirect

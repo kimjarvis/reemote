@@ -1,0 +1,11 @@
+arg:
+  path: /srv/quadlets
+command: for f in /srv/quadlets/*.container /srv/quadlets/*.volume /srv/quadlets/*.network /srv/quadlets/*.pod /srv/quadlets/*.kube
+  /srv/quadlets/*.image /srv/quadlets/*.build; do [ -f "$f" ] || continue; printf '%s\t%s\t%s\n' "${f##*/}" "${f##*.}" "$(stat
+  -c %Y "$f" 2>/dev/null || echo 0)"; done; true
+output:
+- "api.network\tnetwork\t99"
+fact:
+  api.network:
+    type: network
+    mtime: 99.0

@@ -1,0 +1,35 @@
+command: for f in /etc/containers/systemd/*.container /etc/containers/systemd/*.volume /etc/containers/systemd/*.network /etc/containers/systemd/*.pod
+  /etc/containers/systemd/*.kube /etc/containers/systemd/*.image /etc/containers/systemd/*.build; do [ -f "$f" ] || continue;
+  printf '%s\t%s\t%s\n' "${f##*/}" "${f##*.}" "$(stat -c %Y "$f" 2>/dev/null || echo 0)"; done; true
+arg:
+- /etc/containers/systemd
+output:
+- "a.container\tcontainer\t10"
+- "b.volume\tvolume\t20"
+- "c.network\tnetwork\t30"
+- "d.pod\tpod\t40"
+- "e.kube\tkube\t50"
+- "f.image\timage\t60"
+- "g.build\tbuild\t70"
+fact:
+  a.container:
+    type: container
+    mtime: 10.0
+  b.volume:
+    type: volume
+    mtime: 20.0
+  c.network:
+    type: network
+    mtime: 30.0
+  d.pod:
+    type: pod
+    mtime: 40.0
+  e.kube:
+    type: kube
+    mtime: 50.0
+  f.image:
+    type: image
+    mtime: 60.0
+  g.build:
+    type: build
+    mtime: 70.0

@@ -1,0 +1,7 @@
+kwargs:
+  path: /custom/tree
+facts:
+  quadlet.QuadletGeneratorPath: null
+exception:
+  name: OperationError
+  message: 'cannot validate quadlet units under /custom/tree: no Quadlet generator found'

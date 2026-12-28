@@ -1,0 +1,21 @@
+arg:
+- - a.service
+  - b.service
+command: systemctl show -p Id -p LoadState -p ActiveState -p UnitFileState -- a.service b.service
+output:
+- ''
+- '  Id=a.service  '
+- '  ActiveState=active  '
+- '   '
+- ''
+- Id=b.service
+- ActiveState=failed
+fact:
+  a.service:
+    load: ''
+    active: active
+    enabled: ''
+  b.service:
+    load: ''
+    active: failed
+    enabled: ''

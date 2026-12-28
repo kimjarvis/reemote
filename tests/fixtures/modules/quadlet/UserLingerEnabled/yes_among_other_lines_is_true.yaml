@@ -1,0 +1,7 @@
+arg: kim
+command: loginctl show-user kim -p Linger --value
+output:
+- ''
+- 'no'
+- 'yes'
+fact: true

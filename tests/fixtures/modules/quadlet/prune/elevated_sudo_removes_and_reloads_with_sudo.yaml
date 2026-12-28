@@ -1,0 +1,21 @@
+kwargs:
+  keep_units:
+  - keep.container
+  _sudo: true
+elevated: true
+facts:
+  quadlet.QuadletUnits path=/etc/containers/systemd:
+    keep.container:
+      type: container
+      mtime: 1.0
+    zeta.container:
+      type: container
+      mtime: 2.0
+    alpha.volume:
+      type: volume
+      mtime: 3.0
+commands:
+- sudo rm -f /etc/containers/systemd/alpha.volume
+- sudo rm -f /etc/containers/systemd/zeta.container
+- sudo systemctl daemon-reload
+reason: 'removing 2 unmanaged quadlet unit(s) from /etc/containers/systemd: alpha.volume, zeta.container'

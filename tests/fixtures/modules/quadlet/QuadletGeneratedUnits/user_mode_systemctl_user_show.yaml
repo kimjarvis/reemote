@@ -1,0 +1,15 @@
+arg:
+  units:
+  - web.service
+  user_mode: true
+command: systemctl --user show -p Id -p LoadState -p ActiveState -p UnitFileState -- web.service
+output:
+- Id=web.service
+- LoadState=loaded
+- ActiveState=active
+- UnitFileState=static
+fact:
+  web.service:
+    load: loaded
+    active: active
+    enabled: static

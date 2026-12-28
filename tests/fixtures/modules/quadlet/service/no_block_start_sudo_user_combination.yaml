@@ -1,0 +1,11 @@
+kwargs:
+  unit: web.container
+  state: started
+  no_block: true
+  _sudo: true
+elevated: true
+facts:
+  quadlet.QuadletGeneratedUnits units=('web.service',), user_mode=False: {}
+commands:
+- sudo systemctl --no-block start web.service
+reason: web.service not running (not-loaded), will start

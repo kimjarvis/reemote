@@ -1,0 +1,11 @@
+kwargs:
+  filename: web.container
+  present: false
+  _sudo: true
+elevated: true
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/web.container: ''
+commands:
+- sudo rm -f /etc/containers/systemd/web.container
+- sudo systemctl daemon-reload
+reason: quadlet unit /etc/containers/systemd/web.container present, will remove

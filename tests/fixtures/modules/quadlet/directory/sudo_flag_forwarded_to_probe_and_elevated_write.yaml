@@ -1,0 +1,10 @@
+kwargs:
+  path: /home/admin/.config/containers/systemd
+  mode: '0755'
+  _sudo: true
+elevated: true
+facts:
+  quadlet._QuadletDirectory doas=False, path=/home/admin/.config/containers/systemd, su=False, sudo=True: null
+commands:
+- sudo sh -c 'mkdir -p /home/admin/.config/containers/systemd && chmod 0755 /home/admin/.config/containers/systemd'
+reason: quadlet directory /home/admin/.config/containers/systemd absent, will create

@@ -1,0 +1,17 @@
+kwargs:
+  filename: web.txt
+  sections:
+  - - Container
+    - - - Image
+        - docker.io/library/nginx:alpine
+      - - PublishPort
+        - - 8080:80
+          - 9090:90
+  - - Service
+    - - - Restart
+        - always
+facts: {}
+exception:
+  name: ValueError
+  message: quadlet unit name 'web.txt' must end with one of ('.container', '.volume', '.network', '.pod', '.kube', '.image',
+    '.build')

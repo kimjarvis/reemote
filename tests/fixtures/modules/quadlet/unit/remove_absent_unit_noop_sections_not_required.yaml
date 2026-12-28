@@ -1,0 +1,7 @@
+kwargs:
+  filename: web.container
+  present: false
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/web.container: null
+commands: []
+reason: quadlet unit already absent (/etc/containers/systemd/web.container)

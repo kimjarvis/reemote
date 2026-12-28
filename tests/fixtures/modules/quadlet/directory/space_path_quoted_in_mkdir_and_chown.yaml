@@ -1,0 +1,8 @@
+kwargs:
+  path: /tmp/my dir
+  owner: kim
+facts:
+  quadlet._QuadletDirectory doas=False, path=/tmp/my dir, su=False, sudo=False: null
+commands:
+- sh -c 'mkdir -p '"'"'/tmp/my dir'"'"' && chmod 0755 '"'"'/tmp/my dir'"'"' && chown kim '"'"'/tmp/my dir'"'"''
+reason: quadlet directory /tmp/my dir absent, will create

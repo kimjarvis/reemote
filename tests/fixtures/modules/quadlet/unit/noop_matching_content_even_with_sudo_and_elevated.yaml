@@ -1,0 +1,25 @@
+kwargs:
+  filename: web.container
+  sections:
+  - - Container
+    - - - Image
+        - docker.io/library/nginx:alpine
+      - - PublishPort
+        - - 8080:80
+          - 9090:90
+  - - Service
+    - - - Restart
+        - always
+  _sudo: true
+elevated: true
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/web.container: |
+    [Container]
+    Image=docker.io/library/nginx:alpine
+    PublishPort=8080:80
+    PublishPort=9090:90
+
+    [Service]
+    Restart=always
+commands: []
+reason: quadlet unit already up to date (/etc/containers/systemd/web.container)

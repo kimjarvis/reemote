@@ -1,0 +1,21 @@
+kwargs:
+  path: /home/kim/.config/containers/systemd/
+  keep_units:
+  - keep.container
+  user_mode: true
+facts:
+  quadlet.QuadletUnits path=/home/kim/.config/containers/systemd/:
+    keep.container:
+      type: container
+      mtime: 1.0
+    zeta.container:
+      type: container
+      mtime: 2.0
+    alpha.volume:
+      type: volume
+      mtime: 3.0
+commands:
+- rm -f /home/kim/.config/containers/systemd/alpha.volume
+- rm -f /home/kim/.config/containers/systemd/zeta.container
+- systemctl --user daemon-reload
+reason: 'removing 2 unmanaged quadlet unit(s) from /home/kim/.config/containers/systemd/: alpha.volume, zeta.container'

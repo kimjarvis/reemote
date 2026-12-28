@@ -1,0 +1,20 @@
+kwargs:
+  filename: syncthing.container
+  path: /home/kim/.config/containers/systemd
+  user_mode: true
+  sections:
+  - - Container
+    - - - Image
+        - syncthing/syncthing
+facts:
+  quadlet._QuadletConfFile path=/home/kim/.config/containers/systemd/syncthing.container: null
+commands:
+- command_type: QuadletFileUploadCommand
+  content: |
+    [Container]
+    Image=syncthing/syncthing
+  dest: /tmp/reemote-quadlet-1c62775e06cdc871/quadlet.conf
+- sh -c 'mkdir -p /home/kim/.config/containers/systemd && cp /tmp/reemote-quadlet-1c62775e06cdc871/quadlet.conf /home/kim/.config/containers/systemd/syncthing.container
+  && chmod 0644 /home/kim/.config/containers/systemd/syncthing.container && rm -rf /tmp/reemote-quadlet-1c62775e06cdc871'
+- systemctl --user daemon-reload
+reason: quadlet unit /home/kim/.config/containers/systemd/syncthing.container missing or differs from the desired sections

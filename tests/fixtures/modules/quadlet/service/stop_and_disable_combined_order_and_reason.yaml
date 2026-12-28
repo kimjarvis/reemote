@@ -1,0 +1,16 @@
+kwargs:
+  unit: web.container
+  state: stopped
+  enabled: false
+  no_block: true
+  user_mode: true
+facts:
+  quadlet.QuadletGeneratedUnits units=('web.service',), user_mode=True:
+    web.service:
+      load: loaded
+      active: active
+      enabled: enabled
+commands:
+- systemctl --user --no-block stop web.service
+- systemctl --user --no-block disable web.service
+reason: web.service running, will stop; web.service enabled, will disable

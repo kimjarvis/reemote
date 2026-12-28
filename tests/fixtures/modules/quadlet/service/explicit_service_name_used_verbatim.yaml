@@ -1,0 +1,14 @@
+kwargs:
+  unit: custom.target
+  state: stopped
+  enabled: true
+facts:
+  quadlet.QuadletGeneratedUnits units=('custom.target',), user_mode=False:
+    custom.target:
+      load: loaded
+      active: active
+      enabled: disabled
+commands:
+- systemctl stop custom.target
+- systemctl enable custom.target
+reason: custom.target running, will stop; custom.target not enabled, will enable

@@ -1,0 +1,5 @@
+kwargs: {}
+facts:
+  quadlet.QuadletUnits path=/etc/containers/systemd: {}
+commands: []
+reason: no unmanaged quadlet units in /etc/containers/systemd

@@ -1,0 +1,13 @@
+kwargs:
+  unit: db.pod
+  state: started
+  enabled: false
+facts:
+  quadlet.QuadletGeneratedUnits units=('db-pod.service',), user_mode=False:
+    db-pod.service:
+      load: loaded
+      active: active
+      enabled: enabled
+commands:
+- systemctl disable db-pod.service
+reason: db-pod.service already running; db-pod.service enabled, will disable

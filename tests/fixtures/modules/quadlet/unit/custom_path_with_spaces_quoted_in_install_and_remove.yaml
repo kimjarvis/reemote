@@ -1,0 +1,19 @@
+kwargs:
+  filename: my app.container
+  path: /tmp/quadlet dir
+  sections:
+  - - Container
+    - - - Image
+        - alpine
+  daemon_reload: false
+facts:
+  quadlet._QuadletConfFile path=/tmp/quadlet dir/my app.container: null
+commands:
+- command_type: QuadletFileUploadCommand
+  content: |
+    [Container]
+    Image=alpine
+  dest: /tmp/reemote-quadlet-8602fa0dd205739b/quadlet.conf
+- sh -c 'mkdir -p '"'"'/tmp/quadlet dir'"'"' && cp /tmp/reemote-quadlet-8602fa0dd205739b/quadlet.conf '"'"'/tmp/quadlet dir/my
+  app.container'"'"' && chmod 0644 '"'"'/tmp/quadlet dir/my app.container'"'"' && rm -rf /tmp/reemote-quadlet-8602fa0dd205739b'
+reason: quadlet unit /tmp/quadlet dir/my app.container missing or differs from the desired sections

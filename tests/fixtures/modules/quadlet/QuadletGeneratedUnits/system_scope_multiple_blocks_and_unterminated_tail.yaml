@@ -1,0 +1,23 @@
+arg:
+- - web.service
+  - db-pod.service
+command: systemctl show -p Id -p LoadState -p ActiveState -p UnitFileState -- web.service db-pod.service
+output:
+- Id=web.service
+- LoadState=loaded
+- ActiveState=active
+- UnitFileState=enabled
+- ''
+- Id=db-pod.service
+- LoadState=loaded
+- ActiveState=inactive
+- UnitFileState=enabled
+fact:
+  web.service:
+    load: loaded
+    active: active
+    enabled: enabled
+  db-pod.service:
+    load: loaded
+    active: inactive
+    enabled: enabled

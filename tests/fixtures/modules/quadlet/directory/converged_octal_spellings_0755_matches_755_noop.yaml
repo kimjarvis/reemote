@@ -1,0 +1,10 @@
+kwargs:
+  path: /x
+  mode: '0755'
+facts:
+  quadlet._QuadletDirectory doas=False, path=/x, su=False, sudo=False:
+    mode: '755'
+    owner: root
+    group: root
+commands: []
+reason: quadlet directory already up to date (/x)

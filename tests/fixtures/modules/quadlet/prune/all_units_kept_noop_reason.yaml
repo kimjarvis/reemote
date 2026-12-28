@@ -1,0 +1,18 @@
+kwargs:
+  keep_units:
+  - keep.container
+  - alpha.volume
+  - zeta.container
+facts:
+  quadlet.QuadletUnits path=/etc/containers/systemd:
+    keep.container:
+      type: container
+      mtime: 1.0
+    zeta.container:
+      type: container
+      mtime: 2.0
+    alpha.volume:
+      type: volume
+      mtime: 3.0
+commands: []
+reason: no unmanaged quadlet units in /etc/containers/systemd

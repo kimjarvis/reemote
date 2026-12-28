@@ -1,0 +1,11 @@
+kwargs:
+  unit: web.container
+  state: started
+facts:
+  quadlet.QuadletGeneratedUnits units=('web.service',), user_mode=False:
+    web.service:
+      load: loaded
+      active: active
+      enabled: ''
+commands: []
+reason: web.service already running

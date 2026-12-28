@@ -1,0 +1,12 @@
+arg:
+  path: /tmp/a dir
+  sudo: true
+command: sudo sh -c 'if [ -d '"'"'/tmp/a dir'"'"' ]; then printf '"'"'exists\n'"'"'; stat -c '"'"'%a %U %G'"'"' '"'"'/tmp/a
+  dir'"'"' 2>/dev/null || true; fi'
+output:
+- exists
+- 700 kim kim
+fact:
+  mode: '700'
+  owner: kim
+  group: kim

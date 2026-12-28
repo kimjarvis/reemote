@@ -1,0 +1,11 @@
+kwargs:
+  path: /x
+  mode: 0899
+facts:
+  quadlet._QuadletDirectory doas=False, path=/x, su=False, sudo=False:
+    mode: '755'
+    owner: root
+    group: root
+exception:
+  name: ValueError
+  message: 'invalid quadlet mode ''0899'': expected octal digits 0-7 (eg 755, ''0755'' or ''0o755'')'

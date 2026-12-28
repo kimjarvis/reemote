@@ -1,0 +1,16 @@
+command: for f in /etc/containers/systemd/*.container /etc/containers/systemd/*.volume /etc/containers/systemd/*.network /etc/containers/systemd/*.pod
+  /etc/containers/systemd/*.kube /etc/containers/systemd/*.image /etc/containers/systemd/*.build; do [ -f "$f" ] || continue;
+  printf '%s\t%s\t%s\n' "${f##*/}" "${f##*.}" "$(stat -c %Y "$f" 2>/dev/null || echo 0)"; done; true
+output:
+- "web.container\tcontainer\t1700000000"
+- "data.volume\tvolume\t1700000500.5"
+- ''
+- malformed
+- '   '
+fact:
+  web.container:
+    type: container
+    mtime: 1700000000.0
+  data.volume:
+    type: volume
+    mtime: 1700000500.5

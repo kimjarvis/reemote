@@ -1,0 +1,10 @@
+kwargs:
+  filename: web.container
+  sections:
+  - - Container
+    - - - OnlyKey
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/web.container: null
+exception:
+  name: ValueError
+  message: quadlet option ['OnlyKey'] is not a (key, value) pair

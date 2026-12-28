@@ -1,0 +1,12 @@
+kwargs:
+  unit: web.service
+  state: restarted
+facts:
+  quadlet.QuadletGeneratedUnits units=('web.service',), user_mode=False:
+    web.service:
+      load: loaded
+      active: active
+      enabled: enabled
+commands:
+- systemctl restart web.service
+reason: web.service will restart

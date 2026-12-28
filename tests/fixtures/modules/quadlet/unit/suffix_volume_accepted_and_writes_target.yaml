@@ -1,0 +1,18 @@
+kwargs:
+  filename: app.volume
+  sections:
+  - - Container
+    - - - Image
+        - alpine
+  daemon_reload: false
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/app.volume: null
+commands:
+- command_type: QuadletFileUploadCommand
+  content: |
+    [Container]
+    Image=alpine
+  dest: /tmp/reemote-quadlet-05b93fe2665b73eb/quadlet.conf
+- sh -c 'mkdir -p /etc/containers/systemd && cp /tmp/reemote-quadlet-05b93fe2665b73eb/quadlet.conf /etc/containers/systemd/app.volume
+  && chmod 0644 /etc/containers/systemd/app.volume && rm -rf /tmp/reemote-quadlet-05b93fe2665b73eb'
+reason: quadlet unit /etc/containers/systemd/app.volume missing or differs from the desired sections

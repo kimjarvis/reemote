@@ -1,0 +1,6 @@
+kwargs: {}
+facts:
+  quadlet.QuadletGeneratorPath: null
+exception:
+  name: OperationError
+  message: 'cannot validate quadlet units under /etc/containers/systemd: no Quadlet generator found'

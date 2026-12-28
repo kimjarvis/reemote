@@ -1,0 +1,9 @@
+command: sh -c 'gen=$(for p in /usr/lib/systemd/system-generators/podman-system-generator /usr/lib/systemd/system-generators/quadlet
+  /usr/local/lib/systemd/system-generators/podman-system-generator /usr/libexec/podman/quadlet /usr/lib/podman/quadlet; do
+  [ -x "$p" ] && { printf '"'"'%s'"'"' "$p"; break; }; done); [ -n "$gen" ] || exit 0; out=$(mktemp -d 2>/dev/null) || out=/tmp/reemote-quadlet-lint.$$;
+  "$gen" "$out" "$out" "$out" 2>&1 1>/dev/null; rc=$?; rm -rf "$out"; exit $rc'
+exit_status: 1
+output:
+- 'open /run/containers/systemd: permission denied'
+fact:
+- message: 'open /run/containers/systemd: permission denied'

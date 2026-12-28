@@ -1,0 +1,11 @@
+kwargs:
+  path: /x
+  mode: u+rwx
+facts:
+  quadlet._QuadletDirectory doas=False, path=/x, su=False, sudo=False:
+    mode: '755'
+    owner: ''
+    group: ''
+commands:
+- sh -c 'mkdir -p /x && chmod u+rwx /x'
+reason: quadlet directory /x needs mode, will update

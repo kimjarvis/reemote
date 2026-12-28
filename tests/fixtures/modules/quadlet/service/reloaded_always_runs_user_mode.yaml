@@ -1,0 +1,13 @@
+kwargs:
+  unit: syncthing.container
+  state: reloaded
+  user_mode: true
+facts:
+  quadlet.QuadletGeneratedUnits units=('syncthing.service',), user_mode=True:
+    syncthing.service:
+      load: loaded
+      active: active
+      enabled: ''
+commands:
+- systemctl --user reload syncthing.service
+reason: syncthing.service will reload

@@ -1,0 +1,13 @@
+kwargs:
+  path: /x
+  mode: '0700'
+  _doas: true
+elevated: true
+facts:
+  quadlet._QuadletDirectory doas=True, path=/x, su=False, sudo=False:
+    mode: '755'
+    owner: root
+    group: root
+commands:
+- doas -n sh -c 'mkdir -p /x && chmod 0700 /x'
+reason: quadlet directory /x needs mode, will update

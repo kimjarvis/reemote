@@ -1,0 +1,10 @@
+arg:
+- /x
+command: if [ -d /x ]; then printf 'exists\n'; stat -c '%a %U %G' /x 2>/dev/null || true; fi
+output:
+- '  exists  '
+- 700 kim kim
+fact:
+  mode: '700'
+  owner: kim
+  group: kim

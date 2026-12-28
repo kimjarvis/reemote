@@ -1,0 +1,4 @@
+command: for p in /usr/lib/systemd/system-generators/podman-system-generator /usr/lib/systemd/system-generators/quadlet /usr/local/lib/systemd/system-generators/podman-system-generator
+  /usr/libexec/podman/quadlet /usr/lib/podman/quadlet; do [ -x "$p" ] && { printf '%s\n' "$p"; break; }; done; true
+output: []
+fact: null

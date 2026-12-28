@@ -1,0 +1,31 @@
+kwargs:
+  filename: web.container
+  sections:
+  - - Container
+    - - - Image
+        - docker.io/library/nginx:alpine
+      - - PublishPort
+        - - 8080:80
+          - 9090:90
+  - - Service
+    - - - Restart
+        - always
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/web.container: |
+    [Container]
+    Image=old
+commands:
+- command_type: QuadletFileUploadCommand
+  content: |
+    [Container]
+    Image=docker.io/library/nginx:alpine
+    PublishPort=8080:80
+    PublishPort=9090:90
+
+    [Service]
+    Restart=always
+  dest: /tmp/reemote-quadlet-b02d81996015f6ed/quadlet.conf
+- sh -c 'mkdir -p /etc/containers/systemd && cp /tmp/reemote-quadlet-b02d81996015f6ed/quadlet.conf /etc/containers/systemd/web.container
+  && chmod 0644 /etc/containers/systemd/web.container && rm -rf /tmp/reemote-quadlet-b02d81996015f6ed'
+- systemctl daemon-reload
+reason: quadlet unit /etc/containers/systemd/web.container missing or differs from the desired sections

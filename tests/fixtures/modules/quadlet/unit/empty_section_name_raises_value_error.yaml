@@ -1,0 +1,11 @@
+kwargs:
+  filename: web.container
+  sections:
+  - - ''
+    - - - Image
+        - x
+facts:
+  quadlet._QuadletConfFile path=/etc/containers/systemd/web.container: null
+exception:
+  name: ValueError
+  message: each quadlet section must be a non-empty (name, options) pair

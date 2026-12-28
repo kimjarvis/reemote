@@ -1,0 +1,12 @@
+arg:
+  path: /x
+  su: true
+command: su -c 'sh -c '"'"'if [ -d /x ]; then printf '"'"'"'"'"'"'"'"'exists\n'"'"'"'"'"'"'"'"'; stat -c '"'"'"'"'"'"'"'"'%a
+  %U %G'"'"'"'"'"'"'"'"' /x 2>/dev/null || true; fi'"'"''
+output:
+- exists
+- 750 admin admin
+fact:
+  mode: '750'
+  owner: admin
+  group: admin
