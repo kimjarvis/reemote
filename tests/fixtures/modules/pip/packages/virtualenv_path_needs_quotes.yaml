@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - flask
+  pip: /opt/my venv/bin/pip
+  virtualenv: /opt/my venv
+facts:
+  pip.PipPackages pip=/opt/my venv/bin/pip: []
+commands:
+- '''/opt/my venv/bin/pip'' install flask'
+reason: 1 package(s) to install

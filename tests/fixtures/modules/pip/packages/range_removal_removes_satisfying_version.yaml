@@ -1,0 +1,11 @@
+args:
+- - django!=4.2
+kwargs:
+  present: false
+facts:
+  pip.PipPackages pip=pip:
+  - name: django
+    version: '4.1'
+commands:
+- pip uninstall --yes django
+reason: 1 package(s) to remove

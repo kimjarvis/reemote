@@ -1,0 +1,9 @@
+args:
+- - git+https://github.com/example/demo.git
+facts:
+  pip.PipPackages pip=pip:
+  - name: git+https
+    version: '1.0'
+commands:
+- pip install git+https://github.com/example/demo.git
+reason: 1 package(s) to install

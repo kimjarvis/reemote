@@ -1,0 +1,17 @@
+args:
+- - elasticquery==1.2
+  - pyinfra
+  - test==1.1
+kwargs:
+  present: false
+facts:
+  pip.PipPackages pip=pip:
+  - name: elasticquery
+    version: '1.0'
+  - name: pyinfra
+    version: ''
+  - name: test
+    version: '1.1'
+commands:
+- pip uninstall --yes pyinfra test
+reason: 2 package(s) to remove

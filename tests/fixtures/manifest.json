@@ -649,16 +649,18 @@
       "note": "Native leaf: openrc --version banner parsed to release string; added leading-blank, whitespace-only and absent None cases."
     },
     "pip.Pip3Packages": {
-      "status": "disabled",
-      "reason": "reemote.modules.pip has no fact class Pip3Packages"
+      "status": "alias",
+      "target": "pip.PipPackages",
+      "note": "Upstream pip3-selecting alias; reemote PipPackages takes pip= and returns sorted list[PipPackageInfo]. Fixture rewritten JSON->YAML with arg pip3; requires_command dropped (no command-existence gate)."
     },
     "pip.PipPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: parses pip freeze --all name==version rows into sorted PEP 503-normalized list[PipPackageInfo]; added multi-row block, unparsable-row skips, post/local/punctuation versions, dedup normalization, empty output and hostile/spaced executable quoting."
     },
     "pip.PythonVersion": {
-      "status": "disabled",
-      "reason": "reemote.modules.pip has no fact class PythonVersion"
+      "status": "alias",
+      "target": "server.PythonVersion",
+      "note": "Moved to server.PythonVersion (command selects the interpreter, default python3, returns {major, minor, micro}); fixtures rewritten with command= args. Upstream not_executable (null) and prerelease (rc) cases dropped: reemote parse raises ValueError and the fact harness cannot assert exceptions."
     },
     "pnpm.PnpmModulesUpToDate": {
       "status": "disabled",
@@ -1583,16 +1585,28 @@
       "note": "Rewritten JSON->YAML: service runtime/boot state over OpenrcServices/OpenrcEnabled with explicit reasons; added crashed restart, restart/reload gates, combined directions, dropped command option and sudo/doas elevation cases."
     },
     "pip.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "virtualenv",
+        "virtualenv_kwargs"
+      ],
+      "note": "Rewritten JSON->YAML: PEP 508/440-aware install/remove/latest/forcereinstall/requirements over PipPackages with bare-name removals, shell quoting, dropped virtualenv/virtualenv_kwargs (target a venv via pip=<venv>/bin/pip), non-requirement URL/path passthrough, malformed-spec ValueError and sudo/su/doas elevation."
     },
     "pip.venv": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "on_mismatch",
+        "venv"
+      ],
+      "note": "Rewritten JSON->YAML: stdlib venv reconciliation over private _VirtualenvPython probe plus server.PythonVersion; creates, option flags, existing/micro-bump noops, major.minor mismatch recreate, rm -rf removal, quoting and elevation; pyinfra on_mismatch/venv switches dropped (mismatch always recreates; the stdlib branch is this op)."
     },
     "pip.virtualenv": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "on_mismatch",
+        "venv"
+      ],
+      "note": "Rewritten JSON->YAML: virtualenv-tool reconciliation over _VirtualenvPython probe plus server.PythonVersion; creates/options, null probe treated as missing, existing/same-python noops, mismatch always recreate, rm -rf removal, quoting and elevation; pyinfra venv/on_mismatch switches dropped (use pip.venv for stdlib; use_stdlib_* moved there; requested_python_not_found dropped: strict server.PythonVersion raises instead of returning null)."
     },
     "pnpm.install": {
       "status": "disabled",

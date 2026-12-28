@@ -1,0 +1,5 @@
+arg:
+  pip: /opt/my venv/bin/pip
+command: '''/opt/my venv/bin/pip'' freeze --all'
+output: []
+fact: []

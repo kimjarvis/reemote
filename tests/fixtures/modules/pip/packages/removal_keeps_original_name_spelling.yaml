@@ -1,0 +1,11 @@
+args:
+- - Zope_Interface==6.1
+kwargs:
+  present: false
+facts:
+  pip.PipPackages pip=pip:
+  - name: zope-interface
+    version: '6.1'
+commands:
+- pip uninstall --yes Zope_Interface
+reason: 1 package(s) to remove

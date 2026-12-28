@@ -1,0 +1,8 @@
+kwargs:
+  requirements: requirements.pip
+  pip: testdir/bin/pip
+  virtualenv: testdir
+facts: {}
+commands:
+- testdir/bin/pip install -r requirements.pip
+reason: requirements file requirements.pip to install

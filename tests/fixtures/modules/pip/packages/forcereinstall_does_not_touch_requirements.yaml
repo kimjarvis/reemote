@@ -1,0 +1,7 @@
+kwargs:
+  requirements: /tmp/reqs.txt
+  forcereinstall: true
+facts: {}
+commands:
+- pip install -r /tmp/reqs.txt
+reason: requirements file /tmp/reqs.txt to install

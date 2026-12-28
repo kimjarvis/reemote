@@ -1,0 +1,9 @@
+kwargs:
+  path: /some/virtualenv
+  venv: true
+  always_copy: true
+facts:
+  pip._VirtualenvPython path=/some/virtualenv: null
+commands:
+- python -m venv --copies /some/virtualenv
+reason: virtualenv /some/virtualenv missing, will create

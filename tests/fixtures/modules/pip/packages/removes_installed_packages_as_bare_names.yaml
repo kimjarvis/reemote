@@ -1,0 +1,12 @@
+args:
+- - six==1.16.0
+  - pyinfra
+kwargs:
+  present: false
+facts:
+  pip.PipPackages pip=pip:
+  - name: six
+    version: 1.16.0
+commands:
+- pip uninstall --yes six
+reason: 1 package(s) to remove

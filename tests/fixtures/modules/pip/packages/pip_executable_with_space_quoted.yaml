@@ -1,0 +1,9 @@
+args:
+- - six
+kwargs:
+  pip: pip x
+facts:
+  pip.PipPackages pip=pip x: []
+commands:
+- '''pip x'' install six'
+reason: 1 package(s) to install

@@ -1,0 +1,9 @@
+args:
+- - dist/demo
+facts:
+  pip.PipPackages pip=pip:
+  - name: dist
+    version: '1.0'
+commands:
+- pip install dist/demo
+reason: 1 package(s) to install

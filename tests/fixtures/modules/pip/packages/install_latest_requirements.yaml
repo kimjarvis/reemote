@@ -1,0 +1,7 @@
+kwargs:
+  latest: true
+  requirements: requirements.txt
+facts: {}
+commands:
+- pip install --upgrade -r requirements.txt
+reason: requirements file requirements.txt to install

@@ -1,0 +1,9 @@
+args:
+- - django!=4.2
+facts:
+  pip.PipPackages pip=pip:
+  - name: django
+    version: '4.2'
+commands:
+- pip install 'django!=4.2'
+reason: 1 package(s) to install

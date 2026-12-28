@@ -1,0 +1,10 @@
+args:
+- - six
+  - pyinfra
+kwargs:
+  latest: true
+  forcereinstall: true
+facts: {}
+commands:
+- pip install --force-reinstall six pyinfra
+reason: 2 package(s) to force-reinstall

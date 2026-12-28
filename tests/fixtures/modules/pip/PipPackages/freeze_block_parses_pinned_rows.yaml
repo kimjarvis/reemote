@@ -1,0 +1,18 @@
+command: pip freeze --all
+output:
+- blinker==1.7.0
+- pip==24.0
+- requests==2.31.0
+- setuptools==68.1.2
+- Zope.Interface==6.1
+fact:
+- name: blinker
+  version: 1.7.0
+- name: pip
+  version: '24.0'
+- name: requests
+  version: 2.31.0
+- name: setuptools
+  version: 68.1.2
+- name: zope-interface
+  version: '6.1'

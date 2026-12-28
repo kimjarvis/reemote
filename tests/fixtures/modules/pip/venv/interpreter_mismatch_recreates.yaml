@@ -1,0 +1,16 @@
+kwargs:
+  path: /tmp/v
+  python: python3.12
+facts:
+  pip._VirtualenvPython path=/tmp/v:
+    major: 3
+    minor: 11
+    micro: 2
+  server.PythonVersion command=python3.12:
+    major: 3
+    minor: 12
+    micro: 1
+commands:
+- rm -rf /tmp/v
+- python3.12 -m venv /tmp/v
+reason: virtualenv /tmp/v runs python 3.11, requested python 3.12, will recreate

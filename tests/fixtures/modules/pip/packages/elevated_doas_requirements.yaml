@@ -1,0 +1,8 @@
+kwargs:
+  requirements: /tmp/reqs.txt
+  _doas: true
+facts: {}
+commands:
+- doas -n pip install -r /tmp/reqs.txt
+reason: requirements file /tmp/reqs.txt to install
+elevated: true

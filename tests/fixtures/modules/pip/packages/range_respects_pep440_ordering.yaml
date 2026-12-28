@@ -1,0 +1,8 @@
+args:
+- - demo>=2.9,<3
+facts:
+  pip.PipPackages pip=pip:
+  - name: demo
+    version: 2.10.0
+commands: []
+reason: all packages present

@@ -1,0 +1,8 @@
+kwargs:
+  path: /tmp/v
+  python: python3.12
+facts:
+  pip._VirtualenvPython path=/tmp/v: null
+commands:
+- python3.12 -m venv /tmp/v
+reason: virtualenv /tmp/v missing, will create

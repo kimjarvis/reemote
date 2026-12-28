@@ -1,0 +1,10 @@
+kwargs:
+  path: /opt/venv
+  python: python3.12
+  _sudo: true
+facts:
+  pip._VirtualenvPython path=/opt/venv: null
+commands:
+- sudo python3.12 -m venv /opt/venv
+reason: virtualenv /opt/venv missing, will create
+elevated: true

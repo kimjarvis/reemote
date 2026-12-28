@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - six
+  requirements: /tmp/reqs.txt
+facts:
+  pip.PipPackages pip=pip:
+  - name: six
+    version: 1.16.0
+commands:
+- pip install -r /tmp/reqs.txt
+reason: requirements file /tmp/reqs.txt to install; all packages present

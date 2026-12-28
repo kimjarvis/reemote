@@ -1,0 +1,8 @@
+args:
+- - six
+kwargs:
+  forcereinstall: true
+facts: {}
+commands:
+- pip install --force-reinstall six
+reason: 1 package(s) to force-reinstall

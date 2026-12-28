@@ -1,16 +1,17 @@
 kwargs:
   path: /some/virtualenv
   python: python3.14
-  venv: true
   on_mismatch: recreate
 facts:
-  files.File:
-    path=/some/virtualenv/bin/activate: true
-  files.Directory:
-    path=/some/virtualenv: true
-  pip.PythonVersion:
-    python=/some/virtualenv/bin/python: [3, 12, 11]
-    python=python3.14: [3, 14, 7]
+  pip._VirtualenvPython path=/some/virtualenv:
+    major: 3
+    minor: 12
+    micro: 11
+  server.PythonVersion command=python3.14:
+    major: 3
+    minor: 14
+    micro: 7
 commands:
-  - rm -rf /some/virtualenv
-  - python3.14 -m venv /some/virtualenv
+- rm -rf /some/virtualenv
+- virtualenv -p python3.14 /some/virtualenv
+reason: virtualenv /some/virtualenv runs python 3.12, requested python 3.14, will recreate

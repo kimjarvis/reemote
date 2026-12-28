@@ -1,0 +1,8 @@
+kwargs:
+  path: /tmp/v;rm
+  python: py;rm
+facts:
+  pip._VirtualenvPython path=/tmp/v;rm: null
+commands:
+- virtualenv -p 'py;rm' '/tmp/v;rm'
+reason: virtualenv /tmp/v;rm missing, will create

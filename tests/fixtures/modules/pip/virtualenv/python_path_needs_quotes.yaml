@@ -1,0 +1,9 @@
+kwargs:
+  path: /some/venv
+  python: /opt/python 3.10/bin/python3
+  venv: true
+facts:
+  pip._VirtualenvPython path=/some/venv: null
+commands:
+- virtualenv -p '/opt/python 3.10/bin/python3' /some/venv
+reason: virtualenv /some/venv missing, will create

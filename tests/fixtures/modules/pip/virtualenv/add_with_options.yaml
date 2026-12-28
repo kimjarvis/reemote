@@ -1,0 +1,10 @@
+kwargs:
+  path: /some/virtualenv
+  python: python2
+  site_packages: true
+  always_copy: true
+facts:
+  pip._VirtualenvPython path=/some/virtualenv: null
+commands:
+- virtualenv -p python2 --system-site-packages --always-copy /some/virtualenv
+reason: virtualenv /some/virtualenv missing, will create

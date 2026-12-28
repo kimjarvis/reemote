@@ -1,0 +1,7 @@
+kwargs:
+  path: /tmp/v
+facts:
+  pip._VirtualenvPython path=/tmp/v: null
+commands:
+- python -m venv /tmp/v
+reason: virtualenv /tmp/v missing, will create

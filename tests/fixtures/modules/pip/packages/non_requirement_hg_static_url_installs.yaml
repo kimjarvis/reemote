@@ -1,0 +1,9 @@
+args:
+- - hg+static-http://example.com/demo
+facts:
+  pip.PipPackages pip=pip:
+  - name: hg+static-http
+    version: '1.0'
+commands:
+- pip install hg+static-http://example.com/demo
+reason: 1 package(s) to install

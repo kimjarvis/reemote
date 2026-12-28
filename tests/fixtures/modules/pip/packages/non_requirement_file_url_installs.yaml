@@ -1,0 +1,9 @@
+args:
+- - file:///dist/demo.whl
+facts:
+  pip.PipPackages pip=pip:
+  - name: file
+    version: '1.0'
+commands:
+- pip install file:///dist/demo.whl
+reason: 1 package(s) to install

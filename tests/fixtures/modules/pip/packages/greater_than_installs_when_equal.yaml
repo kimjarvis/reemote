@@ -1,0 +1,9 @@
+args:
+- - six>1.16.0
+facts:
+  pip.PipPackages pip=pip:
+  - name: six
+    version: 1.16.0
+commands:
+- pip install 'six>1.16.0'
+reason: 1 package(s) to install

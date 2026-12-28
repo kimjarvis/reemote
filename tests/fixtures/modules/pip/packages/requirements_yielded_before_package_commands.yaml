@@ -1,0 +1,10 @@
+kwargs:
+  packages:
+  - six
+  requirements: /tmp/reqs.txt
+facts:
+  pip.PipPackages pip=pip: []
+commands:
+- pip install -r /tmp/reqs.txt
+- pip install six
+reason: requirements file /tmp/reqs.txt to install; 1 package(s) to install

@@ -1,19 +1,16 @@
 args:
-  - - elasticquery==1.1
-    - flask
-    - test==1.1
+- - elasticquery==1.1
+  - flask
+  - test==1.1
 kwargs:
-  virtualenv: "path:testdir"
+  pip: testdir/bin/pip
+  virtualenv: path:testdir
 facts:
-  pip.PipPackages:
-    "pip=testdir/bin/pip":
-      elasticquery:
-        - "1.0"
-      test:
-        - "1.1"
-  pip.PythonVersion:
-    "python=testdir/bin/python": [3, 12, 11]
-  files.File:
-    "path=testdir/bin/activate": true
+  pip.PipPackages pip=testdir/bin/pip:
+  - name: elasticquery
+    version: '1.0'
+  - name: test
+    version: '1.1'
 commands:
-  - testdir/bin/pip install elasticquery==1.1 flask
+- testdir/bin/pip install elasticquery==1.1 flask
+reason: 2 package(s) to install

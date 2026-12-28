@@ -1,0 +1,8 @@
+args:
+- - Zope_Interface==5.0
+facts:
+  pip.PipPackages pip=pip:
+  - name: zope-interface
+    version: '5.0'
+commands: []
+reason: all packages present

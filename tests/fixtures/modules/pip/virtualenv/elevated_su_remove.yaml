@@ -1,0 +1,13 @@
+kwargs:
+  path: /opt/venv
+  present: false
+  _su: true
+facts:
+  pip._VirtualenvPython path=/opt/venv:
+    major: 3
+    minor: 12
+    micro: 1
+commands:
+- su -c 'rm -rf /opt/venv'
+reason: virtualenv /opt/venv present, will remove
+elevated: true

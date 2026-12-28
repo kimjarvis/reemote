@@ -1,0 +1,9 @@
+args:
+- - demo>=not-a-version
+facts:
+  pip.PipPackages pip=pip:
+  - name: demo
+    version: '1.0'
+exception:
+  name: ValueError
+  message: 'invalid PEP 508 requirement: ''demo>=not-a-version'''

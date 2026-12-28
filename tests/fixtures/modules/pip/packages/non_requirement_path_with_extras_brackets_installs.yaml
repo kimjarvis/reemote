@@ -1,0 +1,9 @@
+args:
+- - dist/demo[dev].whl
+facts:
+  pip.PipPackages pip=pip:
+  - name: dist
+    version: '1.0'
+commands:
+- pip install 'dist/demo[dev].whl'
+reason: 1 package(s) to install

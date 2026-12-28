@@ -1,0 +1,6 @@
+kwargs:
+  requirements: /tmp/reqs; cat /etc/passwd
+facts: {}
+commands:
+- pip install -r '/tmp/reqs; cat /etc/passwd'
+reason: requirements file /tmp/reqs; cat /etc/passwd to install

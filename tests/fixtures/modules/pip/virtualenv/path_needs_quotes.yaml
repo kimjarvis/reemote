@@ -1,0 +1,7 @@
+kwargs:
+  path: /some/venv; rm -rf /
+facts:
+  pip._VirtualenvPython path=/some/venv; rm -rf /: null
+commands:
+- virtualenv '/some/venv; rm -rf /'
+reason: virtualenv /some/venv; rm -rf / missing, will create

@@ -3,7 +3,15 @@ kwargs:
   python: python3.14
   on_mismatch: ignore
 facts:
-  files.File:
-    path=/some/virtualenv/bin/activate: true
-commands: []
-noop_description: virtualenv /some/virtualenv exists
+  pip._VirtualenvPython path=/some/virtualenv:
+    major: 3
+    minor: 12
+    micro: 11
+  server.PythonVersion command=python3.14:
+    major: 3
+    minor: 14
+    micro: 7
+commands:
+- rm -rf /some/virtualenv
+- virtualenv -p python3.14 /some/virtualenv
+reason: virtualenv /some/virtualenv runs python 3.12, requested python 3.14, will recreate

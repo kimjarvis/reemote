@@ -1,12 +1,17 @@
 kwargs:
   path: /some/virtualenv
   python: python3.14
-  venv: true
+  on_mismatch: warn
 facts:
-  files.File:
-    path=/some/virtualenv/bin/activate: true
-  pip.PythonVersion:
-    python=/some/virtualenv/bin/python: [3, 12, 11]
-    python=python3.14: [3, 14, 7]
-commands: []
-noop_description: virtualenv /some/virtualenv exists but runs Python 3.12 while python3.14 is Python 3.14
+  pip._VirtualenvPython path=/some/virtualenv:
+    major: 3
+    minor: 12
+    micro: 11
+  server.PythonVersion command=python3.14:
+    major: 3
+    minor: 14
+    micro: 7
+commands:
+- rm -rf /some/virtualenv
+- virtualenv -p python3.14 /some/virtualenv
+reason: virtualenv /some/virtualenv runs python 3.12, requested python 3.14, will recreate

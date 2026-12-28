@@ -1,0 +1,7 @@
+args:
+- - /tmp/re qs;rm
+facts:
+  pip.PipPackages pip=pip: []
+commands:
+- pip install '/tmp/re qs;rm'
+reason: 1 package(s) to install

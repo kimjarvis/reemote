@@ -1,0 +1,17 @@
+kwargs:
+  packages:
+  - six
+  - pyinfra
+  requirements: /tmp/reqs.txt
+  latest: true
+  pip: /venv/bin/pip
+  extra_install_args: --index-url https://example/simple
+facts:
+  pip.PipPackages pip=/venv/bin/pip:
+  - name: six
+    version: 1.16.0
+commands:
+- /venv/bin/pip install --index-url https://example/simple --upgrade -r /tmp/reqs.txt
+- /venv/bin/pip install --index-url https://example/simple pyinfra
+- /venv/bin/pip install --index-url https://example/simple --upgrade six
+reason: requirements file /tmp/reqs.txt to install; 1 package(s) to install; 1 package(s) to upgrade

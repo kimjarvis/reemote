@@ -1,0 +1,8 @@
+args:
+- - six
+kwargs:
+  present: false
+facts:
+  pip.PipPackages pip=pip: []
+commands: []
+reason: no packages to remove

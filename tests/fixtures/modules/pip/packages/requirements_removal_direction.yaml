@@ -1,0 +1,7 @@
+kwargs:
+  requirements: /tmp/reqs.txt
+  present: false
+facts: {}
+commands:
+- pip uninstall --yes -r /tmp/reqs.txt
+reason: requirements file /tmp/reqs.txt to remove

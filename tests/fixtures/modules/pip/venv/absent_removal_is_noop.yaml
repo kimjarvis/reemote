@@ -1,0 +1,8 @@
+kwargs:
+  path: /tmp/v
+  python: python3.12
+  present: false
+facts:
+  pip._VirtualenvPython path=/tmp/v: null
+commands: []
+reason: virtualenv /tmp/v does not exist

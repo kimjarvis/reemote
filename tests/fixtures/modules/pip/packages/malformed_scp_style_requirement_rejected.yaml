@@ -1,0 +1,9 @@
+args:
+- - copier @ git@github.com:copier-org/copier.git@v9.9.0
+facts:
+  pip.PipPackages pip=pip:
+  - name: copier
+    version: 9.9.0
+exception:
+  name: ValueError
+  message: 'invalid PEP 508 requirement: ''copier @ git@github.com:copier-org/copier.git@v9.9.0'''

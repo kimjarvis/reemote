@@ -1,0 +1,13 @@
+args:
+- - six
+kwargs:
+  present: false
+  _su: true
+facts:
+  pip.PipPackages pip=pip:
+  - name: six
+    version: 1.16.0
+commands:
+- su -c 'pip uninstall --yes six'
+reason: 1 package(s) to remove
+elevated: true

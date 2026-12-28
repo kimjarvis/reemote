@@ -1,0 +1,9 @@
+arg:
+  command: python3.12
+command: python3.12 -c 'import sys; print('"'"'{}.{}.{}'"'"'.format(*sys.version_info[:3]))'
+output:
+- 3.12.11
+fact:
+  major: 3
+  minor: 12
+  micro: 11

@@ -1,0 +1,10 @@
+args:
+- - six
+kwargs:
+  _sudo: true
+facts:
+  pip.PipPackages pip=pip: []
+commands:
+- sudo pip install six
+reason: 1 package(s) to install
+elevated: true

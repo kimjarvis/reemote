@@ -1,0 +1,14 @@
+kwargs:
+  path: /tmp/v
+  python: python3.12
+facts:
+  pip._VirtualenvPython path=/tmp/v:
+    major: 3
+    minor: 12
+    micro: 0
+  server.PythonVersion command=python3.12:
+    major: 3
+    minor: 12
+    micro: 1
+commands: []
+reason: virtualenv /tmp/v already exists on python python3.12

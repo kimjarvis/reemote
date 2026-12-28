@@ -1,0 +1,14 @@
+args:
+- - pyinfra==1.1
+  - pytask
+  - test==1.1
+  - another>1
+facts:
+  pip.PipPackages pip=pip:
+  - name: pyinfra
+    version: '1.0'
+  - name: test
+    version: '1.1'
+commands:
+- pip install pyinfra==1.1 pytask 'another>1'
+reason: 3 package(s) to install

@@ -1,0 +1,8 @@
+args:
+- - pyinfra
+  - six
+facts:
+  pip.PipPackages pip=pip: []
+commands:
+- pip install pyinfra six
+reason: 2 package(s) to install

@@ -1,0 +1,9 @@
+args:
+- - C:demo.whl
+facts:
+  pip.PipPackages pip=pip:
+  - name: c
+    version: '1.0'
+commands:
+- pip install C:demo.whl
+reason: 1 package(s) to install

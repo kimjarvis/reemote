@@ -1,0 +1,9 @@
+args:
+- - https://example.com/demo.whl
+facts:
+  pip.PipPackages pip=pip:
+  - name: https
+    version: '1.0'
+commands:
+- pip install https://example.com/demo.whl
+reason: 1 package(s) to install

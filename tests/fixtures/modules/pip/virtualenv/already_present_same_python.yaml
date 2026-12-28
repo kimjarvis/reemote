@@ -3,10 +3,13 @@ kwargs:
   python: python3.14
   venv: true
 facts:
-  files.File:
-    path=/some/virtualenv/bin/activate: true
-  pip.PythonVersion:
-    python=/some/virtualenv/bin/python: [3, 14, 2]
-    python=python3.14: [3, 14, 7]
+  pip._VirtualenvPython path=/some/virtualenv:
+    major: 3
+    minor: 14
+    micro: 2
+  server.PythonVersion command=python3.14:
+    major: 3
+    minor: 14
+    micro: 7
 commands: []
-noop_description: virtualenv /some/virtualenv exists
+reason: virtualenv /some/virtualenv already exists on python python3.14

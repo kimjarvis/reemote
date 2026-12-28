@@ -1,0 +1,9 @@
+args:
+- - dist/demo-1.0-py3-none-any.whl
+facts:
+  pip.PipPackages pip=pip:
+  - name: dist
+    version: '1.0'
+commands:
+- pip install dist/demo-1.0-py3-none-any.whl
+reason: 1 package(s) to install

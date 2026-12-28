@@ -1,0 +1,9 @@
+kwargs:
+  path: /tmp/v
+facts:
+  pip._VirtualenvPython path=/tmp/v:
+    major: 3
+    minor: 12
+    micro: 1
+commands: []
+reason: virtualenv /tmp/v already exists

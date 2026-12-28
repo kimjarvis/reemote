@@ -1,0 +1,7 @@
+kwargs:
+  path: /some/virtualenv
+  present: false
+facts:
+  pip._VirtualenvPython path=/some/virtualenv: null
+commands: []
+reason: virtualenv /some/virtualenv does not exist

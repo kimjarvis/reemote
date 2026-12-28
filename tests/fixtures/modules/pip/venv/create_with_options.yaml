@@ -1,0 +1,10 @@
+kwargs:
+  path: /tmp/v
+  python: python3.12
+  site_packages: true
+  always_copy: true
+facts:
+  pip._VirtualenvPython path=/tmp/v: null
+commands:
+- python3.12 -m venv --system-site-packages --copies /tmp/v
+reason: virtualenv /tmp/v missing, will create

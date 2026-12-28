@@ -1,0 +1,10 @@
+args:
+- - test
+kwargs:
+  pip: testdir/bin/pip3
+  virtualenv: testdir
+facts:
+  pip.PipPackages pip=testdir/bin/pip3: []
+commands:
+- testdir/bin/pip3 install test
+reason: 1 package(s) to install

@@ -1,0 +1,9 @@
+args:
+- - src/demo
+facts:
+  pip.PipPackages pip=pip:
+  - name: src
+    version: '1.0'
+commands:
+- pip install src/demo
+reason: 1 package(s) to install

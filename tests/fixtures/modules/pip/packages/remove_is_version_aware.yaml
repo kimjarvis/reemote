@@ -1,0 +1,10 @@
+args:
+- - six==2.0.0
+kwargs:
+  present: false
+facts:
+  pip.PipPackages pip=pip:
+  - name: six
+    version: 1.16.0
+commands: []
+reason: no packages to remove

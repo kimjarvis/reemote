@@ -1,0 +1,9 @@
+args:
+- - requests>=2.32,<3
+facts:
+  pip.PipPackages pip=pip:
+  - name: requests
+    version: 2.31.0
+commands:
+- pip install 'requests>=2.32,<3'
+reason: 1 package(s) to install

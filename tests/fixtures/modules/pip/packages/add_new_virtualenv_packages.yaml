@@ -1,0 +1,13 @@
+args:
+- - elasticquery==1.1
+  - flask
+  - test==1.1
+kwargs:
+  virtualenv: testdir
+  virtualenv_kwargs:
+    site_packages: true
+facts:
+  pip.PipPackages pip=pip: []
+commands:
+- pip install elasticquery==1.1 flask test==1.1
+reason: 3 package(s) to install

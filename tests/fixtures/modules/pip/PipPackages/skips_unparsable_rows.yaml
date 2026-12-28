@@ -1,0 +1,8 @@
+command: pip freeze --all
+output:
+- -e git+https://github.com/example/thing.git#egg=thing
+- thing @ file:///dist/thing.whl
+- bad;name==1.0
+- PySide6==21.0-Omega
+- ''
+fact: []

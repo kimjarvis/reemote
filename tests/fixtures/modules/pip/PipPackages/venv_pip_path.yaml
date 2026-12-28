@@ -1,0 +1,8 @@
+arg:
+  pip: /opt/venv/bin/pip
+command: /opt/venv/bin/pip freeze --all
+output:
+- pydash==3.48
+fact:
+- name: pydash
+  version: '3.48'

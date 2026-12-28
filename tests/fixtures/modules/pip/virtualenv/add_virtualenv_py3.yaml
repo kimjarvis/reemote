@@ -1,0 +1,8 @@
+kwargs:
+  path: /some/virtualenv
+  python: python3
+facts:
+  pip._VirtualenvPython path=/some/virtualenv: null
+commands:
+- virtualenv -p python3 /some/virtualenv
+reason: virtualenv /some/virtualenv missing, will create

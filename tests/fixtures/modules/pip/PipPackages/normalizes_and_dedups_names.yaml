@@ -1,0 +1,8 @@
+command: pip freeze --all
+output:
+- Zope.Interface==5.0
+- zope_interface==5.1
+- ZOPE-INTERFACE==6.1
+fact:
+- name: zope-interface
+  version: '6.1'

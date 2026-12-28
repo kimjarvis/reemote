@@ -1,6 +1,9 @@
 arg:
-  python: /opt/my venv/bin/python
-command: "'/opt/my venv/bin/python' -c 'import sys; print(sys.version.split()[0])' || true"
+  command: /opt/my venv/bin/python
+command: '''/opt/my venv/bin/python'' -c ''import sys; print(''"''"''{}.{}.{}''"''"''.format(*sys.version_info[:3]))'''
 output:
-  - 3.12.11
-fact: [3, 12, 11]
+- 3.12.11
+fact:
+  major: 3
+  minor: 12
+  micro: 11

@@ -1,0 +1,11 @@
+args:
+- - six
+kwargs:
+  latest: true
+facts:
+  pip.PipPackages pip=pip:
+  - name: six
+    version: 1.16.0
+commands:
+- pip install --upgrade six
+reason: 1 package(s) to upgrade

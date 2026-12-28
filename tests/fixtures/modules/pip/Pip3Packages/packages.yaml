@@ -1,0 +1,7 @@
+arg: pip3
+command: pip3 freeze --all
+output:
+- pydash==3.48
+fact:
+- name: pydash
+  version: '3.48'

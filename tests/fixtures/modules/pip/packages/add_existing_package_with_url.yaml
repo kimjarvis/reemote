@@ -1,0 +1,9 @@
+args:
+- - copier @ git+ssh://git@github.com/copier-org/copier.git@v9.9.0
+facts:
+  pip.PipPackages pip=pip:
+  - name: copier
+    version: 9.9.0
+commands:
+- pip install 'copier @ git+ssh://git@github.com/copier-org/copier.git@v9.9.0'
+reason: 1 package(s) to install

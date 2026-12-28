@@ -1,0 +1,5 @@
+arg:
+  pip: pip;rm -rf /
+command: '''pip;rm -rf /'' freeze --all'
+output: []
+fact: []

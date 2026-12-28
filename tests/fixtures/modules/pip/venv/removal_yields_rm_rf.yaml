@@ -1,0 +1,11 @@
+kwargs:
+  path: /tmp/v
+  present: false
+facts:
+  pip._VirtualenvPython path=/tmp/v:
+    major: 3
+    minor: 12
+    micro: 1
+commands:
+- rm -rf /tmp/v
+reason: virtualenv /tmp/v present, will remove
