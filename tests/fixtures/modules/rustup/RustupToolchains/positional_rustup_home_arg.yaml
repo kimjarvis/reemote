@@ -1,0 +1,9 @@
+arg:
+- /srv/rust
+command: RUSTUP_HOME=/srv/rust rustup toolchain list
+output:
+- stable (default)
+fact:
+  stable:
+    default: true
+    channel: stable

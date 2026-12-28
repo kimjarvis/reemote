@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  _doas: true
+  targets:
+  - aarch64-unknown-linux-gnu
+  toolchain: stable
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=stable: []
+commands:
+- doas -n rustup +stable target add aarch64-unknown-linux-gnu
+reason: target aarch64-unknown-linux-gnu missing, will add

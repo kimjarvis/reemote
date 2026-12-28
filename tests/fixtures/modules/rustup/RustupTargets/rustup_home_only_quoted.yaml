@@ -1,0 +1,7 @@
+arg:
+  rustup_home: /srv/rust home
+command: RUSTUP_HOME='/srv/rust home' rustup target list --installed
+output:
+- wasm32-unknown-unknown
+fact:
+- wasm32-unknown-unknown

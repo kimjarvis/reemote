@@ -1,0 +1,3 @@
+command: rustup target list --installed
+output: []
+fact: []

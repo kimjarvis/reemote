@@ -1,0 +1,9 @@
+kwargs:
+  components:
+  - llvm-tools-preview
+  present: false
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=None:
+  - rustfmt
+commands: []
+reason: no matching components installed

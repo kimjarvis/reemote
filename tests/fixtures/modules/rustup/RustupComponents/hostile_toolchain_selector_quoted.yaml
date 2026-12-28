@@ -1,0 +1,7 @@
+arg:
+  toolchain: stable; rm -rf /
+command: rustup '+stable; rm -rf /' component list --installed
+output:
+- rust-src
+fact:
+- rust-src

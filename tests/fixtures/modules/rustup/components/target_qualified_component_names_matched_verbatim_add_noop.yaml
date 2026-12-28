@@ -1,0 +1,10 @@
+kwargs:
+  components:
+  - clippy
+  toolchain: stable
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=stable:
+  - clippy-x86_64-unknown-linux-gnu
+commands:
+- rustup +stable component add clippy
+reason: component clippy missing, will add

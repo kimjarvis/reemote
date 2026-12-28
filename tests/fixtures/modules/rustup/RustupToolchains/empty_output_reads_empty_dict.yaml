@@ -1,0 +1,3 @@
+command: rustup toolchain list
+output: []
+fact: {}

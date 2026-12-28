@@ -1,0 +1,4 @@
+command: rustup toolchain list
+output:
+- stable-x86_64-unknown-linux-gnu (active)
+fact: null

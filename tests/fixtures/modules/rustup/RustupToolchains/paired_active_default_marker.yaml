@@ -1,0 +1,7 @@
+command: rustup toolchain list
+output:
+- stable-x86_64-unknown-linux-gnu (active, default)
+fact:
+  stable-x86_64-unknown-linux-gnu:
+    default: true
+    channel: stable

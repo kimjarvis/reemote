@@ -1,0 +1,12 @@
+kwargs:
+  components:
+  - clippy
+  - rustfmt
+  toolchain: nightly
+  present: false
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=nightly:
+  - rustfmt
+commands:
+- rustup +nightly component remove rustfmt
+reason: component rustfmt installed, will remove

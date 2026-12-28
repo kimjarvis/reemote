@@ -1277,6 +1277,22 @@
     "files.Socket": {
       "status": "enabled",
       "note": "reemote-native fact files.Socket (no pyinfra counterpart)."
+    },
+    "rustup.RustupToolchains": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: rustup toolchain list with (default)/(active)/(active, default) markers, whole-field channel classification, sorted name map, blank/marker-only/duplicate handling, quoted RUSTUP_HOME prefix and tolerated non-127 exit; SimulatedHost seam and exit-127 raise stay in pytest."
+    },
+    "rustup.RustupDefaultToolchain": {
+      "status": "enabled",
+      "note": "Native reemote-only composing fact leaf: projects default name from rustup toolchain list (explicit command seeds delegated RustupToolchains read), active-only/empty -> None, deterministic first sorted row, rustup_home scope."
+    },
+    "rustup.RustupTargets": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: rustup [+<toolchain>] target list --installed with +toolchain before subcommand, shlex-quoted selector and RUSTUP_HOME, sorted deduped triples, empty/non-127 failure -> []."
+    },
+    "rustup.RustupComponents": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: rustup [+<toolchain>] component list --installed with +toolchain before subcommand, target-qualified names verbatim, sorted deduped, quoted selector/RUSTUP_HOME, empty/non-127 failure -> []."
     }
   },
   "operations": {
@@ -2233,6 +2249,18 @@
       "status": "enabled",
       "elevated": false,
       "note": "reemote-native operation files.download_url (no pyinfra counterpart). Offline YAML covers pre-fetch URL/checksum guards only; network fetch/install branches covered by tests/core/test_files_download_url.py."
+    },
+    "rustup.toolchains": {
+      "status": "enabled",
+      "note": "Native reemote-only operation leaf: fact-gated batch install/uninstall, _toolchain_matches alias vs host-triple boundary (dated nightly, partial version), default change/no-op/unset rules, profile/components/targets flags, rustup_home scope, up-front ValueError guards with unseeded facts, hostile quoting and sudo/su/doas driver rendering."
+    },
+    "rustup.targets": {
+      "status": "enabled",
+      "note": "Native reemote-only operation leaf: RustupTargets-gated batch target add/remove with +toolchain before subcommand, active vs named toolchain and rustup_home scope, bare string/dedup/empty request, exact singular/plural reasons, quoting and sudo/su/doas elevation."
+    },
+    "rustup.components": {
+      "status": "enabled",
+      "note": "Native reemote-only operation leaf: RustupComponents-gated batch component add/remove (verbatim name comparison incl. target-qualified rows), +toolchain selector placement, rustup_home scope, exact singular/plural/no-op reasons, quoting and sudo/su/doas elevation."
     }
   }
 }

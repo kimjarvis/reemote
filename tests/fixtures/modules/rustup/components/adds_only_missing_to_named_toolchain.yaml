@@ -1,0 +1,11 @@
+kwargs:
+  components:
+  - clippy
+  - rustfmt
+  toolchain: nightly
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=nightly:
+  - rustfmt
+commands:
+- rustup +nightly component add clippy
+reason: component clippy missing, will add

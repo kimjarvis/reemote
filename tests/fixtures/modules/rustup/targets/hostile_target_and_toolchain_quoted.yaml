@@ -1,0 +1,9 @@
+kwargs:
+  targets:
+  - wasm32; rm -rf /
+  toolchain: stable; rm -rf /
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=stable; rm -rf /: []
+commands:
+- rustup '+stable; rm -rf /' target add 'wasm32; rm -rf /'
+reason: target wasm32; rm -rf / missing, will add

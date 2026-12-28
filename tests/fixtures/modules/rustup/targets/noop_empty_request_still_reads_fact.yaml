@@ -1,0 +1,6 @@
+kwargs:
+  targets: []
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=None: []
+commands: []
+reason: all targets already installed

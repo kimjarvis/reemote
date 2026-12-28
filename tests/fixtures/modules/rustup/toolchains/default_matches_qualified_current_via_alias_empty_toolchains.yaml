@@ -1,0 +1,10 @@
+kwargs:
+  toolchains: []
+  default: stable
+facts:
+  rustup.RustupToolchains rustup_home=None:
+    stable-x86_64-unknown-linux-gnu:
+      default: true
+      channel: stable
+commands: []
+reason: default already stable

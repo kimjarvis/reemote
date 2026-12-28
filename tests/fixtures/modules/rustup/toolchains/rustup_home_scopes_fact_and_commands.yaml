@@ -1,0 +1,13 @@
+kwargs:
+  toolchains:
+  - nightly
+  profile: minimal
+  default: nightly
+  rustup_home: /srv/rust home
+facts:
+  rustup.RustupToolchains rustup_home=/srv/rust home: {}
+commands:
+- RUSTUP_HOME='/srv/rust home' rustup toolchain install nightly --profile=minimal
+- RUSTUP_HOME='/srv/rust home' rustup default nightly
+reason: toolchain nightly not installed, will install; default is unset, will set
+  nightly

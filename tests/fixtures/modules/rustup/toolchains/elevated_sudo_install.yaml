@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _sudo: true
+  toolchains:
+  - nightly
+facts:
+  rustup.RustupToolchains rustup_home=None: {}
+commands:
+- sudo rustup toolchain install nightly
+reason: toolchain nightly not installed, will install

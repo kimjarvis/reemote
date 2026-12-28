@@ -1,0 +1,14 @@
+kwargs:
+  targets:
+  - b
+  - a
+  - c
+  toolchain: nightly
+  present: false
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=nightly:
+  - a
+  - b
+commands:
+- rustup +nightly target remove b a
+reason: targets b, a installed, will remove

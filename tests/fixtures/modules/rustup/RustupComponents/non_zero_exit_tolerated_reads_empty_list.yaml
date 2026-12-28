@@ -1,0 +1,5 @@
+command: rustup component list --installed
+exit_status: 1
+stderr: 'error: no toolchain installed'
+output: []
+fact: []

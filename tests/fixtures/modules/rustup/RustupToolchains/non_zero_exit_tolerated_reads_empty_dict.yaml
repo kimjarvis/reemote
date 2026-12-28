@@ -1,0 +1,5 @@
+command: rustup toolchain list
+exit_status: 1
+stderr: 'error: failed to list toolchains'
+output: []
+fact: {}

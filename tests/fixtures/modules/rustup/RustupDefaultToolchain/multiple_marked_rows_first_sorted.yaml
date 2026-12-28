@@ -1,0 +1,5 @@
+command: rustup toolchain list
+output:
+- nightly-x86_64-unknown-linux-gnu (default)
+- beta-x86_64-unknown-linux-gnu (default)
+fact: beta-x86_64-unknown-linux-gnu

@@ -1,0 +1,7 @@
+kwargs:
+  default: stable
+facts:
+  rustup.RustupToolchains rustup_home=None: {}
+commands:
+- rustup default stable
+reason: default is unset, will set stable

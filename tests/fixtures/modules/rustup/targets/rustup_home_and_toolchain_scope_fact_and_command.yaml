@@ -1,0 +1,10 @@
+kwargs:
+  targets:
+  - x86_64-unknown-linux-musl
+  toolchain: stable
+  rustup_home: /srv/rust home
+facts:
+  rustup.RustupTargets rustup_home=/srv/rust home, toolchain=stable: []
+commands:
+- RUSTUP_HOME='/srv/rust home' rustup +stable target add x86_64-unknown-linux-musl
+reason: target x86_64-unknown-linux-musl missing, will add

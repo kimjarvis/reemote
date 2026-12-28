@@ -1,0 +1,7 @@
+arg:
+- beta
+command: rustup +beta target list --installed
+output:
+- x86_64-unknown-linux-gnu
+fact:
+- x86_64-unknown-linux-gnu

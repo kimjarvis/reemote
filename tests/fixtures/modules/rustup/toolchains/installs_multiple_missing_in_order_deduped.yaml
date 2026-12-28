@@ -1,0 +1,13 @@
+kwargs:
+  toolchains:
+  - nightly
+  - stable
+  - nightly
+  components:
+  - clippy
+  - clippy
+facts:
+  rustup.RustupToolchains rustup_home=None: {}
+commands:
+- rustup toolchain install nightly stable --component=clippy
+reason: toolchains nightly, stable not installed, will install

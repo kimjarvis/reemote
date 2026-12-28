@@ -1,0 +1,11 @@
+kwargs:
+  toolchains:
+  - my tc; touch /tmp/x
+  default: my tc; touch /tmp/x
+facts:
+  rustup.RustupToolchains rustup_home=None: {}
+commands:
+- rustup toolchain install 'my tc; touch /tmp/x'
+- rustup default 'my tc; touch /tmp/x'
+reason: toolchain my tc; touch /tmp/x not installed, will install; default is unset,
+  will set my tc; touch /tmp/x

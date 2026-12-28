@@ -1,0 +1,10 @@
+kwargs:
+  components:
+  - clippy
+  - rustfmt
+  - clippy
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=None: []
+commands:
+- rustup component add clippy rustfmt
+reason: components clippy, rustfmt missing, will add

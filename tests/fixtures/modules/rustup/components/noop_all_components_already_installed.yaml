@@ -1,0 +1,8 @@
+kwargs:
+  components:
+  - clippy
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=None:
+  - clippy
+commands: []
+reason: all components already installed

@@ -1,0 +1,7 @@
+arg:
+  toolchain: not-installed
+command: rustup +not-installed target list --installed
+exit_status: 1
+stderr: 'error: toolchain ''not-installed'' is not installed'
+output: []
+fact: []

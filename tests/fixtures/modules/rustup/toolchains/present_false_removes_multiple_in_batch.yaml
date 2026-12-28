@@ -1,0 +1,16 @@
+kwargs:
+  toolchains:
+  - nightly
+  - stable
+  present: false
+facts:
+  rustup.RustupToolchains rustup_home=None:
+    stable-x86_64-unknown-linux-gnu:
+      default: true
+      channel: stable
+    nightly-x86_64-unknown-linux-gnu:
+      default: false
+      channel: nightly
+commands:
+- rustup toolchain uninstall nightly stable
+reason: toolchains nightly, stable installed, will uninstall

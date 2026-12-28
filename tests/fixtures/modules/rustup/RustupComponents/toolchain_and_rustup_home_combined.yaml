@@ -1,0 +1,8 @@
+arg:
+  toolchain: nightly
+  rustup_home: /srv/rust
+command: RUSTUP_HOME=/srv/rust rustup +nightly component list --installed
+output:
+- rust-src
+fact:
+- rust-src

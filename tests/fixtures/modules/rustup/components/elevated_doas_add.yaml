@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _doas: true
+  components:
+  - clippy
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=None: []
+commands:
+- doas -n rustup component add clippy
+reason: component clippy missing, will add

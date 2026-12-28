@@ -1,0 +1,9 @@
+arg:
+  rustup_home: /srv/rust home
+command: RUSTUP_HOME='/srv/rust home' rustup toolchain list
+output:
+- stable-x86_64-unknown-linux-gnu (default)
+fact:
+  stable-x86_64-unknown-linux-gnu:
+    default: true
+    channel: stable

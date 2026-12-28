@@ -1,0 +1,11 @@
+command: rustup component list --installed
+output:
+- rustfmt-x86_64-unknown-linux-gnu
+- llvm-tools-preview
+- '  clippy-x86_64-unknown-linux-gnu'
+- rustfmt-x86_64-unknown-linux-gnu
+- ''
+fact:
+- clippy-x86_64-unknown-linux-gnu
+- llvm-tools-preview
+- rustfmt-x86_64-unknown-linux-gnu

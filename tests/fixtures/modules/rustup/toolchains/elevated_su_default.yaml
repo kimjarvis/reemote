@@ -1,0 +1,9 @@
+elevated: true
+kwargs:
+  _su: true
+  default: stable
+facts:
+  rustup.RustupToolchains rustup_home=None: {}
+commands:
+- su -c 'rustup default stable'
+reason: default is unset, will set stable

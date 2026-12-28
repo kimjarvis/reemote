@@ -1,0 +1,18 @@
+kwargs:
+  toolchains:
+  - stable
+  - nightly
+  profile: minimal
+  default: stable
+  components:
+  - clippy
+  targets:
+  - wasm32-unknown-unknown
+facts:
+  rustup.RustupToolchains rustup_home=None:
+    stable-x86_64-unknown-linux-gnu:
+      default: true
+      channel: stable
+commands:
+- rustup toolchain install nightly --profile=minimal --component=clippy --target=wasm32-unknown-unknown
+reason: toolchain nightly not installed, will install; default already stable
