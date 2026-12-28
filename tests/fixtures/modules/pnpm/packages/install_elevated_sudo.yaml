@@ -1,0 +1,10 @@
+args:
+- - react
+kwargs:
+  _sudo: true
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=True: []
+commands:
+- sudo pnpm --global add react
+reason: install 1 package(s)
+elevated: true

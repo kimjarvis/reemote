@@ -1,0 +1,8 @@
+args:
+- build
+- /opt/app
+kwargs:
+  if_present: true
+commands:
+- sh -c 'cd /opt/app && pnpm run --if-present build'
+reason: run script build

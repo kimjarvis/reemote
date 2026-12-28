@@ -1,7 +1,7 @@
 args:
-  - ["react; rm -rf /"]
+- - react; rm -rf /
 facts:
-  pnpm.PnpmPackages:
-    directory=None: {}
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False: []
 commands:
-  - "pnpm --global add 'react; rm -rf /'"
+- pnpm --global add 'react; rm -rf /'
+reason: install 1 package(s)

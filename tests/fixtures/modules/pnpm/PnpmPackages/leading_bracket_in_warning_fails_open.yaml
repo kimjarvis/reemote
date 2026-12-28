@@ -1,0 +1,7 @@
+command: pnpm --global list --depth=0 --json
+output: |
+  [warn] pnpm list starting
+  [
+    {"dependencies": {"react": {"version": "18.2.0"}}}
+  ]
+fact: []

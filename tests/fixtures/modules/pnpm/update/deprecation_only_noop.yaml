@@ -1,0 +1,12 @@
+args:
+- /opt/app
+facts:
+  pnpm.PnpmOutdated directory=/opt/app, doas=False, su=False, sudo=False:
+  - name: legacy
+    current: 1.0.0
+    wanted: 1.0.0
+    latest: 1.0.0
+    dependency_type: dependencies
+    is_deprecated: true
+commands: []
+reason: packages in /opt/app are up to date

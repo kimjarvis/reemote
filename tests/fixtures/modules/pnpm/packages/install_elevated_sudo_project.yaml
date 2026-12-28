@@ -1,0 +1,11 @@
+args:
+- - typescript=5.4.5
+kwargs:
+  directory: /opt/app
+  _sudo: true
+facts:
+  pnpm.PnpmPackages directory=/opt/app, doas=False, su=False, sudo=True: []
+commands:
+- sudo sh -c 'cd /opt/app && pnpm add typescript@5.4.5'
+reason: install 1 package(s)
+elevated: true

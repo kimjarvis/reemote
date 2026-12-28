@@ -1,8 +1,11 @@
 args:
-  - build
-  - /opt/app
+- build
+- /opt/app
 kwargs:
   if_present: true
-  args: ["--mode", "production"]
+  args:
+  - --mode
+  - production
 commands:
-  - cd /opt/app && pnpm run --if-present build --mode production
+- sh -c 'cd /opt/app && pnpm run --if-present build --mode production'
+reason: run script build

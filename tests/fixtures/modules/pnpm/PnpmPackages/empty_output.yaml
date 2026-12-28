@@ -1,0 +1,3 @@
+command: pnpm --global list --depth=0 --json
+output: []
+fact: []

@@ -1,0 +1,33 @@
+arg:
+  directory: /opt/app
+command: cd /opt/app && { pnpm outdated --format json; status=$?; if [ "$status" -eq 1 ]; then exit 0; fi; exit "$status"; }
+output: |-
+  {
+    "a": {
+      "current": "1",
+      "wanted": "1",
+      "latest": "2"
+    },
+    "b": {
+      "current": "1",
+      "wanted": "1",
+      "latest": "2",
+      "dependencyType": "dependencies",
+      "isDeprecated": "no"
+    },
+    "c": null,
+    "ok": {
+      "current": "1",
+      "wanted": "1",
+      "latest": "2",
+      "dependencyType": "dependencies",
+      "isDeprecated": false
+    }
+  }
+fact:
+- name: ok
+  current: '1'
+  wanted: '1'
+  latest: '2'
+  dependency_type: dependencies
+  is_deprecated: false

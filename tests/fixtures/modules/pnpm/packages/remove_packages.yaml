@@ -1,11 +1,15 @@
 args:
-  - ["typescript@5.7.2", "@types/node", "dayjs"]
+- - typescript=5.7.2
+  - '@types/node'
+  - dayjs
 kwargs:
   present: false
 facts:
-  pnpm.PnpmPackages:
-    directory=None:
-      typescript: ["5.7.2"]
-      "@types/node": ["22.10.2"]
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: '@types/node'
+    version: 22.10.2
+  - name: typescript
+    version: 5.7.2
 commands:
-  - pnpm --global remove typescript @types/node
+- pnpm --global remove typescript @types/node
+reason: remove 2 package(s)

@@ -1,0 +1,13 @@
+args:
+- /app dir; rm -rf /
+facts:
+  pnpm.PnpmOutdated directory=/app dir; rm -rf /, doas=False, su=False, sudo=False:
+  - name: react
+    current: 18.2.0
+    wanted: 18.3.0
+    latest: 19.0.0
+    dependency_type: dependencies
+    is_deprecated: false
+commands:
+- sh -c 'cd '"'"'/app dir; rm -rf /'"'"' && pnpm update --latest'
+reason: update 1 outdated package(s)

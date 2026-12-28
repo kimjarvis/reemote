@@ -1,0 +1,13 @@
+args:
+- - react
+  - vue
+kwargs:
+  latest: true
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: react
+    version: 18.2.0
+commands:
+- pnpm --global add vue
+- pnpm --global update --latest react
+reason: install 1 package(s); update 1 package(s)

@@ -1,0 +1,9 @@
+args:
+- /opt/app
+kwargs:
+  _sudo: true
+facts:
+  pnpm.PnpmModulesUpToDate directory=/opt/app, doas=False, su=False, sudo=True: true
+commands: []
+reason: node_modules in /opt/app is up to date
+elevated: true

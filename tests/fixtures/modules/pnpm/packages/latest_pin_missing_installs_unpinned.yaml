@@ -1,0 +1,7 @@
+args:
+- - typescript=latest
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False: []
+commands:
+- pnpm --global add typescript
+reason: install 1 package(s)

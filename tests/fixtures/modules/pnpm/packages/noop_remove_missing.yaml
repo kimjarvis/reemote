@@ -1,9 +1,8 @@
 args:
-  - ["cowsay"]
+- - cowsay
 kwargs:
   present: false
 facts:
-  pnpm.PnpmPackages:
-    directory=None: {}
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False: []
 commands: []
-noop_description: "package cowsay is not installed"
+reason: packages already in requested state

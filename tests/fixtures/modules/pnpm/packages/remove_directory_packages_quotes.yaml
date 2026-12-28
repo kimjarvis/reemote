@@ -1,0 +1,12 @@
+args:
+- - react
+kwargs:
+  directory: /app dir; rm -rf /
+  present: false
+facts:
+  pnpm.PnpmPackages directory=/app dir; rm -rf /, doas=False, su=False, sudo=False:
+  - name: react
+    version: 18.2.0
+commands:
+- sh -c 'cd '"'"'/app dir; rm -rf /'"'"' && pnpm remove react'
+reason: remove 1 package(s)

@@ -1,0 +1,13 @@
+args:
+- - react
+kwargs:
+  latest: true
+  _su: true
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=True, sudo=False:
+  - name: react
+    version: 18.2.0
+commands:
+- su -c 'pnpm --global update --latest react'
+reason: update 1 package(s)
+elevated: true

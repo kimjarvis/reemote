@@ -1,10 +1,10 @@
 args:
-  - ["typescript@5.4.5"]
+- - typescript=5.4.5
 kwargs:
   directory: /opt/app
   dev: true
 facts:
-  pnpm.PnpmPackages:
-    directory=/opt/app: {}
+  pnpm.PnpmPackages directory=/opt/app, doas=False, su=False, sudo=False: []
 commands:
-  - cd /opt/app && pnpm add --save-dev typescript@5.4.5
+- sh -c 'cd /opt/app && pnpm add --save-dev typescript@5.4.5'
+reason: install 1 package(s)

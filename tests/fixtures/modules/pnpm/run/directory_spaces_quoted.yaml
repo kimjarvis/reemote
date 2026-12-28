@@ -1,0 +1,6 @@
+args:
+- build
+- /opt/my app
+commands:
+- sh -c 'cd '"'"'/opt/my app'"'"' && pnpm run build'
+reason: run script build

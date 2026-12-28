@@ -1,7 +1,7 @@
 args:
-  - cowsay
+- cowsay
 facts:
-  pnpm.PnpmPackages:
-    directory=None: {}
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False: []
 commands:
-  - pnpm --global add cowsay
+- pnpm --global add cowsay
+reason: install 1 package(s)

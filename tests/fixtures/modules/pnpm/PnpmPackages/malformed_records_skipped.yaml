@@ -1,0 +1,5 @@
+command: pnpm --global list --depth=0 --json
+output: '[null, "bad", {"dependencies": {"missing": {}, "empty": {"version": ""}, "number": {"version": 1}, "bad": "not-a-mapping", "ok": {"version": "1.0.0"}}}, {"dependencies": []}]'
+fact:
+- name: ok
+  version: 1.0.0

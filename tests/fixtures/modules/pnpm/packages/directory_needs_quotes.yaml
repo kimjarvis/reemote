@@ -1,9 +1,9 @@
 args:
-  - ["react"]
+- - react
 kwargs:
-  directory: "/app dir; rm -rf /"
+  directory: /app dir; rm -rf /
 facts:
-  pnpm.PnpmPackages:
-    "directory=/app dir; rm -rf /": {}
+  pnpm.PnpmPackages directory=/app dir; rm -rf /, doas=False, su=False, sudo=False: []
 commands:
-  - "cd '/app dir; rm -rf /' && pnpm add react"
+- sh -c 'cd '"'"'/app dir; rm -rf /'"'"' && pnpm add react'
+reason: install 1 package(s)

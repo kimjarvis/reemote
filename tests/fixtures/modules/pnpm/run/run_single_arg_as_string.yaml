@@ -1,7 +1,8 @@
 args:
-  - build
-  - /opt/app
+- build
+- /opt/app
 kwargs:
-  args: "--prod"
+  args: --prod
 commands:
-  - cd /opt/app && pnpm run build --prod
+- sh -c 'cd /opt/app && pnpm run build --prod'
+reason: run script build

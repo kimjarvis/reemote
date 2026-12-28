@@ -1,0 +1,8 @@
+args:
+- - typescript=5.7.2
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: typescript
+    version: 5.7.2
+commands: []
+reason: packages already in requested state

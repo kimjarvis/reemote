@@ -1,0 +1,6 @@
+arg:
+  directory: /opt/my app
+command: if cmp -s '/opt/my app/pnpm-lock.yaml' '/opt/my app/node_modules/.pnpm/lock.yaml'; then echo up_to_date; else echo not_up_to_date; fi
+output: |
+  up_to_date
+fact: true

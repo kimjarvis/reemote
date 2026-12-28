@@ -1,0 +1,25 @@
+args:
+- /opt/app
+facts:
+  pnpm.PnpmOutdated directory=/opt/app, doas=False, su=False, sudo=False:
+  - name: react
+    current: 18.2.0
+    wanted: 18.3.0
+    latest: 19.0.0
+    dependency_type: dependencies
+    is_deprecated: false
+  - name: vue
+    current: 2.0.0
+    wanted: 2.0.0
+    latest: 3.0.0
+    dependency_type: devDependencies
+    is_deprecated: false
+  - name: legacy
+    current: 1.0.0
+    wanted: 1.0.0
+    latest: 1.0.0
+    dependency_type: dependencies
+    is_deprecated: true
+commands:
+- sh -c 'cd /opt/app && pnpm update --latest'
+reason: update 2 outdated package(s)

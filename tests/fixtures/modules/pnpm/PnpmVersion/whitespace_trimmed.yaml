@@ -1,0 +1,3 @@
+command: pnpm --version
+output: '  10.15.1  '
+fact: 10.15.1

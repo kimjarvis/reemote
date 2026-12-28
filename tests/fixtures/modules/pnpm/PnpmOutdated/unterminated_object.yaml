@@ -1,0 +1,5 @@
+arg:
+  directory: /opt/app
+command: cd /opt/app && { pnpm outdated --format json; status=$?; if [ "$status" -eq 1 ]; then exit 0; fi; exit "$status"; }
+output: '{broken'
+fact: []

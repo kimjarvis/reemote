@@ -1,11 +1,14 @@
 args:
-  - ["typescript", "cowsay@1.6.0"]
+- - typescript
+  - cowsay=1.6.0
 kwargs:
   latest: true
 facts:
-  pnpm.PnpmPackages:
-    directory=None:
-      typescript: ["5.7.2"]
-      cowsay: ["1.6.0"]
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: cowsay
+    version: 1.6.0
+  - name: typescript
+    version: 5.7.2
 commands:
-  - pnpm --global update --latest typescript
+- pnpm --global update --latest typescript
+reason: update 1 package(s)

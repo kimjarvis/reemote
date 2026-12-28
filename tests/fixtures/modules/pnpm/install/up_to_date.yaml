@@ -1,9 +1,8 @@
 args:
-  - /opt/app
+- /opt/app
 kwargs:
   package_import_method: hardlink
 facts:
-  pnpm.PnpmModulesUpToDate:
-    directory=/opt/app: true
+  pnpm.PnpmModulesUpToDate directory=/opt/app, doas=False, su=False, sudo=False: true
 commands: []
-noop_description: "node_modules in /opt/app is up to date"
+reason: node_modules in /opt/app is up to date

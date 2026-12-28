@@ -1,0 +1,13 @@
+args:
+- - react
+kwargs:
+  present: false
+  _doas: true
+facts:
+  pnpm.PnpmPackages directory=None, doas=True, su=False, sudo=False:
+  - name: react
+    version: 18.2.0
+commands:
+- doas -n pnpm --global remove react
+reason: remove 1 package(s)
+elevated: true

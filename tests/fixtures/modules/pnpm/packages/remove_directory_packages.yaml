@@ -1,11 +1,12 @@
 args:
-  - ["lodash"]
+- - lodash
 kwargs:
   directory: /opt/app
   present: false
 facts:
-  pnpm.PnpmPackages:
-    directory=/opt/app:
-      lodash: ["4.17.21"]
+  pnpm.PnpmPackages directory=/opt/app, doas=False, su=False, sudo=False:
+  - name: lodash
+    version: 4.17.21
 commands:
-  - cd /opt/app && pnpm remove lodash
+- sh -c 'cd /opt/app && pnpm remove lodash'
+reason: remove 1 package(s)

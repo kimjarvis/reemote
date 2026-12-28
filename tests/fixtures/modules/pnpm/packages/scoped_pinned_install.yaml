@@ -1,0 +1,7 @@
+args:
+- - '@scope/name=1.2.3'
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False: []
+commands:
+- pnpm --global add @scope/name@1.2.3
+reason: install 1 package(s)

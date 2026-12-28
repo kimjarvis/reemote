@@ -1,0 +1,17 @@
+arg:
+  directory: /opt/app
+  sudo: true
+command: sudo sh -c '! test -d /opt/app || (cd /opt/app && pnpm list --depth=0 --json)'
+output: |-
+  [
+    {
+      "devDependencies": {
+        "typescript": {
+          "version": "5.4.5"
+        }
+      }
+    }
+  ]
+fact:
+- name: typescript
+  version: 5.4.5

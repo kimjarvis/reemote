@@ -1,0 +1,10 @@
+args:
+- - react=^18.2.0
+  - react=next
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: react
+    version: 18.2.0
+commands:
+- pnpm --global add 'react@^18.2.0' react@next
+reason: install 2 package(s)

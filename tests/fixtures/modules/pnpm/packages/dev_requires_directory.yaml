@@ -1,11 +1,8 @@
 args:
-  - ["typescript"]
+- - typescript
 kwargs:
   dev: true
-facts:
-  pnpm.PnpmPackages:
-    directory=None: {}
+facts: {}
 exception:
-  name: OperationError
-  message: "pnpm has no global dev dependencies, `directory` is required"
-commands: []
+  name: ValueError
+  message: pnpm has no global dev dependencies, `directory` is required

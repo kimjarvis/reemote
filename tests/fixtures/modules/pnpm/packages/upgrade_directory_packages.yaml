@@ -1,11 +1,12 @@
 args:
-  - ["typescript"]
+- - typescript
 kwargs:
   directory: /opt/app
   latest: true
 facts:
-  pnpm.PnpmPackages:
-    directory=/opt/app:
-      typescript: ["5.7.2"]
+  pnpm.PnpmPackages directory=/opt/app, doas=False, su=False, sudo=False:
+  - name: typescript
+    version: 5.7.2
 commands:
-  - cd /opt/app && pnpm update --latest typescript
+- sh -c 'cd /opt/app && pnpm update --latest typescript'
+reason: update 1 package(s)

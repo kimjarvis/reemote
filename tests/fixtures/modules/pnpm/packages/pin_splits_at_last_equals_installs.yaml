@@ -1,0 +1,9 @@
+args:
+- - odd=1=2
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: odd
+    version: '1'
+commands:
+- pnpm --global add odd=1@2
+reason: install 1 package(s)

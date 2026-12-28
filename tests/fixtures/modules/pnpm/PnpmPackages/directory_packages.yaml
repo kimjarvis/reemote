@@ -1,8 +1,7 @@
 arg:
   directory: /opt/app
-command: "! test -d /opt/app || (cd /opt/app && pnpm list --depth=0 --json)"
-requires_command: pnpm
-output: |
+command: '! test -d /opt/app || (cd /opt/app && pnpm list --depth=0 --json)'
+output: |-
   [
     {
       "name": "app",
@@ -34,6 +33,9 @@ output: |
     }
   ]
 fact:
-  lodash: ["4.17.21"]
-  typescript: ["5.4.5"]
-  dayjs: ["1.11.13"]
+- name: dayjs
+  version: 1.11.13
+- name: lodash
+  version: 4.17.21
+- name: typescript
+  version: 5.4.5

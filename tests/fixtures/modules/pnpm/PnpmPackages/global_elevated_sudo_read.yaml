@@ -1,0 +1,16 @@
+arg:
+  sudo: true
+command: sudo sh -c 'pnpm --global list --depth=0 --json'
+output: |-
+  [
+    {
+      "dependencies": {
+        "typescript": {
+          "version": "5.7.2"
+        }
+      }
+    }
+  ]
+fact:
+- name: typescript
+  version: 5.7.2

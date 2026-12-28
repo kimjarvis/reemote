@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline tests for the pnpm facts, operations and public exports."""
+"""Pytest coverage for the pnpm module beyond the fixture cases.
+
+Fact commands and parsing, operation command rendering, reasons, pin
+translation, ``latest``, removal, quoting, validation errors and elevated
+reads live in ``tests/fixtures/modules/pnpm``. These tests keep what the
+fixture harness does not model: pure private helpers, public exports, the
+``SimulatedHost`` seams and copy/fan-out semantics, command descriptor
+rendering and elevation, unknown ``**kwargs`` absorption, the real-shell
+``pnpm outdated`` exit-code wrapper, and end-to-end convergence through
+``run_prepare`` + ``run_apply`` and ``run`` (including dry runs).
+
+``asyncio_mode = "auto"`` lets the async tests run without decorators.
+"""
 
 import shlex
 import subprocess
@@ -40,37 +52,6 @@ from reemote.modules.pnpm.pnpm import (
 from tests.simulated_host import SimulatedHost
 
 
-class CannedShellHost(Host):
-    """Return fixed stdout and record the shell issued by the fact."""
-
-    def __init__(self, stdout: str):
-        super().__init__(name="canned")
-        self._stdout = stdout
-        self.last_shell: str | None = None
-
-    async def run_shell(self, shell: str, *, check: bool = False) -> str:
-        self.last_shell = shell
-        return self._stdout
-
-
-class CannedPrivilegedHost(Host):
-    """Record elevated reads and refuse to fall back to the login identity."""
-
-    def __init__(self, stdout: str):
-        super().__init__(name="canned")
-        self._stdout = stdout
-        self.privileged: list[tuple[str, dict[str, bool]]] = []
-
-    async def run_shell(self, shell: str, *, check: bool = False) -> str:
-        raise AssertionError("an elevated pnpm read must not use the login tier")
-
-    async def run_shell_privileged(
-        self, shell: str, *, sudo: bool = False, su: bool = False, doas: bool = False
-    ) -> str:
-        self.privileged.append((shell, {"sudo": sudo, "su": su, "doas": doas}))
-        return self._stdout
-
-
 def _entry(name: str, version: str) -> PnpmPackageInfo:
     return {"name": name, "version": version}
 
@@ -93,123 +74,7 @@ def _outdated_entry(
     }
 
 
-PACKAGES_OUTPUT = """\
-pnpm list output follows
-[
-  {
-    "name": "app",
-    "dependencies": {
-      "react": { "version": "18.2.0" },
-      "local": { "version": "link:../local" }
-    },
-    "devDependencies": {
-      "typescript": { "version": "5.3.3" },
-      "react": { "version": "18.2.0" }
-    },
-    "optionalDependencies": {
-      "@scope/name": { "version": "1.1.0-beta.4" }
-    },
-    "unsavedDependencies": {
-      "untracked": { "version": "9.9.9" }
-    }
-  }
-]
-"""
-
-PACKAGES_FACT = [
-    _entry("@scope/name", "1.1.0-beta.4"),
-    _entry("local", "link:../local"),
-    _entry("react", "18.2.0"),
-    _entry("typescript", "5.3.3"),
-]
-
-OUTDATED_OUTPUT = """\
-WARN reporter warning before the JSON document
-{
-  "typescript": {
-    "current": "5.3.3",
-    "wanted": "5.7.2",
-    "latest": "5.8.3",
-    "dependencyType": "devDependencies",
-    "isDeprecated": false
-  },
-  "@scope/name": {
-    "current": "1.1.0-beta.4",
-    "wanted": "1.1.0-beta.4",
-    "latest": "1.1.0-beta.4",
-    "dependencyType": "optionalDependencies",
-    "isDeprecated": true
-  },
-  "invalid": "not-a-record"
-}
-reporter finished
-"""
-
-OUTDATED_FACT = [
-    _outdated_entry(
-        "@scope/name",
-        "1.1.0-beta.4",
-        "1.1.0-beta.4",
-        "1.1.0-beta.4",
-        "optionalDependencies",
-        True,
-    ),
-    _outdated_entry("typescript", "5.3.3", "5.7.2", "5.8.3", "devDependencies"),
-]
-
-
-def test_pnpm_packages_commands_match_pyinfra():
-    assert PnpmPackages.command() == "pnpm --global list --depth=0 --json"
-    assert PnpmPackages.command(directory="/srv/app") == (
-        "! test -d /srv/app || (cd /srv/app && pnpm list --depth=0 --json)"
-    )
-
-
-def test_pnpm_packages_command_quotes_the_directory():
-    hostile = "/app dir; rm -rf /"
-    quoted = shlex.quote(hostile)
-    assert PnpmPackages.command(directory=hostile) == (
-        f"! test -d {quoted} || (cd {quoted} && pnpm list --depth=0 --json)"
-    )
-
-
-async def test_pnpm_packages_parses_declared_dependency_groups():
-    host = CannedShellHost(PACKAGES_OUTPUT)
-    assert await PnpmPackages.process(host) == PACKAGES_FACT
-    assert host.last_shell == PnpmPackages.command()
-
-
-async def test_pnpm_packages_merges_projects_versions_and_fields():
-    output = """\
-[
-  {"dependencies": {"a": {"version": "2"}, "b": {"version": "1"}}},
-  {"devDependencies": {"a": {"version": "1"}, "b": {"version": "1"}}},
-  {"optionalDependencies": {"a": {"version": "2"}}}
-]
-"""
-    assert await PnpmPackages.process(CannedShellHost(output)) == [
-        _entry("a", "1"),
-        _entry("a", "2"),
-        _entry("b", "1"),
-    ]
-
-
-@pytest.mark.parametrize(
-    "output",
-    [
-        "",
-        "not json",
-        "{}",
-        "[broken",
-        '[{"dependencies": []}, null, "bad"]',
-        (
-            '[{"dependencies": {"missing": {}, "empty": {"version": ""}, '
-            '"number": {"version": 1}, "bad": "not-a-mapping"}}]'
-        ),
-    ],
-)
-async def test_pnpm_packages_unparsable_or_incomplete_output_reads_empty(output):
-    assert await PnpmPackages.process(CannedShellHost(output)) == []
+# --- Facts: seams and gather_fact ----------------------------------------------
 
 
 async def test_pnpm_packages_simulated_seam_is_scoped_sorted_and_copied():
@@ -229,26 +94,6 @@ async def test_pnpm_packages_simulated_seam_is_scoped_sorted_and_copied():
     entries[0]["version"] = "tampered"
     assert await PnpmPackages.process(host) == [_entry("react", "18.2.0")]
     assert await PnpmPackages.process(SimulatedHost(name="empty")) == []
-
-
-@pytest.mark.parametrize(
-    ("flags", "expected"),
-    [
-        ({"sudo": True}, {"sudo": True, "su": False, "doas": False}),
-        ({"su": True}, {"sudo": False, "su": True, "doas": False}),
-        ({"doas": True}, {"sudo": False, "su": False, "doas": True}),
-    ],
-)
-async def test_pnpm_packages_elevated_read_forwards_flags_and_wraps_probe(
-    flags, expected
-):
-    host = CannedPrivilegedHost(PACKAGES_OUTPUT)
-    assert (
-        await PnpmPackages.process(host, directory="/app dir", **flags) == PACKAGES_FACT
-    )
-    assert host.privileged == [
-        (f"sh -c {shlex.quote(PnpmPackages.command('/app dir'))}", expected)
-    ]
 
 
 async def test_pnpm_packages_simulated_seam_separates_login_and_elevated_trees():
@@ -291,17 +136,6 @@ async def test_gather_fact_pnpm_packages_fans_out():
     }
 
 
-def test_pnpm_outdated_command_normalizes_expected_exit_and_quotes_directory():
-    assert PnpmOutdated.command("/srv/app") == (
-        "cd /srv/app && { pnpm outdated --format json; status=$?; "
-        'if [ "$status" -eq 1 ]; then exit 0; fi; exit "$status"; }'
-    )
-    hostile = "/app dir; rm -rf /"
-    assert PnpmOutdated.command(hostile).startswith(
-        f"cd {shlex.quote(hostile)} && {{ pnpm outdated --format json;"
-    )
-
-
 @pytest.mark.parametrize(("status", "expected"), [(0, 0), (1, 0), (2, 2), (127, 127)])
 def test_pnpm_outdated_command_preserves_only_unexpected_exit_codes(status, expected):
     shell = "pnpm() { printf '{}'; return \"$PNPM_STATUS\"; }; " + PnpmOutdated.command(
@@ -317,28 +151,7 @@ def test_pnpm_outdated_command_preserves_only_unexpected_exit_codes(status, expe
     assert result.returncode == expected
 
 
-def test_pnpm_outdated_parse_handles_warnings_sorting_and_malformed_rows():
-    assert PnpmOutdated.parse(OUTDATED_OUTPUT.splitlines()) == OUTDATED_FACT
-    incomplete = """
-    {
-      "a": {"current": "1", "wanted": "1", "latest": "2"},
-      "b": {"current": "1", "wanted": "1", "latest": "2",
-            "dependencyType": "dependencies", "isDeprecated": "no"},
-      "c": null
-    }
-    """
-    assert PnpmOutdated.parse(incomplete.splitlines()) == []
-
-
-@pytest.mark.parametrize("output", ["", "warning only", "{broken", "[]", "null"])
-def test_pnpm_outdated_unparsable_output_reads_empty(output):
-    assert PnpmOutdated.parse(output.splitlines()) == []
-
-
-async def test_pnpm_outdated_real_transport_and_seam_are_copied():
-    host = CannedShellHost(OUTDATED_OUTPUT)
-    assert await PnpmOutdated.process(host, "/srv/app") == OUTDATED_FACT
-    assert host.last_shell == PnpmOutdated.command("/srv/app")
+async def test_pnpm_outdated_seam_is_copied():
     simulated = SimulatedHost(
         name="h",
         pnpm_outdated={
@@ -355,24 +168,6 @@ async def test_pnpm_outdated_real_transport_and_seam_are_copied():
     assert (await PnpmOutdated.process(simulated, "/srv/app"))[0]["latest"] == "5.8.3"
     assert await PnpmOutdated.process(simulated, "/srv/other") == []
     assert await PnpmOutdated.process(SimulatedHost(name="empty"), "/srv/app") == []
-
-
-@pytest.mark.parametrize(
-    ("flags", "expected"),
-    [
-        ({"sudo": True}, {"sudo": True, "su": False, "doas": False}),
-        ({"su": True}, {"sudo": False, "su": True, "doas": False}),
-        ({"doas": True}, {"sudo": False, "su": False, "doas": True}),
-    ],
-)
-async def test_pnpm_outdated_elevated_read_forwards_flags_and_wraps_probe(
-    flags, expected
-):
-    host = CannedPrivilegedHost(OUTDATED_OUTPUT)
-    assert await PnpmOutdated.process(host, "/app dir", **flags) == OUTDATED_FACT
-    assert host.privileged == [
-        (f"sh -c {shlex.quote(PnpmOutdated.command('/app dir'))}", expected)
-    ]
 
 
 async def test_pnpm_outdated_seam_and_cache_separate_login_and_elevated_state():
@@ -414,41 +209,7 @@ async def test_gather_fact_pnpm_outdated_fans_out():
     }
 
 
-def test_pnpm_modules_up_to_date_command_matches_pyinfra():
-    assert PnpmModulesUpToDate.command("/srv/app") == (
-        "if cmp -s /srv/app/pnpm-lock.yaml "
-        "/srv/app/node_modules/.pnpm/lock.yaml; "
-        "then echo up_to_date; else echo not_up_to_date; fi"
-    )
-
-
-def test_pnpm_modules_up_to_date_command_quotes_both_paths():
-    directory = "/app dir; rm -rf /"
-    command = PnpmModulesUpToDate.command(directory)
-    assert f"cmp -s {shlex.quote(directory.rstrip('/') + '/pnpm-lock.yaml')}" in command
-    assert (
-        shlex.quote(directory.rstrip("/") + "/node_modules/.pnpm/lock.yaml") in command
-    )
-
-
-@pytest.mark.parametrize(
-    ("output", "expected"),
-    [
-        (["up_to_date\n"], True),
-        (["  up_to_date  ", "ignored"], True),
-        (["not_up_to_date"], False),
-        ([""], False),
-        ([], False),
-    ],
-)
-def test_pnpm_modules_up_to_date_parse(output, expected):
-    assert PnpmModulesUpToDate.parse(output) is expected
-
-
-async def test_pnpm_modules_up_to_date_real_transport_and_seam():
-    host = CannedShellHost("up_to_date\n")
-    assert await PnpmModulesUpToDate.process(host, "/srv/app") is True
-    assert host.last_shell == PnpmModulesUpToDate.command("/srv/app")
+async def test_pnpm_modules_up_to_date_seam_reads_state():
     simulated = SimulatedHost(name="h", pnpm_modules_up_to_date={"/srv/app": True})
     assert await PnpmModulesUpToDate.process(simulated, "/srv/app") is True
     assert await PnpmModulesUpToDate.process(simulated, "/srv/other") is False
@@ -456,25 +217,6 @@ async def test_pnpm_modules_up_to_date_real_transport_and_seam():
         await PnpmModulesUpToDate.process(SimulatedHost(name="empty"), "/srv/app")
         is False
     )
-
-
-@pytest.mark.parametrize(
-    ("flags", "expected"),
-    [
-        ({"sudo": True}, {"sudo": True, "su": False, "doas": False}),
-        ({"su": True}, {"sudo": False, "su": True, "doas": False}),
-        ({"doas": True}, {"sudo": False, "su": False, "doas": True}),
-    ],
-)
-async def test_pnpm_modules_up_to_date_elevated_read_forwards_flags(flags, expected):
-    host = CannedPrivilegedHost("up_to_date\n")
-    assert await PnpmModulesUpToDate.process(host, "/app dir", **flags) is True
-    assert host.privileged == [
-        (
-            f"sh -c {shlex.quote(PnpmModulesUpToDate.command('/app dir'))}",
-            expected,
-        )
-    ]
 
 
 async def test_pnpm_modules_up_to_date_seam_separates_login_and_elevated_trees():
@@ -494,17 +236,7 @@ async def test_pnpm_modules_up_to_date_seam_separates_login_and_elevated_trees()
     )
 
 
-def test_pnpm_version_command_and_parse():
-    assert PnpmVersion.COMMAND == "pnpm --version"
-    assert PnpmVersion.parse(["10.15.1\n"]) == "10.15.1"
-    assert PnpmVersion.parse(["10.", "15.1"]) == "10.15.1"
-    assert PnpmVersion.parse([]) == ""
-
-
-async def test_pnpm_version_real_transport_and_seam():
-    host = CannedShellHost("10.15.1\n")
-    assert await PnpmVersion.process(host) == "10.15.1"
-    assert host.last_shell == "pnpm --version"
+async def test_pnpm_version_seam_reads_state():
     assert (
         await PnpmVersion.process(SimulatedHost(name="h", pnpm_version="10.15.1"))
         == "10.15.1"
@@ -685,138 +417,7 @@ async def _materialize(host: Host, request):
 # --- Operations: packages -------------------------------------------------------
 
 
-async def test_pnpm_packages_installs_missing_and_repins_from_pyinfra_fixture():
-    host = SimulatedHost(
-        name="h",
-        pnpm_packages={
-            "global": {
-                "typescript": ["5.0.0"],
-                "@types/node": ["22.10.2"],
-            }
-        },
-    )
-    ctx = _ctx(host)
-    commands = [
-        command
-        async for command in pnpm.packages(
-            ctx,
-            packages=("typescript=5.4.5", "cowsay", "@types/node=22.10.2"),
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == "install 2 package(s)"
-    assert commands == [PnpmInstallCommand(packages=("typescript@5.4.5", "cowsay"))]
-
-
-async def test_pnpm_packages_scoped_names_and_already_installed_are_noops():
-    host = SimulatedHost(
-        name="h", pnpm_packages={"global": {"@types/node": ["22.10.2"]}}
-    )
-    ctx = _ctx(host)
-    commands = [
-        command
-        async for command in pnpm.packages(ctx, packages=("@babel/core", "@types/node"))
-    ]
-    assert commands == [PnpmInstallCommand(packages=("@babel/core",))]
-
-    unchanged = _ctx(host)
-    assert [
-        command async for command in pnpm.packages(unchanged, packages=("@types/node",))
-    ] == []
-    assert not unchanged.changed
-    assert unchanged.reason == "packages already in requested state"
-
-
-async def test_pnpm_packages_removal_is_version_aware_and_uses_bare_names():
-    host = SimulatedHost(
-        name="h",
-        pnpm_packages={
-            "global": {
-                "typescript": ["5.7.2"],
-                "@types/node": ["22.10.2"],
-                "dayjs": ["1.11.0"],
-            }
-        },
-    )
-    ctx = _ctx(host)
-    commands = [
-        command
-        async for command in pnpm.packages(
-            ctx,
-            packages=("typescript=5.7.2", "@types/node", "dayjs=2.0.0", "missing"),
-            present=False,
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == "remove 2 package(s)"
-    assert commands == [PnpmRemoveCommand(packages=("typescript", "@types/node"))]
-
-
-async def test_pnpm_packages_latest_upgrades_only_installed_unpinned_names():
-    host = SimulatedHost(
-        name="h",
-        pnpm_packages={"global": {"typescript": ["5.7.2"], "cowsay": ["1.6.0"]}},
-    )
-    ctx = _ctx(host)
-    commands = [
-        command
-        async for command in pnpm.packages(
-            ctx, packages=("typescript", "cowsay=1.6.0"), latest=True
-        )
-    ]
-    assert commands == [PnpmUpdateCommand(packages=("typescript",))]
-    assert ctx.reason == "update 1 package(s)"
-
-
-async def test_pnpm_packages_latest_missing_name_installs_instead():
-    ctx = _ctx(SimulatedHost(name="h"))
-    commands = [
-        command
-        async for command in pnpm.packages(ctx, packages=("cowsay",), latest=True)
-    ]
-    assert commands == [PnpmInstallCommand(packages=("cowsay",))]
-
-
-async def test_pnpm_packages_latest_and_ranges_reapply_on_every_run():
-    host = SimulatedHost(name="h", pnpm_packages={"global": {"react": ["18.2.0"]}})
-    for package in ("react=^18.2.0", "react=next"):
-        ctx = _ctx(host)
-        commands = [command async for command in pnpm.packages(ctx, packages=package)]
-        assert len(commands) == 1
-    latest = _ctx(host)
-    assert [
-        command
-        async for command in pnpm.packages(latest, packages="react", latest=True)
-    ] == [PnpmUpdateCommand(packages=("react",))]
-
-
-async def test_pnpm_packages_project_dev_and_directory_quoting():
-    directory = "/app dir; rm -rf /"
-    host = SimulatedHost(name="h")
-    ctx = _ctx(host)
-    commands = [
-        command
-        async for command in pnpm.packages(
-            ctx, packages="typescript=5.4.5", directory=directory, dev=True
-        )
-    ]
-    assert commands == [
-        PnpmInstallCommand(
-            packages=("typescript@5.4.5",), directory=directory, dev=True
-        )
-    ]
-    payload = f"cd {shlex.quote(directory)} && pnpm add --save-dev typescript@5.4.5"
-    assert commands[0].shell() == f"sh -c {shlex.quote(payload)}"
-
-
-async def test_pnpm_packages_none_empty_and_unknown_kwargs():
-    for requested in (None, [], ()):
-        ctx = _ctx(SimulatedHost(name="h"))
-        assert [
-            command async for command in pnpm.packages(ctx, packages=requested)
-        ] == []
-        assert not ctx.changed
-        assert ctx.reason == "no packages requested"
+async def test_pnpm_packages_absorbs_unknown_kwargs():
     ctx = _ctx(SimulatedHost(name="h"))
     assert [
         command
@@ -826,106 +427,25 @@ async def test_pnpm_packages_none_empty_and_unknown_kwargs():
     ] == [PnpmInstallCommand(packages=("react",))]
 
 
-async def test_pnpm_packages_dev_requires_a_directory_before_reading_facts():
-    ctx = _ctx(SimulatedHost(name="h"))
-    with pytest.raises(ValueError, match="directory.*required"):
-        _ = [
-            command async for command in pnpm.packages(ctx, packages="react", dev=True)
-        ]
-
-
 # --- Operations: install and run ------------------------------------------------
 
 
-async def test_pnpm_packages_operation_forwards_privilege_to_the_fact():
-    # The pinned package is present only in the elevated tree, so a no-op proves
-    # the operation read the same identity its command would write.
-    host = CannedPrivilegedHost(PACKAGES_OUTPUT)
-    ctx, commands = await _materialize(
-        host, op(pnpm.packages, packages="typescript=5.3.3", sudo=True)
-    )
-    assert not ctx.changed
-    assert commands == []
-    assert host.privileged == [
-        (
-            f"sh -c {shlex.quote(PnpmPackages.command())}",
-            {"sudo": True, "su": False, "doas": False},
-        )
-    ]
-
-
-@pytest.mark.parametrize("flag", ["sudo", "su", "doas"])
-async def test_pnpm_install_operation_forwards_privilege_to_the_fact(flag):
-    host = CannedPrivilegedHost("up_to_date\n")
-    ctx, commands = await _materialize(
-        host, op(pnpm.install, directory="/root/app", **{flag: True})
-    )
-    assert not ctx.changed
-    assert commands == []
-    assert host.privileged == [
-        (
-            f"sh -c {shlex.quote(PnpmModulesUpToDate.command('/root/app'))}",
-            {"sudo": flag == "sudo", "su": flag == "su", "doas": flag == "doas"},
-        )
-    ]
-
-
-async def test_pnpm_install_skips_up_to_date_modules():
-    host = SimulatedHost(name="h", pnpm_modules_up_to_date={"/opt/app": True})
-    ctx = _ctx(host)
-    assert [command async for command in pnpm.install(ctx, "/opt/app")] == []
-    assert not ctx.changed
-    assert ctx.reason == "node_modules in /opt/app is up to date"
-
-
-async def test_pnpm_install_stale_modules_yields_all_options():
+async def test_pnpm_install_absorbs_unknown_kwargs():
     ctx = _ctx(SimulatedHost(name="h", pnpm_modules_up_to_date={"/opt/app": False}))
     commands = [
         command
         async for command in pnpm.install(
             ctx,
             "/opt/app",
-            frozen_lockfile=True,
-            ignore_scripts=True,
-            package_import_method="copy",
             unknown_pyinfra_option=True,
         )
     ]
     assert ctx.changed
     assert ctx.reason == "node_modules in /opt/app is not up to date"
-    assert commands == [
-        PnpmProjectInstallCommand(
-            directory="/opt/app",
-            frozen_lockfile=True,
-            ignore_scripts=True,
-            package_import_method="copy",
-        )
-    ]
+    assert commands == [PnpmProjectInstallCommand(directory="/opt/app")]
 
 
-async def test_pnpm_update_skips_empty_and_deprecation_only_outdated_facts():
-    stores = [
-        {},
-        {
-            "/opt/app": {
-                "legacy": (
-                    "1.0.0",
-                    "1.0.0",
-                    "1.0.0",
-                    "dependencies",
-                    True,
-                )
-            }
-        },
-    ]
-    for store in stores:
-        ctx = _ctx(SimulatedHost(name="h", pnpm_outdated=store))
-        assert [command async for command in pnpm.update(ctx, "/opt/app")] == []
-        assert not ctx.changed
-        assert ctx.reason == "packages in /opt/app are up to date"
-
-
-async def test_pnpm_update_yields_only_for_real_version_changes_and_absorbs_kwargs():
+async def test_pnpm_update_absorbs_unknown_kwargs():
     host = SimulatedHost(
         name="h",
         pnpm_outdated={
@@ -951,49 +471,29 @@ async def test_pnpm_update_yields_only_for_real_version_changes_and_absorbs_kwar
     assert commands == [PnpmProjectUpdateCommand(directory="/opt/app")]
 
 
-@pytest.mark.parametrize("flag", ["sudo", "su", "doas"])
-async def test_pnpm_update_operation_forwards_privilege_to_the_fact(flag):
-    host = CannedPrivilegedHost(OUTDATED_OUTPUT)
-    ctx, commands = await _materialize(
-        host, op(pnpm.update, directory="/root/app", **{flag: True})
-    )
-    assert ctx.changed
-    assert ctx.reason == "update 1 outdated package(s)"
-    assert commands == [PnpmProjectUpdateCommand(directory="/root/app")]
-    assert host.privileged == [
-        (
-            f"sh -c {shlex.quote(PnpmOutdated.command('/root/app'))}",
-            {"sudo": flag == "sudo", "su": flag == "su", "doas": flag == "doas"},
+async def test_pnpm_run_absorbs_unknown_kwargs_and_tuple_args():
+    ctx = _ctx(SimulatedHost(name="h"))
+    commands = [
+        command
+        async for command in pnpm.run(
+            ctx,
+            "build",
+            "/opt/app",
+            args=("--mode", "production"),
+            if_present=True,
+            unknown_pyinfra_option=True,
         )
     ]
-
-
-async def test_pnpm_run_is_always_yielded_with_string_and_list_args():
-    for arguments, expected in (
-        (None, ()),
-        ("--watch", ("--watch",)),
-        (["--mode", "production"], ("--mode", "production")),
-        (("--mode", "production"), ("--mode", "production")),
-    ):
-        ctx = _ctx(SimulatedHost(name="h"))
-        commands = [
-            command
-            async for command in pnpm.run(
-                ctx,
-                "build",
-                "/opt/app",
-                args=arguments,
-                if_present=True,
-                unknown_pyinfra_option=True,
-            )
-        ]
-        assert commands == [
-            PnpmRunCommand(
-                script="build", directory="/opt/app", args=expected, if_present=True
-            )
-        ]
-        assert ctx.changed
-        assert ctx.reason == "run script build"
+    assert commands == [
+        PnpmRunCommand(
+            script="build",
+            directory="/opt/app",
+            args=("--mode", "production"),
+            if_present=True,
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "run script build"
 
 
 # --- Operations: SimulatedHost seams and end to end -----------------------------

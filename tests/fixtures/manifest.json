@@ -667,16 +667,20 @@
       "note": "Moved to server.PythonVersion (command selects the interpreter, default python3, returns {major, minor, micro}); fixtures rewritten with command= args. Upstream not_executable (null) and prerelease (rc) cases dropped: reemote parse raises ValueError and the fact harness cannot assert exceptions."
     },
     "pnpm.PnpmModulesUpToDate": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixtures: posixpath-normalized lockfile cmp command (no space before ;, trailing slash normalized), quoted hostile/spaced directories, marker whitespace/extra-line/first-line/empty parses, and elevated sudo/su/doas self-wrapped reads."
+    },
+    "pnpm.PnpmOutdated": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pnpm outdated --format json shell normalizing exit 1 only, JSON-object parse skipping warnings/malformed rows and sorting by name, fail-open [] on empty/unparseable output, quoting and elevated reads."
     },
     "pnpm.PnpmPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream dict facts to sorted unique list[PnpmPackageInfo] from project JSON: dependency groups merged across projects, unsavedDependencies excluded, malformed/preamble handling, fail-open [] outputs, quoting and elevated reads; requires_command dropped."
     },
     "pnpm.PnpmVersion": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixture: pnpm --version joined/stripped output, empty and whitespace cases and multiline join; requires_command dropped."
     },
     "podman.PodmanImages": {
       "status": "disabled",
@@ -1613,16 +1617,20 @@
       "note": "Rewritten JSON->YAML: virtualenv-tool reconciliation over _VirtualenvPython probe plus server.PythonVersion; creates/options, null probe treated as missing, existing/same-python noops, mismatch always recreate, rm -rf removal, quoting and elevation; pyinfra venv/on_mismatch switches dropped (use pip.venv for stdlib; use_stdlib_* moved there; requested_python_not_found dropped: strict server.PythonVersion raises instead of returning null)."
     },
     "pnpm.install": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixtures: PnpmModulesUpToDate-gated project install with frozen/no-frozen/ignore-scripts/package-import-method flags, sh -c wrapped cd && pnpm commands, explicit up-to-date/stale reasons, quoting, spaces and elevated sudo/su/doas."
     },
     "pnpm.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream @ pins to reemote = pins translated to pnpm @ tokens (latest unpinned), global/project add/remove/update into sh -c commands, explicit reasons, dev-without-directory ValueError, latest/pin/range/repeated-remove/duplicate behavior, quoting and elevated sudo/su/doas."
     },
     "pnpm.run": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixtures: stateless sh -c wrapped cd && pnpm run command with --if-present before script, quoted script/dir/args, explicit run script reason, spacing and elevated sudo/su/doas."
+    },
+    "pnpm.update": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PnpmOutdated-gated project update --latest yielding only when current != latest (deprecation-only rows ignored), explicit up-to-date/outdated reasons, quoted/spaced directories and elevated sudo/su/doas."
     },
     "postgresql.database": {
       "status": "disabled",

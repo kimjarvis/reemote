@@ -1,0 +1,10 @@
+args:
+- /opt/app
+kwargs:
+  _doas: true
+facts:
+  pnpm.PnpmModulesUpToDate directory=/opt/app, doas=True, su=False, sudo=False: false
+commands:
+- doas -n sh -c 'cd /opt/app && pnpm install'
+reason: node_modules in /opt/app is not up to date
+elevated: true

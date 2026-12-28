@@ -1,0 +1,6 @@
+args:
+- /opt/app
+facts:
+  pnpm.PnpmOutdated directory=/opt/app, doas=False, su=False, sudo=False: []
+commands: []
+reason: packages in /opt/app are up to date

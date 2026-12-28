@@ -1,0 +1,12 @@
+args:
+- - typescript
+  - typescript=5.7.2
+kwargs:
+  present: false
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: typescript
+    version: 5.7.2
+commands:
+- pnpm --global remove typescript typescript
+reason: remove 2 package(s)

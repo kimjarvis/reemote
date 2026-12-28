@@ -1,0 +1,11 @@
+args:
+- - react=19.0.0
+kwargs:
+  latest: true
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: react
+    version: 18.2.0
+commands:
+- pnpm --global add react@19.0.0
+reason: install 1 package(s)

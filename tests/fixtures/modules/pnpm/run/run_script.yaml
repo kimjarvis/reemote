@@ -1,5 +1,6 @@
 args:
-  - build
-  - /opt/app
+- build
+- /opt/app
 commands:
-  - cd /opt/app && pnpm run build
+- sh -c 'cd /opt/app && pnpm run build'
+reason: run script build

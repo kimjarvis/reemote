@@ -1,9 +1,9 @@
 args:
-  - /opt/app
+- /opt/app
 kwargs:
   frozen_lockfile: true
 facts:
-  pnpm.PnpmModulesUpToDate:
-    directory=/opt/app: false
+  pnpm.PnpmModulesUpToDate directory=/opt/app, doas=False, su=False, sudo=False: false
 commands:
-  - cd /opt/app && pnpm install --frozen-lockfile
+- sh -c 'cd /opt/app && pnpm install --frozen-lockfile'
+reason: node_modules in /opt/app is not up to date

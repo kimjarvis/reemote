@@ -1,0 +1,11 @@
+args:
+- - typescript=5.3.3
+kwargs:
+  _sudo: true
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=True:
+  - name: typescript
+    version: 5.3.3
+commands: []
+reason: packages already in requested state
+elevated: true

@@ -1,9 +1,13 @@
 args:
-  - ["typescript@5.4.5", "cowsay", "@types/node@22.10.2"]
+- - typescript=5.4.5
+  - cowsay
+  - '@types/node=22.10.2'
 facts:
-  pnpm.PnpmPackages:
-    directory=None:
-      typescript: ["5.0.0"]
-      "@types/node": ["22.10.2"]
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: '@types/node'
+    version: 22.10.2
+  - name: typescript
+    version: 5.0.0
 commands:
-  - pnpm --global add typescript@5.4.5 cowsay
+- pnpm --global add typescript@5.4.5 cowsay
+reason: install 2 package(s)

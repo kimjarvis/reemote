@@ -1,9 +1,9 @@
 args:
-  - /opt/app
+- /opt/app
 kwargs:
   package_import_method: hardlink
 facts:
-  pnpm.PnpmModulesUpToDate:
-    directory=/opt/app: false
+  pnpm.PnpmModulesUpToDate directory=/opt/app, doas=False, su=False, sudo=False: false
 commands:
-  - cd /opt/app && pnpm install --package-import-method hardlink
+- sh -c 'cd /opt/app && pnpm install --package-import-method hardlink'
+reason: node_modules in /opt/app is not up to date

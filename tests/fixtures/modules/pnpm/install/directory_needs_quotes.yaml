@@ -1,7 +1,7 @@
 args:
-  - "/app dir; rm -rf /"
+- /app dir; rm -rf /
 facts:
-  pnpm.PnpmModulesUpToDate:
-    "directory=/app dir; rm -rf /": false
+  pnpm.PnpmModulesUpToDate directory=/app dir; rm -rf /, doas=False, su=False, sudo=False: false
 commands:
-  - "cd '/app dir; rm -rf /' && pnpm install"
+- sh -c 'cd '"'"'/app dir; rm -rf /'"'"' && pnpm install'
+reason: node_modules in /app dir; rm -rf / is not up to date

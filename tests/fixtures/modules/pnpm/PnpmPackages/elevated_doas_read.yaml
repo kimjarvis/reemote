@@ -1,0 +1,17 @@
+arg:
+  directory: /opt/app
+  doas: true
+command: doas -n sh -c '! test -d /opt/app || (cd /opt/app && pnpm list --depth=0 --json)'
+output: |-
+  [
+    {
+      "dependencies": {
+        "lodash": {
+          "version": "4.17.21"
+        }
+      }
+    }
+  ]
+fact:
+- name: lodash
+  version: 4.17.21

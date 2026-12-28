@@ -1,0 +1,10 @@
+args:
+- - typescript=5.4.5
+kwargs:
+  directory: /app dir; rm -rf /
+  dev: true
+facts:
+  pnpm.PnpmPackages directory=/app dir; rm -rf /, doas=False, su=False, sudo=False: []
+commands:
+- sh -c 'cd '"'"'/app dir; rm -rf /'"'"' && pnpm add --save-dev typescript@5.4.5'
+reason: install 1 package(s)

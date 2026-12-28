@@ -1,0 +1,10 @@
+args:
+- - react=18.2.0
+kwargs:
+  latest: true
+facts:
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: react
+    version: 18.2.0
+commands: []
+reason: packages already in requested state

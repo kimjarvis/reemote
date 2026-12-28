@@ -1,8 +1,7 @@
 arg:
   directory: /opt/app
-command: "! test -d /opt/app || (cd /opt/app && pnpm list --depth=0 --json)"
-requires_command: pnpm
-output: |
+command: '! test -d /opt/app || (cd /opt/app && pnpm list --depth=0 --json)'
+output: |-
   [
     {
       "name": "app",
@@ -26,4 +25,5 @@ output: |
     }
   ]
 fact:
-  shared: ["link:../shared"]
+- name: shared
+  version: link:../shared

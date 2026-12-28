@@ -1,0 +1,36 @@
+arg:
+  directory: /srv/app
+command: cd /srv/app && { pnpm outdated --format json; status=$?; if [ "$status" -eq 1 ]; then exit 0; fi; exit "$status"; }
+output: |-
+  WARN reporter warning before the JSON document
+  {
+    "typescript": {
+      "current": "5.3.3",
+      "wanted": "5.7.2",
+      "latest": "5.8.3",
+      "dependencyType": "devDependencies",
+      "isDeprecated": false
+    },
+    "@scope/name": {
+      "current": "1.1.0-beta.4",
+      "wanted": "1.1.0-beta.4",
+      "latest": "1.1.0-beta.4",
+      "dependencyType": "optionalDependencies",
+      "isDeprecated": true
+    },
+    "invalid": "not-a-record"
+  }
+  reporter finished
+fact:
+- name: '@scope/name'
+  current: 1.1.0-beta.4
+  wanted: 1.1.0-beta.4
+  latest: 1.1.0-beta.4
+  dependency_type: optionalDependencies
+  is_deprecated: true
+- name: typescript
+  current: 5.3.3
+  wanted: 5.7.2
+  latest: 5.8.3
+  dependency_type: devDependencies
+  is_deprecated: false

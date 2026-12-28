@@ -1,7 +1,10 @@
 args:
-  - "build; rm -rf /"
-  - "/app dir; rm -rf /"
+- build; rm -rf /
+- /app dir; rm -rf /
 kwargs:
-  args: ["--out", "/tmp/dist dir; reboot"]
+  args:
+  - --out
+  - /tmp/dist dir; reboot
 commands:
-  - "cd '/app dir; rm -rf /' && pnpm run 'build; rm -rf /' --out '/tmp/dist dir; reboot'"
+- sh -c 'cd '"'"'/app dir; rm -rf /'"'"' && pnpm run '"'"'build; rm -rf /'"'"' --out '"'"'/tmp/dist dir; reboot'"'"''
+reason: run script build; rm -rf /

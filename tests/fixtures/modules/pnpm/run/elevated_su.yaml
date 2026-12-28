@@ -1,0 +1,9 @@
+args:
+- build
+- /opt/app
+kwargs:
+  _su: true
+commands:
+- su -c 'sh -c '"'"'cd /opt/app && pnpm run build'"'"''
+reason: run script build
+elevated: true

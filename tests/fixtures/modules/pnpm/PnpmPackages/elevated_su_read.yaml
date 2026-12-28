@@ -1,0 +1,17 @@
+arg:
+  directory: /opt/app
+  su: true
+command: su -c 'sh -c '"'"'! test -d /opt/app || (cd /opt/app && pnpm list --depth=0 --json)'"'"''
+output: |-
+  [
+    {
+      "dependencies": {
+        "react": {
+          "version": "18.2.0"
+        }
+      }
+    }
+  ]
+fact:
+- name: react
+  version: 18.2.0

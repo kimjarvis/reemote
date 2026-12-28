@@ -1,6 +1,5 @@
 command: pnpm --global list --depth=0 --json
-requires_command: pnpm
-output: |
+output: |-
   [
     {
       "path": "/root/.local/share/pnpm/global/5",
@@ -20,5 +19,7 @@ output: |
     }
   ]
 fact:
-  "@types/node": ["22.10.2"]
-  typescript: ["5.7.2"]
+- name: '@types/node'
+  version: 22.10.2
+- name: typescript
+  version: 5.7.2

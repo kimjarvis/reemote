@@ -1,8 +1,10 @@
 args:
-  - ["@babel/core", "@types/node"]
+- - '@babel/core'
+  - '@types/node'
 facts:
-  pnpm.PnpmPackages:
-    directory=None:
-      "@types/node": ["22.10.2"]
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: '@types/node'
+    version: 22.10.2
 commands:
-  - pnpm --global add @babel/core
+- pnpm --global add @babel/core
+reason: install 1 package(s)

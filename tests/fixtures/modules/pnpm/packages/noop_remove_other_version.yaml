@@ -1,10 +1,10 @@
 args:
-  - ["typescript@5.7.2"]
+- - typescript=5.7.2
 kwargs:
   present: false
 facts:
-  pnpm.PnpmPackages:
-    directory=None:
-      typescript: ["5.0.0"]
+  pnpm.PnpmPackages directory=None, doas=False, su=False, sudo=False:
+  - name: typescript
+    version: 5.0.0
 commands: []
-noop_description: "package typescript is not installed"
+reason: packages already in requested state

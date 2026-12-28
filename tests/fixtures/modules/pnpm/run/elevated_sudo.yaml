@@ -1,0 +1,9 @@
+args:
+- build
+- /opt/app
+kwargs:
+  _sudo: true
+commands:
+- sudo sh -c 'cd /opt/app && pnpm run build'
+reason: run script build
+elevated: true
