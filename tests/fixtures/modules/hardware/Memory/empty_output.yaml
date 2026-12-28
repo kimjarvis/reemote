@@ -1,0 +1,3 @@
+command: LANG=C vmstat -s
+output: []
+fact: null

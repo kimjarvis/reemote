@@ -1,0 +1,11 @@
+command: df
+output:
+- /dev/sda1 500 100 400 36% /
+- /dev/sda1 500 200 300 40% /
+fact:
+  /dev/sda1:
+    blocks: '500'
+    used: '200'
+    available: '300'
+    used_percent: '40'
+    mount: /

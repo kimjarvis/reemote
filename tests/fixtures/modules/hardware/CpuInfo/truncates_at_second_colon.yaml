@@ -1,0 +1,5 @@
+command: LANG=C lscpu
+output:
+- 'Key: first: second'
+fact:
+  Key: first

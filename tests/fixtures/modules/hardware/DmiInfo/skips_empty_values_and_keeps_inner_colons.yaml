@@ -1,0 +1,7 @@
+command: grep -H '' /sys/class/dmi/id/* 2> /dev/null || true
+output:
+- '/sys/class/dmi/id/product_sku:'
+- /sys/class/dmi/id/bios_version:2.12.2:beta
+- '/sys/class/dmi/id/board_name:   '
+fact:
+  bios_version: 2.12.2:beta

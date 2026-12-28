@@ -1,0 +1,7 @@
+command: cat /proc/diskstats
+output:
+- ''
+- 8 0 sda 1 2 3
+- 8 0 sdb 1 2 3 4 5 6 7 8 0 1 nope
+- not a diskstats row at all
+fact: {}

@@ -1,0 +1,18 @@
+command: df
+output:
+- none 500 100 400 36% /dev/shm
+- tmpfs 100 0 100 0% /run
+- /dev/sda2 200 200 0 100% /boot
+fact:
+  tmpfs:
+    blocks: '100'
+    used: '0'
+    available: '100'
+    used_percent: '0'
+    mount: /run
+  /dev/sda2:
+    blocks: '200'
+    used: '200'
+    available: '0'
+    used_percent: '100'
+    mount: /boot

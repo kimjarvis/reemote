@@ -1,0 +1,35 @@
+command: cat /proc/diskstats
+output:
+- '   8       0 sda 12345 678 901234 5678 23456 7890 1234567 8901 0 12345 14567'
+- ' 259       0 nvme0n1 100 10 2000 30 400 50 4000 60 0 70 90 1 2 300 4 5 6'
+fact:
+  sda:
+    reads_completed: 12345
+    reads_merged: 678
+    sectors_read: 901234
+    ms_reading: 5678
+    writes_completed: 23456
+    writes_merged: 7890
+    sectors_written: 1234567
+    ms_writing: 8901
+    ios_in_progress: 0
+    ms_doing_io: 12345
+    weighted_ms_doing_io: 14567
+  nvme0n1:
+    reads_completed: 100
+    reads_merged: 10
+    sectors_read: 2000
+    ms_reading: 30
+    writes_completed: 400
+    writes_merged: 50
+    sectors_written: 4000
+    ms_writing: 60
+    ios_in_progress: 0
+    ms_doing_io: 70
+    weighted_ms_doing_io: 90
+    discards_completed: 1
+    discards_merged: 2
+    sectors_discarded: 300
+    ms_discarding: 4
+    flush_requests: 5
+    ms_flushing: 6

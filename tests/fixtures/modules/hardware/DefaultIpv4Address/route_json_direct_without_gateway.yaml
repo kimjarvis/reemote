@@ -1,0 +1,13 @@
+command: ip -j route show default 2> /dev/null || ip route show default 2> /dev/null || route -n 2> /dev/null || true
+output:
+- '[{"dst": "default", "dev": "eth0"}]'
+shell_results:
+  ip -j addr show 2> /dev/null || ip addr show 2> /dev/null || ifconfig -a:
+    exit_status: 0
+    stdout:
+    - '[{"ifname": "eth0", "operstate": "UP", "addr_info": [{"family": "inet", "local": "10.0.0.2", "prefixlen": 16}]}]'
+fact:
+  address: 10.0.0.2
+  mask_bits: 16
+  interface: eth0
+  gateway: null

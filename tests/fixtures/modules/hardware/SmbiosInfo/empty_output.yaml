@@ -1,0 +1,3 @@
+command: dmidecode -q 2> /dev/null || sudo -n dmidecode -q 2> /dev/null || true
+output: []
+fact: {}

@@ -1,0 +1,25 @@
+command: grep -H '' /sys/class/dmi/id/* 2> /dev/null || true
+output:
+- /sys/class/dmi/id/bios_date:07/09/2021
+- /sys/class/dmi/id/bios_vendor:Dell Inc.
+- /sys/class/dmi/id/bios_version:2.12.2
+- /sys/class/dmi/id/board_name:08HT8T
+- /sys/class/dmi/id/board_vendor:Dell Inc.
+- /sys/class/dmi/id/chassis_type:23
+- /sys/class/dmi/id/chassis_vendor:Dell Inc.
+- /sys/class/dmi/id/product_family:PowerEdge
+- /sys/class/dmi/id/product_name:PowerEdge R640
+- /sys/class/dmi/id/product_serial:7XYZ123
+- /sys/class/dmi/id/sys_vendor:Dell Inc.
+fact:
+  bios_date: 07/09/2021
+  bios_vendor: Dell Inc.
+  bios_version: 2.12.2
+  board_name: 08HT8T
+  board_vendor: Dell Inc.
+  chassis_type: '23'
+  chassis_vendor: Dell Inc.
+  product_family: PowerEdge
+  product_name: PowerEdge R640
+  product_serial: 7XYZ123
+  sys_vendor: Dell Inc.

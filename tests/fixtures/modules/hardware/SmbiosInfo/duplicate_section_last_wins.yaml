@@ -1,0 +1,12 @@
+command: dmidecode -q 2> /dev/null || sudo -n dmidecode -q 2> /dev/null || true
+output:
+- Memory Device
+- "\tSize: 16 GB"
+- "\tLocator: DIMM A1"
+- Memory Device
+- "\tSize: 32 GB"
+- "\tLocator: DIMM B1"
+fact:
+  Memory Device:
+    Size: 32 GB
+    Locator: DIMM B1

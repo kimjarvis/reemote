@@ -1,0 +1,6 @@
+command: swapon --show
+output:
+- ''
+- '   '
+- NAME TYPE SIZE USED PRIO
+fact: false

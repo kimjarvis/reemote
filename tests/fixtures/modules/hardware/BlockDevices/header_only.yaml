@@ -1,0 +1,4 @@
+command: df
+output:
+- Filesystem     1K-blocks  Used Available Use% Mounted on
+fact: {}

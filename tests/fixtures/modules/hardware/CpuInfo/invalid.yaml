@@ -1,0 +1,3 @@
+command: LANG=C lscpu
+output: null
+fact: null

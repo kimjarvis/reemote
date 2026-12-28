@@ -1,0 +1,14 @@
+command: ip -j route show default 2> /dev/null || ip route show default 2> /dev/null || route -n 2> /dev/null || true
+output:
+- default via 10.0.0.1 dev wlan0 proto dhcp src 10.0.0.5 metric 600
+shell_results:
+  ip -j addr show 2> /dev/null || ip addr show 2> /dev/null || ifconfig -a:
+    exit_status: 0
+    stdout:
+    - '4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP'
+    - '    inet 10.0.0.5/24 brd 10.0.0.255 scope global dynamic noprefixroute wlan0'
+fact:
+  address: 10.0.0.5
+  mask_bits: 24
+  interface: wlan0
+  gateway: 10.0.0.1

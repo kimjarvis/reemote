@@ -1,0 +1,4 @@
+command: ip -j route show default 2> /dev/null || ip route show default 2> /dev/null || route -n 2> /dev/null || true
+output:
+- '{"dst": "default", "dev": "eth0"}'
+fact: null

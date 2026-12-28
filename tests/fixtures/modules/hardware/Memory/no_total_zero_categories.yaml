@@ -1,0 +1,5 @@
+command: LANG=C vmstat -s
+output:
+- 0 pages active
+- 0 pages free
+fact: null

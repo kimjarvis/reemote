@@ -427,40 +427,66 @@
       "note": "Reemote-native fact parsing '[GNUPG:]' status lines into GpgVerification; fixtures cover attached/detached quoting, precedence (GOODSIG>BADSIG>NO_PUBKEY>ERRSIG) and error fallback."
     },
     "hardware.BlockDevices": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: df rows parsed into BlockDevice dicts; added documented example, header/unmatched/none row skips, duplicate last-wins and empty/header-only cases."
     },
     "hardware.CpuInfo": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: lscpu key/value rows with flag-key token lists; added flag-case, colon-less skip, second-colon truncation and empty/whitespace cases; requires_command dropped (no command-existence gate in reemote)."
     },
     "hardware.Cpus": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: getconf first-line integer parse; added later-line ignore, whitespace tolerance and non-integer/empty null cases."
+    },
+    "hardware.DefaultIpv4Address": {
+      "status": "enabled",
+      "note": "Reemote-native fact pairing the default route (ip JSON/text or route -n) with NetworkDevices; fixtures seed both shells via shell_results and cover gateway-less, missing-address and no-route None cases."
+    },
+    "hardware.DiskStats": {
+      "status": "enabled",
+      "note": "Reemote-native /proc/diskstats parser; fixtures cover classic/discard/flush counter groups, extra columns, short/non-integer row skips and duplicate last-wins."
+    },
+    "hardware.DmiInfo": {
+      "status": "enabled",
+      "note": "Reemote-native sysfs /sys/class/dmi/id grep parser; fixtures cover uevent/modalias/foreign skips, empty values, inner colons and empty output."
     },
     "hardware.Ipv4Addresses": {
-      "status": "disabled",
-      "reason": "reemote.modules.hardware has no fact class Ipv4Addresses"
+      "status": "alias",
+      "target": "hardware.Ipv4Addrs",
+      "note": "Aliased to Ipv4Addrs: reemote projects interfaces to address lists (dict[str, list[str]]) instead of pyinfra's single primary string; fact reshaped."
     },
     "hardware.Ipv4Addrs": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: JSON and text ip/ifconfig parsing into address lists; added JSON projection, alias ordering, malformed/unusable skips, duplicate sections and tokenless rows."
     },
     "hardware.Ipv6Addresses": {
-      "status": "disabled",
-      "reason": "reemote.modules.hardware has no fact class Ipv6Addresses"
+      "status": "alias",
+      "target": "hardware.Ipv6Addrs",
+      "note": "Aliased to Ipv6Addrs: reemote projects interfaces to address lists (dict[str, list[str]]) instead of pyinfra's single primary string; fact reshaped."
     },
     "hardware.Ipv6Addrs": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: JSON and text ip/ifconfig parsing into address lists; added JSON projection, alias ordering, malformed/unusable skips, duplicate sections and tokenless rows."
+    },
+    "hardware.LsBlk": {
+      "status": "enabled",
+      "note": "Reemote-native lsblk -J -b tree parser; fixtures cover nested children, int sizes, null mountpoints, non-dict node skips and unusable documents."
     },
     "hardware.Memory": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: vmstat -s total-memory/BSD page calculators; added K total memory preference, non-numeric/no-space row skips and no-total/empty null cases; requires_command dropped."
     },
     "hardware.NetworkDevices": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: ip JSON/text and ifconfig parsing including mask normalization and state heuristic; added duplicate sections, tokenless rows and non-dict JSON skips."
+    },
+    "hardware.SmbiosInfo": {
+      "status": "enabled",
+      "note": "Reemote-native dmidecode -q parser; fixtures cover characteristic lists, duplicate section last-wins, blank/colonless/orphan skips, empty values and inner colons."
+    },
+    "hardware.SwapEnabled": {
+      "status": "enabled",
+      "note": "Reemote-native swapon --show parser; fixtures cover active listings, empty/header-only false and blank/header skips."
     },
     "iptables.Ip6tablesChains": {
       "status": "disabled",

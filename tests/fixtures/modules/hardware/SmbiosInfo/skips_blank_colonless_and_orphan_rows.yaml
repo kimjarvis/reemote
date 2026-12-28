@@ -1,0 +1,12 @@
+command: dmidecode -q 2> /dev/null || sudo -n dmidecode -q 2> /dev/null || true
+output:
+- ''
+- "\tOrphan Field: before any section"
+- System Boot Information
+- "\t\torphan item"
+- "\tNot a key value row"
+- "\tStatus: No errors detected"
+- '   '
+fact:
+  System Boot Information:
+    Status: No errors detected

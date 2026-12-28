@@ -1,0 +1,9 @@
+command: grep -H '' /sys/class/dmi/id/* 2> /dev/null || true
+output:
+- /sys/class/dmi/id/uevent:MODALIAS=dmi:bvnDellInc.:bvr2.12.2
+- /sys/class/dmi/id/modalias:dmi:bvnDellInc.:bvr2.12.2
+- /sys/firmware/dmi/tables/DMI:binary
+- 'grep: /sys/class/dmi/id/power: Is a directory'
+- /sys/class/dmi/id/sys_vendor:Dell Inc.
+fact:
+  sys_vendor: Dell Inc.

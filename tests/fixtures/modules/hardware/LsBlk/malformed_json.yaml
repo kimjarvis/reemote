@@ -1,0 +1,5 @@
+command: lsblk -J -b -o NAME,TYPE,SIZE,MOUNTPOINT
+output:
+- '{'
+- '}'
+fact: []

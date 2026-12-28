@@ -1,0 +1,3 @@
+command: swapon --show
+output: []
+fact: false

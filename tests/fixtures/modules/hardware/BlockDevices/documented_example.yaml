@@ -1,0 +1,10 @@
+command: df
+output:
+- /dev/sda1 40325900 836392 39489508 3% /
+fact:
+  /dev/sda1:
+    blocks: '40325900'
+    used: '836392'
+    available: '39489508'
+    used_percent: '3'
+    mount: /

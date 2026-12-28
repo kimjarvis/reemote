@@ -1,0 +1,5 @@
+command: swapon --show
+output:
+- NAME      TYPE SIZE USED PRIO
+- /swapfile file 1.9G   0B   -2
+fact: true

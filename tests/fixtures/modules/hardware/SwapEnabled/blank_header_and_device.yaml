@@ -1,0 +1,6 @@
+command: swapon --show
+output:
+- ''
+- NAME TYPE SIZE USED PRIO
+- /dev/sda2 partition 2G 0B -1
+fact: true

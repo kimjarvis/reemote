@@ -1,0 +1,41 @@
+command: dmidecode -q 2> /dev/null || sudo -n dmidecode -q 2> /dev/null || true
+output:
+- BIOS Information
+- "\tVendor: Dell Inc."
+- "\tVersion: 2.12.2"
+- "\tRelease Date: 07/09/2021"
+- "\tCharacteristics:"
+- "\t\tPCI is supported"
+- "\t\tBIOS is upgradeable"
+- "\tBIOS Revision: 2.12"
+- ''
+- System Information
+- "\tManufacturer: Dell Inc."
+- "\tProduct Name: PowerEdge R640"
+- "\tSerial Number: 7XYZ123"
+- "\tUUID: 4c4c4544-0058-5910-805a-b7c04f313233"
+- "\tWake-up Type: Power Switch"
+- ''
+- Chassis Information
+- "\tManufacturer: Dell Inc."
+- "\tType: Rack Mount Chassis"
+- "\tLock: Present"
+fact:
+  BIOS Information:
+    Vendor: Dell Inc.
+    Version: 2.12.2
+    Release Date: 07/09/2021
+    Characteristics:
+    - PCI is supported
+    - BIOS is upgradeable
+    BIOS Revision: '2.12'
+  System Information:
+    Manufacturer: Dell Inc.
+    Product Name: PowerEdge R640
+    Serial Number: 7XYZ123
+    UUID: 4c4c4544-0058-5910-805a-b7c04f313233
+    Wake-up Type: Power Switch
+  Chassis Information:
+    Manufacturer: Dell Inc.
+    Type: Rack Mount Chassis
+    Lock: Present

@@ -1,0 +1,4 @@
+command: LANG=C vmstat -s
+output:
+- some unrelated row
+fact: null

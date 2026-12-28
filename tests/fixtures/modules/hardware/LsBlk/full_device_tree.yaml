@@ -1,0 +1,63 @@
+command: lsblk -J -b -o NAME,TYPE,SIZE,MOUNTPOINT
+output:
+- '{'
+- '   "blockdevices": ['
+- '      {'
+- '         "name": "sda",'
+- '         "type": "disk",'
+- '         "size": 21474836480,'
+- '         "mountpoint": null,'
+- '         "children": ['
+- '            {'
+- '               "name": "sda1",'
+- '               "type": "part",'
+- '               "size": 1073741824,'
+- '               "mountpoint": "/boot"'
+- '            },'
+- '            {'
+- '               "name": "sda2",'
+- '               "type": "part",'
+- '               "size": 20400037888,'
+- '               "mountpoint": null,'
+- '               "children": ['
+- '                  {'
+- '                     "name": "vg0-root",'
+- '                     "type": "lvm",'
+- '                     "size": 16106127360,'
+- '                     "mountpoint": "/"'
+- '                  }'
+- '               ]'
+- '            }'
+- '         ]'
+- '      },'
+- '      {'
+- '         "name": "sdb",'
+- '         "type": "disk",'
+- '         "size": 10737418240,'
+- '         "mountpoint": null'
+- '      }'
+- '   ]'
+- '}'
+fact:
+- name: sda
+  type: disk
+  size: 21474836480
+  mountpoint: null
+  children:
+  - name: sda1
+    type: part
+    size: 1073741824
+    mountpoint: /boot
+  - name: sda2
+    type: part
+    size: 20400037888
+    mountpoint: null
+    children:
+    - name: vg0-root
+      type: lvm
+      size: 16106127360
+      mountpoint: /
+- name: sdb
+  type: disk
+  size: 10737418240
+  mountpoint: null

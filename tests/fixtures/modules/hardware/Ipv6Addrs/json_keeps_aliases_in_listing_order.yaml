@@ -1,0 +1,16 @@
+command: ip -j addr show 2> /dev/null || ip addr show 2> /dev/null || ifconfig -a
+output:
+- '['
+- '  {'
+- '    "ifname": "eth0",'
+- '    "addr_info": ['
+- '      {"family": "inet", "local": "166.22.203.66", "prefixlen": 20},'
+- '      {"family": "inet6", "local": "fe80::c4c5:60ff:fecd:73f1"},'
+- '      {"family": "inet6", "local": "fe80::c4c5:60ff:fecd:abc"}'
+- '    ]'
+- '  }'
+- ']'
+fact:
+  eth0:
+  - fe80::c4c5:60ff:fecd:73f1
+  - fe80::c4c5:60ff:fecd:abc

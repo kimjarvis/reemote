@@ -1,0 +1,15 @@
+command: LANG=C lscpu
+output:
+- 'Flags: fpu vme de'
+- 'CPU flags: a b c'
+- 'Model name: Intel(R) Atom(TM)'
+fact:
+  Flags:
+  - fpu
+  - vme
+  - de
+  CPU flags:
+  - a
+  - b
+  - c
+  Model name: Intel(R) Atom(TM)

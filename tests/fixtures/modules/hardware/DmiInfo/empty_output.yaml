@@ -1,0 +1,3 @@
+command: grep -H '' /sys/class/dmi/id/* 2> /dev/null || true
+output: []
+fact: {}

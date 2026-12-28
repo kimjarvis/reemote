@@ -1,0 +1,11 @@
+command: dmidecode -q 2> /dev/null || sudo -n dmidecode -q 2> /dev/null || true
+output:
+- OEM Strings
+- "\tString 1:"
+- "\tString 2: Dell System"
+- "\tString 3: 5[0003:0002]"
+fact:
+  OEM Strings:
+    String 1: ''
+    String 2: Dell System
+    String 3: 5[0003:0002]

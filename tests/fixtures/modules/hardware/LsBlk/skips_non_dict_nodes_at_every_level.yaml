@@ -1,0 +1,8 @@
+command: lsblk -J -b -o NAME,TYPE,SIZE,MOUNTPOINT
+output:
+- '{"blockdevices": [7, {"name": "sda", "children": [5, {"name": "sda1"}]}, {"name": "sdb", "children": "nope"}]}'
+fact:
+- name: sda
+  children:
+  - name: sda1
+- name: sdb

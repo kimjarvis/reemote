@@ -1,0 +1,9 @@
+command: ip -j addr show 2> /dev/null || ip addr show 2> /dev/null || ifconfig -a
+output:
+- 'en0: flags=8863<UP,BROADCAST,RUNNING> mtu 1500'
+- inet 10.0.0.1 broadcast 10.0.0.255
+- inet6 fe80::1 scope link
+fact:
+  en0:
+    mtu: 1500
+    state: UP

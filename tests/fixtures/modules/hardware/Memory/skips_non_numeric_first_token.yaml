@@ -1,0 +1,4 @@
+command: LANG=C vmstat -s
+output:
+- cache hits (68% pos + 2% neg) system 0% per-directory
+fact: null

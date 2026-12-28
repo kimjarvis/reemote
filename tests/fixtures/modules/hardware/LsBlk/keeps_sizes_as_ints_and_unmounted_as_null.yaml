@@ -1,0 +1,8 @@
+command: lsblk -J -b -o NAME,TYPE,SIZE,MOUNTPOINT
+output:
+- '{"blockdevices": [{"name": "sdb", "type": "disk", "size": 512, "mountpoint": null}]}'
+fact:
+- name: sdb
+  type: disk
+  size: 512
+  mountpoint: null

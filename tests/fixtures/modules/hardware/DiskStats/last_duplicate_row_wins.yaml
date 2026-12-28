@@ -1,0 +1,17 @@
+command: cat /proc/diskstats
+output:
+- '   8       0 sda 1 0 10 1 2 0 20 2 0 3 3'
+- '   8       0 sda 5 0 50 5 6 0 60 6 0 7 7'
+fact:
+  sda:
+    reads_completed: 5
+    reads_merged: 0
+    sectors_read: 50
+    ms_reading: 5
+    writes_completed: 6
+    writes_merged: 0
+    sectors_written: 60
+    ms_writing: 6
+    ios_in_progress: 0
+    ms_doing_io: 7
+    weighted_ms_doing_io: 7

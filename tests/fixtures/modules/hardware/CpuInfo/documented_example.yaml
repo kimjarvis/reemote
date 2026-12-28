@@ -1,0 +1,19 @@
+command: LANG=C lscpu
+output:
+- 'Architecture:                    x86_64'
+- 'CPU(s):                          4'
+- 'Vendor ID:                       GenuineIntel'
+- 'Model name:                      Intel(R) Atom(TM) CPU N2800   @ 1.86GHz'
+- 'Flags:                           fpu vme de pse tsc msr'
+fact:
+  Architecture: x86_64
+  CPU(s): '4'
+  Vendor ID: GenuineIntel
+  Model name: Intel(R) Atom(TM) CPU N2800   @ 1.86GHz
+  Flags:
+  - fpu
+  - vme
+  - de
+  - pse
+  - tsc
+  - msr

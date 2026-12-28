@@ -1,0 +1,6 @@
+command: ip -j addr show 2> /dev/null || ip addr show 2> /dev/null || ifconfig -a
+output:
+- '[{"ifname": "eth0", "addr_info": [5, {"family": "inet", "local": "10.0.0.1"}]}, 7]'
+fact:
+  eth0:
+  - 10.0.0.1

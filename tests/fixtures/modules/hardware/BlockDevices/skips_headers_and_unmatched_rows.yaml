@@ -1,0 +1,7 @@
+command: df
+output:
+- Filesystem     1K-blocks  Used Available Use% Mounted on
+- ''
+- files.example.com:/export 100 20 80 20% /mnt/nfs
+- not a df row
+fact: {}

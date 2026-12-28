@@ -1,0 +1,17 @@
+command: ip -j route show default 2> /dev/null || ip route show default 2> /dev/null || route -n 2> /dev/null || true
+output:
+- Kernel IP routing table
+- Destination     Gateway         Genmask         Flags Metric Ref    Use Iface
+- 0.0.0.0         172.17.0.1      0.0.0.0         UG    0      0        0 eth0
+- 172.17.0.0      0.0.0.0         255.255.0.0     U     0      0        0 eth0
+shell_results:
+  ip -j addr show 2> /dev/null || ip addr show 2> /dev/null || ifconfig -a:
+    exit_status: 0
+    stdout:
+    - 'eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500'
+    - '        inet 172.17.0.10  netmask 255.255.0.0  broadcast 172.17.255.255'
+fact:
+  address: 172.17.0.10
+  mask_bits: 16
+  interface: eth0
+  gateway: 172.17.0.1
