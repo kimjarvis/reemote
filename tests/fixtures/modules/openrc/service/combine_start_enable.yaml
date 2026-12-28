@@ -1,0 +1,15 @@
+args:
+- nginx
+kwargs:
+  enabled: true
+facts:
+  openrc.OpenrcServices:
+    runlevel=default:
+      nginx: stopped
+  openrc.OpenrcEnabled:
+    runlevel=default:
+      nginx: false
+commands:
+- rc-service nginx start
+- rc-update add nginx default
+reason: service nginx is not running, will start; service nginx is not enabled, will enable

@@ -1,0 +1,12 @@
+args:
+- nginx
+kwargs:
+  _doas: true
+facts:
+  openrc.OpenrcServices:
+    runlevel=default:
+      nginx: stopped
+commands:
+- doas -n rc-service nginx start
+reason: service nginx is not running, will start
+elevated: true

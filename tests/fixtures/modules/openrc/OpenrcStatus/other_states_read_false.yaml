@@ -1,0 +1,12 @@
+command: rc-status default
+output:
+- 'Runlevel: default'
+- '  local                                    [  stopped  ]'
+- '  nginx                                    [  starting  ]'
+- '  postgresql                               [  inactive  ]'
+- '  sshd                                     [  stopping 00:00:01 (1) ]'
+fact:
+  local: false
+  nginx: false
+  postgresql: false
+  sshd: false

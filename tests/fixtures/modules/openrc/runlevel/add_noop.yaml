@@ -1,0 +1,8 @@
+args:
+- cron
+facts:
+  openrc.OpenrcEnabled:
+    runlevel=default:
+      cron: true
+commands: []
+reason: service cron is enabled in default

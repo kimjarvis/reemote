@@ -1,0 +1,6 @@
+kwargs:
+  key: k
+  value: "a\rb"
+exception:
+  name: ValueError
+  message: 'value carries shell-active characters: ''a\rb'''

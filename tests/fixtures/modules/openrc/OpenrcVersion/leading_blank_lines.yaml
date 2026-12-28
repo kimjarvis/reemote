@@ -1,0 +1,6 @@
+command: openrc --version 2>/dev/null || true
+output:
+- ''
+- '   '
+- openrc (OpenRC) 0.54.1
+fact: 0.54.1

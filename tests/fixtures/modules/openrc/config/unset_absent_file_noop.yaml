@@ -1,0 +1,8 @@
+kwargs:
+  key: rc_parallel
+  value: ''
+  present: false
+facts:
+  openrc.OpenrcConfigFile path=/etc/rc.conf: null
+commands: []
+reason: rc_parallel is not set in /etc/rc.conf

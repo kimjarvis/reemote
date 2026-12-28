@@ -1,0 +1,12 @@
+args:
+- async
+kwargs:
+  stacked_to: default
+facts:
+  openrc.OpenrcRunlevels:
+    async: []
+    default:
+    - async
+    - sshd
+commands: []
+reason: runlevel async exists; runlevel async is stacked onto default

@@ -1,0 +1,16 @@
+kwargs:
+  key: rc_parallel
+  value: 'YES'
+facts:
+  openrc.OpenrcConfigFile path=/etc/rc.conf: |2
+      rc_parallel = "NO"
+    #  rc_parallel=NO
+    other="KEEP"
+commands:
+- command_type: OpenrcConfigUploadCommand
+  content: |
+    other="KEEP"
+    rc_parallel="YES"
+  dest: /tmp/reemote-openrc-config-be251685697a0cf5/config
+- sh -c 'mkdir -p /etc && cp /tmp/reemote-openrc-config-be251685697a0cf5/config /etc/rc.conf && chmod 0644 /etc/rc.conf && rm -rf /tmp/reemote-openrc-config-be251685697a0cf5'
+reason: rc_parallel="YES" will be set in /etc/rc.conf

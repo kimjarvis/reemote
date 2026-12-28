@@ -1,0 +1,5 @@
+command: rc-status 'my level; reboot'
+arg:
+- my level; reboot
+output: []
+fact: {}

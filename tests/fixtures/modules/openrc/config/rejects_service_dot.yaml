@@ -1,0 +1,7 @@
+kwargs:
+  key: k
+  value: v
+  service: .
+exception:
+  name: ValueError
+  message: 'not an OpenRC service name: ''.'''

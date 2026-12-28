@@ -1,0 +1,9 @@
+args:
+- nginx
+facts:
+  openrc.OpenrcServices:
+    runlevel=default:
+      nginx: crashed
+commands:
+- rc-service nginx restart
+reason: service nginx is crashed, will restart

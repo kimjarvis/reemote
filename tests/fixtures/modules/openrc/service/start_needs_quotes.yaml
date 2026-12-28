@@ -1,0 +1,9 @@
+args:
+- my service; whoami
+facts:
+  openrc.OpenrcServices:
+    runlevel=default:
+      my service; whoami: stopped
+commands:
+- rc-service 'my service; whoami' start
+reason: service my service; whoami is not running, will start

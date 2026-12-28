@@ -1,0 +1,12 @@
+args:
+- cron
+kwargs:
+  runlevel: boot
+  enabled: false
+facts:
+  openrc.OpenrcEnabled:
+    runlevel=boot:
+      cron: true
+commands:
+- rc-update del cron boot
+reason: service cron is enabled in boot, will remove

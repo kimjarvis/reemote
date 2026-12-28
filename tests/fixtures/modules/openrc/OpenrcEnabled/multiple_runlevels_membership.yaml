@@ -1,0 +1,9 @@
+command: rc-update show -v
+output:
+- '   crond | default boot'
+- '    sshd | boot'
+- '   cgroups |'
+fact:
+  crond: true
+  sshd: false
+  cgroups: false

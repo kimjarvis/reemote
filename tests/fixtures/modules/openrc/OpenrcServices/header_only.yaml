@@ -1,0 +1,4 @@
+command: rc-status default
+output:
+- 'Runlevel: default'
+fact: {}

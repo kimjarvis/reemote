@@ -1,0 +1,13 @@
+kwargs:
+  key: sshd_opts
+  value: '-4'
+  service: sshd
+facts:
+  openrc.OpenrcConfigFile path=/etc/conf.d/sshd: null
+commands:
+- command_type: OpenrcConfigUploadCommand
+  content: |
+    sshd_opts="-4"
+  dest: /tmp/reemote-openrc-config-b5e9975698b4a19a/config
+- sh -c 'mkdir -p /etc/conf.d && cp /tmp/reemote-openrc-config-b5e9975698b4a19a/config /etc/conf.d/sshd && chmod 0644 /etc/conf.d/sshd && rm -rf /tmp/reemote-openrc-config-b5e9975698b4a19a'
+reason: sshd_opts="-4" will be set in /etc/conf.d/sshd

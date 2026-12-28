@@ -1,0 +1,12 @@
+args:
+- cron
+kwargs:
+  _doas: true
+facts:
+  openrc.OpenrcEnabled:
+    runlevel=default:
+      cron: false
+commands:
+- doas -n rc-update add cron default
+reason: service cron is not enabled in default, will add
+elevated: true

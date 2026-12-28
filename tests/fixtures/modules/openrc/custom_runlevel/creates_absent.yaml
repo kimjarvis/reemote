@@ -1,0 +1,8 @@
+args:
+- async
+facts:
+  openrc.OpenrcRunlevels:
+    default: []
+commands:
+- mkdir -p /etc/runlevels/async
+reason: runlevel async does not exist, will create

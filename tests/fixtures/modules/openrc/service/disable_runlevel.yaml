@@ -1,0 +1,15 @@
+args:
+- nftables
+kwargs:
+  runlevel: boot
+  enabled: false
+facts:
+  openrc.OpenrcServices:
+    runlevel=boot:
+      nftables: started
+  openrc.OpenrcEnabled:
+    runlevel=boot:
+      nftables: true
+commands:
+- rc-update del nftables boot
+reason: service nftables is running; service nftables is enabled, will disable

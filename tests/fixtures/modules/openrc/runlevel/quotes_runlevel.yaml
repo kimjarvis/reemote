@@ -1,0 +1,11 @@
+args:
+- nginx
+kwargs:
+  runlevel: my level
+facts:
+  openrc.OpenrcEnabled:
+    runlevel=my level:
+      nginx: false
+commands:
+- rc-update add nginx 'my level'
+reason: service nginx is not enabled in my level, will add

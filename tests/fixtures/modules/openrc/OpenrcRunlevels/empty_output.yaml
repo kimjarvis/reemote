@@ -1,0 +1,3 @@
+command: ls -R /etc/runlevels 2>/dev/null || true
+output: []
+fact: {}

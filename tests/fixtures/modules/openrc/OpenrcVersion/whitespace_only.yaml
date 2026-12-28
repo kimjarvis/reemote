@@ -1,0 +1,5 @@
+command: openrc --version 2>/dev/null || true
+output:
+- ''
+- '  '
+fact: null

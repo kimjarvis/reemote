@@ -1,0 +1,6 @@
+kwargs:
+  key: rc-parallel
+  value: 'YES'
+exception:
+  name: ValueError
+  message: 'not a shell variable name: ''rc-parallel'''

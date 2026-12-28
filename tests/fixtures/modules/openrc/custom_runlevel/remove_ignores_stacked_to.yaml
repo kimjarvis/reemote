@@ -1,0 +1,14 @@
+args:
+- async
+kwargs:
+  present: false
+  stacked_to: boot
+facts:
+  openrc.OpenrcRunlevels:
+    async: []
+    default:
+    - async
+commands:
+- rc-update -s del async default
+- rm -rf /etc/runlevels/async
+reason: runlevel async will be unstacked from default; runlevel async exists, will remove

@@ -1,0 +1,11 @@
+args:
+- cron
+kwargs:
+  enabled: false
+facts:
+  openrc.OpenrcEnabled:
+    runlevel=default:
+      cron: true
+commands:
+- rc-update del cron default
+reason: service cron is enabled in default, will remove

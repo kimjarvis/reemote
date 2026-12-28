@@ -1,0 +1,8 @@
+kwargs:
+  key: rc_parallel
+  value: 'YES'
+facts:
+  openrc.OpenrcConfigFile path=/etc/rc.conf: |
+    rc_parallel="YES"
+commands: []
+reason: rc_parallel="YES" is already set in /etc/rc.conf

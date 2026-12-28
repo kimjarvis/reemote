@@ -1,0 +1,8 @@
+kwargs:
+  key: k
+  value: |-
+    a
+    b
+exception:
+  name: ValueError
+  message: 'value carries shell-active characters: ''a\nb'''

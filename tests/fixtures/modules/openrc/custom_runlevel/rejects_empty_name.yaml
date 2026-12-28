@@ -1,0 +1,5 @@
+args:
+- ''
+exception:
+  name: ValueError
+  message: runlevel name must not be empty

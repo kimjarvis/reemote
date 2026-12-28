@@ -1,0 +1,12 @@
+args:
+- cron
+kwargs:
+  runlevel: boot
+facts:
+  openrc.OpenrcEnabled:
+    runlevel=boot: {}
+    runlevel=default:
+      cron: true
+commands:
+- rc-update add cron boot
+reason: service cron is not enabled in boot, will add

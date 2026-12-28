@@ -1,0 +1,6 @@
+kwargs:
+  key: 1key
+  value: 'YES'
+exception:
+  name: ValueError
+  message: 'not a shell variable name: ''1key'''

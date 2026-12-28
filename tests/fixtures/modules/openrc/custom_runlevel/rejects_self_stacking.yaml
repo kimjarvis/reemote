@@ -1,0 +1,7 @@
+args:
+- async
+kwargs:
+  stacked_to: async
+exception:
+  name: ValueError
+  message: runlevel async cannot be stacked onto itself

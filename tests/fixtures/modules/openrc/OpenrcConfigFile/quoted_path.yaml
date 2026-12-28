@@ -1,0 +1,8 @@
+arg:
+- /etc/my rc.conf
+command: test -e '/etc/my rc.conf' && { printf '#reemote-openrcconfig\n'; cat -- '/etc/my rc.conf'; }
+output: |
+  #reemote-openrcconfig
+  a="1"
+fact: |
+  a="1"

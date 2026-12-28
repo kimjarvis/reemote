@@ -1,0 +1,9 @@
+args:
+- x; reboot
+facts:
+  openrc.OpenrcEnabled:
+    runlevel=default:
+      x; reboot: false
+commands:
+- rc-update add 'x; reboot' default
+reason: service x; reboot is not enabled in default, will add

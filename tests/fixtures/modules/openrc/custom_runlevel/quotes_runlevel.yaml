@@ -1,0 +1,8 @@
+args:
+- my level; reboot
+facts:
+  openrc.OpenrcRunlevels:
+    default: []
+commands:
+- mkdir -p /etc/runlevels/'my level; reboot'
+reason: runlevel my level; reboot does not exist, will create

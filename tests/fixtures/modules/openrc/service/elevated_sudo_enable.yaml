@@ -1,0 +1,16 @@
+args:
+- nginx
+kwargs:
+  _sudo: true
+  enabled: true
+facts:
+  openrc.OpenrcServices:
+    runlevel=default:
+      nginx: started
+  openrc.OpenrcEnabled:
+    runlevel=default:
+      nginx: false
+commands:
+- sudo rc-update add nginx default
+reason: service nginx is running; service nginx is not enabled, will enable
+elevated: true

@@ -1,0 +1,11 @@
+args:
+- nginx
+kwargs:
+  running: false
+facts:
+  openrc.OpenrcServices:
+    runlevel=default:
+      nginx: started
+commands:
+- rc-service nginx stop
+reason: service nginx is running, will stop

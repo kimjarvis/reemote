@@ -1,0 +1,34 @@
+command: ls -R /etc/runlevels 2>/dev/null || true
+output:
+- '/etc/runlevels:'
+- boot
+- default
+- shutdown
+- sysinit
+- ''
+- '/etc/runlevels/boot:'
+- bootmisc
+- networking
+- sysctl
+- ''
+- '/etc/runlevels/default:'
+- crond
+- sshd
+- ''
+- '/etc/runlevels/shutdown:'
+- killprocs
+- savecache
+- ''
+- '/etc/runlevels/sysinit:'
+fact:
+  boot:
+  - bootmisc
+  - networking
+  - sysctl
+  default:
+  - crond
+  - sshd
+  shutdown:
+  - killprocs
+  - savecache
+  sysinit: []

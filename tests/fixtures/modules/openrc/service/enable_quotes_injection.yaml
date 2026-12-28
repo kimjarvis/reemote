@@ -1,0 +1,14 @@
+args:
+- x; reboot
+kwargs:
+  enabled: true
+facts:
+  openrc.OpenrcServices:
+    runlevel=default:
+      x; reboot: started
+  openrc.OpenrcEnabled:
+    runlevel=default:
+      x; reboot: false
+commands:
+- rc-update add 'x; reboot' default
+reason: service x; reboot is running; service x; reboot is not enabled, will enable

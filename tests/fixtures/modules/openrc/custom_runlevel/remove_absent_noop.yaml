@@ -1,0 +1,9 @@
+args:
+- async
+kwargs:
+  present: false
+facts:
+  openrc.OpenrcRunlevels:
+    default: []
+commands: []
+reason: runlevel async does not exist

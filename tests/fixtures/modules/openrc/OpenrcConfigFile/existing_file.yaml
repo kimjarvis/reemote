@@ -1,0 +1,14 @@
+arg:
+- /etc/rc.conf
+command: test -e /etc/rc.conf && { printf '#reemote-openrcconfig\n'; cat -- /etc/rc.conf; }
+output: |
+  #reemote-openrcconfig
+  # /etc/rc.conf
+  #rc_parallel=NO
+  rc_parallel="NO"
+  rc_logger="YES"
+fact: |
+  # /etc/rc.conf
+  #rc_parallel=NO
+  rc_parallel="NO"
+  rc_logger="YES"

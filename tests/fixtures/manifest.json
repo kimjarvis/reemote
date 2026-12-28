@@ -624,13 +624,29 @@
       "status": "disabled",
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
     },
+    "openrc.OpenrcConfigFile": {
+      "status": "enabled",
+      "note": "Native leaf: raw config content read guarded by test -e and marker, path quoting, empty-vs-absent and no-trailing-newline cases."
+    },
     "openrc.OpenrcEnabled": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: rc-update show -v parsed into runlevel membership bools; added pipe-less line skip, multi-runlevel, boot and empty-output cases."
+    },
+    "openrc.OpenrcRunlevels": {
+      "status": "enabled",
+      "note": "Native leaf: ls -R /etc/runlevels parsed into runlevel mappings; added stacked runlevel, empty output, top-level-only and deeper-header cases."
+    },
+    "openrc.OpenrcServices": {
+      "status": "enabled",
+      "note": "Native leaf: rc-status rows keep raw state words (crashed/stopped/starting); added boot runlevel, runlevel quoting and empty/header-only cases."
     },
     "openrc.OpenrcStatus": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten JSON->YAML: rc-status rows projected to running bools; added runlevel quoting, other-state, header-only and empty-output cases."
+    },
+    "openrc.OpenrcVersion": {
+      "status": "enabled",
+      "note": "Native leaf: openrc --version banner parsed to release string; added leading-blank, whitespace-only and absent None cases."
     },
     "pip.Pip3Packages": {
       "status": "disabled",
@@ -1547,9 +1563,24 @@
       "status": "disabled",
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
     },
+    "openrc.config": {
+      "status": "enabled",
+      "note": "Native leaf: spool-and-install config write; added set/unset transforms, fixpoint no-ops, conf.d scope, validation ValueErrors and doas elevation cases."
+    },
+    "openrc.custom_runlevel": {
+      "status": "enabled",
+      "note": "Native leaf: runlevel directory create/remove with stack/unstack, sorted unstacking, validation errors and doas/su elevation cases."
+    },
+    "openrc.runlevel": {
+      "status": "enabled",
+      "note": "Native leaf: rc-update add/del membership operation; added no-ops, boot runlevel, quoting and doas elevation cases."
+    },
     "openrc.service": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "command"
+      ],
+      "note": "Rewritten JSON->YAML: service runtime/boot state over OpenrcServices/OpenrcEnabled with explicit reasons; added crashed restart, restart/reload gates, combined directions, dropped command option and sudo/doas elevation cases."
     },
     "pip.packages": {
       "status": "disabled",

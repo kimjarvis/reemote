@@ -1,0 +1,12 @@
+args:
+- nginx
+kwargs:
+  running: null
+  restarted: true
+  reloaded: true
+facts:
+  openrc.OpenrcServices:
+    runlevel=default:
+      nginx: stopped
+commands: []
+reason: service nginx left alone

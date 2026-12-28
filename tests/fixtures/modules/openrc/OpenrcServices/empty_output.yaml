@@ -1,0 +1,3 @@
+command: rc-status default
+output: []
+fact: {}

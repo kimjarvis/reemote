@@ -1,0 +1,7 @@
+kwargs:
+  key: k
+  value: v
+  service: sshd; reboot
+exception:
+  name: ValueError
+  message: 'not an OpenRC service name: ''sshd; reboot'''

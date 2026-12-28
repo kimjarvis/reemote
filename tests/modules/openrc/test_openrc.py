@@ -2,49 +2,23 @@
 # SPDX-License-Identifier: EPL-2.0
 
 """Tests for the openrc module: ``OpenrcEnabled``, ``OpenrcRunlevels``,
-``OpenrcServices``, ``OpenrcStatus`` and ``OpenrcVersion``.
+``OpenrcServices``, ``OpenrcStatus``, ``OpenrcVersion``, ``OpenrcConfigFile``
+and the ``service``, ``runlevel``, ``custom_runlevel`` and ``config``
+operations.
 
-Covers the read-only state discovery in ``reemote.modules.openrc.openrc``:
-``OpenrcStatus`` and ``OpenrcEnabled`` are the baseline ports, exercised over the
-real-transport path with the baseline's own fact fixtures verbatim (the
-``services.json`` and ``services_runlevel.json`` outputs and facts of both
-``openrc.OpenrcStatus`` and ``openrc.OpenrcEnabled``, including the crashed
-state, the dotted/hyphenated names and both uptime-suffix forms), plus the
-``SimulatedHost`` seam projections and their copy semantics.
-``OpenrcServices``, ``OpenrcRunlevels`` and ``OpenrcVersion`` -- reemote
-originals with no baseline fixtures -- are fed realistic canned ``rc-status``,
-``ls -R /etc/runlevels`` and ``openrc --version`` output respectively, plus
-the raw-state preservation, the empty/stacked/deep-header runlevel edges, the
-None-on-absent version, the seam copy semantics and the ``gather_fact``
-fan-outs.
-
-The ``openrc.service`` operation -- a baseline port reading ``OpenrcServices``
-and ``OpenrcEnabled`` -- is exercised over its ``RcServiceCommand`` /
-``RcUpdateCommand`` descriptors, all twelve branches of the baseline's own
-operation fixtures (start/stop, the running/stopped no-ops, enable/disable
-and their no-ops, the boot-runlevel variants and both shell-quoting
-injection fixtures), the ``restarted``/``reloaded`` running-only gates, the
-crashed-state restart (the one place reemote deviates from the baseline's
-ineffective ``start``), the ``running=None`` leave-alone path, the
-deliberately dropped ``command`` option, the ``SimulatedHost`` seam dispatch,
-and end-to-end through ``run`` /
-``run_prepare`` + ``run_apply`` (including the ``doas`` elevation Alpine
-needs and a dry run).
-
-The ``openrc.runlevel`` and ``openrc.custom_runlevel`` operations -- reemote
-originals with no baseline counterpart -- are exercised over their descriptor
-rendering and elevation, their fact-backed idempotence in both directions,
-the stacking and unstack-before-removal paths, the sorted-target removal
-order, the ``ValueError`` validations, the ``SimulatedHost`` seam dispatch,
-and end-to-end through ``run_prepare`` + ``run_apply`` (create-then-noop,
-create-stack-then-noop, a stacked removal, and a dry run).
+Fixture-expressible behaviour -- fact command output and parsing, operation
+commands, reasons, exceptions and validation -- lives in the YAML fixtures
+under ``tests/fixtures/modules/openrc``. The tests below cover what the fixture
+harness does not model: ``SimulatedHost`` seam projections and copy semantics,
+``gather_fact`` fan-outs, command descriptor rendering and elevation, the pure
+``openrc.config`` transforms and spool derivation, ``send_command`` seam
+mutators, unknown ``**kwargs`` absorption, and multi-step end-to-end
+``run`` / ``run_prepare`` + ``run_apply`` convergence (including dry runs).
 
 ``asyncio_mode = "auto"`` lets the async tests below run without decorators.
 """
 
 import shlex
-
-import pytest
 
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
@@ -90,124 +64,6 @@ class CannedShellHost(Host):
         return self._stdout
 
 
-# --- OpenrcStatus / OpenrcServices: the baseline's services.json fixture -------------
-
-# The ``output`` field of the baseline's ``openrc.OpenrcStatus/services.json``
-# fixture verbatim: the runlevel header, five plain state rows (one crashed)
-# and two started rows carrying the uptime suffix forms (with and without
-# the day count).
-RC_STATUS_OUTPUT = """\
-Runlevel: default
-  net-online                                    [  started  ]
-  sshd                                    [  started  ]
-  virtualbox-guest-additions              [  crashed  ]
-  crond                                    [  started  ]
-  nftables.default                         [  started  ]
-  podman                                   [  started 00:34:14 (10) ]
-  podman-long-running                      [  started 15 day(s) 00:34:14 (10) ]
-"""
-
-# The fixture's ``fact`` field -- only ``started`` reads True, so the crashed
-# service reads False exactly as the baseline's ``group(2) == "started"`` does.
-STATUS_FACT = {
-    "net-online": True,
-    "sshd": True,
-    "virtualbox-guest-additions": False,
-    "crond": True,
-    "nftables.default": True,
-    "podman": True,
-    "podman-long-running": True,
-}
-
-# The same rows through ``OpenrcServices``: the state word kept raw, so the
-# crashed service stays distinguishable from a cleanly stopped one.
-SERVICES_FACT = {
-    "net-online": "started",
-    "sshd": "started",
-    "virtualbox-guest-additions": "crashed",
-    "crond": "started",
-    "nftables.default": "started",
-    "podman": "started",
-    "podman-long-running": "started",
-}
-
-# The ``services_runlevel.json`` variant differs only in the header line.
-RC_STATUS_BOOT_OUTPUT = RC_STATUS_OUTPUT.replace(
-    "Runlevel: default", "Runlevel: boot", 1
-)
-
-
-def test_openrc_status_command_matches_baseline():
-    """The shell is the baseline's fixture command verbatim for both fixture
-    runlevels (the runlevel is shlex-quoted, a no-op for these names)."""
-    assert OpenrcStatus.command() == "rc-status default"
-    assert OpenrcStatus.command("boot") == "rc-status boot"
-
-
-async def test_openrc_status_parses_the_services_fixture():
-    """Over the real-transport path, ``OpenrcStatus`` parses the fixture's
-    rows into the fixture fact's answer: the crashed service reads False,
-    both uptime-suffix forms are matched and ignored, and the header line
-    matches no row."""
-    host = CannedShellHost(RC_STATUS_OUTPUT)
-    assert await OpenrcStatus.process(host) == STATUS_FACT
-    assert host.last_shell == "rc-status default"
-
-
-async def test_openrc_status_parses_the_boot_runlevel_fixture():
-    """The ``services_runlevel.json`` variant: the same rows gathered with
-    ``rc-status boot`` produce the same fact (the header never contributes)."""
-    host = CannedShellHost(RC_STATUS_BOOT_OUTPUT)
-    assert await OpenrcStatus.process(host, "boot") == STATUS_FACT
-    assert host.last_shell == "rc-status boot"
-
-
-async def test_openrc_status_quotes_the_runlevel():
-    """A runlevel carrying shell metacharacters is passed literally -- the
-    deliberate deviation from the baseline's bare interpolation."""
-    host = CannedShellHost("")
-    assert await OpenrcStatus.process(host, "my level; reboot") == {}
-    assert host.last_shell == "rc-status 'my level; reboot'"
-
-
-async def test_openrc_status_empty_output_reads_as_empty_dict():
-    """A runlevel with no services (or a host whose rc-status prints only a
-    header) reads as ``{}`` -- the parser is total."""
-    assert await OpenrcStatus.process(CannedShellHost("")) == {}
-    assert await OpenrcStatus.process(CannedShellHost("Runlevel: default\n")) == {}
-
-
-def test_openrc_services_command_matches_openrc_status():
-    """The raw-state sibling issues the same per-runlevel shell."""
-    assert OpenrcServices.command() == "rc-status default"
-    assert OpenrcServices.command("boot") == "rc-status boot"
-
-
-async def test_openrc_services_keeps_the_raw_state_words():
-    """Over the real-transport path, ``OpenrcServices`` parses the same
-    fixture rows but keeps the bracketed state word verbatim -- ``crashed``
-    survives where ``OpenrcStatus`` collapses it to False."""
-    host = CannedShellHost(RC_STATUS_OUTPUT)
-    assert await OpenrcServices.process(host) == SERVICES_FACT
-    assert host.last_shell == "rc-status default"
-
-
-async def test_openrc_services_preserves_stopped_and_other_states():
-    """Every state word is kept as printed, not just started/crashed: the
-    fact is the lossless view the baseline's bool projection cannot offer."""
-    stdout = """\
-Runlevel: default
-  local                                    [  stopped  ]
-  nginx                                    [  starting  ]
-  postgresql                               [  inactive  ]
-"""
-    assert OpenrcServices.parse(stdout.splitlines()) == {
-        "local": "stopped",
-        "nginx": "starting",
-        "postgresql": "inactive",
-    }
-
-
 # --- OpenrcEnabled: the baseline's services.json fixture ---------------------------
 
 # The ``output`` field of the baseline's ``openrc.OpenrcEnabled/services.json``
@@ -232,76 +88,8 @@ ENABLED_DEFAULT_FACT = {
     "virtualbox-guest-additions": True,
 }
 
-# The ``services_runlevel.json`` fact for boot: membership flips with the
-# requested runlevel while the shell stays the one ``rc-update show -v``.
-ENABLED_BOOT_FACT = {
-    "bootmisc": True,
-    "cgroups": False,
-    "crond": False,
-    "nftables.default": True,
-    "hwdrivers": False,
-    "virtualbox-guest-additions": False,
-}
 
-
-def test_openrc_enabled_command_matches_baseline():
-    """The command is the baseline's fixture command verbatim -- one shell serves
-    every runlevel, the argument selects only the membership test."""
-    assert OpenrcEnabled.COMMAND == "rc-update show -v"
-
-
-async def test_openrc_enabled_parses_the_services_fixture():
-    """Over the real-transport path, ``OpenrcEnabled`` parses the fixture's
-    rows into the fixture fact's default-runlevel answer, the unassigned
-    ``cgroups`` row reading False."""
-    host = CannedShellHost(RC_UPDATE_OUTPUT)
-    assert await OpenrcEnabled.process(host) == ENABLED_DEFAULT_FACT
-    assert host.last_shell == OpenrcEnabled.COMMAND
-
-
-async def test_openrc_enabled_parses_the_boot_runlevel_fixture():
-    """The ``services_runlevel.json`` variant: the same output with
-    ``runlevel="boot"`` flips the memberships, and the shell is unchanged."""
-    host = CannedShellHost(RC_UPDATE_OUTPUT)
-    assert await OpenrcEnabled.process(host, "boot") == ENABLED_BOOT_FACT
-    assert host.last_shell == OpenrcEnabled.COMMAND
-
-
-def test_openrc_enabled_skips_lines_without_a_pipe():
-    """The deliberate deviation from the baseline: a stray header or blank line
-    (no ``|``) is skipped instead of crashing the split, while well-formed
-    neighbors still parse."""
-    output = ["Runlevels:", "", "  crond | default", "noise without a pipe"]
-    assert OpenrcEnabled.parse(output) == {"crond": True}
-
-
-# --- OpenrcRunlevels: original fact, canned ls -R output -----------------------
-
-# A realistic ``ls -R /etc/runlevels`` listing: the top-level header names
-# the runlevel directories, then one section per runlevel lists its assigned
-# services (ls sorts); ``sysinit`` is empty, so its section has no entries.
-RUNLEVELS_OUTPUT = """\
-/etc/runlevels:
-boot
-default
-shutdown
-sysinit
-
-/etc/runlevels/boot:
-bootmisc
-networking
-sysctl
-
-/etc/runlevels/default:
-crond
-sshd
-
-/etc/runlevels/shutdown:
-killprocs
-savecache
-
-/etc/runlevels/sysinit:
-"""
+# --- OpenrcRunlevels: runlevel listing fact ------------------------------------
 
 RUNLEVELS_FACT = {
     "boot": ["bootmisc", "networking", "sysctl"],
@@ -309,100 +97,6 @@ RUNLEVELS_FACT = {
     "shutdown": ["killprocs", "savecache"],
     "sysinit": [],
 }
-
-
-def test_openrc_runlevels_command_lists_the_tree_tolerantly():
-    """The command is the guarded recursive listing: a host without OpenRC
-    (no ``/etc/runlevels``) reads as ``{}`` instead of failing the gather."""
-    assert OpenrcRunlevels.PATH == "/etc/runlevels"
-    assert OpenrcRunlevels.COMMAND == "ls -R /etc/runlevels 2>/dev/null || true"
-
-
-async def test_openrc_runlevels_parses_the_canned_listing():
-    """Over the real-transport path, the top-level header seeds every
-    runlevel (the empty ``sysinit`` included) and each section appends its
-    entries in listing order."""
-    host = CannedShellHost(RUNLEVELS_OUTPUT)
-    assert await OpenrcRunlevels.process(host) == RUNLEVELS_FACT
-    assert host.last_shell == OpenrcRunlevels.COMMAND
-
-
-async def test_openrc_runlevels_reports_a_stacked_runlevel_as_an_entry():
-    """A stacked runlevel is a symlink inside the target's directory, so it
-    appears in the target's list while keeping its own (empty) section --
-    ``ls -R`` does not follow symlinks."""
-    stdout = """\
-/etc/runlevels:
-async
-boot
-default
-
-/etc/runlevels/async:
-
-/etc/runlevels/boot:
-bootmisc
-
-/etc/runlevels/default:
-async
-sshd
-"""
-    assert OpenrcRunlevels.parse(stdout.splitlines()) == {
-        "async": [],
-        "boot": ["bootmisc"],
-        "default": ["async", "sshd"],
-    }
-
-
-async def test_openrc_runlevels_empty_output_reads_as_empty_dict():
-    """Empty stdout -- what the ``|| true`` guard leaves behind on a host
-    without OpenRC -- reads as ``{}``."""
-    assert await OpenrcRunlevels.process(CannedShellHost("")) == {}
-
-
-def test_openrc_runlevels_top_level_only_seeds_empty_lists():
-    """A listing with only the top-level header (every runlevel empty)
-    still reports each runlevel, seeded as an empty list."""
-    output = ["/etc/runlevels:", "boot", "default"]
-    assert OpenrcRunlevels.parse(output) == {"boot": [], "default": []}
-
-
-def test_openrc_runlevels_ignores_deeper_headers():
-    """A header deeper than one level (a stray subdirectory) opens no
-    runlevel section -- its path is not a runlevel name."""
-    output = [
-        "/etc/runlevels:",
-        "boot",
-        "",
-        "/etc/runlevels/boot:",
-        "bootmisc",
-        "",
-        "/etc/runlevels/boot/stray:",
-    ]
-    assert OpenrcRunlevels.parse(output) == {"boot": ["bootmisc"]}
-
-
-# --- OpenrcVersion: original fact, canned banner -------------------------------
-
-
-def test_openrc_version_command_is_guarded():
-    """The version banner sits behind ``2>/dev/null || true`` so a host
-    without OpenRC reads as None instead of failing the gather."""
-    assert OpenrcVersion.COMMAND == "openrc --version 2>/dev/null || true"
-
-
-async def test_openrc_version_parses_the_banner():
-    """Over the real-transport path, the banner's last token is the release
-    -- ``openrc (OpenRC) 0.54.1`` reads as ``"0.54.1"``."""
-    host = CannedShellHost("openrc (OpenRC) 0.54.1\n")
-    assert await OpenrcVersion.process(host) == "0.54.1"
-    assert host.last_shell == OpenrcVersion.COMMAND
-
-
-async def test_openrc_version_absent_reads_as_none():
-    """No output at all (the guard swallowed the 127) reads as None, and so
-    does whitespace-only output."""
-    assert await OpenrcVersion.process(CannedShellHost("")) is None
-    assert await OpenrcVersion.process(CannedShellHost("\n  \n")) is None
 
 
 # --- Facts: SimulatedHost seams ------------------------------------------------
@@ -521,7 +215,10 @@ async def test_gather_fact_openrc_version_reads_simulated_seams():
     host1 = SimulatedHost(name="web1", openrc_version="0.54.1")
     host2 = SimulatedHost(name="web2")
     versions = await gather_fact([host1, host2], OpenrcVersion)
-    assert versions == {"web1": "0.54.1", "web2": None}# --- Command descriptors -------------------------------------------------------
+    assert versions == {"web1": "0.54.1", "web2": None}
+
+
+# --- Command descriptors -------------------------------------------------------
 
 
 def test_rc_service_command_renders_the_action():
@@ -612,348 +309,7 @@ def test_runlevel_command_is_elevated_by_doas():
     )
 
 
-# --- openrc.service: the baseline's operation fixtures -------------------------------
-
-
-async def test_openrc_service_starts_a_stopped_service():
-    """The baseline's ``start.json``: the service reads not-running, so one
-    ``rc-service nginx start`` is yielded."""
-    host = SimulatedHost(
-        name="h", openrc_service_states={"default": {"nginx": "stopped"}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="nginx")]
-    assert ctx.changed
-    assert ctx.reason == "service nginx is not running, will start"
-    assert commands == [RcServiceCommand(service="nginx", action="start")]
-    assert commands[0].shell() == "rc-service nginx start"
-
-
-async def test_openrc_service_stops_a_running_service():
-    """The baseline's ``stop.json``: ``running=False`` against a started service
-    yields ``rc-service nginx stop``."""
-    host = SimulatedHost(
-        name="h", openrc_service_states={"default": {"nginx": "started"}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="nginx", running=False)]
-    assert ctx.changed
-    assert ctx.reason == "service nginx is running, will stop"
-    assert commands == [RcServiceCommand(service="nginx", action="stop")]
-    assert commands[0].shell() == "rc-service nginx stop"
-
-
-async def test_openrc_service_running_noop():
-    """The baseline's ``running_noop.json``: an already-running service is left
-    alone, with the baseline's verbatim no-op reason."""
-    host = SimulatedHost(
-        name="h", openrc_service_states={"default": {"nginx": "started"}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="nginx")]
-    assert not ctx.changed
-    assert ctx.reason == "service nginx is running"
-    assert commands == []
-
-
-async def test_openrc_service_stopped_noop():
-    """The baseline's ``stopped_noop.json``: ``running=False`` against a stopped
-    service is a no-op."""
-    host = SimulatedHost(
-        name="h", openrc_service_states={"default": {"nginx": "stopped"}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="nginx", running=False)]
-    assert not ctx.changed
-    assert ctx.reason == "service nginx is stopped"
-    assert commands == []
-
-
-async def test_openrc_service_enables_an_unassigned_service():
-    """The baseline's ``enable.json``: ``enabled=True`` against a service the
-    runlevel does not list yields ``rc-update add nginx default`` (the
-    runtime direction is left alone with ``running=None``)."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.service(ctx, service="nginx", running=None, enabled=True)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "service nginx is not enabled, will enable"
-    assert commands == [RcUpdateCommand(service="nginx", present=True)]
-    assert commands[0].shell() == "rc-update add nginx default"
-
-
-async def test_openrc_service_disables_an_assigned_service():
-    """The baseline's ``disable.json``: ``enabled=False`` against an assigned
-    service yields ``rc-update del nginx default``."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": ["nginx"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.service(ctx, service="nginx", running=None, enabled=False)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "service nginx is enabled, will disable"
-    assert commands == [RcUpdateCommand(service="nginx", present=False)]
-    assert commands[0].shell() == "rc-update del nginx default"
-
-
-async def test_openrc_service_enable_noop():
-    """The baseline's ``enable_noop.json``: an already-enabled service reads the
-    verbatim no-op reason."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": ["nginx"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.service(ctx, service="nginx", running=None, enabled=True)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "service nginx is enabled"
-    assert commands == []
-
-
-async def test_openrc_service_disable_noop():
-    """The baseline's ``disable_noop.json``: an unassigned service with
-    ``enabled=False`` is already in state."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.service(ctx, service="nginx", running=None, enabled=False)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "service nginx is disabled"
-    assert commands == []
-
-
-async def test_openrc_service_enable_in_the_boot_runlevel():
-    """The baseline's ``enable_runlevel.json``: the boot assignment renders
-    ``rc-update add nftables boot``."""
-    host = SimulatedHost(name="h", openrc_runlevels={"boot": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.service(
-            ctx, service="nftables", running=None, enabled=True, runlevel="boot"
-        )
-    ]
-    assert ctx.changed
-    assert commands == [RcUpdateCommand(service="nftables", runlevel="boot")]
-    assert commands[0].shell() == "rc-update add nftables boot"
-
-
-async def test_openrc_service_disable_in_the_boot_runlevel():
-    """The baseline's ``disable_runlevel.json``: the boot unassignment renders
-    ``rc-update del nftables boot``."""
-    host = SimulatedHost(name="h", openrc_runlevels={"boot": ["nftables"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.service(
-            ctx, service="nftables", running=None, enabled=False, runlevel="boot"
-        )
-    ]
-    assert ctx.changed
-    assert commands == [
-        RcUpdateCommand(service="nftables", runlevel="boot", present=False)
-    ]
-    assert commands[0].shell() == "rc-update del nftables boot"
-
-
-async def test_openrc_service_enable_quotes_injection():
-    """The baseline's ``enable_quotes_injection.json``: the service name reaches
-    rc-update quoted, never executed."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.service(
-            ctx, service="x; reboot", running=None, enabled=True
-        )
-    ]
-    assert commands[0].shell() == "rc-update add 'x; reboot' default"
-
-
-async def test_openrc_service_start_needs_quotes():
-    """The baseline's ``start_needs_quotes.json``: a name with spaces and a
-    semicolon reaches rc-service as one literal argument."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="my service; whoami")]
-    assert commands[0].shell() == "rc-service 'my service; whoami' start"
-
-
-# --- openrc.service: restart/reload gates and combined directions ----------------
-
-
-async def test_openrc_service_restarts_a_running_service():
-    """``restarted=True`` acts on an already-running service: the runtime
-    no-op reason and the restart reason join with ``; ``."""
-    host = SimulatedHost(
-        name="h", openrc_service_states={"default": {"nginx": "started"}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="nginx", restarted=True)]
-    assert ctx.changed
-    assert ctx.reason == "service nginx is running; service nginx will restart"
-    assert commands == [RcServiceCommand(service="nginx", action="restart")]
-
-
-async def test_openrc_service_reloads_a_running_service():
-    """``reloaded=True`` -- the option kept from the baseline -- yields the
-    reload verb only for a running service."""
-    host = SimulatedHost(
-        name="h", openrc_service_states={"default": {"nginx": "started"}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="nginx", reloaded=True)]
-    assert ctx.changed
-    assert ctx.reason == "service nginx is running; service nginx will reload"
-    assert commands == [RcServiceCommand(service="nginx", action="reload")]
-
-
-async def test_openrc_service_restart_skips_a_stopped_service():
-    """The baseline's ``restarted and is_running`` gate: a stopped service is
-    never restarted -- with ``running=None`` nothing at all is yielded."""
-    host = SimulatedHost(
-        name="h", openrc_service_states={"default": {"nginx": "stopped"}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.service(
-            ctx, service="nginx", running=None, restarted=True, reloaded=True
-        )
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "service nginx left alone"
-    assert commands == []
-
-
-async def test_openrc_service_restarts_a_crashed_service():
-    """Only ``started`` counts as running, so a crashed service is acted on --
-    and the raw state word ``OpenrcServices`` keeps says which verb: a
-    crashed service gets ``restart``, since ``rc-service <service> start``
-    refuses to touch a service whose ``/run/openrc/started`` marker survived
-    the death and exits 0 without starting anything."""
-    host = SimulatedHost(
-        name="h", openrc_service_states={"default": {"nginx": "crashed"}}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="nginx")]
-    assert ctx.changed
-    assert ctx.reason == "service nginx is crashed, will restart"
-    assert commands == [RcServiceCommand(service="nginx", action="restart")]
-
-
-async def test_openrc_service_other_states_still_start():
-    """The crashed branch is the only deviation: every other non-``started``
-    state word still gets the baseline's ``start``."""
-    for state in ("stopped", "stopping", "inactive", "starting"):
-        host = SimulatedHost(
-            name="h", openrc_service_states={"default": {"nginx": state}}
-        )
-        ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-        commands = [c async for c in openrc.service(ctx, service="nginx")]
-        assert ctx.reason == "service nginx is not running, will start", state
-        assert commands == [RcServiceCommand(service="nginx", action="start")]
-
-
-async def test_openrc_service_running_none_leaves_the_runtime_alone():
-    """``running=None`` with no other option is the full leave-alone path:
-    no fact-driven runtime command and the fallback reason."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="nginx", running=None)]
-    assert not ctx.changed
-    assert ctx.reason == "service nginx left alone"
-    assert commands == []
-
-
-async def test_openrc_service_combines_start_and_enable():
-    """Both directions in one request: the start and the rc-update add are
-    yielded in order and their reasons join with ``; ``."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.service(ctx, service="nginx", enabled=True)]
-    assert ctx.changed
-    assert ctx.reason == (
-        "service nginx is not running, will start; "
-        "service nginx is not enabled, will enable"
-    )
-    assert commands == [
-        RcServiceCommand(service="nginx", action="start"),
-        RcUpdateCommand(service="nginx", present=True),
-    ]
-
-
-async def test_openrc_service_absorbs_the_dropped_command_option():
-    """The baseline's arbitrary ``command`` option is deliberately dropped;
-    ``**kwargs`` absorbs it (and the baseline's global arguments) without
-    effect."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in openrc.service(ctx, service="nginx", command="zap")
-    ]
-    assert commands == [RcServiceCommand(service="nginx", action="start")]
-
-
-# --- openrc.runlevel: idempotence ------------------------------------------------
-
-
-async def test_openrc_runlevel_adds_an_unassigned_service():
-    """The standalone membership verb: an absent assignment yields one
-    ``rc-update add`` without touching the runtime state."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.runlevel(ctx, service="cron")]
-    assert ctx.changed
-    assert ctx.reason == "service cron is not enabled in default, will add"
-    assert commands == [RcUpdateCommand(service="cron", present=True)]
-
-
-async def test_openrc_runlevel_removes_an_assigned_service():
-    """``enabled=False`` against a listed service yields the ``del``."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": ["cron"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.runlevel(ctx, service="cron", enabled=False)]
-    assert ctx.changed
-    assert ctx.reason == "service cron is enabled in default, will remove"
-    assert commands == [RcUpdateCommand(service="cron", present=False)]
-
-
-async def test_openrc_runlevel_add_noop():
-    """An already-assigned service is left alone, with the reason recorded
-    even when unchanged (the plan shows it)."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": ["cron"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.runlevel(ctx, service="cron")]
-    assert not ctx.changed
-    assert ctx.reason == "service cron is enabled in default"
-    assert commands == []
-
-
-async def test_openrc_runlevel_remove_noop():
-    host = SimulatedHost(name="h", openrc_runlevels={"default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.runlevel(ctx, service="cron", enabled=False)]
-    assert not ctx.changed
-    assert ctx.reason == "service cron is not enabled in default"
-    assert commands == []
-
-
-async def test_openrc_runlevel_targets_the_boot_runlevel():
-    """The runlevel argument selects both the membership test and the
-    rc-update target."""
-    host = SimulatedHost(name="h", openrc_runlevels={"boot": [], "default": ["cron"]})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.runlevel(ctx, service="cron", runlevel="boot")]
-    assert ctx.changed
-    assert ctx.reason == "service cron is not enabled in boot, will add"
-    assert commands == [RcUpdateCommand(service="cron", runlevel="boot")]
+# --- unknown kwargs absorption ---------------------------------------------------
 
 
 async def test_openrc_runlevel_absorbs_unknown_kwargs():
@@ -965,167 +321,6 @@ async def test_openrc_runlevel_absorbs_unknown_kwargs():
     assert commands == [RcUpdateCommand(service="cron", present=True)]
 
 
-# --- openrc.custom_runlevel: creation and stacking -------------------------------
-
-
-async def test_openrc_custom_runlevel_creates_an_absent_runlevel():
-    """An absent runlevel yields one ``mkdir -p`` -- rc-update(8) ships no
-    creation verb, a runlevel is just a directory."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.custom_runlevel(ctx, runlevel="async")]
-    assert ctx.changed
-    assert ctx.reason == "runlevel async does not exist, will create"
-    assert commands == [RunlevelCommand(runlevel="async", present=True)]
-
-
-async def test_openrc_custom_runlevel_creates_and_stacks():
-    """Creation plus stacking yields the directory command then the
-    ``rc-update -s add``, reasons joined in yield order."""
-    host = SimulatedHost(name="h", openrc_runlevels={"default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.custom_runlevel(
-            ctx, runlevel="async", stacked_to="default"
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == (
-        "runlevel async does not exist, will create; "
-        "runlevel async is not stacked onto default, will stack"
-    )
-    assert commands == [
-        RunlevelCommand(runlevel="async", present=True),
-        RcUpdateCommand(service="async", runlevel="default", stack=True),
-    ]
-
-
-async def test_openrc_custom_runlevel_existing_is_a_noop():
-    host = SimulatedHost(name="h", openrc_runlevels={"async": [], "default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.custom_runlevel(ctx, runlevel="async")]
-    assert not ctx.changed
-    assert ctx.reason == "runlevel async exists"
-    assert commands == []
-
-
-async def test_openrc_custom_runlevel_stacks_an_existing_runlevel():
-    """An existing but unstacked runlevel yields only the stack command."""
-    host = SimulatedHost(name="h", openrc_runlevels={"async": [], "default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.custom_runlevel(
-            ctx, runlevel="async", stacked_to="default"
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == (
-        "runlevel async exists; runlevel async is not stacked onto default, will stack"
-    )
-    assert commands == [
-        RcUpdateCommand(service="async", runlevel="default", stack=True)
-    ]
-
-
-async def test_openrc_custom_runlevel_already_stacked_is_a_noop():
-    """The stacked runlevel appears as an entry of the target's list (the
-    symlink ``ls -R`` reports), so both directions read in-state."""
-    host = SimulatedHost(
-        name="h", openrc_runlevels={"async": [], "default": ["async", "sshd"]}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.custom_runlevel(
-            ctx, runlevel="async", stacked_to="default"
-        )
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "runlevel async exists; runlevel async is stacked onto default"
-    assert commands == []
-
-
-# --- openrc.custom_runlevel: removal with unstacking -----------------------------
-
-
-async def test_openrc_custom_runlevel_removes_with_unstacking():
-    """Removal unstacks from every target the facts report (sorted target
-    order keeps the request sequence stable) then deletes the directory --
-    no dangling stack symlink survives."""
-    host = SimulatedHost(
-        name="h",
-        openrc_runlevels={
-            "default": ["async", "sshd"],
-            "async": [],
-            "boot": ["async"],
-        },
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in openrc.custom_runlevel(ctx, runlevel="async", present=False)
-    ]
-    assert ctx.changed
-    assert ctx.reason == (
-        "runlevel async will be unstacked from boot; "
-        "runlevel async will be unstacked from default; "
-        "runlevel async exists, will remove"
-    )
-    assert commands == [
-        RcUpdateCommand(service="async", runlevel="boot", present=False, stack=True),
-        RcUpdateCommand(service="async", runlevel="default", present=False, stack=True),
-        RunlevelCommand(runlevel="async", present=False),
-    ]
-
-
-async def test_openrc_custom_runlevel_removes_an_unstacked_runlevel():
-    """With no target listing the runlevel, removal is the bare directory
-    delete; the runlevel's own entries never count as stack targets."""
-    host = SimulatedHost(
-        name="h", openrc_runlevels={"async": ["local"], "default": []}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in openrc.custom_runlevel(ctx, runlevel="async", present=False)
-    ]
-    assert ctx.changed
-    assert ctx.reason == "runlevel async exists, will remove"
-    assert commands == [RunlevelCommand(runlevel="async", present=False)]
-
-
-async def test_openrc_custom_runlevel_remove_absent_is_a_noop():
-    host = SimulatedHost(name="h", openrc_runlevels={"default": []})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in openrc.custom_runlevel(ctx, runlevel="async", present=False)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "runlevel async does not exist"
-    assert commands == []
-
-
-async def test_openrc_custom_runlevel_rejects_an_empty_name():
-    """Validation raises while materializing -- in a deploy run that is the
-    prepare phase, before anything is sent."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="runlevel name must not be empty"):
-        [c async for c in openrc.custom_runlevel(ctx, runlevel="")]
-
-
-async def test_openrc_custom_runlevel_rejects_self_stacking():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="cannot be stacked onto itself"):
-        [
-            c
-            async for c in openrc.custom_runlevel(
-                ctx, runlevel="async", stacked_to="async"
-            )
-        ]
-
-
 async def test_openrc_custom_runlevel_absorbs_unknown_kwargs():
     host = SimulatedHost(name="h", openrc_runlevels={"default": []})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
@@ -1135,7 +330,10 @@ async def test_openrc_custom_runlevel_absorbs_unknown_kwargs():
             ctx, runlevel="async", future_flag=True
         )
     ]
-    assert commands == [RunlevelCommand(runlevel="async", present=True)]# --- SimulatedHost seam dispatch -------------------------------------------------
+    assert commands == [RunlevelCommand(runlevel="async", present=True)]
+
+
+# --- SimulatedHost seam dispatch -------------------------------------------------
 
 
 async def test_rc_service_seam_updates_every_runlevel_listing():
@@ -1488,19 +686,6 @@ async def test_openrc_custom_runlevel_dry_run_plans_without_sending():
 RC_CONF_TEXT = '# /etc/rc.conf\n#rc_parallel=NO\nrc_parallel="NO"\nrc_logger="YES"\n'
 
 
-def test_openrc_config_file_command_guards_and_quotes():
-    """The ``test -e`` + marker + ``cat`` form, with the path shell-quoted
-    (the ``ApkRepositoriesFile.command`` pattern)."""
-    assert OpenrcConfigFile.command("/etc/rc.conf") == (
-        "test -e /etc/rc.conf && { printf '#reemote-openrcconfig\\n'; "
-        "cat -- /etc/rc.conf; }"
-    )
-    assert OpenrcConfigFile.command("/etc/my rc.conf") == (
-        "test -e '/etc/my rc.conf' && { printf '#reemote-openrcconfig\\n'; "
-        "cat -- '/etc/my rc.conf'; }"
-    )
-
-
 async def test_openrc_config_file_seam_absent_reads_none():
     """The simulated seam reports an absent file as None, never \"\"."""
     host = SimulatedHost(name="h")
@@ -1519,25 +704,6 @@ async def test_openrc_config_file_seam_decodes_content():
     and ordering survive, because the fact never parses the text."""
     host = SimulatedHost(name="h", remote_files={"/etc/rc.conf": RC_CONF_TEXT.encode()})
     assert await OpenrcConfigFile.process(host, "/etc/rc.conf") == RC_CONF_TEXT
-
-
-async def test_openrc_config_file_canned_parses_marker_and_content():
-    """Over the real-transport path the marker line is stripped and the
-    rest returned verbatim (the seam short-circuit never exercises this)."""
-    host = CannedShellHost(f"#reemote-openrcconfig\n{RC_CONF_TEXT}")
-    assert await OpenrcConfigFile.process(host, "/etc/rc.conf") == RC_CONF_TEXT
-    assert host.last_shell == OpenrcConfigFile.command("/etc/rc.conf")
-
-
-async def test_openrc_config_file_canned_absent_reads_none():
-    """No marker on stdout (the ``test -e`` guard failed) reads as None."""
-    assert await OpenrcConfigFile.process(CannedShellHost(""), "/etc/rc.conf") is None
-
-
-async def test_openrc_config_file_canned_empty_reads_empty_string():
-    """The marker alone -- an existing empty file -- reads as \"\"."""
-    host = CannedShellHost("#reemote-openrcconfig\n")
-    assert await OpenrcConfigFile.process(host, "/etc/rc.conf") == ""
 
 
 async def test_openrc_config_file_gather_fact_forwards_the_path():
@@ -1679,197 +845,22 @@ def test_openrc_config_install_quotes_paths_with_spaces():
     assert "rm -rf '/tmp/spool dir'" in inner
 
 
-# --- openrc.config: the operation -----------------------------------------------
+# --- openrc.config: unknown kwargs absorption -----------------------------------
 
 
-async def test_config_set_on_an_absent_file_yields_the_pair():
-    """No rc.conf yet: the transform's single line is spooled and installed
-    (the install's mkdir -p creates the parent)."""
+async def test_config_absorbs_unknown_kwargs():
+    """An unknown keyword (a future baseline global) is absorbed by
+    ``**kwargs`` with no effect."""
     host = SimulatedHost(name="h")
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.config(ctx, key="rc_parallel", value="YES")]
-    assert ctx.changed
-    assert ctx.reason == 'rc_parallel="YES" will be set in /etc/rc.conf'
-    spool = _config_spool_path("/etc/rc.conf")
-    assert commands == [
-        OpenrcConfigUploadCommand(content='rc_parallel="YES"\n', dest=spool),
-        OpenrcConfigInstallCommand(spool=spool, dest="/etc/rc.conf"),
+    commands = [
+        c
+        async for c in openrc.config(
+            ctx, key="rc_parallel", value="YES", extra="ignored"
+        )
     ]
-
-
-async def test_config_set_replaces_the_existing_value():
-    """The spooled content is the whole transformed file: the stale active
-    and commented assignments are gone, the unrelated lines survive."""
-    host = SimulatedHost(name="h", remote_files={"/etc/rc.conf": RC_CONF_TEXT.encode()})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.config(ctx, key="rc_parallel", value="YES")]
-    assert ctx.changed
-    assert commands[0].content == (
-        '# /etc/rc.conf\nrc_logger="YES"\nrc_parallel="YES"\n'
-    )
-
-
-async def test_config_set_noop_when_the_transform_is_a_fixpoint():
-    """The file's only assignment of the key already carries the wanted
-    value: nothing to spool, the content-level no-op reason names the path."""
-    host = SimulatedHost(
-        name="h", remote_files={"/etc/rc.conf": b'rc_parallel="YES"\n'}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.config(ctx, key="rc_parallel", value="YES")]
-    assert not ctx.changed
-    assert ctx.reason == 'rc_parallel="YES" is already set in /etc/rc.conf'
-    assert commands == []
-
-
-async def test_config_set_cleans_a_commented_assignment_even_when_set():
-    """The replacement semantics reach what a value-only comparison never
-    would: a correct active value plus a commented-out variant still plans
-    a change, because the transform drops the commented line."""
-    host = SimulatedHost(
-        name="h",
-        remote_files={"/etc/rc.conf": b'#rc_parallel=NO\nrc_parallel="YES"\n'},
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in openrc.config(ctx, key="rc_parallel", value="YES")]
     assert ctx.changed
     assert commands[0].content == 'rc_parallel="YES"\n'
-
-
-async def test_config_service_targets_the_conf_d_file():
-    """``service`` selects /etc/conf.d/<service>, and the spool is derived
-    from that path -- never the rc.conf spool."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.config(
-            ctx, key="sshd_opts", value="-4", service="sshd"
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == 'sshd_opts="-4" will be set in /etc/conf.d/sshd'
-    spool = _config_spool_path("/etc/conf.d/sshd")
-    assert commands == [
-        OpenrcConfigUploadCommand(content='sshd_opts="-4"\n', dest=spool),
-        OpenrcConfigInstallCommand(spool=spool, dest="/etc/conf.d/sshd"),
-    ]
-
-
-async def test_config_unset_drops_every_assignment():
-    """``present=False`` spools the file without the key's assignments;
-    the value argument is ignored on this direction."""
-    host = SimulatedHost(name="h", remote_files={"/etc/rc.conf": RC_CONF_TEXT.encode()})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.config(
-            ctx, key="rc_parallel", value="ignored", present=False
-        )
-    ]
-    assert ctx.changed
-    assert ctx.reason == "rc_parallel will be unset in /etc/rc.conf"
-    assert commands[0].content == '# /etc/rc.conf\nrc_logger="YES"\n'
-
-
-async def test_config_unset_noop_when_the_key_is_absent():
-    """A file that never assigns the key is already in state."""
-    host = SimulatedHost(
-        name="h", remote_files={"/etc/rc.conf": b'rc_logger="YES"\n'}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.config(ctx, key="rc_parallel", value="", present=False)
-    ]
-    assert not ctx.changed
-    assert ctx.reason == "rc_parallel is not set in /etc/rc.conf"
-    assert commands == []
-
-
-async def test_config_unset_on_an_absent_file_noops():
-    """None content transforms to \"\", which equals the absent file's
-    normalised text -- no spool, no install."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.config(ctx, key="rc_parallel", value="", present=False)
-    ]
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_config_unset_empties_the_file_to_a_blank_payload():
-    """A file holding only the key's assignments spools content=\"\" -- a
-    legitimate payload the descriptor never special-cases."""
-    host = SimulatedHost(
-        name="h", remote_files={"/etc/rc.conf": b'rc_parallel="YES"\n'}
-    )
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.config(ctx, key="rc_parallel", value="", present=False)
-    ]
-    assert ctx.changed
-    assert commands[0].content == ""
-
-
-@pytest.mark.parametrize("key", ["", "1key", "rc-parallel", "key; reboot", "a b"])
-async def test_config_rejects_a_non_identifier_key(key):
-    """Validation raises while materializing, before any fact is read."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="not a shell variable name"):
-        [c async for c in openrc.config(ctx, key=key, value="YES")]
-
-
-@pytest.mark.parametrize("service", ["", ".", "..", "a/b", "sshd; reboot"])
-async def test_config_rejects_an_invalid_service_name(service):
-    """The service charset (plus the dot special cases) keeps the path
-    inside /etc/conf.d."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="not an OpenRC service name"):
-        [c async for c in openrc.config(ctx, key="k", value="v", service=service)]
-
-
-@pytest.mark.parametrize("value", ['a"b', "a\\b", "a$b", "a`b", "a\nb", "a\rb"])
-async def test_config_rejects_shell_active_values(value):
-    """A value that would break out of the double-quoted rendering raises
-    instead of being written into a shell-sourced file."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    with pytest.raises(ValueError, match="shell-active characters"):
-        [c async for c in openrc.config(ctx, key="k", value=value)]
-
-
-async def test_config_unset_ignores_an_unsafe_value():
-    """The value validation gates the set direction only: an unset never
-    renders the value, so even a shell-active one is accepted."""
-    host = SimulatedHost(name="h", remote_files={"/etc/rc.conf": b'k="v"\n'})
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.config(ctx, key="k", value='a"b', present=False)
-    ]
-    assert ctx.changed
-    assert commands[0].content == ""
-
-
-async def test_config_accepts_an_empty_value_and_absorbs_kwargs():
-    """``key=\"\"`` is a legitimate assignment; an unknown keyword (a
-    the baseline global) is absorbed by ``**kwargs`` with no effect."""
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c
-        async for c in openrc.config(
-            ctx, key="rc_parallel", value="", extra="ignored"
-        )
-    ]
-    assert ctx.changed
-    assert commands[0].content == 'rc_parallel=""\n'
 
 
 # --- openrc.config: the SimulatedHost seam --------------------------------------

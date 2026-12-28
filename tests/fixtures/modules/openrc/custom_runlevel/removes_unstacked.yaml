@@ -1,0 +1,12 @@
+args:
+- async
+kwargs:
+  present: false
+facts:
+  openrc.OpenrcRunlevels:
+    async:
+    - local
+    default: []
+commands:
+- rm -rf /etc/runlevels/async
+reason: runlevel async exists, will remove

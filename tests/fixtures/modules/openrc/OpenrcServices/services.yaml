@@ -1,0 +1,20 @@
+command: rc-status default
+arg:
+- default
+output:
+- 'Runlevel: default'
+- '  net-online                                    [  started  ]'
+- '  sshd                                    [  started  ]'
+- '  virtualbox-guest-additions              [  crashed  ]'
+- '  crond                                    [  started  ]'
+- '  nftables.default                         [  started  ]'
+- '  podman                                   [  started 00:34:14 (10) ]'
+- '  podman-long-running                      [  started 15 day(s) 00:34:14 (10) ]'
+fact:
+  net-online: started
+  sshd: started
+  virtualbox-guest-additions: crashed
+  crond: started
+  nftables.default: started
+  podman: started
+  podman-long-running: started

@@ -1,0 +1,11 @@
+args:
+- nginx
+kwargs:
+  reloaded: true
+facts:
+  openrc.OpenrcServices:
+    runlevel=default:
+      nginx: started
+commands:
+- rc-service nginx reload
+reason: service nginx is running; service nginx will reload

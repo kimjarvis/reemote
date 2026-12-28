@@ -1,0 +1,13 @@
+args:
+- async
+kwargs:
+  _su: true
+  present: false
+facts:
+  openrc.OpenrcRunlevels:
+    async: []
+    default: []
+commands:
+- su -c 'rm -rf /etc/runlevels/async'
+reason: runlevel async exists, will remove
+elevated: true

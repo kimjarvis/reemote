@@ -1,0 +1,8 @@
+command: rc-update show -v
+output:
+- 'Runlevels:'
+- ''
+- '  crond | default'
+- noise without a pipe
+fact:
+  crond: true

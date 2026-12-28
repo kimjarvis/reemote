@@ -1,0 +1,13 @@
+kwargs:
+  key: k
+  value: a"b
+  present: false
+facts:
+  openrc.OpenrcConfigFile path=/etc/rc.conf: |
+    k="v"
+commands:
+- command_type: OpenrcConfigUploadCommand
+  content: ''
+  dest: /tmp/reemote-openrc-config-be251685697a0cf5/config
+- sh -c 'mkdir -p /etc && cp /tmp/reemote-openrc-config-be251685697a0cf5/config /etc/rc.conf && chmod 0644 /etc/rc.conf && rm -rf /tmp/reemote-openrc-config-be251685697a0cf5'
+reason: k will be unset in /etc/rc.conf
