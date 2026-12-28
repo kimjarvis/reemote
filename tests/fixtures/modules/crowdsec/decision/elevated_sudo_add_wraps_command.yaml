@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  ip: 192.0.2.10
+  reason: ban
+  _sudo: true
+facts:
+  crowdsec.CrowdSecDecisions doas=False, su=False, sudo=True: []
+commands:
+- sudo cscli decisions add --ip 192.0.2.10 --duration 4h --reason ban --type ban
+reason: add decision for ip:192.0.2.10

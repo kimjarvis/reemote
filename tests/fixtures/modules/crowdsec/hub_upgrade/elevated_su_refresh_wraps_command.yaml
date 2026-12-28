@@ -1,0 +1,8 @@
+elevated: true
+kwargs:
+  _su: true
+facts:
+  crowdsec.CrowdSecHubStatus doas=False, su=True, sudo=False: {}
+commands:
+- su -c 'cscli hub update'
+reason: refresh Hub index; all installed Hub items are current

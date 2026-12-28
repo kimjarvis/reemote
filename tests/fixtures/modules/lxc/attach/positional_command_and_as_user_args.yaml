@@ -1,0 +1,8 @@
+args:
+- web
+- hostname
+- '0'
+facts: {}
+commands:
+- lxc-attach -n web -u 0 -- hostname
+reason: will run 'hostname' inside web

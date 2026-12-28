@@ -1,0 +1,11 @@
+facts:
+  server.LinuxDistribution:
+    name: RedHat
+    family: RedHat
+  dnf.DnfPackages: []
+kwargs:
+  _sudo: true
+elevated: true
+commands:
+- sudo dnf install -y fluent-bit
+reason: fluent-bit latest is not installed, will install

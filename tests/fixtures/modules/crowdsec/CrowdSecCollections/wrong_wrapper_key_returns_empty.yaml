@@ -1,0 +1,3 @@
+command: cscli collections list -o json
+output: '{"wrong": []}'
+fact: {}

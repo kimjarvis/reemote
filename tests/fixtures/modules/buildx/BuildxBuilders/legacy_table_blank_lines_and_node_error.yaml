@@ -1,0 +1,16 @@
+command: docker buildx ls --no-trunc
+output:
+- NAME/NODE  DOCKER-CONTEXT  PLATFORMS
+- ''
+- legacy*  default  linux/amd64
+- ' \_ legacy0  default  running  v0.12.0  linux/amd64'
+- ' \_ legacy1  default  error  v0.12.0  linux/arm64'
+fact:
+  legacy:
+    driver: default
+    status: error
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    endpoint: default
+    is_default: true

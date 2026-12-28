@@ -1,0 +1,9 @@
+kwargs:
+  container_name: web
+  snapshot_name: ''
+  present: false
+facts:
+  lxc.LxcSnapshots container_name=web, doas=False, su=False, sudo=False:
+  - snap0
+commands: []
+reason: snapshot  already absent from web

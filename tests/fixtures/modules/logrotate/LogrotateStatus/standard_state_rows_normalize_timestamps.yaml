@@ -1,0 +1,13 @@
+command: test -f /var/lib/logrotate/status && cat -- /var/lib/logrotate/status 2>/dev/null || true
+output:
+- logrotate state -- version 2
+- '"/var/log/syslog" 2026-12-2-3:4:5'
+- '"/var/log/myapp/*.log" 2026-1-9'
+- /var/log/unquoted.log 2025-01-01
+fact:
+  /var/log/syslog:
+    last_rotated: '2026-12-02T03:04:05'
+  /var/log/myapp/*.log:
+    last_rotated: '2026-01-09'
+  /var/log/unquoted.log:
+    last_rotated: '2025-01-01'

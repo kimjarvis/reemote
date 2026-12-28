@@ -1,0 +1,9 @@
+command: find /etc/netplan -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) 2>/dev/null | sort
+output:
+- ''
+- '  /etc/netplan/10-a.yaml  '
+- '   '
+- /etc/netplan/20-b.yaml
+fact:
+- /etc/netplan/10-a.yaml
+- /etc/netplan/20-b.yaml

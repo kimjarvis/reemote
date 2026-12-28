@@ -1,0 +1,18 @@
+kwargs:
+  pool_name: fast
+  driver: dir
+  config:
+  - - rsync.compression
+    - 'true'
+  - - source
+    - /new
+facts:
+  incus.IncusStoragePools doas=False, project=None, su=False, sudo=False:
+    fast:
+      name: fast
+      config:
+        source: /old
+        rsync.compression: 'false'
+exception:
+  name: OperationError
+  message: incus storage pool fast source is creation-only; current value '/old' differs from requested value '/new'

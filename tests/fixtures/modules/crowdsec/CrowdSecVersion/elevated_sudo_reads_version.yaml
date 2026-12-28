@@ -1,0 +1,7 @@
+arg:
+  sudo: true
+command: sudo cscli version
+output: 'version: 1.7.1
+
+  '
+fact: 1.7.1

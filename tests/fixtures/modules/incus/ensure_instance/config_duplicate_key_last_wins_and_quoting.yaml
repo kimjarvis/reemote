@@ -1,0 +1,13 @@
+kwargs:
+  instance_name: app01
+  image: images:debian/13
+  config:
+  - - user.note
+    - first
+  - - user.note
+    - a b
+facts:
+  incus.IncusInstances doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus launch images:debian/13 app01 --config 'user.note=a b'
+reason: incus instance app01 will be launched

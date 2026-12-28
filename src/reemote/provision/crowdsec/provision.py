@@ -4,11 +4,18 @@
 """Provision or deprovision CrowdSec on supported Linux families.
 
 This is the wave form of ``examples/modules/crowdsec/provision_crowdsec.py``.
-The wave reads its per-host ``present`` flag from the resolved
-:class:`CrowdSecProvisionVars` role variables and yields the family's
-repository, package and systemd requests. ``run_waves`` applies each request
-before pulling the next, so the repository steps land before the install and
-the package install lands before the service start.
+The wave reads its per-host ``present`` flag and ``lapi_listen`` address from
+the resolved :class:`CrowdSecProvisionVars` role variables, yields the
+family's repository and package requests, then converges the wave-owned LAPI
+drop-in ``/etc/crowdsec/config.yaml.d/reemote-lapi.yaml`` and the systemd
+unit. ``run_waves`` applies each request before pulling the next, so the
+repository steps land before the install and the package install lands before
+the drop-in write and service start.
+
+A non-default ``lapi_listen`` writes the drop-in and restarts the unit only
+when its content changes; at the default a stale wave-owned drop-in is removed
+and the unit restarted, while a host without one is left untouched. Teardown
+always removes the drop-in, whatever ``lapi_listen`` resolves to.
 
 Target families are ``Ubuntu`` and ``RedHat``. CrowdSec publishes packages for
 deb and rpm systems through packagecloud and documents no Alpine repository, so
@@ -25,7 +32,7 @@ from reemote.core import op
 from reemote.hosts import Host
 from reemote.modules import apt, dnf, files, systemd
 from reemote.rolevars import VarsSet
-from reemote.stages import Deploy, StageItem
+from reemote.stages import Deploy, StageItem, fact
 
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
@@ -60,6 +67,13 @@ DNF_REPO_GPGKEY = " ".join((REPO_KEY_URL, *PACKAGE_KEY_URLS))
 #: The unit the package installs; the Local API and log processor share it.
 SERVICE_NAME = "crowdsec"
 
+#: The packaged LAPI listen address; at the default a stale wave-owned drop-in
+#: is removed rather than written.
+DEFAULT_LAPI_LISTEN = "127.0.0.1:8080"
+
+#: The CrowdSec config drop-in that overrides ``api.server.listen_uri``.
+LAPI_DROPIN_PATH = "/etc/crowdsec/config.yaml.d/reemote-lapi.yaml"
+
 
 class CrowdSecProvisionVars(BaseModel):
     """The wave's static inputs, bound under ``roles["crowdsec.provision"]``.
@@ -73,6 +87,10 @@ class CrowdSecProvisionVars(BaseModel):
 
     #: Whether CrowdSec should be installed (``True``) or removed (``False``).
     present: bool = True
+
+    #: The Local API listen address; the default converges the packaged
+    #: configuration by removing any stale wave-owned drop-in.
+    lapi_listen: str = DEFAULT_LAPI_LISTEN
 
 
 def provision(v: VarsSet[CrowdSecProvisionVars]) -> Deploy:
@@ -130,6 +148,39 @@ def provision(v: VarsSet[CrowdSecProvisionVars]) -> Deploy:
                     packages=CROWDSEC_PACKAGES,
                     sudo=True,
                 )
+            content = None
+            if hv.lapi_listen != DEFAULT_LAPI_LISTEN:
+                content = (
+                    "api:\n"
+                    "  server:\n"
+                    f"    listen_uri: {hv.lapi_listen}\n"
+                )
+            current = yield fact(
+                files.FileContents,
+                LAPI_DROPIN_PATH,
+                name="Read the CrowdSec LAPI drop-in",
+            )
+            restart = False
+            if content is None:
+                if current is not None:
+                    yield op(
+                        files.file,
+                        name="Remove the CrowdSec LAPI drop-in",
+                        path=LAPI_DROPIN_PATH,
+                        present=False,
+                        sudo=True,
+                    )
+                    restart = True
+            elif current != content:
+                yield op(
+                    files.install,
+                    name="Write the CrowdSec LAPI drop-in",
+                    content=content,
+                    dest=LAPI_DROPIN_PATH,
+                    mode="0644",
+                    sudo=True,
+                )
+                restart = True
             yield op(
                 systemd.service,
                 name="Start the CrowdSec service",
@@ -137,6 +188,7 @@ def provision(v: VarsSet[CrowdSecProvisionVars]) -> Deploy:
                 running=True,
                 enabled=True,
                 sudo=True,
+                **({"restarted": True} if restart else {}),
             )
             return
 
@@ -146,6 +198,13 @@ def provision(v: VarsSet[CrowdSecProvisionVars]) -> Deploy:
             service=SERVICE_NAME,
             running=False,
             enabled=False,
+            sudo=True,
+        )
+        yield op(
+            files.file,
+            name="Remove the CrowdSec LAPI drop-in",
+            path=LAPI_DROPIN_PATH,
+            present=False,
             sudo=True,
         )
         if family == "Ubuntu":

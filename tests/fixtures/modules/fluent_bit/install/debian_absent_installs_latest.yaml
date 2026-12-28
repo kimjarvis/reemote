@@ -1,0 +1,11 @@
+facts:
+  server.LinuxDistribution:
+    name: Ubuntu
+    family: Debian
+  apt.AptPackages:
+  - name: curl
+    versions:
+    - '8.0'
+commands:
+- apt-get install -y fluent-bit
+reason: fluent-bit latest is not installed, will install

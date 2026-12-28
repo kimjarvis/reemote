@@ -1,0 +1,55 @@
+arg:
+- my-app
+command: 'sh -c ''out=$(firewall-cmd --permanent --info-service=my-app 2>&1) || {
+  err=$(firewall-cmd --permanent --info-service=my-app 2>&1); echo "$err" >&2; el=$(printf
+  "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*)
+  exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must
+  be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"; s=my-app; f=/etc/firewalld/services/"$s.xml";
+  [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed
+  -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"'' "$f"); echo "  short: $v"; v=$(sed
+  -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"'' "$f"); echo "  description:
+  $v"; fi'' || sudo -n sh -c ''out=$(firewall-cmd --permanent --info-service=my-app
+  2>&1) || { err=$(firewall-cmd --permanent --info-service=my-app 2>&1); echo "$err"
+  >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*":
+  not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation
+  not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password
+  is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;;
+  esac; }; echo "$out"; s=my-app; f=/etc/firewalld/services/"$s.xml"; [ -f "$f" ]
+  || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"''
+  "$f"); echo "  short: $v"; v=$(sed -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"''
+  "$f"); echo "  description: $v"; fi'''
+exit_status: 253
+stderr: "Authorization failed.\n    Make sure polkit agent is running."
+output: ''
+shell_results:
+  ? 'sudo sh -c ''out=$(firewall-cmd --permanent --info-service=my-app 2>&1) || {
+    err=$(firewall-cmd --permanent --info-service=my-app 2>&1); echo "$err" >&2; el=$(printf
+    "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*)
+    exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must
+    be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+    failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"; s=my-app; f=/etc/firewalld/services/"$s.xml";
+    [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed
+    -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"'' "$f"); echo "  short: $v";
+    v=$(sed -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"'' "$f");
+    echo "  description: $v"; fi'''
+  : exit_status: 0
+    stdout: "my-app\n  ports: 8080/tcp 8443/tcp\n  source-ports: 5000/udp\n  protocols:\
+      \ gre\n  modules: nf_conntrack_ftp\n  destination: ipv4:192.168.1.0/24 ipv6:::1\n\
+      \  short: My App\n  description:\n"
+    stderr: ''
+fact:
+  short: My App
+  description: ''
+  ports:
+  - 8080/tcp
+  - 8443/tcp
+  source_ports:
+  - 5000/udp
+  protocols:
+  - gre
+  modules:
+  - nf_conntrack_ftp
+  destination:
+    ipv4: 192.168.1.0/24
+    ipv6: ::1

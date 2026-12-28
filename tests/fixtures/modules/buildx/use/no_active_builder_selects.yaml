@@ -1,0 +1,7 @@
+kwargs:
+  builder: multiarch
+facts:
+  buildx.BuildxActiveBuilder doas=False, su=False, sudo=False: null
+commands:
+- docker buildx use multiarch
+reason: builder multiarch not selected, will use

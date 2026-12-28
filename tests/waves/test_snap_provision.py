@@ -213,15 +213,18 @@ async def test_install_missing_both_installs_epel_then_snapd_and_runs_setup():
     for request in requests:
         assert_elevated_by(request, "sudo")
     barriers = barrier_records(report)
-    assert len(barriers) == 2
+    assert len(barriers) == 3
     assert isinstance(barriers[0].barrier, FactRequest)
     assert barriers[0].barrier.fact_cls is dnf.DnfPackages
     assert barriers[0].barrier.name == "Read installed DNF packages"
-    assert isinstance(barriers[1].barrier, ActionRequest)
-    assert barriers[1].barrier.action_cls is Shell
-    assert barriers[1].barrier.name == "Enable and start snapd"
-    assert barriers[1].barrier.kwargs["command"] == SNAP_SETUP_COMMAND
-    assert barriers[1].barrier.kwargs["sudo"] is True
+    assert isinstance(barriers[1].barrier, FactRequest)
+    assert barriers[1].barrier.fact_cls is dnf.DnfRepositories
+    assert barriers[1].barrier.name == "Read configured DNF repositories"
+    assert isinstance(barriers[2].barrier, ActionRequest)
+    assert barriers[2].barrier.action_cls is Shell
+    assert barriers[2].barrier.name == "Enable and start snapd"
+    assert barriers[2].barrier.kwargs["command"] == SNAP_SETUP_COMMAND
+    assert barriers[2].barrier.kwargs["sudo"] is True
 
 
 @pytest.mark.parametrize(
@@ -234,6 +237,14 @@ async def test_install_with_epel_present_only_records_and_installs_snapd(install
         packages={installed: ["10.0"]},
         shell_results={sudo(SNAP_SETUP_COMMAND): dict(OK)},
     )
+    host.repositories = [
+        {
+            "repoid": "epel",
+            "name": "EPEL",
+            "options": {"enabled": "1"},
+            "filename": "/etc/yum.repos.d/epel.repo",
+        }
+    ]
 
     report, _hosts = await run_waves(
         inventory,
@@ -278,8 +289,9 @@ async def test_install_with_snapd_present_only_installs_epel():
         "Install EPEL repository",
     ]
     barriers = barrier_records(report)
-    assert len(barriers) == 1
+    assert len(barriers) == 2
     assert barriers[0].barrier.fact_cls is dnf.DnfPackages
+    assert barriers[1].barrier.fact_cls is dnf.DnfRepositories
 
 
 async def test_install_with_both_packages_present_changes_nothing():
@@ -288,6 +300,14 @@ async def test_install_with_both_packages_present_changes_nothing():
         inventory[0],
         packages={"epel-release": ["10.0"], "snapd": ["2.66"]},
     )
+    host.repositories = [
+        {
+            "repoid": "epel",
+            "name": "EPEL",
+            "options": {"enabled": "1"},
+            "filename": "/etc/yum.repos.d/epel.repo",
+        }
+    ]
 
     report, _hosts = await run_waves(
         inventory,
@@ -303,8 +323,9 @@ async def test_install_with_both_packages_present_changes_nothing():
     assert planned_requests(report) == []
     assert request_names(report) == []
     barriers = barrier_records(report)
-    assert len(barriers) == 1
+    assert len(barriers) == 2
     assert barriers[0].barrier.fact_cls is dnf.DnfPackages
+    assert barriers[1].barrier.fact_cls is dnf.DnfRepositories
 
 
 async def test_failed_setup_shell_raises_command_error():
@@ -688,9 +709,11 @@ async def test_dry_preview_present_resolves_fact_and_assumes_shell():
         for record in host_records(report)
         if isinstance(record.barrier, FactRequest)
     ]
-    assert len(fact_records) == 1
+    assert len(fact_records) == 2
     assert fact_records[0].unknown is False
     assert fact_records[0].outcome == []
+    assert fact_records[1].unknown is False
+    assert fact_records[1].outcome == []
     planned = [record.planned for record in host_records(report) if record.planned]
     assert [plan.request.name for plan in planned] == [
         "Record ownership of the EPEL repository",

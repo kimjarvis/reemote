@@ -1,0 +1,14 @@
+kwargs:
+  ruleset: |-
+    table inet filter {
+      chain input {
+        type filter hook input priority 0;
+      }
+    }
+  flush: true
+commands:
+- "sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'flush ruleset\ntable inet filter {\n  chain input {\n    type\
+  \ filter hook input priority 0;\n  }\n}'\"'\"' | nft -c -f -'"
+- "sh -c 'printf '\"'\"'%s\\n'\"'\"' '\"'\"'flush ruleset\ntable inet filter {\n  chain input {\n    type\
+  \ filter hook input priority 0;\n  }\n}'\"'\"' | nft -f -'"
+reason: will atomically load the requested ruleset

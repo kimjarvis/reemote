@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  builder: multiarch
+  _sudo: true
+facts:
+  buildx.BuildxBuilders doas=False, su=False, sudo=True: {}
+commands:
+- sudo docker buildx create --name multiarch --driver docker-container --bootstrap
+- sudo docker buildx use multiarch
+reason: builder multiarch absent, will create

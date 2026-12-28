@@ -1,0 +1,9 @@
+kwargs:
+  instance_name: app02
+  image: images:alpine/3.21
+  running: false
+facts:
+  incus.IncusInstances doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus init images:alpine/3.21 app02
+reason: incus instance app02 will be created stopped

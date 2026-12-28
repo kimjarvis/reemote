@@ -1,0 +1,10 @@
+[
+  {
+    "vmid": 120,
+    "template": 1003,
+    "name": "dev-ubuntu26",
+    "mac": "BC:24:11:00:01:20",
+    "image": "ubuntu-26.04-server-cloudimg-amd64.img",
+    "family": "Ubuntu"
+  }
+]

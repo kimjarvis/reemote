@@ -1,0 +1,10 @@
+arg:
+  container_name: web
+  su: true
+command: su -c 'lxc-info -n web'
+output: |-
+  Name: web
+  State: RUNNING
+fact:
+  name: web
+  state: RUNNING

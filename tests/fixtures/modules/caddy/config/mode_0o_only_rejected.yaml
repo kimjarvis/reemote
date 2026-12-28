@@ -1,0 +1,6 @@
+kwargs:
+  mode: 0o
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid octal mode: ''0o'''

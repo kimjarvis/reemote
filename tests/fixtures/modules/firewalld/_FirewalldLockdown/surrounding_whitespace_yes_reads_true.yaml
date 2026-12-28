@@ -1,0 +1,14 @@
+command: 'sh -c ''out=$(firewall-cmd --query-lockdown 2>&1) || { err=$(firewall-cmd
+  --query-lockdown 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z");
+  case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*)
+  exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need
+  to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"'' || sudo -n sh -c ''out=$(firewall-cmd
+  --query-lockdown 2>&1) || { err=$(firewall-cmd --query-lockdown 2>&1); echo "$err"
+  >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*":
+  not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation
+  not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password
+  is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;;
+  esac; }; echo "$out"'''
+output: "  yes  \n"
+fact: true

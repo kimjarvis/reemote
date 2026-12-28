@@ -1,0 +1,5 @@
+command: ruff check --output-format json .
+exit_status: 1
+output: '[{"code": "F401"}, 3, "x", null]'
+fact:
+- code: F401

@@ -1,0 +1,10 @@
+kwargs:
+  chain_name: local
+  table: filter
+  _doas: true
+facts:
+  nftables.NftablesChains family=inet, table=filter: {}
+elevated: true
+commands:
+- doas -n nft add chain inet filter local
+reason: chain local absent, will create

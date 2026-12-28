@@ -1,0 +1,3 @@
+command: cscli version
+output: "  \n\t\n"
+fact: null

@@ -1,0 +1,8 @@
+kwargs:
+  path: /etc/netplan/60-eth0.yaml
+  content:
+  - 'network:'
+facts: {}
+exception:
+  name: TypeError
+  message: 'netplan.config takes the rendered YAML text as content: str, not list; dump a dict control-side'

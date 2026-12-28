@@ -1,0 +1,5 @@
+kwargs:
+  jail: null
+commands:
+- fail2ban-client reload
+reason: Reloading fail2ban configuration for all jails

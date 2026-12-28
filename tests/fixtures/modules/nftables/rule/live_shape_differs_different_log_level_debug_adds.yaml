@@ -1,0 +1,19 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: 'log prefix "x: " drop'
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - log:
+        prefix: 'x: '
+        level: debug
+    - drop: null
+    handle: 11
+commands:
+- 'sh -c ''printf ''"''"''%s\n''"''"'' ''"''"''add rule inet filter input log prefix "x: " drop''"''"''
+  | nft -f -'''
+reason: rule absent or changed, will reconcile

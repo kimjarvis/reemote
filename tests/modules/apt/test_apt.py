@@ -4602,3 +4602,211 @@ async def test_apt_sources_file_url_signed_by_fresh_containers_stay_deterministi
     assert entry.changed
     assert DOCKER_DEST in host.remote_files
     assert KEYRING in host.remote_files
+
+
+# --- Virtual Provides: presence in apt.packages ---------------------------------
+
+
+class _VirtualAptShellHost(CannedShellHost):
+    """Canned apt-list / dpkg-query answers for the real-transport path."""
+
+    def __init__(self, apt_list: str, dpkg_provides: str):
+        super().__init__("")
+        self.apt_list = apt_list
+        self.dpkg_provides = dpkg_provides
+        self.shells: list[str] = []
+
+    async def run_shell(self, shell: str) -> str:
+        self.shells.append(shell)
+        if shell == AptPackages.COMMAND:
+            return self.apt_list
+        if shell == apt_module._AptProvides.COMMAND:
+            return self.dpkg_provides
+        raise AssertionError(f"unexpected shell: {shell}")
+
+
+def _postgresql_host() -> _VirtualAptShellHost:
+    # Ubuntu 26.04: ``postgresql`` Provides ``postgresql-contrib (= 18)`` and
+    # ``postgresql-contrib`` itself is a virtual name with no candidate.
+    return _VirtualAptShellHost(
+        apt_list="postgresql/resolute,now 18+290ubuntu1 all [installed]\n",
+        dpkg_provides=(
+            "#reemote-provides\n"
+            "ii \tpostgresql\tpostgresql-contrib (= 18)\n"
+        ),
+    )
+
+
+def test_apt_provides_parse_reads_marked_installed_rows_only():
+    rows = apt_module._AptProvides.parse(
+        [
+            "#reemote-provides",
+            "ii \tpostgresql\tpostgresql-contrib (= 18)",
+            "ii\tlibfoo\tfoo (>= 1.0), bar (= 2:1.5-1)",
+            "rc \toldpkg\told-cap (= 1.0)",
+            "un \tnever-installed\tother-cap",
+            "ii\tempty\t",
+            "garbage line",
+        ]
+    )
+    assert rows == [
+        {"capability": "bar", "name": "libfoo", "version": "2:1.5-1"},
+        {"capability": "foo", "name": "libfoo", "version": ""},
+        {"capability": "postgresql-contrib", "name": "postgresql", "version": "18"},
+    ]
+
+
+def test_apt_provides_parse_ignores_unmarked_canned_output():
+    assert apt_module._AptProvides.parse([]) == []
+    assert apt_module._AptProvides.parse(
+        ["ii\tpostgresql\tpostgresql-contrib (= 18)"]
+    ) == []
+
+
+async def test_apt_provides_process_canned_mismatch_and_simulated_seam():
+    # A canned shell answering a fixed string for every command must not
+    # masquerade as dpkg provides output.
+    canned = CannedShellHost("postgresql-contrib (= 18)\n")
+    assert await apt_module._AptProvides.process(canned) == []
+    assert apt_module._AptProvides.COMMAND in canned.last_shell
+
+    host = SimulatedHost(
+        name="h",
+        apt_provides=[
+            {"capability": "cap-b", "name": "pkg", "version": "2"},
+            {"capability": "cap-a", "name": "pkg"},
+        ],
+    )
+    rows = await apt_module._AptProvides.process(host)
+    assert rows == [
+        {"capability": "cap-a", "name": "pkg", "version": ""},
+        {"capability": "cap-b", "name": "pkg", "version": "2"},
+    ]
+    rows[0]["version"] = "mutated"
+    assert "version" not in host.apt_provides[1]
+    assert host.apt_provides[0]["version"] == "2"
+
+
+async def test_apt_packages_virtual_provide_converges_postgresql_contrib():
+    host = _postgresql_host()
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apt.packages(
+            ctx, packages=("postgresql", "postgresql-contrib")
+        )
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+    assert host.shells.count(apt_module._AptProvides.COMMAND) == 1
+
+
+async def test_apt_packages_skips_provides_read_when_real_names_cover_all():
+    host = _postgresql_host()
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apt.packages(ctx, packages=("postgresql",))]
+    assert not ctx.changed
+    assert commands == []
+    assert apt_module._AptProvides.COMMAND not in host.shells
+
+
+async def test_apt_packages_simulated_seam_satisfies_virtual_provide():
+    host = SimulatedHost(
+        name="h",
+        apt_packages={"postgresql": ["18+290ubuntu1"]},
+        apt_provides=[
+            {"capability": "postgresql-contrib", "name": "postgresql", "version": "18"}
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apt.packages(
+            ctx, packages=("postgresql", "postgresql-contrib")
+        )
+    ]
+    assert not ctx.changed
+    assert commands == []
+
+
+@pytest.mark.parametrize(
+    ("spec", "provides_version", "converged"),
+    [
+        ("postgresql-contrib=18", "18", True),
+        ("postgresql-contrib=17", "18", False),
+        ("postgresql-contrib=18", "", False),
+        ("postgresql-contrib=18*", "18", True),
+        ("postgresql-contrib=17*", "18", False),
+    ],
+)
+async def test_apt_packages_pinned_virtual_spec_matches_provide_version(
+    spec, provides_version, converged
+):
+    host = SimulatedHost(
+        name="h",
+        apt_packages={"postgresql": ["18+290ubuntu1"]},
+        apt_provides=[
+            {
+                "capability": "postgresql-contrib",
+                "name": "postgresql",
+                "version": provides_version,
+            }
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apt.packages(ctx, packages=(spec,))]
+    assert ctx.changed is not converged
+    expected = [] if converged else [AptInstallCommand(packages=(spec,))]
+    assert commands == expected
+
+
+async def test_apt_packages_unprovided_virtual_still_installs():
+    host = _postgresql_host()
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apt.packages(
+            ctx, packages=("postgresql", "postgresql-contrib-99")
+        )
+    ]
+    assert ctx.changed
+    assert commands == [AptInstallCommand(packages=("postgresql-contrib-99",))]
+
+
+async def test_apt_packages_remove_virtual_removes_providers_once():
+    host = SimulatedHost(
+        name="h",
+        apt_packages={"postgresql": ["18+290ubuntu1"]},
+        apt_provides=[
+            {"capability": "pg-cap", "name": "postgresql", "version": "18"},
+            {"capability": "pg-other", "name": "postgresql", "version": ""},
+            {"capability": "other-cap", "name": "other-pkg", "version": ""},
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apt.packages(
+            ctx,
+            packages=("pg-cap", "pg-other", "other-cap", "absent-cap"),
+            present=False,
+        )
+    ]
+    assert ctx.changed
+    assert commands == [AptRemoveCommand(packages=("postgresql", "other-pkg"))]
+
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apt.packages(ctx, packages=("absent-cap",), present=False)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "no packages to remove"
+    assert commands == []
+
+
+def test_apt_provides_is_private():
+    assert "_AptProvides" not in apt_module.__all__
+    assert "_AptProvide" not in apt_module.__all__
+    assert not hasattr(apt, "_AptProvides")

@@ -1,0 +1,10 @@
+arg:
+  path: /etc/crowdsec/my acquis.yaml
+command: sh -c 'test -e '"'"'/etc/crowdsec/my acquis.yaml'"'"' && { printf '"'"'#reemote-crowdsec-acquis-config\n'"'"'; cat -- '"'"'/etc/crowdsec/my
+  acquis.yaml'"'"'; }'
+output: |
+  #reemote-crowdsec-acquis-config
+  source: journalctl
+fact: 'source: journalctl
+
+  '

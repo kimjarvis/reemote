@@ -1,0 +1,3 @@
+command: systemctl show -p ActiveState --value caddy.service
+output: ''
+fact: null

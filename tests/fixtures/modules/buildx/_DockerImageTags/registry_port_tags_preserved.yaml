@@ -1,0 +1,8 @@
+command: docker image ls --format '{{.Repository}}:{{.Tag}}'
+output:
+- registry.local:5000/app:1.0
+- app:latest
+- <none>:<none>
+fact:
+- app:latest
+- registry.local:5000/app:1.0

@@ -294,7 +294,10 @@ renders the scope/wave tree, each request line byte-identical to what
 [`format_log`][reemote.drivers.format_log] print today.
 `WaveReport.results()` renders the apply-phase results summary table through
 [`format_results`][reemote.drivers.format_results], returning an empty string
-for a dry preview, which has no applied entries. Pass `show_outcomes=False` (to either) to keep resolved
+for a dry preview, which has no applied entries. The summary groups rows by
+`(scope, operation name)` — showing a `Scope` column whenever any entry is
+scoped — so same-named operations from different waves are not pooled, and
+labels its change count `Changed`. Pass `show_outcomes=False` (to either) to keep resolved
 barrier lines to their labels -- an unresolved dry-preview barrier still
 reads `unknown until run`. Barrier failures reuse
 the action aggregator, so a connection, timeout or privilege error across

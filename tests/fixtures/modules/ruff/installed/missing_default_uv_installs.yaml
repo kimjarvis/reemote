@@ -1,0 +1,5 @@
+facts:
+  ruff.RuffVersion: null
+commands:
+- uv tool install --force ruff
+reason: ruff is not installed, will install it

@@ -1,0 +1,29 @@
+kwargs:
+  path: /etc/netplan/60-eth0.yaml
+  content: |
+    network:
+      version: 2
+      renderer: networkd
+      ethernets:
+        eth0:
+          dhcp4: false
+          addresses:
+          - 10.20.0.15/24
+  user: root
+  validate: false
+facts:
+  netplan.NetplanFile path=/etc/netplan/60-eth0.yaml: null
+commands:
+- command_type: NetplanFileUploadCommand
+  content: |
+    network:
+      version: 2
+      renderer: networkd
+      ethernets:
+        eth0:
+          dhcp4: false
+          addresses:
+          - 10.20.0.15/24
+  dest: /tmp/reemote-netplan-f44b683ce24ecc65/config.yaml
+- sh -c 'mkdir -p /etc/netplan && cp /tmp/reemote-netplan-f44b683ce24ecc65/config.yaml /etc/netplan/60-eth0.yaml && chown root /etc/netplan/60-eth0.yaml && chmod 600 /etc/netplan/60-eth0.yaml && rm -rf /tmp/reemote-netplan-f44b683ce24ecc65'
+reason: netplan config /etc/netplan/60-eth0.yaml is absent, will install

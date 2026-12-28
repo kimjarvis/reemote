@@ -1,0 +1,7 @@
+kwargs:
+  container_name: -web
+  command: id
+facts: {}
+exception:
+  name: ValueError
+  message: invalid LXC container name '-web'

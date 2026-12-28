@@ -1,0 +1,13 @@
+facts:
+  server.LinuxDistribution:
+    name: Alpine
+    family: Alpine
+  apk.ApkInstalledPackages:
+  - name: fluent-bit
+    version: 4.2.0-r0
+kwargs:
+  present: false
+family: Alpine
+commands:
+- apk del fluent-bit
+reason: fluent-bit 4.2.0-r0 is installed, will remove

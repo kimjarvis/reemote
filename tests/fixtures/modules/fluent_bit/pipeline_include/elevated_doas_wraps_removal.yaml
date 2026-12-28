@@ -1,0 +1,12 @@
+facts:
+  files.FileExists path=/etc/fluent-bit/conf.d/inputs.conf: true
+kwargs:
+  src: 'io:'
+  dest: /etc/fluent-bit/conf.d/inputs.conf
+  present: false
+  _doas: true
+elevated: true
+family: Alpine
+commands:
+- doas -n rm -f /etc/fluent-bit/conf.d/inputs.conf
+reason: pipeline include /etc/fluent-bit/conf.d/inputs.conf exists, will remove

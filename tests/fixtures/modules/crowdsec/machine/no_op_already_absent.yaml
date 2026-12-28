@@ -1,0 +1,7 @@
+kwargs:
+  machine_name: worker
+  present: false
+facts:
+  crowdsec.CrowdSecMachines doas=False, su=False, sudo=False: {}
+commands: []
+reason: machine worker already absent

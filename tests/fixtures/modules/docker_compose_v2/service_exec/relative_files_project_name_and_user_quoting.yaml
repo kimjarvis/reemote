@@ -1,0 +1,12 @@
+kwargs:
+  project_directory: /srv/app
+  service: web
+  command: 'true'
+  files:
+  - compose.yaml
+  - /opt/override.yml
+  project_name: app
+  user: 1000:1000
+commands:
+- docker compose --project-directory /srv/app --project-name app -f /srv/app/compose.yaml -f /opt/override.yml run --rm --no-deps --user 1000:1000 web sh -c true
+reason: run one-off command in Compose service web

@@ -1,7 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline tests for Caddy facts, operations and simulated convergence."""
+"""SimulatedHost seam, ``send_command`` and real-shell tests for Caddy.
+
+Fact command/output parsing and operation command/reason/exception branches live
+in the YAML fixture corpus under ``tests/fixtures/modules/caddy/``. Kept here are
+the behaviours the fixture harness does not model: SimulatedHost seams and
+copy-on-read, ``send_command`` state mutators, missing-executable exit 127 and
+unknown ``**kwargs`` absorption, subprocess-executed validate/install shell
+safety and atomicity, ``run_prepare``/``run_apply`` convergence and request
+hashability.
+"""
 
 import shlex
 import subprocess
@@ -25,7 +34,6 @@ from reemote.modules.caddy.caddy import (
     CaddyConfigInstallCommand,
     CaddyConfigValidateCommand,
     CaddyPackageCommand,
-    CaddyServiceCommand,
     CaddyUpdateCommand,
     _spool_path,
 )
@@ -73,14 +81,6 @@ def deploy_caddy(host):
     yield op(caddy.service)
 
 
-async def test_version_parses_real_output_and_absence():
-    host = CannedShellHost("v2.10.2 h1:5f4a73f6d8b7d9e2a4f8c6f2c7a9\n")
-    assert await CaddyVersion.process(host) == "v2.10.2"
-    assert host.shells == ["caddy version"]
-    assert await CaddyVersion.process(CannedShellHost(exit_status=127)) is None
-    assert CaddyVersion.parse([]) is None
-
-
 async def test_fact_seams_and_validation_copy():
     host = SimulatedHost(name="h", caddy_version="v2.9.1 custom")
     assert await CaddyVersion.process(host) == "v2.9.1"
@@ -100,23 +100,13 @@ async def test_fact_seams_and_validation_copy():
     ]
 
 
-async def test_validation_real_transport_and_missing_executable():
-    host = CannedShellHost(
-        stderr="Warning: deprecated\nadapting config using caddyfile\n",
-        exit_status=1,
-    )
-    assert await CaddyConfigValidation.process(host, "/etc/caddy/Caddyfile") == {
-        "valid": False,
-        "warnings": ["Warning: deprecated"],
-        "errors": ["adapting config using caddyfile"],
-    }
+async def test_validation_missing_executable_raises():
+    host = CannedShellHost(exit_status=127)
     with pytest.raises(CommandNotFoundError):
-        await CaddyConfigValidation.process(CannedShellHost(exit_status=127))
-    assert CaddyConfigValidation.parse([], 0, "") == {
-        "valid": True,
-        "warnings": [],
-        "errors": [],
-    }
+        await CaddyConfigValidation.process(host, "/etc/caddy/Caddyfile")
+    assert host.shells == [
+        "caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile"
+    ]
 
 
 async def test_service_facts_share_systemd_seams():
@@ -204,12 +194,6 @@ async def test_packages_latest_uses_dnf_upgradable():
     assert host.packages["caddy"] == ["2.10"]
     ctx, commands = await materialize(host, caddy.packages, latest=True)
     assert not ctx.changed and commands == []
-
-
-async def test_packages_rejects_unsupported_family():
-    host = SimulatedHost(name="h", linux_distribution=distro("Alpine"))
-    with pytest.raises(ValueError, match="unsupported distribution"):
-        await materialize(host, caddy.packages)
 
 
 async def test_config_stages_validates_installs_and_reloads():
@@ -384,65 +368,41 @@ async def test_config_metadata_change_and_remove():
     )
     ctx, commands = await materialize(host, caddy.config, content="same\n", validate=False)
     assert ctx.changed and len(commands) == 2
-    await send_command(host, commands[0])
-    await send_command(host, commands[1])
+    for command in commands:
+        await send_command(host, command)
     assert host.file_stats[path]["mode"] == 644
     assert host.file_stats[path]["group"] == "caddy"
-    for mode in ("0644", "644", "0o644"):
-        ctx, commands = await materialize(host, caddy.config, content="same\n", mode=mode)
-        assert not ctx.changed and commands == []
     ctx, commands = await materialize(host, caddy.config, present=False)
-    assert commands[0].shell() == "rm -f -- /etc/caddy/Caddyfile"
+    assert ctx.changed and len(commands) == 1
     await send_command(host, commands[0])
     assert await CaddyConfig.process(host) is None
-    ctx, commands = await materialize(host, caddy.config, present=False)
-    assert not ctx.changed and commands == []
 
 
-async def test_config_invalid_mode_and_install_shell_quoting():
-    with pytest.raises(ValueError, match="invalid octal mode"):
-        await materialize(SimulatedHost(name="h"), caddy.config, mode="0899")
-    command = CaddyConfigInstallCommand(
-        spool="/tmp/a b/content", dest="/etc/caddy/my file", mode=644,
-        user="root", group="caddy",
-    )
-    shell = command.shell()
-    assert shell.startswith("sh -c ")
-    inner = shlex.split(shell)[2]
-    assert "mktemp /etc/caddy/.reemote-caddy.XXXXXX" in inner
-    assert "cp -- '/tmp/a b/content' \"$tmp\"" in inner
-    assert "chmod 644 \"$tmp\"" in inner
-    assert "mv -f -- \"$tmp\" '/etc/caddy/my file'" in inner
-    assert 'trap \'rm -f -- "$tmp"; rm -rf -- "$spool_dir"\' EXIT' in inner
-
-
-async def test_service_reconciles_state_and_non_idempotent_actions():
+async def test_service_send_command_converges_running_and_enabled():
     host = SimulatedHost(name="h")
     ctx, commands = await materialize(host, caddy.service)
-    assert ctx.changed and len(commands) == 2
-    assert commands == [
-        CaddyServiceCommand(action="start"),
-        CaddyServiceCommand(action="enable"),
-    ]
+    assert ctx.changed
     for command in commands:
         await send_command(host, command)
     ctx, commands = await materialize(host, caddy.service)
     assert not ctx.changed and commands == []
-    ctx, commands = await materialize(host, caddy.service, restarted=True, reloaded=True)
-    assert [cmd.action for cmd in commands] == ["restart"]
     ctx, commands = await materialize(host, caddy.service, running=False, enabled=False)
-    assert [cmd.action for cmd in commands] == ["stop", "disable"]
-    host.services["caddy.service"] = "active"
-    host.enabled_services.add("caddy.service")
-    ctx, commands = await materialize(
-        host,
-        caddy.service,
-        running=False,
-        enabled=False,
-        restarted=True,
-        reloaded=True,
+    for command in commands:
+        await send_command(host, command)
+    ctx, commands = await materialize(host, caddy.service, running=False, enabled=False)
+    assert not ctx.changed and commands == []
+
+
+async def test_operations_absorb_unknown_kwargs():
+    host = SimulatedHost(
+        name="h",
+        linux_distribution=distro("Debian"),
+        services={"caddy.service": "active"},
+        enabled_services={"caddy.service"},
     )
-    assert [cmd.action for cmd in commands] == ["stop", "disable"]
+    for operation in (caddy.packages, caddy.config, caddy.validate, caddy.service):
+        ctx, _commands = await materialize(host, operation, future_flag=True)
+        assert isinstance(ctx, OpContext)
 
 
 async def test_run_prepare_and_apply_converges():

@@ -1,0 +1,6 @@
+command: cscli machines list -o json
+output: '{"machines": [{"machineId": "worker", "extra": 1}, null]}'
+fact:
+  worker:
+    machineId: worker
+    extra: 1

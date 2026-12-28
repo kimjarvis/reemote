@@ -1,0 +1,6 @@
+kwargs:
+  builder: multiarch
+facts:
+  buildx.BuildxActiveBuilder doas=False, su=False, sudo=False: multiarch
+commands: []
+reason: builder multiarch already selected

@@ -1,0 +1,7 @@
+kwargs:
+  use_try: false
+  timeout: 120
+facts: {}
+commands:
+- netplan apply
+reason: netplan apply

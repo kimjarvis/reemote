@@ -1,0 +1,8 @@
+facts: {}
+kwargs:
+  src: io:x
+  dest: /tmp/x.conf
+  mode: 0648
+exception:
+  name: ValueError
+  message: 'Invalid file mode: ''0648'' expected octal digits (eg ''0644'' or ''600'')'

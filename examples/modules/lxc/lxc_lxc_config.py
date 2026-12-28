@@ -6,8 +6,8 @@
 This is a *usage* example, not part of the library. It reads the inventory file
 named by ``--inventory`` (e.g. ``inventory.json``) and validates it up front with
 ``validate_inventory`` before any host is materialized. The example reads the
-effective ``lxc.*`` configuration of a container named ``web-01`` with
-``lxc-info -n web-01 -c 'lxc.*'`` and prints the parsed key/value mapping.
+effective ``lxc.*`` configuration of a container named ``web-01`` by reading its ``config`` file under the resolved ``lxc.lxcpath``
+and prints the parsed key/value mapping.
 
 **Host prerequisite.** Classic LXC and the shared ``web-01`` fixture are assumed
 already provisioned: run the standalone, non-rendered ``provision_lxc.py

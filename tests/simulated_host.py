@@ -1413,6 +1413,12 @@ class SimulatedHost(Host):
     # ``install_apk_packages`` and ``remove_apk_packages`` (the simulated
     # ``apk.packages``) mutate it as the corresponding apk commands would.
     apk_packages: dict[str, list[str]] = field(default_factory=dict)
+    # Installed virtual ``p:`` provide rows (``_ApkProvide`` dicts with
+    # ``capability``, provider ``name`` and provide ``version`` or ``""``),
+    # backing ``apk.packages``' virtual-provides check. A read-only seam a test
+    # seeds directly (like ``apt_provides``); defaults to ``[]`` (no virtual
+    # capabilities beyond the real package names in ``apk_packages``).
+    apk_provides: list[dict[str, str]] = field(default_factory=list)
     # Pending whole-system upgrade actions (the ``ApkPackageUpgrade`` entries
     # ``ApkUpgradable`` returns), backing the public fact and ``apk.upgrade``'s
     # gate. Defaults to [] -- a simulated machine with no pending work, like
@@ -1529,6 +1535,12 @@ class SimulatedHost(Host):
     # no ``execute_command`` mutator maintains it, so a test sets it
     # directly.
     apt_policy: dict[str, AptPackagePolicy] = field(default_factory=dict)
+    # Installed virtual ``Provides:`` rows (``_AptProvide`` dicts with
+    # ``capability``, provider ``name`` and provide ``version`` or ``""``),
+    # backing ``apt.packages``' virtual-provides check. A read-only seam a test
+    # seeds directly (like ``apt_policy``); defaults to ``[]`` (no virtual
+    # capabilities beyond the real package names in ``apt_packages``).
+    apt_provides: list[dict[str, str]] = field(default_factory=list)
     # Simulated ``apt-get`` change counts (subcommand phrase -> the
     # ``AptSimulationDict`` dict ``SimulateOperationWillChange`` returns --
     # upgraded, newly_installed, removed, not_upgraded), backing

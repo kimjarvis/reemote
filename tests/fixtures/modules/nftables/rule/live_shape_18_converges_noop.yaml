@@ -1,0 +1,24 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: ip saddr @badguys counter drop
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - match:
+        op: ==
+        left:
+          payload:
+            protocol: ip
+            field: saddr
+        right: '@badguys'
+    - counter:
+        packets: 0
+        bytes: 0
+    - drop: null
+    handle: 11
+commands: []
+reason: rule already present

@@ -1,0 +1,10 @@
+command: docker buildx ls --no-trunc
+output:
+- NAME/NODE              DRIVER/ENDPOINT             STATUS      BUILDKIT      PLATFORMS
+- multiarch*             docker-container
+- ' \_ multiarch0         buildx_build_multiarch0     running     v0.20.2       linux/amd64*, linux/arm64'
+- ' \_ multiarch1         buildx_build_multiarch1     running     v0.20.2       linux/ppc64le'
+- remote                 remote                      inactive                  linux/amd64
+- ' \_ remote0            ssh://builder.example       inactive                  linux/amd64'
+- broken                 docker-container            error
+fact: multiarch

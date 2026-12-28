@@ -1,0 +1,14 @@
+facts:
+  server.InitSystem: openrc
+  openrc.OpenrcServices runlevel=default:
+    fluent-bit: stopped
+  openrc.OpenrcEnabled runlevel=default: {}
+kwargs:
+  enabled: true
+  _doas: true
+elevated: true
+family: Alpine
+commands:
+- doas -n rc-service fluent-bit start
+- doas -n rc-update add fluent-bit default
+reason: fluent-bit is not started, will start; fluent-bit enable state will be True

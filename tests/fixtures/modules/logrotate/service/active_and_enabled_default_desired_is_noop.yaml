@@ -1,0 +1,5 @@
+facts:
+  logrotate._TimerState: active
+  logrotate._TimerEnabled: true
+commands: []
+reason: logrotate.timer running state already matches; logrotate.timer boot state already matches

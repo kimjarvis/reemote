@@ -1,0 +1,10 @@
+kwargs:
+  collection_name: crowdsecurity/sshd
+facts:
+  crowdsec.CrowdSecCollections doas=False, su=False, sudo=False:
+    other:
+      name: other
+commands:
+- cscli hub update
+- cscli collections install crowdsecurity/sshd
+reason: install collection crowdsecurity/sshd

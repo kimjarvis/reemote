@@ -14,7 +14,7 @@ from reemote.hosts import Host
 from reemote.modules import dnf, snap, systemd
 from reemote.provision.lxd import LxdProvisionVars
 from reemote.provision.lxd import provision as provision_wave
-from reemote.stages import ActionRequest
+from reemote.stages import ActionRequest, FactRequest
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.provision.lxd.provision")
@@ -230,23 +230,32 @@ async def test_redhat_install_adds_epel_snapd_brings_snapd_up_and_installs_snap(
     for request in requests:
         assert_elevated_by(request)
     assert barrier_names(report) == [
+        "Read configured DNF repositories",
         "Bring snapd up for LXD",
         "Initialize the LXD daemon",
         "Add the login user to the lxd group",
     ]
     barriers = [record.barrier for record in host_records(report) if record.barrier]
     assert [type(barrier) for barrier in barriers] == [
+        FactRequest,
         ActionRequest,
         ActionRequest,
         ActionRequest,
     ]
-    assert [barrier.action_cls for barrier in barriers] == [Shell, Shell, Shell]
-    assert [barrier.kwargs["command"] for barrier in barriers] == [
+    action_barriers = [
+        barrier for barrier in barriers if isinstance(barrier, ActionRequest)
+    ]
+    assert [barrier.action_cls for barrier in action_barriers] == [
+        Shell,
+        Shell,
+        Shell,
+    ]
+    assert [barrier.kwargs["command"] for barrier in action_barriers] == [
         SNAP_SETUP_COMMAND,
         INIT_COMMAND,
         GROUP_COMMAND,
     ]
-    for barrier in barriers:
+    for barrier in action_barriers:
         assert barrier.kwargs.get("sudo") is True
 
 
@@ -621,7 +630,7 @@ async def test_dry_preview_ubuntu_plans_snap_then_stops_at_init_barrier():
     assert unknown[0].barrier.kwargs["command"] == INIT_COMMAND
 
 
-async def test_dry_preview_redhat_plans_packages_then_stops_at_snapd_barrier():
+async def test_dry_preview_redhat_stops_at_epel_repo_fact_barrier():
     inventory = make_inventory("RedHat")
     host = make_host(inventory[0])
 
@@ -636,16 +645,41 @@ async def test_dry_preview_redhat_plans_packages_then_stops_at_snapd_barrier():
     assert host.snap_package_info == {}
     assert host.ran_shells == []
     planned = [record.planned for record in report.records if record.planned]
-    assert [plan.request.name for plan in planned] == [
-        "Install EPEL repository",
-        "Install snapd",
-    ]
+    assert planned == []
     assert report.merged().log == []
     unknown = [record for record in report.records if record.unknown]
     assert len(unknown) == 1
-    assert isinstance(unknown[0].barrier, ActionRequest)
-    assert unknown[0].barrier.name == "Bring snapd up for LXD"
-    assert unknown[0].barrier.kwargs["command"] == SNAP_SETUP_COMMAND
+    assert isinstance(unknown[0].barrier, FactRequest)
+    assert unknown[0].barrier.fact_cls is dnf.DnfRepositories
+
+
+async def test_dry_preview_redhat_with_barriers_plans_packages_without_epel_when_present():
+    inventory = make_inventory("RedHat")
+    host = make_host(inventory[0])
+    host.repositories = [
+        {
+            "repoid": "epel",
+            "name": "EPEL",
+            "options": {"enabled": "1"},
+            "filename": "/etc/yum.repos.d/epel.repo",
+        }
+    ]
+
+    report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True)),
+        host_factory=lambda entry: host,
+        dry=True,
+        preview_barriers=True,
+    )
+
+    assert host.packages == {}
+    assert report.merged().log == []
+    planned = [record.planned for record in report.records if record.planned]
+    assert [plan.request.name for plan in planned][:2] == [
+        "Install snapd",
+        "Install lxd",
+    ]
 
 
 async def test_dry_preview_deprovision_stops_at_group_barrier():

@@ -1,0 +1,7 @@
+arg:
+  jail: sshd
+  doas: true
+command: doas -n fail2ban-client get sshd banip
+output: 192.0.2.62
+fact:
+- 192.0.2.62

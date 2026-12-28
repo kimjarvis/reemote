@@ -1,0 +1,34 @@
+arg:
+  project: prod
+  sudo: true
+command: sudo incus storage list --project prod --format json
+output: |-
+  [
+    {
+      "name": "default",
+      "driver": "dir",
+      "status": "Created",
+      "state": "Ready",
+      "config": {
+        "source": "/var/lib/incus/storage-pools/default"
+      },
+      "locations": [
+        "none"
+      ],
+      "used_by": [
+        "/1.0/instances/web01"
+      ]
+    }
+  ]
+fact:
+  default:
+    name: default
+    driver: dir
+    status: Created
+    state: Ready
+    config:
+      source: /var/lib/incus/storage-pools/default
+    locations:
+    - none
+    used_by:
+    - /1.0/instances/web01

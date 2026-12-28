@@ -1,0 +1,8 @@
+kwargs:
+  zone: public
+  port: '80'
+  protocol: tcp
+  to_port: http
+exception:
+  name: ValueError
+  message: to_port must be a port number up to 65535 (got 'http')

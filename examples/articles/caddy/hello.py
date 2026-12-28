@@ -4,10 +4,13 @@
 """Serve a plaintext HTTP response with Caddy on the Ubuntu and RedHat hosts.
 
 The deploy enables EPEL on RedHat, installs Caddy via ``caddy.packages``,
-publishes a ``:80`` respond Caddyfile through ``caddy.config`` with
-``reload=True``, and reconciles the service with ``caddy.service``. Family
-predicates keep the requests on Ubuntu and RedHat only, and
-``parse_apply_flag(__doc__)`` previews the plan unless ``--apply`` is passed.
+publishes a ``:8084`` respond Caddyfile through ``caddy.config`` with
+``reload=True``, and reconciles the service with ``caddy.service``. The port
+avoids ``:80``, which the provisioned web server owns. Family predicates keep
+the requests on Ubuntu and RedHat only, and ``parse_apply_flag(__doc__)``
+previews the plan unless ``--apply`` is passed. Applying snapshots
+``/etc/caddy/Caddyfile`` and the service state before changing them and restores
+both in a ``finally``.
 
 Run it with::
 
@@ -31,11 +34,28 @@ from caddy_article_common import (
     is_redhat,
     is_ubuntu_or_redhat,
     parse_apply_flag,
+    restore_caddy,
+    snapshot_caddy,
 )
 
-__all__ = ["CADDYFILE", "INVENTORY", "deploy", "main"]
+__all__ = ["CADDYFILE", "INVENTORY", "cleanup", "deploy", "main", "snapshot_original"]
 
-CADDYFILE = ':80 {\n    respond "Hello from Caddy and Reemote!"\n}\n'
+CADDYFILE = ':8084 {\n    respond "Hello from Caddy and Reemote!"\n}\n'
+
+# Per-host pre-deploy snapshots, captured before the apply pass. Offline the
+# mappings are empty.
+ORIGINAL_CONFIG: dict[str, tuple[str, str, str, str] | None] = {}
+ORIGINAL_SERVICE: dict[str, tuple[bool, bool]] = {}
+
+
+async def snapshot_original(hosts: list[Host]) -> None:
+    """Record each host's Caddyfile and ``caddy.service`` state."""
+    await snapshot_caddy(hosts, ORIGINAL_CONFIG, ORIGINAL_SERVICE)
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Restore the captured Caddyfile and service state."""
+    yield from restore_caddy(host, ORIGINAL_CONFIG, ORIGINAL_SERVICE)
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -71,7 +91,12 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy,
+        apply_changes=parse_apply_flag(__doc__),
+        snapshot=snapshot_original,
+        cleanup=cleanup,
+    )
 
 
 if __name__ == "__main__":

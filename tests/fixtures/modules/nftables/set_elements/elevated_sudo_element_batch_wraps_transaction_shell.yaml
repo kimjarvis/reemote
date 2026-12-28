@@ -1,0 +1,14 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  elements:
+  - 10.0.0.2
+  - 10.0.0.1
+  _sudo: true
+facts:
+  nftables.NftablesSets family=inet, table=filter: {}
+elevated: true
+commands:
+- sudo sh -c 'printf '"'"'%s\n'"'"' '"'"'add element inet filter trusted { 10.0.0.1, 10.0.0.2 }'"'"' |
+  nft -f -'
+reason: set trusted membership differs, will add 2 and delete 0

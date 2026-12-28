@@ -1,0 +1,9 @@
+kwargs:
+  running: false
+  enabled: true
+facts:
+  logrotate._TimerState: inactive
+  logrotate._TimerEnabled: false
+commands:
+- systemctl enable logrotate.timer
+reason: logrotate.timer running state already matches; logrotate.timer is not enabled, will enable

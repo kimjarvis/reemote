@@ -1,0 +1,6 @@
+arg:
+  path: /etc/caddy/empty.Caddyfile
+command: sh -c 'test -e /etc/caddy/empty.Caddyfile && { printf "#reemote-filecontents\n"; cat -- /etc/caddy/empty.Caddyfile || printf "#reemote-filecontents-unreadable\n"; } || true'
+output: |
+  #reemote-filecontents
+fact: ''

@@ -1,0 +1,17 @@
+kwargs:
+  container_name: web
+  config:
+  - lxc.x=one
+  - lxc.x=two
+facts:
+  lxc.LxcContainers doas=False, su=False, sudo=False: {}
+  lxc.LxcConfigPath doas=False, su=False, sudo=False: /var/lib/lxc
+commands:
+- lxc-create -n web -t download
+- command_type: LxcConfigUploadCommand
+  content: |
+    lxc.x = two
+  dest: /tmp/reemote-lxc-config-63fd6fca30388549/config
+- sh -c 'mkdir -p /var/lib/lxc/web && cp /tmp/reemote-lxc-config-63fd6fca30388549/config /var/lib/lxc/web/config && chmod 0644 /var/lib/lxc/web/config && rm -rf /tmp/reemote-lxc-config-63fd6fca30388549'
+- lxc-start -n web
+reason: web will be created; configuration will be written for web; web will be started

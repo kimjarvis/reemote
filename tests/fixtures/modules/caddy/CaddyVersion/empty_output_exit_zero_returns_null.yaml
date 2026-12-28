@@ -1,0 +1,3 @@
+command: caddy version
+output: ''
+fact: null

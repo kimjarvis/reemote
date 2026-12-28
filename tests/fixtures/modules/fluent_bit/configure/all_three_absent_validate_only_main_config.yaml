@@ -1,0 +1,44 @@
+facts:
+  files.FileContents path=/etc/fluent-bit/fluent-bit.conf: null
+  files.FileContents path=/etc/fluent-bit/parsers.conf: null
+  files.FileContents path=/etc/fluent-bit/plugins.conf: null
+  server.InitSystem: systemd
+  systemd.SystemdServiceState machine=None, service=fluent-bit, user_mode=False, user_name=None: active
+kwargs:
+  src: |
+    io:[SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+  parsers: |
+    io:[PARSER]
+        Name cri
+  plugins: |
+    io:[PLUGINS]
+        Path /opt/plugins.so
+commands:
+- command_type: InstallSpoolCommand
+  content: |
+    [SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+  dest: /tmp/reemote-install-ba8316d0523b6544/content
+- sh -c 'if command -v fluent-bit >/dev/null 2>&1; then fluent-bit --dry-run -c "$1"; else /opt/fluent-bit/bin/fluent-bit --dry-run -c "$1"; fi' -- /tmp/reemote-install-ba8316d0523b6544/content
+- sh -c 'mkdir -p /etc/fluent-bit && cp /tmp/reemote-install-ba8316d0523b6544/content /etc/fluent-bit/fluent-bit.conf && chmod 644 /etc/fluent-bit/fluent-bit.conf && rm -rf /tmp/reemote-install-ba8316d0523b6544'
+- command_type: InstallSpoolCommand
+  content: |
+    [PARSER]
+        Name cri
+  dest: /tmp/reemote-install-8499f72277f7272c/content
+- sh -c 'mkdir -p /etc/fluent-bit && cp /tmp/reemote-install-8499f72277f7272c/content /etc/fluent-bit/parsers.conf && chmod 644 /etc/fluent-bit/parsers.conf && rm -rf /tmp/reemote-install-8499f72277f7272c'
+- command_type: InstallSpoolCommand
+  content: |
+    [PLUGINS]
+        Path /opt/plugins.so
+  dest: /tmp/reemote-install-bb178d07828451bc/content
+- sh -c 'mkdir -p /etc/fluent-bit && cp /tmp/reemote-install-bb178d07828451bc/content /etc/fluent-bit/plugins.conf && chmod 644 /etc/fluent-bit/plugins.conf && rm -rf /tmp/reemote-install-bb178d07828451bc'
+- systemctl restart fluent-bit.service
+reason: content /etc/fluent-bit/fluent-bit.conf is absent, will install; content /etc/fluent-bit/parsers.conf is absent, will install; content /etc/fluent-bit/plugins.conf is absent, will install; fluent-bit will restart

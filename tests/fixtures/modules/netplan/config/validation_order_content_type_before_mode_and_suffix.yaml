@@ -1,0 +1,8 @@
+kwargs:
+  path: /etc/netplan/a.yml
+  content: {}
+  mode: bad
+facts: {}
+exception:
+  name: TypeError
+  message: 'netplan.config takes the rendered YAML text as content: str, not dict; dump a dict control-side'

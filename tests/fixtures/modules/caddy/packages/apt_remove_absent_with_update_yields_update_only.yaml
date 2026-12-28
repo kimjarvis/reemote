@@ -1,0 +1,14 @@
+kwargs:
+  present: false
+  update: true
+facts:
+  server.LinuxDistribution:
+    name: Ubuntu
+    family: Debian
+    major: 1
+    minor: 0
+    release_meta: {}
+  apt.AptPackages: []
+commands:
+- apt-get update
+reason: apt indexes will be refreshed; caddy package already absent

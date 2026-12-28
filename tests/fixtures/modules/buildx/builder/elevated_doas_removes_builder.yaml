@@ -1,0 +1,17 @@
+elevated: true
+kwargs:
+  builder: old
+  present: false
+  _doas: true
+facts:
+  buildx.BuildxBuilders doas=True, su=False, sudo=False:
+    old:
+      driver: docker-container
+      status: running
+      platforms:
+      - linux/amd64
+      endpoint: ''
+      is_default: false
+commands:
+- doas -n docker buildx rm old
+reason: builder old present, will remove

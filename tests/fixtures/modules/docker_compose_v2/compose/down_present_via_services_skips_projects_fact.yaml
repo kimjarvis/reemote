@@ -1,0 +1,13 @@
+kwargs:
+  project_directory: /srv/app
+  project_name: app
+  present: false
+  remove_volumes: true
+  remove_orphans: false
+facts:
+  docker_compose_v2.ComposeProjectServices:
+  - Service: web
+    State: exited
+commands:
+- docker compose --project-directory /srv/app --project-name app down -v
+reason: remove Compose project from /srv/app

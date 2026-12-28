@@ -1,0 +1,7 @@
+kwargs:
+  enabled: true
+facts:
+  firewalld._FirewalldLockdown: false
+commands:
+- firewall-cmd --lockdown-on
+reason: lockdown will be enabled

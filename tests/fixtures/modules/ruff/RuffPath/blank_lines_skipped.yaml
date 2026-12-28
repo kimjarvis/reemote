@@ -1,0 +1,5 @@
+command: command -v ruff 2>/dev/null || true
+output:
+- ''
+- ' /root/.local/bin/ruff '
+fact: /root/.local/bin/ruff

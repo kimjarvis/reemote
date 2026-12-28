@@ -1,0 +1,23 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: tcp dport 22 accept
+  comment: reemote:ssh
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - match:
+        op: ==
+        left:
+          payload:
+            protocol: tcp
+            field: dport
+        right: 22
+    - accept: null
+    handle: 5
+    comment: reemote:ssh
+commands: []
+reason: rule already present

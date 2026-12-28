@@ -1,0 +1,9 @@
+kwargs:
+  config: /srv/ruff.toml
+  _doas: true
+elevated: true
+facts:
+  ruff.RuffFormatDiff config=/srv/ruff.toml, cwd=None, paths=('.',): diff
+commands:
+- doas -n ruff format --config /srv/ruff.toml .
+reason: ruff formatting differs, will format the selected paths

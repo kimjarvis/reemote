@@ -1,0 +1,21 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: l4proto tcp jump tcp_in
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - match:
+        op: ==
+        left:
+          meta:
+            key: l4proto
+        right: tcp
+    - jump:
+        target: tcp_in
+    handle: 11
+commands: []
+reason: rule already present

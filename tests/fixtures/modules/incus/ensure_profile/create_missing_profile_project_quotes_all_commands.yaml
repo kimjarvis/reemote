@@ -1,0 +1,19 @@
+kwargs:
+  profile_name: web profile
+  config:
+  - - user.note
+    - hello world
+  devices:
+  - - eth 0
+    - - - type
+        - nic
+      - - network
+        - incus br
+  project: my project
+facts:
+  incus.IncusProfiles doas=False, project=my project, su=False, sudo=False: {}
+commands:
+- incus profile create --project 'my project' 'web profile'
+- incus profile set --project 'my project' 'web profile' 'user.note=hello world'
+- incus profile device add --project 'my project' 'web profile' 'eth 0' nic 'network=incus br'
+reason: 'incus profile web profile will be updated (profile will be created; config keys will be set: user.note; devices will be added: eth 0)'

@@ -257,8 +257,10 @@ class _MysqlFact:
         # The raw result keeps the exit status and stderr a plain run_shell
         # read hides: 127 stays CommandNotFoundError (a missing mysql must
         # never parse as an empty fact), and the access-denied signature
-        # triggers the elevated re-read.
-        result = await host.run_shell_result(shell)
+        # triggers the elevated re-read. ``tolerated_exit=True`` keeps that
+        # tolerated login-tier denial from tracing as a command failure at
+        # normal verbosity; a failing elevated re-read still raises loudly.
+        result = await host.run_shell_result(shell, tolerated_exit=True)
         if result.exit_status == 127:
             raise CommandNotFoundError(
                 host.name, shell, result.exit_status, result.stderr

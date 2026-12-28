@@ -1,0 +1,8 @@
+kwargs:
+  project_directory: /srv/app
+  service: ''
+  command: 'true'
+exception:
+  name: OperationError
+  message: service_exec requires a service
+commands: []

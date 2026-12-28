@@ -1,0 +1,7 @@
+arg:
+- web
+command: lxc-snapshot -n web -L
+output:
+- |
+  No snapshots
+fact: []

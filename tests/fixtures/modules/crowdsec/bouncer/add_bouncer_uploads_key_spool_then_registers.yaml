@@ -1,0 +1,12 @@
+kwargs:
+  bouncer_name: firewall
+  api_key: very secret
+facts:
+  crowdsec.CrowdSecBouncers doas=False, su=False, sudo=False: {}
+commands:
+- command_type: _KeyUploadCommand
+  content: very secret
+  dest: /tmp/reemote-crowdsec-bouncer-key-91a8c384094a60c4/bouncer-key
+- sh -c 'cscli bouncers add firewall --key "$(cat /tmp/reemote-crowdsec-bouncer-key-91a8c384094a60c4/bouncer-key)" -o raw >/dev/null; rc=$?; rm
+  -rf -- /tmp/reemote-crowdsec-bouncer-key-91a8c384094a60c4; exit $rc'
+reason: add bouncer firewall

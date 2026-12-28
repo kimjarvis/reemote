@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  path: /srv/app
+  tags:
+  - app:1
+  push: true
+  _doas: true
+facts: {}
+commands:
+- doas -n docker buildx build -t app:1 --push /srv/app
+reason: will build image from /srv/app

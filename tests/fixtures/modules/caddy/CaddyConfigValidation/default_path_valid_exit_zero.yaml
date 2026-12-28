@@ -1,0 +1,8 @@
+command: caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+exit_status: 0
+stderr: |
+  Valid configuration
+fact:
+  valid: true
+  warnings: []
+  errors: []

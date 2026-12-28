@@ -1,0 +1,13 @@
+kwargs:
+  container_name: web
+  restart: true
+  running: false
+family: Alpine
+facts:
+  lxc.LxcContainers doas=False, su=False, sudo=False:
+    web:
+      state: STOPPED
+      ipv4: 10.0.3.2
+      autostart: '1'
+commands: []
+reason: web already stopped

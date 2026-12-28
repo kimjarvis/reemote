@@ -1,0 +1,7 @@
+command: lxc-config lxc.lxcpath
+output:
+- /first/path
+- ''
+- '  /last/path  '
+- ''
+fact: /last/path

@@ -1,0 +1,15 @@
+kwargs:
+  ipset_name: my set
+  ipset_type: hash:ip,port
+  options:
+  - family=inet
+  entries:
+  - 1.2.3.4,tcp:80
+facts:
+  firewalld.FirewalldIpSets permanent=True: {}
+  firewalld.FirewalldIpSets permanent=False: {}
+commands:
+- firewall-cmd --permanent --new-ipset='my set' --type=hash:ip,port --option=family=inet
+- firewall-cmd --permanent --ipset='my set' --add-entry=1.2.3.4,tcp:80
+reason: 'ipset my set will be created (hash:ip,port, permanent); ipset my set entries
+  will be added: 1.2.3.4,tcp:80 (permanent); ipset my set not found in runtime configuration'

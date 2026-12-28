@@ -1,0 +1,9 @@
+facts:
+  files.FileContents path=ruff.toml: null
+commands:
+- command_type: InstallSpoolCommand
+  content: ''
+  dest: /tmp/reemote-install-00fd0d00377f6aa1/content
+- sh -c 'mkdir -p . && cp /tmp/reemote-install-00fd0d00377f6aa1/content ruff.toml
+  && chmod 644 ruff.toml && rm -rf /tmp/reemote-install-00fd0d00377f6aa1'
+reason: content ruff.toml is absent, will install

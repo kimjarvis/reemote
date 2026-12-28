@@ -1,0 +1,7 @@
+kwargs:
+  chain_name: input
+  table: filter
+  priority: weird
+exception:
+  name: ValueError
+  message: unsupported nftables priority 'weird'

@@ -1,0 +1,15 @@
+kwargs:
+  builder: old
+  present: false
+facts:
+  buildx.BuildxBuilders doas=False, su=False, sudo=False:
+    old:
+      driver: remote
+      status: running
+      platforms:
+      - linux/amd64
+      endpoint: ''
+      is_default: false
+commands:
+- docker buildx rm old
+reason: builder old present, will remove

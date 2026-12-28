@@ -1,0 +1,12 @@
+kwargs:
+  content: "io:source: file\nlabels:\n  type: syslog\n"
+  mode: '640'
+facts:
+  crowdsec.CrowdSecAcquisConfigFile doas=False, path=/etc/crowdsec/acquis.yaml, su=False, sudo=False: ''
+commands:
+- command_type: CrowdSecAcquisUploadCommand
+  content: "source: file\nlabels:\n  type: syslog\n"
+  dest: /tmp/reemote-crowdsec-acquis-config-458c1a9adf0a11b9/acquis-config
+- sh -c 'mkdir -p /etc/crowdsec && cp /tmp/reemote-crowdsec-acquis-config-458c1a9adf0a11b9/acquis-config /etc/crowdsec/acquis.yaml && chmod 640
+  /etc/crowdsec/acquis.yaml && rm -rf /tmp/reemote-crowdsec-acquis-config-458c1a9adf0a11b9 && systemctl reload crowdsec'
+reason: install acquisition config at /etc/crowdsec/acquis.yaml

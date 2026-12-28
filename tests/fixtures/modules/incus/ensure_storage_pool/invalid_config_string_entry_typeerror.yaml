@@ -1,0 +1,9 @@
+kwargs:
+  pool_name: p
+  driver: dir
+  config:
+  - bad
+facts: {}
+exception:
+  name: TypeError
+  message: 'invalid config entry ''bad'': expected (key, value)'

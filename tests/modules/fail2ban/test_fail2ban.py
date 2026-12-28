@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline tests for fail2ban facts, operations and command descriptors."""
+"""Offline fail2ban seam, transport, descriptor and simulation tests.
+
+Fact parsing, command shells and quoting, operation plan/no-op commands and
+exact ``reason`` strings, and op-level elevation shells are covered by the
+native YAML fixture leaves under ``tests/fixtures/modules/fail2ban/`` (all 3
+public facts and 3 public operations). Remaining pytests cover SimulatedHost
+seams/copy semantics, privileged transport flag routing, exit-127 and
+transport error propagation, ``gather_fact`` fan-out, frozen/hashable command
+descriptors, unknown ``**kwargs`` absorption, meta-parameter stripping and
+multi-step ``run``/``dry=True`` convergence and logging.
+"""
 
 import re
 import shlex
@@ -103,64 +113,6 @@ async def materialize(host: Host, request: OperationRequest):
 
 
 @pytest.mark.parametrize(
-    ("fact", "kwargs", "output", "expected", "command"),
-    [
-        (Fail2banJails, {}, STATUS, ["sshd", "apache-auth"], "fail2ban-client status"),
-        (
-            Fail2banBannedIps,
-            {"jail": "sshd"},
-            "192.0.2.1 2001:db8::1\n192.0.2.2\n",
-            ["192.0.2.1", "2001:db8::1", "192.0.2.2"],
-            "fail2ban-client get sshd banip",
-        ),
-        (
-            Fail2banJailStatus,
-            {"jail": "sshd"},
-            JAIL_STATUS,
-            STATUS_INFO,
-            "fail2ban-client status sshd",
-        ),
-    ],
-)
-async def test_facts_parse_real_transport(fact, kwargs, output, expected, command):
-    host = CannedHost(output)
-    assert await fact.process(host, **kwargs) == expected
-    assert host.shells == [command]
-
-
-@pytest.mark.parametrize(
-    ("fact", "kwargs", "expected"),
-    [
-        (Fail2banJails, {}, []),
-        (Fail2banBannedIps, {"jail": "sshd"}, []),
-        (Fail2banJailStatus, {"jail": "sshd"}, Fail2banJailStatus.empty()),
-    ],
-)
-@pytest.mark.parametrize("output", ["", "  \n"])
-def test_facts_have_total_parsers(fact, kwargs, expected, output):
-    assert fact.parse([output]) == expected
-
-
-def test_jail_list_parser_handles_blank_and_unprefixed_rows():
-    assert Fail2banJails.parse(["Jail list: sshd, , apache-auth,"]) == [
-        "sshd",
-        "apache-auth",
-    ]
-    assert Fail2banJails.parse(["Status", "`- Jail list:   "]) == []
-
-
-def test_jail_status_parser_defaults_missing_counters():
-    parsed = Fail2banJailStatus.parse(["`- Banned IP list:"])
-    assert parsed == {
-        "currently_failed": 0,
-        "total_failed": 0,
-        "currently_banned": 0,
-        "total_banned": 0,
-        "banned_ips": [],
-    }
-
-
-@pytest.mark.parametrize(
     ("fact", "seam", "value", "kwargs"),
     [
         (Fail2banJails, "fail2ban_jails", ["sshd"], {}),
@@ -242,12 +194,6 @@ async def test_elevated_seams_are_separate_from_login_identity():
     assert await Fail2banBannedIps.process(host, "sshd", sudo=True) == []
 
 
-async def test_fact_commands_quote_jail_names():
-    jail = "sshd; echo unsafe"
-    assert Fail2banBannedIps.command(jail) == f"fail2ban-client get {shlex.quote(jail)} banip"
-    assert Fail2banJailStatus.command(jail) == f"fail2ban-client status {shlex.quote(jail)}"
-
-
 async def test_missing_command_raises_for_both_transport_tiers():
     for flags in ({}, {"sudo": True}):
         with pytest.raises(CommandNotFoundError, match="command not found"):
@@ -298,24 +244,6 @@ def test_descriptors_are_frozen_hashable_and_quoted():
 # --- Operations --------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("operation", "banned", "action", "changed"),
-    [
-        ("ensure_ip_banned", [], "banip", True),
-        ("ensure_ip_banned", ["192.0.2.1"], None, False),
-        ("ensure_ip_unbanned", ["192.0.2.1"], "unbanip", True),
-        ("ensure_ip_unbanned", [], None, False),
-    ],
-)
-async def test_ban_operations_are_idempotent(operation, banned, action, changed):
-    host = SimulatedHost(name="h", fail2ban_banned_ips={"sshd": list(banned)})
-    request = op(fail2ban.ensure_ip_banned if operation == "ensure_ip_banned" else fail2ban.ensure_ip_unbanned, jail="sshd", ip="192.0.2.1", ignored_global=True)
-    ctx, commands = await materialize(host, request)
-    assert ctx.changed is changed
-    assert commands == ([] if action is None else [Fail2banSetCommand("sshd", action, "192.0.2.1")])
-    assert ctx.reason
-
-
 async def test_ban_operations_converge_and_update_status():
     host = SimulatedHost.from_inventory(INVENTORY[0])
 
@@ -345,16 +273,6 @@ async def test_elevated_operation_reads_root_store_not_login_store():
     assert host.fail2ban_banned_ips["sshd"] == ["192.0.2.1"]
 
 
-@pytest.mark.parametrize("jail", [None, "sshd", "apache auth"])
-async def test_reload_is_stateless_and_always_yields(jail):
-    ctx, commands = await materialize(SimulatedHost(name="h"), op(fail2ban.reload_config, jail=jail, sudo=True))
-    assert ctx.changed
-    assert commands == [Fail2banReloadCommand(jail)]
-    assert "Reloading fail2ban" in ctx.reason
-    if jail:
-        assert jail in ctx.reason
-
-
 async def test_reload_apply_logs_scoped_sudo_command():
     def deploy(host: Host) -> Generator[OperationRequest]:
         yield op(fail2ban.reload_config, name="Reload sshd", jail="sshd", sudo=True)
@@ -374,6 +292,35 @@ async def test_dry_run_never_mutates_state():
     assert plans["node"][0].changed
     assert report is None
     assert host.fail2ban_banned_ips == {}
+
+
+@pytest.mark.parametrize(
+    ("operation", "expected"),
+    [
+        (
+            fail2ban.ensure_ip_banned,
+            [Fail2banSetCommand("sshd", "banip", "198.51.100.99")],
+        ),
+        (fail2ban.ensure_ip_unbanned, []),
+        (fail2ban.reload_config, [Fail2banReloadCommand("sshd")]),
+    ],
+)
+async def test_operations_absorb_unknown_kwargs(operation, expected):
+    host = SimulatedHost(name="h", fail2ban_banned_ips={"sshd": ["192.0.2.1"]})
+    request = op(
+        operation,
+        jail="sshd",
+        ip="198.51.100.99",
+        future_global=True,
+    )
+    assert request.kwargs == {
+        "jail": "sshd",
+        "ip": "198.51.100.99",
+        "future_global": True,
+    }
+    ctx, commands = await materialize(host, request)
+    assert commands == expected
+    assert ctx.reason
 
 
 # --- Public surface ----------------------------------------------------------

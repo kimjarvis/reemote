@@ -1,0 +1,11 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: tcp dport 22 accept comment "reemote:ssh"
+  comment: reemote:ssh
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter: []
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'add rule inet filter input tcp dport 22 accept comment "reemote:ssh"'"'"'
+  | nft -f -'
+reason: rule absent or changed, will reconcile

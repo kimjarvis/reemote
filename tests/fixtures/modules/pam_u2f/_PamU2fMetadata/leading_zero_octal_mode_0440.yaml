@@ -1,0 +1,9 @@
+arg:
+- /etc/security/pam_u2f.conf
+command: sh -c 'if [ -e /etc/security/pam_u2f.conf ]; then stat -c '"'"'%a %U %G'"'"' -- /etc/security/pam_u2f.conf; fi'
+output:
+- 0440 root root
+fact:
+- 288
+- root
+- root

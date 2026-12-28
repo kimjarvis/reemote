@@ -1,0 +1,3 @@
+command: docker compose version
+output: docker-compose version 1.29.2, build unknown
+fact: 1.29.2

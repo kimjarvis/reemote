@@ -1,0 +1,4 @@
+arg: a;rm -rf /
+command: netplan get 'a;rm -rf /' || sudo -n netplan get 'a;rm -rf /'
+output: ''
+fact: null

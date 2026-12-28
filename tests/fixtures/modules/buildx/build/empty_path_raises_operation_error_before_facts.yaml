@@ -1,0 +1,6 @@
+kwargs:
+  path: ''
+facts: {}
+exception:
+  name: OperationError
+  message: buildx.build requires a context path

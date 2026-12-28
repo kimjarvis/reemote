@@ -1,0 +1,8 @@
+command: lxc-ls -f -F NAME,STATE,IPV4,AUTOSTART -1
+output:
+- web-01.dev_2 RUNNING 10.0.3.20 1
+fact:
+  web-01.dev_2:
+    state: RUNNING
+    ipv4: 10.0.3.20
+    autostart: '1'

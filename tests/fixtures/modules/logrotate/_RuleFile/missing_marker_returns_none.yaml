@@ -1,0 +1,8 @@
+arg:
+  path: /etc/logrotate.d/missing
+command: test -e /etc/logrotate.d/missing && { printf '#reemote-logrotate-file\n'; cat -- /etc/logrotate.d/missing; }
+output: |
+  /var/log/a.log {
+   daily
+  }
+fact: null

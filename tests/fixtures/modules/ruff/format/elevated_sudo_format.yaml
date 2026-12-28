@@ -1,0 +1,8 @@
+kwargs:
+  _sudo: true
+elevated: true
+facts:
+  ruff.RuffFormatDiff config=None, cwd=None, paths=('.',): diff
+commands:
+- sudo ruff format .
+reason: ruff formatting differs, will format the selected paths

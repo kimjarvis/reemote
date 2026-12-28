@@ -55,31 +55,31 @@ unit that runs it and the escalator -- the Alpine demo host ships no ``sudo``
 binary, so its request is flagged ``doas=True``. All three read the static
 ``host.family``, never a mutable fact, so both deploy phases decide alike.
 
-**The example brings its own process to kill.** ``main`` starts the family's web
-server before the snapshot: ``start_web_server`` converges the *service* --
+**The kill targets the running provisioned web server.** ``main`` converges
+the family's web server with ``start_web_server`` before the snapshot:
 ``systemd.service`` (``systemctl start``/``enable``, with ``daemon_reload=True``
 because the unit file may be seconds old) on the systemd hosts,
 ``openrc.service`` (``rc-service nginx start``, ``rc-update add nginx default``)
-on the OpenRC one. It completes before the gather, so the master PID is in the
-table the deploy closes over -- and the run is repeatable by construction: a
-second invocation starts the service again, snapshots the new PID and kills
-that. Doing it this way is also why the example must not simply hope the
-inventory is warm: a kill planned against a PID that has already exited is a
-``CommandError``, not a no-op.
+on the OpenRC one. On a provisioned host the unit is already running and
+enabled, so the barrier plans no change; it remains as a guard so the master
+PID is in the table the deploy closes over and a second invocation finds the
+process again. Doing it this way is also why the example must not simply hope
+the inventory is warm: a kill planned against a PID that has already exited is
+a ``CommandError``, not a no-op.
 
 **Prerequisite.** This example assumes the supporting software is already
-present: run the standalone ``provision_server.py --inventory inventory.json
---present True`` first (one RedHat host arrives without a web server). The
-example does not provision it itself. The run is self-restoring: a cleanup
-deploy in a ``finally`` stops and disables the web server unit the barrier
-started, so the shared hosts come back as the sweep found them. On Alpine the
-kill leaves OpenRC's started marker in place and the service ``crashed``, so
-the cleanup also yields ``rc-service nginx zap`` after stopping the unit,
-clearing the marker so later examples can start the daemon again. ``--check``
-(``-c``) only probes the service barrier with a dry plan; if any host would
-have to start its unit it reports the missing hosts and returns without
-starting or killing anything, otherwise it prints the read-only kill plan and
-skips the cleanup because nothing is applied.
+present: the aggregate provisioning installs and starts the family's web
+server, and the standalone ``provision_server.py --inventory inventory.json
+--present True`` installs it (one RedHat host arrives without a web server).
+The example does not provision it itself. The run is self-restoring: a cleanup
+deploy in a ``finally`` restores the web server to running and enabled, so the
+shared hosts come back as the sweep found them. On Alpine the kill leaves
+OpenRC's started marker in place and the service ``crashed``, so the cleanup
+first yields ``rc-service nginx zap`` to clear the marker and then starts and
+enables the unit. ``--check`` (``-c``) only probes the service barrier with a
+dry plan; if any host would have to start its unit it reports the missing
+hosts and returns without starting or killing anything, otherwise it prints
+the read-only kill plan and skips the cleanup because nothing is applied.
 
 The operation itself is stateless and non-idempotent, exactly like
 the baseline: it reads no fact and always yields one ``kill -<signal> <pid>``
@@ -271,13 +271,13 @@ async def reset_openrc_service(
     ``/run/openrc/started/<service>`` in place and ``rc-status`` reports
     ``crashed``; a later ``rc-service <service> start`` then refuses with
     "has already been started". ``rc-service <service> zap`` resets the state
-    to ``stopped`` so a future start launches the daemon again. It is safe
-    only after a clean stop (or on an already stopped/crashed service), which
-    is why ``cleanup`` yields it after ``openrc.service`` stops the unit when
-    it is still running. This example defines the stateless one-liner over
-    the public ``RcServiceCommand`` descriptor because reemote's
-    ``openrc.service`` has no ``zap`` option. ``**kwargs`` absorbs the
-    global arguments ``op()`` already stripped.
+    to ``stopped`` so the following start launches the daemon again. It is
+    safe only after a clean stop (or on an already stopped/crashed service),
+    which is why ``cleanup`` yields it before the ``openrc.service`` request
+    starts and enables the unit again. This example defines the stateless
+    one-liner over the public ``RcServiceCommand`` descriptor because
+    reemote's ``openrc.service`` has no ``zap`` option. ``**kwargs`` absorbs
+    the global arguments ``op()`` already stripped.
     """
     ctx.changed = True
     ctx.reason = f"reset {service} to the stopped state"
@@ -285,38 +285,38 @@ async def reset_openrc_service(
 
 
 def cleanup(host: Host) -> Generator[OperationRequest]:
-    """Stop and disable the web server unit the barrier start_web_server began.
+    """Restore the web server to running and enabled.
 
-    The systemd branch yields one request per host. On Alpine the kill leaves
-    the service ``crashed`` with OpenRC's started marker still in place, so a
-    second request clears that marker after the service operation stops and
-    disables the unit. Both service operations are idempotent, so a unit
-    already stopped and disabled plans no service change.
+    The systemd branch restarts and re-enables the killed unit. On Alpine the
+    kill leaves the service ``crashed`` with OpenRC's started marker still in
+    place, so the first request clears that marker before the second starts
+    and enables the unit. Both service operations are idempotent, so a
+    converged host plans no change.
     """
     doas = is_alpine(host)
     unit = web_server_unit(host)
     if doas:
-        yield op(
-            openrc.service,
-            name="Stop the web server",
-            service=unit,
-            running=False,
-            enabled=False,
-            doas=True,
-        )
         yield op(
             reset_openrc_service,
             name="Clear the crashed web server marker",
             service=unit,
             doas=True,
         )
+        yield op(
+            openrc.service,
+            name="Restore the web server",
+            service=unit,
+            running=True,
+            enabled=True,
+            doas=True,
+        )
     else:
         yield op(
             systemd.service,
-            name="Stop the web server",
+            name="Restore the web server",
             service=unit,
-            running=False,
-            enabled=False,
+            running=True,
+            enabled=True,
             daemon_reload=True,
             sudo=True,
         )
@@ -391,11 +391,12 @@ async def main(argv: list[str] | None = None) -> None:
 
         ok = False
         try:
-            # Start the family's web server first. It completes before the
-            # gather below, which is what makes the snapshot find a master on
-            # every host. Everything after this point is inside the try so a
+            # Converge the family's web server first (a no-op on a provisioned
+            # host where it is already running and enabled). It completes before
+            # the gather below, which is what makes the snapshot find a master
+            # on every host. Everything after this point is inside the try so a
             # failure during setup, snapshot or dry plan still runs cleanup.
-            print("\n== Starting the web server ==")
+            print("\n== Ensuring the web server is running ==")
             await run(inventory, start_web_server)
 
             # The snapshot: one concurrent Processes read across every host,
@@ -423,11 +424,11 @@ async def main(argv: list[str] | None = None) -> None:
             print(format_log(report))
             ok = True
         finally:
-            # Stop and disable the web server whatever happened above -- the
-            # shared hosts must come back as the sweep found them. A cleanup
-            # failure must not replace the deploy's own error: print it and
-            # exit non-zero only when the deploy itself succeeded.
-            print("\n== Stopping the web server ==")
+            # Restore the web server to running and enabled whatever happened
+            # above -- the shared hosts must come back as the sweep found them.
+            # A cleanup failure must not replace the deploy's own error: print it
+            # and exit non-zero only when the deploy itself succeeded.
+            print("\n== Restoring the web server ==")
             try:
                 await run(inventory, cleanup)
             except Exception as exc:

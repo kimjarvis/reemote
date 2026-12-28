@@ -1,0 +1,10 @@
+kwargs:
+  bouncer_name: firewall
+  present: false
+facts:
+  crowdsec.CrowdSecBouncers doas=False, su=False, sudo=False:
+    firewall:
+      name: firewall
+commands:
+- cscli bouncers delete firewall
+reason: delete bouncer firewall

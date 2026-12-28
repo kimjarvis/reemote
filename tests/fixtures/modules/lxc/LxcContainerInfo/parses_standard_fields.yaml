@@ -1,0 +1,12 @@
+arg: web
+command: lxc-info -n web
+output: |
+  Name: web
+  State: RUNNING
+  PID: 42
+  IPV4: 10.0.3.2
+fact:
+  name: web
+  state: RUNNING
+  pid: '42'
+  ipv4: 10.0.3.2

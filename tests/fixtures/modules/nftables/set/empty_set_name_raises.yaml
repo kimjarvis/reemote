@@ -1,0 +1,6 @@
+kwargs:
+  set_name: ''
+  table: filter
+exception:
+  name: ValueError
+  message: set_name must be non-empty and contain no NUL

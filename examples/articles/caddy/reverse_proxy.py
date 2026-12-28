@@ -7,8 +7,13 @@ The deploy installs Python per family (``apt.packages`` on Ubuntu,
 ``dnf.packages`` on RedHat), publishes the bundled HTTP backend and its systemd
 unit with ``files.install``, starts it with ``systemd.service`` and
 ``daemon_reload=True``, then points a ``reverse_proxy 127.0.0.1:8080``
-Caddyfile at it through ``caddy.config`` and ``caddy.service``. It shows two
-services composed in one deploy with family-guarded package steps.
+Caddyfile on ``:8084`` at it through ``caddy.config`` and ``caddy.service``.
+The site port avoids ``:80``, which the provisioned web server owns, while the
+backend stays on ``127.0.0.1:8080``, which the CrowdSec override frees. Applying
+snapshots ``/etc/caddy/Caddyfile`` and the service state before changing them
+and restores both, stops and removes the demo backend unit and source, and
+reloads systemd in a ``finally``. It shows two services composed in one deploy
+with family-guarded package steps.
 
 Run it with::
 
@@ -33,16 +38,27 @@ from caddy_article_common import (
     is_ubuntu,
     is_ubuntu_or_redhat,
     parse_apply_flag,
+    restore_caddy,
+    snapshot_caddy,
 )
 
 __all__ = [
     "APP_SOURCE",
+    "BACKEND_APP_PATH",
+    "BACKEND_SERVICE",
     "BACKEND_UNIT",
+    "BACKEND_UNIT_PATH",
     "CADDYFILE",
     "INVENTORY",
+    "cleanup",
     "deploy",
     "main",
+    "snapshot_original",
 ]
+
+BACKEND_SERVICE = "reemote-caddy-backend"
+BACKEND_UNIT_PATH = "/etc/systemd/system/reemote-caddy-backend.service"
+BACKEND_APP_PATH = "/opt/reemote-caddy-backend/app.py"
 
 APP_SOURCE = """from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -75,10 +91,56 @@ Restart=on-failure
 WantedBy=multi-user.target
 """
 
-CADDYFILE = """:80 {
+CADDYFILE = """:8084 {
     reverse_proxy 127.0.0.1:8080
 }
 """
+
+# Per-host pre-deploy snapshots, captured before the apply pass. Offline the
+# mappings are empty.
+ORIGINAL_CONFIG: dict[str, tuple[str, str, str, str] | None] = {}
+ORIGINAL_SERVICE: dict[str, tuple[bool, bool]] = {}
+
+
+async def snapshot_original(hosts: list[Host]) -> None:
+    """Record each host's Caddyfile and ``caddy.service`` state."""
+    await snapshot_caddy(hosts, ORIGINAL_CONFIG, ORIGINAL_SERVICE)
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Restore Caddy and remove the demo backend unit and source."""
+    yield from restore_caddy(host, ORIGINAL_CONFIG, ORIGINAL_SERVICE)
+    yield op(
+        systemd.service,
+        name="Stop and disable the demo backend",
+        service=BACKEND_SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        files.file,
+        name="Remove the backend systemd unit",
+        path=BACKEND_UNIT_PATH,
+        present=False,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        files.file,
+        name="Remove the backend source",
+        path=BACKEND_APP_PATH,
+        present=False,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        systemd.daemon_reload,
+        name="Reload systemd after removing the backend unit",
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -116,7 +178,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         files.install,
         name="Publish the backend source",
         content=APP_SOURCE,
-        dest="/opt/reemote-caddy-backend/app.py",
+        dest=BACKEND_APP_PATH,
         user="root",
         group="root",
         mode="0644",
@@ -127,7 +189,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         files.install,
         name="Publish the backend systemd unit",
         content=BACKEND_UNIT,
-        dest="/etc/systemd/system/reemote-caddy-backend.service",
+        dest=BACKEND_UNIT_PATH,
         user="root",
         group="root",
         mode="0644",
@@ -137,7 +199,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         systemd.service,
         name="Run the demo backend",
-        service="reemote-caddy-backend",
+        service=BACKEND_SERVICE,
         running=True,
         enabled=True,
         daemon_reload=True,
@@ -161,7 +223,12 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy,
+        apply_changes=parse_apply_flag(__doc__),
+        snapshot=snapshot_original,
+        cleanup=cleanup,
+    )
 
 
 if __name__ == "__main__":

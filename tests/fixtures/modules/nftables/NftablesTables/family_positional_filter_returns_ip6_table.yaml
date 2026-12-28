@@ -1,0 +1,10 @@
+command: nft -j list ruleset || sudo -n nft -j list ruleset
+arg:
+- ip6
+output: |-
+  {"nftables": [{"table": {"family": "inet", "name": "filter", "handle": 1}}, {"table": {"family": "ip", "name": "nat", "handle": 10, "flags": ["dormant"]}}, {"table": {"family": "ip6", "name": "filter", "handle": 20}}]}
+fact:
+  '["ip6", "filter"]':
+    family: ip6
+    name: filter
+    handle: 20

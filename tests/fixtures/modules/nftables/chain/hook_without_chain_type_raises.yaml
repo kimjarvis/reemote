@@ -1,0 +1,7 @@
+kwargs:
+  chain_name: input
+  table: filter
+  hook: input
+exception:
+  name: ValueError
+  message: chain_type and hook must be supplied together

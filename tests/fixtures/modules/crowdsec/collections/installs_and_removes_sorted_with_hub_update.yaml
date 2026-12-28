@@ -1,0 +1,19 @@
+kwargs:
+  names:
+  - crowdsecurity/sshd
+  - crowdsecurity/nginx
+  - a-first
+facts:
+  crowdsec.CrowdSecCollections doas=False, su=False, sudo=False:
+    old:
+      name: old
+    z-extra:
+      name: z-extra
+commands:
+- cscli hub update
+- cscli collections install a-first
+- cscli collections install crowdsecurity/nginx
+- cscli collections install crowdsecurity/sshd
+- cscli collections remove old
+- cscli collections remove z-extra
+reason: install a-first; install crowdsecurity/nginx; install crowdsecurity/sshd; remove old; remove z-extra

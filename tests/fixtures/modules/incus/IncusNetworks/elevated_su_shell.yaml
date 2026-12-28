@@ -1,0 +1,29 @@
+arg:
+  su: true
+command: su -c 'incus network list --format json'
+output: |-
+  [
+    {
+      "name": "eth0",
+      "type": "physical",
+      "managed": false,
+      "status": "Created",
+      "state": "Ready",
+      "config": {},
+      "locations": [
+        "none"
+      ],
+      "used_by": []
+    }
+  ]
+fact:
+  eth0:
+    name: eth0
+    type: physical
+    managed: false
+    status: Created
+    state: Ready
+    config: {}
+    locations:
+    - none
+    used_by: []

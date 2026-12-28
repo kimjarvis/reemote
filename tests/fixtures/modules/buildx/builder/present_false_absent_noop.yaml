@@ -1,0 +1,7 @@
+kwargs:
+  builder: old
+  present: false
+facts:
+  buildx.BuildxBuilders doas=False, su=False, sudo=False: {}
+commands: []
+reason: builder old already absent

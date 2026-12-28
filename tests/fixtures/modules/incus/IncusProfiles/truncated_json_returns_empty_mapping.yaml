@@ -1,0 +1,3 @@
+command: incus profile list --format json
+output: '['
+fact: {}

@@ -1,0 +1,13 @@
+kwargs:
+  chain_name: input
+  table: filter
+  chain_type: filter
+  hook: input
+  priority: mangle
+  policy: drop
+facts:
+  nftables.NftablesChains family=inet, table=filter: {}
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'add chain inet filter input { type filter hook input priority -150;
+  policy drop; }'"'"' | nft -f -'
+reason: chain input absent, will create

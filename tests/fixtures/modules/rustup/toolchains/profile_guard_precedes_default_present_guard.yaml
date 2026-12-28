@@ -1,0 +1,9 @@
+kwargs:
+  profile: turbo
+  default: stable
+  present: false
+facts: {}
+exception:
+  name: ValueError
+  message: 'rustup.toolchains profile must be one of minimal/default/complete: ''turbo''
+    given'

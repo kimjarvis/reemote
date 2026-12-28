@@ -1,0 +1,9 @@
+arg:
+  container_name: web
+  lxc_path: /srv/lxc/
+command: sh -c 'test -e /srv/lxc/web/config && { printf "#reemote-lxc-config\n"; cat -- /srv/lxc/web/config; } || true'
+output: |
+  #reemote-lxc-config
+  lxc.x = y
+fact: |
+  lxc.x = y

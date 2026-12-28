@@ -1,0 +1,6 @@
+kwargs:
+  zone: public
+facts:
+  firewalld.FirewalldDefaultZone: public
+commands: []
+reason: default zone is already public

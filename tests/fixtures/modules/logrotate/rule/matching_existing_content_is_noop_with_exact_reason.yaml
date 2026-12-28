@@ -1,0 +1,17 @@
+kwargs:
+  paths:
+  - /var/log/myapp/*.log
+  config_file: /etc/logrotate.d/myapp
+facts:
+  logrotate._RuleFile path=/etc/logrotate.d/myapp: |
+    '/var/log/myapp/*.log' {
+        daily
+        rotate 7
+        compress
+        delaycompress
+        missingok
+        notifempty
+        sharedscripts
+    }
+commands: []
+reason: /etc/logrotate.d/myapp already matches the desired rule

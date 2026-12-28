@@ -1,0 +1,9 @@
+args:
+- sshd
+- 192.0.2.2
+facts:
+  fail2ban.Fail2banBannedIps doas=False, jail=sshd, su=False, sudo=False:
+  - 192.0.2.2
+commands:
+- fail2ban-client set sshd unbanip 192.0.2.2
+reason: 192.0.2.2 is banned in jail sshd, will unban it

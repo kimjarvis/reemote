@@ -1,0 +1,7 @@
+kwargs:
+  zone: dmz
+facts:
+  firewalld.FirewalldDefaultZone: public
+commands:
+- firewall-cmd --set-default-zone=dmz
+reason: default zone will be set to dmz

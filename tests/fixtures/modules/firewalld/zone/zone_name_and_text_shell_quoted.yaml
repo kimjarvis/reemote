@@ -1,0 +1,12 @@
+kwargs:
+  zone: my zone
+  short: DMZ edge
+  description: Edge's zone
+facts:
+  firewalld.FirewalldZones permanent=True: {}
+commands:
+- firewall-cmd --permanent --new-zone='my zone'
+- firewall-cmd --permanent --zone='my zone' --set-short='DMZ edge'
+- firewall-cmd --permanent --zone='my zone' --set-description='Edge'"'"'s zone'
+reason: zone my zone will be created (permanent); zone my zone short will be set to
+  DMZ edge (permanent); zone my zone description will be set to Edge's zone (permanent)

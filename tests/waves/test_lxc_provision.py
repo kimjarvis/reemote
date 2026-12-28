@@ -303,9 +303,14 @@ async def test_redhat_install_probes_kernel_installs_epel_and_lxc():
         assert_elevated_by(request)
     assert barrier_names(report) == [
         "Probe kernel LXC bridge support",
+        "Read configured DNF repositories",
         "Probe the LXC bridge",
     ]
-    barriers = [record.barrier for record in host_records(report) if record.barrier]
+    barriers = [
+        record.barrier
+        for record in host_records(report)
+        if isinstance(record.barrier, ActionRequest)
+    ]
     assert [barrier.action_cls for barrier in barriers] == [Shell, Shell]
     assert barriers[0].kwargs["command"] == LXC_NET_PROBE
     assert barriers[0].kwargs.get("sudo") is True

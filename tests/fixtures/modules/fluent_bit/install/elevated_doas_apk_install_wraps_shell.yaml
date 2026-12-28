@@ -1,0 +1,12 @@
+facts:
+  server.LinuxDistribution:
+    name: Alpine
+    family: Alpine
+  apk.ApkInstalledPackages: []
+kwargs:
+  _doas: true
+elevated: true
+family: Alpine
+commands:
+- doas -n apk add fluent-bit
+reason: fluent-bit latest is not installed, will install

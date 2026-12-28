@@ -278,7 +278,7 @@ class _NftablesFact:
         if value is _DENIED:
             value = await cls._read(host, privileged=True)
             if value is _DENIED:
-                value = cls.parse([])
+                value = _empty_ruleset()
         return value if cls.CATEGORY == "ruleset" else value[cls.CATEGORY]
 
 

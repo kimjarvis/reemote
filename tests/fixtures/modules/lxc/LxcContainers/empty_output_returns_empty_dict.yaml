@@ -1,0 +1,3 @@
+command: lxc-ls -f -F NAME,STATE,IPV4,AUTOSTART -1
+output: []
+fact: {}

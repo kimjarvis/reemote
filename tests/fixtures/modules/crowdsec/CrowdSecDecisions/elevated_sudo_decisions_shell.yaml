@@ -1,0 +1,7 @@
+arg:
+  sudo: true
+command: sudo cscli decisions list -o json
+output: '[{"id": 7, "decisions": [{"value": "203.0.113.9"}]}]'
+fact:
+- value: 203.0.113.9
+  alert_id: 7

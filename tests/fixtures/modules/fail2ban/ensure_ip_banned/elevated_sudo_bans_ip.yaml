@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  jail: sshd
+  ip: 192.0.2.1
+  _sudo: true
+facts:
+  fail2ban.Fail2banBannedIps doas=False, jail=sshd, su=False, sudo=True: []
+commands:
+- sudo fail2ban-client set sshd banip 192.0.2.1
+reason: 192.0.2.1 is not banned in jail sshd, will ban it

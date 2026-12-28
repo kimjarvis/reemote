@@ -1,0 +1,7 @@
+kwargs:
+  project_directory: /srv/app
+  pull: missing
+  compose_command: docker   compose --ansi never
+commands:
+- docker compose --ansi never --project-directory /srv/app up -d --pull missing --remove-orphans
+reason: deploy Compose project from /srv/app

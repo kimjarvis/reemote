@@ -1,0 +1,7 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: '   '
+exception:
+  name: ValueError
+  message: rule must be non-empty

@@ -1,0 +1,12 @@
+elevated: true
+kwargs:
+  ip: 192.0.2.12
+  present: false
+  _doas: true
+facts:
+  crowdsec.CrowdSecDecisions doas=True, su=False, sudo=False:
+  - value: 192.0.2.12
+    scope: Ip
+commands:
+- doas -n cscli decisions delete --ip 192.0.2.12 --type ban
+reason: delete decision for ip:192.0.2.12

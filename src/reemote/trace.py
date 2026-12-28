@@ -33,6 +33,11 @@ class CommandTrace:
     ``command`` is credential-free; ``stdout``/``stderr`` are the transport's
     text output (empty when the command produced none) and ``exit_status`` is
     the command's exit code (``None`` when the transport did not report one).
+    ``tolerated`` marks a non-zero exit the caller explicitly absorbs without
+    raising (a ``check=False`` fact read or an opted-in raw-result probe such as
+    a MySQL login-tier read before an elevated re-read); front ends may leave
+    those probes out of failure-style trace at low verbosity while still
+    showing untolerated failures. Exit 127 never sets ``tolerated``.
     """
 
     host: str
@@ -40,6 +45,7 @@ class CommandTrace:
     exit_status: int | None
     stdout: str
     stderr: str
+    tolerated: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,6 +96,7 @@ def emit_command(
     exit_status: int | None,
     stdout: str = "",
     stderr: str = "",
+    tolerated: bool = False,
 ) -> None:
     """Emit a :class:`CommandTrace` from explicit values, if a sink is installed."""
     callback = _TRACER.get()
@@ -102,11 +109,14 @@ def emit_command(
             exit_status=exit_status,
             stdout=stdout or "",
             stderr=stderr or "",
+            tolerated=tolerated,
         )
     )
 
 
-def notify_command(host: str, command: str, result: Any) -> None:
+def notify_command(
+    host: str, command: str, result: Any, *, tolerated: bool = False
+) -> None:
     """Emit a :class:`CommandTrace` for an executed command, if a sink is installed."""
     emit_command(
         host,
@@ -114,6 +124,7 @@ def notify_command(host: str, command: str, result: Any) -> None:
         exit_status=getattr(result, "exit_status", None),
         stdout=getattr(result, "stdout", "") or "",
         stderr=getattr(result, "stderr", "") or "",
+        tolerated=tolerated,
     )
 
 

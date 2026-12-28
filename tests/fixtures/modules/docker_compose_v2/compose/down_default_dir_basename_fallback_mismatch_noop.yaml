@@ -1,0 +1,9 @@
+kwargs:
+  project_directory: /srv/app
+  present: false
+facts:
+  docker_compose_v2.ComposeProjectServices: []
+  docker_compose_v2.ComposeProjects:
+  - Name: other
+commands: []
+reason: Compose project already absent in /srv/app

@@ -1,0 +1,5 @@
+kwargs: {}
+facts: {}
+exception:
+  name: ValueError
+  message: exactly one of ip or range must be provided

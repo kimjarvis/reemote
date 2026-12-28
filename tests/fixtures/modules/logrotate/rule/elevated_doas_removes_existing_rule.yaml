@@ -1,0 +1,12 @@
+elevated: true
+kwargs:
+  present: false
+  paths: []
+  config_file: /etc/logrotate.d/myapp
+  _doas: true
+facts:
+  logrotate._RuleFile path=/etc/logrotate.d/myapp: |
+    old
+commands:
+- doas -n rm -f -- /etc/logrotate.d/myapp
+reason: remove /etc/logrotate.d/myapp

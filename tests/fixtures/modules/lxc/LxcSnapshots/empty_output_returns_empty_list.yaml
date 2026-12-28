@@ -1,0 +1,5 @@
+arg:
+  container_name: web
+command: lxc-snapshot -n web -L
+output: []
+fact: []

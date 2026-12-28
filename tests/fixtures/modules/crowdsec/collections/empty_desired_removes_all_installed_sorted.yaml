@@ -1,0 +1,11 @@
+kwargs:
+  names: []
+facts:
+  crowdsec.CrowdSecCollections doas=False, su=False, sudo=False:
+    b: {}
+    a: {}
+commands:
+- cscli hub update
+- cscli collections remove a
+- cscli collections remove b
+reason: remove a; remove b

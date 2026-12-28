@@ -1,0 +1,6 @@
+kwargs:
+  mode: 0899
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid octal mode: ''0899'''

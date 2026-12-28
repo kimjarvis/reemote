@@ -1,0 +1,5 @@
+kwargs:
+  mode: restart
+exception:
+  name: ValueError
+  message: mode must be reload, complete_reload or runtime_to_permanent (got 'restart')

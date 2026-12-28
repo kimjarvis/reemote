@@ -1,0 +1,6 @@
+command: fail2ban-client status
+output:
+- "`- Jail list:\tsshd, sshd"
+fact:
+- sshd
+- sshd

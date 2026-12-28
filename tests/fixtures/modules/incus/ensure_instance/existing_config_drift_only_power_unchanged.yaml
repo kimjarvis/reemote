@@ -1,0 +1,19 @@
+kwargs:
+  instance_name: app01
+  image: images:debian/13
+  config:
+  - - limits.cpu
+    - '4'
+  - - limits.memory
+    - 4GB
+facts:
+  incus.IncusInstances doas=False, project=None, su=False, sudo=False:
+    app01:
+      name: app01
+      status: Running
+      config:
+        limits.cpu: '2'
+        limits.memory: 4GB
+commands:
+- incus config set app01 limits.cpu=4
+reason: 'incus instance app01 will be updated (config keys will be set: limits.cpu)'

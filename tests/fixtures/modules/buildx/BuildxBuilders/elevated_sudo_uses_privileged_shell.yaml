@@ -1,0 +1,34 @@
+arg:
+  sudo: true
+command: sudo docker buildx ls --no-trunc
+output:
+- NAME/NODE              DRIVER/ENDPOINT             STATUS      BUILDKIT      PLATFORMS
+- multiarch*             docker-container
+- ' \_ multiarch0         buildx_build_multiarch0     running     v0.20.2       linux/amd64*, linux/arm64'
+- ' \_ multiarch1         buildx_build_multiarch1     running     v0.20.2       linux/ppc64le'
+- remote                 remote                      inactive                  linux/amd64
+- ' \_ remote0            ssh://builder.example       inactive                  linux/amd64'
+- broken                 docker-container            error
+fact:
+  multiarch:
+    driver: docker-container
+    status: running
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    - linux/ppc64le
+    endpoint: buildx_build_multiarch0
+    is_default: true
+  remote:
+    driver: remote
+    status: inactive
+    platforms:
+    - linux/amd64
+    endpoint: ssh://builder.example
+    is_default: false
+  broken:
+    driver: docker-container
+    status: error
+    platforms: []
+    endpoint: ''
+    is_default: false

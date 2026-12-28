@@ -1,0 +1,4 @@
+facts:
+  ruff.RuffFormatDiff config=None, cwd=None, paths=('.',): ''
+commands: []
+reason: ruff formatting is already correct

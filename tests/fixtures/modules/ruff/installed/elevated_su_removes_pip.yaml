@@ -1,0 +1,10 @@
+kwargs:
+  present: false
+  installer: pip
+  _su: true
+elevated: true
+facts:
+  ruff.RuffVersion: 0.8.2
+commands:
+- su -c 'pip uninstall -y ruff'
+reason: ruff is installed, will remove it

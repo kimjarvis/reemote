@@ -1,0 +1,21 @@
+elevated: true
+kwargs:
+  _su: true
+  profile_name: web
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - network
+        - new
+facts:
+  incus.IncusProfiles doas=False, project=None, su=True, sudo=False:
+    web:
+      name: web
+      devices:
+        eth0:
+          type: nic
+          network: old
+commands:
+- su -c 'incus profile device set web eth0 network=new'
+reason: 'incus profile web will be updated (devices will be updated: eth0)'

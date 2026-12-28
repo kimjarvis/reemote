@@ -1,0 +1,10 @@
+arg:
+  container_name: web
+command: lxc-info -n web
+output:
+- garbage line
+- ': no key'
+- '   : spaces only'
+- 'State: STOPPED'
+fact:
+  state: STOPPED

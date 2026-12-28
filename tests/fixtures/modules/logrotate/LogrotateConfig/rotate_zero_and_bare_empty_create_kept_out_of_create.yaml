@@ -1,0 +1,18 @@
+command: for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+output: "/etc/logrotate.d/zero\0/var/log/z.log {\n rotate 0\n create   \n}\0"
+fact:
+- source: /etc/logrotate.d/zero
+  paths:
+  - /var/log/z.log
+  frequency: null
+  rotate: 0
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives:
+  - create

@@ -1,0 +1,10 @@
+kwargs:
+  paths:
+  - /var/log/a.log
+  config_file: /etc/logrotate.d/myapp
+  compress: false
+  delaycompress: true
+facts: {}
+exception:
+  name: ValueError
+  message: delaycompress requires compress=True

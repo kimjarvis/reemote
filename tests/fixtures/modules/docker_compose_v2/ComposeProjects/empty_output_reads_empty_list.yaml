@@ -1,0 +1,3 @@
+command: docker compose ls --all --format json
+output: ''
+fact: []

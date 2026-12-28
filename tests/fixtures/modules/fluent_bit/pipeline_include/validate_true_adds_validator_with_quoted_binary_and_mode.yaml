@@ -1,0 +1,17 @@
+facts:
+  files.FileContents path=/etc/fluent-bit/conf.d/full.conf: null
+kwargs:
+  src: |
+    io:[INPUT]
+  dest: /etc/fluent-bit/conf.d/full.conf
+  validate: true
+  binary: /opt/fb custom/fluent-bit
+  mode: '0600'
+commands:
+- command_type: InstallSpoolCommand
+  content: |
+    [INPUT]
+  dest: /tmp/reemote-install-336a5cac954245f4/content
+- sh -c 'if command -v '"'"'/opt/fb custom/fluent-bit'"'"' >/dev/null 2>&1; then '"'"'/opt/fb custom/fluent-bit'"'"' --dry-run -c "$1"; else /opt/fluent-bit/bin/fluent-bit --dry-run -c "$1"; fi' -- /tmp/reemote-install-336a5cac954245f4/content
+- sh -c 'mkdir -p /etc/fluent-bit/conf.d && cp /tmp/reemote-install-336a5cac954245f4/content /etc/fluent-bit/conf.d/full.conf && chmod 600 /etc/fluent-bit/conf.d/full.conf && rm -rf /tmp/reemote-install-336a5cac954245f4'
+reason: content /etc/fluent-bit/conf.d/full.conf is absent, will install

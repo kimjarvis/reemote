@@ -1,0 +1,10 @@
+kwargs:
+  container_name: web
+  command: id
+  as_user: '1000'
+  _sudo: true
+elevated: true
+facts: {}
+commands:
+- sudo lxc-attach -n web -u 1000 -- id
+reason: will run 'id' inside web

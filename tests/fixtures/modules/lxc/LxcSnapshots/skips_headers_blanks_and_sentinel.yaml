@@ -1,0 +1,13 @@
+arg: web
+command: lxc-snapshot -n web -L
+output:
+- SNAP NAME
+- snap0
+- ''
+- NAME
+- SNAPSHOTS
+- No snapshots
+- snap1
+fact:
+- snap0
+- snap1

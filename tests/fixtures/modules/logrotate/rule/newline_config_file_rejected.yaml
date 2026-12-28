@@ -1,0 +1,10 @@
+kwargs:
+  paths:
+  - /var/log/a.log
+  config_file: |-
+    /etc/logrotate.d/a
+    b
+facts: {}
+exception:
+  name: ValueError
+  message: config_file must be an absolute single-line path

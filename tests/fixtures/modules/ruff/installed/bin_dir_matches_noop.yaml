@@ -1,0 +1,7 @@
+kwargs:
+  bin_dir: /root/.local/bin
+facts:
+  ruff.RuffVersion: 0.8.2
+  ruff.RuffPath: /root/.local/bin/ruff
+commands: []
+reason: ruff 0.8.2 is installed in /root/.local/bin

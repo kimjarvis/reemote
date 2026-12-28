@@ -1,0 +1,8 @@
+kwargs:
+  running: false
+  enabled: false
+facts:
+  caddy.CaddyServiceState service=caddy.service: inactive
+  caddy.CaddyServiceEnabled service=caddy.service: false
+commands: []
+reason: caddy.service already stopped; caddy.service already disabled

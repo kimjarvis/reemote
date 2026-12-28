@@ -1,0 +1,4 @@
+command: systemctl show -p ActiveState --value caddy.service
+output:
+- activating
+fact: activating

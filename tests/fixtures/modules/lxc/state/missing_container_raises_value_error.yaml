@@ -1,0 +1,11 @@
+kwargs:
+  container_name: missing
+facts:
+  lxc.LxcContainers doas=False, su=False, sudo=False:
+    web:
+      state: RUNNING
+      ipv4: 10.0.3.2
+      autostart: '1'
+exception:
+  name: ValueError
+  message: LXC container 'missing' does not exist

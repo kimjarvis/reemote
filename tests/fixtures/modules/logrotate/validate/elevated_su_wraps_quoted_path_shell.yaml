@@ -1,0 +1,8 @@
+elevated: true
+kwargs:
+  _su: true
+  config_file: /etc/log rotate.conf
+facts: {}
+commands:
+- su -c 'logrotate -d '"'"'/etc/log rotate.conf'"'"''
+reason: validate /etc/log rotate.conf

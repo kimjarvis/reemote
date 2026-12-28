@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  jail: apache auth
+  _su: true
+commands:
+- su -c 'fail2ban-client reload '"'"'apache auth'"'"''
+reason: Reloading fail2ban configuration for jail apache auth

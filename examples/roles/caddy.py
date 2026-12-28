@@ -36,20 +36,24 @@ The dry pass plans nothing beyond the leading architecture read -- the body
 parks on the ``systemctl --version`` barrier, which a preview cannot answer
 without contacting the host.
 
-The override below pins a release, the deterministic choice for a demo run.
-Drop the ``version`` key to reproduce the role's default empty version: the body
-then resolves the current release from the GitHub API control-side (see
-``tests/roles/test_caddy.py`` for the same stream exercised offline).
+The override below pins a release, the deterministic choice for a demo run, and
+moves the demo onto its own unit and configuration directory so a run on a
+provisioned host neither overwrites ``/etc/caddy/Caddyfile`` nor shadows
+``/etc/systemd/system/caddy.service``. Drop the ``version`` key to reproduce the
+role's default empty version: the body then resolves the current release from
+the GitHub API control-side (see ``tests/roles/test_caddy.py`` for the same
+stream exercised offline).
 
 Undoing the demo
 ----------------
 
 ``main`` ends with a teardown in a ``finally`` so a failed or interrupted run
-still hands the host back: the service is stopped and disabled, its unit file
-removed, systemd reloaded, and the installed binary and staged extract deleted.
-The shared ``/etc/caddy`` and ``/var/log/caddy`` directories and the ``Caddyfile``
-are deliberately left in place, and so is the ``www-data`` account -- a base
-system user this role only checks for, never one the demo should delete.
+still hands the host back: only the demo unit is stopped and disabled, its unit
+file removed, systemd reloaded, and the installed binary and staged extract
+deleted. The provisioned ``caddy.service`` is left running on ``:8085``. The
+shared directories and the demo ``Caddyfile`` are deliberately left in place,
+and so is the ``www-data`` account -- a base system user this role only checks
+for, never one the demo should delete.
 """
 
 import asyncio
@@ -77,15 +81,21 @@ from reemote import (
 from reemote.roles import CaddyVars, caddy
 from reemote.roles.caddy import TARGET_FAMILIES, bin_path
 
-#: The unit path and binary the teardown removes, mirrored from the role's own
-#: formulas so the undo names exactly what the deploy wrote.
-_UNIT_PATH = f"/etc/systemd/system/{CaddyVars().service_name}"
-_STAGED = f"{CaddyVars().home}/caddy"
-
 # Call-site overrides using the model's bare field names; they win over both the
 # defaults and the inventory mapping. Pinning the version keeps the demo run
-# deterministic.
-CADDY_OVERRIDES = {"version": "2.8.4"}
+# deterministic; the demo-only unit and configuration directory keep the
+# provisioned ``caddy.service`` and ``/etc/caddy/Caddyfile`` untouched.
+CADDY_OVERRIDES = {
+    "version": "2.8.4",
+    "service_name": "reemote-caddy-demo.service",
+    "conf_dir": "/etc/reemote-caddy-demo",
+}
+_DEMO = CaddyVars(**CADDY_OVERRIDES)
+
+#: The unit path and binary the teardown removes, mirrored from the role's own
+#: formulas so the undo names exactly what the deploy wrote.
+_UNIT_PATH = f"/etc/systemd/system/{_DEMO.service_name}"
+_STAGED = f"{_DEMO.home}/caddy"
 
 
 def load_inventory(path: str = "inventory.json") -> list[dict[str, Any]]:
@@ -103,8 +113,8 @@ def undo_caddy(host: Host) -> Generator[OperationRequest]:
         return
     yield op(
         systemd.service,
-        name="Stop and disable caddy",
-        service="caddy",
+        name=f"Stop and disable {_DEMO.service_name}",
+        service=_DEMO.service_name,
         running=False,
         enabled=False,
         sudo=True,
@@ -123,8 +133,8 @@ def undo_caddy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         files.file,
-        name=f"Remove {bin_path(CaddyVars())}",
-        path=bin_path(CaddyVars()),
+        name=f"Remove {bin_path(_DEMO)}",
+        path=bin_path(_DEMO),
         present=False,
         sudo=True,
     )
@@ -144,7 +154,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no target-family entries, nothing to hand back ==")
         return
     await run(entries, undo_caddy)
-    print("\n== Undo pass: caddy stopped, its unit and binary removed ==")
+    print("\n== Undo pass: demo caddy stopped, its unit and binary removed ==")
 
 
 async def main() -> None:

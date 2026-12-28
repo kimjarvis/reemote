@@ -1,0 +1,8 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: accept
+  family: 'no'
+exception:
+  name: ValueError
+  message: unsupported nftables family 'no'

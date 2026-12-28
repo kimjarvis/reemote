@@ -1,0 +1,11 @@
+arg:
+  key: network.renderer
+command: netplan get network.renderer || sudo -n netplan get network.renderer
+exit_status: 1
+stderr: |
+  must be root
+shell_results:
+  sudo netplan get network.renderer:
+    stdout: |
+      networkd
+fact: networkd

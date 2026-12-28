@@ -1,0 +1,7 @@
+kwargs:
+  src: /etc/my rules.conf
+  validate: true
+commands:
+- nft -c -f '/etc/my rules.conf'
+- nft -f '/etc/my rules.conf'
+reason: will atomically load the requested ruleset

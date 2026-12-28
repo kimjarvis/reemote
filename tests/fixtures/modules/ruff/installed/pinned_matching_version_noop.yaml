@@ -1,0 +1,6 @@
+kwargs:
+  version: 0.8.2
+facts:
+  ruff.RuffVersion: 0.8.2
+commands: []
+reason: ruff 0.8.2 is installed

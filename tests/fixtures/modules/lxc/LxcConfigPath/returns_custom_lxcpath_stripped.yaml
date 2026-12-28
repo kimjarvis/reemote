@@ -1,0 +1,4 @@
+command: lxc-config lxc.lxcpath
+output:
+- '  /home/kim/.local/share/lxc  '
+fact: /home/kim/.local/share/lxc

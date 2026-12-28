@@ -1,0 +1,6 @@
+command: cscli collections list -o json
+output: '{"collections": [{"name": "crowdsecurity/sshd", "extra": 1}, null]}'
+fact:
+  crowdsecurity/sshd:
+    name: crowdsecurity/sshd
+    extra: 1

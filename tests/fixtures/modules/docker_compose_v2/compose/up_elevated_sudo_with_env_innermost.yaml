@@ -1,0 +1,13 @@
+elevated: true
+kwargs:
+  project_directory: /srv/app
+  pull: always
+  build: true
+  force_recreate: true
+  _sudo: true
+  _env:
+    IMAGE_TAG: v2
+    EXTRA: my tag
+commands:
+- sudo env IMAGE_TAG=v2 EXTRA='my tag' docker compose --project-directory /srv/app up -d --pull always --build --force-recreate --remove-orphans
+reason: deploy Compose project from /srv/app

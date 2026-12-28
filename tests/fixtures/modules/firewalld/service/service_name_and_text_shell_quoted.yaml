@@ -1,0 +1,12 @@
+kwargs:
+  service: my app
+  short: My App v2
+  description: Bob's app
+facts:
+  firewalld._FirewalldServiceDefinition service=my app: null
+commands:
+- firewall-cmd --permanent --new-service='my app'
+- firewall-cmd --permanent --service='my app' --set-short='My App v2'
+- firewall-cmd --permanent --service='my app' --set-description='Bob'"'"'s app'
+reason: service my app will be created; service my app short will be set to My App
+  v2; service my app description will be set to Bob's app

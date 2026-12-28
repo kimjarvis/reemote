@@ -1,0 +1,5 @@
+kwargs: {}
+facts:
+  firewalld._FirewalldLockdown: true
+commands: []
+reason: lockdown already enabled

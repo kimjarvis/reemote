@@ -32,6 +32,12 @@ DNF_REPO_BASEURL = provision_module.DNF_REPO_BASEURL
 DNF_REPO_GPGKEY = provision_module.DNF_REPO_GPGKEY
 DNF_REPO_PATH = f"/etc/yum.repos.d/{DNF_REPO_ID}.repo"
 SERVICE_NAME = provision_module.SERVICE_NAME
+DEFAULT_LAPI_LISTEN = provision_module.DEFAULT_LAPI_LISTEN
+LAPI_DROPIN_PATH = provision_module.LAPI_DROPIN_PATH
+
+
+def dropin_content(listen: str) -> str:
+    return f"api:\n  server:\n    listen_uri: {listen}\n"
 
 KEY_TEXT = (
     "-----BEGIN PGP PUBLIC KEY BLOCK-----\n"
@@ -69,13 +75,20 @@ def make_inventory(family: str = "Ubuntu", host: str = "host1") -> list[dict]:
     ]
 
 
-def provision_vars(inventory: list[dict], present: bool = True):
-    """Resolve the wave's role variables with an optional call-site override."""
+def provision_vars(
+    inventory: list[dict],
+    present: bool = True,
+    lapi_listen: str | None = None,
+):
+    """Resolve the wave's role variables with optional call-site overrides."""
+    overrides: dict = {"present": present}
+    if lapi_listen is not None:
+        overrides["lapi_listen"] = lapi_listen
     return resolve_vars(
         CrowdSecProvisionVars,
         PROVISION_ROLE,
         inventory,
-        overrides={"present": present},
+        overrides=overrides,
     )
 
 
@@ -209,21 +222,27 @@ async def test_ubuntu_provision_then_deprovision_reverses_state(canned_key_fetch
     assert host.services[f"{SERVICE_NAME}.service"] == "inactive"
     assert f"{SERVICE_NAME}.service" not in host.enabled_services
     names = request_names(report, "host1")
-    assert names[:3] == [
+    assert names == [
         "Stop and disable CrowdSec",
+        "Remove the CrowdSec LAPI drop-in",
         "Remove crowdsec",
         "Remove the CrowdSec repository",
+        "Remove the CrowdSec keyring",
     ]
     requests = planned_requests(report)
-    assert [request.func for request in requests[:3]] == [
+    assert [request.func for request in requests] == [
         systemd.service,
+        files.file,
         apt.packages,
         apt.sources_file,
+        files.file,
     ]
+    assert requests[1].kwargs["path"] == LAPI_DROPIN_PATH
     assert requests[1].kwargs["present"] is False
-    assert requests[1].kwargs["purge"] is True
     assert requests[2].kwargs["present"] is False
-    assert requests[2].kwargs["filename"] == APT_REPO_FILENAME
+    assert requests[2].kwargs["purge"] is True
+    assert requests[3].kwargs["present"] is False
+    assert requests[3].kwargs["filename"] == APT_REPO_FILENAME
     for request in requests:
         assert_sudo_only(request)
 
@@ -237,20 +256,24 @@ def test_ubuntu_deprovision_wave_mirrors_every_request():
 
     assert [item.func for item in items] == [
         systemd.service,
+        files.file,
         apt.packages,
         apt.sources_file,
         files.file,
     ]
     assert [item.name for item in items] == [
         "Stop and disable CrowdSec",
+        "Remove the CrowdSec LAPI drop-in",
         "Remove crowdsec",
         "Remove the CrowdSec repository",
         "Remove the CrowdSec keyring",
     ]
-    stop, purge, sources, keyring = items
+    stop, dropin, purge, sources, keyring = items
     assert stop.kwargs["service"] == SERVICE_NAME
     assert stop.kwargs["running"] is False
     assert stop.kwargs["enabled"] is False
+    assert dropin.kwargs["path"] == LAPI_DROPIN_PATH
+    assert dropin.kwargs["present"] is False
     assert purge.kwargs["packages"] == CROWDSEC_PACKAGES
     assert purge.kwargs["present"] is False
     assert purge.kwargs["purge"] is True
@@ -333,19 +356,23 @@ async def test_redhat_provision_then_deprovision_reverses_state():
     assert f"{SERVICE_NAME}.service" not in host.enabled_services
     assert request_names(report, "host1") == [
         "Stop and disable CrowdSec",
+        "Remove the CrowdSec LAPI drop-in",
         "Remove crowdsec",
         "Remove the CrowdSec repository",
     ]
     requests = planned_requests(report)
     assert [request.func for request in requests] == [
         systemd.service,
+        files.file,
         dnf.packages,
         dnf.repo,
     ]
+    assert requests[1].kwargs["path"] == LAPI_DROPIN_PATH
     assert requests[1].kwargs["present"] is False
-    assert requests[1].kwargs["packages"] == CROWDSEC_PACKAGES
     assert requests[2].kwargs["present"] is False
-    assert requests[2].kwargs["src"] == DNF_REPO_ID
+    assert requests[2].kwargs["packages"] == CROWDSEC_PACKAGES
+    assert requests[3].kwargs["present"] is False
+    assert requests[3].kwargs["src"] == DNF_REPO_ID
     for request in requests:
         assert_sudo_only(request)
 
@@ -359,18 +386,22 @@ def test_redhat_deprovision_wave_mirrors_every_request():
 
     assert [item.func for item in items] == [
         systemd.service,
+        files.file,
         dnf.packages,
         dnf.repo,
     ]
     assert [item.name for item in items] == [
         "Stop and disable CrowdSec",
+        "Remove the CrowdSec LAPI drop-in",
         "Remove crowdsec",
         "Remove the CrowdSec repository",
     ]
-    stop, remove, repo = items
+    stop, dropin, remove, repo = items
     assert stop.kwargs["service"] == SERVICE_NAME
     assert stop.kwargs["running"] is False
     assert stop.kwargs["enabled"] is False
+    assert dropin.kwargs["path"] == LAPI_DROPIN_PATH
+    assert dropin.kwargs["present"] is False
     assert remove.kwargs["packages"] == CROWDSEC_PACKAGES
     assert remove.kwargs["present"] is False
     assert repo.kwargs["src"] == DNF_REPO_ID
@@ -422,6 +453,7 @@ async def test_inventory_role_variable_selects_deprovision():
     assert host.packages == {}
     assert request_names(report, "host1") == [
         "Stop and disable CrowdSec",
+        "Remove the CrowdSec LAPI drop-in",
         "Remove crowdsec",
         "Remove the CrowdSec repository",
     ]
@@ -481,8 +513,193 @@ async def test_dry_preview_shows_plan_without_applying():
     assert [plan.request.name for plan in planned] == [
         "Add the CrowdSec repository",
         "Install crowdsec",
+    ]
+    barriers = [record.barrier for record in report.records if record.barrier]
+    assert len(barriers) == 1
+    assert barriers[0].fact_cls is files.FileContents
+    assert barriers[0].args == (LAPI_DROPIN_PATH,)
+
+
+async def test_ubuntu_non_default_lapi_listen_writes_dropin_restarts_and_removes(
+    canned_key_fetch,
+):
+    inventory = make_inventory()
+    host = make_host(inventory[0])
+    listen = "0.0.0.0:8081"
+    expected = dropin_content(listen)
+
+    report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True, lapi_listen=listen)),
+        host_factory=lambda entry: host,
+    )
+
+    assert LAPI_DROPIN_PATH in host.existing_files
+    assert host.remote_files[LAPI_DROPIN_PATH] == expected.encode()
+    assert host.services[f"{SERVICE_NAME}.service"] == "active"
+    assert f"{SERVICE_NAME}.service" in host.enabled_services
+    assert request_names(report, "host1") == [
+        "Add the CrowdSec repository",
+        "Install crowdsec",
+        "Write the CrowdSec LAPI drop-in",
         "Start the CrowdSec service",
     ]
+    requests = planned_requests(report)
+    assert [request.func for request in requests] == [
+        apt.sources_file,
+        apt.packages,
+        files.install,
+        systemd.service,
+    ]
+    dropin_request = requests[2]
+    assert dropin_request.kwargs["content"] == expected
+    assert dropin_request.kwargs["dest"] == LAPI_DROPIN_PATH
+    assert dropin_request.kwargs["mode"] == "0644"
+    service_request = requests[3]
+    assert service_request.kwargs["service"] == SERVICE_NAME
+    assert service_request.kwargs["running"] is True
+    assert service_request.kwargs["enabled"] is True
+    assert service_request.kwargs["restarted"] is True
+    for request in requests:
+        assert_sudo_only(request)
+
+    second_report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True, lapi_listen=listen)),
+        host_factory=lambda entry: host,
+    )
+
+    assert host.remote_files[LAPI_DROPIN_PATH] == expected.encode()
+    assert request_names(second_report, "host1") == [
+        "Add the CrowdSec repository",
+        "Install crowdsec",
+        "Start the CrowdSec service",
+    ]
+    second_requests = planned_requests(second_report)
+    assert [request.func for request in second_requests] == [
+        apt.sources_file,
+        apt.packages,
+        systemd.service,
+    ]
+    assert "restarted" not in second_requests[2].kwargs
+
+    remove_report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, False)),
+        host_factory=lambda entry: host,
+    )
+
+    assert LAPI_DROPIN_PATH not in host.existing_files
+    assert LAPI_DROPIN_PATH not in host.remote_files
+    assert request_names(remove_report, "host1") == [
+        "Stop and disable CrowdSec",
+        "Remove the CrowdSec LAPI drop-in",
+        "Remove crowdsec",
+        "Remove the CrowdSec repository",
+        "Remove the CrowdSec keyring",
+    ]
+    remove_requests = planned_requests(remove_report)
+    assert [request.func for request in remove_requests] == [
+        systemd.service,
+        files.file,
+        apt.packages,
+        apt.sources_file,
+        files.file,
+    ]
+    dropin_remove = remove_requests[1]
+    assert dropin_remove.kwargs["path"] == LAPI_DROPIN_PATH
+    assert dropin_remove.kwargs["present"] is False
+    for request in remove_requests:
+        assert_sudo_only(request)
+
+
+async def test_present_default_lapi_listen_removes_stale_dropin_and_restarts(
+    canned_key_fetch,
+):
+    inventory = make_inventory()
+    host = make_host(inventory[0])
+    listen = "0.0.0.0:8081"
+    await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True, lapi_listen=listen)),
+        host_factory=lambda entry: host,
+    )
+    assert LAPI_DROPIN_PATH in host.existing_files
+
+    report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True)),
+        host_factory=lambda entry: host,
+    )
+
+    assert LAPI_DROPIN_PATH not in host.existing_files
+    assert LAPI_DROPIN_PATH not in host.remote_files
+    assert request_names(report, "host1") == [
+        "Add the CrowdSec repository",
+        "Install crowdsec",
+        "Remove the CrowdSec LAPI drop-in",
+        "Start the CrowdSec service",
+    ]
+    requests = planned_requests(report)
+    assert [request.func for request in requests] == [
+        apt.sources_file,
+        apt.packages,
+        files.file,
+        systemd.service,
+    ]
+    assert requests[2].kwargs["path"] == LAPI_DROPIN_PATH
+    assert requests[2].kwargs["present"] is False
+    assert requests[3].kwargs["restarted"] is True
+    for request in requests:
+        assert_sudo_only(request)
+
+    second_report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True)),
+        host_factory=lambda entry: host,
+    )
+
+    assert request_names(second_report, "host1") == [
+        "Add the CrowdSec repository",
+        "Install crowdsec",
+        "Start the CrowdSec service",
+    ]
+    second_requests = planned_requests(second_report)
+    assert "restarted" not in second_requests[2].kwargs
+
+
+async def test_redhat_non_default_lapi_listen_writes_dropin_and_restarts():
+    inventory = make_inventory("RedHat")
+    host = make_host(inventory[0])
+    listen = "0.0.0.0:8081"
+    expected = dropin_content(listen)
+
+    report, _hosts = await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True, lapi_listen=listen)),
+        host_factory=lambda entry: host,
+    )
+
+    assert host.remote_files[LAPI_DROPIN_PATH] == expected.encode()
+    assert host.services[f"{SERVICE_NAME}.service"] == "active"
+    assert request_names(report, "host1") == [
+        "Add the CrowdSec repository",
+        "Install crowdsec",
+        "Write the CrowdSec LAPI drop-in",
+        "Start the CrowdSec service",
+    ]
+    requests = planned_requests(report)
+    assert [request.func for request in requests] == [
+        dnf.repo,
+        dnf.packages,
+        files.install,
+        systemd.service,
+    ]
+    assert requests[2].kwargs["content"] == expected
+    assert requests[2].kwargs["dest"] == LAPI_DROPIN_PATH
+    assert requests[3].kwargs["restarted"] is True
+    for request in requests:
+        assert_sudo_only(request)
 
 
 @pytest.mark.parametrize("family", ["Alpine", "Archlinux"])

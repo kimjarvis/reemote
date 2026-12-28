@@ -1,0 +1,8 @@
+elevated: true
+kwargs:
+  _doas: true
+  config_file: /etc/logrotate.conf
+facts: {}
+commands:
+- doas -n logrotate -d /etc/logrotate.conf
+reason: validate /etc/logrotate.conf

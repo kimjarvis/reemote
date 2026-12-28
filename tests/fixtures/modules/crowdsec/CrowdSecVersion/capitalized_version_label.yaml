@@ -1,0 +1,3 @@
+command: cscli version
+output: 'Version: 1.7.0'
+fact: 1.7.0

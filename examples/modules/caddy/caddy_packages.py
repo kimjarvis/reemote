@@ -8,8 +8,11 @@ families: an idempotent install (a no-op on a provisioned host), an install with
 ``update=True`` (refreshes the package indexes), ``latest=True`` (upgrades only
 when the manager reports a newer candidate), removal with ``present=False``, a
 second removal that converges as a no-op, and a reinstall so the package is
-present again at the end. ``caddy.packages`` picks apt or dnf from the host's
-Linux family and raises ``ValueError`` on any other family -- issue #121's
+present again at the end. The snapshotted default Caddyfile (the provisioned
+``:8085`` configuration on the shared host) is re-installed between removal and
+reinstall so Ubuntu's package post-install hook never starts Caddy on the
+packaged ``:80``. ``caddy.packages`` picks apt or dnf from the host's Linux
+family and raises ``ValueError`` on any other family -- issue #121's
 ``unsupported distribution for caddy.packages: Alpine`` -- so every request is
 guarded to Ubuntu/RedHat hosts and Alpine is skipped.
 
@@ -46,6 +49,7 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     caddy,
+    files,
     format_log,
     format_plan,
     gather_fact,
@@ -142,6 +146,20 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sudo=True,
         when=is_ubuntu_or_redhat,
     )
+    state = ORIGINAL_CONFIG.get(host.name)
+    if state is not None:
+        content, mode, user, group = state
+        yield op(
+            files.install,
+            name="Preserve the Caddyfile across reinstall",
+            content=content,
+            dest=DEFAULT_PATH,
+            mode=mode,
+            user=user,
+            group=group,
+            sudo=True,
+            when=is_ubuntu_or_redhat,
+        )
     yield op(
         caddy.packages,
         name="Reinstall Caddy",

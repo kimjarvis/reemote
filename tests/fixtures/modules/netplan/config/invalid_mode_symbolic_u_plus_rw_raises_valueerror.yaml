@@ -1,0 +1,16 @@
+kwargs:
+  path: /etc/netplan/60-eth0.yaml
+  content: |
+    network:
+      version: 2
+      renderer: networkd
+      ethernets:
+        eth0:
+          dhcp4: false
+          addresses:
+          - 10.20.0.15/24
+  mode: u+rw
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid netplan mode ''u+rw'': expected octal digits'

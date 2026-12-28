@@ -1,0 +1,3 @@
+command: fail2ban-client status
+output: ''
+fact: []

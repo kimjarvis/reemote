@@ -1,0 +1,12 @@
+command: test -f /var/lib/logrotate/status && cat -- /var/lib/logrotate/status 2>/dev/null || true
+output:
+- '"/var/log/a" 2026-12-02'
+- '"/var/log/b" 2026-12-02-03:04:05'
+- '"/var/log/c" 2026-1-2-3:04:5'
+fact:
+  /var/log/a:
+    last_rotated: '2026-12-02'
+  /var/log/b:
+    last_rotated: '2026-12-02T03:04:05'
+  /var/log/c:
+    last_rotated: '2026-01-02T03:04:05'

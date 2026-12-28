@@ -1,0 +1,7 @@
+facts:
+  server.InitSystem: openrc
+  openrc.OpenrcServices runlevel=default:
+    fluent-bit: stopped
+commands:
+- rc-service fluent-bit start
+reason: fluent-bit is not started, will start

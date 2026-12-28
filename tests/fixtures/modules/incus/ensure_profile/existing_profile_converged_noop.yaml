@@ -1,0 +1,28 @@
+kwargs:
+  profile_name: web
+  config:
+  - - limits.cpu
+    - '2'
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - network
+        - incusbr0
+facts:
+  incus.IncusProfiles doas=False, project=None, su=False, sudo=False:
+    web:
+      name: web
+      config:
+        limits.cpu: '2'
+        keep: 'yes'
+      devices:
+        eth0:
+          type: nic
+          network: incusbr0
+          extra: kept
+        stale:
+          type: disk
+          path: /data
+commands: []
+reason: incus profile web already exists as configured

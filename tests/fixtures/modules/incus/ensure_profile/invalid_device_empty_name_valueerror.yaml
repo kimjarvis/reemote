@@ -1,0 +1,10 @@
+kwargs:
+  profile_name: p
+  devices:
+  - - ''
+    - - - type
+        - nic
+facts: {}
+exception:
+  name: ValueError
+  message: invalid device name ''

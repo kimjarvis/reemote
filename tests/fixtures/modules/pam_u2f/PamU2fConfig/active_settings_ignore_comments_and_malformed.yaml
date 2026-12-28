@@ -1,0 +1,9 @@
+command: sh -c 'test -e /etc/security/pam_u2f.conf && { printf "#reemote-pam-u2f-file\n"; cat -- /etc/security/pam_u2f.conf
+  || printf "#reemote-pam-u2f-unreadable\n"; } || true'
+output: "#reemote-pam-u2f-file\n# top comment\n  # indented comment\nbad line\nno sep\nauthfile = /etc/u2f_mappings\n  cue\
+  \ =  \nnouserok=\nempty =   \n"
+fact:
+  authfile: /etc/u2f_mappings
+  cue: ''
+  nouserok: ''
+  empty: ''

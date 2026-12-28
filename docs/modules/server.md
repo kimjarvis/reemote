@@ -1160,7 +1160,7 @@ already holds or the simulated wait raises `WaitTimeoutError` immediately.
 ## Example
 
 The systemd branch of the deploy from
-[`wait_for_httpd`](../examples/modules/server.md#starting-a-service-and-waiting-for-it)
+[`wait_for_httpd`](../examples/modules/server.md#waiting-for-a-provisioned-service)
 (the example derives the unit name from the static `host.family` and takes
 `openrc.service` plus its own `wait_openrc_service` on the OpenRC host, which
 has no `systemctl` to poll):

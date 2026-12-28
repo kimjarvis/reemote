@@ -1,0 +1,9 @@
+elevated: true
+kwargs:
+  use_try: true
+  timeout: 45
+  _sudo: true
+facts: {}
+commands:
+- sudo netplan try --timeout 45
+reason: netplan try (rollback after 45s)

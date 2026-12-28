@@ -698,7 +698,7 @@ def configure(hv: CaddyVars, systemd_version: int, write_config: bool) -> Deploy
         yield op(
             systemd.service,
             name="Ensure Caddy is running and enabled at boot.",
-            service="caddy",
+            service=hv.service_name,
             running=True,
             enabled=True,
             daemon_reload=True,
@@ -802,14 +802,14 @@ def caddy(v: VarsSet[CaddyVars]) -> Deploy:
         wave_report = yield checkpoint("configure done")
         yield from service_handler(
             changed_hosts(wave_report, RESTART_NOTIFYING),
-            ("caddy",),
+            (hv.service_name,),
             action="restarted",
             daemon_reload=True,
             name=RESTART_HANDLER,
         )(host)
         yield from service_handler(
             changed_hosts(wave_report, RELOAD_NOTIFYING),
-            ("caddy",),
+            (hv.service_name,),
             action="reloaded",
             name=RELOAD_HANDLER,
         )(host)

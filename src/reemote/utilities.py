@@ -3,6 +3,9 @@
 
 """Shared helpers for reemote examples."""
 
+from collections.abc import Iterable, Mapping
+from typing import Any
+
 from reemote.hosts import Host
 
 
@@ -35,4 +38,28 @@ def privilege_kwargs(family: str) -> dict[str, bool]:
     return {BECOME_METHODS.get(family, "sudo"): True}
 
 
-__all__ = ["is_alpine", "is_redhat", "is_ubuntu", "privilege_kwargs"]
+def epel_repo_configured(repositories: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether an enabled primary EPEL repository is configured in dnf.
+
+    Checks ``DnfRepositories`` entries for the primary ``epel`` section (as
+    written by both ``epel-release`` and distro-shipped files such as
+    AlmaLinux's ``/etc/yum.repos.d/epel.repo``) rather than the ``epel-release``
+    RPM, so a host whose image already configures EPEL skips redundant
+    ``epel-release`` requests. Sections with ``enabled=0`` do not count.
+    """
+    for repo in repositories:
+        if str(repo.get("repoid", "")).lower() != "epel":
+            continue
+        enabled = str(repo.get("options", {}).get("enabled", "1")).strip().lower()
+        if enabled not in ("0", "false", "no"):
+            return True
+    return False
+
+
+__all__ = [
+    "epel_repo_configured",
+    "is_alpine",
+    "is_redhat",
+    "is_ubuntu",
+    "privilege_kwargs",
+]

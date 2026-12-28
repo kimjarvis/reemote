@@ -1,0 +1,6 @@
+command: test -f /var/lib/logrotate/status && cat -- /var/lib/logrotate/status 2>/dev/null || true
+output:
+- '"/var/log/my app/access.log" 2026-03-04-05:06:07 # rotated'
+fact:
+  /var/log/my app/access.log:
+    last_rotated: '2026-03-04T05:06:07'

@@ -1,0 +1,10 @@
+kwargs:
+  present: false
+  installer: pipx
+  _doas: true
+elevated: true
+facts:
+  ruff.RuffVersion: 0.8.2
+commands:
+- doas -n pipx uninstall ruff
+reason: ruff is installed, will remove it

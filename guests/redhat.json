@@ -1,0 +1,10 @@
+[
+  {
+    "vmid": 121,
+    "template": 1001,
+    "name": "dev-alma10",
+    "mac": "BC:24:11:00:01:21",
+    "image": "AlmaLinux-10-GenericCloud-latest.x86_64_v2.qcow2",
+    "family": "RedHat"
+  }
+]

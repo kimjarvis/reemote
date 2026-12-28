@@ -1,0 +1,7 @@
+kwargs:
+  present: false
+facts:
+  ruff.RuffVersion: 0.8.2
+commands:
+- uv tool uninstall ruff
+reason: ruff is installed, will remove it

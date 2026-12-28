@@ -1,0 +1,34 @@
+arg:
+  permanent: true
+command: 'sh -c ''names=$(firewall-cmd --permanent --get-policies) || { err=$(firewall-cmd
+  --permanent --get-policies 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr
+  "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not
+  running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be
+  root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "policy: $s"; firewall-cmd
+  --permanent --info-policy "$s" || true; done'' || sudo -n sh -c ''names=$(firewall-cmd
+  --permanent --get-policies) || { err=$(firewall-cmd --permanent --get-policies 2>&1);
+  echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command
+  not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation
+  not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password
+  is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;;
+  esac; }; for s in $names; do echo "policy: $s"; firewall-cmd --permanent --info-policy
+  "$s" || true; done'''
+output: "policy: allow-internal\nallow-internal\n  target: CONTINUE\n  ingress-zones:\
+  \ public\n  egress-zones: internal\n  services: ssh\n  ports: 8080/tcp\n  protocols:\n\
+  \  masquerade: no\n  forward-ports:\n  rich rules:\n"
+fact:
+  allow-internal:
+    target: CONTINUE
+    ingress_zones:
+    - public
+    egress_zones:
+    - internal
+    services:
+    - ssh
+    ports:
+    - 8080/tcp
+    protocols: []
+    forward_ports: []
+    masquerade: false
+    rich_rules: []

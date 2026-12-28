@@ -1,0 +1,8 @@
+kwargs:
+  network_name: n
+  config:
+  - bad
+facts: {}
+exception:
+  name: TypeError
+  message: 'invalid config entry ''bad'': expected (key, value)'

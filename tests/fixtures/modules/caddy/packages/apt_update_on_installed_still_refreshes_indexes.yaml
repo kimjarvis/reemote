@@ -1,0 +1,16 @@
+kwargs:
+  update: true
+facts:
+  server.LinuxDistribution:
+    name: Ubuntu
+    family: Debian
+    major: 1
+    minor: 0
+    release_meta: {}
+  apt.AptPackages:
+  - name: caddy
+    versions:
+    - 2.9.0
+commands:
+- apt-get update
+reason: apt indexes will be refreshed; caddy package already installed

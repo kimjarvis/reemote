@@ -9,11 +9,12 @@ wave reads its per-host ``present`` flag from the resolved
 from one per-host generator: a preflight reads the family's installed-packages
 fact, any existing marker and the locale/mount paths; a marker deploy writes
 :data:`MARKER_PATH` with the provisioning delta before any install runs; and
-the prerequisite then follows in dependency order -- mount points, the
-loop-backed device, the tool packages (EPEL, probe and install on RedHat; one
-request on Ubuntu/Alpine), ``kmod``, the ``/etc/locale.gen`` seed and the
-family web server. ``run_waves`` applies each request before pulling the next,
-so each step lands before the following barrier.
+the prerequisite then follows in dependency order -- mount points, util-linux
+``losetup`` on Alpine, the loop-backed device, the tool packages (EPEL, probe
+and install on RedHat; one request on Ubuntu/Alpine), ``kmod``, the
+``/etc/locale.gen`` seed and the family web server. ``run_waves`` applies
+each request before pulling the next, so each step lands before the
+following barrier.
 
 ``present=False`` reverses only the delta recorded in the marker: it reads the
 marker first, runs the marker-gated mount storage teardown, removes marked
@@ -36,9 +37,10 @@ from pydantic import BaseModel, ConfigDict
 from reemote.actions import Result, Shell
 from reemote.core import op
 from reemote.hosts import CommandError, Host
-from reemote.modules import apk, apt, dnf, files
+from reemote.modules import apk, apt, dnf, files, openrc, systemd
 from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, act, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
@@ -79,6 +81,12 @@ LSB_PROBE_COMMAND = (
 #: lsb RPM only from EPEL, so it is its own ``dnf.packages`` request ahead of
 #: the tool request.
 EPEL_PACKAGES = ("epel-release",)
+
+#: The util-linux ``losetup`` apk. Alpine's base image links ``losetup`` to
+#: BusyBox's applet, which has neither ``-j`` nor ``--show``; the loop setup
+#: and mount teardown below need util-linux's binary. Installed ahead of the
+#: loop step because that step runs before the tool packages.
+ALPINE_LOOP_PACKAGES = ("losetup",)
 
 #: The Alpine apks: BusyBox carries no ``locale`` applet and no ``lsb_release``,
 #: so ``musl-locales`` and ``lsb-release-minimal`` are real work on the base
@@ -151,7 +159,10 @@ FAMILY_PACKAGES: dict[str, tuple[str, ...]] = {
         REDHAT_WEB_PACKAGES,
     ),
     "Alpine": _package_union(
-        ALPINE_SERVER_PACKAGES, KMOD_PACKAGES, ALPINE_WEB_PACKAGES
+        ALPINE_LOOP_PACKAGES,
+        ALPINE_SERVER_PACKAGES,
+        KMOD_PACKAGES,
+        ALPINE_WEB_PACKAGES,
     ),
 }
 
@@ -212,7 +223,9 @@ def _loop_setup(fs_type: str) -> str:
     reuses the first run's device instead of leaking another one, and
     ``losetup -c`` re-reads a reused device's capacity after the image grows.
     The format runs only when ``blkid`` reports a type other than the requested
-    one.
+    one. Requires util-linux ``losetup`` (installed by
+    :data:`ALPINE_LOOP_PACKAGES` ahead of this step on Alpine, where BusyBox's
+    ``losetup`` lacks ``-j`` and ``--show``).
     """
     mkfs = MKFS_COMMANDS[fs_type]
     return (
@@ -397,6 +410,14 @@ def provision(v: VarsSet[ServerProvisionVars]) -> Deploy:
                     doas=doas,
                 )
 
+            if family == "Alpine":
+                yield op(
+                    apk.packages,
+                    name="Install losetup",
+                    packages=ALPINE_LOOP_PACKAGES,
+                    doas=True,
+                )
+
             command = loop_command(family)
             result = yield act(
                 Shell,
@@ -415,12 +436,17 @@ def provision(v: VarsSet[ServerProvisionVars]) -> Deploy:
                     sudo=True,
                 )
             elif family == "RedHat":
-                yield op(
-                    dnf.packages,
-                    name="Install EPEL repository",
-                    packages=EPEL_PACKAGES,
-                    sudo=True,
+                repos = yield fact(
+                    dnf.DnfRepositories,
+                    name="Read configured DNF repositories",
                 )
+                if not epel_repo_configured(repos):
+                    yield op(
+                        dnf.packages,
+                        name="Install EPEL repository",
+                        packages=EPEL_PACKAGES,
+                        sudo=True,
+                    )
                 probe = yield act(
                     Shell,
                     command=LSB_PROBE_COMMAND,
@@ -507,6 +533,33 @@ def provision(v: VarsSet[ServerProvisionVars]) -> Deploy:
                     apk.packages,
                     name="Install nginx, nginx-openrc and curl",
                     packages=ALPINE_WEB_PACKAGES,
+                    doas=True,
+                )
+            if family == "Ubuntu":
+                yield op(
+                    systemd.service,
+                    name="Start and enable nginx",
+                    service="nginx",
+                    running=True,
+                    enabled=True,
+                    sudo=True,
+                )
+            elif family == "RedHat":
+                yield op(
+                    systemd.service,
+                    name="Start and enable httpd",
+                    service="httpd",
+                    running=True,
+                    enabled=True,
+                    sudo=True,
+                )
+            else:
+                yield op(
+                    openrc.service,
+                    name="Start and enable nginx",
+                    service="nginx",
+                    running=True,
+                    enabled=True,
                     doas=True,
                 )
             return

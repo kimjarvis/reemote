@@ -1,0 +1,11 @@
+facts:
+  server.LinuxDistribution:
+    name: Debian
+    family: Debian
+  apt.AptPackages: []
+kwargs:
+  _sudo: true
+elevated: true
+commands:
+- sudo apt-get install -y fluent-bit
+reason: fluent-bit latest is not installed, will install

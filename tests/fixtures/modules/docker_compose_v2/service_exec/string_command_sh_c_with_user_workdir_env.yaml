@@ -1,0 +1,14 @@
+kwargs:
+  project_directory: /srv/app
+  service: web
+  command: echo ready && touch /tmp/ready
+  user: app
+  workdir: /srv/app
+  env_vars:
+  - - STAGE
+    - prod
+  - - GREETING
+    - hello world
+commands:
+- docker compose --project-directory /srv/app run --rm --no-deps --user app --workdir /srv/app --env STAGE=prod --env 'GREETING=hello world' web sh -c 'echo ready && touch /tmp/ready'
+reason: run one-off command in Compose service web

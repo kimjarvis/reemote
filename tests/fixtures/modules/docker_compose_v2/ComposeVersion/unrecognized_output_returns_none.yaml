@@ -1,0 +1,3 @@
+command: docker compose version
+output: unrecognized
+fact: null

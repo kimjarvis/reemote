@@ -1,0 +1,10 @@
+kwargs:
+  bouncer_name: my bouncer
+  present: false
+facts:
+  crowdsec.CrowdSecBouncers doas=False, su=False, sudo=False:
+    my bouncer:
+      name: my bouncer
+commands:
+- cscli bouncers delete 'my bouncer'
+reason: delete bouncer my bouncer

@@ -45,6 +45,7 @@ from reemote.modules.lxc import LxcContainers, LxcSnapshots
 from reemote.modules.server import Which
 from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, act, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families classic LXC reaches: both package liblxc and can build its bridge.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
@@ -143,12 +144,17 @@ def provision(v: VarsSet[LxcProvisionVars]) -> Deploy:
                 )
                 if probe["exit_status"] != 0:
                     return
-                yield op(
-                    dnf.packages,
-                    name="Install EPEL repository",
-                    packages=EPEL_PACKAGES,
-                    sudo=True,
+                repos = yield fact(
+                    dnf.DnfRepositories,
+                    name="Read configured DNF repositories",
                 )
+                if not epel_repo_configured(repos):
+                    yield op(
+                        dnf.packages,
+                        name="Install EPEL repository",
+                        packages=EPEL_PACKAGES,
+                        sudo=True,
+                    )
                 yield op(
                     dnf.packages,
                     name="Install classic LXC",

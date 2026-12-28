@@ -1,0 +1,8 @@
+kwargs:
+  paths:
+  - relative.log
+  config_file: /etc/logrotate.d/myapp
+facts: {}
+exception:
+  name: ValueError
+  message: each log path must be an absolute single-line path

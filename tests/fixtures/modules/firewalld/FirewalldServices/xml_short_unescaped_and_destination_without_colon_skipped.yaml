@@ -1,0 +1,34 @@
+command: 'sh -c ''names=$(firewall-cmd --permanent --get-services) || { err=$(firewall-cmd
+  --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr
+  "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not
+  running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be
+  root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s";
+  firewall-cmd --permanent --info-service "$s" || true; f=/etc/firewalld/services/"$s.xml";
+  [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed
+  -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"'' "$f"); echo "  short: $v"; v=$(sed
+  -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"'' "$f"); echo "  description:
+  $v"; fi; done'' || sudo -n sh -c ''names=$(firewall-cmd --permanent --get-services)
+  || { err=$(firewall-cmd --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf
+  "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*)
+  exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must
+  be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s";
+  firewall-cmd --permanent --info-service "$s" || true; f=/etc/firewalld/services/"$s.xml";
+  [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed
+  -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"'' "$f"); echo "  short: $v"; v=$(sed
+  -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"'' "$f"); echo "  description:
+  $v"; fi; done'''
+output: "service: http\nhttp\n  ports: 80/tcp\n  destination: ipv4:10.0.0.0/8 malformedtoken\n\
+  \  short: WWW &amp; HTTP\n"
+fact:
+  http:
+    short: WWW & HTTP
+    description: ''
+    ports:
+    - 80/tcp
+    source_ports: []
+    protocols: []
+    modules: []
+    destination:
+      ipv4: 10.0.0.0/8

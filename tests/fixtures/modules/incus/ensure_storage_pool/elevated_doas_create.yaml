@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _doas: true
+  pool_name: fast
+  driver: zfs
+facts:
+  incus.IncusStoragePools doas=True, project=None, su=False, sudo=False: {}
+commands:
+- doas -n incus storage create fast zfs
+reason: incus storage pool fast will be created

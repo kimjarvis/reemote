@@ -1,0 +1,5 @@
+kwargs:
+  mode: runtime_to_permanent
+commands:
+- firewall-cmd --runtime-to-permanent
+reason: firewalld runtime_to_permanent will run

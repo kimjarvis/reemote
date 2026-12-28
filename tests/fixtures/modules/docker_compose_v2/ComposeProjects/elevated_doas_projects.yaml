@@ -1,0 +1,6 @@
+arg:
+  doas: true
+command: doas -n docker compose ls --all --format json
+output: '[{"Name": "root-app"}]'
+fact:
+- Name: root-app

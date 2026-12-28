@@ -1,0 +1,15 @@
+kwargs:
+  container_name: web
+  options:
+  - lxc.env=new
+facts:
+  lxc.LxcConfigPath doas=False, su=False, sudo=False: /var/lib/lxc
+  lxc.LxcConfigFile container_name=web, doas=False, lxc_path=/var/lib/lxc, su=False, sudo=False: |
+    lxc.env = new
+  lxc.LxcContainers doas=False, su=False, sudo=False:
+    web:
+      state: RUNNING
+      ipv4: 10.0.3.2
+      autostart: '1'
+commands: []
+reason: web configuration already matches

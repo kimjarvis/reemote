@@ -1,0 +1,6 @@
+command: cscli bouncers list -o json
+output: '{"bouncers": [{"name": "firewall", "extra": 1}, null]}'
+fact:
+  firewall:
+    name: firewall
+    extra: 1

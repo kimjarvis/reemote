@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _sudo: true
+facts:
+  logrotate._TimerState: inactive
+  logrotate._TimerEnabled: false
+commands:
+- sudo systemctl start logrotate.timer
+- sudo systemctl enable logrotate.timer
+reason: logrotate.timer is not active, will start; logrotate.timer is not enabled, will enable

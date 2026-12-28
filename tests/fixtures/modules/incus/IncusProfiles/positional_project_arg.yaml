@@ -1,0 +1,40 @@
+arg:
+- prod
+command: incus profile list --project prod --format json
+output: |-
+  [
+    {
+      "name": "default",
+      "description": "Default Incus profile",
+      "config": {},
+      "devices": {
+        "root": {
+          "type": "disk",
+          "pool": "default",
+          "path": "/"
+        },
+        "eth0": {
+          "type": "nic",
+          "network": "incusbr0"
+        }
+      },
+      "used_by": [
+        "/1.0/instances/web01"
+      ]
+    }
+  ]
+fact:
+  default:
+    name: default
+    description: Default Incus profile
+    config: {}
+    devices:
+      root:
+        type: disk
+        pool: default
+        path: /
+      eth0:
+        type: nic
+        network: incusbr0
+    used_by:
+    - /1.0/instances/web01

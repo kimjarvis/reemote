@@ -1,0 +1,11 @@
+kwargs:
+  names:
+  - b
+  - a
+facts:
+  crowdsec.CrowdSecCollections doas=False, su=False, sudo=False: {}
+commands:
+- cscli hub update
+- cscli collections install a
+- cscli collections install b
+reason: install a; install b

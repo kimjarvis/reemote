@@ -1,0 +1,16 @@
+facts:
+  files.FileContents path=/etc/fluent-bit/fluent-bit.conf: |
+    [SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+commands: []
+reason: content already up to date (/etc/fluent-bit/fluent-bit.conf)
+kwargs:
+  src: |
+    io:[SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail

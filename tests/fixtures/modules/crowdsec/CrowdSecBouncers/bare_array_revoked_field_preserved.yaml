@@ -1,0 +1,6 @@
+command: cscli bouncers list -o json
+output: '[{"name": "firewall", "revoked": false}]'
+fact:
+  firewall:
+    name: firewall
+    revoked: false

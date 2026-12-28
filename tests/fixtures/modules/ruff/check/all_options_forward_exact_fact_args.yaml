@@ -1,0 +1,13 @@
+kwargs:
+  paths:
+  - src
+  select:
+  - F401
+  ignore:
+  - E501
+  config: /srv/ruff.toml
+  cwd: /srv/app
+facts:
+  ruff.RuffCheckIssues config=/srv/ruff.toml, cwd=/srv/app, ignore=('E501',), paths=('src',), select=('F401',): []
+commands: []
+reason: ruff check passed

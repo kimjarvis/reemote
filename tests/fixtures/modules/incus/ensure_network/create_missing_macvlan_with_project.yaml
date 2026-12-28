@@ -1,0 +1,12 @@
+kwargs:
+  network_name: br0
+  network_type: macvlan
+  config:
+  - - parent
+    - eth0
+  project: prod
+facts:
+  incus.IncusNetworks doas=False, project=prod, su=False, sudo=False: {}
+commands:
+- incus network create --project prod br0 --type=macvlan parent=eth0
+reason: incus network br0 will be created

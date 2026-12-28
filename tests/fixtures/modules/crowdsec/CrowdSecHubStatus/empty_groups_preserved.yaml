@@ -1,0 +1,5 @@
+command: cscli hub list -o json
+output: '{"collections": [], "parsers": []}'
+fact:
+  collections: []
+  parsers: []

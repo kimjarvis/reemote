@@ -1,0 +1,6 @@
+command: cscli machines list -o json
+output: '[{"machine_id": "snake-worker", "registered": true}]'
+fact:
+  snake-worker:
+    machine_id: snake-worker
+    registered: true

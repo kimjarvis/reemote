@@ -1,0 +1,20 @@
+command: 'sh -c ''state=$(firewall-cmd --state); rc=$?; version=$(firewall-cmd --version);
+  echo "state: $state"; echo "version: $version"; if [ $rc -ne 0 ]; then err=$(firewall-cmd
+  --state 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case
+  "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit
+  0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to
+  be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; fi; exit 0'' || sudo -n sh -c ''state=$(firewall-cmd
+  --state); rc=$?; version=$(firewall-cmd --version); echo "state: $state"; echo "version:
+  $version"; if [ $rc -ne 0 ]; then err=$(firewall-cmd --state 2>&1); echo "$err"
+  >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*":
+  not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation
+  not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password
+  is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;;
+  esac; fi; exit 0'''
+output:
+- garbage
+- 'state: running'
+fact:
+  running: true
+  version: ''

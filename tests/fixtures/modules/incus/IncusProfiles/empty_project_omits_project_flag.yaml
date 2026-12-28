@@ -1,0 +1,31 @@
+arg:
+  project: ''
+command: incus profile list --format json
+output: |-
+  [
+    {
+      "name": "web",
+      "description": "Web profile",
+      "config": {
+        "limits.cpu": "2"
+      },
+      "devices": {
+        "eth0": {
+          "type": "nic",
+          "network": "incusbr0"
+        }
+      },
+      "used_by": []
+    }
+  ]
+fact:
+  web:
+    name: web
+    description: Web profile
+    config:
+      limits.cpu: '2'
+    devices:
+      eth0:
+        type: nic
+        network: incusbr0
+    used_by: []

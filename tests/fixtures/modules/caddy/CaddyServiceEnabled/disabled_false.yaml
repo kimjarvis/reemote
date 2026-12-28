@@ -1,0 +1,3 @@
+command: systemctl show -p UnitFileState --value caddy.service
+output: disabled
+fact: false

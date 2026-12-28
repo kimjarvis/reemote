@@ -1,0 +1,4 @@
+command: netplan get network.renderer || sudo -n netplan get network.renderer
+output:
+- '"networkd"'
+fact: networkd

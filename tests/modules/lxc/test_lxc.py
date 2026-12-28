@@ -1,10 +1,26 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline parser, operation, descriptor and simulated-transport tests for LXC."""
+"""Offline seam, transport, descriptor and simulation tests for classic LXC.
+
+Fact command strings, parsing and elevation output, and operation plan/no-op
+commands, exact ``reason`` strings, body-time ``ValueError``s and op elevation
+shells are covered by the native YAML fixture leaves under
+``tests/fixtures/modules/lxc/`` (all 7 public facts and 5 public operations).
+Remaining pytests cover what the fixture harness cannot express: SimulatedHost
+seams/copy semantics and ``send_command`` mutators, ``run_shell_privileged``
+flag forwarding and exit-127/privileged error propagation (fact fixtures have no
+``exception:`` support), ``command()`` and lazy ``.shell()`` ``ValueError``s,
+pure private helpers, descriptor/transfer string contracts, unknown
+``**kwargs`` absorption, planning-time missing-tool fallback (the harness fixes
+``planning=False``), ``gather_fact``, multi-step ``run``/``dry=True`` convergence
+and ``format_log``, and public exports.
+"""
 
 import shlex
 from collections.abc import Generator
+from dataclasses import FrozenInstanceError
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,9 +35,11 @@ from reemote import (
     run,
 )
 from reemote.drivers import command_shell, gather_fact, send_command
+from reemote.hosts import CommandError, CommandNotFoundError, PrivilegeError
 from reemote.modules import lxc
 from reemote.modules.lxc.lxc import (
     LxcCommand,
+    LxcConfig,
     LxcConfigFile,
     LxcConfigInstallCommand,
     LxcConfigPath,
@@ -57,6 +75,18 @@ class CannedShellHost(Host):
         return self.outputs[shell]
 
 
+class ShellResultHost(Host):
+    """Feed raw exit records to the real ``run_shell``/``run_shell_privileged`` wrappers."""
+
+    def __init__(self, *, exit_status: int, stderr: str = ""):
+        super().__init__(name="stub", family="Ubuntu")
+        self._exit_status = exit_status
+        self._stderr = stderr
+
+    async def _run_shell(self, shell: str) -> SimpleNamespace:
+        return SimpleNamespace(exit_status=self._exit_status, stdout="", stderr=self._stderr)
+
+
 def seeded_host(*, state: str = "RUNNING", content: str | None = None) -> SimulatedHost:
     host = SimulatedHost(name="node")
     host.elevated_lxc_containers["web"] = {
@@ -70,10 +100,11 @@ def seeded_host(*, state: str = "RUNNING", content: str | None = None) -> Simula
     return host
 
 
-async def materialize(host: Host, request: OperationRequest):
+async def materialize(host: Host, request: OperationRequest, *, planning: bool = False):
     ctx = OpContext(
         host=host,
         facts=FactCache(host, phase="test"),
+        planning=planning,
         sudo=request.sudo.elevates(),
         su=request.su.elevates(),
         doas=request.doas.elevates(),
@@ -82,119 +113,112 @@ async def materialize(host: Host, request: OperationRequest):
     return ctx, commands
 
 
-# --- Facts -------------------------------------------------------------------
+# --- Fact transport, privilege routing and error propagation ------------------
 
 
-def test_container_listing_parser_handles_headers_blank_and_multiple_addresses():
-    output = """NAME STATE IPV4 AUTOSTART
-web RUNNING 10.0.3.2 1
-
-db STOPPED - 0
-"""
-    assert LxcContainers.parse(output.splitlines()) == {
-        "web": {"state": "RUNNING", "ipv4": "10.0.3.2", "autostart": "1"},
-        "db": {"state": "STOPPED", "ipv4": "-", "autostart": "0"},
-    }
-    assert LxcContainers.parse([]) == {}
-
-
-async def test_container_listing_real_transport_uses_verified_one_line_flag():
-    shell = LxcContainers.COMMAND
-    host = CannedShellHost({shell: "web RUNNING 10.0.3.2 1\n"})
-    assert await LxcContainers.process(host) == {
-        "web": {"state": "RUNNING", "ipv4": "10.0.3.2", "autostart": "1"}
-    }
-    assert "--line-break" not in host.shells[0]
-
-
-def test_container_info_parser_and_absent_container():
-    assert LxcContainerInfo.parse(["Name: web", "State: RUNNING", "PID: 42", "IPV4: 10.0.3.2"]) == {
-        "name": "web", "state": "RUNNING", "pid": "42", "ipv4": "10.0.3.2"
-    }
-    assert LxcContainerInfo.parse([]) is None
-
-
-async def test_container_info_quotes_name_and_supports_elevated_reads():
-    shell = "lxc-info -n web"
-    host = CannedShellHost({shell: "Name: web\nState: RUNNING\n"})
-    assert (await LxcContainerInfo.process(host, "web", sudo=True))["state"] == "RUNNING"
-    assert host.privileged_shells == [(shell, True, False, False)]
-    with pytest.raises(ValueError):
-        LxcContainerInfo.command("-bad")
-
-
-async def test_templates_parse_sorted_unique_and_missing_directory_is_empty():
-    assert LxcTemplates.parse(["ubuntu\n", "download\n", "ubuntu\n", "\n"]) == [
-        "download", "ubuntu"
-    ]
-    assert LxcTemplates.parse([]) == []
-    host = CannedShellHost({LxcTemplates.COMMAND: ""})
-    assert await LxcTemplates.process(host) == []
-
-
-def test_config_path_falls_back_to_lib_lxc_default():
-    assert LxcConfigPath.parse(["/home/user/share/lxc\n"]) == "/home/user/share/lxc"
-    assert LxcConfigPath.parse([]) == "/var/lib/lxc"
-
-
-def test_config_parser_preserves_values_and_ignores_comments():
-    assert _parse_config("# comment\nlxc.net.0.type = veth\nlxc.env = A=B\n") == {
-        "lxc.net.0.type": "veth", "lxc.env": "A=B"
-    }
-
-
-async def test_config_real_transport_uses_lxc_info_not_hardcoded_path():
-    shell = "lxc-info -n web -c 'lxc.*'"
-    host = CannedShellHost({shell: "lxc.net.0.type = veth\n"})
-    assert await lxc.LxcConfig.process(host, "web") == {"lxc.net.0.type": "veth"}
-    assert host.shells == [shell]
-
-
-async def test_config_file_marker_distinguishes_absent_from_empty_and_keeps_newline():
+def _fact_calls() -> list[tuple[type, tuple, str, str]]:
     marker = "#reemote-lxc-config\n"
-    assert LxcConfigFile.parse([marker]) == ""
-    assert LxcConfigFile.parse([marker + "lxc.x = y\n"]) == "lxc.x = y\n"
-    assert LxcConfigFile.parse([""]) is None
-    shell = LxcConfigFile.command("web", "/srv/lxc")
-    host = CannedShellHost({shell: marker + "lxc.x = y\n"})
-    assert await LxcConfigFile.process(host, "web", "/srv/lxc") == "lxc.x = y\n"
+    return [
+        (LxcContainers, (), "web RUNNING 10.0.3.2 1", LxcContainers.COMMAND),
+        (LxcContainerInfo, ("web",), "Name: web\nState: RUNNING\n", LxcContainerInfo.command("web")),
+        (LxcTemplates, (), "ubuntu\n", LxcTemplates.COMMAND),
+        (LxcConfigPath, (), "/var/lib/lxc\n", LxcConfigPath.COMMAND),
+        (LxcConfig, ("web",), "lxc.x = y\n", LxcConfig.command("web")),
+        (
+            LxcConfigFile,
+            ("web", "/srv/lxc"),
+            marker + "lxc.x = y\n",
+            LxcConfigFile.command("web", "/srv/lxc"),
+        ),
+        (LxcSnapshots, ("web",), "snap0\n", LxcSnapshots.command("web")),
+    ]
 
 
-async def test_config_file_read_wraps_the_compound_so_sudo_elevates_the_cat():
-    # ``sudo`` and ``doas`` exec their command directly rather than through a
-    # shell, so a bare ``test -e ... && { ...; }`` elevates only the leading
-    # ``test`` and runs the ``cat`` -- the entire point of reading a ``0770``
-    # root-owned container directory -- as the login user. The fact therefore
-    # ships one ``sh -c`` composite, ending in ``|| true`` so a missing config
-    # still reads as absence on the elevated tier.
+@pytest.mark.parametrize(
+    "flags", [{}, {"sudo": True}, {"su": True}, {"doas": True}], ids=["plain", "sudo", "su", "doas"]
+)
+async def test_facts_route_shells_and_privilege_flags_without_seams(flags: dict):
+    expected = {
+        "sudo": flags.get("sudo", False),
+        "su": flags.get("su", False),
+        "doas": flags.get("doas", False),
+    }
+    for fact_cls, args, output, shell in _fact_calls():
+        host = CannedShellHost({shell: output})
+        await fact_cls.process(host, *args, **flags)
+        if expected["sudo"] or expected["su"] or expected["doas"]:
+            assert host.shells == [], fact_cls.__name__
+            assert host.privileged_shells == [
+                (shell, expected["sudo"], expected["su"], expected["doas"])
+            ]
+        else:
+            assert host.shells == [shell], fact_cls.__name__
+            assert host.privileged_shells == []
+
+
+@pytest.mark.parametrize(
+    "fact_cls", [LxcContainerInfo, LxcConfig, LxcConfigFile, LxcSnapshots],
+    ids=lambda cls: cls.__name__,
+)
+@pytest.mark.parametrize("bad_name", ["-bad", "bad name", "bad;rm", ""])
+def test_fact_commands_reject_invalid_container_names(fact_cls, bad_name):
+    with pytest.raises(ValueError, match="invalid LXC container name"):
+        fact_cls.command(bad_name)
+
+
+async def test_unprivileged_facts_raise_command_not_found_on_127():
+    host = ShellResultHost(exit_status=127, stderr="lxc-ls: command not found")
+    for fact_cls, args, _out, _shell in _fact_calls():
+        with pytest.raises(CommandNotFoundError):
+            await fact_cls.process(host, *args)
+
+
+@pytest.mark.parametrize("kind", ["command", "privilege"])
+async def test_privileged_facts_propagate_command_and_privilege_errors(kind: str):
+    if kind == "command":
+        host = ShellResultHost(exit_status=1, stderr="lxc-ls: internal error")
+        expected = CommandError
+    else:
+        host = ShellResultHost(exit_status=1, stderr="sudo: a password is required\n")
+        expected = PrivilegeError
+    for fact_cls, args, _out, _shell in _fact_calls():
+        with pytest.raises(expected):
+            await fact_cls.process(host, *args, sudo=True)
+
+
+def test_config_file_command_self_wraps_compound_for_elevation():
+    # sudo/doas exec directly rather than via a shell: only a self-contained
+    # ``sh -c`` payload elevates the ``cat`` as well as the ``test -e``.
     shell = LxcConfigFile.command("web", "/srv lxc")
     assert shell.startswith("sh -c ")
     inner = shlex.split(shell)[2]
     assert inner.startswith("test -e '/srv lxc/web/config' && {")
     assert inner.endswith("|| true")
-    assert inner.count("/srv lxc/web/config") == 2
-    marker = "#reemote-lxc-config\n"
-    host = CannedShellHost({shell: marker + "lxc.x = y\n"})
-    result = await LxcConfigFile.process(host, "web", "/srv lxc", sudo=True)
-    assert result == "lxc.x = y\n"
-    assert host.privileged_shells == [(shell, True, False, False)]
+    assert inner.count("'/srv lxc/web/config'") == 2
 
 
-def test_snapshots_parser_skips_headers_blank_lines_and_the_no_snapshots_sentinel():
-    assert LxcSnapshots.parse(["SNAP NAME\n", "snap0\n", "snap1\n", "\n"]) == ["snap0", "snap1"]
-    # The real ``-L`` row is ``<name> (<path>) <timestamp>``, and an empty container
-    # prints the literal ``No snapshots`` on stdout with exit status 0 -- reading it
-    # back as a snapshot named ``No`` would make a teardown loop destroy a snapshot
-    # that cannot exist.
-    assert LxcSnapshots.parse(
-        ["snap0 (/var/lib/lxc/web-01/snaps) 2026:12:05 16:22:11\n"]
-    ) == ["snap0"]
-    assert LxcSnapshots.parse(["No snapshots\n"]) == []
+def test_lxc_config_command_reads_config_via_lxcpath_without_glob():
+    # liblxc's lxc-info -c takes literal keys only (no 'lxc.*' glob); LxcConfig
+    # must read the config file itself via a self-wrapped sh -c composite so
+    # sudo/doas elevate both the lxc.lxcpath lookup and the cat.
+    shell = LxcConfig.command("web")
+    assert shell.startswith("sh -c ")
+    parts = shlex.split(shell)
+    assert parts[:2] == ["sh", "-c"] and len(parts) == 3
+    inner = parts[2]
+    assert "lxc-info" not in inner and "lxc.*" not in inner
+    assert "lxc-config lxc.lxcpath" in inner
+    assert "${p:-/var/lib/lxc}" in inner
+    assert 'f="$p/web/config"' in inner and 'cat -- "$f"' in inner
+
+
+# --- SimulatedHost seams, descriptors and pure helpers ------------------------
 
 
 async def test_all_simulated_seams_are_copied_and_elevation_selects_identity():
     host = seeded_host(content="lxc.x = y\n")
     host.lxc_containers["local"] = {"state": "STOPPED", "ipv4": "-", "autostart": "0"}
+    host.lxc_configs["web"] = {"lxc.local": "1"}
     host.lxc_templates.append("download")
     host.lxc_config_files["web"] = "local"
     containers = await LxcContainers.process(host, sudo=True)
@@ -204,43 +228,58 @@ async def test_all_simulated_seams_are_copied_and_elevation_selects_identity():
     assert await LxcContainerInfo.process(host, "web", sudo=True) == {"name": "web", "state": "RUNNING"}
     assert await LxcContainerInfo.process(host, "absent") is None
     assert await LxcTemplates.process(host, sudo=True) == []
-    assert await LxcTemplates.process(host) == ["download"]
+    templates = await LxcTemplates.process(host)
+    assert templates == ["download"]
+    templates.append("mutated-copy")
+    assert host.lxc_templates == ["download"]
     assert await LxcConfigPath.process(host, sudo=True) == "/srv/lxc"
+    config = await LxcConfig.process(host, "web")
+    assert config == {"lxc.local": "1"}
+    config["lxc.local"] = "changed"
+    assert host.lxc_configs["web"] == {"lxc.local": "1"}
+    assert await LxcConfig.process(host, "web", sudo=True) == {"lxc.x": "y"}
     assert await LxcConfigFile.process(host, "web", sudo=True) == "lxc.x = y\n"
     assert await LxcConfigFile.process(host, "web") == "local"
-    assert await LxcSnapshots.process(host, "web", sudo=True) == ["snap0"]
+    snapshots = await LxcSnapshots.process(host, "web", sudo=True)
+    assert snapshots == ["snap0"]
+    snapshots.append("mutated-copy")
+    assert host.elevated_lxc_snapshots["web"] == ["snap0"]
     assert await gather_fact([host], LxcContainers) == {"node": {"local": host.lxc_containers["local"]}}
 
 
-# --- Descriptors and transforms ---------------------------------------------
+def test_lxc_command_descriptor_pure_contracts():
+    assert LxcCommand("restart", "web").shell() == "lxc-restart -n web"
+    cmd = LxcCommand("start", "web")
+    assert hash(cmd) == hash(LxcCommand("start", "web"))
+    assert len({cmd, LxcCommand("start", "web")}) == 1
+    with pytest.raises(FrozenInstanceError):
+        cmd.container_name = "other"  # type: ignore[misc]
+    # Raised lazily inside .shell() during parse_commands, outside the fixture
+    # harness's operation-collection try/except -- keep this in pytest.
+    bad = LxcCommand("attach", "web", command="id", as_user="root; bad")
+    with pytest.raises(ValueError, match="numeric UID"):
+        bad.shell()
 
 
-def test_lifecycle_and_create_descriptor_rendering():
-    assert LxcCommand("start", "web").shell() == "lxc-start -n web"
-    assert LxcCommand("stop", "web").shell() == "lxc-stop -n web"
-    assert LxcCommand("destroy", "web").shell() == "lxc-destroy -n web"
-    create = LxcCommand("create", "web", "download", ("-d", "debian", "-r", "bookworm"))
-    assert shlex.split(create.shell()) == [
-        "lxc-create", "-n", "web", "-t", "download", "--", "-d", "debian", "-r", "bookworm"
-    ]
-    assert command_shell(LxcCommand("start", "web"), sudo=True) == "sudo lxc-start -n web"
+class _RecordingUploadHost:
+    def __init__(self) -> None:
+        self.shells: list[str] = []
+        self.uploads: list[tuple[bytes, str]] = []
+
+    async def run_shell(self, shell: str) -> str:
+        self.shells.append(shell)
+        return ""
+
+    async def upload_file(self, stream, dest: str) -> None:
+        self.uploads.append((stream.read(), dest))
 
 
-def test_attach_descriptor_passes_command_verbatim_and_numeric_uid():
-    command = LxcCommand("attach", "web", command="id && cat /etc/os-release", as_user="1000")
-    assert command.shell() == "lxc-attach -n web -u 1000 -- id && cat /etc/os-release"
-    with pytest.raises(ValueError):
-        LxcCommand("attach", "web", command="id", as_user="root; bad").shell()
-
-
-def test_snapshot_descriptor_rendering():
-    assert LxcCommand("snapshot", "web").shell() == "lxc-snapshot -n web"
-    assert LxcCommand(
-        "snapshot", "web", snapshot_name="snap0", present=False
-    ).shell() == "lxc-snapshot -n web -d snap0"
-    assert LxcCommand(
-        "snapshot", "web", snapshot_name="ignored-on-create"
-    ).shell() == "lxc-snapshot -n web"
+async def test_config_upload_command_mkdirs_parent_and_uploads_bytes():
+    upload = LxcConfigUploadCommand("lxc.x = y\n", "/tmp/lxc spool/config")
+    host = _RecordingUploadHost()
+    await upload.transfer(host)  # type: ignore[arg-type]
+    assert host.shells == ["mkdir -p '/tmp/lxc spool'"]
+    assert host.uploads == [(b"lxc.x = y\n", "/tmp/lxc spool/config")]
 
 
 def test_spool_upload_rendering_and_deterministic_install():
@@ -251,10 +290,8 @@ def test_spool_upload_rendering_and_deterministic_install():
     assert spool.startswith("/tmp/reemote-lxc-config-")
     upload = LxcConfigUploadCommand("lxc.x = y\n", spool)
     assert str(upload) == f"scp LXC config -> {spool}"
+    # Transfers ride the login scp channel and are never sudo/doas wrapped.
     assert command_shell(upload, sudo=True) == str(upload)
-    install = LxcConfigInstallCommand(spool, dest)
-    inner = shlex.split(install.shell())[2]
-    assert "cp" in inner and "chmod 0644" in inner and "rm -rf" in inner
 
 
 def test_config_transform_preserves_comments_order_and_fixpoint():
@@ -270,117 +307,112 @@ def test_config_transform_preserves_comments_order_and_fixpoint():
     assert _transform_config(None, (("lxc.x", "one"), ("lxc.x", "two")), True) == "lxc.x = two\n"
 
 
-# --- Operations --------------------------------------------------------------
+# --- Unknown **kwargs absorption ----------------------------------------------
 
 
-async def test_container_create_with_config_and_start():
-    host = SimulatedHost(name="node")
-    host.elevated_lxc_config_path = "/srv/lxc"
+@pytest.mark.parametrize(
+    "operation, extra_kwargs",
+    [
+        (lxc.container, {"container_name": "web"}),
+        (lxc.state, {"container_name": "web"}),
+        (lxc.config, {"container_name": "web", "options": ("lxc.z=1",)}),
+        (lxc.attach, {"container_name": "web", "command": "id"}),
+        (lxc.snapshot, {"container_name": "web"}),
+    ],
+    ids=["container", "state", "config", "attach", "snapshot"],
+)
+async def test_operations_absorb_unknown_kwargs(operation, extra_kwargs):
+    host = seeded_host(content="lxc.x = y\n")
+    ctx, _commands = await materialize(host, op(operation, **extra_kwargs, future_flag=True, sudo=True))
+    assert isinstance(ctx.reason, str) and ctx.reason
+
+
+# --- Planning-time missing LXC tools (transport-raising hosts) ----------------
+
+
+class _MissingLxcShellHost(Host):
+    """Plain transport host without liblxc installed, for real fact reads."""
+
+    def __init__(self, stderr: str, exit_status: int = 1):
+        super().__init__(name="bare", family="Ubuntu")
+        self._stderr = stderr
+        self._exit_status = exit_status
+
+    async def run_shell(self, shell: str) -> str:
+        raise CommandNotFoundError(self.name, shell, 127, "command not found")
+
+    async def run_shell_privileged(
+        self, shell: str, *, sudo: bool = False, su: bool = False, doas: bool = False
+    ) -> str:
+        raise CommandError(self.name, f"sudo {shell}", self._exit_status, self._stderr)
+
+
+async def test_container_planning_without_installed_tools_plans_create_config_and_start():
+    host = _MissingLxcShellHost("sudo: 'lxc-ls': command not found\n")
     ctx, commands = await materialize(host, op(
-        lxc.container, container_name="web", template="download",
-        template_args=("-d", "debian"), config=("lxc.env=A=B",), sudo=True,
-    ))
+        lxc.container, container_name="web", config=("lxc.env=A=B",), sudo=True,
+    ), planning=True)
     assert ctx.changed
     assert [type(command) for command in commands] == [
         LxcCommand, LxcConfigUploadCommand, LxcConfigInstallCommand, LxcCommand
     ]
-    assert commands[0].shell() == "lxc-create -n web -t download -- -d debian"
-    assert commands[2].dest == "/srv/lxc/web/config"
+    assert commands[0].shell() == "lxc-create -n web -t download"
+    assert commands[2].dest == "/var/lib/lxc/web/config"
     assert commands[-1].shell() == "lxc-start -n web"
+    assert "LXC tools not installed yet at plan time" in ctx.reason
 
 
-async def test_container_existing_noop_absent_noop_and_destroy_running():
-    host = seeded_host(content="lxc.env = A=B\n")
+async def test_container_planning_unprivileged_127_assumes_no_containers():
+    host = _MissingLxcShellHost("lxc-ls: command not found")
     ctx, commands = await materialize(host, op(
-        lxc.container, container_name="web", config=("lxc.env=A=B",), sudo=True,
-    ))
-    assert not ctx.changed and commands == []
-    ctx, commands = await materialize(host, op(lxc.container, container_name="db", present=False, sudo=True))
-    assert not ctx.changed and commands == []
-    ctx, commands = await materialize(host, op(lxc.container, container_name="web", present=False, sudo=True))
+        lxc.container, container_name="web", template_args=("-d", "debian"),
+    ), planning=True)
     assert ctx.changed
-    assert [command.shell() for command in commands] == ["lxc-stop -n web", "lxc-destroy -n web"]
+    assert [command.shell() for command in commands] == [
+        "lxc-create -n web -t download -- -d debian", "lxc-start -n web"
+    ]
 
 
-async def test_container_stop_and_config_drift_custom_lxcpath():
-    host = seeded_host(content="lxc.env = old\n")
-    ctx, commands = await materialize(host, op(
-        lxc.container, container_name="web", running=False,
-        config=("lxc.env=new",), sudo=True,
-    ))
-    assert ctx.changed
-    assert commands[-1].shell() == "lxc-stop -n web"
-    assert commands[-2].dest == "/srv/lxc/web/config"
+async def test_container_missing_tools_still_fail_apply_and_unrelated_plan_errors():
+    host = _MissingLxcShellHost("sudo: 'lxc-ls': command not found\n")
+    with pytest.raises(CommandError):
+        await materialize(host, op(lxc.container, container_name="web", sudo=True))
+
+    denied = _MissingLxcShellHost("sudo: permission denied\n", exit_status=1)
+    with pytest.raises(CommandError):
+        await materialize(denied, op(lxc.container, container_name="web", sudo=True), planning=True)
 
 
-async def test_container_unknown_kwargs_are_absorbed_and_bad_config_rejected():
-    host = seeded_host()
-    ctx, _ = await materialize(host, op(lxc.state, container_name="web", ignored=True, sudo=True))
-    assert not ctx.changed
-    with pytest.raises(ValueError, match="invalid LXC config"):
-        await materialize(host, op(lxc.container, container_name="web", config=("bad=x",), sudo=True))
+class _LsPresentConfigFailsHost(_MissingLxcShellHost):
+    """Answer ``lxc-ls`` normally but fail ``lxc-config`` with a given stderr."""
+
+    async def _dispatch(self, shell: str) -> str:
+        if "lxc-ls" in shell:
+            return "web RUNNING 10.0.3.2 1"
+        raise CommandError(self.name, shell, self._exit_status, self._stderr)
+
+    async def run_shell(self, shell: str) -> str:
+        return await self._dispatch(shell)
+
+    async def run_shell_privileged(
+        self, shell: str, *, sudo: bool = False, su: bool = False, doas: bool = False
+    ) -> str:
+        return await self._dispatch(shell)
 
 
-async def test_state_start_stop_restart_and_missing_container():
-    host = seeded_host(state="STOPPED")
-    ctx, commands = await materialize(host, op(lxc.state, container_name="web", sudo=True))
-    assert ctx.changed and [c.shell() for c in commands] == ["lxc-start -n web"]
-    ctx, commands = await materialize(host, op(lxc.state, container_name="web", running=False, sudo=True))
-    assert not ctx.changed and commands == []
-    host.elevated_lxc_containers["web"]["state"] = "RUNNING"
-    ctx, commands = await materialize(host, op(lxc.state, container_name="web", restart=True, sudo=True))
-    assert [c.shell() for c in commands] == ["lxc-stop -n web", "lxc-start -n web"]
-    with pytest.raises(ValueError, match="does not exist"):
-        await materialize(host, op(lxc.state, container_name="missing", sudo=True))
-
-
-async def test_config_update_remove_restart_and_noops():
-    host = seeded_host(content="# keep\nlxc.env = old\nlxc.x = y\n")
-    ctx, commands = await materialize(host, op(
-        lxc.config, container_name="web", options=("lxc.env=new",), sudo=True,
-    ))
-    assert ctx.changed and isinstance(commands[0], LxcConfigUploadCommand)
-    assert commands[0].content == "# keep\nlxc.env = new\nlxc.x = y\n"
-    host.elevated_lxc_config_files["web"] = "# keep\nlxc.env = new\nlxc.x = y\n"
-    ctx, commands = await materialize(host, op(
-        lxc.config, container_name="web", options=("lxc.env=new",), sudo=True,
-    ))
-    assert not ctx.changed and commands == []
-    ctx, commands = await materialize(host, op(
-        lxc.config, container_name="web", options=("lxc.x=",), present=False, restart=True, sudo=True,
-    ))
-    assert ctx.changed and len(commands) == 4
-    assert commands[-1].shell() == "lxc-start -n web"
-    with pytest.raises(ValueError, match="does not exist"):
-        await materialize(host, op(lxc.config, container_name="missing", options=("lxc.x=y",), sudo=True))
-
-
-async def test_attach_is_stateless_and_validates_uid():
-    host = SimulatedHost(name="node")
-    ctx, commands = await materialize(host, op(
-        lxc.attach, container_name="web", command="id", as_user="1000", sudo=True,
-    ))
-    assert ctx.changed and len(commands) == 1
-    assert commands[0].shell() == "lxc-attach -n web -u 1000 -- id"
-    with pytest.raises(ValueError, match="numeric UID"):
-        await materialize(host, op(lxc.attach, container_name="web", command="id", as_user="root"))
-
-
-async def test_snapshot_auto_create_idempotent_remove_and_validation():
-    host = seeded_host()
-    ctx, commands = await materialize(host, op(lxc.snapshot, container_name="web", sudo=True))
-    assert ctx.changed and commands[0].shell() == "lxc-snapshot -n web"
-    ctx, commands = await materialize(host, op(
-        lxc.snapshot, container_name="web", snapshot_name="snap0", present=False, sudo=True,
-    ))
-    assert ctx.changed and commands[0].shell() == "lxc-snapshot -n web -d snap0"
-    host.elevated_lxc_snapshots["web"] = []
-    ctx, commands = await materialize(host, op(
-        lxc.snapshot, container_name="web", snapshot_name="snap0", present=False, sudo=True,
-    ))
-    assert not ctx.changed and commands == []
-    with pytest.raises(ValueError, match="required"):
-        await materialize(host, op(lxc.snapshot, container_name="web", present=False, sudo=True))
+async def test_container_config_path_command_error_reraises_when_not_missing_tool():
+    # Unrelated failure during planning re-raises out of the LxcConfigPath read.
+    denied = _LsPresentConfigFailsHost("sudo: permission denied", exit_status=1)
+    with pytest.raises(CommandError):
+        await materialize(denied, op(
+            lxc.container, container_name="web", config=("lxc.env=A=B",),
+        ), planning=True)
+    # Even a 'command not found' stderr re-raises outside planning mode.
+    absent_apply = _LsPresentConfigFailsHost("lxc-config: command not found", exit_status=1)
+    with pytest.raises(CommandError):
+        await materialize(absent_apply, op(
+            lxc.container, container_name="web", config=("lxc.env=A=B",),
+        ), planning=False)
 
 
 # --- Simulation and end-to-end -------------------------------------------------
@@ -388,17 +420,44 @@ async def test_snapshot_auto_create_idempotent_remove_and_validation():
 
 async def test_simulated_lifecycle_config_and_snapshot_mutations():
     host = SimulatedHost(name="node")
-    for command in (
-        LxcCommand("create", "web"),
-        LxcCommand("start", "web"),
-        LxcConfigUploadCommand("lxc.env = A=B\n", _config_spool_path("/var/lib/lxc/web/config")),
-        LxcConfigInstallCommand(_config_spool_path("/var/lib/lxc/web/config"), "/var/lib/lxc/web/config"),
-        LxcCommand("snapshot", "web", snapshot_name="ignored-on-create"),
-        LxcCommand("snapshot", "web", snapshot_name="snap0", present=False),
-        LxcCommand("stop", "web"),
-        LxcCommand("destroy", "web"),
-    ):
-        await send_command(host, command, sudo=True, su=False, doas=False)
+    dest = "/var/lib/lxc/web/config"
+    spool = _config_spool_path(dest)
+
+    await send_command(host, LxcCommand("create", "web"), sudo=True, su=False, doas=False)
+    assert host.elevated_lxc_containers["web"]["state"] == "STOPPED"
+    assert host.lxc_containers == {}  # elevated mutation leaves login store alone
+
+    await send_command(host, LxcCommand("start", "web"), sudo=True, su=False, doas=False)
+    assert host.elevated_lxc_containers["web"]["state"] == "RUNNING"
+
+    await send_command(
+        host, LxcConfigUploadCommand("lxc.env = A=B\n", spool), sudo=True, su=False, doas=False
+    )
+    assert host.remote_files[spool] == b"lxc.env = A=B\n"
+
+    await send_command(
+        host, LxcConfigInstallCommand(spool, dest), sudo=True, su=False, doas=False
+    )
+    assert spool not in host.remote_files
+    assert host.elevated_lxc_config_files["web"] == "lxc.env = A=B\n"
+    assert host.elevated_lxc_configs["web"] == {"lxc.env": "A=B"}
+
+    await send_command(
+        host, LxcCommand("snapshot", "web", snapshot_name="ignored-on-create"),
+        sudo=True, su=False, doas=False,
+    )
+    assert host.elevated_lxc_snapshots["web"] == ["snap0"]
+
+    await send_command(
+        host, LxcCommand("snapshot", "web", snapshot_name="snap0", present=False),
+        sudo=True, su=False, doas=False,
+    )
+    assert host.elevated_lxc_snapshots["web"] == []
+
+    await send_command(host, LxcCommand("stop", "web"), sudo=True, su=False, doas=False)
+    assert host.elevated_lxc_containers["web"]["state"] == "STOPPED"
+
+    await send_command(host, LxcCommand("destroy", "web"), sudo=True, su=False, doas=False)
     assert host.elevated_lxc_containers == {}
     assert host.elevated_lxc_configs == {}
     assert host.elevated_lxc_snapshots == {}

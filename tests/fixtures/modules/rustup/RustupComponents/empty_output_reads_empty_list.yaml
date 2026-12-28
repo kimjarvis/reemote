@@ -1,0 +1,3 @@
+command: rustup component list --installed
+output: []
+fact: []

@@ -1,0 +1,8 @@
+family: RedHat
+kwargs:
+  network_name: br0
+facts:
+  incus.IncusNetworks doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus network create br0 --type=bridge
+reason: incus network br0 will be created

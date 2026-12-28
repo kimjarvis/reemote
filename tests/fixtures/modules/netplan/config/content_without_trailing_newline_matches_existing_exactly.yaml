@@ -1,0 +1,11 @@
+kwargs:
+  path: /etc/netplan/60-eth0.yaml
+  content: |-
+    network:
+      version: 2
+facts:
+  netplan.NetplanFile path=/etc/netplan/60-eth0.yaml: |-
+    network:
+      version: 2
+commands: []
+reason: netplan config already up to date (/etc/netplan/60-eth0.yaml)

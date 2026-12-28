@@ -1,0 +1,9 @@
+arg:
+  su: true
+command: su -c 'ls -1 /usr/share/lxc/templates 2>/dev/null || true'
+output:
+- download
+- ubuntu
+fact:
+- download
+- ubuntu

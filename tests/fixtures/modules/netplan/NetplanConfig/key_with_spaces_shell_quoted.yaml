@@ -1,0 +1,6 @@
+arg:
+  key: network.my key
+command: netplan get 'network.my key' || sudo -n netplan get 'network.my key'
+output: |
+  value
+fact: value

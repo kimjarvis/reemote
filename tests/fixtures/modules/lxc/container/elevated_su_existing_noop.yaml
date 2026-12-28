@@ -1,0 +1,12 @@
+kwargs:
+  container_name: web
+  _su: true
+elevated: true
+facts:
+  lxc.LxcContainers doas=False, su=True, sudo=False:
+    web:
+      state: RUNNING
+      ipv4: 10.0.3.2
+      autostart: '1'
+commands: []
+reason: web already exists; web already running

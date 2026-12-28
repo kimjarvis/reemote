@@ -1,0 +1,5 @@
+command: cscli collections list -o json
+output: '[{"name": "crowdsecurity/nginx"}]'
+fact:
+  crowdsecurity/nginx:
+    name: crowdsecurity/nginx

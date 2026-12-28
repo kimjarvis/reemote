@@ -1,0 +1,11 @@
+kwargs:
+  network_name: br 0
+  network_type: bridge type
+  config:
+  - - ipv4.address
+    - 10.0.0.1/24
+facts:
+  incus.IncusNetworks doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus network create 'br 0' --type='bridge type' ipv4.address=10.0.0.1/24
+reason: incus network br 0 will be created

@@ -1,0 +1,26 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: unused
+  comment: reemote:dup
+  present: false
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - drop: null
+    handle: 5
+    comment: reemote:dup
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - drop: null
+    handle: 6
+    comment: reemote:dup
+commands:
+- nft delete rule inet filter input handle 5
+- nft delete rule inet filter input handle 6
+reason: 2 matching rule(s) present, will remove

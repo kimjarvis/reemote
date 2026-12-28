@@ -1,0 +1,9 @@
+arg:
+  toolchain: stable
+command: rustup +stable component list --installed
+output:
+- cargo-x86_64-unknown-linux-gnu
+- rust-std-wasm32-unknown-unknown
+fact:
+- cargo-x86_64-unknown-linux-gnu
+- rust-std-wasm32-unknown-unknown

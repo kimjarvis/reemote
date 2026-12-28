@@ -1,0 +1,9 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: tcp dport 22 accept
+  present: false
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter: []
+commands: []
+reason: rule already absent

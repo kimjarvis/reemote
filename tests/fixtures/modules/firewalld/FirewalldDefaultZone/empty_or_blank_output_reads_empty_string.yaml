@@ -1,0 +1,3 @@
+command: firewall-cmd --get-default-zone || sudo -n firewall-cmd --get-default-zone
+output: "\n  \n"
+fact: ''

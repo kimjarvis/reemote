@@ -1,0 +1,10 @@
+kwargs:
+  targets:
+  - wasm32-unknown-unknown
+  - aarch64-unknown-linux-gnu
+  - wasm32-unknown-unknown
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=None: []
+commands:
+- rustup target add wasm32-unknown-unknown aarch64-unknown-linux-gnu
+reason: targets wasm32-unknown-unknown, aarch64-unknown-linux-gnu missing, will add

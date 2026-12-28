@@ -1,0 +1,9 @@
+kwargs:
+  ipset_name: nets
+  ipset_type: hash:net
+facts:
+  firewalld.FirewalldIpSets permanent=True: {}
+  firewalld.FirewalldIpSets permanent=False: {}
+commands:
+- firewall-cmd --permanent --new-ipset=nets --type=hash:net
+reason: ipset nets will be created (hash:net, permanent)

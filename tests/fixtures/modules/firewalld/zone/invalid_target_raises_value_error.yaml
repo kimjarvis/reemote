@@ -1,0 +1,6 @@
+kwargs:
+  zone: dmz
+  target: REJECT_ALL
+exception:
+  name: ValueError
+  message: target must be one of default, ACCEPT, DROP, REJECT (got 'REJECT_ALL')

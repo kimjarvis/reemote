@@ -1,0 +1,31 @@
+kwargs:
+  profile_name: web
+  config:
+  - - limits.cpu
+    - '4'
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - network
+        - new
+  - - root
+    - - - type
+        - disk
+      - - path
+        - /
+facts:
+  incus.IncusProfiles doas=False, project=None, su=False, sudo=False:
+    web:
+      name: web
+      config:
+        limits.cpu: '1'
+      devices:
+        eth0:
+          type: nic
+          network: old
+commands:
+- incus profile set web limits.cpu=4
+- incus profile device set web eth0 network=new
+- incus profile device add web root disk path=/
+reason: 'incus profile web will be updated (config keys will be set: limits.cpu; devices will be added: root; devices will be updated: eth0)'

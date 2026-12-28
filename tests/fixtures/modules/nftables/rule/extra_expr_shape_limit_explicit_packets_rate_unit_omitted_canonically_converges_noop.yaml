@@ -1,0 +1,18 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: limit rate 10/second accept
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - limit:
+        rate: 10
+        rate_unit: packets
+        per: second
+    - accept: null
+    handle: 11
+commands: []
+reason: rule already present

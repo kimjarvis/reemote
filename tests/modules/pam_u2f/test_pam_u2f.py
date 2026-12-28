@@ -1,7 +1,25 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline tests for pam-u2f facts, operations, descriptors and simulation."""
+"""Offline pytest tests for pam-u2f seams, simulation, descriptors and drivers.
+
+Fixture-owned scope lives in ``tests/fixtures/modules/pam_u2f/`` (native YAML
+leaves for all four public facts, the two private file/stat probes and all four
+operations): fact command/output parsing, marker/unreadable fallback and
+elevated fact shells, ``install_pam_u2f`` idempotence/elevation, and all op
+argument ``ValueError`` validation branches.
+
+Kept here because the fixture harness does not model them: ``SimulatedHost``
+``remote_files``/``file_stats``/``pam_u2f_installed`` seams and copy isolation,
+``send_command`` seam mutators, ``op()`` ``UnhashableArgumentError`` rejection and
+unknown ``**kwargs`` absorption, ``load_fact``-based operations' stateful branches
+(the operation harness seeds no ``host.shell_results`` and those ops bypass
+``FixtureFactCache`` via ``load_fact``), ``PrivilegeUnavailableError`` fallback,
+``ValueError`` on the ``PamServiceU2fRule`` fact (no fact ``exception:`` support),
+real ``sh -n``/``stat`` subprocess checks, descriptor ``str()`` redaction,
+``run_prepare``/``run_apply``/``run`` convergence, plan/log credential redaction
+and public exports.
+"""
 
 import shlex
 import subprocess
@@ -41,9 +59,6 @@ from reemote.modules.pam_u2f.pam_u2f import (
     _render_config,
     _render_mappings,
     _spool_path,
-    _validate_config,
-    _validate_mappings,
-    _validate_rule,
 )
 from tests.simulated_host import SimulatedHost
 
@@ -100,86 +115,40 @@ def seed_file(host: SimulatedHost, path: str, content: str, mode: int) -> None:
 # --- Facts -------------------------------------------------------------------
 
 
-async def test_installed_reads_transport_and_simulation():
-    command = PamU2fInstalled.COMMAND
-    assert PamU2fInstalled.parse(["/usr/lib/security/pam_u2f.so\n"]) is True
-    assert PamU2fInstalled.parse([]) is False
-    assert await PamU2fInstalled.process(CannedShellHost({command: "/lib/pam_u2f.so\n"}))
+async def test_installed_simulated_host_seam():
     host = SimulatedHost(name="h")
     assert await PamU2fInstalled.process(host) is False
     await send_command(host, PamU2fInstallCommand())
     assert await PamU2fInstalled.process(host) is True
 
 
-async def test_config_parses_active_settings_and_safe_defaults():
-    assert PamU2fConfig.parse([
-        "  # ignored", "bad line", "origin = pam://host ", "empty=", "origin=last"
-    ]) == {"origin": "last", "empty": ""}
-    assert PamU2fConfig.parse([]) == {}
-    command = _PamU2fFile.command("/etc/security/pam_u2f.conf")
-    content = f"{_PamU2fFile.MARKER}\n{CONFIG}"
-    host = CannedShellHost({command: content})
-    assert await PamU2fConfig.process(host) == {
-        "authfile": "/etc/u2f_mappings", "cue": "", "nouserok": ""
-    }
-    assert await PamU2fConfig.process(CannedShellHost({})) == {}
+async def test_facts_simulated_host_seams_and_copy_isolation():
     simulated = SimulatedHost(name="h")
     assert await PamU2fConfig.process(simulated) == {}
+    assert await PamU2fMappings.process(simulated) == {}
     seed_file(simulated, "/etc/security/pam_u2f.conf", CONFIG, 644)
     assert (await PamU2fConfig.process(simulated))["authfile"] == "/etc/u2f_mappings"
-
-
-async def test_mappings_group_complete_lines_and_ignore_malformed_rows():
-    assert PamU2fMappings.parse([
-        "# comment", "", "broken", ":empty-user", "empty:", *MAPPINGS.splitlines()
-    ]) == {
-        "alice": [f"alice:{CREDENTIAL}"],
-        "bob": [f"bob:{CREDENTIAL}:{CREDENTIAL}"],
-    }
-    assert PamU2fMappings.parse([]) == {}
-    command = _PamU2fFile.command("/etc/u2f_mappings")
-    host = CannedShellHost({command: f"{_PamU2fFile.MARKER}\n{MAPPINGS}"})
-    assert await PamU2fMappings.process(host) == PamU2fMappings.parse(MAPPINGS.splitlines())
-    simulated = SimulatedHost(name="h")
-    assert await PamU2fMappings.process(simulated) == {}
     seed_file(simulated, "/etc/u2f_mappings", MAPPINGS, 600)
     result = await PamU2fMappings.process(simulated)
     result["alice"].append("mutation")
     assert (await PamU2fMappings.process(simulated))["alice"] == [f"alice:{CREDENTIAL}"]
 
 
-async def test_service_rule_requires_active_auth_module():
-    assert PamServiceU2fRule.parse([
-        "# auth required pam_u2f.so", "account required pam_u2f.so",
-        "auth required pam_unix.so", "auth optional /lib/pam_u2f.so cue",
-    ]) is True
-    assert PamServiceU2fRule.parse(["# auth required pam_u2f.so"]) is False
-    command = _PamU2fFile.command("/etc/pam.d/sudo")
-    host = CannedShellHost({command: f"{_PamU2fFile.MARKER}\n{PAM_STACK}"})
-    assert await PamServiceU2fRule.process(host) is False
+async def test_service_rule_rejects_invalid_service_name():
     with pytest.raises(ValueError):
-        await PamServiceU2fRule.process(host, "../sudo")
+        await PamServiceU2fRule.process(CannedShellHost({}), "../sudo")
 
 
-async def test_protected_file_privilege_and_unreadable_fallback():
+async def test_protected_file_privilege_unavailable_and_simulated_seams():
     path = "/etc/security/pam_u2f.conf"
     command = _PamU2fFile.command(path)
-    content = f"{_PamU2fFile.MARKER}\n{CONFIG}"
-    host = CannedShellHost({command: content})
-    assert await _PamU2fFile.process(host, path, sudo=True, doas=True) == CONFIG
-    assert host.privileged_shells == [(command, {"sudo": True, "su": False, "doas": True})]
-    assert host.shells == []
-
     hidden = f"{_PamU2fFile.MARKER}\n{_PamU2fFile.UNREADABLE}\n"
-    fallback = CannedShellHost({command: hidden})
-    assert await _PamU2fFile.process(fallback, path) is None
-    assert len(fallback.privileged_shells) == 1
-
     unavailable = CannedShellHost({command: hidden})
     unavailable.run_shell_privileged_auto = lambda shell: (_ for _ in ()).throw(
         PrivilegeUnavailableError("canned", "sudo")
     )
     assert await _PamU2fFile.process(unavailable, path) is None
+    assert await PamU2fConfig.process(unavailable) == {}
 
     simulated = SimulatedHost(
         name="h", connection={"username": "alice"},
@@ -190,37 +159,20 @@ async def test_protected_file_privilege_and_unreadable_fallback():
     assert await _PamU2fFile.process(simulated, path, sudo=True) == CONFIG
 
 
-# --- Validation and descriptors ----------------------------------------------
+# --- Rendering and descriptors ------------------------------------------------
 
 
-def test_config_validation_and_rendering():
+def test_render_config_and_mappings_sorted():
     settings = (("origin", "pam://host"), ("authfile", "/etc/u2f_mappings"))
     assert _render_config(settings) == (
         "authfile = /etc/u2f_mappings\norigin = pam://host\n"
     )
-    for invalid in (
-        (("bad-key", "x"),), (("conf", "/other"),), (("cue", "x"), ("cue", "y")),
-        (("origin", "line\nbreak"),), (("x" * 4096, "y"),),
-    ):
-        with pytest.raises(ValueError):
-            _validate_config(invalid)
-
-
-def test_mapping_validation_accepts_empty_options_only():
     assert _render_mappings((("bob", (CREDENTIAL,)), ("alice", (CREDENTIAL,)))) == (
         f"alice:{CREDENTIAL}\nbob:{CREDENTIAL}\n"
     )
-    for invalid in (
-        (("alice", ()),), (("../alice", (CREDENTIAL,)),),
-        (("alice", ("missing-fields",)),), (("alice", ("a,b,c",)),),
-        (("alice", ("a,b,c,d", "a,b,c",)),),
-        (("alice", ("a,b,,d",)),), (("alice", (f"alice:{CREDENTIAL}",)),),
-    ):
-        with pytest.raises(ValueError):
-            _validate_mappings(invalid)
 
 
-def test_rule_mode_and_package_descriptors():
+def test_package_and_file_descriptors():
     assert "apt-get install" in PamU2fInstallCommand().shell()
     assert "libpam-u2f pamu2fcfg" in PamU2fInstallCommand().shell()
     assert "dnf install -y pam-u2f" in PamU2fInstallCommand().shell()
@@ -240,9 +192,6 @@ def test_rule_mode_and_package_descriptors():
     assert "chmod 0440" in permissions.shell()
     assert command_shell(permissions, sudo=True).startswith("sudo ")
     assert command_shell(permissions, su=True).startswith("su ")
-    for invalid in ("auth required pam_u2f.so\n", "account required pam_u2f.so", "auth required other.so"):
-        with pytest.raises(ValueError):
-            _validate_rule(invalid)
 
 
 def test_elevated_compound_descriptors_self_wrap_in_sh_c():
@@ -381,15 +330,11 @@ async def test_sync_mappings_replaces_removes_and_repairs_permissions():
     assert host.remote_files[path] == b""
 
 
-async def test_operation_arguments_must_be_hashable_and_modes_restrictive():
+async def test_operation_arguments_must_be_hashable():
     with pytest.raises(UnhashableArgumentError):
         op(pam_u2f.configure_pam_u2f, settings={"cue": ""})
     with pytest.raises(UnhashableArgumentError):
         op(pam_u2f.sync_u2f_mappings, user_mappings={"alice": [CREDENTIAL]})
-    host = SimulatedHost(name="h")
-    for mode in ("0644", "0750", "0666", "invalid"):
-        with pytest.raises(ValueError):
-            await materialize(host, op(pam_u2f.sync_u2f_mappings, user_mappings=(), mode=mode))
 
 
 async def test_enable_service_appends_once_and_preserves_existing_rule():

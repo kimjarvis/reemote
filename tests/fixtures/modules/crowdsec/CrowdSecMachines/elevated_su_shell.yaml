@@ -1,0 +1,8 @@
+arg:
+  su: true
+command: su -c 'cscli machines list -o json'
+output: '[{"machineId": "worker", "extra": 1}]'
+fact:
+  worker:
+    machineId: worker
+    extra: 1

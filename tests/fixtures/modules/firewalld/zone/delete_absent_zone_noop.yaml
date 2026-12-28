@@ -1,0 +1,24 @@
+kwargs:
+  zone: nosuch
+  present: false
+facts:
+  firewalld.FirewalldZones permanent=True:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands: []
+reason: zone nosuch does not exist (permanent)

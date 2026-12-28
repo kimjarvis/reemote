@@ -1,0 +1,5 @@
+command: fail2ban-client status
+output:
+- '`- Jail list: recidive'
+fact:
+- recidive

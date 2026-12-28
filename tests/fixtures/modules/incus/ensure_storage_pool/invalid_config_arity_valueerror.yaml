@@ -1,0 +1,11 @@
+kwargs:
+  pool_name: p
+  driver: dir
+  config:
+  - - k
+    - v
+    - extra
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid config entry (''k'', ''v'', ''extra''): expected (key, value)'

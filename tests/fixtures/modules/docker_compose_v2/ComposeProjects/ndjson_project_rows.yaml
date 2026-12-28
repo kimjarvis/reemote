@@ -1,0 +1,12 @@
+command: docker compose ls --all --format json
+output:
+- '{"Name": "app", "Status": "running(2)", "ConfigFiles": "/srv/app/compose.yaml"}'
+- ''
+- '{"Name": "old", "Status": "exited(1)", "ConfigFiles": "/srv/old/compose.yml"}'
+fact:
+- Name: app
+  Status: running(2)
+  ConfigFiles: /srv/app/compose.yaml
+- Name: old
+  Status: exited(1)
+  ConfigFiles: /srv/old/compose.yml

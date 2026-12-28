@@ -1,0 +1,10 @@
+facts:
+  server.LinuxDistribution:
+    name: Alpine
+    family: Alpine
+  apk.ApkInstalledPackages: []
+kwargs:
+  present: false
+family: Alpine
+commands: []
+reason: fluent-bit is already absent

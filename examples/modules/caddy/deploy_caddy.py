@@ -4,10 +4,11 @@
 """Deploy Caddy from its official APT repository on Debian/Ubuntu hosts.
 
 The deploy adds prerequisites, the Cloudsmith key and repository, installs
-Caddy, writes a validated Caddyfile and reconciles ``caddy.service``. Configuration
-validation runs against the staged bytes before the live file changes; the
-service reload is gated on a real content or metadata change. DNS and firewall
-configuration remain the operator's responsibility.
+Caddy, writes a validated Caddyfile on ``:8083`` and reconciles
+``caddy.service``. The port avoids ``:80``, which the provisioned web server
+owns. Configuration validation runs against the staged bytes before the live
+file changes; the service reload is gated on a real content or metadata change.
+DNS and firewall configuration remain the operator's responsibility.
 
 ``apt.key`` takes a controller-side stream and a required ``dest`` keyring
 name, not a URL, so the key bytes, key id and repository line are imported
@@ -82,7 +83,7 @@ from provision_caddy import (
 )
 
 DEFAULT_PATH = "/etc/caddy/Caddyfile"
-CADDYFILE = ":80 {\n\trespond \"Caddy is running\"\n}\n"
+CADDYFILE = ":8083 {\n\trespond \"Caddy is running\"\n}\n"
 PREREQUISITE_PACKAGES = (
     "debian-keyring",
     "debian-archive-keyring",

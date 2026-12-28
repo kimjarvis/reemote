@@ -1,0 +1,13 @@
+kwargs:
+  pool_name: fast
+  driver: dir
+  config:
+  - - source
+    - /new
+facts:
+  incus.IncusStoragePools doas=False, project=None, su=False, sudo=False:
+    fast:
+      name: fast
+exception:
+  name: OperationError
+  message: incus storage pool fast source is creation-only; current value None differs from requested value '/new'

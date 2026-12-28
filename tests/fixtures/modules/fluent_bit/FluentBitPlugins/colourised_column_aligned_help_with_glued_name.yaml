@@ -1,0 +1,7 @@
+command: if command -v fluent-bit >/dev/null 2>&1; then fluent-bit --help; else /opt/fluent-bit/bin/fluent-bit --help; fi || true
+output: "Usage: /opt/fluent-bit/bin/fluent-bit [OPTION]\n\n \e[1mAvailable Options\e[0m\n  \e[24G-c  --config=FILE\e[0m   specify a configuration file\n\n \e[1mInputs\e[0m\n  \e[24Gcpu\e[0m    \e[24G\e[1mCPU Usage\e[0m\n  \e[24Gmem\e[0m    \e[24G\e[1mMemory Usage\e[0m\n  \e[24Gprocess_exporter_metricsProcess Exporter Metrics (Prometheus)\e[0m\n\e[24G\e[0m\n \e[1mOutputs\e[0m\n  \e[24Gstdout\e[0m  \e[24G\e[1mStandard Output\e[0m\n \e[1mHelp options\e[0m\n  \e[24G-h  --help\e[0m   print this help\n"
+fact:
+- input:cpu
+- input:mem
+- input:process_exporter_metrics
+- output:stdout

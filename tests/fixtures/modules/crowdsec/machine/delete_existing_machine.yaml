@@ -1,0 +1,10 @@
+kwargs:
+  machine_name: my machine
+  present: false
+facts:
+  crowdsec.CrowdSecMachines doas=False, su=False, sudo=False:
+    my machine:
+      machineId: my machine
+commands:
+- cscli machines delete 'my machine'
+reason: delete machine my machine

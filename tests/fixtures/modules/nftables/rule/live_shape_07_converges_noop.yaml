@@ -1,0 +1,25 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: icmp type echo-request limit rate 5/second accept
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - match:
+        op: ==
+        left:
+          payload:
+            protocol: icmp
+            field: type
+        right: echo-request
+    - limit:
+        rate: 5
+        burst: 5
+        per: second
+    - accept: null
+    handle: 11
+commands: []
+reason: rule already present

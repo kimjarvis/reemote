@@ -1,0 +1,11 @@
+kwargs:
+  profile_name: p
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - bad
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid config entry (''bad'',): expected (key, value)'

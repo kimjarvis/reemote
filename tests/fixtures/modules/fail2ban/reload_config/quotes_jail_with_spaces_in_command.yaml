@@ -1,0 +1,5 @@
+kwargs:
+  jail: apache auth
+commands:
+- fail2ban-client reload 'apache auth'
+reason: Reloading fail2ban configuration for jail apache auth

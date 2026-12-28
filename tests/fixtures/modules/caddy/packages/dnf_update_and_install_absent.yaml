@@ -1,0 +1,14 @@
+kwargs:
+  update: true
+facts:
+  server.LinuxDistribution:
+    name: AlmaLinux
+    family: RedHat
+    major: 1
+    minor: 0
+    release_meta: {}
+  dnf.DnfPackages: []
+commands:
+- dnf -y makecache
+- dnf -y install caddy
+reason: dnf indexes will be refreshed; caddy package absent, will install

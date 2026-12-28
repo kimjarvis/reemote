@@ -15,11 +15,12 @@ The two supported families fetch Yubico's ``pam_u2f.so`` PAM module and its
 ``pamu2fcfg`` registration utility differently. Ubuntu carries both in the
 archive as ``libpam-u2f`` and ``pamu2fcfg``, so the single ``apt.packages``
 request refreshes the index only when the preflight found the pair absent.
-RedHat carries both in EPEL, so the wave enables ``epel-release`` first and
-records a host marker only when the preflight found no installed package whose
-name starts with ``epel-release`` (AlmaLinux 10 altarch preinstalls
-``epel-release-almalinux-altarch``); teardown removes EPEL only where that
-marker exists, preserving an EPEL that pre-dated provisioning.
+RedHat carries both in EPEL, so the wave enables ``epel-release`` first only
+when no enabled ``epel`` repository is already configured (a host such as
+AlmaLinux 10 may ship ``/etc/yum.repos.d/epel.repo`` without the bare RPM name),
+and records a host marker only when that repository was missing; teardown
+removes EPEL only where that marker exists, preserving an EPEL that pre-dated
+provisioning.
 
 Target families are ``Ubuntu`` and ``RedHat``. The pam_u2f examples guard
 themselves to those two families, so the ``Alpine`` family is deliberately
@@ -38,6 +39,7 @@ from reemote.hosts import Host
 from reemote.modules import apt, dnf, files
 from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
@@ -130,19 +132,18 @@ def provision(v: VarsSet[PamU2fProvisionVars]) -> Deploy:
                     sudo=True,
                 )
             else:
-                packages = yield fact(
-                    dnf.DnfPackages,
-                    name="Read installed DNF packages",
+                repos = yield fact(
+                    dnf.DnfRepositories,
+                    name="Read configured DNF repositories",
                 )
-                installed = _installed_names(packages)
-                epel_was_missing = not _epel_release_installed(installed)
-                yield op(
-                    dnf.packages,
-                    name="Install EPEL repository",
-                    packages=EPEL_PACKAGES,
-                    sudo=True,
-                )
+                epel_was_missing = not epel_repo_configured(repos)
                 if epel_was_missing:
+                    yield op(
+                        dnf.packages,
+                        name="Install EPEL repository",
+                        packages=EPEL_PACKAGES,
+                        sudo=True,
+                    )
                     yield op(
                         files.install,
                         name="Record the provisioning-installed EPEL repository",

@@ -1,0 +1,4 @@
+command: test -f /var/lib/logrotate/status && cat -- /var/lib/logrotate/status 2>/dev/null || true
+output: ''
+exit_status: 0
+fact: {}

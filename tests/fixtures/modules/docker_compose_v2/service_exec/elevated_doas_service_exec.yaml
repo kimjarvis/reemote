@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  project_directory: /srv/app
+  service: db
+  command:
+  - pg_isready
+  _doas: true
+commands:
+- doas -n docker compose --project-directory /srv/app run --rm --no-deps db pg_isready
+reason: run one-off command in Compose service db

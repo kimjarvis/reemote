@@ -1,0 +1,3 @@
+command: cscli decisions list -o json
+output: '{"alerts": "bad"}'
+fact: []

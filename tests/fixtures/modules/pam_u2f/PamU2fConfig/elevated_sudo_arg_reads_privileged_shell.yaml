@@ -1,0 +1,9 @@
+arg:
+  sudo: true
+command: sudo sh -c 'test -e /etc/security/pam_u2f.conf && { printf "#reemote-pam-u2f-file\n"; cat -- /etc/security/pam_u2f.conf
+  || printf "#reemote-pam-u2f-unreadable\n"; } || true'
+output: |
+  #reemote-pam-u2f-file
+  cue =
+fact:
+  cue: ''

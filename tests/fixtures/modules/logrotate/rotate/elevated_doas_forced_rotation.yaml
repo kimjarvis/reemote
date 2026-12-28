@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  _doas: true
+facts: {}
+commands:
+- doas -n logrotate -vf /etc/logrotate.conf
+reason: force rotation using /etc/logrotate.conf

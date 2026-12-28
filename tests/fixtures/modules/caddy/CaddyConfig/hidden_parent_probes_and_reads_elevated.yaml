@@ -1,0 +1,16 @@
+arg:
+- /root/caddy/Caddyfile
+command: sh -c 'test -e /root/caddy/Caddyfile && { printf "#reemote-filecontents\n"; cat -- /root/caddy/Caddyfile || printf "#reemote-filecontents-unreadable\n"; } || true'
+output: ''
+shell_results:
+  ? if [ -e /root/caddy ]; then [ -x /root/caddy ] || printf "#reemote-path-hidden\n"; elif [ -e /root ]; then [ -x /root ] || printf "#reemote-path-hidden\n"; elif [ -e / ]; then [ -x / ] || printf "#reemote-path-hidden\n"; fi
+  : stdout: |
+      #reemote-path-hidden
+    exit_status: 0
+  ? sudo sh -c 'test -e /root/caddy/Caddyfile && { printf "#reemote-filecontents\n"; cat -- /root/caddy/Caddyfile || printf "#reemote-filecontents-unreadable\n"; } || true'
+  : stdout: |
+      #reemote-filecontents
+      :80
+    exit_status: 0
+fact: |
+  :80

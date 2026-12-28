@@ -1,0 +1,10 @@
+facts:
+  server.LinuxDistribution:
+    name: Alpine
+    family: Alpine
+    major: 1
+    minor: 0
+    release_meta: {}
+exception:
+  name: ValueError
+  message: 'unsupported distribution for caddy.packages: Alpine'

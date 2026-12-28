@@ -1,0 +1,8 @@
+arg:
+  sudo: true
+command: sudo docker image ls --format '{{.Repository}}:{{.Tag}}'
+output:
+- app:1
+- <none>:<none>
+fact:
+- app:1

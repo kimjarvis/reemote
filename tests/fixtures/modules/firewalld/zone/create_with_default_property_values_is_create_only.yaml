@@ -1,0 +1,10 @@
+kwargs:
+  zone: dmz
+  target: default
+  short: ''
+facts:
+  firewalld.FirewalldZones permanent=True: {}
+commands:
+- firewall-cmd --permanent --new-zone=dmz
+reason: zone dmz will be created (permanent); zone dmz target already default (permanent);
+  zone dmz short already  (permanent)

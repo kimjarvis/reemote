@@ -1,0 +1,9 @@
+kwargs:
+  ip: 192.0.2.11
+  _su: true
+facts:
+  crowdsec.CrowdSecDecisions doas=False, su=True, sudo=False:
+  - value: 192.0.2.11
+    scope: Ip
+commands: []
+reason: decision for ip:192.0.2.11 already present

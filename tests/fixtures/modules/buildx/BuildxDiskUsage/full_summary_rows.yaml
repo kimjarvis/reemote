@@ -1,0 +1,13 @@
+command: docker buildx du
+output:
+- ID     RECLAIMABLE    SIZE    LAST USED
+- abc    true           1GB     2 hours ago
+- 'Shared:       2GB'
+- 'Private:      3GB'
+- 'Reclaimable:  1GB'
+- 'Total:        5GB'
+fact:
+  total: 5GB
+  reclaimable: 1GB
+  shared: 2GB
+  private: 3GB

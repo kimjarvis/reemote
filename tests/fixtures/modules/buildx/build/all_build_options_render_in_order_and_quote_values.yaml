@@ -1,0 +1,32 @@
+kwargs:
+  path: /srv/my app
+  tags:
+  - app:1
+  dockerfile: docker/Dockerfile
+  build_args:
+  - - VERSION
+    - '1'
+  labels:
+  - - org.example.source
+    - https://example.test/a b
+  target: runtime
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  network: host
+  cache_from: type=registry,ref=registry.local/app:cache
+  cache_to:
+  - type=gha
+  secrets:
+  - id=token,src=/run/token
+  pull: true
+  no_cache: true
+  builder: multiarch
+  load: true
+facts:
+  buildx._DockerImageTags doas=False, su=False, sudo=False: []
+commands:
+- docker buildx build --builder multiarch -t app:1 -f docker/Dockerfile --build-arg VERSION=1 --label 'org.example.source=https://example.test/a
+  b' --target runtime --platform linux/amd64,linux/arm64 --network host --cache-from type=registry,ref=registry.local/app:cache --cache-to type=gha
+  --secret id=token,src=/run/token --pull --no-cache --load '/srv/my app'
+reason: will build image from /srv/my app

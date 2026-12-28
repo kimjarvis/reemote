@@ -1,0 +1,25 @@
+command: nft -j list ruleset || sudo -n nft -j list ruleset
+output: |-
+  {"nftables": [{"set": {"family": "ip", "table": "filter", "name": "special", "elem": [true, 8080, {"set": ["b", "a"]}]}}]}
+fact:
+  tables: {}
+  chains: {}
+  sets:
+    '["ip", "filter", "special"]':
+      family: ip
+      table: filter
+      name: special
+      elem:
+      - true
+      - 8080
+      - set:
+        - b
+        - a
+      set_type: ''
+      flags: []
+      elements:
+      - '8080'
+      - 'true'
+      - '{ a, b }'
+  maps: {}
+  rules: []

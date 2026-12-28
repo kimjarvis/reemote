@@ -1,0 +1,6 @@
+arg:
+  doas: true
+command: doas -n incus network list --format json
+output: |-
+  []
+fact: {}

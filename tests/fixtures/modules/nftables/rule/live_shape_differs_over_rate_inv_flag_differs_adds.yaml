@@ -1,0 +1,21 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: limit rate over 5/second accept
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - limit:
+        rate: 5
+        burst: 20
+        per: second
+        inv: true
+    - accept: null
+    handle: 11
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'add rule inet filter input limit rate over 5/second accept'"'"' |
+  nft -f -'
+reason: rule absent or changed, will reconcile

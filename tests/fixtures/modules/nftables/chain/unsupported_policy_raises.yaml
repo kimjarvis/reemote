@@ -1,0 +1,7 @@
+kwargs:
+  chain_name: input
+  table: filter
+  policy: drop; id
+exception:
+  name: ValueError
+  message: unsupported nftables policy 'drop; id'

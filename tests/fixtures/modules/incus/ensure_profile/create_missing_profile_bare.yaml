@@ -1,0 +1,7 @@
+kwargs:
+  profile_name: minimal
+facts:
+  incus.IncusProfiles doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus profile create minimal
+reason: incus profile minimal will be updated (profile will be created)

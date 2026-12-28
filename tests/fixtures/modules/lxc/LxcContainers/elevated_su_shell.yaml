@@ -1,0 +1,9 @@
+arg:
+  su: true
+command: su -c 'lxc-ls -f -F NAME,STATE,IPV4,AUTOSTART -1'
+output: web RUNNING 10.0.3.2 1
+fact:
+  web:
+    state: RUNNING
+    ipv4: 10.0.3.2
+    autostart: '1'

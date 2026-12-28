@@ -1,0 +1,9 @@
+arg:
+- network.ethernets.eth0.addresses
+command: netplan get network.ethernets.eth0.addresses || sudo -n netplan get network.ethernets.eth0.addresses
+output: |
+  - 10.20.0.15/24
+  - 10.20.1.15/24
+fact: |-
+  - 10.20.0.15/24
+  - 10.20.1.15/24

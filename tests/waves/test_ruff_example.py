@@ -11,8 +11,9 @@ import pytest
 
 from reemote import CommandError
 from reemote.hosts import Host
-from reemote.modules import dnf
+from reemote.modules import dnf, files, server
 from reemote.modules import ruff as ruff_module
+from reemote.stages import FactRequest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "ruff" / "provision.py"
@@ -70,12 +71,22 @@ async def test_main_accepts_the_drop_in_parameters(
 
     assert calls and calls[0][0] == inventory
     deploy = calls[0][1]
-    item = next(deploy(Host(name="web1", family="RedHat")))
+    deploy_gen = deploy(Host(name="web1", family="RedHat"))
+    item = next(deploy_gen)
     if expected_present:
+        assert isinstance(item, FactRequest)
+        assert item.fact_cls is server.Which
+        assert item.args == ("uv",)
+        item = deploy_gen.send(None)
+        assert item.fact_cls is dnf.DnfRepositories
+        item = deploy_gen.send([])
         assert item.func is dnf.packages
         assert item.name == "Install EPEL repository"
         assert item.kwargs.get("present", True) is True
     else:
+        assert isinstance(item, FactRequest)
+        assert item.fact_cls is files.File
+        item = deploy_gen.send(None)
         assert item.func is ruff_module.installed
         assert item.kwargs["present"] is False
     captured = capsys.readouterr()
@@ -110,9 +121,21 @@ async def test_provision_helpers_call_the_new_wave(monkeypatch):
 
     assert calls[0][0] == inventory and callable(calls[0][1])
     assert calls[1][0] == inventory and callable(calls[1][1])
-    install_item = next(calls[0][1](Host(name="web1", family="RedHat")))
-    remove_item = next(calls[1][1](Host(name="web1", family="RedHat")))
+    install_gen = calls[0][1](Host(name="web1", family="RedHat"))
+    first_item = next(install_gen)
+    assert isinstance(first_item, FactRequest)
+    assert first_item.fact_cls is server.Which
+    install_item = install_gen.send(None)
+    assert install_item.fact_cls is dnf.DnfRepositories
+    install_item = install_gen.send([])
+    remove_gen = calls[1][1](Host(name="web1", family="RedHat"))
+    remove_fact = next(remove_gen)
+    assert isinstance(remove_fact, FactRequest)
+    assert remove_fact.fact_cls is files.File
+    remove_item = remove_gen.send(None)
+    assert install_item.func is dnf.packages
     assert install_item.kwargs.get("present", True) is True
+    assert remove_item.func is ruff_module.installed
     assert remove_item.kwargs["present"] is False
 
 

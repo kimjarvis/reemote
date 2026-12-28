@@ -1,0 +1,8 @@
+elevated: true
+kwargs:
+  keep_storage: 1GB
+  _su: true
+facts: {}
+commands:
+- su -c 'docker buildx prune --max-used-space 1GB --force'
+reason: will prune Buildx cache

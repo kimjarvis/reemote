@@ -1,0 +1,11 @@
+command: ruff format --check --diff .
+exit_status: 1
+output: "--- a.py\n+++ a.py\n\n- x = 1\n+ x  =  1  \n"
+fact: '--- a.py
+
+  +++ a.py
+
+
+  - x = 1
+
+  + x  =  1  '

@@ -1,0 +1,18 @@
+kwargs:
+  instance_name: app01
+  image: images:debian/13
+  profiles:
+  - default
+  - web profile
+  config:
+  - - limits.cpu
+    - '2'
+  - - user.note
+    - hello world
+  vm: true
+  project: my project
+facts:
+  incus.IncusInstances doas=False, project=my project, su=False, sudo=False: {}
+commands:
+- incus launch --project 'my project' images:debian/13 app01 --vm --profile default --profile 'web profile' --config limits.cpu=2 --config 'user.note=hello world'
+reason: incus instance app01 will be launched

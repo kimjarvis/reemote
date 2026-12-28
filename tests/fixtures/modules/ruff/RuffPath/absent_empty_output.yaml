@@ -1,0 +1,3 @@
+command: command -v ruff 2>/dev/null || true
+output: ''
+fact: null

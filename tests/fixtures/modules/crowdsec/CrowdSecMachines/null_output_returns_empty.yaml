@@ -1,0 +1,3 @@
+command: cscli machines list -o json
+output: 'null'
+fact: {}

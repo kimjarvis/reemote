@@ -1,0 +1,6 @@
+kwargs:
+  config_file: /etc/log rotate.conf
+facts: {}
+commands:
+- logrotate -d '/etc/log rotate.conf'
+reason: validate /etc/log rotate.conf

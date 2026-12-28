@@ -1,0 +1,8 @@
+kwargs:
+  version: 0.8.2
+  installer: pipx
+facts:
+  ruff.RuffVersion: null
+commands:
+- pipx install --force ruff==0.8.2
+reason: ruff is not installed, will install it

@@ -1,0 +1,8 @@
+kwargs:
+  builder: multiarch
+facts:
+  buildx.BuildxBuilders doas=False, su=False, sudo=False: {}
+commands:
+- docker buildx create --name multiarch --driver docker-container --bootstrap
+- docker buildx use multiarch
+reason: builder multiarch absent, will create

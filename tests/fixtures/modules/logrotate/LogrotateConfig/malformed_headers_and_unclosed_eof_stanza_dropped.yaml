@@ -1,0 +1,17 @@
+command: for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+output: "/etc/logrotate.d/bad\0/var/log/plain\n    daily\n{\n    daily\n}\n\"/var/log/unbalanced {\n    daily\n}\n/var/log/good {\n weekly\n}\n/var/log/unclosed {\n daily\n\0"
+fact:
+- source: /etc/logrotate.d/bad
+  paths:
+  - /var/log/good
+  frequency: weekly
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []

@@ -1,0 +1,7 @@
+args:
+- /etc/logrotate.d/app
+- /tmp/lr.state
+facts: {}
+commands:
+- logrotate -vf -s /tmp/lr.state /etc/logrotate.d/app
+reason: force rotation using /etc/logrotate.d/app with state /tmp/lr.state

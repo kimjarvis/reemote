@@ -1,0 +1,8 @@
+elevated: true
+kwargs:
+  project_directory: /srv/app
+  _doas: true
+commands:
+- doas -n docker compose --project-directory /srv/app pull
+- doas -n docker compose --project-directory /srv/app build
+reason: pull and build Compose project in /srv/app

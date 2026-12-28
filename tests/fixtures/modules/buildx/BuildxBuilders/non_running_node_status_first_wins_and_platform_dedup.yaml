@@ -1,0 +1,16 @@
+command: docker buildx ls --no-trunc
+output:
+- buildkit  docker-container  starting
+- ' \_ n0  tcp://a:1234  stopping  v0.12.0  linux/amd64*, linux/arm64'
+- ' \_ n1  tcp://b:1234  starting  v0.12.0  linux/arm64,linux/s390x*'
+- ' \_ n2  tcp://c:1234  inactive  v0.12.0'
+fact:
+  buildkit:
+    driver: docker-container
+    status: stopping
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    - linux/s390x
+    endpoint: tcp://a:1234
+    is_default: false

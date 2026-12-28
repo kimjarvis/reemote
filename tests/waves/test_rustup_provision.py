@@ -26,6 +26,7 @@ ALPINE_RUSTUP_PACKAGES = provision_module.ALPINE_RUSTUP_PACKAGES
 RUSTUP_DOWNLOAD_COMMAND = provision_module.RUSTUP_DOWNLOAD_COMMAND
 RUSTUP_LINK_COMMAND = provision_module.RUSTUP_LINK_COMMAND
 SELF_UPDATE_COMMAND = provision_module.SELF_UPDATE_COMMAND
+DEFAULT_TOOLCHAIN_COMMAND = provision_module.DEFAULT_TOOLCHAIN_COMMAND
 BIN_CLEANUP_COMMAND = provision_module.BIN_CLEANUP_COMMAND
 USER_TREE_CLEANUP_COMMAND = provision_module.USER_TREE_CLEANUP_COMMAND
 
@@ -141,7 +142,10 @@ async def test_ubuntu_modern_installs_rustup_and_disables_self_update():
     host = make_host(
         inventory[0],
         major="24.04",
-        shell_results={SELF_UPDATE_COMMAND: dict(OK)},
+        shell_results={
+            SELF_UPDATE_COMMAND: dict(OK),
+            DEFAULT_TOOLCHAIN_COMMAND: dict(OK),
+        },
     )
 
     report, _hosts = await run_waves(
@@ -151,7 +155,7 @@ async def test_ubuntu_modern_installs_rustup_and_disables_self_update():
     )
 
     assert set(host.apt_packages) == set(UBUNTU_RUSTUP_PACKAGES)
-    assert host.ran_shells == [SELF_UPDATE_COMMAND]
+    assert host.ran_shells == [SELF_UPDATE_COMMAND, DEFAULT_TOOLCHAIN_COMMAND]
     assert request_names(report, "host1") == ["Install rustup"]
     requests = planned_requests(report)
     assert len(requests) == 1
@@ -164,12 +168,16 @@ async def test_ubuntu_modern_installs_rustup_and_disables_self_update():
     assert [type(barrier) for barrier in shell_barriers] == [
         FactRequest,
         ActionRequest,
+        ActionRequest,
     ]
     assert shell_barriers[0].fact_cls is server.LinuxDistribution
     assert shell_barriers[0].name == "Read Linux distribution"
     assert shell_barriers[1].name == "Disable rustup self-update"
     assert shell_barriers[1].kwargs["command"] == SELF_UPDATE_COMMAND
     assert_unprivileged_shell_request(shell_barriers[1])
+    assert shell_barriers[2].name == "Select default Rust toolchain"
+    assert shell_barriers[2].kwargs["command"] == DEFAULT_TOOLCHAIN_COMMAND
+    assert_unprivileged_shell_request(shell_barriers[2])
 
 
 @pytest.mark.parametrize("major", ["22.04", None, "noble"])
@@ -181,6 +189,7 @@ async def test_ubuntu_legacy_or_unreadable_major_downloads_rustup(major):
         shell_results={
             sudo(RUSTUP_DOWNLOAD_COMMAND): dict(OK),
             SELF_UPDATE_COMMAND: dict(OK),
+            DEFAULT_TOOLCHAIN_COMMAND: dict(OK),
         },
     )
 
@@ -191,11 +200,16 @@ async def test_ubuntu_legacy_or_unreadable_major_downloads_rustup(major):
     )
 
     assert host.apt_packages == {}
-    assert host.ran_shells == [sudo(RUSTUP_DOWNLOAD_COMMAND), SELF_UPDATE_COMMAND]
+    assert host.ran_shells == [
+        sudo(RUSTUP_DOWNLOAD_COMMAND),
+        SELF_UPDATE_COMMAND,
+        DEFAULT_TOOLCHAIN_COMMAND,
+    ]
     assert planned_requests(report) == []
     shell_barriers = barriers(report)
     assert [type(barrier) for barrier in shell_barriers] == [
         FactRequest,
+        ActionRequest,
         ActionRequest,
         ActionRequest,
     ]
@@ -206,6 +220,9 @@ async def test_ubuntu_legacy_or_unreadable_major_downloads_rustup(major):
     assert shell_barriers[2].name == "Disable rustup self-update"
     assert shell_barriers[2].kwargs["command"] == SELF_UPDATE_COMMAND
     assert_unprivileged_shell_request(shell_barriers[2])
+    assert shell_barriers[3].name == "Select default Rust toolchain"
+    assert shell_barriers[3].kwargs["command"] == DEFAULT_TOOLCHAIN_COMMAND
+    assert_unprivileged_shell_request(shell_barriers[3])
 
 
 async def test_redhat_downloads_rustup_and_disables_self_update():
@@ -215,6 +232,7 @@ async def test_redhat_downloads_rustup_and_disables_self_update():
         shell_results={
             sudo(RUSTUP_DOWNLOAD_COMMAND): dict(OK),
             SELF_UPDATE_COMMAND: dict(OK),
+            DEFAULT_TOOLCHAIN_COMMAND: dict(OK),
         },
     )
 
@@ -226,11 +244,16 @@ async def test_redhat_downloads_rustup_and_disables_self_update():
 
     assert host.apt_packages == {}
     assert host.apk_packages == {}
-    assert host.ran_shells == [sudo(RUSTUP_DOWNLOAD_COMMAND), SELF_UPDATE_COMMAND]
+    assert host.ran_shells == [
+        sudo(RUSTUP_DOWNLOAD_COMMAND),
+        SELF_UPDATE_COMMAND,
+        DEFAULT_TOOLCHAIN_COMMAND,
+    ]
     assert request_names(report, "host1") == []
     assert planned_requests(report) == []
     shell_barriers = barriers(report)
     assert [type(barrier) for barrier in shell_barriers] == [
+        ActionRequest,
         ActionRequest,
         ActionRequest,
     ]
@@ -240,13 +263,19 @@ async def test_redhat_downloads_rustup_and_disables_self_update():
     assert shell_barriers[1].name == "Disable rustup self-update"
     assert shell_barriers[1].kwargs["command"] == SELF_UPDATE_COMMAND
     assert_unprivileged_shell_request(shell_barriers[1])
+    assert shell_barriers[2].name == "Select default Rust toolchain"
+    assert shell_barriers[2].kwargs["command"] == DEFAULT_TOOLCHAIN_COMMAND
+    assert_unprivileged_shell_request(shell_barriers[2])
 
 
 async def test_alpine_installs_apk_and_links_rustup_init():
     inventory = make_inventory("Alpine")
     host = make_host(
         inventory[0],
-        shell_results={doas(RUSTUP_LINK_COMMAND): dict(OK)},
+        shell_results={
+            doas(RUSTUP_LINK_COMMAND): dict(OK),
+            DEFAULT_TOOLCHAIN_COMMAND: dict(OK),
+        },
     )
 
     report, _hosts = await run_waves(
@@ -256,7 +285,10 @@ async def test_alpine_installs_apk_and_links_rustup_init():
     )
 
     assert set(host.apk_packages) == set(ALPINE_RUSTUP_PACKAGES)
-    assert host.ran_shells == [doas(RUSTUP_LINK_COMMAND)]
+    assert host.ran_shells == [
+        doas(RUSTUP_LINK_COMMAND),
+        DEFAULT_TOOLCHAIN_COMMAND,
+    ]
     assert request_names(report, "host1") == ["Install rustup"]
     requests = planned_requests(report)
     assert len(requests) == 1
@@ -266,10 +298,13 @@ async def test_alpine_installs_apk_and_links_rustup_init():
     assert "present" not in request.kwargs
     assert_elevated_by(request, "doas")
     shell_barriers = barriers(report)
-    assert len(shell_barriers) == 1
+    assert len(shell_barriers) == 2
     assert shell_barriers[0].name == "Link rustup binary"
     assert shell_barriers[0].kwargs["command"] == RUSTUP_LINK_COMMAND
     assert_shell_elevated_by(shell_barriers[0], "doas")
+    assert shell_barriers[1].name == "Select default Rust toolchain"
+    assert shell_barriers[1].kwargs["command"] == DEFAULT_TOOLCHAIN_COMMAND
+    assert_unprivileged_shell_request(shell_barriers[1])
 
 
 # --- deprovision --------------------------------------------------------------
@@ -422,6 +457,37 @@ async def test_ubuntu_modern_self_update_failure_raises_command_error():
     assert host.ran_shells == [SELF_UPDATE_COMMAND]
 
 
+async def test_ubuntu_modern_default_toolchain_failure_raises_command_error():
+    inventory = make_inventory()
+    host = make_host(
+        inventory[0],
+        major="24.04",
+        shell_results={
+            SELF_UPDATE_COMMAND: dict(OK),
+            DEFAULT_TOOLCHAIN_COMMAND: {
+                "exit_status": 3,
+                "stdout": "",
+                "stderr": "default failed",
+            },
+        },
+    )
+
+    with pytest.raises(CommandError) as excinfo:
+        await run_waves(
+            inventory,
+            provision_wave(provision_vars(inventory, True)),
+            host_factory=lambda entry: host,
+        )
+
+    error = excinfo.value
+    assert error.host == "host1"
+    assert error.command == DEFAULT_TOOLCHAIN_COMMAND
+    assert error.exit_status == 3
+    assert error.stderr == "default failed"
+    assert set(host.apt_packages) == set(UBUNTU_RUSTUP_PACKAGES)
+    assert host.ran_shells == [SELF_UPDATE_COMMAND, DEFAULT_TOOLCHAIN_COMMAND]
+
+
 @pytest.mark.parametrize(("family", "major"), [("Ubuntu", "22.04"), ("RedHat", "9")])
 async def test_download_failure_raises_command_error(family, major):
     inventory = make_inventory(family)
@@ -556,6 +622,7 @@ async def test_present_defaults_to_true():
         shell_results={
             sudo(RUSTUP_DOWNLOAD_COMMAND): dict(OK),
             SELF_UPDATE_COMMAND: dict(OK),
+            DEFAULT_TOOLCHAIN_COMMAND: dict(OK),
         },
     )
 
@@ -565,7 +632,11 @@ async def test_present_defaults_to_true():
         host_factory=lambda entry: host,
     )
 
-    assert host.ran_shells == [sudo(RUSTUP_DOWNLOAD_COMMAND), SELF_UPDATE_COMMAND]
+    assert host.ran_shells == [
+        sudo(RUSTUP_DOWNLOAD_COMMAND),
+        SELF_UPDATE_COMMAND,
+        DEFAULT_TOOLCHAIN_COMMAND,
+    ]
 
 
 async def test_inventory_role_variable_selects_deprovision():
@@ -610,6 +681,7 @@ async def test_override_takes_precedence_over_inventory_role_variable():
         shell_results={
             sudo(RUSTUP_DOWNLOAD_COMMAND): dict(OK),
             SELF_UPDATE_COMMAND: dict(OK),
+            DEFAULT_TOOLCHAIN_COMMAND: dict(OK),
         },
     )
 
@@ -619,7 +691,11 @@ async def test_override_takes_precedence_over_inventory_role_variable():
         host_factory=lambda entry: host,
     )
 
-    assert host.ran_shells == [sudo(RUSTUP_DOWNLOAD_COMMAND), SELF_UPDATE_COMMAND]
+    assert host.ran_shells == [
+        sudo(RUSTUP_DOWNLOAD_COMMAND),
+        SELF_UPDATE_COMMAND,
+        DEFAULT_TOOLCHAIN_COMMAND,
+    ]
 
 
 @pytest.mark.parametrize("value", ["maybe", None])
@@ -685,7 +761,7 @@ async def test_dry_preview_resolves_fact_and_assumes_action_barrier():
         for record in host_records(report)
         if isinstance(record.barrier, ActionRequest)
     ]
-    assert len(action_records) == 1
+    assert len(action_records) == 2
     assert action_records[0].unknown is False
     assert action_records[0].assumed is True
     assert action_records[0].estimated is False
@@ -694,7 +770,18 @@ async def test_dry_preview_resolves_fact_and_assumes_action_barrier():
         "stdout": "",
         "stderr": "",
     }
+    assert action_records[0].barrier.name == "Disable rustup self-update"
     assert action_records[0].barrier.kwargs["command"] == SELF_UPDATE_COMMAND
+    assert action_records[1].unknown is False
+    assert action_records[1].assumed is True
+    assert action_records[1].estimated is True
+    assert action_records[1].outcome == {
+        "exit_status": 0,
+        "stdout": "",
+        "stderr": "",
+    }
+    assert action_records[1].barrier.name == "Select default Rust toolchain"
+    assert action_records[1].barrier.kwargs["command"] == DEFAULT_TOOLCHAIN_COMMAND
     assert host.apt_packages == {}
     assert host.ran_shells == []
     assert report.merged().log == []

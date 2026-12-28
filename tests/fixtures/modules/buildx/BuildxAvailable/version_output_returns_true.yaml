@@ -1,0 +1,4 @@
+command: docker buildx version
+output:
+- github.com/docker/buildx v0.20.2 abc123
+fact: true

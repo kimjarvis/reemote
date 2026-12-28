@@ -1,0 +1,13 @@
+elevated: true
+kwargs:
+  project_directory: /srv/my app
+  files:
+  - base.yml
+  project_name: stack
+  build: false
+  _sudo: true
+  _env:
+    COMPOSE_PARALLEL_LIMIT: '4'
+commands:
+- sudo env COMPOSE_PARALLEL_LIMIT=4 docker compose --project-directory '/srv/my app' --project-name stack -f '/srv/my app/base.yml' pull
+reason: pull Compose project in /srv/my app

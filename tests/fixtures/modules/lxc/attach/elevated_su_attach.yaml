@@ -1,0 +1,9 @@
+kwargs:
+  container_name: web
+  command: id
+  _su: true
+elevated: true
+facts: {}
+commands:
+- su -c 'lxc-attach -n web -- id'
+reason: will run 'id' inside web

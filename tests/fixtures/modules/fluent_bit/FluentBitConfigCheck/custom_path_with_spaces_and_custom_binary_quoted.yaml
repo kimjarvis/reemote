@@ -1,0 +1,11 @@
+arg:
+  path: /etc/fluent bit/bad.conf
+  binary: /opt/my fb/fluent-bit
+command: if command -v '/opt/my fb/fluent-bit' >/dev/null 2>&1; then '/opt/my fb/fluent-bit' --dry-run -c '/etc/fluent bit/bad.conf'; else /opt/fluent-bit/bin/fluent-bit --dry-run -c '/etc/fluent bit/bad.conf'; fi
+output: []
+stderr: config parse failed
+exit_status: 2
+fact:
+  valid: false
+  errors:
+  - config parse failed

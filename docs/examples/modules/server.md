@@ -91,7 +91,7 @@ call `provision_server`; they import only utility functions (`inventory_parser`,
 `DEVICE_LINK`, `filesystem_for`) from it and read the inventory named by their
 required `--inventory`. The read-only fact scripts have no `--check`; every
 example that runs a dry plan and then an apply run takes `-c`/`--check`, which
-stops after the read-only plan and skips the cleanup.
+stops after the read-only plan and skips any cleanup pass.
 
 No example script in this namespace carries a family guard: no `when=` keyword
 on a request, no host-list filter before a `gather_fact` fan-out, and no
@@ -177,14 +177,16 @@ identical `op(server.kill, pid=...)` sequence. No first deploy is needed —
 nothing mutates the process table before the read, so this is just the
 snapshot half of the
 [two-deploy split](../core/composition.md#splitting-a-fact-dependent-deploy-in-two)
-pattern. The example brings its own process to kill: `main` awaits a
+pattern. The example kills the running provisioned web server: `main` awaits a
 `start_web_server` barrier before the snapshot, which converges the service —
 `systemd.service` on the Ubuntu and RedHat hosts and `openrc.service` on the
-OpenRC one — so the master PID is in the table the deploy closes over. The
-supporting web server is installed by the standalone `provision_server.py
---inventory inventory.json --present True` first (one RedHat host arrives
-without one); the example does not provision it. A second invocation starts the
-service again, re-snapshots and kills the new PID. Exactly one PID per host is
+OpenRC one — as a guard so the master PID is in the table the deploy closes
+over (on a provisioned host the unit is already running and enabled, so the
+barrier plans no change). The supporting web server is installed and started by
+the aggregate server provisioning, and installed by the standalone
+`provision_server.py --inventory inventory.json --present True` first (one
+RedHat host arrives without one); the example does not provision it. A second
+invocation converges the service again, re-snapshots and kills the new PID. Exactly one PID per host is
 killed, `min` of the matching set: nginx and httpd rewrite their own process
 title and fork their workers from the master, so the master carries the lowest
 PID of the family and the workers exit when it does; killing every match
@@ -198,13 +200,12 @@ shows as a change), and the signal flag and PID are shell-quoted. The
 frozen-snapshot trade-off: a PID that exits before the apply makes `kill` exit
 non-zero (`CommandError`); re-running the script re-snapshots and plans an
 empty deploy once nginx is gone. The run is self-restoring: a cleanup deploy in
-a `finally` stops and disables the web server unit the barrier started. On
-Alpine, killing the daemon out from under OpenRC leaves the service
-`crashed` with its `/run/openrc/started/nginx` marker still in place; the
-cleanup therefore follows `openrc.service` with an example-local
-`reset_openrc_service` request that yields `rc-service nginx zap` once the
-service is stopped, clearing the stale marker so a later start really launches
-the daemon. `--check` (`-c`) probes the service barrier with a dry plan: if a host would
+a `finally` restores the web server to running and enabled. On Alpine, killing
+the daemon out from under OpenRC leaves the service `crashed` with its
+`/run/openrc/started/nginx` marker still in place; the cleanup therefore runs
+an example-local `reset_openrc_service` request that yields `rc-service nginx
+zap` first and then starts and enables the unit through `openrc.service`,
+clearing the stale marker before the start. `--check` (`-c`) probes the service barrier with a dry plan: if a host would
 have to start its unit it reports the missing hosts and returns without
 starting or killing anything; otherwise it prints the read-only kill plan and
 skips the cleanup.
@@ -712,28 +713,17 @@ base image's `ssh-keygen` is assumed.
     options:
       members: []
 
-## Starting a service and waiting for it
+## Waiting for a provisioned service
 
-The waiting design in action, on two init systems. The example starts and
-enables the family's own web server — `httpd` on the RedHat hosts, `nginx` on
-the Ubuntu and Alpine ones — and then waits for the init system to report it
-running. The standalone `provision_server.py --inventory inventory.json
---present True` installs that daemon first (one RedHat host arrives with no web
-server at all), and the example assumes it is present. The service half is the
-family's own tool: `systemd.service` on the Ubuntu and RedHat hosts, which
-reads the unit's `ActiveState`/`UnitFileState` and yields `systemctl
-start`/`enable` only where the unit differs, and `openrc.service` on the Alpine
-one, which runs `rc-service nginx start`/`rc-update add nginx default` under
-the driver's passwordless `doas -n`. Because a previous example in this
-namespace may have left the daemon `crashed`, the OpenRC request is also where
-the crashed state is handled: the operation reads `OpenrcServices`, and a
-`crashed` service gets `rc-service <name> restart` rather than a `start` that
-the stale `/run/openrc/started/<service>` marker would silently no-op. The run
-is self-restoring: a cleanup deploy in a `finally` stops and disables the web
-server unit the deploy started, and `--check` (`-c`) stops after the read-only
-dry plan and skips the cleanup.
+The waiting design in action, on two init systems. The example waits for the
+provisioned family's own web server — `httpd` on the RedHat hosts, `nginx` on
+the Ubuntu and Alpine ones — to report running: the aggregate server
+provisioning installs and starts it, and the standalone
+`provision_server.py --inventory inventory.json --present True` installs that
+daemon first (one RedHat host arrives with no web server at all). The example
+neither starts nor stops the unit, and changes nothing to clean up.
 
-`server.wait_service` then yields a `WaitForFactCommand` that the driver
+`server.wait_service` yields a `WaitForFactCommand` that the driver
 *polls* over SSH every two seconds until `SystemdServiceState` reports
 `active`, or raises `WaitTimeoutError` after sixty. There is no
 `SystemdServiceState` to read on the OpenRC host — that image has no
@@ -751,12 +741,11 @@ than a lambda: the deploy body runs twice, the predicate ends up inside the
 yielded descriptor, and a frozen dataclass compares by value where a freshly
 built function object would not.
 
-Each wait is always planned as a change — it reads no facts, so the request
+The wait is always planned as a change — it reads no facts, so the request
 sequence is identical in both phases; whether the unit is already active is
-discovered by the first poll. Because the apply phase runs each step on every
-host concurrently and joins before the next one, every host finishes the
-start step before any of them polls, and the four poll loops then run
-concurrently.
+discovered by the first poll. The four poll loops run concurrently, so a slow
+host only delays its own wait. `--check` (`-c`) stops after the read-only dry
+plan.
 
 ::: wait_for_httpd
     options:
@@ -767,16 +756,14 @@ concurrently.
 The same waiting design, asked of the kernel instead of systemd: `server.wait`
 yields the very same `WaitForFactCommand` — its `port` argument is the baseline's
 only option — but polls the `Port` fact until its `listening` flag turns
-true. The deploy starts the family's web server with the family's own tool
-(`systemd.service` under `sudo` on the Ubuntu and RedHat hosts,
-`openrc.service` under `doas -n` on the OpenRC one; the standalone
-`provision_server.py --inventory inventory.json --present True` installs the
-web server first), then waits up to forty-five
-seconds for TCP port 80 at a one second interval — a port on its way up
-usually appears within a second, where a unit's start takes longer, which is
-why the wait's default `interval` is `1.0` rather than `wait_service`'s
-`5.0`. Reading the socket table is the stronger claim of the two: a
-unit can report `active` while its daemon is still binding, and a service
+true. The provisioned web server is already running (the aggregate server
+provisioning installs and starts it; the standalone `provision_server.py
+--inventory inventory.json --present True` installs it), so the deploy only
+waits up to forty-five seconds for TCP port 80 at a one second interval — a port
+on its way up usually appears within a second, where a unit's start takes
+longer, which is why the wait's default `interval` is `1.0` rather than
+`wait_service`'s `5.0`. Reading the socket table is the stronger claim of the
+two: a unit can report `active` while its daemon is still binding, and a service
 that systemd does not manage opens its port all the same. Like every wait
 the request reads no facts and is always planned as
 a change, so both phases yield it identically. The poll runs unprivileged
@@ -785,9 +772,8 @@ a change, so both phases yield it identically. The poll runs unprivileged
 unprivileged listing shows the socket but not `process`/`pid`, and
 `is_listening` reads the flag alone. `protocol="udp"` waits the other family;
 a port outside 1-65535 or an unknown protocol raises at plan time, before
-anything is sent. The run is self-restoring: a cleanup deploy in a `finally`
-stops and disables the web server unit the deploy started; `--check` (`-c`)
-stops after the read-only dry plan and skips the cleanup. The script is named
+anything is sent. The example changes nothing, so there is no cleanup pass,
+and `--check` (`-c`) stops after the read-only dry plan. The script is named
 `server_op_wait.py` to keep it distinct from the read-only `server_port.py`
 fact example.
 
@@ -805,9 +791,8 @@ it only picks *which* fact the very same `WaitForFactCommand` polls. Omitted or
 `</dev/tcp/<host>/<port>` redirection where `Which` finds bash, `nc -z` where it
 finds only netcat — and is satisfied by `is_reachable`. The choice of probe
 tool matters here: the Alpine host has no bash and is probed with `nc -z`,
-while the systemd hosts have bash and take the redirection. So the deploy
-starts its web server with the family's own tool, then asks each host to
-connect to port 80 on *its own
+while the systemd hosts have bash and take the redirection. The deploy asks each
+host to connect to port 80 on *its own
 routable address* rather than on loopback: the stronger claim of the two, since
 a daemon bound to `127.0.0.1` holds the port open and still refuses the
 connection a peer node would make. A refused connection, a timeout and an
@@ -817,12 +802,11 @@ endpoint that never opens. A non-local `host` therefore pins `protocol` to `tcp`
 and an address that is not a hostname or IP literal raises at plan time — like
 the port check, before anything is sent. The address comes from the inventory
 entry's own `address`, which is static data, so both phases build the identical
-request and the wait stays planned as a change every run. The starting web
-server is installed by the standalone `provision_server.py --inventory
-inventory.json --present True`; the example assumes it is present. The run is
-self-restoring: a cleanup deploy in a `finally` stops and disables the web
-server unit the deploy started. `--check` (`-c`) stops after the read-only dry
-plan and skips the cleanup.
+request and the wait stays planned as a change every run. The web server is
+already running: the aggregate server provisioning installs and starts it, and
+the standalone `provision_server.py --inventory inventory.json --present True`
+installs it. The example changes nothing, so there is no cleanup pass, and
+`--check` (`-c`) stops after the read-only dry plan.
 
 ::: server_wait_host
     options:
@@ -844,8 +828,9 @@ listening*. The wait composes two public parts into the very
 the daemon this deploy is waiting on, which the controller has no route to —
 and the `EndpointReady` predicate built from the request's arguments.
 The standalone `provision_server.py --inventory inventory.json --present True`
-installs `curl` (absent on the Alpine base image) and the family's daemon; the
-example assumes that supporting software is present.
+installs `curl` (absent on the Alpine base image) and the family's daemon, and
+the aggregate server provisioning starts and enables the daemon; the example
+assumes that supporting software is present and running.
 
 Readiness is deterministic without depending on a distribution's empty-directory
 page. On Ubuntu and Alpine, `nginx` replies `404` with its `"nginx"` error page
@@ -862,13 +847,11 @@ serving. That role's other half — waiting for an upgrade page to *clear* — i
 the same predicate with `absent="Please wait while"`. Like every wait the
 request reads no facts and is always planned as a change (a zero `timeout`
 still polls once, so an already-ready endpoint always succeeds), while the
-service request beside it is the idempotent half that plans nothing on a
-converged host. The start is the family's own tool — `systemd.service` under
-`sudo`, `openrc.service` under `doas -n` — and the unit name, marker, URL and
-escalator all come from the static `host.family`. Every host gets the start
-request and the poll; RedHat also gets the readiness-file install that makes
-its poll deterministic. The run is self-restoring: a cleanup deploy in a
-`finally` stops and disables the web server unit the deploy started and
+RedHat readiness-file install beside it is the idempotent half that plans
+nothing on a converged host. The provisioned web server is already running and
+the example neither starts nor stops the unit; every host gets the poll, and
+RedHat also gets the readiness-file install that makes its poll deterministic.
+The run is self-restoring for its own change: a cleanup deploy in a `finally`
 removes the RedHat readiness document; `--check` (`-c`) stops after the
 read-only dry plan and skips the cleanup.
 

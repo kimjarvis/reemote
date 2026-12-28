@@ -796,3 +796,12 @@ def test_supported_families_and_helpers_match_the_module_example():
     )
     assert "/srv/reemote-build" in SEED_CONTEXTS_COMMAND
     assert "/srv/reemote-compose" in SEED_CONTEXTS_COMMAND
+
+
+def test_docker_ce_repo_definition_is_the_shared_podman_id():
+    assert DNF_REPO_ID == "reemote-podman-docker-ce"
+    assert DNF_REPO_BASEURL == (
+        "https://download.docker.com/linux/centos/$releasever/$basearch/stable"
+    )
+    assert DNF_REPO_DESCRIPTION == "Docker CE Stable - $basearch"
+    assert DNF_REPO_GPGKEY == "https://download.docker.com/linux/centos/gpg"

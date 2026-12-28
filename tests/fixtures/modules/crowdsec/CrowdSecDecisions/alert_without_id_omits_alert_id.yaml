@@ -1,0 +1,5 @@
+command: cscli decisions list -o json
+output: '[{"decisions": [{"value": "10.0.0.3"}]}, {"id": null, "decisions": [{"value": "10.0.0.4"}]}]'
+fact:
+- value: 10.0.0.3
+- value: 10.0.0.4

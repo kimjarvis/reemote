@@ -1,0 +1,7 @@
+kwargs:
+  collection_name: crowdsecurity/sshd
+facts:
+  crowdsec.CrowdSecCollections doas=False, su=False, sudo=False:
+    crowdsecurity/sshd: {}
+commands: []
+reason: collection crowdsecurity/sshd already present

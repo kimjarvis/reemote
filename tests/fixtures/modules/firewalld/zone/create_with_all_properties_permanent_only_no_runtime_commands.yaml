@@ -1,0 +1,15 @@
+kwargs:
+  zone: dmz
+  target: DROP
+  short: DMZ
+  description: Edge zone
+facts:
+  firewalld.FirewalldZones permanent=True: {}
+commands:
+- firewall-cmd --permanent --new-zone=dmz
+- firewall-cmd --permanent --zone=dmz --set-target=DROP
+- firewall-cmd --permanent --zone=dmz --set-short=DMZ
+- firewall-cmd --permanent --zone=dmz --set-description='Edge zone'
+reason: zone dmz will be created (permanent); zone dmz target will be set to DROP
+  (permanent); zone dmz short will be set to DMZ (permanent); zone dmz description
+  will be set to Edge zone (permanent)

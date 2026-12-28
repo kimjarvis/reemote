@@ -1,0 +1,15 @@
+kwargs:
+  container_name: web
+  restart: true
+  _doas: true
+elevated: true
+facts:
+  lxc.LxcContainers doas=True, su=False, sudo=False:
+    web:
+      state: RUNNING
+      ipv4: 10.0.3.2
+      autostart: '1'
+commands:
+- doas -n lxc-stop -n web
+- doas -n lxc-start -n web
+reason: web will be restarted

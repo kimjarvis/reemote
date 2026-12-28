@@ -1,0 +1,8 @@
+command: if command -v fluent-bit >/dev/null 2>&1; then fluent-bit --dry-run -c /etc/fluent-bit/fluent-bit.conf; else /opt/fluent-bit/bin/fluent-bit --dry-run -c /etc/fluent-bit/fluent-bit.conf; fi
+output: []
+stderr: |
+  warn: deprecated setting
+exit_status: 0
+fact:
+  valid: true
+  errors: []

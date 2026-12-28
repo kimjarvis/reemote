@@ -1,0 +1,7 @@
+kwargs:
+  path: /srv/app
+  load: true
+facts: {}
+commands:
+- docker buildx build --load /srv/app
+reason: will build image from /srv/app

@@ -1,0 +1,8 @@
+kwargs:
+  names:
+  - ok
+  - ''
+facts: {}
+exception:
+  name: ValueError
+  message: collection name must be a non-empty string without NUL

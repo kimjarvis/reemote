@@ -1,0 +1,9 @@
+elevated: true
+kwargs:
+  _doas: true
+  profile_name: web
+facts:
+  incus.IncusProfiles doas=True, project=None, su=False, sudo=False: {}
+commands:
+- doas -n incus profile create web
+reason: incus profile web will be updated (profile will be created)

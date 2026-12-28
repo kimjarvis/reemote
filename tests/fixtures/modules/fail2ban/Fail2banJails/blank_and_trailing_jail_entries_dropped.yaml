@@ -1,0 +1,6 @@
+command: fail2ban-client status
+output:
+- 'Jail list: sshd, , apache-auth,'
+fact:
+- sshd
+- apache-auth

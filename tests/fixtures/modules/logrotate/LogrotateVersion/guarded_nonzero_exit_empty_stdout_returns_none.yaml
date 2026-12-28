@@ -1,0 +1,5 @@
+command: logrotate --version 2>/dev/null || true
+output: ''
+exit_status: 1
+stderr: 'logrotate: command not found'
+fact: null

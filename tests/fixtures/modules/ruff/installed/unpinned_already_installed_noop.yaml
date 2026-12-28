@@ -1,0 +1,4 @@
+facts:
+  ruff.RuffVersion: 0.17.2
+commands: []
+reason: ruff 0.17.2 is installed

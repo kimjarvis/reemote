@@ -1,0 +1,14 @@
+kwargs:
+  update: true
+facts:
+  server.LinuxDistribution:
+    name: Ubuntu
+    family: Debian
+    major: 1
+    minor: 0
+    release_meta: {}
+  apt.AptPackages: []
+commands:
+- apt-get update
+- DEBIAN_FRONTEND=noninteractive apt-get -y install caddy
+reason: apt indexes will be refreshed; caddy package absent, will install

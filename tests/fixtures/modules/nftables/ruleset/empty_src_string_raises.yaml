@@ -1,0 +1,5 @@
+kwargs:
+  src: ''
+exception:
+  name: ValueError
+  message: src must be non-empty and contain no NUL

@@ -1,0 +1,8 @@
+elevated: true
+kwargs:
+  _doas: true
+  path: /srv/Caddyfile
+facts: {}
+commands:
+- doas -n caddy validate --config /srv/Caddyfile --adapter caddyfile
+reason: validating /srv/Caddyfile

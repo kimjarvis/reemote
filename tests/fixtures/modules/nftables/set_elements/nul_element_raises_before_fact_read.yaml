@@ -1,0 +1,8 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  elements:
+  - "1.2.3.4\0"
+exception:
+  name: ValueError
+  message: elements must be single-line nft expressions

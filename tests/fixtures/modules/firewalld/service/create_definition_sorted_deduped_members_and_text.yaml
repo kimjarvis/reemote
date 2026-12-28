@@ -1,0 +1,30 @@
+kwargs:
+  service: my-app
+  ports:
+  - 8443/tcp
+  - 8080/tcp
+  - 8080/tcp
+  source_ports:
+  - 5000/udp
+  protocols:
+  - gre
+  modules:
+  - nf_conntrack_ftp
+  short: My App
+  description: Edge listeners
+facts:
+  firewalld._FirewalldServiceDefinition service=my-app: null
+commands:
+- firewall-cmd --permanent --new-service=my-app
+- firewall-cmd --permanent --service=my-app --add-port=8080/tcp
+- firewall-cmd --permanent --service=my-app --add-port=8443/tcp
+- firewall-cmd --permanent --service=my-app --add-source-port=5000/udp
+- firewall-cmd --permanent --service=my-app --add-protocol=gre
+- firewall-cmd --permanent --service=my-app --add-module=nf_conntrack_ftp
+- firewall-cmd --permanent --service=my-app --set-short='My App'
+- firewall-cmd --permanent --service=my-app --set-description='Edge listeners'
+reason: 'service my-app will be created; service my-app ports will be added: 8080/tcp,
+  8443/tcp; service my-app source-ports will be added: 5000/udp; service my-app protocols
+  will be added: gre; service my-app modules will be added: nf_conntrack_ftp; service
+  my-app short will be set to My App; service my-app description will be set to Edge
+  listeners'

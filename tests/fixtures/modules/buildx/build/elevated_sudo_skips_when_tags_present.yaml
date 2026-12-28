@@ -1,0 +1,12 @@
+elevated: true
+kwargs:
+  path: /srv/app
+  tags:
+  - app:1
+  load: true
+  _sudo: true
+facts:
+  buildx._DockerImageTags doas=False, su=False, sudo=True:
+  - app:1
+commands: []
+reason: 'image tags already present: app:1'

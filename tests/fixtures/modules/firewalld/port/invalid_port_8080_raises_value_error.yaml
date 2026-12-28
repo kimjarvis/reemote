@@ -1,0 +1,7 @@
+kwargs:
+  zone: public
+  port: '8080'
+exception:
+  name: ValueError
+  message: port must be <port>[-<port>]/<tcp|udp|sctp|dccp> with numbers up to 65535
+    (got '8080')

@@ -1,0 +1,7 @@
+facts:
+  server.LinuxDistribution:
+    name: null
+    family: null
+exception:
+  name: ValueError
+  message: 'unsupported distribution for fluent_bit.install: None'

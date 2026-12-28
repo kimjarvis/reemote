@@ -395,6 +395,38 @@ def test_mount_teardown_command_is_marker_gated():
     assert provision_server.DEVICE_LINK in command
 
 
+async def test_provision_mounts_installs_util_linux_losetup_before_loop(monkeypatch):
+    """Alpine installs the ``losetup`` apk before the loop Shell fan-out."""
+    seen: list[tuple[str, object]] = []
+
+    async def fake_run(entries, deploy):
+        if deploy is provision_server.install_loop_losetup_apk:
+            assert [entry["family"] for entry in entries] == ["Alpine"]
+        seen.append(("run", deploy.__name__))
+
+    async def fake_gather(hosts, action, *, command, sudo, doas):
+        seen.append(("shell", (command, sudo, doas)))
+        return {host.name: {"exit_status": 0, "stdout": "", "stderr": ""} for host in hosts}
+
+    monkeypatch.setattr(provision_server, "run", fake_run)
+    monkeypatch.setattr(provision_server, "gather_action", fake_gather)
+
+    await provision_server.provision_mounts(
+        [
+            {**REDHAT_ENTRY, "host": "alpine1", "family": "Alpine"},
+            REDHAT_ENTRY,
+        ]
+    )
+
+    assert seen[0] == ("run", "create_mount_points")
+    assert seen[1] == ("run", "install_loop_losetup_apk")
+    assert [kind for kind, _ in seen[2:]] == ["shell", "shell"]
+    (request,) = list(provision_server.install_loop_losetup_apk(redhat_host()))
+    assert request.kwargs["packages"] == ("losetup",)
+    assert request.doas is Privilege.ON
+    assert "losetup" in provision_server.FAMILY_PACKAGES["Alpine"]
+
+
 async def test_deprovision_server_with_no_marker_contacts_no_host(monkeypatch):
     """No marker means no provisioning delta: deprovision runs no deploy."""
     calls: list[str] = []

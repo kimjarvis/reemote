@@ -1,0 +1,7 @@
+kwargs:
+  bouncer_name: firewall
+facts:
+  crowdsec.CrowdSecBouncers doas=False, su=False, sudo=False: {}
+exception:
+  name: ValueError
+  message: api_key is required when creating a bouncer

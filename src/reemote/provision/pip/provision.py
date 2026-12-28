@@ -16,10 +16,10 @@ themselves to those two families, so the ``Alpine`` family is deliberately
 absent and needs no pip tooling; a host outside the supported families returns
 before its first yield and is never contacted.
 
-RedHat enables EPEL only when no installed package name starts with
-``epel-release`` (AlmaLinux 10 altarch preinstalls
-``epel-release-almalinux-altarch`` and has no ``epel-release`` candidate), and
-drops ``/var/lib/reemote-pip-epel`` when it installed EPEL itself. Teardown
+RedHat enables EPEL only when no enabled ``epel`` repository is already
+configured (a host such as AlmaLinux 10 may ship ``/etc/yum.repos.d/epel.repo``
+without the bare ``epel-release`` RPM), and drops
+``/var/lib/reemote-pip-epel`` when it enabled EPEL itself. Teardown
 removes ``python3-virtualenv`` and removes EPEL plus the marker only when the
 marker preflight found the record this wave wrote, so a pre-existing EPEL is
 preserved; ``python3-pip-wheel`` is deliberately kept installed because it is
@@ -36,6 +36,7 @@ from reemote.hosts import Host
 from reemote.modules import apt, dnf, files
 from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
@@ -111,14 +112,11 @@ def provision(v: VarsSet[PipProvisionVars]) -> Deploy:
                     sudo=True,
                 )
             else:
-                packages = yield fact(
-                    dnf.DnfPackages,
-                    name="Read installed DNF packages",
+                repos = yield fact(
+                    dnf.DnfRepositories,
+                    name="Read configured DNF repositories",
                 )
-                installed = _installed_names(packages)
-                epel_was_missing = not any(
-                    name.startswith("epel-release") for name in installed
-                )
+                epel_was_missing = not epel_repo_configured(repos)
                 if epel_was_missing:
                     yield op(
                         dnf.packages,

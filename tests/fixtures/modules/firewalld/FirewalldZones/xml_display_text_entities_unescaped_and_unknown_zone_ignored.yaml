@@ -1,0 +1,44 @@
+arg:
+  permanent: false
+command: 'sh -c ''out=$(firewall-cmd --list-all-zones 2>&1) || { err=$(firewall-cmd
+  --list-all-zones 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z");
+  case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*)
+  exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need
+  to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"; for z in $(firewall-cmd --get-zones
+  2>/dev/null); do echo "ztext: $z"; f=/etc/firewalld/zones/"$z.xml"; [ -f "$f" ]
+  || f=/usr/lib/firewalld/zones/"$z.xml"; if [ -f "$f" ]; then v=$(sed -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"''
+  "$f"); echo "  short: $v"; v=$(sed -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"''
+  "$f"); echo "  description: $v"; fi; done'' || sudo -n sh -c ''out=$(firewall-cmd
+  --list-all-zones 2>&1) || { err=$(firewall-cmd --list-all-zones 2>&1); echo "$err"
+  >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*":
+  not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation
+  not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password
+  is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;;
+  esac; }; echo "$out"; for z in $(firewall-cmd --get-zones 2>/dev/null); do echo
+  "ztext: $z"; f=/etc/firewalld/zones/"$z.xml"; [ -f "$f" ] || f=/usr/lib/firewalld/zones/"$z.xml";
+  if [ -f "$f" ]; then v=$(sed -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"''
+  "$f"); echo "  short: $v"; v=$(sed -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"''
+  "$f"); echo "  description: $v"; fi; done'''
+output: "web\n  icmp-block-inversion: yes\n  rich rules:\n\trule family=\"ipv6\" accept\n\
+  ztext: web\n  short: Web &amp; Co &lt;edge&gt; &quot;main&quot; &apos;a&apos;\n\
+  \  description: &lt;public&gt;\nztext: ghost\n  short: Ignored\n"
+fact:
+  web:
+    active: false
+    target: default
+    short: Web & Co <edge> "main" 'a'
+    description: <public>
+    icmp_block_inversion: true
+    interfaces: []
+    sources: []
+    services: []
+    ports: []
+    protocols: []
+    forward: false
+    masquerade: false
+    forward_ports: []
+    source_ports: []
+    icmp_blocks: []
+    rich_rules:
+    - rule family="ipv6" accept

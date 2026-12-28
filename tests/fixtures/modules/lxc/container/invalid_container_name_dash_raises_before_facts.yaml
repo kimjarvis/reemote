@@ -1,0 +1,6 @@
+kwargs:
+  container_name: -bad
+facts: {}
+exception:
+  name: ValueError
+  message: invalid LXC container name '-bad'

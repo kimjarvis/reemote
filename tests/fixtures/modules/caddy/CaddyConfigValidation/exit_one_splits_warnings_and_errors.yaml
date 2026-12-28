@@ -1,0 +1,13 @@
+arg:
+- /etc/caddy/Caddyfile
+command: caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+exit_status: 1
+stderr: "  Warning: deprecated  \nError: bad directive\nwarning lowercase too\nplain detail line\n\n"
+fact:
+  valid: false
+  warnings:
+  - 'Warning: deprecated'
+  - warning lowercase too
+  errors:
+  - 'Error: bad directive'
+  - plain detail line

@@ -1,0 +1,5 @@
+kwargs:
+  table_name: "a\0b"
+exception:
+  name: ValueError
+  message: table must be non-empty and contain no NUL

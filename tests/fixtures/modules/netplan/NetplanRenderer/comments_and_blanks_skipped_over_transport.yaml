@@ -1,0 +1,6 @@
+command: netplan get network.renderer || sudo -n netplan get network.renderer
+output: |
+  # default renderer
+
+  - 'NetworkManager'
+fact: NetworkManager

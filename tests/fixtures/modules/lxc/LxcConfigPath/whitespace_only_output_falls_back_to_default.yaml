@@ -1,0 +1,5 @@
+command: lxc-config lxc.lxcpath
+output:
+- ''
+- '   '
+fact: /var/lib/lxc

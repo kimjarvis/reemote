@@ -1,0 +1,8 @@
+kwargs:
+  container_name: web
+  config:
+  - foo.bar=1
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid LXC config entry ''foo.bar=1'': expected lxc.<key>=<value>'

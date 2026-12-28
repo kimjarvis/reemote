@@ -1,0 +1,10 @@
+arg:
+  paths:
+  - a b.py
+  config: /tmp/my config.toml
+  cwd: /srv/my app
+command: cd '/srv/my app' && ruff format --check --diff --config '/tmp/my config.toml'
+  'a b.py'
+exit_status: 1
+output: diff
+fact: diff

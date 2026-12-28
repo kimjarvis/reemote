@@ -1,0 +1,7 @@
+kwargs:
+  installer: pipx
+facts:
+  ruff.RuffVersion: null
+commands:
+- pipx install --force ruff
+reason: ruff is not installed, will install it

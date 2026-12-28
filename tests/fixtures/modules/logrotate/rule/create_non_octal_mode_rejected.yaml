@@ -1,0 +1,12 @@
+kwargs:
+  paths:
+  - /var/log/a.log
+  config_file: /etc/logrotate.d/myapp
+  create:
+  - '999'
+  - root
+  - root
+facts: {}
+exception:
+  name: ValueError
+  message: create mode must be three or four octal digits

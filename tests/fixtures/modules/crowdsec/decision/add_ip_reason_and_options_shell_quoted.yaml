@@ -1,0 +1,10 @@
+kwargs:
+  ip: 192.0.2.1;touch /tmp/x
+  duration: 24h
+  reason: my reason
+  decision_type: captcha
+facts:
+  crowdsec.CrowdSecDecisions doas=False, su=False, sudo=False: []
+commands:
+- cscli decisions add --ip '192.0.2.1;touch /tmp/x' --duration 24h --reason 'my reason' --type captcha
+reason: add decision for ip:192.0.2.1;touch /tmp/x

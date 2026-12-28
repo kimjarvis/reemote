@@ -1,0 +1,5 @@
+arg:
+  service: custom-caddy
+command: systemctl show -p UnitFileState --value custom-caddy.service
+output: enabled
+fact: true

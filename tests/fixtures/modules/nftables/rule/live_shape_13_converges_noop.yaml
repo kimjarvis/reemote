@@ -1,0 +1,23 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: 'limit rate 5/minute burst 10 packets log prefix "reemote-lab: " counter drop'
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - limit:
+        rate: 5
+        burst: 10
+        per: minute
+    - log:
+        prefix: 'reemote-lab: '
+    - counter:
+        packets: 3
+        bytes: 120
+    - drop: null
+    handle: 11
+commands: []
+reason: rule already present

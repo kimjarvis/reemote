@@ -1,0 +1,11 @@
+facts:
+  server.InitSystem: openrc
+  openrc.OpenrcServices runlevel=default:
+    fluent-bit: started
+  openrc.OpenrcEnabled runlevel=default: {}
+kwargs:
+  enabled: true
+  running: null
+commands:
+- rc-update add fluent-bit default
+reason: fluent-bit enable state will be True

@@ -1,0 +1,10 @@
+facts:
+  server.InitSystem: openrc
+  openrc.OpenrcServices runlevel=default:
+    fluent-bit: stopped
+  openrc.OpenrcEnabled runlevel=default: {}
+kwargs:
+  enabled: false
+  running: null
+commands: []
+reason: service fluent-bit already has the requested state

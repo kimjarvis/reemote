@@ -1,0 +1,5 @@
+kwargs: {}
+facts:
+  pam_u2f.PamU2fInstalled: true
+commands: []
+reason: pam_u2f module is already installed

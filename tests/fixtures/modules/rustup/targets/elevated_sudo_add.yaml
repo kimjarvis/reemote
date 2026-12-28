@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _sudo: true
+  targets:
+  - wasm32-unknown-unknown
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=None: []
+commands:
+- sudo rustup target add wasm32-unknown-unknown
+reason: target wasm32-unknown-unknown missing, will add

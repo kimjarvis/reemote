@@ -1,0 +1,82 @@
+[
+  {
+    "vmid": 111,
+    "template": 1001,
+    "name": "alma10",
+    "mac": "BC:24:11:00:01:11",
+    "image": "AlmaLinux-10-GenericCloud-latest.x86_64_v2.qcow2",
+    "family": "RedHat"
+  },
+  {
+    "vmid": 112,
+    "template": 1002,
+    "name": "centos9",
+    "mac": "BC:24:11:00:01:12",
+    "image": "CentOS-Stream-GenericCloud-9-latest.x86_64.qcow2",
+    "family": "RedHat"
+  },
+  {
+    "vmid": 113,
+    "template": 1003,
+    "name": "ubuntu26",
+    "mac": "BC:24:11:00:01:13",
+    "image": "ubuntu-26.04-server-cloudimg-amd64.img",
+    "family": "Ubuntu"
+  },
+  {
+    "vmid": 114,
+    "template": 1004,
+    "name": "ubuntu24",
+    "mac": "BC:24:11:00:01:14",
+    "image": "noble-server-cloudimg-amd64.img",
+    "family": "Ubuntu"
+  },
+  {
+    "vmid": 115,
+    "template": 1005,
+    "name": "ubuntu22",
+    "mac": "BC:24:11:00:01:15",
+    "image": "jammy-server-cloudimg-amd64.img",
+    "family": "Ubuntu"
+  },
+  {
+    "vmid": 116,
+    "template": 1006,
+    "name": "alpine325",
+    "mac": "BC:24:11:00:01:16",
+    "image": "alpine-3.25.0-x86_64-cloudinit-r0.qcow2",
+    "family": "Alpine"
+  },
+  {
+    "vmid": 117,
+    "template": 1007,
+    "name": "alpine322",
+    "mac": "BC:24:11:00:01:17",
+    "image": "alpine-3.22.8-x86_64-bios-cloudinit-r0.qcow2",
+    "family": "Alpine"
+  },
+  {
+    "vmid": 119,
+    "template": 1006,
+    "name": "dev-alpine325",
+    "mac": "BC:24:11:00:01:19",
+    "image": "alpine-3.25.0-x86_64-cloudinit-r0.qcow2",
+    "family": "Alpine"
+  },
+  {
+    "vmid": 120,
+    "template": 1003,
+    "name": "dev-ubuntu26",
+    "mac": "BC:24:11:00:01:20",
+    "image": "ubuntu-26.04-server-cloudimg-amd64.img",
+    "family": "Ubuntu"
+  },
+  {
+    "vmid": 121,
+    "template": 1001,
+    "name": "dev-alma10",
+    "mac": "BC:24:11:00:01:21",
+    "image": "AlmaLinux-10-GenericCloud-latest.x86_64_v2.qcow2",
+    "family": "RedHat"
+  }
+]

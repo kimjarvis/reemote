@@ -1,0 +1,8 @@
+kwargs:
+  bin_dir: /usr/local/bin
+facts:
+  ruff.RuffVersion: 0.8.2
+  ruff.RuffPath: /root/.local/bin/ruff
+commands:
+- uv tool install --force ruff
+reason: ruff is not installed in /usr/local/bin, will reinstall it

@@ -1,0 +1,7 @@
+kwargs:
+  container_name: web
+  command: id && cat /etc/os-release | head -1
+facts: {}
+commands:
+- lxc-attach -n web -- id && cat /etc/os-release | head -1
+reason: will run 'id && cat /etc/os-release | head -1' inside web

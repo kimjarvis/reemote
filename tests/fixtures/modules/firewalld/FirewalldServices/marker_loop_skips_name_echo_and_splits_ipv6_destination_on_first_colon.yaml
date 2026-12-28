@@ -1,0 +1,51 @@
+command: 'sh -c ''names=$(firewall-cmd --permanent --get-services) || { err=$(firewall-cmd
+  --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr
+  "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not
+  running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be
+  root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s";
+  firewall-cmd --permanent --info-service "$s" || true; f=/etc/firewalld/services/"$s.xml";
+  [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed
+  -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"'' "$f"); echo "  short: $v"; v=$(sed
+  -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"'' "$f"); echo "  description:
+  $v"; fi; done'' || sudo -n sh -c ''names=$(firewall-cmd --permanent --get-services)
+  || { err=$(firewall-cmd --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf
+  "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*)
+  exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must
+  be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s";
+  firewall-cmd --permanent --info-service "$s" || true; f=/etc/firewalld/services/"$s.xml";
+  [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed
+  -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"'' "$f"); echo "  short: $v"; v=$(sed
+  -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"'' "$f"); echo "  description:
+  $v"; fi; done'''
+output: "service: http\nhttp\n  ports: 80/tcp\n  source-ports:\n  modules:\n  destination:\n\
+  \  short: WWW (HTTP)\n  description: HTTP is the protocol used to serve Web pages.\n\
+  service: my-app\nmy-app\n  ports: 8080/tcp 8443/tcp\n  source-ports: 5000/udp\n\
+  \  protocols: gre\n  modules: nf_conntrack_ftp\n  destination: ipv4:192.168.1.0/24\
+  \ ipv6:::1\n  short: My App\n  description:\n"
+fact:
+  http:
+    short: WWW (HTTP)
+    description: HTTP is the protocol used to serve Web pages.
+    ports:
+    - 80/tcp
+    source_ports: []
+    protocols: []
+    modules: []
+    destination: {}
+  my-app:
+    short: My App
+    description: ''
+    ports:
+    - 8080/tcp
+    - 8443/tcp
+    source_ports:
+    - 5000/udp
+    protocols:
+    - gre
+    modules:
+    - nf_conntrack_ftp
+    destination:
+      ipv4: 192.168.1.0/24
+      ipv6: ::1

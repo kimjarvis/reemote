@@ -158,7 +158,7 @@ async def test_redhat_install_adds_epel_marker_and_enables_crb():
     assert host.remote_files[EPEL_STATE_PATH] == EPEL_STATE_CONTENT.encode()
     assert EPEL_STATE_PATH in host.existing_files
     barriers = barriers_of(report)
-    assert [barrier.fact_cls for barrier in barriers] == [dnf.DnfPackages]
+    assert [barrier.fact_cls for barrier in barriers] == [dnf.DnfRepositories]
     assert request_names(report, "host1") == [
         "Install EPEL repository",
         "Record the provisioning-installed EPEL repository",
@@ -188,6 +188,14 @@ async def test_redhat_install_recognises_altarch_epel_prefix():
         inventory[0],
         packages={"epel-release-almalinux-altarch": ["10.0"]},
     )
+    host.repositories = [
+        {
+            "repoid": "epel",
+            "name": "EPEL",
+            "options": {"enabled": "1"},
+            "filename": "/etc/yum.repos.d/epel.repo",
+        }
+    ]
 
     report, _hosts = await run_waves(
         inventory,
@@ -377,7 +385,7 @@ async def test_dry_preview_stops_at_redhat_fact_barrier():
     assert all(record.planned is None for record in report.records)
     assert report.records
     assert all(record.unknown for record in report.records)
-    assert report.records[0].barrier.fact_cls is dnf.DnfPackages
+    assert report.records[0].barrier.fact_cls is dnf.DnfRepositories
 
 
 def test_family_guard_returns_before_first_yield():

@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
-from reemote.modules import apk, apt, dnf, files
+from reemote.modules import apk, apt, dnf, files, openrc, systemd
 from reemote.provision.server import ServerProvisionVars
 from reemote.provision.server import provision as provision_wave
 from reemote.stages import ActionRequest, FactRequest
@@ -35,6 +35,7 @@ LSB_PACKAGE_CANDIDATES = provision_module.LSB_PACKAGE_CANDIDATES
 LSB_DEFAULT_PACKAGE = provision_module.LSB_DEFAULT_PACKAGE
 EPEL_PACKAGES = provision_module.EPEL_PACKAGES
 ALPINE_SERVER_PACKAGES = provision_module.ALPINE_SERVER_PACKAGES
+ALPINE_LOOP_PACKAGES = provision_module.ALPINE_LOOP_PACKAGES
 KMOD_PACKAGES = provision_module.KMOD_PACKAGES
 UBUNTU_WEB_PACKAGES = provision_module.UBUNTU_WEB_PACKAGES
 REDHAT_WEB_PACKAGES = provision_module.REDHAT_WEB_PACKAGES
@@ -164,7 +165,8 @@ def expected_installed(family: str) -> set[str]:
             *REDHAT_WEB_PACKAGES,
         }
     return (
-        set(ALPINE_SERVER_PACKAGES)
+        set(ALPINE_LOOP_PACKAGES)
+        | set(ALPINE_SERVER_PACKAGES)
         | set(KMOD_PACKAGES)
         | set(ALPINE_WEB_PACKAGES)
     )
@@ -181,6 +183,7 @@ def expected_install_request_names(family: str) -> list[str]:
             "Install lsb-release, locales and curl",
             "Install kmod",
             "Install nginx",
+            "Start and enable nginx",
         ]
     elif family == "RedHat":
         names += [
@@ -189,13 +192,16 @@ def expected_install_request_names(family: str) -> list[str]:
             "Install kmod",
             "Seed /etc/locale.gen",
             "Install httpd",
+            "Start and enable httpd",
         ]
     else:
         names += [
+            "Install losetup",
             "Install lsb-release-minimal, musl-locales and curl",
             "Install kmod",
             "Seed /etc/locale.gen",
             "Install nginx, nginx-openrc and curl",
+            "Start and enable nginx",
         ]
     return names
 
@@ -253,6 +259,7 @@ def test_constants_match_the_module_example():
     assert LSB_DEFAULT_PACKAGE == "lsb_release"
     assert EPEL_PACKAGES == ("epel-release",)
     assert ALPINE_SERVER_PACKAGES == ("lsb-release-minimal", "musl-locales", "curl")
+    assert ALPINE_LOOP_PACKAGES == ("losetup",)
     assert KMOD_PACKAGES == ("kmod",)
     assert provision_module.ALPINE_LOCALE_GEN == "fr_FR UTF-8\n"
     assert provision_module.REDHAT_LOCALE_GEN == "fr_FR.UTF-8 UTF-8\n"
@@ -287,6 +294,7 @@ def test_constants_match_the_module_example():
         "httpd",
     )
     assert FAMILY_PACKAGES["Alpine"] == (
+        "losetup",
         "lsb-release-minimal",
         "musl-locales",
         "curl",
@@ -440,10 +448,32 @@ async def test_fresh_install_packages_files_and_records_marker_delta(family):
         ]
     else:
         assert [request.kwargs["packages"] for request in package_requests] == [
+            ALPINE_LOOP_PACKAGES,
             ALPINE_SERVER_PACKAGES,
             KMOD_PACKAGES,
             ALPINE_WEB_PACKAGES,
         ]
+
+
+    service_requests = [
+        request for request in requests if request.func in (systemd.service, openrc.service)
+    ]
+    assert len(service_requests) == 1
+    service_request = service_requests[0]
+    assert service_request.kwargs["running"] is True
+    assert service_request.kwargs["enabled"] is True
+    if family == "Alpine":
+        assert service_request.func is openrc.service
+        assert service_request.kwargs["service"] == "nginx"
+        assert host.openrc_service_states["default"]["nginx"] == "started"
+        assert "nginx" in host.openrc_runlevels["default"]
+    else:
+        assert service_request.func is systemd.service
+        name = "nginx" if family == "Ubuntu" else "httpd"
+        unit = f"{name}.service"
+        assert service_request.kwargs["service"] == name
+        assert host.services[unit] == "active"
+        assert unit in host.enabled_services
 
     barriers = barrier_records(report)
     expected_facts = [
@@ -459,7 +489,7 @@ async def test_fresh_install_packages_files_and_records_marker_delta(family):
         (files.File, (BACKING_IMAGE,), "Read the mount backing image"),
         (files.File, (DEVICE_LINK,), "Read the mount device link"),
     ]
-    assert len(barriers) == len(expected_facts) + (2 if family == "RedHat" else 1)
+    assert len(barriers) == len(expected_facts) + (3 if family == "RedHat" else 1)
     for record, (fact_cls, args, name) in zip(barriers, expected_facts):
         assert isinstance(record.barrier, FactRequest)
         assert record.barrier.fact_cls is fact_cls
@@ -471,6 +501,10 @@ async def test_fresh_install_packages_files_and_records_marker_delta(family):
     assert loop_record.barrier.kwargs["command"] == provision_module.loop_command(family)
     assert loop_record.barrier.name == "Provision the loop-backed mount storage"
     if family == "RedHat":
+        epel_repo_record = barriers[-2]
+        assert isinstance(epel_repo_record.barrier, FactRequest)
+        assert epel_repo_record.barrier.fact_cls is dnf.DnfRepositories
+        assert epel_repo_record.barrier.name == "Read configured DNF repositories"
         probe_record = barriers[-1]
         assert isinstance(probe_record.barrier, ActionRequest)
         assert_shell_barrier_elevated_by(probe_record.barrier, "sudo")
@@ -592,6 +626,25 @@ async def test_install_delta_excludes_preexisting_packages_and_paths():
         expected_lines
     ).encode()
     assert request_names(report, "host1") == expected_install_request_names("Ubuntu")
+
+
+async def test_alpine_preexisting_losetup_is_not_recorded_but_still_installed():
+    inventory = make_inventory("Alpine")
+    host = make_host(
+        inventory[0],
+        apk_packages={"losetup": ["2.42"]},
+        shell_results=install_shell_results("Alpine"),
+    )
+
+    await run_waves(
+        inventory,
+        provision_wave(provision_vars(inventory, True)),
+        host_factory=lambda entry: host,
+    )
+
+    marker = host.remote_files[MARKER_PATH].decode()
+    assert "package:losetup\n" not in marker
+    assert "package:curl\n" in marker
 
 
 async def test_redhat_epel_virtual_provider_satisfies_preexisting_record():
@@ -1024,6 +1077,7 @@ async def test_dry_preview_resolves_install_facts_and_assumes_loop_action():
         "Install lsb-release, locales and curl",
         "Install kmod",
         "Install nginx",
+        "Start and enable nginx",
     ]
     assert [plan.request.func for plan in planned] == [
         files.install,
@@ -1032,11 +1086,13 @@ async def test_dry_preview_resolves_install_facts_and_assumes_loop_action():
         apt.packages,
         apt.packages,
         apt.packages,
+        systemd.service,
     ]
     assert [record.estimated for record in host_records(report) if record.planned] == [
         False,
         False,
         False,
+        True,
         True,
         True,
         True,

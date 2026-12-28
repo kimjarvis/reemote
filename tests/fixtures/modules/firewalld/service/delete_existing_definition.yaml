@@ -1,0 +1,18 @@
+kwargs:
+  service: my-app
+  present: false
+  ports:
+  - 9999/tcp
+facts:
+  firewalld._FirewalldServiceDefinition service=my-app:
+    short: ''
+    description: ''
+    ports:
+    - 8080/tcp
+    source_ports: []
+    protocols: []
+    modules: []
+    destination: {}
+commands:
+- firewall-cmd --permanent --delete-service=my-app
+reason: service my-app will be deleted

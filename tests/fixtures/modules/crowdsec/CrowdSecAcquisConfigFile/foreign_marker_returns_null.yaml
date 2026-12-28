@@ -1,0 +1,5 @@
+command: sh -c 'test -e /etc/crowdsec/acquis.yaml && { printf '"'"'#reemote-crowdsec-acquis-config\n'"'"'; cat -- /etc/crowdsec/acquis.yaml; }'
+output: '# other
+
+  content'
+fact: null

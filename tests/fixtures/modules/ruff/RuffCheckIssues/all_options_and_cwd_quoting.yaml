@@ -1,0 +1,15 @@
+arg:
+  paths:
+  - src
+  - /tmp/a b;c
+  select:
+  - E
+  - F
+  ignore:
+  - E501
+  config: /tmp/ruff config.toml
+  cwd: /srv/my app
+command: cd '/srv/my app' && ruff check --output-format json --select E,F --ignore
+  E501 --config '/tmp/ruff config.toml' src '/tmp/a b;c'
+output: '[]'
+fact: []

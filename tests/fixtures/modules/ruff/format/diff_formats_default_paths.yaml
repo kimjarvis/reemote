@@ -1,0 +1,7 @@
+facts:
+  ruff.RuffFormatDiff config=None, cwd=None, paths=('.',): '--- a.py
+
+    +++ a.py'
+commands:
+- ruff format .
+reason: ruff formatting differs, will format the selected paths

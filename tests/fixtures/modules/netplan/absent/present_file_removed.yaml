@@ -1,0 +1,15 @@
+kwargs:
+  path: /etc/netplan/50-cloud-init.yaml
+facts:
+  netplan.NetplanFile path=/etc/netplan/50-cloud-init.yaml: |
+    network:
+      version: 2
+      renderer: networkd
+      ethernets:
+        eth0:
+          dhcp4: false
+          addresses:
+          - 10.20.0.15/24
+commands:
+- rm -f /etc/netplan/50-cloud-init.yaml
+reason: netplan config /etc/netplan/50-cloud-init.yaml present, will remove

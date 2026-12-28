@@ -1,0 +1,3 @@
+command: cscli bouncers list -o json
+output: 'null'
+fact: {}

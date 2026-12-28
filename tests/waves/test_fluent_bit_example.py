@@ -71,8 +71,11 @@ async def test_main_accepts_the_drop_in_parameters(
 
     assert calls and calls[0][0] == inventory
     deploy = calls[0][1]
-    item = next(deploy(Host(name="web1", family="RedHat")))
+    deploy_gen = deploy(Host(name="web1", family="RedHat"))
+    item = next(deploy_gen)
     if expected_present:
+        assert item.fact_cls is dnf.DnfRepositories
+        item = deploy_gen.send([])
         assert item.func is dnf.packages
         assert item.name == "Install EPEL repository"
         assert item.kwargs.get("present", True) is True
@@ -115,7 +118,9 @@ async def test_provision_helpers_call_the_new_wave(monkeypatch):
 
     assert calls[0][0] == inventory and callable(calls[0][1])
     assert calls[1][0] == inventory and callable(calls[1][1])
-    install_item = next(calls[0][1](Host(name="web1", family="RedHat")))
+    install_gen = calls[0][1](Host(name="web1", family="RedHat"))
+    assert next(install_gen).fact_cls is dnf.DnfRepositories
+    install_item = install_gen.send([])
     remove_item = next(calls[1][1](Host(name="web1", family="RedHat")))
     assert install_item.func is dnf.packages
     assert install_item.kwargs.get("present", True) is True

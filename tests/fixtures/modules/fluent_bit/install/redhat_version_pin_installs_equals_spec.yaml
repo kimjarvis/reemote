@@ -1,0 +1,10 @@
+facts:
+  server.LinuxDistribution:
+    name: RedHat
+    family: RedHat
+  dnf.DnfPackages: []
+kwargs:
+  version: 4.2.0-1.el9
+commands:
+- dnf install -y fluent-bit=4.2.0-1.el9
+reason: fluent-bit 4.2.0-1.el9 is not installed, will install

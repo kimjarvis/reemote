@@ -1,0 +1,45 @@
+kwargs:
+  zone: drop
+  source: ipset:badguys
+facts:
+  firewalld.FirewalldZones permanent=True:
+    drop:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+  firewalld.FirewalldZones permanent=False:
+    drop:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands:
+- firewall-cmd --permanent --zone=drop --add-source=ipset:badguys
+- firewall-cmd --zone=drop --add-source=ipset:badguys
+reason: source ipset:badguys will be added to zone drop (permanent); source ipset:badguys
+  will be added to zone drop (runtime)

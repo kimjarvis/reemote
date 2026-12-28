@@ -1,0 +1,9 @@
+arg:
+  service: sshd
+  pam_dir: /custom/pam.d/
+command: sh -c 'test -e /custom/pam.d/sshd && { printf "#reemote-pam-u2f-file\n"; cat -- /custom/pam.d/sshd || printf "#reemote-pam-u2f-unreadable\n";
+  } || true'
+output: |
+  #reemote-pam-u2f-file
+  auth requisite /lib/security/pam_u2f.so
+fact: true

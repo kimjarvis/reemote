@@ -1,0 +1,5 @@
+arg: /etc/netplan/60-eth0.yaml
+command: sh -c 'test -e /etc/netplan/60-eth0.yaml && { printf "#reemote-netplan-file\n"; cat -- /etc/netplan/60-eth0.yaml || printf "#reemote-netplan-file-unreadable\n"; } || true'
+output: |
+  some banner text
+fact: null

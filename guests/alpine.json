@@ -1,0 +1,10 @@
+[
+  {
+    "vmid": 119,
+    "template": 1006,
+    "name": "dev-alpine325",
+    "mac": "BC:24:11:00:01:19",
+    "image": "alpine-3.25.0-x86_64-cloudinit-r0.qcow2",
+    "family": "Alpine"
+  }
+]

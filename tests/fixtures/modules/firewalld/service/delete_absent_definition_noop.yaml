@@ -1,0 +1,7 @@
+kwargs:
+  service: my-app
+  present: false
+facts:
+  firewalld._FirewalldServiceDefinition service=my-app: null
+commands: []
+reason: service my-app does not exist

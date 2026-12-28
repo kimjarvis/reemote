@@ -1,0 +1,5 @@
+arg:
+- web
+command: lxc-info -n web
+output: []
+fact: null

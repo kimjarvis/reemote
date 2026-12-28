@@ -1,0 +1,19 @@
+arg:
+  project_directory: /srv/my app
+  files:
+  - compose.yaml
+  - prod override.yml
+  - /opt/absolute.yml
+  project_name: my-app
+  compose_command: docker compose --ansi never
+command: docker compose --ansi never --project-directory '/srv/my app' --project-name my-app -f '/srv/my app/compose.yaml' -f '/srv/my app/prod override.yml' -f /opt/absolute.yml ps --all --format json
+output: '[{"Name": "app-web-1", "Service": "web", "State": "running", "Health": "healthy"}, {"Name": "app-db-1", "Service": "db", "State": "running", "Health": "starting"}]'
+fact:
+- Name: app-web-1
+  Service: web
+  State: running
+  Health: healthy
+- Name: app-db-1
+  Service: db
+  State: running
+  Health: starting

@@ -1,0 +1,10 @@
+kwargs:
+  ip: 192.0.2.1
+  present: false
+facts:
+  crowdsec.CrowdSecDecisions doas=False, su=False, sudo=False:
+  - value: 192.0.2.1
+    scope: Ip
+    type: captcha
+commands: []
+reason: decision for ip:192.0.2.1 already absent

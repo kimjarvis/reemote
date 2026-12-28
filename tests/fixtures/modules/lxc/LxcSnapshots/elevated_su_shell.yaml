@@ -1,0 +1,7 @@
+arg:
+  container_name: web
+  su: true
+command: su -c 'lxc-snapshot -n web -L'
+output: snap0 (/var/lib/lxc/web/snaps) 2026:12:05 16:22:11
+fact:
+- snap0

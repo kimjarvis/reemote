@@ -1,0 +1,8 @@
+kwargs:
+  targets:
+  - wasm32-unknown-unknown
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=None:
+  - wasm32-unknown-unknown
+commands: []
+reason: all targets already installed

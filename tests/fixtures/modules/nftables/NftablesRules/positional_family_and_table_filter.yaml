@@ -1,0 +1,13 @@
+command: nft -j list ruleset || sudo -n nft -j list ruleset
+arg:
+- ip
+- nat
+output: |-
+  {"nftables": [{"rule": {"family": "inet", "table": "filter", "chain": "input", "comment": "reemote:ssh", "expr": [{"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}}, "right": 22}}, {"accept": null}], "handle": 5}}, {"rule": {"family": "inet", "table": "filter", "chain": "output", "expr": [{"accept": null}], "handle": 6}}, {"rule": {"family": "ip6", "table": "filter", "chain": "input", "expr": [{"drop": null}], "handle": 21}}, {"rule": {"family": "ip", "table": "nat", "chain": "postrouting", "expr": [{"masquerade": null}], "handle": 13}}]}
+fact:
+- family: ip
+  table: nat
+  chain: postrouting
+  expr:
+  - masquerade: null
+  handle: 13

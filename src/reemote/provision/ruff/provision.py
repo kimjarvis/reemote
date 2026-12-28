@@ -15,9 +15,12 @@ shell action. ``run_waves`` applies each request before pulling the next, so
 the package steps land before the follow-up shell steps.
 
 Deprovisioning mirrors the install: Ruff is removed first while uv and the
-PATH symlink still resolve, then the symlink and uv user data are cleaned up,
-and finally each family's uv carrier is reversed. Every shell step is guarded
-so deprovisioning an already clean host is a no-op.
+PATH symlink still resolve, then the symlink is cleaned up. The family carrier
+is reversed only when the install-time marker proves this wave installed it,
+and the uv user data is reversed only when that marker exists and no
+standalone uv (``~/.local/bin/uv`` or ``~/.cargo/bin/uv``) survives, so a uv
+installed before provisioning or by a sibling wave is preserved. Every shell
+step is guarded so deprovisioning an already clean host is a no-op.
 
 Target families are ``Ubuntu``, ``RedHat`` and ``Alpine``. A host outside those
 families returns before its first yield and is never contacted.
@@ -31,9 +34,10 @@ from pydantic import BaseModel, ConfigDict
 from reemote.actions import Result, Shell
 from reemote.core import op
 from reemote.hosts import CommandError, Host
-from reemote.modules import apk, dnf, ruff, snap, systemd
+from reemote.modules import apk, dnf, files, ruff, server, snap, systemd
 from reemote.rolevars import VarsSet
-from reemote.stages import Deploy, StageItem, act
+from reemote.stages import Deploy, StageItem, act, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
@@ -57,6 +61,13 @@ SNAPD_PACKAGES = ("snapd",)
 
 #: The RedHat snapd bring-up packages reversed by teardown in one request.
 REDHAT_SNAPD_REMOVAL_PACKAGES = SNAPD_PACKAGES + EPEL_PACKAGES
+
+#: Host-side record left when provisioning installed the uv carrier itself.
+#: Teardown reverses the carrier and its user data only when this marker
+#: exists, so a uv installed before provisioning (or by a sibling wave) is
+#: preserved.
+UV_CARRIER_STATE_PATH = "/var/lib/reemote-ruff-uv-carrier"
+UV_CARRIER_STATE_CONTENT = "uv was installed by provision_ruff\n"
 
 #: Where the snapd RPM puts its snaps' application binaries -- outside sudo's
 #: ``secure_path`` on Enterprise Linux, which is why the ``uv`` wrapper exists.
@@ -91,13 +102,15 @@ PATH_LINK_CLEANUP_COMMANDS = {
 }
 
 # The unprivileged uv user-data teardown after the tool and its PATH link are
-# gone: remove any leftover ruff binary link, the uv tool/cache/config trees the
-# provisioner populated, and the empty ``~/.local/bin`` directory. ``rmdir``
-# leaves a non-empty bin directory alone and ``|| true`` keeps an absent one at
-# exit 0.
+# gone: remove any leftover ruff binary link and, only when no standalone uv
+# binary survives (the sibling ``uv.provision`` wave installs one under
+# ``~/.local/bin`` or ``~/.cargo/bin``), the uv tool/cache/config trees this
+# wave's carrier populated. ``rmdir`` leaves a non-empty bin directory alone
+# and ``|| true`` keeps an absent one at exit 0.
 UV_DATA_CLEANUP_COMMAND = (
     'rm -f "$HOME/.local/bin/ruff"; '
-    'rm -rf "$HOME/.local/share/uv" "$HOME/.cache/uv" "$HOME/.config/uv"; '
+    'if [ ! -x "$HOME/.local/bin/uv" ] && [ ! -x "$HOME/.cargo/bin/uv" ]; then '
+    'rm -rf "$HOME/.local/share/uv" "$HOME/.cache/uv" "$HOME/.config/uv"; fi; '
     'rmdir "$HOME/.local/bin" 2>/dev/null || true'
 )
 
@@ -161,47 +174,66 @@ def provision(v: VarsSet[RuffProvisionVars]) -> Deploy:
 
         hv = v.for_host(host)
         if hv.present:
-            if family == "RedHat":
+            uv_path = yield fact(
+                server.Which,
+                "uv",
+                name="Check whether uv is already installed",
+            )
+            if not uv_path:
+                if family == "RedHat":
+                    repos = yield fact(
+                        dnf.DnfRepositories,
+                        name="Read configured DNF repositories",
+                    )
+                    if not epel_repo_configured(repos):
+                        yield op(
+                            dnf.packages,
+                            name="Install EPEL repository",
+                            packages=EPEL_PACKAGES,
+                            sudo=True,
+                        )
+                    yield op(
+                        dnf.packages,
+                        name="Install snapd",
+                        packages=SNAPD_PACKAGES,
+                        sudo=True,
+                    )
+                    result = yield act(
+                        Shell,
+                        command=SNAP_SETUP_COMMAND,
+                        name="Enable snapd and expose the uv snap",
+                        sudo=True,
+                    )
+                    _check(host, SNAP_SETUP_COMMAND, result)
+                    yield op(
+                        snap.package,
+                        name="Install uv",
+                        packages=UV_SNAPS,
+                        classic=True,
+                        sudo=True,
+                    )
+                elif family == "Ubuntu":
+                    yield op(
+                        snap.package,
+                        name="Install uv",
+                        packages=UV_SNAPS,
+                        classic=True,
+                        sudo=True,
+                    )
+                else:
+                    yield op(
+                        apk.packages,
+                        name="Install uv",
+                        packages=UV_PACKAGES,
+                        doas=True,
+                    )
                 yield op(
-                    dnf.packages,
-                    name="Install EPEL repository",
-                    packages=EPEL_PACKAGES,
-                    sudo=True,
-                )
-                yield op(
-                    dnf.packages,
-                    name="Install snapd",
-                    packages=SNAPD_PACKAGES,
-                    sudo=True,
-                )
-                result = yield act(
-                    Shell,
-                    command=SNAP_SETUP_COMMAND,
-                    name="Enable snapd and expose the uv snap",
-                    sudo=True,
-                )
-                _check(host, SNAP_SETUP_COMMAND, result)
-                yield op(
-                    snap.package,
-                    name="Install uv",
-                    packages=UV_SNAPS,
-                    classic=True,
-                    sudo=True,
-                )
-            elif family == "Ubuntu":
-                yield op(
-                    snap.package,
-                    name="Install uv",
-                    packages=UV_SNAPS,
-                    classic=True,
-                    sudo=True,
-                )
-            else:
-                yield op(
-                    apk.packages,
-                    name="Install uv",
-                    packages=UV_PACKAGES,
-                    doas=True,
+                    files.install,
+                    name="Record the provisioning-installed uv carrier",
+                    content=UV_CARRIER_STATE_CONTENT,
+                    dest=UV_CARRIER_STATE_PATH,
+                    mode="0644",
+                    **({"doas": True} if family == "Alpine" else {"sudo": True}),
                 )
             yield op(
                 ruff.installed,
@@ -218,6 +250,11 @@ def provision(v: VarsSet[RuffProvisionVars]) -> Deploy:
             _check(host, link_command, result)
             return
 
+        carrier = yield fact(
+            files.File,
+            UV_CARRIER_STATE_PATH,
+            name="Read the uv carrier provisioning marker",
+        )
         yield op(
             ruff.installed,
             name="Remove ruff",
@@ -231,6 +268,8 @@ def provision(v: VarsSet[RuffProvisionVars]) -> Deploy:
             name="Remove the provisioner's ruff PATH symlink",
         )
         _check(host, unlink_command, result)
+        if not isinstance(carrier, dict):
+            return
         result = yield act(
             Shell,
             command=UV_DATA_CLEANUP_COMMAND,
@@ -291,6 +330,13 @@ def provision(v: VarsSet[RuffProvisionVars]) -> Deploy:
                 present=False,
                 doas=True,
             )
+        yield op(
+            files.file,
+            name="Remove the uv carrier provisioning marker",
+            path=UV_CARRIER_STATE_PATH,
+            present=False,
+            **({"doas": True} if family == "Alpine" else {"sudo": True}),
+        )
 
     return deploy
 

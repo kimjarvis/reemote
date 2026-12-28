@@ -1,0 +1,3 @@
+command: incus network list --format json
+output: 'null'
+fact: {}

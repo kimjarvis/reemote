@@ -1,0 +1,14 @@
+elevated: true
+kwargs:
+  _sudo: true
+facts:
+  server.LinuxDistribution:
+    name: Ubuntu
+    family: Debian
+    major: 1
+    minor: 0
+    release_meta: {}
+  apt.AptPackages: []
+commands:
+- sudo DEBIAN_FRONTEND=noninteractive apt-get -y install caddy
+reason: caddy package absent, will install

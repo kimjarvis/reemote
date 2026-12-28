@@ -1,0 +1,13 @@
+arg:
+- /etc/caddy/Caddyfile
+command: caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+exit_status: 0
+stderr: |+
+  Warning: deprecated directive
+  adapting config using caddyfile
+
+fact:
+  valid: true
+  warnings:
+  - 'Warning: deprecated directive'
+  errors: []

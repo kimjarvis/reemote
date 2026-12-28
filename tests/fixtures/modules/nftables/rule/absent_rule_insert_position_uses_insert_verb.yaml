@@ -1,0 +1,11 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: ip saddr 192.0.2.1 drop
+  position: insert
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter: []
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'insert rule inet filter input ip saddr 192.0.2.1 drop'"'"' | nft -f
+  -'
+reason: rule absent or changed, will reconcile

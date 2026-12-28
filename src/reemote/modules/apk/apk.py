@@ -590,6 +590,96 @@ class ApkHeldPackages:
         return cls.parse(stdout.splitlines())
 
 
+class _ApkProvide(TypedDict):
+    capability: str
+    name: str
+    version: str
+
+
+class _ApkProvides:
+    """Virtual capabilities provided by installed Alpine packages.
+
+    **Commands:**
+
+    ```bash
+    printf '#reemote-apk-provides\n'; awk -v RS='' -v FS='\n' ... /lib/apk/db/installed
+    ```
+
+    Returns ``_ApkProvide`` rows (``capability``, provider ``name`` and the
+    ``=``-pinned provide ``version`` or ``""`` for unversioned provides).
+    Internal companion to ``ApkInstalledPackages`` for ``apk.packages``:
+    ``apk list --installed`` lists real package names only, while APK's ``p:``
+    installed-DB lines declare virtual provides (such as Alpine 3.25's
+    ``procps-ng`` providing ``procps``). A virtual spec stays invisible to the
+    names-only read even though ``apk add`` resolves it, so without this
+    fallback it re-enters ``to_install`` on every run.
+    """
+
+    MARKER = "#reemote-apk-provides"
+    COMMAND = (
+        f"printf '{MARKER}\\n'; "
+        "awk -v RS='' -v FS='\\n' "
+        "'{name=\"\"; ver=\"\"; "
+        "for (i=1;i<=NF;i++) { if ($i ~ /^P:/) name=substr($i,3); "
+        "else if ($i ~ /^V:/) ver=substr($i,3) } "
+        "for (i=1;i<=NF;i++) if ($i ~ /^p:/) "
+        "print name \"\\t\" ver \"\\t\" substr($i,3) }' "
+        "/lib/apk/db/installed"
+    )
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[_ApkProvide]:
+        """Parse marked ``name\\tversion\\tprovides`` rows into provide entries.
+
+        Output without the leading marker line parses to ``[]`` so a canned
+        shell answering a different command never masquerades as provides.
+        """
+        lines = list(output)
+        if not lines or lines[0].strip() != cls.MARKER:
+            return []
+        versions_by_pair: dict[tuple[str, str], set[str]] = {}
+        for line in lines[1:]:
+            parts = line.split("\t", 2)
+            if len(parts) != 3:
+                continue
+            provider = parts[0].strip()
+            if not provider:
+                continue
+            for item in parts[2].split():
+                cap, sep, ver = item.partition("=")
+                if not cap:
+                    continue
+                versions_by_pair.setdefault((cap, provider), set()).add(
+                    ver if sep else ""
+                )
+        return [
+            {"capability": cap, "name": name, "version": version}
+            for cap, name in sorted(versions_by_pair)
+            for version in sorted(versions_by_pair[(cap, name)])
+        ]
+
+    @classmethod
+    async def process(cls, host: Host) -> list[_ApkProvide]:
+        apk_provides = getattr(host, "apk_provides", None)
+        if apk_provides is not None:
+            # SimulatedHost read-only seam (the ``apt_provides`` precedent):
+            # a test seeds the provide rows installed packages declare;
+            # copied and sorted so callers never mutate simulated state.
+            return sorted(
+                (
+                    {
+                        "capability": row["capability"],
+                        "name": row["name"],
+                        "version": row.get("version", ""),
+                    }
+                    for row in apk_provides
+                ),
+                key=lambda row: (row["capability"], row["name"], row["version"]),
+            )
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
 class ApkInstalledPackages:
     """The installed apk packages.
 
@@ -1597,7 +1687,7 @@ async def packages(
         for entry in installed:
             versions_by_name.setdefault(entry["name"], []).append(entry["version"])
 
-        def is_installed(package: str) -> bool:
+        def real_name_hit(package: str) -> bool:
             name, version = _split_version(package)
             versions = versions_by_name.get(name)
             if versions is None:
@@ -1606,6 +1696,57 @@ async def packages(
             # satisfied by any installed version ``fnmatch`` matches (issue #81).
             return version is None or _pin_satisfied_by_any(version, versions)
 
+        # Virtual-provides fallback: ``apk list --installed`` reports real
+        # package names only, while ``apk add`` also satisfies a spec an
+        # installed package declares in ``p:`` provides (Alpine's ``procps``
+        # provided by ``procps-ng``). Only residual misses trigger the read;
+        # an unprovided capability stays unresolved for apk to report.
+        missed = tuple(
+            dict.fromkeys(
+                _split_version(package)[0]
+                for package in requested
+                if not real_name_hit(package)
+            )
+        )
+        wanted = set(missed)
+        providers_by_capability: dict[str, list[_ApkProvide]] = {}
+        if missed:
+            for row in await ctx.facts.get(_ApkProvides):
+                if row["capability"] in wanted:
+                    providers_by_capability.setdefault(row["capability"], []).append(row)
+
+        def is_installed(package: str) -> bool:
+            name, version = _split_version(package)
+            if real_name_hit(package):
+                return True
+            providers = providers_by_capability.get(name, ())
+            if version is None:
+                return bool(providers)
+            # A pinned virtual spec pins the provide's ``=`` version; an
+            # unversioned clause cannot satisfy a version pin.
+            return any(
+                bool(entry["version"])
+                and _pin_satisfied_by(version, entry["version"])
+                for entry in providers
+            )
+
+        def removal_specs(package: str) -> tuple[str, ...]:
+            """The names to hand ``apk del`` for a settled package."""
+            name, version = _split_version(package)
+            if name in versions_by_name:
+                return (package,)
+            return tuple(
+                dict.fromkeys(
+                    entry["name"]
+                    for entry in providers_by_capability.get(name, ())
+                    if not version
+                    or (
+                        entry["version"]
+                        and _pin_satisfied_by(version, entry["version"])
+                    )
+                )
+            )
+
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
             # ``latest``: installed, unpinned packages are upgrade candidates.
@@ -1613,7 +1754,7 @@ async def packages(
                 tuple(
                     pkg
                     for pkg in requested
-                    if _split_version(pkg)[1] is None and is_installed(pkg)
+                    if _split_version(pkg)[1] is None and real_name_hit(pkg)
                 )
                 if latest
                 else ()
@@ -1637,7 +1778,14 @@ async def packages(
             if not to_install and not to_upgrade:
                 reasons.append("all packages present")
         else:
-            to_remove = tuple(pkg for pkg in requested if is_installed(pkg))
+            to_remove = tuple(
+                dict.fromkeys(
+                    spec
+                    for pkg in requested
+                    if is_installed(pkg)
+                    for spec in removal_specs(pkg)
+                )
+            )
             if to_remove:
                 ctx.changed = True
                 reasons.append(f"{len(to_remove)} package(s) to remove")

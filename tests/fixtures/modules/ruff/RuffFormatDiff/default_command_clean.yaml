@@ -1,0 +1,3 @@
+command: ruff format --check --diff .
+output: ''
+fact: ''

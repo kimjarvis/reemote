@@ -1,0 +1,10 @@
+arg:
+  path: /etc/caddy/Caddyfile
+  doas: true
+command: doas -n caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+exit_status: 0
+stderr: ''
+fact:
+  valid: true
+  warnings: []
+  errors: []

@@ -1,0 +1,3 @@
+command: cscli decisions list -o json
+output: '[{"id": 1, "decisions": "oops"}, {"id": 2}]'
+fact: []

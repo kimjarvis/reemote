@@ -1,0 +1,16 @@
+kwargs:
+  present: false
+  paths: []
+  config_file: /etc/logrotate.d/myapp
+  frequency: sometimes
+  rotate: -3
+  compress: false
+  delaycompress: true
+  create:
+  - bad
+facts:
+  logrotate._RuleFile path=/etc/logrotate.d/myapp: |
+    old
+commands:
+- rm -f -- /etc/logrotate.d/myapp
+reason: remove /etc/logrotate.d/myapp

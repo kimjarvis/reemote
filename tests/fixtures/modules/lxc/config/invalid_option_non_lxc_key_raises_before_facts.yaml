@@ -1,0 +1,8 @@
+kwargs:
+  container_name: web
+  options:
+  - net.type=veth
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid LXC config entry ''net.type=veth'': expected lxc.<key>=<value>'

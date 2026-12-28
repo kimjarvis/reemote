@@ -1,0 +1,11 @@
+command: cscli hub list -o json
+output: '{"parsers": [{"name": "sshd-logs", "status": "current"}], "scenarios": [null, {"name": "ssh-bf", "status": "outdated"}, "bad"], "post_overflows":
+  {"wrong": "shape"}}'
+fact:
+  parsers:
+  - name: sshd-logs
+    status: current
+  scenarios:
+  - name: ssh-bf
+    status: outdated
+  post_overflows: []

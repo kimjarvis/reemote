@@ -1,0 +1,6 @@
+elevated: true
+kwargs:
+  _sudo: true
+commands:
+- sudo fail2ban-client reload
+reason: Reloading fail2ban configuration for all jails

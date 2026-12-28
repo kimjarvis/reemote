@@ -65,9 +65,13 @@ REDHAT_PG_STREAM = "16"
 
 #: Control-side listing probed ahead of the install, non-interactively (``-y``,
 #: elevated -- an unprivileged listing can stall on a repo's vendor GPG-import
-#: prompt). An EL10 host without modular metadata exits non-zero with an empty
-#: table, which parses as no streams.
-MODULE_LIST_COMMAND = f"dnf -y module list {REDHAT_PG_MODULE}"
+#: prompt). An EL10 host without modular metadata exits non-zero and prints
+#: ``Error: No matching Modules to list`` on stderr; the ``sh -c`` wrapper
+#: discards stderr and absorbs the non-zero exit so the expected probe never
+#: traces as a failed command, leaving an empty stdout that parses as no streams.
+MODULE_LIST_COMMAND = (
+    f"sh -c 'dnf -y module list {REDHAT_PG_MODULE} 2>/dev/null || true'"
+)
 
 #: The unit / init-script name shared by Debian's wrapper unit, Enterprise
 #: Linux's own server unit and Alpine's init script.

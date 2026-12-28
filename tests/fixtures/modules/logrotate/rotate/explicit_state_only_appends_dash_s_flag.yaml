@@ -1,0 +1,6 @@
+kwargs:
+  state: /var/lib/logrotate/status
+facts: {}
+commands:
+- logrotate -vf -s /var/lib/logrotate/status /etc/logrotate.conf
+reason: force rotation using /etc/logrotate.conf with state /var/lib/logrotate/status

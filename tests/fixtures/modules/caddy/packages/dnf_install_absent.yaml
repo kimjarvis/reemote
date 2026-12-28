@@ -1,0 +1,11 @@
+facts:
+  server.LinuxDistribution:
+    name: AlmaLinux
+    family: RedHat
+    major: 1
+    minor: 0
+    release_meta: {}
+  dnf.DnfPackages: []
+commands:
+- dnf -y install caddy
+reason: caddy package absent, will install

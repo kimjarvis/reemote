@@ -1,0 +1,7 @@
+kwargs:
+  ip: 192.0.2.1
+  reason: ''
+facts: {}
+exception:
+  name: ValueError
+  message: reason must be a non-empty string without NUL

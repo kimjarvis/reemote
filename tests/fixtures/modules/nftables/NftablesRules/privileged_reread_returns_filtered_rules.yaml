@@ -1,0 +1,37 @@
+command: nft -j list ruleset || sudo -n nft -j list ruleset
+arg:
+  family: inet
+  table: filter
+output: ''
+fact:
+- family: inet
+  table: filter
+  chain: input
+  comment: reemote:ssh
+  expr:
+  - match:
+      op: ==
+      left:
+        payload:
+          protocol: tcp
+          field: dport
+      right: 22
+  - accept: null
+  handle: 5
+- family: inet
+  table: filter
+  chain: output
+  expr:
+  - accept: null
+  handle: 6
+exit_status: 1
+stderr: 'sudo: a password is required'
+shell_results:
+  sudo nft -j list ruleset:
+    exit_status: 0
+    stdout: '{"nftables": [{"rule": {"family": "inet", "table": "filter", "chain": "input", "comment":
+      "reemote:ssh", "expr": [{"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field":
+      "dport"}}, "right": 22}}, {"accept": null}], "handle": 5}}, {"rule": {"family": "inet", "table":
+      "filter", "chain": "output", "expr": [{"accept": null}], "handle": 6}}, {"rule": {"family": "ip6",
+      "table": "filter", "chain": "input", "expr": [{"drop": null}], "handle": 21}}]}'
+    stderr: ''

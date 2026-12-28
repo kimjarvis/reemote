@@ -12,27 +12,37 @@ an explicit DNS name.
 """
 
 import argparse
+import asyncio
 import json
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Awaitable, Callable, Generator
 from pathlib import Path
 
 from reemote import (
     ApplyReport,
+    CaddyConfig,
+    CaddyServiceEnabled,
+    CaddyServiceState,
     CommandError,
+    File,
     Host,
     HostConnectionError,
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    caddy,
     format_log,
     format_plan,
+    gather_fact,
+    op,
     run,
     validate_inventory,
 )
 
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 Deploy = Callable[[Host], Generator[OperationRequest]]
+Snapshot = Callable[[list[Host]], Awaitable[None]]
+DEFAULT_CADDYFILE_PATH = "/etc/caddy/Caddyfile"
 
 # The families the ``caddy`` module installs for (apt on Debian/Ubuntu, dnf on
 # RedHat). Alpine is deliberately absent: Caddy ships no Alpine package, so
@@ -84,8 +94,103 @@ def parse_apply_flag(description: str, argv: list[str] | None = None) -> bool:
     return parser.parse_args(argv).apply
 
 
-async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
-    """Preview over SSH, then apply only when explicitly requested."""
+async def snapshot_caddy(
+    hosts: list[Host],
+    original_config: dict[str, tuple[str, str, str, str] | None],
+    original_service: dict[str, tuple[bool, bool]],
+) -> None:
+    """Record each host's Caddyfile content/metadata and service state."""
+    if not hosts:
+        return
+    contents = await gather_fact(hosts, CaddyConfig, DEFAULT_CADDYFILE_PATH)
+    stats = await gather_fact(hosts, File, DEFAULT_CADDYFILE_PATH)
+    for host in hosts:
+        content = contents.get(host.name)
+        if content is None:
+            original_config[host.name] = None
+        else:
+            meta = stats.get(host.name)
+            if isinstance(meta, dict):
+                original_config[host.name] = (
+                    content,
+                    str(meta["mode"]),
+                    str(meta["user"]),
+                    str(meta["group"]),
+                )
+            else:
+                original_config[host.name] = (content, "644", "root", "caddy")
+    states = await gather_fact(hosts, CaddyServiceState)
+    enabled = await gather_fact(hosts, CaddyServiceEnabled)
+    for host in hosts:
+        original_service[host.name] = (
+            states[host.name] == "active",
+            bool(enabled[host.name]),
+        )
+
+
+def restore_caddy(
+    host: Host,
+    original_config: dict[str, tuple[str, str, str, str] | None],
+    original_service: dict[str, tuple[bool, bool]],
+) -> Generator[OperationRequest]:
+    """Yield requests that restore the captured Caddyfile and service state."""
+    if host.name not in original_config:
+        return
+    state = original_config[host.name]
+    original = original_service.get(host.name)
+    running = original[0] if original is not None else False
+    if state is None:
+        yield op(
+            caddy.config,
+            name="Remove the example Caddyfile",
+            path=DEFAULT_CADDYFILE_PATH,
+            present=False,
+            sudo=True,
+            when=is_ubuntu_or_redhat,
+        )
+    else:
+        content, mode, user, group = state
+        yield op(
+            caddy.config,
+            name="Restore the pre-existing Caddyfile",
+            path=DEFAULT_CADDYFILE_PATH,
+            content=content,
+            mode=mode,
+            user=user,
+            group=group,
+            validate=True,
+            reload=running,
+            sudo=True,
+            when=is_ubuntu_or_redhat,
+        )
+    if original is None:
+        return
+    service_running, service_enabled = original
+    yield op(
+        caddy.service,
+        name="Restore caddy.service state",
+        service="caddy.service",
+        running=service_running,
+        enabled=service_enabled,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+
+
+async def execute(
+    deploy: Deploy,
+    *,
+    apply_changes: bool,
+    snapshot: Snapshot | None = None,
+    cleanup: Deploy | None = None,
+) -> ApplyReport | None:
+    """Preview over SSH, then apply only when explicitly requested.
+
+    When ``snapshot`` and ``cleanup`` are supplied, the apply pass snapshots the
+    hosts before changing them and runs the cleanup deploy in ``finally`` so the
+    shared hosts are restored whatever happened in the apply.
+    """
+    hosts: list[Host] = []
     try:
         print("== Ubuntu/RedHat inventory ==")
         print(", ".join(entry["host"] for entry in INVENTORY))
@@ -102,14 +207,35 @@ async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
             print("\nPreview only; pass --apply to change the host.")
             return None
 
-        _plans, report, _hosts = await run(INVENTORY, deploy)
-        print("\n== Applied ==")
-        assert report is not None
-        print(format_log(report, show_commands=True))
-        return report
+        if snapshot is not None:
+            hosts = [Host.from_inventory(entry) for entry in INVENTORY]
+            await snapshot(hosts)
+
+        ok = False
+        try:
+            _plans, report, _hosts = await run(INVENTORY, deploy)
+            print("\n== Applied ==")
+            assert report is not None
+            print(format_log(report, show_commands=True))
+            ok = True
+            return report
+        finally:
+            if cleanup is not None:
+                print("\n== Restoring Caddy state ==")
+                try:
+                    _plans, cleanup_report, _hosts = await run(INVENTORY, cleanup)
+                    assert cleanup_report is not None
+                    print(format_log(cleanup_report, show_commands=True))
+                except Exception as exc:
+                    print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
+                    if ok:
+                        raise SystemExit(1) from exc
     except (OSError, json.JSONDecodeError, InventoryError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        if hosts:
+            await asyncio.gather(*(host.aclose() for host in hosts))

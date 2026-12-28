@@ -1,0 +1,5 @@
+kwargs:
+  mode: complete_reload
+commands:
+- firewall-cmd --complete-reload
+reason: firewalld complete_reload will run

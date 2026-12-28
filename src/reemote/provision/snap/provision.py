@@ -36,6 +36,7 @@ from reemote.hosts import CommandError, Host
 from reemote.modules import dnf, files, systemd
 from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, act, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families the snap examples cover; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
@@ -139,7 +140,11 @@ def provision(v: VarsSet[SnapProvisionVars]) -> Deploy:
                 name="Read installed DNF packages",
             )
             installed = _installed_names(packages)
-            epel_was_missing = not epel_release_installed(installed)
+            repos = yield fact(
+                dnf.DnfRepositories,
+                name="Read configured DNF repositories",
+            )
+            epel_was_missing = not epel_repo_configured(repos)
             snapd_was_missing = "snapd" not in installed
             if epel_was_missing:
                 yield op(

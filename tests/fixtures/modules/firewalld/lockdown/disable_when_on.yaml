@@ -1,0 +1,7 @@
+kwargs:
+  enabled: false
+facts:
+  firewalld._FirewalldLockdown: true
+commands:
+- firewall-cmd --lockdown-off
+reason: lockdown will be disabled

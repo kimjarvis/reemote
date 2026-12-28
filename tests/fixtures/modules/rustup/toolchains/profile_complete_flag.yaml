@@ -1,0 +1,9 @@
+kwargs:
+  toolchains:
+  - beta
+  profile: complete
+facts:
+  rustup.RustupToolchains rustup_home=None: {}
+commands:
+- rustup toolchain install beta --profile=complete
+reason: toolchain beta not installed, will install

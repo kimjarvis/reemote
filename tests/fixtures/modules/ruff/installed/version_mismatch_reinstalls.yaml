@@ -1,0 +1,7 @@
+kwargs:
+  version: 0.8.2
+facts:
+  ruff.RuffVersion: 0.7.0
+commands:
+- uv tool install --force ruff==0.8.2
+reason: ruff 0.7.0 differs from 0.8.2, will reinstall it

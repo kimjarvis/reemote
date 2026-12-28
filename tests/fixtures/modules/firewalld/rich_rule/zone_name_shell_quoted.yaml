@@ -1,0 +1,28 @@
+kwargs:
+  zone: my zone
+  rule: rule family="ipv4" source address="10.0.0.0/8" accept
+facts:
+  firewalld.FirewalldZones permanent=True:
+    my zone:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+  firewalld.FirewalldZones permanent=False: {}
+commands:
+- firewall-cmd --permanent --zone='my zone' --add-rich-rule='rule family="ipv4" source
+  address="10.0.0.0/8" accept'
+reason: rich rule rule family="ipv4" source address="10.0.0.0/8" accept will be added
+  to zone my zone (permanent); zone my zone not found in runtime configuration

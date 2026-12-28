@@ -42,7 +42,8 @@ from reemote.core import op
 from reemote.hosts import CommandError, Host
 from reemote.modules import dnf, snap, systemd
 from reemote.rolevars import VarsSet
-from reemote.stages import Deploy, StageItem, act
+from reemote.stages import Deploy, StageItem, act, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families LXD reaches on the demo inventory. Enterprise Linux carries no
 #: lxd RPM, so the RedHat half installs it through the same snap as Ubuntu.
@@ -160,14 +161,19 @@ def provision(v: VarsSet[LxdProvisionVars]) -> Deploy:
         if hv.present:
             if family == "RedHat":
                 # EPEL first: it is the only source of ``snapd`` on Enterprise
-                # Linux, and the second dnf run reads the repository file the
-                # first installed.
-                yield op(
-                    dnf.packages,
-                    name="Install EPEL repository",
-                    packages=EPEL_PACKAGES,
-                    sudo=True,
+                # Linux. When missing it installs its own repository RPM, and
+                # the next dnf run reads the repository file it wrote.
+                repos = yield fact(
+                    dnf.DnfRepositories,
+                    name="Read configured DNF repositories",
                 )
+                if not epel_repo_configured(repos):
+                    yield op(
+                        dnf.packages,
+                        name="Install EPEL repository",
+                        packages=EPEL_PACKAGES,
+                        sudo=True,
+                    )
                 yield op(
                     dnf.packages,
                     name="Install snapd",

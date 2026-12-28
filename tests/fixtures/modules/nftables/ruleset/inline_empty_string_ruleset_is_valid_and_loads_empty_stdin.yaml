@@ -1,0 +1,6 @@
+kwargs:
+  ruleset: ''
+  validate: false
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"''"'"' | nft -f -'
+reason: will atomically load the requested ruleset

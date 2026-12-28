@@ -1,0 +1,7 @@
+kwargs:
+  enabled: true
+facts:
+  firewalld._FirewalldPanicMode: false
+commands:
+- firewall-cmd --panic-on
+reason: panic mode will be enabled

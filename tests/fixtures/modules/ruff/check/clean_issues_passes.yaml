@@ -1,0 +1,4 @@
+facts:
+  ruff.RuffCheckIssues config=None, cwd=None, ignore=None, paths=('.',), select=None: []
+commands: []
+reason: ruff check passed

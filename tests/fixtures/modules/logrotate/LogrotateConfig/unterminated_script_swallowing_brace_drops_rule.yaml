@@ -1,0 +1,3 @@
+command: for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+output: "/etc/logrotate.d/badscript\0/var/log/x {\n prerotate\n echo hi\n}\n"
+fact: []

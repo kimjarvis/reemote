@@ -1,0 +1,8 @@
+kwargs:
+  version: 0.8.2
+  installer: pip
+facts:
+  ruff.RuffVersion: null
+commands:
+- pip install --upgrade ruff==0.8.2
+reason: ruff is not installed, will install it

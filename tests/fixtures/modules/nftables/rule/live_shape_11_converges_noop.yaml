@@ -1,0 +1,19 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: limit rate over 5/second drop
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - limit:
+        rate: 5
+        burst: 5
+        per: second
+        inv: true
+    - drop: null
+    handle: 11
+commands: []
+reason: rule already present

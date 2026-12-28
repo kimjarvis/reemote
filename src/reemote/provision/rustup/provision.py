@@ -76,6 +76,11 @@ RUSTUP_LINK_COMMAND = (
 #: Stops rustup's post-install self-update for the connecting user.
 SELF_UPDATE_COMMAND = "rustup set auto-self-update disable"
 
+#: Installs and selects a default toolchain when none exists; no-op otherwise.
+DEFAULT_TOOLCHAIN_COMMAND = (
+    "sh -c 'if rustup default >/dev/null 2>&1; then exit 0; fi; rustup default stable'"
+)
+
 #: Deletes the downloaded binary or Alpine symlink when it exists.
 BIN_CLEANUP_COMMAND = (
     f"sh -c 'if [ -e {RUSTUP_BIN} ] || [ -L {RUSTUP_BIN} ]; "
@@ -192,6 +197,12 @@ def provision(v: VarsSet[RustupProvisionVars]) -> Deploy:
                     doas=True,
                 )
                 _check(host, RUSTUP_LINK_COMMAND, result)
+            result = yield act(
+                Shell,
+                command=DEFAULT_TOOLCHAIN_COMMAND,
+                name="Select default Rust toolchain",
+            )
+            _check(host, DEFAULT_TOOLCHAIN_COMMAND, result)
             return
 
         if family == "Ubuntu":

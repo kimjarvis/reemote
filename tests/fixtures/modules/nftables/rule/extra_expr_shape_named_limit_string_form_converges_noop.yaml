@@ -1,0 +1,15 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: limit name rate_limit accept
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - limit: rate_limit
+    - accept: null
+    handle: 11
+commands: []
+reason: rule already present

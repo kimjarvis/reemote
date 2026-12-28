@@ -1,0 +1,8 @@
+facts:
+  server.LinuxDistribution:
+    name: AlmaLinux
+    family: RedHat
+  dnf.DnfPackages: []
+commands:
+- dnf install -y fluent-bit
+reason: fluent-bit latest is not installed, will install

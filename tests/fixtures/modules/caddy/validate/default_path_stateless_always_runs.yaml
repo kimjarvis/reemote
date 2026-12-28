@@ -1,0 +1,4 @@
+facts: {}
+commands:
+- caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+reason: validating /etc/caddy/Caddyfile

@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  project_directory: /srv/app
+  _su: true
+commands:
+- su -c 'docker compose --project-directory /srv/app up -d --remove-orphans'
+reason: deploy Compose project from /srv/app

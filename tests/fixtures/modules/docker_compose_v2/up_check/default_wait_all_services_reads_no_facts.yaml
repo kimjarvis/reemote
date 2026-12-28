@@ -1,0 +1,5 @@
+kwargs:
+  project_directory: /srv/app
+commands:
+- wait: ComposeUpCheckCommand
+reason: wait for Compose services in /srv/app to be ready

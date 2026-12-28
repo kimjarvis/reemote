@@ -1,0 +1,6 @@
+arg:
+  sudo: true
+command: sudo lxc-config lxc.lxcpath
+output:
+- /var/lib/lxc
+fact: /var/lib/lxc

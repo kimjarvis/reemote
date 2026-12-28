@@ -1,0 +1,18 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: 'log prefix "audit: " group 3 level info accept'
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - log:
+        level: info
+        prefix: 'audit: '
+        group: 3
+    - accept: null
+    handle: 11
+commands: []
+reason: rule already present

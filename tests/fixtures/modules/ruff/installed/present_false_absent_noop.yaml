@@ -1,0 +1,6 @@
+kwargs:
+  present: false
+facts:
+  ruff.RuffVersion: null
+commands: []
+reason: ruff is not installed

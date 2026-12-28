@@ -1,0 +1,7 @@
+kwargs:
+  jail: sshd
+  ip: 192.0.2.1
+facts:
+  fail2ban.Fail2banBannedIps doas=False, jail=sshd, su=False, sudo=False: []
+commands: []
+reason: 192.0.2.1 is already not banned in jail sshd

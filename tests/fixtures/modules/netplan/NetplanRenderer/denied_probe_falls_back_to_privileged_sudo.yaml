@@ -1,0 +1,9 @@
+command: netplan get network.renderer || sudo -n netplan get network.renderer
+exit_status: 1
+stderr: |
+  Permission denied
+shell_results:
+  sudo netplan get network.renderer:
+    stdout: |
+      - NetworkManager
+fact: NetworkManager

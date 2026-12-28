@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  _sudo: true
+facts: {}
+commands:
+- sudo logrotate -d /etc/logrotate.conf
+reason: validate /etc/logrotate.conf

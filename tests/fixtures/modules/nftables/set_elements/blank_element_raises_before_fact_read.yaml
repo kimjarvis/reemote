@@ -1,0 +1,8 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  elements:
+  - '  '
+exception:
+  name: ValueError
+  message: elements must be non-empty nft expressions

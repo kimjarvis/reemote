@@ -1,0 +1,9 @@
+kwargs:
+  ip: 192.0.2.1
+facts:
+  crowdsec.CrowdSecDecisions doas=False, su=False, sudo=False:
+  - value: 192.0.2.1
+    scope: Ip
+    type: Ban
+commands: []
+reason: decision for ip:192.0.2.1 already present

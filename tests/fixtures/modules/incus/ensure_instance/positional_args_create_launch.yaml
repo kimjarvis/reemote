@@ -1,0 +1,8 @@
+args:
+- app01
+- images:debian/13
+facts:
+  incus.IncusInstances doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus launch images:debian/13 app01
+reason: incus instance app01 will be launched

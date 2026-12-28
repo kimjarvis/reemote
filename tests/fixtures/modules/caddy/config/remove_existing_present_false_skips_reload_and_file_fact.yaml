@@ -1,0 +1,9 @@
+kwargs:
+  present: false
+  reload: true
+facts:
+  caddy.CaddyConfig path=/etc/caddy/Caddyfile: |
+    :80
+commands:
+- rm -f -- /etc/caddy/Caddyfile
+reason: /etc/caddy/Caddyfile exists, will remove

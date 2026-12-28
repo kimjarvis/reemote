@@ -1,0 +1,7 @@
+kwargs:
+  paths: []
+  config_file: /etc/logrotate.d/myapp
+facts: {}
+exception:
+  name: ValueError
+  message: paths must contain at least one log path

@@ -1,0 +1,12 @@
+arg:
+  path: /etc/caddy/Caddyfile
+  su: true
+command: su -c 'caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile'
+exit_status: 1
+stderr: |
+  boom
+fact:
+  valid: false
+  warnings: []
+  errors:
+  - boom

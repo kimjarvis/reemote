@@ -1,0 +1,19 @@
+arg:
+  path: /etc/fluent-bit/bad.conf
+command: if command -v fluent-bit >/dev/null 2>&1; then fluent-bit --dry-run -c /etc/fluent-bit/bad.conf; else /opt/fluent-bit/bin/fluent-bit --dry-run -c /etc/fluent-bit/bad.conf; fi
+output:
+- input error
+- ''
+- '  second out  '
+stderr: |
+  line one
+
+  line two
+exit_status: 1
+fact:
+  valid: false
+  errors:
+  - line one
+  - line two
+  - input error
+  - '  second out  '

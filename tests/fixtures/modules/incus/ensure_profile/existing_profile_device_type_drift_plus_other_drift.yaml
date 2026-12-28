@@ -1,0 +1,22 @@
+kwargs:
+  profile_name: web
+  devices:
+  - - eth0
+    - - - type
+        - disk
+      - - network
+        - new
+      - - name
+        - eth1
+facts:
+  incus.IncusProfiles doas=False, project=None, su=False, sudo=False:
+    web:
+      name: web
+      devices:
+        eth0:
+          type: nic
+          network: old
+          name: eth1
+commands:
+- incus profile device set web eth0 network=new
+reason: 'incus profile web will be updated (devices will be updated: eth0)'

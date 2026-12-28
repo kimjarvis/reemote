@@ -1,0 +1,6 @@
+arg: /etc/netplan/
+command: find /etc/netplan/ -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) 2>/dev/null | sort
+output:
+- /etc/netplan/50-cloud-init.yaml
+fact:
+- /etc/netplan/50-cloud-init.yaml

@@ -1,0 +1,12 @@
+kwargs:
+  service: my-app
+  ports:
+  - 8080/tcp
+  _sudo: true
+elevated: true
+facts:
+  firewalld._FirewalldServiceDefinition service=my-app: null
+commands:
+- sudo firewall-cmd --permanent --new-service=my-app
+- sudo firewall-cmd --permanent --service=my-app --add-port=8080/tcp
+reason: 'service my-app will be created; service my-app ports will be added: 8080/tcp'

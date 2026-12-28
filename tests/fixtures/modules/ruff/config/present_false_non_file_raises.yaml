@@ -1,0 +1,8 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  present: false
+facts:
+  files.File path=/srv/app/ruff.toml: false
+exception:
+  name: ValueError
+  message: /srv/app/ruff.toml exists and is not a file

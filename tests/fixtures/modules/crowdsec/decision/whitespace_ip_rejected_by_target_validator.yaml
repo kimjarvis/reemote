@@ -1,0 +1,6 @@
+kwargs:
+  ip: '   '
+facts: {}
+exception:
+  name: ValueError
+  message: decision target must be a non-empty string without NUL

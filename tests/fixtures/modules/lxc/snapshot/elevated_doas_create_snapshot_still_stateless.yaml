@@ -1,0 +1,8 @@
+kwargs:
+  container_name: web
+  _doas: true
+elevated: true
+facts: {}
+commands:
+- doas -n lxc-snapshot -n web
+reason: will snapshot web

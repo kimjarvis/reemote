@@ -1,0 +1,8 @@
+kwargs:
+  zone: public
+  port: '70000'
+  protocol: tcp
+  to_port: '8080'
+exception:
+  name: ValueError
+  message: port must be a single port number up to 65535 (got '70000')

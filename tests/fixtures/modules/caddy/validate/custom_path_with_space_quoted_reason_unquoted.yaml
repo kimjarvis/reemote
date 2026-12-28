@@ -1,0 +1,6 @@
+kwargs:
+  path: /etc/caddy/my config
+facts: {}
+commands:
+- caddy validate --config '/etc/caddy/my config' --adapter caddyfile
+reason: validating /etc/caddy/my config

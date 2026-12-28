@@ -1,0 +1,7 @@
+arg:
+  address: 10.1.2.3
+  port: 2020
+command: if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 5 http://10.1.2.3:2020/api/v1/storage || true; fi
+output: '{"ok": true}'
+fact:
+  ok: true

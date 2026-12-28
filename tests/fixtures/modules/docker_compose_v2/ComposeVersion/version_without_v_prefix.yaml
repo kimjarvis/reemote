@@ -1,0 +1,3 @@
+command: docker compose version
+output: Docker Compose version 2.40.3
+fact: 2.40.3

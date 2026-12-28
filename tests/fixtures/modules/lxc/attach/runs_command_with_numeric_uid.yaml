@@ -1,0 +1,8 @@
+kwargs:
+  container_name: web
+  command: id
+  as_user: '1000'
+facts: {}
+commands:
+- lxc-attach -n web -u 1000 -- id
+reason: will run 'id' inside web

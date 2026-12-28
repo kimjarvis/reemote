@@ -1,0 +1,9 @@
+facts:
+  files.FileContents path=/etc/fluent-bit/conf.d/inputs.conf: |
+    [INPUT]
+kwargs:
+  src: |
+    io:[INPUT]
+  dest: /etc/fluent-bit/conf.d/inputs.conf
+commands: []
+reason: content already up to date (/etc/fluent-bit/conf.d/inputs.conf)

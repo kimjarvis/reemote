@@ -1,0 +1,23 @@
+kwargs:
+  latest: true
+facts:
+  server.LinuxDistribution:
+    name: Ubuntu
+    family: Debian
+    major: 1
+    minor: 0
+    release_meta: {}
+  apt.AptPackages:
+  - name: caddy
+    versions:
+    - 2.9.0
+  apt.AptUpgradable:
+  - name: other
+    installed: '1'
+    candidate: '2'
+  - name: caddy
+    installed: 2.9.0
+    candidate: 2.10.0
+commands:
+- DEBIAN_FRONTEND=noninteractive apt-get -y install caddy
+reason: caddy 2.9.0 -> 2.10.0

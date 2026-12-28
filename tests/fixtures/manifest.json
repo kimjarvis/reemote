@@ -72,6 +72,47 @@
       "status": "enabled",
       "note": "Native reemote-only fact leaf: config.toml/legacy config file chain command, TOML parse, explicit cargo_home quoting, empty/malformed -> {}."
     },
+    "caddy.CaddyConfig": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (FileContents projection): marker parsing, trailing newline/empty file, missing vs hidden parent, sudo elevated re-read and unreadable fallback to None."
+    },
+    "caddy.CaddyConfigValidation": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: warning/error stderr classification by exit status, blank-line stripping, path quoting, sudo/su/doas elevated shells; exit-127 CommandNotFoundError stays in test_caddy.py."
+    },
+    "caddy.CaddyServiceEnabled": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (SystemdServiceEnabled projection): enabled/static true vs disabled/masked/empty false, bare unit normalization."
+    },
+    "caddy.CaddyServiceState": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (SystemdServiceState projection): active/inactive/activating raw states, empty -> None, bare unit normalization."
+    },
+    "caddy.CaddyVersion": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: caddy version first token, custom build, blank output, exit 127 and nonzero exit -> None."
+    },
+    "buildx.BuildxActiveBuilder": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: default * marker selection (first or later row), null when unmarked/header-only/empty, sudo elevated shell."
+    },
+    "buildx.BuildxAvailable": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: non-blank version output true vs empty/whitespace/nonzero false, sudo/su/doas elevated shells and missing-plugin exit-1 false; missing-docker CommandNotFoundError and seams stay in test_buildx.py."
+    },
+    "buildx.BuildxBuilders": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: node aggregation, mixed/error/stopping status precedence, platform dedup and * suffix, buildkit version exclusion, legacy table, malformed rows, sudo/su/doas elevated shells."
+    },
+    "buildx.BuildxDiskUsage": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: four summary rows, missing/empty defaults to '', case-insensitive keys, colon-preserving values, non-key lines ignored, sudo elevated shell."
+    },
+    "buildx._DockerImageTags": {
+      "status": "enabled",
+      "target": "buildx.buildx._DockerImageTags",
+      "note": "Native reemote-only private fact leaf (explicit target into buildx.buildx submodule): <none>:<none>/blank filtering, whitespace strip, sorted JSON set roundtrip, sudo elevated shell."
+    },
     "crontab.Crontab": {
       "status": "enabled",
       "note": "Rewritten upstream crontab.Crontab raw cases to reemote raw `crontab -l` text fact including privilege-flag command variants; structured output moved to crontab.CrontabEntries."
@@ -91,6 +132,34 @@
     "crontab.CronFiles": {
       "status": "enabled",
       "note": "Native reemote-only fact leaf: CronFiles NUL-framed /etc/cron.d loop command and parsing."
+    },
+    "crowdsec.CrowdSecAcquisConfigFile": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): marker/raw-body parsing, empty vs absent, bare marker without newline, path quoting and positional path, sudo/su/doas shells and exit-1 absent read."
+    },
+    "crowdsec.CrowdSecBouncers": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: bare array and bouncers wrapper shapes, keying by name, duplicate/invalid row handling, malformed JSON, elevated doas shell."
+    },
+    "crowdsec.CrowdSecCollections": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: bare array and collections wrapper shapes, last-wins duplicate names, row filtering, malformed/omitted output, elevated sudo shell."
+    },
+    "crowdsec.CrowdSecDecisions": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: nested alert decisions flattening, alert_id injection/preservation, wrapper/bare list, bad-shape and invalid JSON fallbacks, elevated sudo shell."
+    },
+    "crowdsec.CrowdSecHubStatus": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: type-keyed row grouping, non-list and non-dict row filtering, bad JSON/top-level shapes -> {}, elevated doas shell."
+    },
+    "crowdsec.CrowdSecMachines": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: machineId/machine_id/name key precedence and fallbacks, wrapper/bare arrays, invalid rows, elevated su shell."
+    },
+    "crowdsec.CrowdSecVersion": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: text version label case-insensitivity, JSON fallback and non-string version rejection, blank/bad/nonzero outputs -> None, sudo/su/doas shells; exit 127 stays in pytest."
     },
     "deb.DebPackage": {
       "status": "disabled",
@@ -294,6 +363,45 @@
       "status": "enabled",
       "note": "SHA384 digest via sha384sum/shasum/sha384 fallback chain."
     },
+    "firewalld.FirewalldStatus": {
+      "status": "enabled",
+      "note": "Native reemote fact (no upstream pyinfra firewalld module); marked state/version echo, stopped/empty defaults, garbage lines, denied and polkit elevated re-read."
+    },
+    "firewalld.FirewalldDefaultZone": {
+      "status": "enabled",
+      "note": "Native reemote fact; first non-blank line, blank/empty string, denied probe elevated re-read."
+    },
+    "firewalld.FirewalldZones": {
+      "status": "enabled",
+      "note": "Native reemote fact; runtime/permanent --list-all-zones blocks, XML ztext unescape, 4 forward-port layouts, rich rules, empty and elevated re-read."
+    },
+    "firewalld.FirewalldServices": {
+      "status": "enabled",
+      "note": "Native reemote fact; marker-loop service records, IPv6 destination split on first colon, malformed destination skipped, XML unescape, elevated re-read."
+    },
+    "firewalld.FirewalldIpSets": {
+      "status": "enabled",
+      "note": "Native reemote fact; runtime/permanent marker loops, options k=v and bare tokens, missing type default, empty, polkit elevated re-read."
+    },
+    "firewalld.FirewalldPolicies": {
+      "status": "enabled",
+      "note": "Native reemote fact; policy marker loop, default target CONTINUE, masquerade/rich rules, 4 forward-port layouts, empty, elevated re-read."
+    },
+    "firewalld._FirewalldLockdown": {
+      "status": "enabled",
+      "note": "Native reemote private probe (--query-lockdown); yes/no/empty parsing and polkit/sudo elevated re-read; target submodule class.",
+      "target": "firewalld.firewalld._FirewalldLockdown"
+    },
+    "firewalld._FirewalldPanicMode": {
+      "status": "enabled",
+      "note": "Native reemote private probe (--query-panic); yes/no/empty parsing and elevated re-read; target submodule class.",
+      "target": "firewalld.firewalld._FirewalldPanicMode"
+    },
+    "firewalld._FirewalldServiceDefinition": {
+      "status": "enabled",
+      "note": "Native reemote single-service probe (--info-service composite); record parse, quoted name, absent/Error/wrong-name None, polkit elevated re-read; target submodule class.",
+      "target": "firewalld.firewalld._FirewalldServiceDefinition"
+    },
     "flatpak.FlatpakPackage": {
       "status": "enabled",
       "note": "Rewritten to reemote guarded 'flatpak info --system/--user <shlex-quoted package> 2>/dev/null || true'; returns FlatpakPackageInfo or None (absent/error output) with empty-string version default for runtimes."
@@ -305,6 +413,22 @@
     "flatpak.FlatpakUpdates": {
       "status": "enabled",
       "note": "Reemote-native fact: 'flatpak remote-ls --system/--user --app --updates --columns=application 2>/dev/null || true'; parses pending application IDs with header/blank/duplicate filtering and empty output []."
+    },
+    "fluent_bit.FluentBitBufferStats": {
+      "status": "enabled",
+      "note": "Native reemote-only fact (no pyinfra counterpart): guarded curl storage HTTP endpoint; returns parsed JSON dict or {} on empty/invalid/non-object JSON and tolerated curl failures; custom address/port command rendering and quoting."
+    },
+    "fluent_bit.FluentBitConfigCheck": {
+      "status": "enabled",
+      "note": "Native reemote-only fact: PATH-or-tarball fallback --dry-run -c <quoted path> command; valid iff exit_status==0 (stderr warnings ignored), otherwise stderr then stdout non-blank diagnostic lines; exit 127 reported via run_shell_result without raising."
+    },
+    "fluent_bit.FluentBitPlugins": {
+      "status": "enabled",
+      "note": "Native reemote-only fact: PATH-or-tarball fallback --help command; qualified sorted unique plugin names from Inputs/Filters/Outputs/Processors sections, ANSI escapes, glued long-name columns, blank/non-indented section resets and heading case sensitivity."
+    },
+    "fluent_bit.FluentBitVersion": {
+      "status": "enabled",
+      "note": "Native reemote-only fact: PATH-or-tarball fallback --version command; parses v-prefixed, bare, prerelease and build-metadata versions plus embedded banner, returns null on empty/unparseable output, tolerates non-127 nonzero exits, quotes custom binary."
     },
     "gem.GemHome": {
       "status": "enabled",
@@ -488,6 +612,22 @@
       "status": "enabled",
       "note": "Reemote-native swapon --show parser; fixtures cover active listings, empty/header-only false and blank/header skips."
     },
+    "incus.IncusInstances": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): instances (containers and VMs) list JSON; name-keyed full-record mapping (last duplicate wins, non-string-name and non-dict rows skipped), empty/malformed/non-array/null output -> {}, shlex-quoted --project (empty omitted), positional project arg, U+2028/U+2029 preservation, sudo/su/doas elevated shells; SimulatedHost seams/deepcopy, exit-127 and privileged flag routing stay in pytest."
+    },
+    "incus.IncusStoragePools": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): storage pool list JSON; name-keyed full-record mapping (last duplicate wins, non-string-name and non-dict rows skipped), empty/malformed/non-array/null output -> {}, shlex-quoted --project (empty omitted), positional project arg, U+2028/U+2029 preservation, sudo/su/doas elevated shells; SimulatedHost seams/deepcopy, exit-127 and privileged flag routing stay in pytest."
+    },
+    "incus.IncusNetworks": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): network list JSON (managed and unmanaged); name-keyed full-record mapping (last duplicate wins, non-string-name and non-dict rows skipped), empty/malformed/non-array/null output -> {}, shlex-quoted --project (empty omitted), positional project arg, U+2028/U+2029 preservation, sudo/su/doas elevated shells; SimulatedHost seams/deepcopy, exit-127 and privileged flag routing stay in pytest."
+    },
+    "incus.IncusProfiles": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): profile list JSON including config and devices; name-keyed full-record mapping (last duplicate wins, non-string-name and non-dict rows skipped), empty/malformed/non-array/null output -> {}, shlex-quoted --project (empty omitted), positional project arg, U+2028/U+2029 preservation, sudo/su/doas elevated shells; SimulatedHost seams/deepcopy, exit-127 and privileged flag routing stay in pytest."
+    },
     "iptables.Ip6tablesChains": {
       "status": "enabled",
       "note": "Rewritten JSON->YAML: IPv6 chains parsed from ip6tables-save -t <table> with sudo fallback; added table quoting, nat and empty-output cases."
@@ -543,6 +683,33 @@
     "iptables.IptablesVersion": {
       "status": "enabled",
       "note": "Reemote-native fact parsing iptables --version into {version, backend} or None; fixtures cover nf_tables/legacy backends, pre-1.8 legacy default, unparseable and empty output."
+    },
+    "logrotate.LogrotateConfig": {
+      "status": "enabled",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
+    },
+    "logrotate.LogrotateStatus": {
+      "status": "enabled",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
+    },
+    "logrotate.LogrotateVersion": {
+      "status": "enabled",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
+    },
+    "logrotate._RuleFile": {
+      "status": "enabled",
+      "target": "logrotate.logrotate._RuleFile",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
+    },
+    "logrotate._TimerEnabled": {
+      "status": "enabled",
+      "target": "logrotate.logrotate._TimerEnabled",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
+    },
+    "logrotate._TimerState": {
+      "status": "enabled",
+      "target": "logrotate.logrotate._TimerState",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
     },
     "lxd.LxdContainers": {
       "status": "enabled",
@@ -608,6 +775,34 @@
       "status": "enabled",
       "note": "Reemote-native fact; fixtures cover pool volume listings, custom/instance entries, empty output, remote/project commands and unsafe-name quoting."
     },
+    "lxc.LxcConfig": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): reads the container config file via a self-wrapped sh -c resolving lxc.lxcpath (lxc-info -c has no glob support); lxc.* key=value parsing (comments/blanks skipped, values with '=' preserved, last duplicate wins, empty -> {}), positional/kwargs arg forms, sudo/su/doas elevated shells."
+    },
+    "lxc.LxcConfigFile": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: #reemote-lxc-config marker contract (body newline preserved, marker-only empty file -> '', missing marker/absent file -> None), custom/empty/trailing-slash lxc_path PurePosixPath normalization and shlex quoting inside self-wrapped sh -c, sudo/su/doas/sudo+su elevated shells; SimulatedHost seams and invalid-name ValueError stay in pytest."
+    },
+    "lxc.LxcConfigPath": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: lxc-config lxc.lxcpath read, whitespace strip, last non-blank line wins, empty/blank output -> /var/lib/lxc default, sudo/su/doas elevated shells."
+    },
+    "lxc.LxcContainerInfo": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: lxc-info Name/State/PID/IPV4 colon parsing with lowercase/underscore key normalization, colons preserved in values, malformed lines skipped, empty/unparseable -> None, scalar/list/kwargs arg forms, sudo/su/doas elevated shells; invalid-name ValueError and SimulatedHost seams stay in pytest."
+    },
+    "lxc.LxcContainers": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: lxc-ls -f -F NAME,STATE,IPV4,AUTOSTART -1 exact command (no --line-break), header/blank/short-line skipping, first-4 field slice, duplicate name last wins, empty -> {}, exit_status=1 tolerated stdout parse (Host.run_shell check=False), sudo/su/doas/doas+sudo elevated shells; exit-127 and SimulatedHost seams stay in pytest."
+    },
+    "lxc.LxcSnapshots": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: lxc-snapshot -n <name> -L parsing of '<name> (<path>) <ts>' and bare rows, case-insensitive NAME/SNAP/SNAPSHOTS header skip, exact 'No snapshots' sentinel -> [], order and duplicates preserved, scalar/list/kwargs arg forms, sudo/su/doas elevated shells."
+    },
+    "lxc.LxcTemplates": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: ls -1 /usr/share/lxc/templates 2>/dev/null || true sorted unique non-blank stripped names, missing directory/empty listing -> [], sudo/su/doas elevated shells; SimulatedHost seam copy and gather_fact stay in pytest."
+    },
     "mysql.MysqlBinaryLogs": {
       "status": "enabled",
       "note": "Reemote-native fact (no upstream leaf): SHOW BINARY LOGS parse to [{name, size, encrypted}], optional encrypted column, skipped missing log names, stderr-ignored empty output and custom connection."
@@ -660,6 +855,26 @@
       "status": "enabled",
       "note": "Reemote-native fact (no upstream leaf): SHOW GLOBAL VARIABLES parse to {name: value}, null/missing name handling, empty output and custom connection."
     },
+    "netplan.NetplanConfig": {
+      "status": "enabled",
+      "family": "Ubuntu",
+      "note": "Native reemote fact (no upstream pyinfra netplan module): merged netplan get YAML text, empty views ({}/[]/null/blank) -> None, dotted key shlex quoting, cmd || sudo -n probe tiers, denial/sudo-missing fallback to privileged sudo (no fallback leaves sudo shell unseeded); non-denial exit with trailing-newline stderr parses stdout without fallback."
+    },
+    "netplan.NetplanRenderer": {
+      "status": "enabled",
+      "family": "Ubuntu",
+      "note": "Native reemote fact (no upstream pyinfra netplan module): network.renderer scalar parse over transport (bare, - dash, single/double quotes, comments/blanks skipped, multi-line first content row wins, empty views -> None) plus denied probe privileged sudo fallback."
+    },
+    "netplan.NetplanFiles": {
+      "status": "enabled",
+      "family": "Ubuntu",
+      "note": "Native reemote fact (no upstream pyinfra netplan module): find -maxdepth 1 *.yaml/*.yml shell path, sorted rows, blank-row stripping, custom path quoting, missing dir exit 1 -> []."
+    },
+    "netplan.NetplanFile": {
+      "status": "enabled",
+      "family": "Ubuntu",
+      "note": "Native reemote fact (no upstream pyinfra netplan module): marker+UNREADABLE sh -c wrapper, raw text incl. trailing newline, marker-only newline -> '', missing/non-marker -> None, elevated sudo unreadable re-read tiers, shlex-quoted paths."
+    },
     "npm.NpmPackages": {
       "status": "enabled",
       "note": "Reemote NpmPackages: npm ls JSON parsing (warnings, scoped, prerelease, build and tag versions, missing/malformed entries, top-level only, empty and unparseable fail-open) and directory/prefix/executable/registry command quoting."
@@ -691,6 +906,32 @@
     "openrc.OpenrcVersion": {
       "status": "enabled",
       "note": "Native leaf: openrc --version banner parsed to release string; added leading-blank, whitespace-only and absent None cases."
+    },
+    "pam_u2f.PamServiceU2fRule": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: active auth pam_u2f.so basename match (any control, abs path) vs comment/account/similar-name/2-field false, custom service/pam_dir, missing file false, sudo elevation; invalid service ValueError in pytest."
+    },
+    "pam_u2f.PamU2fConfig": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: marker-wrapped file body parsed to active settings (comments/malformed/bad key names ignored, last duplicate wins, empty values), custom path, sudo/doas args and unreadable sudo fallback; private _PamU2fFile shell seeded via command."
+    },
+    "pam_u2f.PamU2fInstalled": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): find loop output presence, multi-dir and str outputs, blank-only and empty false, exit-1 tolerated false."
+    },
+    "pam_u2f.PamU2fMappings": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: user->full-line grouping in order, outer strip, extra colons kept, malformed rows skipped, custom authfile, unreadable fallback and su elevation."
+    },
+    "pam_u2f._PamU2fFile": {
+      "status": "enabled",
+      "target": "pam_u2f.pam_u2f._PamU2fFile",
+      "note": "Native private raw-file probe leaf (target in submodule): marker strip with exact trailing newline/empty body, missing/no-marker None, unreadable fallback to privileged auto-read (and None if still unreadable), explicit sudo/su/doas shells, quoted path."
+    },
+    "pam_u2f._PamU2fMetadata": {
+      "status": "enabled",
+      "target": "pam_u2f.pam_u2f._PamU2fMetadata",
+      "note": "Native private stat probe leaf (target in submodule): 'stat -c %a %U %G' first-line parse to [mode_int, user, group] (leading zeros, octal digit validation, field count checks), missing empty None, sudo/doas elevated shells."
     },
     "pip.Pip3Packages": {
       "status": "alias",
@@ -1307,6 +1548,86 @@
     "files.Socket": {
       "status": "enabled",
       "note": "reemote-native fact files.Socket (no pyinfra counterpart)."
+    },
+    "docker_compose_v2.ComposeProjects": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): compose ls JSON array/single-object/NDJSON parsing, non-object/malformed filtering, raw U+2028 preservation, empty/malformed -> [], compose_command normalization and sudo/su/doas elevation."
+    },
+    "docker_compose_v2.ComposeProjectServices": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: compose ps --all --format json selector rendering (relative/absolute/.. files, single-string files, project_name, compose_command), JSON/NDJSON parsing and U+2028 handling, sudo/su/doas elevation and non-127 nonzero exit stdout."
+    },
+    "docker_compose_v2.ComposeRenderedConfig": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: compose config raw YAML text with outer whitespace stripped, empty/whitespace -> None, file/project_name/compose_command rendering and sudo/doas elevation."
+    },
+    "docker_compose_v2.ComposeVersion": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: compose version v1/v2/v-prefixed/uppercase/prerelease token parsing, empty/unrecognized -> None, custom compose_command normalization and sudo/su/doas elevation."
+    },
+    "fail2ban.Fail2banJails": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): Jail list row parsing (prefixed/unprefixed, blank entries, first row wins), empty/missing listing -> [], sudo/su/doas elevated shells; exit-127 and SimulatedHost seams stay in pytest."
+    },
+    "fail2ban.Fail2banBannedIps": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): whitespace/IPv6 IP splitting across lines, empty/whitespace -> [], shlex jail quoting, sudo/su/doas elevated shells."
+    },
+    "fail2ban.Fail2banJailStatus": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf (no upstream pyinfra module): four counter labels and last Banned IP list row, zero/[] defaults, non-numeric counter skip, jail quoting, sudo/su/doas elevated shells."
+    },
+    "nftables.NftablesRuleset": {
+      "status": "enabled",
+      "note": "Native reemote fact (no upstream pyinfra module); nft -j ruleset normalization, tuple-keyed categories, empty/metainfo skip, privileged sudo re-read."
+    },
+    "nftables.NftablesTables": {
+      "status": "enabled",
+      "note": "Native reemote fact; tuple-keyed tables filtered by family keyword/positional, privileged sudo re-read."
+    },
+    "nftables.NftablesChains": {
+      "status": "enabled",
+      "note": "Native reemote fact; tuple-keyed chains, prio->priority alias, family/table filters in kwarg and positional forms."
+    },
+    "nftables.NftablesSets": {
+      "status": "enabled",
+      "note": "Native reemote fact; sets+maps merge, canonical element text (prefix/val/timeout/comment), family/table filters."
+    },
+    "nftables.NftablesRules": {
+      "status": "enabled",
+      "note": "Native reemote fact; rule list order preserved, family/table/chain filters (kwarg and positional), privileged sudo re-read."
+    },
+    "ruff.RuffCheckIssues": {
+      "status": "enabled",
+      "note": "Native reemote-only fact: ruff check JSON command options, cwd quoting, exit-1 diagnostics, malformed/non-list payload handling (no pyinfra counterpart)."
+    },
+    "ruff.RuffFormatDiff": {
+      "status": "enabled",
+      "note": "Native reemote-only fact: ruff format --check --diff command options, quoting and whitespace-preserving diff text (no pyinfra counterpart)."
+    },
+    "ruff.RuffPath": {
+      "status": "enabled",
+      "note": "Native reemote-only fact: command -v ruff executable path lookup and blank/absent handling (no pyinfra counterpart)."
+    },
+    "ruff.RuffVersion": {
+      "status": "enabled",
+      "note": "Native reemote-only fact: guarded Ruff --version lookup and version token parsing (no pyinfra counterpart)."
+    },
+    "rustup.RustupToolchains": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: rustup toolchain list with (default)/(active)/(active, default) markers, whole-field channel classification, sorted name map, blank/marker-only/duplicate handling, quoted RUSTUP_HOME prefix and tolerated non-127 exit; SimulatedHost seam and exit-127 raise stay in pytest."
+    },
+    "rustup.RustupDefaultToolchain": {
+      "status": "enabled",
+      "note": "Native reemote-only composing fact leaf: projects default name from rustup toolchain list (explicit command seeds delegated RustupToolchains read), active-only/empty -> None, deterministic first sorted row, rustup_home scope."
+    },
+    "rustup.RustupTargets": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: rustup [+<toolchain>] target list --installed with +toolchain before subcommand, shlex-quoted selector and RUSTUP_HOME, sorted deduped triples, empty/non-127 failure -> []."
+    },
+    "rustup.RustupComponents": {
+      "status": "enabled",
+      "note": "Native reemote-only fact leaf: rustup [+<toolchain>] component list --installed with +toolchain before subcommand, target-qualified names verbatim, sorted deduped, quoted selector/RUSTUP_HOME, empty/non-127 failure -> []."
     }
   },
   "operations": {
@@ -1414,6 +1735,38 @@
       "status": "enabled",
       "note": "Native reemote-only op leaf: path cargo clean direction (trailing slash stripped in shell, raw path in reason), guarded registry/git cache removal, cargo_home scoping, no-op and sudo path elevation."
     },
+    "caddy.config": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: spool upload + conditional validate + atomic install + optional reload, metadata/mode convergence and owner/group variants, present=False branches, pre-fact invalid octal mode ValueErrors, path quoting and sudo/su elevation."
+    },
+    "caddy.packages": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: LinuxDistribution apt/dnf dispatch, install/remove/latest/update combinations with lazy fact-read proof, unsupported family ValueErrors and sudo/doas elevation."
+    },
+    "caddy.service": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: start/stop/enable/disable reconciliation, restart/reload precedence and running=False suppression, unit normalization, exact joined reasons and sudo/su elevation."
+    },
+    "caddy.validate": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless CaddyValidateCommand with path quoting and sudo/doas elevation."
+    },
+    "buildx.build": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: tag-based load idempotence (all/partial/string tags/force), non-load builds never skip or read tag inventory, full option rendering and quoting, push+load/path validation before facts, sudo/doas elevation."
+    },
+    "buildx.builder": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: create/recreate (driver/platform drift/force)/bootstrap/use/remove convergence branches, exact reasons and precedence, option and name quoting, sudo/su/doas elevation, empty name OperationError before facts; unknown **kwargs and seams stay in test_buildx.py."
+    },
+    "buildx.prune": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless prune with builder/all/filters and keep_storage -> --max-used-space, quoting, sudo/su/doas elevation."
+    },
+    "buildx.use": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: active builder comparison no-op vs select, null active, name quoting, sudo/doas elevation, empty name OperationError before facts."
+    },
     "crontab.crontab": {
       "status": "enabled",
       "allowed_dropped_kwargs": [
@@ -1425,6 +1778,34 @@
     "crontab.cron_file": {
       "status": "enabled",
       "note": "Native reemote-only op leaf: relative path resolution under /etc/cron.d, spool+install/remove descriptors, required user validation and elevation."
+    },
+    "crowdsec.acquis_config": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: io:/bytesio: streams, spool upload + sh -c install, mode 3/4-digit octal and reload toggles, path quoting, sudo/doas elevation (upload unwrapped), content no-op and validation exceptions."
+    },
+    "crowdsec.bouncer": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: _KeyUploadCommand + sh -c bouncer add reading key from private spool, delete shell quoting, present/type/key no-ops and validation ValueErrors, sudo/doas elevation; secret repr/str secrecy and lazy descriptor ValueError stay in pytest."
+    },
+    "crowdsec.collection": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: singular collection install/remove leaving unrelated collections untouched, hub update ordering, case/spacing no-ops, name quoting, sudo/doas elevation and name validation."
+    },
+    "crowdsec.collections": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: exact-set reconciliation (sorted missing installs and extra removals, hub update first), bare string and list-to-tuple coercion, order/duplicate-insensitive no-op, empty-set removal, sudo/su elevation and element validation."
+    },
+    "crowdsec.decision": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: ip/range add and type-scoped delete commands with shlex quoting, case-insensitive scope/type matching, presence no-ops, sudo/su/doas fact identity and shell elevation, full op-body ValueError validation."
+    },
+    "crowdsec.hub_upgrade": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: unconditional cscli hub update, conditional hub upgrade gated on case-insensitive outdated status with sorted names, sudo/su elevation."
+    },
+    "crowdsec.machine": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: private password spool upload + sh -c machines add (password read from file at runtime, --url/credentials_path variants), spool hash identity, delete/no-op branches, sudo/su elevation and validation ValueErrors."
     },
     "dnf.clean": {
       "status": "enabled",
@@ -1584,6 +1965,78 @@
       "elevated": false,
       "note": "Tar/zip formats, extra_opts, checksum pin, mode/owner reconciliation, creates guard and error branches. URL control-side fetch covered in tests/core/test_files_unarchive.py; remote_src not supported."
     },
+    "firewalld.default_zone": {
+      "status": "enabled",
+      "note": "Native reemote op; --set-default-zone immediate+persistent, noop, quoting, sudo, empty zone ValueError."
+    },
+    "firewalld.forward": {
+      "status": "enabled",
+      "note": "Native reemote op; --add-forward/--remove-forward per scope, noops, differing-scope-only, missing zone, quoting, sudo."
+    },
+    "firewalld.forward_port": {
+      "status": "enabled",
+      "note": "Native reemote op; composite port/proto/toport/toaddr forms, membership dual-apply, 5 ValueError guards, sudo."
+    },
+    "firewalld.icmp_block": {
+      "status": "enabled",
+      "note": "Native reemote op; icmp-block membership dual-apply, noops, scopes, missing-zone reasons, sudo."
+    },
+    "firewalld.icmp_block_inversion": {
+      "status": "enabled",
+      "note": "Native reemote op; add/remove-icmp-block-inversion per scope, noops, differing-scope-only, missing zone, quoting, sudo."
+    },
+    "firewalld.interface": {
+      "status": "enabled",
+      "note": "Native reemote op; --change-interface on present=True vs --remove-interface on present=False, scopes, noops, sudo."
+    },
+    "firewalld.ipset": {
+      "status": "enabled",
+      "note": "Native reemote op; reads both IpSets scopes, permanent-only existence/options at creation, entry add/remove intersection, type-mismatch ValueError, quoting, sudo."
+    },
+    "firewalld.lockdown": {
+      "status": "enabled",
+      "note": "Native reemote op; --lockdown-on/off idempotent on _FirewalldLockdown, reasons, sudo."
+    },
+    "firewalld.masquerade": {
+      "status": "enabled",
+      "note": "Native reemote op; --add-masquerade/--remove-masquerade per scope, noops, differing-scope-only, missing zone, quoting, sudo."
+    },
+    "firewalld.panic": {
+      "status": "enabled",
+      "note": "Native reemote op; --panic-on/off idempotent on _FirewalldPanicMode, reasons, sudo."
+    },
+    "firewalld.port": {
+      "status": "enabled",
+      "note": "Native reemote op; port membership dual-apply, noops, scopes, port/range/65535 validation and 7 ValueError shapes, sudo."
+    },
+    "firewalld.protocol": {
+      "status": "enabled",
+      "note": "Native reemote op; IP protocol membership dual-apply, noops, scopes, missing-zone reasons, sudo."
+    },
+    "firewalld.reload": {
+      "status": "enabled",
+      "note": "Native reemote op; stateless --reload/--complete-reload/--runtime-to-permanent always change, invalid mode ValueError, doas."
+    },
+    "firewalld.rich_rule": {
+      "status": "enabled",
+      "note": "Native reemote op; exact string membership (reordered rule differs), shlex-quoted rule and zone, dual-apply scopes, sudo."
+    },
+    "firewalld.service": {
+      "status": "enabled",
+      "note": "Native reemote op; reads _FirewalldServiceDefinition probe only (table fact unseeded), sorted additive members, text, delete/noop, quoting, sudo."
+    },
+    "firewalld.source": {
+      "status": "enabled",
+      "note": "Native reemote op; CIDR and ipset: references verbatim, dual-apply scopes, noops, missing-zone reasons, sudo."
+    },
+    "firewalld.zone": {
+      "status": "enabled",
+      "note": "Native reemote op; permanent-only existence/target/short/description, permanent=False skips properties, create/delete/noop, quoting, sudo/doas/su, ValueError."
+    },
+    "firewalld.zone_service": {
+      "status": "enabled",
+      "note": "Native reemote op; per-scope service membership dual-apply, noops, missing-zone reasons, permanent=False runtime-only, quoting, sudo."
+    },
     "flatpak.packages": {
       "status": "enabled",
       "allowed_dropped_kwargs": [
@@ -1594,6 +2047,22 @@
     "flatpak.latest": {
       "status": "enabled",
       "note": "Reemote-native dedicated operation delegating to flatpak.packages(present=True, latest=True); installs missing then updates only pending installed requested IDs from FlatpakUpdates in the selected method scope."
+    },
+    "fluent_bit.configure": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: files.install spool/validate/install for main config plus unvalidated parsers.conf/plugins.conf beside dest; content-only idempotence, exact joined reasons, systemd/OpenRC restart-or-start on delta gated by restart_on_change, owner/mode/binary/service kwargs, sudo elevation and pre-fact mode ValueError."
+    },
+    "fluent_bit.install": {
+      "status": "enabled",
+      "note": "Native reemote-only operation (pyinfra fluent_bit.install surface adapted to reemote package facts): LinuxDistribution family selects apt/dnf/apk package fact and FluentBitPackageCommand; version-pin and present=False idempotence, version metachar quoting, exact reasons, unsupported family ValueError before package fact read, sudo/su/doas elevation."
+    },
+    "fluent_bit.pipeline_include": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: content-based include install via files.install with opt-in validation (default off for fragments) and FileExists-gated FileCommand removal on present=False; exact reasons, pre-fact mode ValueError and sudo/doas elevation."
+    },
+    "fluent_bit.service": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: InitSystem selects systemd SystemctlCommand or OpenRC rc-service/rc-update descriptors; yields only runtime/restart/boot-enable deltas (restart suppressed on running=False and on non-started states, OpenRC crashed state uses restart command), exact joined and no-op reasons, custom unit names, sudo/su/doas elevation, unsupported init ValueError."
     },
     "gem.packages": {
       "status": "enabled",
@@ -1672,6 +2141,22 @@
       "status": "enabled",
       "note": "Reemote-native operation setting ownertrust; fixtures cover all five level values, 5/6 ultimate idempotence, rewrite, elevation and validation."
     },
+    "incus.ensure_storage_pool": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: create missing pool vs drifted mutable keys only (stale keys/driver ignored) with exact reasons, source creation-only OperationError (incl. absent current source and atomic raise after earlier drift), config dedup last-value-wins and shell quoting, positional args, sudo/su/doas elevation with composite IncusStoragePools keys, config validation TypeError/ValueError before fact read (facts left unseeded), Alpine family case."
+    },
+    "incus.ensure_network": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: create default bridge/custom type vs drifted config keys only (network_type and stale keys ignored on existing network) with exact reasons, null/missing config handling, type and key=value shell quoting, config dedup, positional args, sudo/su/doas elevation with composite IncusNetworks keys, config validation errors before fact read, RedHat family case."
+    },
+    "incus.ensure_profile": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: create profile then config set and device add (positional device type excluded from key=value pairs, property order kept), compound semicolon-joined reasons, config-only/device-add/device-update segments, updated device name listed once for multiple props, device type drift ignored, stale keys/devices kept, duplicate device last spec wins, project flag on all command kinds with quoting, sudo/su/doas elevation, device/config validation exceptions before fact read."
+    },
+    "incus.ensure_instance": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: missing instance launch (running=True) vs init stopped (running=False) with vm/profiles/config/project quoting, existing instance config drift plus case-insensitive power-state start/stop (unknown/missing status edge cases), config-before-power command order and compound reasons, image/type/vm/profile drift not recreated, config dedup, positional args (instance_name then image), sudo/su/doas elevation with composite IncusInstances keys, config validation exceptions before fact read."
+    },
     "iptables.chain": {
       "status": "enabled",
       "note": "Rewritten JSON->YAML: create/edit/delete chains with policy, wait and quoting coverage; added noop, IPv6, nat, validation and sudo elevation cases."
@@ -1703,6 +2188,22 @@
     "iptables.zero": {
       "status": "enabled",
       "note": "Reemote-native operation zeroing table or chain counters with wait options; fixtures cover table/chain scope, IPv6, nat, quoting, validation and elevation."
+    },
+    "logrotate.rotate": {
+      "status": "enabled",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
+    },
+    "logrotate.rule": {
+      "status": "enabled",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
+    },
+    "logrotate.service": {
+      "status": "enabled",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
+    },
+    "logrotate.validate": {
+      "status": "enabled",
+      "note": "Native reemote-only fixture leaf (no upstream pyinfra logrotate module)."
     },
     "lxd.container": {
       "status": "enabled",
@@ -1759,6 +2260,26 @@
     "lxd.storage_volume": {
       "status": "enabled",
       "note": "Reemote-native fact operation; fixtures cover custom create/delete/noops, non-custom collision OperationErrors, remote/project scoping, quoting and validation."
+    },
+    "lxc.attach": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless lxc-attach (facts {} proves no fact reads), verbatim command after --, optional numeric UID -u (incl. '0'), Python repr in reason, body-time ValueErrors (empty command, non-numeric/non-ASCII/metachar UID, invalid container name), positional args, sudo/su elevation and family-independence (Alpine); lazy .shell() as_user ValueError stays in pytest."
+    },
+    "lxc.config": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: LxcConfigPath + LxcConfigFile + LxcContainers reads (canonical composite keys incl. lxc_path), option add/update/remove with comment/order/newline preservation, blank-value assignment vs present=False removal, no-op and restart branches (restart only when RUNNING; unchanged+restart still restarts), missing config file ValueError before LxcContainers read, option/container validation ValueErrors before facts, shlex quoting on space paths, spool upload dict + elevated sh -c install, sudo/doas elevation, positional args."
+    },
+    "lxc.container": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: create/destroy/start/stop state matrix and exact compound reasons (incl. created+running=False -> 'web already stopped', non-RUNNING states like FROZEN start), config reconcile before power transition on spool upload + sh -c install, missing config file treated as empty on existing container, lazy fact reads (LxcConfigFile unseeded on create, config facts unseeded when no config or present=False), config validated even when present=False, validation ValueErrors before facts, sudo/su/doas and doas+sudo+su elevation (upload never elevated), positional args, family-independence (Alpine/RedHat); planning=True missing-tool fallback stays in pytest (harness sets planning=False)."
+    },
+    "lxc.snapshot": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: create is stateless and always lxc-snapshot -n <name> even with snapshot_name set (no explicit-name create CLI option), idempotent delete gated on LxcSnapshots (composite key), body-time ValueErrors (missing snapshot_name on remove, leading '-' or whitespace in name, invalid container name) before fact reads, metachar snapshot_name shlex-quoted on delete, empty snapshot_name remove edge, sudo/doas elevation; lazy/render contracts in pytest."
+    },
+    "lxc.state": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: LxcContainers-driven start/stop/restart with exact reasons and commands, restart=True only triggers stop+start on RUNNING (stopped container with running=True starts with 'will be started'; restart=True+running=False on stopped is no-op, on running restarts), missing container ValueError after LxcContainers read, invalid name ValueError before facts, positional args, sudo/su/doas elevation, Alpine family-independence."
     },
     "mysql.database": {
       "status": "enabled",
@@ -1835,6 +2356,21 @@
       "status": "enabled",
       "note": "Reemote-native operation (no upstream leaf): MysqlVariables-gated SET GLOBAL/PERSIST variable with numeric vs literal rendering, no-op reason, stateless persist reset, unknown/requires-value ValueErrors, quoted identifiers/values and custom connection + sudo."
     },
+    "netplan.config": {
+      "status": "enabled",
+      "family": "Ubuntu",
+      "note": "Native reemote op (no upstream pyinfra netplan module): spool TransferCommand + NetplanFileInstallCommand sh -c chain + optional netplan generate; whole-text idempotence (metadata ignored, '' != None), mode int canonicalization, user/group chown/chgrp variants, sudo/su/doas elevation (transfer unelevated), content/mode/.yaml suffix validation and order via exception."
+    },
+    "netplan.absent": {
+      "status": "enabled",
+      "family": "Ubuntu",
+      "note": "Native reemote op (no upstream pyinfra netplan module): NetplanFile presence gate (None/'' distinction), rm -f quoting, sudo/su/doas elevation, no-op reason."
+    },
+    "netplan.apply": {
+      "status": "enabled",
+      "family": "Ubuntu",
+      "note": "Native reemote op (no upstream pyinfra netplan module): stateless netplan apply vs netplan try --timeout <n>, sudo/su/doas elevation, positive timeout ValueError even when use_try=False."
+    },
     "npm.packages": {
       "status": "enabled",
       "note": "Reemote npm.packages: NpmPackages/NpmOutdated entry-list stubs keyed by full composite kwargs, pkg=version pins translated to @, glob fnmatch pins, latest upgrade gating, bare-name removal dedup, project/global scope and validation errors, stateless package_json, ci, options/env/quoting and elevated sudo/su/doas."
@@ -1857,6 +2393,22 @@
         "command"
       ],
       "note": "Rewritten JSON->YAML: service runtime/boot state over OpenrcServices/OpenrcEnabled with explicit reasons; added crashed restart, restart/reload gates, combined directions, dropped command option and sudo/doas elevation cases."
+    },
+    "pam_u2f.configure_pam_u2f": {
+      "status": "enabled",
+      "note": "Native operation leaf: body-time ValueError contracts before any fact read (duplicate/conf key/invalid name/newline/CR/NUL/4 KiB limit). Stateful branches stay in pytest because op calls load_fact(_PamU2fFile/_PamU2fMetadata) directly and make_operation_tests never seeds host.shell_results."
+    },
+    "pam_u2f.enable_pam_u2f_service": {
+      "status": "enabled",
+      "note": "Native operation leaf: body-time ValueError contracts for service name and rule shape (incl. embedded newline) before any fact read. Stateful append/no-op/repair/missing-file OperationError branches stay in pytest (load_fact bypasses FixtureFactCache; op harness seeds no shell_results)."
+    },
+    "pam_u2f.install_pam_u2f": {
+      "status": "enabled",
+      "note": "Native operation leaf: ctx.facts.get(PamU2fInstalled) gated package install across apt-get/dnf/apk sh -c descriptor with exact reason strings, sudo/su/doas elevated wrapping (elevated=true) and no-op branch. kwargs absorption and send_command convergence stay in pytest."
+    },
+    "pam_u2f.sync_u2f_mappings": {
+      "status": "enabled",
+      "note": "Native operation leaf: body-time ValueError contracts for user_mappings (duplicate/empty creds/username/credential 4-field, colon and whitespace rules) and restrictive octal mode mask before fact reads. Stateful install/repair/clear branches stay in pytest (load_fact bypasses FixtureFactCache)."
     },
     "pip.packages": {
       "status": "enabled",
@@ -2283,6 +2835,90 @@
       "status": "enabled",
       "elevated": false,
       "note": "reemote-native operation files.download_url (no pyinfra counterpart). Offline YAML covers pre-fetch URL/checksum guards only; network fetch/install branches covered by tests/core/test_files_download_url.py."
+    },
+    "docker_compose_v2.compose": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless up -d options/reason and env/elevation wrappers; present=False service-first then lazy compose ls presence gate (unseeded ComposeProjects proves no read), project-row fallback and dir-basename/explicit-name matching, exact no-op/remove reasons, composite sudo-identity fact lookup, OperationError pull/directory/compose_command validations. Unknown **kwargs absorption stays in pytest."
+    },
+    "docker_compose_v2.pull_or_build": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless pull/build ordering and reasons, pull-only/build-only, rebased files and project/compose_command options, sudo+env/doas elevation, pull=False build=False and empty directory/compose_command OperationErrors."
+    },
+    "docker_compose_v2.service_exec": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: compose run --rm shell sh -c vs argv rendering, user/workdir/env_vars vs _env CLI env separation, no_deps toggle, rebased files/project options, sudo/doas elevation, empty service/command/directory/compose_command OperationErrors. privileged/tty **kwargs rejection stays in pytest because allowed_dropped_kwargs would strip them."
+    },
+    "docker_compose_v2.up_check": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless readiness WaitCommand yield normalized to {wait: ComposeUpCheckCommand}, exact reason, fact-free body (facts left unseeded) and timeout/interval/project_directory/compose_command OperationErrors. WaitCommand.wait polling/fields stay in pytest."
+    },
+    "fail2ban.ensure_ip_banned": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: bans absent IP vs already-banned no-op with exact reasons and composite Fail2banBannedIps fact keys, exact membership (no partial IP match), IPv6, shell quoting, positional args, sudo/su/doas elevation."
+    },
+    "fail2ban.ensure_ip_unbanned": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: unbans banned IP vs not-banned no-op (empty and other-IP lists) with exact reasons and composite Fail2banBannedIps keys, partial-IP non-match, IPv6, shell quoting, positional args, sudo/su/doas elevation."
+    },
+    "fail2ban.reload_config": {
+      "status": "enabled",
+      "note": "Native reemote-only op leaf: stateless reload always yields (facts left unseeded), all-jails default/null vs named jail, exact reasons, jail quoting, positional arg, sudo/su/doas elevation."
+    },
+    "nftables.table": {
+      "status": "enabled",
+      "note": "Native reemote op; absent create/remove-absent branches, family/table ValueError before fact read, sudo/doas elevation. Existing-table tuple-key branches stay in pytest."
+    },
+    "nftables.chain": {
+      "status": "enabled",
+      "note": "Native reemote op; absent create (bare/base/all named priorities), present=False absent no-op, validation ValueErrors, sudo/doas elevation. Existing-chain tuple-key branches stay in pytest."
+    },
+    "nftables.set": {
+      "status": "enabled",
+      "note": "Native reemote op; absent create (default/flags/timeout/family), present=False absent no-op, ValueErrors, su elevation. Existing-set tuple-key branches stay in pytest."
+    },
+    "nftables.set_elements": {
+      "status": "enabled",
+      "note": "Native reemote op; missing-set batch add sorting, exclusive/empty no-op, element ValueErrors before fact read, sudo elevation. Existing-set membership stays in pytest."
+    },
+    "nftables.rule": {
+      "status": "enabled",
+      "note": "Native reemote op; comment/expr-comment identity, handle filter, present=False handle deletes, insert/replace, live nft 1.0.9 expr normalization shapes, ValueErrors, sudo/doas elevation."
+    },
+    "nftables.ruleset": {
+      "status": "enabled",
+      "note": "Native reemote op; inline/src validate-then-apply and validate=False, flush streaming, empty ruleset, src quoting, ValueErrors, sudo/doas elevation."
+    },
+    "ruff.check": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: read-only lint gate raising OperationError with first diagnostic location/code/message (and missing-field placeholders) or passing with no commands (no pyinfra counterpart)."
+    },
+    "ruff.config": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: TOML config via files.install plus metadata-only files.file convergence on unchanged content, present=False removal, mode/value ValueErrors and elevation (no pyinfra counterpart)."
+    },
+    "ruff.fix": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: fact-gated ruff check --fix on applicable diagnostics (safe vs unsafe/display-only/none applicability), exact fact arg forwarding, quoting and elevation (no pyinfra counterpart)."
+    },
+    "ruff.format": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: fact-gated ruff format on non-empty RuffFormatDiff, check_only OperationError gate, options, quoting and elevation (no pyinfra counterpart)."
+    },
+    "ruff.installed": {
+      "status": "enabled",
+      "note": "Native reemote-only operation: uv/pipx/pip install/remove, version pin, bin_dir placement assertion, exact reasons, elevation and invalid installer ValueError (no pyinfra counterpart)."
+    },
+    "rustup.toolchains": {
+      "status": "enabled",
+      "note": "Native reemote-only operation leaf: fact-gated batch install/uninstall, _toolchain_matches alias vs host-triple boundary (dated nightly, partial version), default change/no-op/unset rules, profile/components/targets flags, rustup_home scope, up-front ValueError guards with unseeded facts, hostile quoting and sudo/su/doas driver rendering."
+    },
+    "rustup.targets": {
+      "status": "enabled",
+      "note": "Native reemote-only operation leaf: RustupTargets-gated batch target add/remove with +toolchain before subcommand, active vs named toolchain and rustup_home scope, bare string/dedup/empty request, exact singular/plural reasons, quoting and sudo/su/doas elevation."
+    },
+    "rustup.components": {
+      "status": "enabled",
+      "note": "Native reemote-only operation leaf: RustupComponents-gated batch component add/remove (verbatim name comparison incl. target-qualified rows), +toolchain selector placement, rustup_home scope, exact singular/plural/no-op reasons, quoting and sudo/su/doas elevation."
     }
   }
 }

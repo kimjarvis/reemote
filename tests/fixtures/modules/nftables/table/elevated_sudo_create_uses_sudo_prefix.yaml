@@ -1,0 +1,9 @@
+kwargs:
+  table_name: filter
+  _sudo: true
+facts:
+  nftables.NftablesTables family=inet: {}
+elevated: true
+commands:
+- sudo nft add table inet filter
+reason: table inet filter absent, will create

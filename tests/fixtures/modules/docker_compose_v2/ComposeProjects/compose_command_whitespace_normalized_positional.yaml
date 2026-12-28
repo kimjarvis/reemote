@@ -1,0 +1,5 @@
+arg:
+- docker   compose --ansi never
+command: docker compose --ansi never ls --all --format json
+output: '[]'
+fact: []

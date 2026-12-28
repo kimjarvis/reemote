@@ -1,0 +1,10 @@
+kwargs:
+  chain: user input
+  table: filter
+  rule: accept
+facts:
+  nftables.NftablesRules chain=user input, family=inet, table=filter: []
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'add rule inet filter '"'"'"'"'"'"'"'"'user input'"'"'"'"'"'"'"'"'
+  accept'"'"' | nft -f -'
+reason: rule absent or changed, will reconcile

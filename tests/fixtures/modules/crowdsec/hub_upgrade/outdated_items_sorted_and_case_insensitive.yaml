@@ -1,0 +1,15 @@
+kwargs: {}
+facts:
+  crowdsec.CrowdSecHubStatus doas=False, su=False, sudo=False:
+    scenarios:
+    - name: b-bf
+      status: Outdated
+    parsers:
+    - name: a-bf
+      status: outdated
+    - name: p
+      status: current
+commands:
+- cscli hub update
+- cscli hub upgrade
+reason: 'refresh Hub index and upgrade outdated Hub items: a-bf, b-bf'

@@ -1,0 +1,28 @@
+kwargs:
+  zone: public
+  port: '53'
+  protocol: udp
+  to_port: '5353'
+  permanent: false
+facts:
+  firewalld.FirewalldZones permanent=False:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands:
+- firewall-cmd --zone=public --add-forward-port=port=53:proto=udp:toport=5353
+reason: forward-port port=53:proto=udp:toport=5353 will be added to zone public (runtime)

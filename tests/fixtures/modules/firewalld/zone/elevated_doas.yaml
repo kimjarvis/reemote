@@ -1,0 +1,9 @@
+kwargs:
+  zone: dmz
+  _doas: true
+elevated: true
+facts:
+  firewalld.FirewalldZones permanent=True: {}
+commands:
+- doas -n firewall-cmd --permanent --new-zone=dmz
+reason: zone dmz will be created (permanent)

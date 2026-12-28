@@ -1,0 +1,25 @@
+facts:
+  files.FileContents path=/etc/fluent-bit/fluent-bit.conf: null
+  server.InitSystem: openrc
+  openrc.OpenrcServices runlevel=default:
+    fluent-bit: crashed
+commands:
+- command_type: InstallSpoolCommand
+  content: |
+    [SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+  dest: /tmp/reemote-install-ba8316d0523b6544/content
+- sh -c 'if command -v fluent-bit >/dev/null 2>&1; then fluent-bit --dry-run -c "$1"; else /opt/fluent-bit/bin/fluent-bit --dry-run -c "$1"; fi' -- /tmp/reemote-install-ba8316d0523b6544/content
+- sh -c 'mkdir -p /etc/fluent-bit && cp /tmp/reemote-install-ba8316d0523b6544/content /etc/fluent-bit/fluent-bit.conf && chmod 644 /etc/fluent-bit/fluent-bit.conf && rm -rf /tmp/reemote-install-ba8316d0523b6544'
+- rc-service fluent-bit restart
+reason: content /etc/fluent-bit/fluent-bit.conf is absent, will install; fluent-bit is not started, will start
+kwargs:
+  src: |
+    io:[SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail

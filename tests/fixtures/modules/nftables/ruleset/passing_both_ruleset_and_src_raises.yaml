@@ -1,0 +1,6 @@
+kwargs:
+  ruleset: table inet filter { chain input { type filter hook input priority 0; policy accept; } }
+  src: /etc/nftables.conf
+exception:
+  name: ValueError
+  message: exactly one of ruleset or src is required

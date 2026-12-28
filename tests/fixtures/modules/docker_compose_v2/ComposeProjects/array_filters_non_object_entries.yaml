@@ -1,0 +1,5 @@
+command: docker compose ls --all --format json
+output: '[1, null, "x", {}, {"Name": "ok"}]'
+fact:
+- {}
+- Name: ok

@@ -1,0 +1,8 @@
+command: sh -c 'test -e /etc/crowdsec/acquis.yaml && { printf '"'"'#reemote-crowdsec-acquis-config\n'"'"'; cat -- /etc/crowdsec/acquis.yaml; }'
+output: |
+  #reemote-crowdsec-acquis-config
+  source: file
+
+  labels:
+    type: syslog
+fact: "source: file\n\nlabels:\n  type: syslog\n"

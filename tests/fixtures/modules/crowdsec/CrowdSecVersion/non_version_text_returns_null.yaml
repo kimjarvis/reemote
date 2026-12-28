@@ -1,0 +1,3 @@
+command: cscli version
+output: not version output
+fact: null

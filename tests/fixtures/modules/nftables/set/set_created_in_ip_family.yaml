@@ -1,0 +1,10 @@
+kwargs:
+  set_name: v6
+  table: f6
+  family: ip6
+  set_type: ipv6_addr
+facts:
+  nftables.NftablesSets family=ip6, table=f6: {}
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'add set ip6 f6 v6 { type ipv6_addr; }'"'"' | nft -f -'
+reason: set v6 absent, will create

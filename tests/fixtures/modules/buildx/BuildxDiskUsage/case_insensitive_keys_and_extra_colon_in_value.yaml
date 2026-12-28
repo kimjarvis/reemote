@@ -1,0 +1,12 @@
+command: docker buildx du
+output:
+- 'TOTAL: 10GB'
+- 'shared:   4GB  '
+- 'Reclaimable: 6GB (type: local)'
+- Private 5GB
+- 'Unknown: 99GB'
+fact:
+  total: 10GB
+  reclaimable: '6GB (type: local)'
+  shared: 4GB
+  private: ''

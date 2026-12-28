@@ -1,0 +1,18 @@
+kwargs:
+  ipset_name: blocked
+  ipset_type: hash:ip
+exception:
+  name: ValueError
+  message: ipset blocked exists with type 'hash:net', not 'hash:ip'; delete it first
+    to change its type
+facts:
+  firewalld.FirewalldIpSets permanent=True:
+    blocked:
+      type: hash:net
+      options: {}
+      entries: []
+  firewalld.FirewalldIpSets permanent=False:
+    blocked:
+      type: hash:net
+      options: {}
+      entries: []

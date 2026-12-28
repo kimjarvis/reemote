@@ -1,0 +1,22 @@
+kwargs:
+  profile_name: web
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - network
+        - incusbr0
+  - - root
+    - - - type
+        - disk
+      - - path
+        - /
+facts:
+  incus.IncusProfiles doas=False, project=None, su=False, sudo=False:
+    web:
+      name: web
+      devices: {}
+commands:
+- incus profile device add web eth0 nic network=incusbr0
+- incus profile device add web root disk path=/
+reason: 'incus profile web will be updated (devices will be added: eth0, root)'

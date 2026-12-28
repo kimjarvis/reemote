@@ -1,0 +1,11 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  present: false
+facts:
+  files.File path=/srv/app/ruff.toml:
+    user: root
+    group: root
+    mode: 644
+commands:
+- rm -f /srv/app/ruff.toml
+reason: /srv/app/ruff.toml present, will remove

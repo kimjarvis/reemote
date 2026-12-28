@@ -59,9 +59,10 @@ carried -- including base-image ``curl`` and ``kmod`` and a web server an image
 already runs, such as Ubuntu's ``nginx`` -- are left alone, and a host with no
 marker has no provisioning delta to reverse. This script is responsible only
 for installing and uninstalling supporting software, not for undoing every
-change made by the example scripts: each example stops/disables a service it
-started, removes a file or key it created, and restores a setting or edit it
-changed.
+change made by the example scripts: the server examples rely on the running
+web server and leave it running and enabled (restoring it if an example kills
+it), and each example removes only the files or keys it created and restores
+settings or edits it changed.
 
 The deploys carry no ``when`` guard: the family is selected *before* the deploy
 runs, because each one needs its own package manager, its own package names and
@@ -213,6 +214,11 @@ LSB_PACKAGE_BY_HOST: dict[str, str] = {}
 # installed, so it is its own ``dnf.packages`` request ahead of the tool request.
 EPEL_PACKAGES = ("epel-release",)
 
+# The util-linux ``losetup`` apk. Alpine's base image links ``losetup`` to
+# BusyBox's applet, which lacks ``-j`` and ``--show``; the loop setup and mount
+# teardown need util-linux's binary, so it installs before the loop step.
+ALPINE_LOOP_PACKAGES = ("losetup",)
+
 # The Alpine apks: BusyBox carries no ``locale`` applet and no ``lsb_release``,
 # so ``musl-locales`` and ``lsb-release-minimal`` are real work on the base
 # image, next to ``curl``.
@@ -329,7 +335,10 @@ FAMILY_PACKAGES: dict[str, tuple[str, ...]] = {
         REDHAT_WEB_PACKAGES,
     ),
     "Alpine": _package_union(
-        ALPINE_SERVER_PACKAGES, KMOD_PACKAGES, ALPINE_WEB_PACKAGES
+        ALPINE_LOOP_PACKAGES,
+        ALPINE_SERVER_PACKAGES,
+        KMOD_PACKAGES,
+        ALPINE_WEB_PACKAGES,
     ),
 }
 
@@ -528,6 +537,21 @@ async def provision_redhat_tools(entries: list[dict[str, Any]]) -> None:
     await run(entries, install_tools_dnf)
 
 
+def install_loop_losetup_apk(host: Host) -> Generator[OperationRequest]:
+    """Install util-linux ``losetup`` on Alpine ahead of the loop-device step.
+
+    BusyBox's ``losetup`` applet has neither ``-j`` nor ``--show``; the ``losetup``
+    apk replaces the applet symlink with util-linux's binary. Rides ``doas``
+    because the Alpine host has no ``sudo``.
+    """
+    yield op(
+        apk.packages,
+        name="Install losetup",
+        packages=ALPINE_LOOP_PACKAGES,
+        doas=True,
+    )
+
+
 def install_tools_apk(host: Host) -> Generator[OperationRequest]:
     """Install the Alpine tool packages with ``apk.packages``.
 
@@ -617,10 +641,10 @@ def seed_locale_gen_apk(host: Host) -> Generator[OperationRequest]:
 def install_web_apt(host: Host) -> Generator[OperationRequest]:
     """Install Ubuntu's web server (``nginx``) with ``apt.packages``.
 
-    The wait examples start and enable the unit themselves; this step only puts
-    the daemon on the box so their ``systemd.service`` request has something to
-    manage. Idempotent: the demo host already runs nginx, so no change is
-    planned.
+    The wait examples poll the provisioned web server once it is running (the
+    aggregate server wave starts and enables it); this step only puts the
+    daemon on the box. Idempotent: the demo host already runs nginx, so no
+    change is planned.
     """
     yield op(
         apt.packages,
@@ -650,8 +674,9 @@ def install_web_apk(host: Host) -> Generator[OperationRequest]:
     """Install Alpine's web server and its OpenRC init script with ``apk``.
 
     Two apks: ``nginx`` is the daemon, ``nginx-openrc`` the ``/etc/init.d``
-    script the ``openrc.service`` request starts and adds to the ``default``
-    runlevel -- without it Alpine has no way to talk about the service at all.
+    script the server wave's ``openrc.service`` request starts and enables in
+    the ``default`` runlevel -- without it Alpine has no way to talk about the
+    service at all.
     ``curl`` rides along because ``server.wait_url`` polls with it. Every
     request is ``doas=True``: no ``sudo`` on this host.
     """
@@ -799,13 +824,16 @@ async def provision_mounts(inventory: list[dict[str, Any]]) -> None:
     supports. Returns nothing and prints nothing: it is a pure helper, and the
     caller owns the output.
 
-    Two barriers, in order:
+    Three barriers, in order:
 
     1. ``run`` drives ``create_mount_points`` (a ``files.directory`` deploy)
        to completion over the real SSH transport, closing its own hosts.
-    2. ``gather_action`` fans the ``Shell`` loop-device setup out across
+    2. On Alpine only, ``run`` drives ``install_loop_losetup_apk`` so
+       ``losetup -j`` / ``losetup -f --show`` have util-linux's ``losetup``
+       rather than BusyBox's applet.
+    3. ``gather_action`` fans the ``Shell`` loop-device setup out across
        freshly built hosts and closes them when it finishes. It runs only
-       after the deploy barrier, because an action cannot run inside a
+       after the deploy barriers, because an action cannot run inside a
        deploy. The hosts are fanned out per family, since each family needs
        its own ``mkfs`` and its own escalator.
 
@@ -822,7 +850,12 @@ async def provision_mounts(inventory: list[dict[str, Any]]) -> None:
     #    materializes.
     await run(entries, create_mount_points)
 
-    # 2. Provision the loop-backed device, family by family: the filesystem
+    # 2. Alpine's BusyBox losetup lacks -j/--show; install util-linux's apk.
+    alpine_entries = [entry for entry in entries if entry.get("family") == "Alpine"]
+    if alpine_entries:
+        await run(alpine_entries, install_loop_losetup_apk)
+
+    # 3. Provision the loop-backed device, family by family: the filesystem
     #    to format and the escalator to use both come from the static family.
     by_family: dict[str, list[dict[str, Any]]] = {}
     for entry in entries:
@@ -905,8 +938,8 @@ async def provision_web_server(inventory: list[dict[str, Any]]) -> None:
     """Install the family's web server (plus ``curl`` on Alpine).
 
     ``server.wait_service`` and the OpenRC wait poll a service the image has to
-    have installed first. Starting and enabling it is the examples' own deploy,
-    not this step.
+    have installed first. The aggregate server wave starts and enables it; the
+    examples rely on that running unit rather than starting it themselves.
     """
     await _provision(inventory, WEB_PROVISIONERS)
 

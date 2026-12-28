@@ -1,0 +1,6 @@
+command: sh -c 'test -e /etc/pam.d/sudo && { printf "#reemote-pam-u2f-file\n"; cat -- /etc/pam.d/sudo || printf "#reemote-pam-u2f-unreadable\n";
+  } || true'
+output: |
+  #reemote-pam-u2f-file
+  auth required pam_unix.so
+fact: false

@@ -145,7 +145,11 @@ with an undo pass in a `finally`:
 from reemote import resolve_vars, run_waves, validate_inventory
 from reemote.roles import CaddyVars, caddy
 
-CADDY_OVERRIDES = {"version": "2.8.4"}
+CADDY_OVERRIDES = {
+    "version": "2.8.4",
+    "service_name": "reemote-caddy-demo.service",
+    "conf_dir": "/etc/reemote-caddy-demo",
+}
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))

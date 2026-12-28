@@ -1,0 +1,26 @@
+command: docker buildx ls --no-trunc
+output:
+- NAME/NODE  DRIVER/ENDPOINT  STATUS  BUILDKIT  PLATFORMS
+- mixed  docker-container
+- ' \_ mixed0  ep0  running  v0.20.2  linux/amd64'
+- ' \_ mixed1  ep1  inactive  v0.20.2  linux/arm64'
+- part_err  docker-container  running
+- ' \_ part_err0  ep0  running  v0.20.2  linux/amd64'
+- ' \_ part_err1  ep1  error  v0.20.2  linux/arm64'
+fact:
+  mixed:
+    driver: docker-container
+    status: mixed
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    endpoint: ep0
+    is_default: false
+  part_err:
+    driver: docker-container
+    status: error
+    platforms:
+    - linux/amd64
+    - linux/arm64
+    endpoint: ep0
+    is_default: false

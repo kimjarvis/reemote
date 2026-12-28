@@ -1,0 +1,6 @@
+kwargs:
+  machine_name: ' '
+facts: {}
+exception:
+  name: ValueError
+  message: machine_name must be a non-empty string without NUL

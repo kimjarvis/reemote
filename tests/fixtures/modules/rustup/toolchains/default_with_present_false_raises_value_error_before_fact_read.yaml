@@ -1,0 +1,10 @@
+kwargs:
+  toolchains:
+  - stable
+  default: stable
+  present: false
+facts: {}
+exception:
+  name: ValueError
+  message: 'rustup.toolchains cannot mark a default while removing toolchains: unset
+    default or present=True'

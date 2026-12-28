@@ -1,0 +1,6 @@
+arg:
+- custom-caddy
+command: systemctl show -p ActiveState --value custom-caddy.service
+output:
+- active
+fact: active

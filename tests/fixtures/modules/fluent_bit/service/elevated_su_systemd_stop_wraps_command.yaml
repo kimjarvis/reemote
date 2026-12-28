@@ -1,0 +1,10 @@
+facts:
+  server.InitSystem: systemd
+  systemd.SystemdServiceState machine=None, service=fluent-bit, user_mode=False, user_name=None: active
+kwargs:
+  running: false
+  _su: true
+elevated: true
+commands:
+- su -c 'systemctl stop fluent-bit.service'
+reason: fluent-bit is active, will stop

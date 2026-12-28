@@ -1,0 +1,6 @@
+kwargs:
+  names: []
+facts:
+  crowdsec.CrowdSecCollections doas=False, su=False, sudo=False: {}
+commands: []
+reason: collection set already matches desired state

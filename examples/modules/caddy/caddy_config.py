@@ -8,8 +8,10 @@ validated, installed with its metadata and reloaded on systemd families; a
 custom path is installed with an explicit mode, owner and group and then re-run
 to show convergence; a third path is installed with ``validate=False`` and
 removed again with ``present=False`` to cover the skip-validation and removal
-branches. After the apply phase the script gathers ``CaddyConfig`` for the
-default and custom paths.
+branches. The reloaded default Caddyfile listens on ``:8083`` rather than
+``:80`` so it does not collide with the provisioned web server; the custom and
+unvalidated files are validation-only and never loaded. After the apply phase
+the script gathers ``CaddyConfig`` for the default and custom paths.
 
 The example assumes the supporting software is already present: run the
 standalone ``provision_caddy.py --inventory inventory.json --present True``
@@ -67,7 +69,7 @@ from provision_caddy import inventory_parser, privilege_kwargs
 DEFAULT_PATH = "/etc/caddy/Caddyfile"
 CUSTOM_PATH = "/etc/caddy/reemote-example.Caddyfile"
 UNVALIDATED_PATH = "/etc/caddy/reemote-example-unvalidated.Caddyfile"
-CADDYFILE = ":80 {\n\trespond \"Caddy is running\"\n}\n"
+CADDYFILE = ":8083 {\n\trespond \"Caddy is running\"\n}\n"
 CUSTOM_CADDYFILE = ":8080 {\n\trespond \"Custom Caddyfile\"\n}\n"
 UNVALIDATED_CADDYFILE = ":8081 {\n\trespond \"Unvalidated Caddyfile\"\n}\n"
 

@@ -1,0 +1,6 @@
+command: cscli machines list -o json
+output: '[{"machineId": "", "machine_id": "fallback"}]'
+fact:
+  fallback:
+    machineId: ''
+    machine_id: fallback

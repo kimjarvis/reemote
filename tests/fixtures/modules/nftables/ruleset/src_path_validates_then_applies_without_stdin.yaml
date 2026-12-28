@@ -1,0 +1,6 @@
+kwargs:
+  src: /etc/nftables.conf
+commands:
+- nft -c -f /etc/nftables.conf
+- nft -f /etc/nftables.conf
+reason: will atomically load the requested ruleset

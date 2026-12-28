@@ -1,0 +1,20 @@
+elevated: true
+kwargs:
+  _sudo: true
+  profile_name: web
+  config:
+  - - limits.cpu
+    - '2'
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - network
+        - incusbr0
+facts:
+  incus.IncusProfiles doas=False, project=None, su=False, sudo=True: {}
+commands:
+- sudo incus profile create web
+- sudo incus profile set web limits.cpu=2
+- sudo incus profile device add web eth0 nic network=incusbr0
+reason: 'incus profile web will be updated (profile will be created; config keys will be set: limits.cpu; devices will be added: eth0)'

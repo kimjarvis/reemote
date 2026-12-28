@@ -1,0 +1,12 @@
+facts:
+  server.InitSystem: systemd
+  systemd.SystemdServiceState machine=None, service=fluent-bit, user_mode=False, user_name=None: inactive
+  systemd.SystemdServiceEnabled global_scope=False, machine=None, service=fluent-bit, user_mode=False, user_name=None: false
+kwargs:
+  enabled: true
+  _sudo: true
+elevated: true
+commands:
+- sudo systemctl start fluent-bit.service
+- sudo systemctl enable fluent-bit.service
+reason: fluent-bit is not active, will start; fluent-bit enable state will be True

@@ -1,0 +1,7 @@
+kwargs:
+  project_directory: /srv/app
+  interval: 0
+exception:
+  name: OperationError
+  message: up_check requires timeout >= 0 and interval > 0
+commands: []

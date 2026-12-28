@@ -1,0 +1,8 @@
+arg:
+  doas: true
+command: doas -n cscli hub list -o json
+output: '{"collections": [{"name": "crowdsecurity/linux", "status": "enabled"}]}'
+fact:
+  collections:
+  - name: crowdsecurity/linux
+    status: enabled

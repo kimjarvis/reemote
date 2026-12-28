@@ -1,0 +1,10 @@
+arg:
+- /var/lib/crowdsec/acquis.yaml
+command: sh -c 'test -e /var/lib/crowdsec/acquis.yaml && { printf '"'"'#reemote-crowdsec-acquis-config\n'"'"'; cat -- /var/lib/crowdsec/acquis.yaml;
+  }'
+output: |
+  #reemote-crowdsec-acquis-config
+  a: b
+fact: 'a: b
+
+  '

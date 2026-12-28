@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: start the web server on real hosts of every family, then wait until its port is listening.
+"""Example: wait until the provisioned web server's port is listening.
 
 This is a *usage* example, not part of the library. It shows the port half of
 reemote's second kind of **non-shell** operation: ``server.wait`` runs no
@@ -19,43 +19,28 @@ is adjustable. The default interval is 1s rather than ``wait_service``'s 5s --
 a port on its way up usually appears within a second, where a unit's start
 takes longer.
 
-The deploy is the two-step shape from the baseline's ``systemd.service`` +
-``server.wait`` idiom, and it pairs with
-``examples/modules/server/wait_for_httpd.py``: same start, two different
-readiness questions. ``server.wait_service`` there asks the init system whether
-the service reports itself started; this asks the kernel's socket table whether
-anything is *listening* -- which is the stronger claim, since a service can be
-started while still binding, and it is the only question a host without
-``systemctl`` can answer at all.
-
-**The start is the family's own tool.** The first request branches on the
-static ``host.family`` rather than guarding the host away: ``systemd.service``
-(``systemctl start``/``enable``) on the Ubuntu and RedHat hosts,
-``openrc.service`` (``rc-service nginx start``, ``rc-update add nginx
-default``) on the Alpine one, which ships no ``systemctl``. Both requests carry
-the same name and the same ``running``/``enabled`` arguments, so each host's
-sequence stays identical in the prepare and apply phases and the step pairs
-across families in the log. ``daemon_reload=True`` rides the systemd request
-because the web-server package ``provision_server.py`` installs may have added
-unit files moments earlier -- the gate reads ``SystemdNeedDaemonReload``, so a
-host whose unit files are unchanged plans no reload at all.
+The deploy is one wait request, pairing with
+``examples/modules/server/wait_for_httpd.py``: both poll the running provisioned
+server with two different readiness questions. ``server.wait_service`` there
+asks the init system whether the service reports itself started; this asks the
+kernel's socket table whether anything is *listening* -- which is the stronger
+claim, since a service can be started while still binding, and it is the only
+question a host without ``systemctl`` can answer at all.
 
 **Prerequisite.** This example assumes the supporting software is already
-present: run the standalone ``provision_server.py --inventory inventory.json
---present True`` first. It puts ``nginx`` on the Ubuntu and Alpine hosts and
-``httpd`` on the RedHat ones, so the service request below always has
-something to manage and the port really does open. ``httpd`` on Alpine's repo
-is not needed -- its ``nginx`` apk brings the ``/etc/init.d/nginx`` script
-the OpenRC request runs. The example does not provision it itself.
+present and its web server already running: the aggregate provisioning installs
+``nginx`` on the Ubuntu and Alpine hosts and ``httpd`` on the RedHat ones and
+starts and enables the unit, and the standalone ``provision_server.py --inventory
+inventory.json --present True`` installs it (``httpd`` on Alpine's repo is not
+needed -- its ``nginx`` apk brings the ``/etc/init.d/nginx`` script). The
+example does not provision or start the server itself, and it stops nothing on
+the way out.
 
-The service half is the idempotent one: it reads the unit's state and yields
-commands only where it differs from the request, so a converged host plans no
-service change while the wait is planned again. ``server.wait`` is the
-non-idempotent half: like every wait it reads no facts and is always planned as
-a change -- whether the port is *already* open is discovered at apply time by
-the driver's poll loop, never at plan time. Deciding at plan time would read
-pre-deployment state in the prepare phase and post-start state in the apply
-phase, and branching on that would trip the determinism guard.
+``server.wait`` is non-idempotent: like every wait it reads no facts and is
+always planned as a change -- whether the port is *already* open is discovered
+at apply time by the driver's poll loop, never at plan time. Deciding at plan
+time would read pre-deployment state in the prepare phase and post-start state
+in the apply phase, and branching on that would trip the determinism guard.
 
 The wait itself is unprivileged (``ss -ltnp`` works as the login user), so it
 carries no escalation flag -- and that is deliberate, because it also decides
@@ -73,32 +58,25 @@ Every failure mode of the run -- an unreachable host, a rejected elevation, an
 reaches ``main`` as a typed error whose message already names the host, so
 ``main`` catches them and prints one line each instead of a traceback.
 
-Because the apply phase runs each step on every host concurrently and joins
-before the next one, every host has *finished* its start command before any
-host begins polling, and the poll loops then run in parallel; a slow host only
-delays the step barrier, not the other hosts' polling.
+The poll loops run in parallel across hosts, so a slow host only delays its own
+wait, not the other hosts' polling.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory``, seeds its ``listening_ports`` seam and never
 touches the network -- this example uses the *default* factory
 (``Host.from_inventory``): each plain ``Host`` lazily opens an asyncssh
-connection, reads the service state for real, runs ``systemctl`` under ``sudo``
-(or ``rc-service`` under the driver's passwordless ``doas -n``), and polls the
-socket table until port 80 answers.
+connection and polls the socket table until port 80 answers.
 
 No request carries a ``when`` guard, so no step renders as ``[skipped: when
 guard ...]`` in its lockstep slot: a listening socket is a socket on every
 Linux distribution, and the ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` hosts
-all get both the start request and the wait. What differs by family is the
-service tool and the unit name -- ``web_server_unit`` answers ``httpd`` for the
-RedHat hosts and ``nginx`` for the other two -- and the escalator, since the
-Alpine demo host ships no ``sudo`` binary. All three read the static
-``host.family``, never a mutable fact, so both deploy phases decide alike.
+all get the wait. What differs by family is the fact's own tool fallback
+(``ss`` where present, BusyBox ``netstat`` on Alpine), never a mutable fact,
+so both deploy phases decide alike.
 
-The run is self-restoring: a cleanup deploy in a ``finally`` stops and
-disables the web server unit the deploy started, so the shared hosts come back
-as the sweep found them. ``--check`` (``-c``) stops after the read-only dry
-plan and skips the cleanup because nothing is applied.
+The example changes nothing, so there is no cleanup pass: the provisioned web
+server keeps running and enabled. ``--check`` (``-c``) stops after the read-only
+dry plan.
 
 The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
 edit that file to target your machines.
@@ -125,10 +103,8 @@ from reemote import (
     format_log,
     format_plan,
     op,
-    openrc,
     run,
     server,
-    systemd,
     validate_inventory,
 )
 
@@ -145,62 +121,13 @@ from provision_server import inventory_parser
 WEB_PORT = 80
 
 
-def is_alpine(host: Host) -> bool:
-    """Whether the host runs OpenRC (and escalates with ``doas``).
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, so both deploy phases
-    reach the same decision and the determinism guard holds. It is *not* a
-    ``when`` guard -- no request is skipped on any host -- but the choice of
-    service tool and escalator: the Alpine demo host has no ``systemctl`` and
-    no ``sudo``, so its request is ``openrc.service`` under ``doas``, while the
-    Ubuntu and RedHat hosts manage the unit through ``systemd.service`` under
-    ``sudo``.
-    """
-    return host.family == "Alpine"
-
-
-def web_server_unit(host: Host) -> str:
-    """The web server this family manages and runs (static data only).
-
-    ``httpd`` on the RHEL-family hosts, ``nginx`` on the Ubuntu and Alpine
-    ones -- the units ``provision_server.py`` installs.
-    ``host.family`` is inventory data, so the name is the same value in both
-    deploy phases.
-    """
-    return "httpd" if host.family == "RedHat" else "nginx"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Start the family's web server, then wait until its port answers.
+    """Wait for the provisioned web server's port to listen.
 
-    Two requests on every host, with the same names, so each host's sequence is
-    identical in the prepare and apply phases; ``web_server_unit`` and the
-    service tool read only the static ``host.family``. Only the start is
-    elevated -- ``Port`` polls as the login user -- and which of the modules'
-    states is already in place is decided inside each operation.
+    One request on every host, with the same name, so each host's sequence is
+    identical in the prepare and apply phases. ``Port`` polls as the login
+    user, so the request needs no escalation.
     """
-    doas = is_alpine(host)
-    unit = web_server_unit(host)
-    if doas:
-        yield op(
-            openrc.service,
-            name="Start the web server",
-            service=unit,
-            running=True,
-            enabled=True,
-            doas=True,
-        )
-    else:
-        yield op(
-            systemd.service,
-            name="Start the web server",
-            service=unit,
-            running=True,
-            enabled=True,
-            daemon_reload=True,
-            sudo=True,
-        )
     # The wait takes the port positionally (the baseline's only option) plus the
     # two bounds it does not have: "udp" would be the other protocol family,
     # and an already-open port is satisfied by the very first poll -- a zero
@@ -214,36 +141,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-def cleanup(host: Host) -> Generator[OperationRequest]:
-    """Stop and disable the web server unit the deploy started.
-
-    One request per host, using the same family branch as ``deploy``; the
-    service operation is idempotent, so a unit already stopped and disabled
-    plans no change.
-    """
-    doas = is_alpine(host)
-    unit = web_server_unit(host)
-    if doas:
-        yield op(
-            openrc.service,
-            name="Stop the web server",
-            service=unit,
-            running=False,
-            enabled=False,
-            doas=True,
-        )
-    else:
-        yield op(
-            systemd.service,
-            name="Stop the web server",
-            service=unit,
-            running=False,
-            enabled=False,
-            daemon_reload=True,
-            sudo=True,
-        )
-
-
 async def main(argv: list[str] | None = None) -> None:
     parser = inventory_parser()
     parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
@@ -255,9 +152,7 @@ async def main(argv: list[str] | None = None) -> None:
         print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # --dry: prepare phase only. The unit state is still gathered over SSH
-        # (read-only) so the plan reflects each host's real pre-deployment
-        # state; nothing is started and nothing is polled -- the wait is simply
+        # --dry: prepare phase only. Nothing is polled -- the wait is simply
         # planned, always as a change, and its loggable form names the fact the
         # apply phase will poll.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
@@ -267,29 +162,14 @@ async def main(argv: list[str] | None = None) -> None:
         if args.check:
             return
 
-        ok = False
-        try:
-            # Real run: prepare, then apply in lockstep across hosts. Step 1
-            # starts and enables the unit where it differs; step 2 polls each
-            # host's socket table until port 80 is listening (or raises
-            # WaitTimeoutError after 45s).
-            plans, report, _hosts = await run(inventory, deploy)
-            print("\n== Run log (apply phase) ==")
-            assert report is not None
-            print(format_log(report))
-            ok = True
-        finally:
-            # Stop and disable the web server whatever happened above -- the
-            # shared hosts must come back as the sweep found them. A cleanup
-            # failure must not replace the deploy's own error: print it and
-            # exit non-zero only when the deploy itself succeeded.
-            print("\n== Stopping the web server ==")
-            try:
-                await run(inventory, cleanup)
-            except Exception as exc:
-                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
-                if ok:
-                    raise SystemExit(1) from exc
+        # Real run: prepare, then apply in lockstep across hosts, polling each
+        # host's socket table until port 80 is listening (or raises
+        # WaitTimeoutError after 45s). The provisioned server stays running and
+        # enabled; the example changes nothing to clean up.
+        plans, report, _hosts = await run(inventory, deploy)
+        print("\n== Run log (apply phase) ==")
+        assert report is not None
+        print(format_log(report))
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

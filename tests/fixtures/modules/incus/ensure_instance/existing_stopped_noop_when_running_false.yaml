@@ -1,0 +1,11 @@
+kwargs:
+  instance_name: app01
+  image: images:debian/13
+  running: false
+facts:
+  incus.IncusInstances doas=False, project=None, su=False, sudo=False:
+    app01:
+      name: app01
+      status: Stopped
+commands: []
+reason: incus instance app01 already exists as requested

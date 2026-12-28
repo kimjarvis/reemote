@@ -1,0 +1,12 @@
+kwargs:
+  container_name: web
+  template: my template
+  template_args:
+  - -d
+  - my debian
+facts:
+  lxc.LxcContainers doas=False, su=False, sudo=False: {}
+commands:
+- lxc-create -n web -t 'my template' -- -d 'my debian'
+- lxc-start -n web
+reason: web will be created; web will be started

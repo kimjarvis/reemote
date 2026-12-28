@@ -1,0 +1,7 @@
+facts:
+  logrotate._TimerState: null
+  logrotate._TimerEnabled: false
+commands:
+- systemctl start logrotate.timer
+- systemctl enable logrotate.timer
+reason: logrotate.timer is not active, will start; logrotate.timer is not enabled, will enable

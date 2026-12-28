@@ -1,0 +1,31 @@
+command: 'sh -c ''names=$(firewall-cmd --get-policies) || { err=$(firewall-cmd --get-policies
+  2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in
+  *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission
+  denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need
+  root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit
+  1;; *) exit 0;; esac; }; for s in $names; do echo "policy: $s"; firewall-cmd --info-policy
+  "$s" || true; done'' || sudo -n sh -c ''names=$(firewall-cmd --get-policies) ||
+  { err=$(firewall-cmd --get-policies 2>&1); echo "$err" >&2; el=$(printf "%s" "$err"
+  | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;;
+  *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must
+  be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "policy: $s"; firewall-cmd
+  --info-policy "$s" || true; done'''
+output: "policy: public\npublic\n  forward-ports: port=80:proto=tcp:toport=8080:toaddr=\n\
+  \tport=443:proto=tcp:toport=:toaddr=2001:db8::10\n  services: ssh\n  rich rules:\n\
+  \trule family=\"ipv4\" source address=\"10.0.0.0/8\" accept\n"
+fact:
+  public:
+    target: CONTINUE
+    ingress_zones: []
+    egress_zones: []
+    services:
+    - ssh
+    ports: []
+    protocols: []
+    forward_ports:
+    - port=80:proto=tcp:toport=8080:toaddr=
+    - port=443:proto=tcp:toport=:toaddr=2001:db8::10
+    masquerade: false
+    rich_rules:
+    - rule family="ipv4" source address="10.0.0.0/8" accept

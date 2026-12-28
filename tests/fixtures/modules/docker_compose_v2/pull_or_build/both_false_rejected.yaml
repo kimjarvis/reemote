@@ -1,0 +1,8 @@
+kwargs:
+  project_directory: /srv/app
+  pull: false
+  build: false
+exception:
+  name: OperationError
+  message: pull_or_build requires pull or build to be True
+commands: []

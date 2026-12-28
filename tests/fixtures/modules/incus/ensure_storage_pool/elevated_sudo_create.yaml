@@ -1,0 +1,13 @@
+elevated: true
+kwargs:
+  _sudo: true
+  pool_name: fast
+  driver: dir
+  config:
+  - - size
+    - 10GB
+facts:
+  incus.IncusStoragePools doas=False, project=None, su=False, sudo=True: {}
+commands:
+- sudo incus storage create fast dir size=10GB
+reason: incus storage pool fast will be created

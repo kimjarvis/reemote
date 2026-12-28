@@ -1,0 +1,11 @@
+arg:
+  path: /etc/security/pam_u2f.conf
+  sudo: true
+command: sudo sh -c 'if [ -e /etc/security/pam_u2f.conf ]; then stat -c '"'"'%a %U %G'"'"' -- /etc/security/pam_u2f.conf;
+  fi'
+output: |
+  640 root root
+fact:
+- 416
+- root
+- root

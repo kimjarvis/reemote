@@ -1,0 +1,15 @@
+kwargs:
+  chain_name: input
+  table: filter
+  chain_type: filter
+  hook: input
+  priority: 0
+  policy: accept
+  _sudo: true
+facts:
+  nftables.NftablesChains family=inet, table=filter: {}
+elevated: true
+commands:
+- sudo sh -c 'printf '"'"'%s\n'"'"' '"'"'add chain inet filter input { type filter hook input priority
+  0; policy accept; }'"'"' | nft -f -'
+reason: chain input absent, will create

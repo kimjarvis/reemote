@@ -1,0 +1,7 @@
+arg:
+  project_directory: /srv/app
+  su: true
+command: su -c 'docker compose --project-directory /srv/app ps --all --format json'
+output: '[{"Service": "web"}]'
+fact:
+- Service: web

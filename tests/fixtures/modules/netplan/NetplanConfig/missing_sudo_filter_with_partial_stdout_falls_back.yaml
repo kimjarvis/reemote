@@ -1,0 +1,27 @@
+command: netplan get || sudo -n netplan get
+exit_status: 1
+output: |
+  network:
+    version: 2
+stderr: |
+  sudo: command not found
+shell_results:
+  sudo netplan get:
+    stdout: |
+      network:
+        version: 2
+        renderer: networkd
+        ethernets:
+          eth0:
+            dhcp4: false
+            addresses:
+            - 10.20.0.15/24
+fact: |-
+  network:
+    version: 2
+    renderer: networkd
+    ethernets:
+      eth0:
+        dhcp4: false
+        addresses:
+        - 10.20.0.15/24

@@ -2,7 +2,7 @@
 
 Caddy is an open-source, Go-based web server built around a small, self-contained binary, a readable configuration format, and automatic HTTPS. It can serve static files, reverse-proxy applications, obtain and renew certificates, and reload configuration without dropping requests. Reemote is a pure-Python configuration-management library: your [inventory and deployment logic](https://reemote.org/guide/) are ordinary Python, while Reemote gathers facts, [previews changes, and applies idempotent operations](https://reemote.org/drivers/) over SSH or a container connector.
 
-This article builds a Caddy website from the smallest useful deployment to a static site, a reverse proxy, and a public HTTPS endpoint. It uses Reemote's `caddy` module for the package, Caddyfile, validation, and service work, and ordinary `files` and `systemd` operations for the surrounding application pieces.
+This article builds a Caddy website from the smallest useful deployment to a static site, a reverse proxy, and a local HTTPS endpoint. It uses Reemote's `caddy` module for the package, Caddyfile, validation, and service work, and ordinary `files` and `systemd` operations for the surrounding application pieces.
 
 ## Try the canonical example first
 
@@ -122,7 +122,7 @@ The `:80` address listens on plaintext HTTP without matching a particular hostna
 
 Caddy's architecture explains why those changes stay small. A single command bootstraps a core that manages configuration, while modules do the specialized work. The standard HTTP and TLS apps provide the web server, handlers, proxies, and certificate automation. Configuration reloads provision the new module graph before cleaning up the old one, so a successful reload is graceful and a failed reload leaves the previous configuration running.
 
-For a public name such as `www.example.com`, Caddy attempts automatic HTTPS by default. That requires correct public DNS records and reachable ports 80 and 443; UDP 443 is used for HTTP/3. A bare IP address, an unreachable name, or a platform that already terminates TLS changes the certificate story, so the examples begin with HTTP and add a real domain only at the end.
+For a public name such as `www.example.com`, Caddy attempts automatic HTTPS by default. That requires correct public DNS records and reachable ports 80 and 443; UDP 443 is used for HTTP/3. A bare IP address, an unreachable name, or a platform that already terminates TLS changes the certificate story. The examples here therefore begin with HTTP on `:8084` and add HTTPS with `tls internal` on `:8444` at the end, leaving `:80` and `:443` to the provisioned web server and avoiding public certificate requests.
 
 ## Inventory for the Caddy hosts
 
@@ -214,7 +214,7 @@ Ubuntu's configured repositories may carry an older Caddy than upstream. When th
 Package installation alone does not describe a website. The next example repeats that install lead and then publishes a minimal Caddyfile and reconciles the service:
 
 ```python
-CADDYFILE = ':80 {\n    respond "Hello from Caddy and Reemote!"\n}\n'
+CADDYFILE = ':8084 {\n    respond "Hello from Caddy and Reemote!"\n}\n'
 
 
 def deploy(host):
@@ -251,7 +251,7 @@ def deploy(host):
 The corresponding Caddyfile is:
 
 ```text
-:80 {
+:8084 {
     respond "Hello from Caddy and Reemote!"
 }
 ```
@@ -260,10 +260,12 @@ The corresponding Caddyfile is:
 
 `reload=True` adds a graceful `reload-or-restart` only when the file actually changed. The final `caddy.service` request makes the unit running and enabled at boot without restarting an already-converged service.
 
+Before applying, the script snapshots each host's `/etc/caddy/Caddyfile` and `caddy.service` state, then restores both in a `finally`, so a test run leaves the provisioned `:8085` configuration intact. The site uses `:8084` rather than `:80` so it never collides with the provisioned web server.
+
 ```bash
 uv run python examples/articles/caddy/hello.py
 uv run python examples/articles/caddy/hello.py --apply
-curl http://127.0.0.1/
+curl http://127.0.0.1:8084/
 ```
 
 Run the `curl` command on the managed host, or use its address from your workstation. The response should be `Hello from Caddy and Reemote!`.
@@ -273,7 +275,7 @@ Run the `curl` command on the managed host, or use its address from your worksta
 A static site changes the application directives, not the deployment model. The example first installs `index.html` with [`files.install`](https://reemote.org/modules/files/), then publishes this Caddyfile:
 
 ```text
-:80 {
+:8084 {
     root * /var/www/reemote-caddy
     file_server
 }
@@ -286,37 +288,40 @@ uv run python examples/articles/caddy/static_site.py
 uv run python examples/articles/caddy/static_site.py --apply
 ```
 
-Previewing before applying is useful here because the example intentionally replaces `/etc/caddy/Caddyfile`. If that file already contains sites you need, merge the new site block into your managed content instead of overwriting it blindly.
+Previewing before applying is useful here because the example intentionally replaces `/etc/caddy/Caddyfile` while it runs. It snapshots the previous Caddyfile and service state first and restores both, and removes the `/var/www/reemote-caddy` tree it created, in a `finally`. If that file already contains sites you need, merge the new site block into your managed content rather than relying on the example's temporary replacement.
 
 ## Reverse-proxy an application
 
 A reverse proxy keeps the application on an internal port and lets Caddy own the public listener. The runnable example makes that concrete: it installs Python (the `python3` deb through `apt.packages` on Ubuntu, guarded to `is_ubuntu`, or the `python3` RPM through `dnf.packages` on RedHat, guarded to `is_redhat`), writes a tiny HTTP server, installs a systemd unit for it, starts the backend, and publishes this Caddyfile:
 
 ```text
-:80 {
+:8084 {
     reverse_proxy 127.0.0.1:8080
 }
 ```
 
-The backend listens only on `127.0.0.1:8080`, so it is not exposed directly. Its systemd unit uses `DynamicUser=yes`, and the deploy passes `daemon_reload=True` to [`systemd.service`](https://reemote.org/modules/systemd/); Reemote reloads systemd only when the unit files require it.
+The backend listens only on `127.0.0.1:8080`, so it is not exposed directly; that port is free because the provisioning wave moves CrowdSec's LAPI off it. Its systemd unit uses `DynamicUser=yes`, and the deploy passes `daemon_reload=True` to [`systemd.service`](https://reemote.org/modules/systemd/); Reemote reloads systemd only when the unit files require it. The Caddy site listens on `:8084`, leaving `:80` to the provisioned web server.
+
+Applying snapshots `/etc/caddy/Caddyfile` and the Caddy service state, and in a `finally` restores both, stops and disables `reemote-caddy-backend.service`, removes its unit and `/opt/reemote-caddy-backend/app.py`, and reloads systemd.
 
 ```bash
 uv run python examples/articles/caddy/reverse_proxy.py
 uv run python examples/articles/caddy/reverse_proxy.py --apply
-curl http://127.0.0.1/
+curl http://127.0.0.1:8084/
 ```
 
 The response should come from the backend: `Hello from the backend!`. In a real deployment, replace the demo source and unit with your application's own service definition. The Caddy operation stays the same.
 
 ## Add HTTPS with a real domain
 
-HTTP is a useful intermediate step, but Caddy's signature feature is automatic HTTPS. Point a DNS `A` or `AAAA` record at the host, confirm that the record resolves publicly, and allow TCP 80 and 443 plus UDP 443 through the firewall.
+HTTP is a useful intermediate step, but Caddy's signature feature is automatic HTTPS. In production, point a public DNS `A` or `AAAA` record at the host and allow TCP 80 and 443 plus UDP 443 through the firewall so Caddy can obtain a publicly trusted certificate. The runnable example instead uses `tls internal`: it serves `https://<domain>:8444`, binds neither `:80` nor `:443`, and issues a certificate from Caddy's local CA, so it can run on the shared provisioned hosts without colliding with the provisioned web server or requesting a public certificate.
 
 The HTTPS example renders the hostname into the site address:
 
 ```python
 def render_caddyfile(domain):
-    return f"""{domain} {{
+    return f"""https://{domain}:8444 {{
+    tls internal
     root * /var/www/reemote-caddy
     file_server
 }}
@@ -326,19 +331,22 @@ def render_caddyfile(domain):
 For `www.example.com`, the result is:
 
 ```text
-www.example.com {
+https://www.example.com:8444 {
+    tls internal
     root * /var/www/reemote-caddy
     file_server
 }
 ```
 
-Because the address contains a hostname, Caddy attempts to obtain and renew a publicly trusted certificate automatically and redirect HTTP to HTTPS. The script previews without a domain, but `--apply` requires `--domain` so an apply cannot silently become a certificate request for the wrong name:
+Because the address contains a hostname, Caddy selects its HTTPS server, while `tls internal` replaces public ACME issuance with a locally trusted certificate. For a real public deployment with DNS and ports 80/443 available, drop `tls internal` and use the standard `:443` site address. The script previews without a domain, but `--apply` requires `--domain` so an apply always targets the intended site name:
 
 ```bash
 uv run python examples/articles/caddy/https_site.py --domain www.example.com
 uv run python examples/articles/caddy/https_site.py --domain www.example.com --apply
-curl https://www.example.com/
+curl -k https://www.example.com:8444/
 ```
+
+Applying snapshots `/etc/caddy/Caddyfile` and the Caddy service state and restores both, and removes the `/var/www/reemote-caddy` tree it created, in a `finally`.
 
 If a platform such as Railway terminates TLS before traffic reaches Caddy, Caddy is not the edge-facing server. In that topology, configure the Caddyfile as though it is being proxied to and disable Caddy's automatic HTTPS with the appropriate global option rather than trying to obtain a certificate that cannot succeed.
 
@@ -384,7 +392,7 @@ The canonical container example is copied verbatim from the Alpine article and e
 uv run pytest tests/articles/test_caddy_article_examples.py
 ```
 
-The tests build and hash every request, run the package, file, Caddyfile, and service deploys to convergence in memory, check preview/apply ordering and HTTPS argument safeguards, verify the generated backend and unit, and parse the inventory and article snippets. `tests/core/test_examples.py` additionally scans every new example for mutable operation arguments and checks sibling imports.
+The tests build and hash every request, run the package, file, Caddyfile, and service deploys to convergence in memory, check preview/apply ordering, HTTPS argument safeguards, and the restore/cleanup requests, verify the generated backend and unit, and parse the inventory and article snippets. `tests/core/test_examples.py` additionally scans every new example for mutable operation arguments and checks sibling imports.
 
 For a live convergence check, preview first and apply only after reviewing the plan:
 
@@ -399,7 +407,7 @@ On the second run, the Caddyfile and service report no change. The apt index ref
 
 Caddy supplies the web server, Caddyfile adapter, HTTP handlers, reverse proxy, TLS automation, and graceful configuration reloads. Reemote supplies the deployment workflow around it: an SSH inventory, typed facts, a deterministic [preview/apply cycle](https://reemote.org/drivers/), package reconciliation, validated spool-and-install for the Caddyfile, and systemd service state.
 
-The progression is deliberate. Install the package, publish one HTTP response, add static files, put an application behind `reverse_proxy`, and only then add a public hostname for automatic HTTPS. Each stage is a small Python deploy with a runnable real-host example and an offline test, and each uses the same Caddy module safety properties: compare before changing, validate staged bytes, replace atomically, and reload only after a real configuration change.
+The progression is deliberate. Install the package, publish one HTTP response, add static files, put an application behind `reverse_proxy`, and only then add a hostname for HTTPS with an internal certificate. Each stage is a small Python deploy with a runnable real-host example and an offline test, and each uses the same Caddy module safety properties: compare before changing, validate staged bytes, replace atomically, and reload only after a real configuration change.
 
 ## References
 

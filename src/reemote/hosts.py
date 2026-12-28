@@ -1076,9 +1076,15 @@ class Host:
         as an empty fact default. A command that deliberately tolerates
         absence guards itself with ``|| true`` (``Which``, ``Last``), masking
         the 127 in the shell before it reaches here.
+
+        A non-zero exit tolerated under ``check=False`` is traced with
+        ``CommandTrace.tolerated=True`` so front ends need not render routine
+        probe misses as failures at low verbosity; ``check=True`` failures and
+        exit 127 raise and are traced with ``tolerated=False``.
         """
         result = await self._run_shell(shell)
-        notify_command(self.name, shell, result)
+        tolerated = not check and result.exit_status not in (0, 127)
+        notify_command(self.name, shell, result, tolerated=tolerated)
         if result.exit_status == 127:
             raise CommandNotFoundError(
                 self.name, shell, result.exit_status, result.stderr
@@ -1087,7 +1093,9 @@ class Host:
             raise CommandError(self.name, shell, result.exit_status, result.stderr)
         return result.stdout or ""
 
-    async def run_shell_result(self, shell: str) -> Any:
+    async def run_shell_result(
+        self, shell: str, *, tolerated_exit: bool = False
+    ) -> Any:
         """Run one shell command and return the raw transport result.
 
         The unchecked counterpart of ``run_shell``, and the seam actions
@@ -1099,9 +1107,15 @@ class Host:
         ``SSHCompletedProcess``); ``Shell.process`` copies it into the
         library-owned ``Result`` TypedDict so no asyncssh type reaches the
         public API.
+
+        ``tolerated_exit=True`` is for probe callers that absorb non-zero exits
+        themselves (e.g. a login-tier MySQL read that re-reads elevated on
+        access denied): a non-zero, non-127 exit is then traced with
+        ``tolerated=True``. The default ``False`` leaves traces unchanged.
         """
         result = await self._run_shell(shell)
-        notify_command(self.name, shell, result)
+        tolerated = tolerated_exit and result.exit_status not in (0, 127)
+        notify_command(self.name, shell, result, tolerated=tolerated)
         return result
 
     async def _build_privileged_command(

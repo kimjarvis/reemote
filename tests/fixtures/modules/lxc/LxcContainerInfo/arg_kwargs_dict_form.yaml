@@ -1,0 +1,9 @@
+arg:
+  container_name: web-1
+command: lxc-info -n web-1
+output: |-
+  Name: web-1
+  State: STOPPED
+fact:
+  name: web-1
+  state: STOPPED

@@ -1,0 +1,12 @@
+elevated: true
+kwargs:
+  path: /srv/app
+  tags:
+  - app:1
+  load: true
+  _sudo: true
+facts:
+  buildx._DockerImageTags doas=False, su=False, sudo=True: []
+commands:
+- sudo docker buildx build -t app:1 --load /srv/app
+reason: will build image from /srv/app

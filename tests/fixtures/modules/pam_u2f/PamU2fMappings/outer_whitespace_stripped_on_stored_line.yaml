@@ -1,0 +1,6 @@
+command: sh -c 'test -e /etc/u2f_mappings && { printf "#reemote-pam-u2f-file\n"; cat -- /etc/u2f_mappings || printf "#reemote-pam-u2f-unreadable\n";
+  } || true'
+output: "#reemote-pam-u2f-file\n   alice:key-handle,public-key,1,   \n"
+fact:
+  alice:
+  - alice:key-handle,public-key,1,

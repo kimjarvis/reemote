@@ -1,0 +1,16 @@
+kwargs:
+  ipset_name: blocked
+  entries:
+  - 203.0.113.50
+  options:
+  - family=inet
+  - maxelem=65536
+facts:
+  firewalld.FirewalldIpSets permanent=True: {}
+  firewalld.FirewalldIpSets permanent=False: {}
+commands:
+- firewall-cmd --permanent --new-ipset=blocked --type=hash:ip --option=family=inet
+  --option=maxelem=65536
+- firewall-cmd --permanent --ipset=blocked --add-entry=203.0.113.50
+reason: 'ipset blocked will be created (hash:ip, permanent); ipset blocked entries
+  will be added: 203.0.113.50 (permanent); ipset blocked not found in runtime configuration'

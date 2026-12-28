@@ -1,0 +1,18 @@
+kwargs:
+  service: my-app
+  ports:
+  - 8080/tcp
+  - 9090/tcp
+facts:
+  firewalld._FirewalldServiceDefinition service=my-app:
+    short: ''
+    description: ''
+    ports:
+    - 8080/tcp
+    source_ports: []
+    protocols: []
+    modules: []
+    destination: {}
+commands:
+- firewall-cmd --permanent --service=my-app --add-port=9090/tcp
+reason: 'service my-app exists; service my-app ports will be added: 9090/tcp'

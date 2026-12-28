@@ -1,0 +1,10 @@
+kwargs:
+  project_directory: /srv/app
+  service: web
+  command:
+  - touch
+  - /tmp/a file
+  no_deps: false
+commands:
+- docker compose --project-directory /srv/app run --rm web touch '/tmp/a file'
+reason: run one-off command in Compose service web

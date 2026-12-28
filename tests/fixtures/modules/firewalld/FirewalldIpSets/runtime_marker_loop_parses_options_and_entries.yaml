@@ -1,0 +1,33 @@
+arg:
+  permanent: false
+command: 'sh -c ''names=$(firewall-cmd --get-ipsets) || { err=$(firewall-cmd --get-ipsets
+  2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in
+  *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission
+  denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need
+  root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit
+  1;; *) exit 0;; esac; }; for s in $names; do echo "ipset: $s"; firewall-cmd --info-ipset
+  "$s" || true; done'' || sudo -n sh -c ''names=$(firewall-cmd --get-ipsets) || {
+  err=$(firewall-cmd --get-ipsets 2>&1); echo "$err" >&2; el=$(printf "%s" "$err"
+  | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;;
+  *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must
+  be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "ipset: $s"; firewall-cmd
+  --info-ipset "$s" || true; done'''
+output: "ipset: blocked\nblocked\n  type: hash:ip\n  options: family=inet maxelem=65536\n\
+  \  entries: 203.0.113.50 198.51.100.25\nipset: nets\nnets\n  type: hash:net\n  options:\
+  \ family=inet6\n  entries: 2001:db8::/32\n"
+fact:
+  blocked:
+    type: hash:ip
+    options:
+      family: inet
+      maxelem: '65536'
+    entries:
+    - 203.0.113.50
+    - 198.51.100.25
+  nets:
+    type: hash:net
+    options:
+      family: inet6
+    entries:
+    - 2001:db8::/32

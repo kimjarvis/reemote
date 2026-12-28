@@ -1,0 +1,3 @@
+command: docker buildx version
+output: []
+fact: false

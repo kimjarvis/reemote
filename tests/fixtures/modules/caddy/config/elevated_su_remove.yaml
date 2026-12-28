@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  present: false
+  _su: true
+facts:
+  caddy.CaddyConfig path=/etc/caddy/Caddyfile: |
+    :80
+commands:
+- su -c 'rm -f -- /etc/caddy/Caddyfile'
+reason: /etc/caddy/Caddyfile exists, will remove

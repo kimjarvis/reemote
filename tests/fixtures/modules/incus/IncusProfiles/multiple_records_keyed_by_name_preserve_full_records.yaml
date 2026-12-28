@@ -1,0 +1,62 @@
+command: incus profile list --format json
+output: |-
+  [
+    {
+      "name": "default",
+      "description": "Default Incus profile",
+      "config": {},
+      "devices": {
+        "root": {
+          "type": "disk",
+          "pool": "default",
+          "path": "/"
+        },
+        "eth0": {
+          "type": "nic",
+          "network": "incusbr0"
+        }
+      },
+      "used_by": [
+        "/1.0/instances/web01"
+      ]
+    },
+    {
+      "name": "web",
+      "description": "Web profile",
+      "config": {
+        "limits.cpu": "2"
+      },
+      "devices": {
+        "eth0": {
+          "type": "nic",
+          "network": "incusbr0"
+        }
+      },
+      "used_by": []
+    }
+  ]
+fact:
+  default:
+    name: default
+    description: Default Incus profile
+    config: {}
+    devices:
+      root:
+        type: disk
+        pool: default
+        path: /
+      eth0:
+        type: nic
+        network: incusbr0
+    used_by:
+    - /1.0/instances/web01
+  web:
+    name: web
+    description: Web profile
+    config:
+      limits.cpu: '2'
+    devices:
+      eth0:
+        type: nic
+        network: incusbr0
+    used_by: []

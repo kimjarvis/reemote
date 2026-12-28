@@ -1,0 +1,12 @@
+kwargs:
+  components:
+  - llvm-tools-preview
+  - rust-src
+  present: false
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=None:
+  - llvm-tools-preview
+  - rust-src
+commands:
+- rustup component remove llvm-tools-preview rust-src
+reason: components llvm-tools-preview, rust-src installed, will remove

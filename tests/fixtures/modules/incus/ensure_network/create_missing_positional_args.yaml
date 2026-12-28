@@ -1,0 +1,8 @@
+args:
+- br1
+- bridge
+facts:
+  incus.IncusNetworks doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus network create br1 --type=bridge
+reason: incus network br1 will be created

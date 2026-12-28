@@ -1,0 +1,24 @@
+command: docker buildx ls --no-trunc
+output:
+- solo  docker-container
+- ver_only  docker-container  running  v0.12.0
+- no_details
+fact:
+  solo:
+    driver: docker-container
+    status: unknown
+    platforms: []
+    endpoint: ''
+    is_default: false
+  ver_only:
+    driver: docker-container
+    status: running
+    platforms: []
+    endpoint: ''
+    is_default: false
+  no_details:
+    driver: ''
+    status: unknown
+    platforms: []
+    endpoint: ''
+    is_default: false

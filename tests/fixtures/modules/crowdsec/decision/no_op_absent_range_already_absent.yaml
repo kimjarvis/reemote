@@ -1,0 +1,7 @@
+kwargs:
+  range: 2001:db8::/32
+  present: false
+facts:
+  crowdsec.CrowdSecDecisions doas=False, su=False, sudo=False: []
+commands: []
+reason: decision for range:2001:db8::/32 already absent

@@ -1,0 +1,15 @@
+kwargs:
+  pool_name: fast
+  driver: dir
+  config:
+  - - size
+    - 10GB
+  - - source
+    - /srv/a
+  - - size
+    - 30GB
+facts:
+  incus.IncusStoragePools doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus storage create fast dir size=30GB source=/srv/a
+reason: incus storage pool fast will be created

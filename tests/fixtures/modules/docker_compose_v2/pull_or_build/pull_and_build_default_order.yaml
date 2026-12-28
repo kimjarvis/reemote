@@ -1,0 +1,6 @@
+kwargs:
+  project_directory: /srv/app
+commands:
+- docker compose --project-directory /srv/app pull
+- docker compose --project-directory /srv/app build
+reason: pull and build Compose project in /srv/app

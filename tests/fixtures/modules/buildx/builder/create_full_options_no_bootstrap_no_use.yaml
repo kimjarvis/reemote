@@ -1,0 +1,19 @@
+kwargs:
+  builder: multiarch
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  driver_opts:
+  - - image
+    - moby/buildkit:buildx-stable-1
+  - - network
+    - host
+  config: /etc/buildkit dir/buildkitd.toml
+  bootstrap: false
+  use: false
+facts:
+  buildx.BuildxBuilders doas=False, su=False, sudo=False: {}
+commands:
+- docker buildx create --name multiarch --driver docker-container --driver-opt image=moby/buildkit:buildx-stable-1 --driver-opt network=host --config
+  '/etc/buildkit dir/buildkitd.toml' --platform linux/amd64,linux/arm64
+reason: builder multiarch absent, will create

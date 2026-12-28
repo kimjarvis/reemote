@@ -1,0 +1,33 @@
+arg:
+  project: my project
+command: incus storage list --project 'my project' --format json
+output: |-
+  [
+    {
+      "name": "default",
+      "driver": "dir",
+      "status": "Created",
+      "state": "Ready",
+      "config": {
+        "source": "/var/lib/incus/storage-pools/default"
+      },
+      "locations": [
+        "none"
+      ],
+      "used_by": [
+        "/1.0/instances/web01"
+      ]
+    }
+  ]
+fact:
+  default:
+    name: default
+    driver: dir
+    status: Created
+    state: Ready
+    config:
+      source: /var/lib/incus/storage-pools/default
+    locations:
+    - none
+    used_by:
+    - /1.0/instances/web01

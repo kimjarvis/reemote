@@ -1,0 +1,9 @@
+kwargs:
+  components:
+  - rust-src
+  rustup_home: /srv/rust
+facts:
+  rustup.RustupComponents rustup_home=/srv/rust, toolchain=None: []
+commands:
+- RUSTUP_HOME=/srv/rust rustup component add rust-src
+reason: component rust-src missing, will add

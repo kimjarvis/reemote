@@ -1,0 +1,7 @@
+kwargs:
+  project_directory: /srv/app
+  pull: sometimes
+exception:
+  name: OperationError
+  message: compose pull must be one of None, "always", "missing", "never"
+commands: []

@@ -875,3 +875,13 @@ def test_supported_families_and_helpers_match_the_module_example():
     assert provision_module._privilege("Alpine") == {"doas": True}
     assert provision_module.PROJECT_DIRECTORY == "/srv/app"
     assert "/srv/app/compose.yaml" in SEED_PROJECT_COMMAND
+
+
+def test_redhat_repo_definition_is_shared_with_podman():
+    podman_module = importlib.import_module("reemote.provision.podman.provision")
+    assert DNF_REPO_ID == "reemote-podman-docker-ce"
+    assert DNF_REPO_ID is podman_module.DNF_REPO_ID
+    assert DNF_REPO_BASEURL is podman_module.DNF_REPO_BASEURL
+    assert DNF_REPO_DESCRIPTION is podman_module.DNF_REPO_DESCRIPTION
+    assert DNF_REPO_GPGKEY is podman_module.DNF_REPO_GPGKEY
+    assert DNF_REPO_PATH == "/etc/yum.repos.d/reemote-podman-docker-ce.repo"

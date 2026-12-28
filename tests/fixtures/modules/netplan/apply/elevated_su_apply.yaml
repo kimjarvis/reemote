@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  _su: true
+facts: {}
+commands:
+- su -c 'netplan apply'
+reason: netplan apply

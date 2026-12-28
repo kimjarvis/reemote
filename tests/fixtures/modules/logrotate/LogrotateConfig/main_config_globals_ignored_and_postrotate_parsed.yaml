@@ -1,0 +1,17 @@
+command: for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+output: "/etc/logrotate.conf\0# global config\nweekly\nrotate 4\ncompress\n\n/var/log/syslog {\n    weekly\n    rotate 4\n    missingok\n    postrotate\n        systemctl reload rsyslog.service\n    endscript\n}\n\0"
+fact:
+- source: /etc/logrotate.conf
+  paths:
+  - /var/log/syslog
+  frequency: weekly
+  rotate: 4
+  compress: false
+  delaycompress: false
+  missingok: true
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: systemctl reload rsyslog.service
+  directives: []

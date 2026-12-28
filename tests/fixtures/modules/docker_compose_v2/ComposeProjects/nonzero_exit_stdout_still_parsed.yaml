@@ -1,0 +1,5 @@
+command: docker compose ls --all --format json
+exit_status: 1
+output: '[{"Name": "degraded"}]'
+fact:
+- Name: degraded

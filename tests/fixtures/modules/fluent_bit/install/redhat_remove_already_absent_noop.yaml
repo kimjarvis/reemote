@@ -1,0 +1,9 @@
+facts:
+  server.LinuxDistribution:
+    name: RedHat
+    family: RedHat
+  dnf.DnfPackages: []
+kwargs:
+  present: false
+commands: []
+reason: fluent-bit is already absent

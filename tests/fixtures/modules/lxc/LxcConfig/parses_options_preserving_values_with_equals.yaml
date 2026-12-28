@@ -1,0 +1,12 @@
+arg: web
+command: sh -c 'p=$(lxc-config lxc.lxcpath 2>/dev/null) || p=; p=${p:-/var/lib/lxc}; f="$p/web/config"; if test -f "$f"; then cat -- "$f" || true; fi'
+output:
+- '# comment'
+- lxc.net.0.type = veth
+- ''
+- lxc.env = A=B
+- no_equals
+- = no-key
+fact:
+  lxc.net.0.type: veth
+  lxc.env: A=B

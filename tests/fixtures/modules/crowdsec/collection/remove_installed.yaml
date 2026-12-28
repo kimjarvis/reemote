@@ -1,0 +1,11 @@
+kwargs:
+  collection_name: crowdsecurity/sshd
+  present: false
+facts:
+  crowdsec.CrowdSecCollections doas=False, su=False, sudo=False:
+    crowdsecurity/sshd: {}
+    other: {}
+commands:
+- cscli hub update
+- cscli collections remove crowdsecurity/sshd
+reason: remove collection crowdsecurity/sshd

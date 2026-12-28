@@ -1,7 +1,25 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Parser, operation, simulated-seam, privilege and export tests for Buildx."""
+"""Non-fixture tests for the buildx module's facts and operations.
+
+Fixture-expressible behavior lives in ``tests/fixtures/modules/buildx/``
+(native leaves ``BuildxAvailable``, ``BuildxBuilders``, ``BuildxActiveBuilder``,
+``BuildxDiskUsage``, ``_DockerImageTags``, ``builder``, ``use``, ``prune`` and
+``build``): fact shell parsing and summary aggregation, descriptor shell
+rendering and quoting, single-pass operation reconciliation branches,
+idempotent tag/reason gates, input-validation ``OperationError`` messages and
+``sudo``/``su``/``doas`` command elevation.
+
+Kept here are the contracts the fixture harness does not model:
+``BuildxAvailable`` missing-docker ``CommandNotFoundError`` raises (fact
+fixtures have no ``exception`` support), ``SimulatedHost`` seams, default and
+elevated seam stores and deep-copy semantics, privilege-flag forwarding to
+``run_shell_privileged``, unknown ``**kwargs`` absorption, ``send_command``
+seam mutators and convergence, elevated-vs-rootless store separation,
+multi-step ``run``/``run_prepare``+``run_apply``/dry-run behavior and public
+descriptor/fact exports and hashability.
+"""
 
 from types import SimpleNamespace
 
@@ -10,7 +28,6 @@ import pytest
 import reemote
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
-    command_shell,
     format_log,
     format_plan,
     run,
@@ -29,7 +46,6 @@ from reemote.modules.buildx.buildx import (
     BuildxDiskUsage,
     BuildxPruneCommand,
     _DockerImageTags,
-    _parse_buildx_builders,
 )
 from tests.simulated_host import SimulatedHost
 
@@ -107,15 +123,6 @@ EXPECTED_BUILDERS = {
     },
 }
 
-DISK_USAGE_OUTPUT = """\
-ID     RECLAIMABLE    SIZE    LAST USED
-abc    true           1GB     2 hours ago
-Shared:       2GB
-Private:      3GB
-Reclaimable:  1GB
-Total:        5GB
-"""
-
 
 async def materialize(host, operation, **kwargs):
     """Materialize one operation against a simulated host's fresh fact cache."""
@@ -130,31 +137,6 @@ async def materialize(host, operation, **kwargs):
 
 
 # --- Facts ---------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("fact", "output", "expected"),
-    [
-        (BuildxAvailable, "github.com/docker/buildx v0.20.2 abc\n", True),
-        (BuildxAvailable, "", False),
-        (BuildxBuilders, BUILDERS_OUTPUT, EXPECTED_BUILDERS),
-        (BuildxActiveBuilder, BUILDERS_OUTPUT, "multiarch"),
-        (BuildxActiveBuilder, "NAME/NODE  DRIVER/ENDPOINT  STATUS  BUILDKIT  PLATFORMS\n", None),
-        (BuildxDiskUsage, DISK_USAGE_OUTPUT, {
-            "total": "5GB", "reclaimable": "1GB", "shared": "2GB", "private": "3GB"
-        }),
-        (_DockerImageTags, "app:1\napp:2\n<none>:<none>\n", {"app:1", "app:2"}),
-    ],
-)
-async def test_facts_parse_real_transport_output(fact, output, expected):
-    host = CannedShellHost(output)
-    assert await fact.process(host) == expected
-    assert host.shells == [fact.COMMAND]
-
-
-async def test_buildx_available_missing_plugin_is_false():
-    host = CannedPrivilegedHost("", exit_status=1, stderr="buildx: unknown command")
-    assert await BuildxAvailable.process(host, sudo=True) is False
 
 
 @pytest.mark.parametrize(
@@ -227,273 +209,6 @@ async def test_elevated_facts_use_separate_stores_and_forward_all_flags():
     assert canned.privileged_shells == [
         (BuildxBuilders.COMMAND, True, True, True)
     ]
-
-
-def test_builder_parser_handles_legacy_rows_blank_lines_and_node_failures():
-    output = [
-        "NAME/NODE  DOCKER-CONTEXT  PLATFORMS",
-        "",
-        "legacy*  default  linux/amd64",
-        r" \_ legacy0  default  running  v0.12.0  linux/amd64",
-        r" \_ legacy1  default  error  v0.12.0  linux/arm64",
-    ]
-    parsed = _parse_buildx_builders(output)
-    assert parsed["legacy"]["driver"] == "default"
-    assert parsed["legacy"]["platforms"] == ["linux/amd64", "linux/arm64"]
-    assert parsed["legacy"]["status"] == "error"
-    assert _parse_buildx_builders([]) == {}
-
-
-def test_disk_usage_parser_defaults_every_missing_summary():
-    assert BuildxDiskUsage.parse(["Total: unknown"]) == {
-        "total": "unknown", "reclaimable": "", "shared": "", "private": ""
-    }
-
-
-# --- Descriptors ---------------------------------------------------------------
-
-
-def test_builder_descriptor_renders_create_and_elevated_lifecycle_commands():
-    command = BuildxBuilderCommand(
-        action="create",
-        builder="multi arch",
-        driver="docker-container",
-        platforms=("linux/amd64", "linux/arm64"),
-        driver_opts=(("image", "moby/buildkit:buildx-stable-1"),),
-        config="/etc/buildkit/buildkitd.toml",
-        bootstrap=True,
-    )
-    assert command.shell() == (
-        "docker buildx create --name 'multi arch' --driver docker-container "
-        "--driver-opt image=moby/buildkit:buildx-stable-1 "
-        "--config /etc/buildkit/buildkitd.toml "
-        "--platform linux/amd64,linux/arm64 --bootstrap"
-    )
-    assert command_shell(
-        BuildxBuilderCommand(action="inspect", builder="multiarch"), sudo=True
-    ) == "sudo docker buildx inspect --bootstrap multiarch"
-    assert BuildxBuilderCommand(action="remove", builder="old").shell() == "docker buildx rm old"
-    assert BuildxBuilderCommand(action="use", builder="old").shell() == "docker buildx use old"
-
-
-def test_prune_descriptor_maps_keep_storage_and_quotes_values():
-    assert BuildxPruneCommand(
-        builder="multi arch",
-        all=True,
-        keep_storage="10GB",
-        filters=(("until", "24h"), ("exclude", "*:moby/*")),
-    ).shell() == (
-        "docker buildx prune --builder 'multi arch' --all "
-        "--filter until=24h --filter 'exclude=*:moby/*' "
-        "--max-used-space 10GB --force"
-    )
-    assert BuildxPruneCommand().shell() == "docker buildx prune --force"
-
-
-def test_build_descriptor_renders_all_buildx_options():
-    command = BuildxBuildCommand(
-        path="/srv/my app",
-        tags=("app:1",),
-        dockerfile="docker/Dockerfile",
-        build_args=(("VERSION", "1"),),
-        labels=(("org.example.source", "https://example.test/a b"),),
-        target="runtime",
-        platforms=("linux/amd64", "linux/arm64"),
-        network="host",
-        cache_from=("type=registry,ref=registry.local/app:cache",),
-        cache_to=("type=gha",),
-        secrets=("id=token,src=/run/token",),
-        pull=True,
-        no_cache=True,
-        builder="multiarch",
-        load=True,
-    )
-    assert command.shell() == (
-        "docker buildx build --builder multiarch -t app:1 -f docker/Dockerfile "
-        "--build-arg VERSION=1 --label 'org.example.source=https://example.test/a b' "
-        "--target runtime --platform linux/amd64,linux/arm64 --network host "
-        "--cache-from type=registry,ref=registry.local/app:cache --cache-to type=gha "
-        "--secret id=token,src=/run/token --pull --no-cache --load '/srv/my app'"
-    )
-    assert BuildxBuildCommand(path=".", push=True).shell() == "docker buildx build --push ."
-    assert BuildxBuildCommand(path=".", build_cmd="docker build").shell() == "docker build ."
-
-
-# --- Builder and selection reconciliation -------------------------------------
-
-
-async def test_builder_creates_bootstraps_and_selects_in_order():
-    ctx, commands = await materialize(
-        SimulatedHost(name="h"),
-        buildx.builder,
-        builder="multiarch",
-        platforms=("linux/amd64", "linux/arm64"),
-        driver_opts=(("image", "moby/buildkit:buildx-stable-1"),),
-        config="/etc/buildkitd.toml",
-        future_option=True,
-    )
-    assert ctx.changed
-    assert ctx.reason == "builder multiarch absent, will create"
-    assert commands == [
-        BuildxBuilderCommand(
-            action="create", builder="multiarch", bootstrap=True,
-            platforms=("linux/amd64", "linux/arm64"),
-            driver_opts=(("image", "moby/buildkit:buildx-stable-1"),),
-            config="/etc/buildkitd.toml",
-        ),
-        BuildxBuilderCommand(action="use", builder="multiarch"),
-    ]
-
-
-@pytest.mark.parametrize(
-    ("status", "selected", "bootstrap", "use", "actions", "reason"),
-    [
-        ("running", True, True, True, [], "builder multiarch already in requested state"),
-        ("inactive", True, True, True, ["inspect"], "builder multiarch not running, will bootstrap"),
-        ("running", False, True, True, ["use"], "builder multiarch not selected, will use"),
-        ("inactive", False, False, False, [], "builder multiarch already in requested state"),
-        ("running", True, False, True, [], "builder multiarch already in requested state"),
-    ],
-)
-async def test_existing_builder_bootstraps_and_selects_only_when_needed(
-    status, selected, bootstrap, use, actions, reason
-):
-    row = {
-        "driver": "docker-container", "status": status,
-        "platforms": ["linux/amd64"], "endpoint": "", "is_default": selected,
-    }
-    ctx, commands = await materialize(
-        SimulatedHost(name="h", buildx_builders={"multiarch": row}),
-        buildx.builder, builder="multiarch", bootstrap=bootstrap, use=use,
-    )
-    assert ctx.changed is bool(actions)
-    assert ctx.reason == reason
-    assert [command.action for command in commands] == actions
-
-
-@pytest.mark.parametrize(
-    ("driver", "platforms", "force", "recreate"),
-    [
-        ("remote", (), False, True),
-        ("docker-container", ("linux/arm64",), False, True),
-        ("docker-container", (), True, True),
-        ("docker-container", ("linux/amd64",), False, False),
-    ],
-)
-async def test_builder_recreates_on_drift_or_force(driver, platforms, force, recreate):
-    row = {
-        "driver": "docker-container", "status": "running",
-        "platforms": ["linux/amd64"], "endpoint": "", "is_default": True,
-    }
-    ctx, commands = await materialize(
-        SimulatedHost(name="h", buildx_builders={"multiarch": row}),
-        buildx.builder, builder="multiarch", driver=driver,
-        platforms=platforms, force=force,
-    )
-    assert ctx.changed is recreate
-    assert [command.action for command in commands] == (
-        ["remove", "create", "use"] if recreate else []
-    )
-    if recreate:
-        assert ctx.reason == "builder multiarch present, will recreate"
-
-
-async def test_builder_removes_only_when_present_and_validates_name():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, buildx.builder, builder="old", present=False)
-    assert not ctx.changed
-    assert commands == []
-    host.buildx_builders["old"] = dict(EXPECTED_BUILDERS["remote"])
-    ctx, commands = await materialize(host, buildx.builder, builder="old", present=False)
-    assert ctx.changed
-    assert ctx.reason == "builder old present, will remove"
-    assert commands == [BuildxBuilderCommand(action="remove", builder="old")]
-    with pytest.raises(reemote.OperationError, match="requires a builder name"):
-        await materialize(host, buildx.builder, builder="")
-
-
-async def test_use_compares_active_builder_and_validates_name():
-    host = SimulatedHost(name="h", buildx_active_builder="multiarch")
-    ctx, commands = await materialize(host, buildx.use, builder="multiarch")
-    assert not ctx.changed
-    assert commands == []
-    assert ctx.reason == "builder multiarch already selected"
-    ctx, commands = await materialize(host, buildx.use, builder="other")
-    assert ctx.changed
-    assert commands == [BuildxBuilderCommand(action="use", builder="other")]
-    with pytest.raises(reemote.OperationError):
-        await materialize(host, buildx.use, builder="")
-
-
-# --- Build and prune -----------------------------------------------------------
-
-
-async def test_loaded_build_skips_only_when_all_tags_exist_and_force_rebuilds():
-    host = SimulatedHost(name="h", docker_image_tags={"app:1", "app:2"})
-    ctx, commands = await materialize(
-        host, buildx.build, path="/srv/app", tags=("app:1", "app:2"), load=True
-    )
-    assert not ctx.changed
-    assert commands == []
-    assert ctx.reason == "image tags already present: app:1, app:2"
-    ctx, commands = await materialize(
-        host, buildx.build, path="/srv/app", tags="app:1", load=True, force=True
-    )
-    assert ctx.changed
-    assert commands == [
-        BuildxBuildCommand(path="/srv/app", tags=("app:1",), load=True)
-    ]
-    ctx, commands = await materialize(
-        host, buildx.build, path="/srv/app", tags=("app:1", "app:3"), load=True
-    )
-    assert ctx.changed
-
-
-@pytest.mark.parametrize("push", [False, True])
-async def test_non_loaded_builds_do_not_skip_on_existing_local_tags(push):
-    host = SimulatedHost(name="h", docker_image_tags={"app:1"})
-    ctx, commands = await materialize(
-        host, buildx.build, path="/srv/app", tags=("app:1",), push=push
-    )
-    assert ctx.changed
-    assert commands == [
-        BuildxBuildCommand(path="/srv/app", tags=("app:1",), push=push)
-    ]
-
-
-async def test_build_without_tags_always_runs_and_forwards_options():
-    ctx, commands = await materialize(
-        SimulatedHost(name="h"), buildx.build, path="/srv/app",
-        build_args=(("A", "1"),), labels=(("b", "2"),),
-        cache_from="type=local,src=/tmp", cache_to=("type=local,dest=/tmp",),
-        secrets=("id=x,src=/x",), platforms=("linux/amd64", "linux/arm64"),
-        builder="multiarch", load=True, future_flag=True,
-    )
-    assert ctx.changed
-    assert commands == [BuildxBuildCommand(
-        path="/srv/app", build_args=(("A", "1"),), labels=(("b", "2"),),
-        cache_from=("type=local,src=/tmp",), cache_to=("type=local,dest=/tmp",),
-        secrets=("id=x,src=/x",), platforms=("linux/amd64", "linux/arm64"),
-        builder="multiarch", load=True,
-    )]
-
-
-@pytest.mark.parametrize("options", [{"path": ""}, {"path": ".", "push": True, "load": True}])
-async def test_build_validates_inputs(options):
-    with pytest.raises(reemote.OperationError):
-        await materialize(SimulatedHost(name="h"), buildx.build, **options)
-
-
-async def test_prune_is_stateless_and_forwards_options():
-    ctx, commands = await materialize(
-        SimulatedHost(name="h"), buildx.prune, builder="multiarch", all=True,
-        keep_storage="10GB", filters=(("until", "24h"),), future_flag=True,
-    )
-    assert ctx.changed
-    assert ctx.reason == "will prune Buildx cache"
-    assert commands == [BuildxPruneCommand(
-        builder="multiarch", all=True, keep_storage="10GB", filters=(("until", "24h"),)
-    )]
 
 
 # --- SimulatedHost and end-to-end ---------------------------------------------
@@ -608,6 +323,28 @@ async def test_repeated_builder_is_noop_during_apply_not_prepare():
     report = await run_apply(runtimes, plans=plans)
     assert [entry.changed for entry in report.log] == [True, False]
     assert len(host.buildx_builders) == 1
+
+
+# --- Unknown **kwargs absorption ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("operation", "kwargs"),
+    [
+        (buildx.builder, {"builder": "multiarch"}),
+        (buildx.use, {"builder": "multiarch"}),
+        (buildx.prune, {}),
+        (buildx.build, {"path": "."}),
+    ],
+)
+async def test_operations_absorb_unknown_kwargs(operation, kwargs):
+    host = SimulatedHost(name="h", buildx_active_builder="other")
+    ctx, commands = await materialize(host, operation, **kwargs, future_option=True)
+    assert ctx.changed
+    assert commands
+
+
+# --- Descriptors and exports --------------------------------------------------
 
 
 def test_descriptors_are_hashable_and_public_exports_are_wired():

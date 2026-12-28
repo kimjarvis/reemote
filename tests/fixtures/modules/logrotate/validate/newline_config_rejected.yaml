@@ -1,0 +1,8 @@
+kwargs:
+  config_file: |-
+    /etc/a
+    b
+facts: {}
+exception:
+  name: ValueError
+  message: config_file must be an absolute single-line path

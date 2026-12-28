@@ -1,0 +1,6 @@
+arg:
+  su: true
+command: su -c 'fail2ban-client status'
+output: "Status\n|- Number of jail:\t2\n`- Jail list:\troot-jail"
+fact:
+- root-jail

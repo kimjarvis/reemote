@@ -1,0 +1,12 @@
+arg:
+  container_name: web
+  lxc_path: /srv lxc
+  su: true
+command: su -c 'sh -c '"'"'test -e '"'"'"'"'"'"'"'"'/srv lxc/web/config'"'"'"'"'"'"'"'"' && { printf "#reemote-lxc-config\n"; cat -- '"'"'"'"'"'"'"'"'/srv lxc/web/config'"'"'"'"'"'"'"'"'; } || true'"'"''
+output: |
+  #reemote-lxc-config
+  # keep
+  lxc.env = A=B
+fact: |
+  # keep
+  lxc.env = A=B

@@ -1,0 +1,6 @@
+kwargs:
+  chain_name: input
+  table: ''
+exception:
+  name: ValueError
+  message: table must be non-empty and contain no NUL

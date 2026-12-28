@@ -1,0 +1,7 @@
+kwargs:
+  installer: pip
+facts:
+  ruff.RuffVersion: null
+commands:
+- pip install --upgrade ruff
+reason: ruff is not installed, will install it

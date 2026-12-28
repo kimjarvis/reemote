@@ -1,0 +1,15 @@
+kwargs:
+  path: /etc/netplan/60-eth0.yml
+  content: |
+    network:
+      version: 2
+      renderer: networkd
+      ethernets:
+        eth0:
+          dhcp4: false
+          addresses:
+          - 10.20.0.15/24
+facts: {}
+exception:
+  name: ValueError
+  message: netplan only reads *.yaml files, so '/etc/netplan/60-eth0.yml' would never take effect

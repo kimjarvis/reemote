@@ -1,0 +1,10 @@
+kwargs:
+  running: false
+  enabled: false
+facts:
+  logrotate._TimerState: active
+  logrotate._TimerEnabled: true
+commands:
+- systemctl stop logrotate.timer
+- systemctl disable logrotate.timer
+reason: logrotate.timer is active, will stop; logrotate.timer is enabled, will disable

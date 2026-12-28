@@ -1,0 +1,9 @@
+kwargs:
+  instance_name: i
+  image: img
+  config:
+  - bad
+facts: {}
+exception:
+  name: TypeError
+  message: 'invalid config entry ''bad'': expected (key, value)'

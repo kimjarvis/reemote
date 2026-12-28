@@ -1,0 +1,8 @@
+kwargs:
+  bouncer_name: firewall
+  present: false
+  api_key: ''
+facts: {}
+exception:
+  name: ValueError
+  message: api_key must be a non-empty string without NUL

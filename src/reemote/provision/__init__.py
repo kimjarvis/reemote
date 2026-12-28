@@ -9,6 +9,8 @@ star-imported into the top-level ``reemote`` namespace, so a wave name cannot
 shadow an operation-module namespace.
 """
 
+from scripts import dev_hosts
+
 from . import (
     apk,
     apt,
@@ -71,6 +73,7 @@ __all__ = [
     "cargo",
     "crontab",
     "crowdsec",
+    "dev_hosts",
     "dnf",
     "docker_compose_v2",
     "fail2ban",

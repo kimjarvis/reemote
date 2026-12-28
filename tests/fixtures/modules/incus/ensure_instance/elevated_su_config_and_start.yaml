@@ -1,0 +1,18 @@
+elevated: true
+kwargs:
+  _su: true
+  instance_name: app01
+  image: images:debian/13
+  config:
+  - - limits.cpu
+    - '4'
+facts:
+  incus.IncusInstances doas=False, project=None, su=True, sudo=False:
+    app01:
+      name: app01
+      status: Stopped
+      config: {}
+commands:
+- su -c 'incus config set app01 limits.cpu=4'
+- su -c 'incus start app01'
+reason: 'incus instance app01 will be updated (config keys will be set: limits.cpu; instance will be started)'

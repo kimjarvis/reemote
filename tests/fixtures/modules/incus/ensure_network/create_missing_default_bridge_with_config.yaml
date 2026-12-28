@@ -1,0 +1,12 @@
+kwargs:
+  network_name: incusbr0
+  config:
+  - - ipv4.address
+    - 10.10.10.1/24
+  - - ipv4.nat
+    - 'true'
+facts:
+  incus.IncusNetworks doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus network create incusbr0 --type=bridge ipv4.address=10.10.10.1/24 ipv4.nat=true
+reason: incus network incusbr0 will be created

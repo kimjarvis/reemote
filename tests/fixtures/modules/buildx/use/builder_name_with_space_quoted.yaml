@@ -1,0 +1,7 @@
+kwargs:
+  builder: my builder
+facts:
+  buildx.BuildxActiveBuilder doas=False, su=False, sudo=False: null
+commands:
+- docker buildx use 'my builder'
+reason: builder my builder not selected, will use

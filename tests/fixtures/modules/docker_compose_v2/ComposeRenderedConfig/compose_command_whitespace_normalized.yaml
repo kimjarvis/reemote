@@ -1,0 +1,6 @@
+arg:
+  project_directory: /srv/app
+  compose_command: docker   compose
+command: docker compose --project-directory /srv/app config
+output: "services:\n  web: {}\n"
+fact: "services:\n  web: {}"

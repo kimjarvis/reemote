@@ -1,0 +1,20 @@
+kwargs:
+  latest: true
+facts:
+  server.LinuxDistribution:
+    name: AlmaLinux
+    family: RedHat
+    major: 1
+    minor: 0
+    release_meta: {}
+  dnf.DnfPackages:
+  - name: caddy
+    versions:
+    - 2.9.0
+  dnf.DnfUpgradable:
+  - name: caddy
+    installed: 2.9.0
+    candidate: 2.10.0
+commands:
+- dnf -y install caddy
+reason: caddy 2.9.0 -> 2.10.0

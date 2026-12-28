@@ -1,0 +1,7 @@
+facts:
+  server.LinuxDistribution:
+    name: Arch Linux
+    family: Archlinux
+exception:
+  name: ValueError
+  message: 'unsupported distribution for fluent_bit.install: Arch Linux'

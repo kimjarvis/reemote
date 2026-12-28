@@ -1,0 +1,11 @@
+arg:
+  project_directory: /srv/my app
+  files:
+  - base.yml
+  - prod override.yml
+  project_name: my-app
+  compose_command: docker compose --ansi never
+  sudo: true
+command: sudo docker compose --ansi never --project-directory '/srv/my app' --project-name my-app -f '/srv/my app/base.yml' -f '/srv/my app/prod override.yml' ps --all --format json
+output: '[]'
+fact: []

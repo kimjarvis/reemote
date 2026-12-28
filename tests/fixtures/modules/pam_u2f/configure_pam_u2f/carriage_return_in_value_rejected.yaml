@@ -1,0 +1,8 @@
+kwargs:
+  settings:
+  - - origin
+    - "a\rb"
+facts: {}
+exception:
+  name: ValueError
+  message: setting 'origin' must be a single-line string

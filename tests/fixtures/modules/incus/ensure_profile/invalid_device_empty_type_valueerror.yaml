@@ -1,0 +1,10 @@
+kwargs:
+  profile_name: p
+  devices:
+  - - eth0
+    - - - type
+        - ''
+facts: {}
+exception:
+  name: ValueError
+  message: device 'eth0' requires a non-empty 'type'

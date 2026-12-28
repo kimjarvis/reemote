@@ -1,0 +1,16 @@
+kwargs:
+  pool_name: fast
+  driver: zfs
+  config:
+  - - source
+    - /srv/fast
+facts:
+  incus.IncusStoragePools doas=False, project=None, su=False, sudo=False:
+    fast:
+      name: fast
+      driver: dir
+      config:
+        source: /srv/fast
+        keep: 'yes'
+commands: []
+reason: incus storage pool fast already exists as configured

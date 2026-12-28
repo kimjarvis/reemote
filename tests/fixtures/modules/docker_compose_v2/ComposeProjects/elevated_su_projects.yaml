@@ -1,0 +1,6 @@
+arg:
+  su: true
+command: su -c 'docker compose ls --all --format json'
+output: '[{"Name": "root-app"}]'
+fact:
+- Name: root-app

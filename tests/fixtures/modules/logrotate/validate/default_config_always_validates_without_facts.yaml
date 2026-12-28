@@ -1,0 +1,4 @@
+facts: {}
+commands:
+- logrotate -d /etc/logrotate.conf
+reason: validate /etc/logrotate.conf

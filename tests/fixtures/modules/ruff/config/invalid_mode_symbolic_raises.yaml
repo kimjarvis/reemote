@@ -1,0 +1,6 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  mode: u+rwx
+exception:
+  name: ValueError
+  message: 'Invalid file mode: ''u+rwx'' expected octal digits (eg ''0644'' or ''600'')'

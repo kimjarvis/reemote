@@ -122,6 +122,7 @@ import json
 import sys
 from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
 from reemote import (
     CommandError,
@@ -198,40 +199,28 @@ class Guest:
     family: str
 
 
-# ``BC:24:11`` is the range this node hands its guests, and the trailing
-# ``00:01:NN`` is the address's last octet written as digits, so the MAC below is
-# what makes ``dev-alpine325`` 192.168.0.119 -- the address ``dev_inventory.json``
-# lists for it, and likewise for the other two. The VMID each entry opens with is
-# written out rather than derived from that MAC, so the number a guest is built
-# at is the table's own decision. The templates on the node answer to
-# ``alma10-Template`` and its kin, each with the template's own MAC on ``net0``
-# -- which is the reason every clone is re-pointed rather than inherited.
-GUESTS: tuple[Guest, ...] = (
-    Guest(
-        119,
-        1006,
-        "dev-alpine325",
-        "BC:24:11:00:01:19",
-        "alpine-3.25.0-x86_64-cloudinit-r0.qcow2",
-        "Alpine",
-    ),
-    Guest(
-        120,
-        1003,
-        "dev-ubuntu26",
-        "BC:24:11:00:01:20",
-        "ubuntu-26.04-server-cloudimg-amd64.img",
-        "Ubuntu",
-    ),
-    Guest(
-        121,
-        1001,
-        "dev-alma10",
-        "BC:24:11:00:01:21",
-        "AlmaLinux-10-GenericCloud-latest.x86_64_v2.qcow2",
-        "RedHat",
-    ),
+# The roster lives in ``guests/development_guests.json`` so this script and the
+# ``dev_hosts`` wave read one table. ``BC:24:11`` is the range this node hands
+# its guests, and the trailing ``00:01:NN`` is the address's last octet written
+# as digits, so each MAC is what makes its guest's address match
+# ``dev_inventory.json``. The VMID each entry opens with is written out rather
+# than derived from that MAC, so the number a guest is built at is the table's
+# own decision. The templates on the node answer to ``alma10-Template`` and its
+# kin, each with the template's own MAC on ``net0`` -- which is the reason every
+# clone is re-pointed rather than inherited.
+GUESTS_PATH = (
+    Path(__file__).resolve().parent.parent / "guests" / "development_guests.json"
 )
+
+
+def _load_guests(path: Path) -> tuple[Guest, ...]:
+    """Read the guest roster from ``guests/development_guests.json``."""
+    with path.open(encoding="utf-8") as handle:
+        entries = json.load(handle)
+    return tuple(Guest(**entry) for entry in entries)
+
+
+GUESTS: tuple[Guest, ...] = _load_guests(GUESTS_PATH)
 
 
 def octet(mac: str) -> int:

@@ -1,0 +1,8 @@
+kwargs:
+  present: false
+  paths: []
+  config_file: relative
+facts: {}
+exception:
+  name: ValueError
+  message: config_file must be an absolute single-line path

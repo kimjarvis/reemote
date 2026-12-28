@@ -1,0 +1,17 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: counter accept
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - counter:
+        packets: 9
+        bytes: 1024
+    - accept: null
+    handle: 11
+commands: []
+reason: rule already present

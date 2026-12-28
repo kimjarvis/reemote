@@ -1,0 +1,8 @@
+kwargs:
+  pool_name: default
+  driver: zfs
+facts:
+  incus.IncusStoragePools doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus storage create default zfs
+reason: incus storage pool default will be created

@@ -361,12 +361,16 @@ class SystemdServiceEnabled:
         Examples can be found in ``examples/modules/systemd/systemd_service.py``.
     """
 
-    # The unit's ``UnitFileState`` is read and ``enabled`` or ``static`` count
-    # as enabled; anything else (``disabled``, ``masked``, an empty answer)
-    # does not.
+    # The unit's ``UnitFileState`` is read and ``enabled``, ``static`` or
+    # ``indirect`` count as enabled; anything else (``disabled``, ``masked``,
+    # an empty answer) does not. ``indirect`` is a unit enabled through another
+    # unit's ``Also=`` symlinks (e.g. socket-activated ``incus.service`` whose
+    # ``incus.socket`` is enabled): ``systemctl is-enabled`` exits 0 on it and
+    # ``systemctl enable`` cannot move it to plain ``enabled``, so treating it
+    # as disabled would re-plan ``enable`` on every run.
 
     #: ``UnitFileState`` values that count as enabled.
-    ENABLED_STATES = ("enabled", "static")
+    ENABLED_STATES = ("enabled", "static", "indirect")
 
     @classmethod
     def command(

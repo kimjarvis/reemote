@@ -1,0 +1,47 @@
+facts:
+  ruff.RuffCheckIssues config=None, cwd=None, ignore=None, paths=('.',), select=None:
+  - code: F401
+    message: '`os` imported but unused'
+    filename: /srv/app/main.py
+    location:
+      row: 3
+      column: 7
+    end_location:
+      row: 3
+      column: 9
+    fix:
+      applicability: safe
+      message: Remove the unused import
+      edits:
+      - content: ''
+        location:
+          row: 3
+          column: 7
+    name: unused-import
+    severity: diagnostic
+    url: https://docs.astral.sh/ruff/rules/f401
+    noqa_row: 3
+  - code: E501
+    message: '`os` imported but unused'
+    filename: /srv/app/other.py
+    location:
+      row: 1
+      column: 1
+    end_location:
+      row: 1
+      column: 3
+    fix:
+      applicability: safe
+      message: Remove the unused import
+      edits:
+      - content: ''
+        location:
+          row: 1
+          column: 1
+    name: e501
+    severity: diagnostic
+    url: https://docs.astral.sh/ruff/rules/e501
+    noqa_row: 1
+exception:
+  name: OperationError
+  message: 'ruff check failed: /srv/app/main.py:3:7: F401 `os` imported but unused'

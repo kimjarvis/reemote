@@ -1,0 +1,6 @@
+kwargs:
+  project_directory: ''
+exception:
+  name: OperationError
+  message: project_directory must not be empty
+commands: []

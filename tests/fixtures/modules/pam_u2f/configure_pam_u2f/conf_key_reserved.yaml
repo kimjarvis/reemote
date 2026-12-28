@@ -1,0 +1,8 @@
+kwargs:
+  settings:
+  - - conf
+    - /etc/other
+facts: {}
+exception:
+  name: ValueError
+  message: conf is ignored inside pam_u2f.conf

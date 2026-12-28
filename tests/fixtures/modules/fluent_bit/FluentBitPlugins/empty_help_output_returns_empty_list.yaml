@@ -1,0 +1,3 @@
+command: if command -v fluent-bit >/dev/null 2>&1; then fluent-bit --help; else /opt/fluent-bit/bin/fluent-bit --help; fi || true
+output: ''
+fact: []

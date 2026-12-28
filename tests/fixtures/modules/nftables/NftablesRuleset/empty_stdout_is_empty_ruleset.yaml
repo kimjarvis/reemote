@@ -1,0 +1,8 @@
+command: nft -j list ruleset || sudo -n nft -j list ruleset
+output: ''
+fact:
+  tables: {}
+  chains: {}
+  sets: {}
+  maps: {}
+  rules: []

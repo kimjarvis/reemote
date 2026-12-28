@@ -1,0 +1,5 @@
+kwargs: {}
+facts:
+  firewalld._FirewalldPanicMode: true
+commands: []
+reason: panic mode already enabled

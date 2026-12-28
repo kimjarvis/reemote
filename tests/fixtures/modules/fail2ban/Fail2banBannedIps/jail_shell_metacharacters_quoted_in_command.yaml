@@ -1,0 +1,6 @@
+arg:
+  jail: sshd; echo unsafe
+command: fail2ban-client get 'sshd; echo unsafe' banip
+output: 192.0.2.51
+fact:
+- 192.0.2.51

@@ -1,0 +1,7 @@
+kwargs:
+  table_name: a;b
+facts:
+  nftables.NftablesTables family=inet: {}
+commands:
+- nft add table inet 'a;b'
+reason: table inet a;b absent, will create

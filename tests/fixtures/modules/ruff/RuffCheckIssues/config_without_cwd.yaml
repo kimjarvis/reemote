@@ -1,0 +1,5 @@
+arg:
+  config: pyproject.toml
+command: ruff check --output-format json --config pyproject.toml .
+output: '[]'
+fact: []

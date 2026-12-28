@@ -1,0 +1,3 @@
+command: docker compose version
+output: Docker Compose Version v2.42.0-rc.1 desktop.1
+fact: 2.42.0-rc.1

@@ -1,0 +1,37 @@
+facts:
+  files.FileContents path=/opt/fb/custom.conf: null
+  files.FileContents path=/opt/fb/parsers.conf: null
+kwargs:
+  src: |
+    io:[SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+  dest: /opt/fb/custom.conf
+  parsers: |
+    io:[PARSER]
+        Name cri
+  mode: '0640'
+  user: fluent
+  group: adm
+  binary: /opt/my fb/fluent-bit
+  restart_on_change: false
+commands:
+- command_type: InstallSpoolCommand
+  content: |
+    [SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+  dest: /tmp/reemote-install-be6f8d1273298734/content
+- sh -c 'if command -v '"'"'/opt/my fb/fluent-bit'"'"' >/dev/null 2>&1; then '"'"'/opt/my fb/fluent-bit'"'"' --dry-run -c "$1"; else /opt/fluent-bit/bin/fluent-bit --dry-run -c "$1"; fi' -- /tmp/reemote-install-be6f8d1273298734/content
+- sh -c 'mkdir -p /opt/fb && cp /tmp/reemote-install-be6f8d1273298734/content /opt/fb/custom.conf && chown fluent:adm /opt/fb/custom.conf && chmod 640 /opt/fb/custom.conf && rm -rf /tmp/reemote-install-be6f8d1273298734'
+- command_type: InstallSpoolCommand
+  content: |
+    [PARSER]
+        Name cri
+  dest: /tmp/reemote-install-a21f2b541b8d45aa/content
+- sh -c 'mkdir -p /opt/fb && cp /tmp/reemote-install-a21f2b541b8d45aa/content /opt/fb/parsers.conf && chown fluent:adm /opt/fb/parsers.conf && chmod 640 /opt/fb/parsers.conf && rm -rf /tmp/reemote-install-a21f2b541b8d45aa'
+reason: content /opt/fb/custom.conf is absent, will install; content /opt/fb/parsers.conf is absent, will install

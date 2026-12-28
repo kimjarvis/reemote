@@ -1,0 +1,10 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  config:
+  - - bad
+    - nested: 1
+exception:
+  name: ValueError
+  message: 'unsupported TOML configuration value: dict'
+note: Also reflects YAML harness Any-value coercion leaving nested containers un-tupled;
+  nested tuple tables are covered by _toml_dumps unit tests.

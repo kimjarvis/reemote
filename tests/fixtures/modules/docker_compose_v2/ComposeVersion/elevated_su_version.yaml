@@ -1,0 +1,5 @@
+arg:
+  su: true
+command: su -c 'docker compose version'
+output: Docker Compose version v2.40.0
+fact: 2.40.0

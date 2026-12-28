@@ -1,0 +1,6 @@
+command: logrotate --version 2>/dev/null || true
+output:
+- Package manager banner
+- logrotate 3.20.1-1.fc40
+- other banner
+fact: 3.20.1-1.fc40

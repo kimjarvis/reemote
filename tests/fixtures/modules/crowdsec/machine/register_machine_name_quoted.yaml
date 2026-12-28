@@ -1,0 +1,12 @@
+kwargs:
+  machine_name: my machine
+  password: p
+facts:
+  crowdsec.CrowdSecMachines doas=False, su=False, sudo=False: {}
+commands:
+- command_type: CrowdSecMachinePasswordCommand
+  password: p
+  dest: /tmp/reemote-crowdsec-machine-password-bade248774370b12/machine-password
+- sh -c 'cscli machines add '"'"'my machine'"'"' --password "$(cat /tmp/reemote-crowdsec-machine-password-bade248774370b12/machine-password)"
+  -f /etc/crowdsec/local_api_credentials.yaml >/dev/null; rc=$?; rm -rf -- /tmp/reemote-crowdsec-machine-password-bade248774370b12; exit $rc'
+reason: register machine my machine

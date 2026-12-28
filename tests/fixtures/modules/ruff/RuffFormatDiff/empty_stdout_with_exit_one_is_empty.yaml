@@ -1,0 +1,4 @@
+command: ruff format --check --diff .
+exit_status: 1
+output: ''
+fact: ''

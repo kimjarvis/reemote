@@ -1,0 +1,15 @@
+kwargs:
+  ip: 192.0.2.1
+  present: false
+  decision_type: captcha
+facts:
+  crowdsec.CrowdSecDecisions doas=False, su=False, sudo=False:
+  - value: 192.0.2.1
+    scope: Ip
+    type: ban
+  - value: 192.0.2.1
+    scope: Ip
+    type: captcha
+commands:
+- cscli decisions delete --ip 192.0.2.1 --type captcha
+reason: delete decision for ip:192.0.2.1

@@ -1,0 +1,16 @@
+kwargs:
+  latest: true
+facts:
+  server.LinuxDistribution:
+    name: AlmaLinux
+    family: RedHat
+    major: 1
+    minor: 0
+    release_meta: {}
+  dnf.DnfPackages:
+  - name: caddy
+    versions:
+    - 2.9.0
+  dnf.DnfUpgradable: []
+commands: []
+reason: caddy package already at the latest candidate

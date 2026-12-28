@@ -1,0 +1,6 @@
+args:
+- /etc/logrotate.d/app
+facts: {}
+commands:
+- logrotate -d /etc/logrotate.d/app
+reason: validate /etc/logrotate.d/app

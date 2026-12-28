@@ -1,0 +1,23 @@
+kwargs:
+  pool_name: fast
+  driver: dir
+  config:
+  - - source
+    - /old
+  - - rsync.compression
+    - 'true'
+  - - size
+    - 20GB
+facts:
+  incus.IncusStoragePools doas=False, project=None, su=False, sudo=False:
+    fast:
+      name: fast
+      driver: dir
+      config:
+        source: /old
+        rsync.compression: 'false'
+        keep: 'yes'
+commands:
+- incus storage set fast rsync.compression=true
+- incus storage set fast size=20GB
+reason: 'incus storage pool fast config will be set: rsync.compression, size'

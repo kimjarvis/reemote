@@ -282,6 +282,34 @@ async def test_run_shell_traces_command_not_found_before_raising():
     ]
 
 
+async def test_run_shell_check_false_nonzero_trace_is_marked_tolerated():
+    events: list[object] = []
+    host = _ShellHost(exit_status=1, stderr="not found")
+
+    with trace_events(events.append):
+        assert await host.run_shell("test -e /absent") == ""
+
+    assert len(events) == 1
+    assert events[0].tolerated is True
+
+
+async def test_run_shell_result_tolerated_exit_never_marks_zero_or_127():
+    events: list[object] = []
+
+    with trace_events(events.append):
+        await _ShellHost(exit_status=3).run_shell_result(
+            "probe", tolerated_exit=True
+        )
+        await _ShellHost(exit_status=0).run_shell_result(
+            "ok", tolerated_exit=True
+        )
+        await _ShellHost(exit_status=127).run_shell_result(
+            "missing", tolerated_exit=True
+        )
+
+    assert [event.tolerated for event in events] == [True, False, False]
+
+
 async def test_privileged_command_trace_is_credential_free():
     events: list[object] = []
     host = _ShellHost(stdout="/tmp/askpass")

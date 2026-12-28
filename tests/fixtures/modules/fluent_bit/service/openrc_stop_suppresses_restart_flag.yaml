@@ -1,0 +1,10 @@
+facts:
+  server.InitSystem: openrc
+  openrc.OpenrcServices runlevel=default:
+    fluent-bit: started
+kwargs:
+  running: false
+  restarted: true
+commands:
+- rc-service fluent-bit stop
+reason: fluent-bit is started, will stop

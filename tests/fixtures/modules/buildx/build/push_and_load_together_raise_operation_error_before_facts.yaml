@@ -1,0 +1,10 @@
+kwargs:
+  path: .
+  push: true
+  load: true
+  tags:
+  - app:1
+facts: {}
+exception:
+  name: OperationError
+  message: buildx.build cannot use push and load together

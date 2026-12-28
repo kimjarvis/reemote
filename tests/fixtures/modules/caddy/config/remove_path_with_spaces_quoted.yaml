@@ -1,0 +1,9 @@
+kwargs:
+  path: /etc/caddy/my site/Caddyfile
+  present: false
+facts:
+  caddy.CaddyConfig path=/etc/caddy/my site/Caddyfile: |
+    old
+commands:
+- rm -f -- '/etc/caddy/my site/Caddyfile'
+reason: /etc/caddy/my site/Caddyfile exists, will remove

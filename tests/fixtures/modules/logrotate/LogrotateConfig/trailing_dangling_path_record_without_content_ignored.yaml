@@ -1,0 +1,17 @@
+command: for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+output: "/etc/logrotate.d/a\0/var/log/a {\n daily\n}\0/etc/logrotate.d/dangling"
+fact:
+- source: /etc/logrotate.d/a
+  paths:
+  - /var/log/a
+  frequency: daily
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []

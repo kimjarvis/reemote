@@ -1,0 +1,21 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: not tcp dport 22
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - not:
+        match:
+          op: ==
+          left:
+            payload:
+              protocol: tcp
+              field: dport
+          right: 22
+    handle: 11
+commands: []
+reason: rule already present

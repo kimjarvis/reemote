@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  jail: sshd
+  _doas: true
+commands:
+- doas -n fail2ban-client reload sshd
+reason: Reloading fail2ban configuration for jail sshd

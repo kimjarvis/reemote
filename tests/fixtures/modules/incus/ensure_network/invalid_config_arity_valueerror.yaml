@@ -1,0 +1,8 @@
+kwargs:
+  network_name: n
+  config:
+  - - only-key
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid config entry (''only-key'',): expected (key, value)'

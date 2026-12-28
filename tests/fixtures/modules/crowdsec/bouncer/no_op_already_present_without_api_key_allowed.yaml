@@ -1,0 +1,8 @@
+kwargs:
+  bouncer_name: firewall
+facts:
+  crowdsec.CrowdSecBouncers doas=False, su=False, sudo=False:
+    firewall:
+      name: firewall
+commands: []
+reason: bouncer firewall already present

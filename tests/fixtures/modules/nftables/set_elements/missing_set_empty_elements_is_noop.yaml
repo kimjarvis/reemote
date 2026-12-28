@@ -1,0 +1,9 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  elements: []
+  exclusive: true
+facts:
+  nftables.NftablesSets family=inet, table=filter: {}
+commands: []
+reason: set trusted already has the requested elements

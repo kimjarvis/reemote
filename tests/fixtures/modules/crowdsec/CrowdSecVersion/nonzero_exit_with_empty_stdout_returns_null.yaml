@@ -1,0 +1,4 @@
+command: cscli version
+exit_status: 1
+output: ''
+fact: null

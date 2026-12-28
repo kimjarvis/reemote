@@ -1,0 +1,10 @@
+kwargs:
+  container_name: web
+  snapshot_name: snap;1
+  present: false
+facts:
+  lxc.LxcSnapshots container_name=web, doas=False, su=False, sudo=False:
+  - snap;1
+commands:
+- lxc-snapshot -n web -d 'snap;1'
+reason: snapshot snap;1 will be removed from web

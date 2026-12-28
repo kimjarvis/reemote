@@ -1,0 +1,9 @@
+kwargs:
+  zone: dmz
+  _su: true
+elevated: true
+facts:
+  firewalld.FirewalldZones permanent=True: {}
+commands:
+- su -c 'firewall-cmd --permanent --new-zone=dmz'
+reason: zone dmz will be created (permanent)

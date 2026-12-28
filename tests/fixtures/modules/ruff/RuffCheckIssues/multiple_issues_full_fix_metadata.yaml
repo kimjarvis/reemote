@@ -1,0 +1,72 @@
+command: ruff check --output-format json .
+exit_status: 1
+output: '[{"code": "F401", "message": "`os` imported but unused", "filename": "/srv/app/main.py",
+  "location": {"row": 1, "column": 1}, "end_location": {"row": 1, "column": 3}, "fix":
+  {"applicability": "safe", "message": "Remove the unused import", "edits": [{"content":
+  "", "location": {"row": 1, "column": 1}}]}, "name": "unused-import", "severity":
+  "diagnostic", "url": "https://docs.astral.sh/ruff/rules/f401", "noqa_row": 1}, {"code":
+  "B900", "message": "`os` imported but unused", "filename": "/srv/app/main.py", "location":
+  {"row": 4, "column": 1}, "end_location": {"row": 4, "column": 3}, "fix": {"applicability":
+  "unsafe", "message": "Remove the unused import", "edits": [{"content": "", "location":
+  {"row": 4, "column": 1}}]}, "name": "b900", "severity": "diagnostic", "url": "https://docs.astral.sh/ruff/rules/b900",
+  "noqa_row": 4}, {"code": "E501", "message": "`os` imported but unused", "filename":
+  "/srv/app/main.py", "location": {"row": 9, "column": 1}, "end_location": {"row":
+  9, "column": 3}, "fix": null, "name": "e501", "severity": "diagnostic", "url": "https://docs.astral.sh/ruff/rules/e501",
+  "noqa_row": 9}]'
+fact:
+- code: F401
+  message: '`os` imported but unused'
+  filename: /srv/app/main.py
+  location:
+    row: 1
+    column: 1
+  end_location:
+    row: 1
+    column: 3
+  fix:
+    applicability: safe
+    message: Remove the unused import
+    edits:
+    - content: ''
+      location:
+        row: 1
+        column: 1
+  name: unused-import
+  severity: diagnostic
+  url: https://docs.astral.sh/ruff/rules/f401
+  noqa_row: 1
+- code: B900
+  message: '`os` imported but unused'
+  filename: /srv/app/main.py
+  location:
+    row: 4
+    column: 1
+  end_location:
+    row: 4
+    column: 3
+  fix:
+    applicability: unsafe
+    message: Remove the unused import
+    edits:
+    - content: ''
+      location:
+        row: 4
+        column: 1
+  name: b900
+  severity: diagnostic
+  url: https://docs.astral.sh/ruff/rules/b900
+  noqa_row: 4
+- code: E501
+  message: '`os` imported but unused'
+  filename: /srv/app/main.py
+  location:
+    row: 9
+    column: 1
+  end_location:
+    row: 9
+    column: 3
+  fix: null
+  name: e501
+  severity: diagnostic
+  url: https://docs.astral.sh/ruff/rules/e501
+  noqa_row: 9

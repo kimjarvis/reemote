@@ -1,0 +1,8 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: accept
+  position: before
+exception:
+  name: ValueError
+  message: position must be "append" or "insert"

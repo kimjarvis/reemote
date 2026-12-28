@@ -1,0 +1,6 @@
+facts:
+  ruff.RuffCheckIssues config=None, cwd=None, ignore=None, paths=('.',), select=None:
+  - code: F401
+    fix: not-a-dict
+commands: []
+reason: no applicable ruff fixes

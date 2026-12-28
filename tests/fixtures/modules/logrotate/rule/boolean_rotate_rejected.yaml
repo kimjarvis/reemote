@@ -1,0 +1,9 @@
+kwargs:
+  paths:
+  - /var/log/a.log
+  config_file: /etc/logrotate.d/myapp
+  rotate: true
+facts: {}
+exception:
+  name: ValueError
+  message: rotate must be a non-negative integer

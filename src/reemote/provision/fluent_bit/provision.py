@@ -43,6 +43,7 @@ from reemote.hosts import Host
 from reemote.modules import apt, dnf, fluent_bit, server
 from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
@@ -143,12 +144,17 @@ def provision(v: VarsSet[FluentBitProvisionVars]) -> Deploy:
                     sudo=True,
                 )
             else:
-                yield op(
-                    dnf.packages,
-                    name="Install EPEL repository",
-                    packages=EPEL_PACKAGES,
-                    sudo=True,
+                repos = yield fact(
+                    dnf.DnfRepositories,
+                    name="Read configured DNF repositories",
                 )
+                if not epel_repo_configured(repos):
+                    yield op(
+                        dnf.packages,
+                        name="Install EPEL repository",
+                        packages=EPEL_PACKAGES,
+                        sudo=True,
+                    )
                 yield op(
                     fluent_bit.install,
                     name="Install Fluent Bit",

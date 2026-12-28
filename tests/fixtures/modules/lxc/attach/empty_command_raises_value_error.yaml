@@ -1,0 +1,7 @@
+kwargs:
+  container_name: web
+  command: ''
+facts: {}
+exception:
+  name: ValueError
+  message: command must not be empty

@@ -1,0 +1,3 @@
+command: ruff check --output-format json .
+output: '{}'
+fact: []

@@ -15,10 +15,11 @@ The example assumes the supporting software is already present: run the
 standalone ``provision_caddy.py --inventory inventory.json --present True``
 first. It does not provision Caddy itself and only imports utility functions
 from that script. It is self-restoring: ``main`` snapshots each systemd host's
-running and enabled state before planning, and a cleanup deploy in ``finally``
-returns the service to that original state (a cleanup failure never masks the
-apply error and exits non-zero only when the apply succeeded). ``--check`` stops
-after the dry plan and never runs cleanup.
+default Caddyfile content/metadata and running and enabled state before
+planning, and a cleanup deploy in ``finally`` restores the Caddyfile and returns
+the service to that original state (a cleanup failure never masks the apply
+error and exits non-zero only when the apply succeeded). ``--check`` stops after
+the dry plan and never runs cleanup.
 
 Run it with::
 
@@ -32,9 +33,11 @@ from collections.abc import Generator
 from pathlib import Path
 
 from reemote import (
+    CaddyConfig,
     CaddyServiceEnabled,
     CaddyServiceState,
     CommandError,
+    File,
     Host,
     HostConnectionError,
     InventoryError,
@@ -57,8 +60,12 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_caddy import inventory_parser
 
-# Per-host original ``(running, enabled)`` state, filled by ``main`` before
-# either phase and never mutated afterwards. Offline the mapping is empty.
+DEFAULT_PATH = "/etc/caddy/Caddyfile"
+
+# Per-host original Caddyfile metadata and ``(running, enabled)`` state, filled
+# by ``main`` before either phase and never mutated afterwards. Offline the
+# mappings are empty.
+ORIGINAL_CONFIG: dict[str, tuple[str, str, str, str] | None] = {}
 ORIGINAL_SERVICE: dict[str, tuple[bool, bool]] = {}
 
 
@@ -74,9 +81,26 @@ def is_systemd_host(host: Host) -> bool:
 
 
 async def snapshot_service(hosts: list[Host]) -> None:
-    """Record each host's original ``caddy`` running/enabled state."""
+    """Record each host's original Caddyfile and ``caddy`` service state."""
     if not hosts:
         return
+    contents = await gather_fact(hosts, CaddyConfig, DEFAULT_PATH)
+    stats = await gather_fact(hosts, File, DEFAULT_PATH)
+    for host in hosts:
+        content = contents.get(host.name)
+        if content is None:
+            ORIGINAL_CONFIG[host.name] = None
+        else:
+            meta = stats.get(host.name)
+            if isinstance(meta, dict):
+                ORIGINAL_CONFIG[host.name] = (
+                    content,
+                    str(meta["mode"]),
+                    str(meta["user"]),
+                    str(meta["group"]),
+                )
+            else:
+                ORIGINAL_CONFIG[host.name] = (content, "644", "root", "caddy")
     states = await gather_fact(hosts, CaddyServiceState)
     enabled = await gather_fact(hosts, CaddyServiceEnabled)
     for host in hosts:
@@ -133,17 +157,45 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 def cleanup(host: Host) -> Generator[OperationRequest]:
-    """Restore the captured running/enabled state of ``caddy.service``."""
+    """Restore the captured Caddyfile and ``caddy.service`` state."""
+    if host.name not in ORIGINAL_CONFIG:
+        return
     original = ORIGINAL_SERVICE.get(host.name)
+    running = original[0] if original is not None else False
+    state = ORIGINAL_CONFIG[host.name]
+    if state is None:
+        yield op(
+            caddy.config,
+            name="Restore default Caddyfile absence",
+            path=DEFAULT_PATH,
+            present=False,
+            sudo=True,
+            when=is_systemd_host,
+        )
+    else:
+        content, mode, user, group = state
+        yield op(
+            caddy.config,
+            name="Restore the pre-existing Caddyfile",
+            path=DEFAULT_PATH,
+            content=content,
+            mode=mode,
+            user=user,
+            group=group,
+            validate=True,
+            reload=running,
+            sudo=True,
+            when=is_systemd_host,
+        )
     if original is None:
         return
-    running, enabled = original
+    service_running, service_enabled = original
     yield op(
         caddy.service,
         name="Restore caddy.service state",
         service="caddy.service",
-        running=running,
-        enabled=enabled,
+        running=service_running,
+        enabled=service_enabled,
         sudo=True,
         when=is_systemd_host,
     )
@@ -172,11 +224,15 @@ async def main(argv: list[str] | None = None) -> None:
                 + " =="
             )
         await snapshot_service(hosts)
-        print("\n== Original caddy.service state (captured for cleanup) ==")
+        print("\n== Original Caddyfile and service state (captured for cleanup) ==")
         print(
             json.dumps(
                 {
-                    name: {"running": running, "enabled": enabled_state}
+                    name: {
+                        "config_present": ORIGINAL_CONFIG.get(name) is not None,
+                        "running": running,
+                        "enabled": enabled_state,
+                    }
                     for name, (running, enabled_state) in ORIGINAL_SERVICE.items()
                 }
             )
@@ -197,7 +253,7 @@ async def main(argv: list[str] | None = None) -> None:
             print(format_log(report))
             ok = True
         finally:
-            print("\n== Restoring caddy.service state ==")
+            print("\n== Restoring Caddyfile and caddy.service state ==")
             try:
                 _, cleanup_report, _ = await run(inventory, cleanup)
                 assert cleanup_report is not None

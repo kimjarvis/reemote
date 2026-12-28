@@ -1,0 +1,10 @@
+kwargs:
+  instance_name: i
+  image: img
+  config:
+  - - k
+    - 1
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid config entry (''k'', 1): expected string key/value'

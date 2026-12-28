@@ -87,6 +87,9 @@ async def test_main_accepts_the_drop_in_parameters(
     assert isinstance(first, FactRequest)
     if expected_present:
         assert first.fact_cls is dnf.DnfPackages
+        repo_fact = generator.send([])
+        assert isinstance(repo_fact, FactRequest)
+        assert repo_fact.fact_cls is dnf.DnfRepositories
         marker_item = generator.send([])
         assert marker_item.func is files.install
         assert marker_item.kwargs["dest"] == EPEL_STATE_PATH
@@ -156,6 +159,9 @@ async def test_provision_helpers_call_the_new_wave(monkeypatch):
     install_fact = next(install_generator)
     assert isinstance(install_fact, FactRequest)
     assert install_fact.fact_cls is dnf.DnfPackages
+    repo_fact = install_generator.send([])
+    assert isinstance(repo_fact, FactRequest)
+    assert repo_fact.fact_cls is dnf.DnfRepositories
     install_item = install_generator.send([])
     assert install_item.func is files.install
     install_generator.close()

@@ -1,0 +1,6 @@
+kwargs:
+  table_name: filter
+  family: bogus
+exception:
+  name: ValueError
+  message: unsupported nftables family 'bogus'

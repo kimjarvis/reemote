@@ -1,0 +1,3 @@
+command: docker buildx ls --no-trunc
+output: []
+fact: null

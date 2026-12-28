@@ -1,0 +1,6 @@
+kwargs:
+  content: "io:source: file\nlabels:\n  type: syslog\n"
+facts:
+  crowdsec.CrowdSecAcquisConfigFile doas=False, path=/etc/crowdsec/acquis.yaml, su=False, sudo=False: "source: file\nlabels:\n  type: syslog\n"
+commands: []
+reason: /etc/crowdsec/acquis.yaml already matches desired content

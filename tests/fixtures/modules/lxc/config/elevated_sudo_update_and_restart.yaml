@@ -1,0 +1,25 @@
+kwargs:
+  container_name: web
+  options:
+  - lxc.env=new
+  restart: true
+  _sudo: true
+elevated: true
+facts:
+  lxc.LxcConfigPath doas=False, su=False, sudo=True: /var/lib/lxc
+  lxc.LxcConfigFile container_name=web, doas=False, lxc_path=/var/lib/lxc, su=False, sudo=True: |
+    lxc.env = old
+  lxc.LxcContainers doas=False, su=False, sudo=True:
+    web:
+      state: RUNNING
+      ipv4: 10.0.3.2
+      autostart: '1'
+commands:
+- command_type: LxcConfigUploadCommand
+  content: |
+    lxc.env = new
+  dest: /tmp/reemote-lxc-config-63fd6fca30388549/config
+- sudo sh -c 'mkdir -p /var/lib/lxc/web && cp /tmp/reemote-lxc-config-63fd6fca30388549/config /var/lib/lxc/web/config && chmod 0644 /var/lib/lxc/web/config && rm -rf /tmp/reemote-lxc-config-63fd6fca30388549'
+- sudo lxc-stop -n web
+- sudo lxc-start -n web
+reason: web configuration updated; will be restarted

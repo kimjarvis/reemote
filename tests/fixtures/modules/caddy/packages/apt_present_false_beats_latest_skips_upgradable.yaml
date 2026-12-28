@@ -1,0 +1,17 @@
+kwargs:
+  present: false
+  latest: true
+facts:
+  server.LinuxDistribution:
+    name: Ubuntu
+    family: Debian
+    major: 1
+    minor: 0
+    release_meta: {}
+  apt.AptPackages:
+  - name: caddy
+    versions:
+    - 2.9.0
+commands:
+- DEBIAN_FRONTEND=noninteractive apt-get -y remove caddy
+reason: caddy package installed, will remove

@@ -1,0 +1,75 @@
+arg:
+  permanent: false
+command: 'sh -c ''out=$(firewall-cmd --list-all-zones 2>&1) || { err=$(firewall-cmd
+  --list-all-zones 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z");
+  case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*)
+  exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need
+  to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"; for z in $(firewall-cmd --get-zones
+  2>/dev/null); do echo "ztext: $z"; f=/etc/firewalld/zones/"$z.xml"; [ -f "$f" ]
+  || f=/usr/lib/firewalld/zones/"$z.xml"; if [ -f "$f" ]; then v=$(sed -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"''
+  "$f"); echo "  short: $v"; v=$(sed -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"''
+  "$f"); echo "  description: $v"; fi; done'' || sudo -n sh -c ''out=$(firewall-cmd
+  --list-all-zones 2>&1) || { err=$(firewall-cmd --list-all-zones 2>&1); echo "$err"
+  >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*":
+  not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation
+  not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password
+  is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;;
+  esac; }; echo "$out"; for z in $(firewall-cmd --get-zones 2>/dev/null); do echo
+  "ztext: $z"; f=/etc/firewalld/zones/"$z.xml"; [ -f "$f" ] || f=/usr/lib/firewalld/zones/"$z.xml";
+  if [ -f "$f" ]; then v=$(sed -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"''
+  "$f"); echo "  short: $v"; v=$(sed -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"''
+  "$f"); echo "  description: $v"; fi; done'''
+output: "public (active)\n  target: default\n  icmp-block-inversion: no\n  interfaces:\
+  \ eth0\n  sources:\n  services: ssh dhcpv6-client\n  ports: 80/tcp 443/tcp\n  protocols:\n\
+  \  forward: yes\n  masquerade: no\n  forward-ports:\n\tport=80:proto=tcp:toport=8080:toaddr=\n\
+  \  source-ports:\n  icmp-blocks:\n  rich rules:\n\trule family=\"ipv4\" source address=\"\
+  10.0.0.0/8\" accept\ndmz\n  target: DROP\n  icmp-block-inversion: no\n  interfaces:\n\
+  \  sources: 192.168.100.0/24\n  services:\n  ports:\n  protocols:\n  forward: no\n\
+  \  masquerade: yes\n  forward-ports:\n  source-ports:\n  icmp-blocks: echo-request\n\
+  \  rich rules:\nztext: dmz\n  short: DMZ\n  description: Demilitarized zone\nztext:\
+  \ public\n  short:\n  description:\n"
+fact:
+  public:
+    active: true
+    target: default
+    short: ''
+    description: ''
+    icmp_block_inversion: false
+    interfaces:
+    - eth0
+    sources: []
+    services:
+    - ssh
+    - dhcpv6-client
+    ports:
+    - 80/tcp
+    - 443/tcp
+    protocols: []
+    forward: true
+    masquerade: false
+    forward_ports:
+    - port=80:proto=tcp:toport=8080:toaddr=
+    source_ports: []
+    icmp_blocks: []
+    rich_rules:
+    - rule family="ipv4" source address="10.0.0.0/8" accept
+  dmz:
+    active: false
+    target: DROP
+    short: DMZ
+    description: Demilitarized zone
+    icmp_block_inversion: false
+    interfaces: []
+    sources:
+    - 192.168.100.0/24
+    services: []
+    ports: []
+    protocols: []
+    forward: false
+    masquerade: true
+    forward_ports: []
+    source_ports: []
+    icmp_blocks:
+    - echo-request
+    rich_rules: []

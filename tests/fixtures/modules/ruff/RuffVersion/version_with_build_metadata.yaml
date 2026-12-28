@@ -1,0 +1,5 @@
+command: command -v ruff >/dev/null 2>&1 || exit 0; ruff --version
+output: 'ruff 0.8.2 (abc 2025-01-01)
+
+  '
+fact: 0.8.2

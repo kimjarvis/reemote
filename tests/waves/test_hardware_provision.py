@@ -305,3 +305,32 @@ def test_family_guard_returns_before_first_yield():
     deploy = provision_wave(provision_vars(make_inventory(), True))
     host = Host(name="other", family="Archlinux")
     assert list(deploy(host)) == []
+
+
+async def test_alpine_virtual_procps_converges_across_two_runs():
+    """Alpine's ``procps`` is a ``p:`` provide of installed ``procps-ng``.
+
+    Neither run may re-plan ``Install util-linux and procps`` once the
+    provider package is installed.
+    """
+    inventory = make_inventory("Alpine")
+    host = make_host(
+        inventory[0],
+        apk_packages={
+            "util-linux": ["2.42.4-r3"],
+            "procps-ng": ["4.0.7-r2"],
+        },
+    )
+    host.apk_provides = [
+        {"capability": "procps", "name": "procps-ng", "version": "4.0.7-r2"}
+    ]
+
+    for _ in range(2):
+        report, _hosts = await run_waves(
+            inventory,
+            provision_wave(provision_vars(inventory, True)),
+            host_factory=lambda entry: host,
+        )
+        planned = [record.planned for record in host_records(report) if record.planned]
+        assert len(planned) == 1
+        assert planned[0].changed is False

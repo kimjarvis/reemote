@@ -1,0 +1,26 @@
+kwargs:
+  zone: public
+  service: http
+  permanent: false
+facts:
+  firewalld.FirewalldZones permanent=False:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands:
+- firewall-cmd --zone=public --add-service=http
+reason: service http will be added to zone public (runtime)

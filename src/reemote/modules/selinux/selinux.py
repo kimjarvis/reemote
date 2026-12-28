@@ -141,9 +141,10 @@ _DENIAL_MARKERS = ("cannot be accessed", "could not read")
 async def _store_stdout(host: Host, command: str) -> str:
     """Run one policy-store read, escalating to root when it is denied.
 
-    First answers with an unprivileged ``run_shell_result``: exit 127 still
-    raises ``CommandNotFoundError`` (the missing-binary contract every
-    store fact documents). When the combined output carries a denial
+    First answers with an unprivileged ``run_shell_result(tolerated_exit=True)``
+    (an expected store-denial exit traces as tolerated rather than a failure):
+    exit 127 still raises ``CommandNotFoundError`` (the missing-binary contract
+    every store fact documents). When the combined output carries a denial
     marker, the same read runs elevated through
     ``run_shell_privileged_auto`` -- self-wrapped in ``sh -c`` so sudo
     wraps the whole compound command, not just its first token -- and a
@@ -154,7 +155,7 @@ async def _store_stdout(host: Host, command: str) -> str:
     where the unprivileged listing is blind. The file facts need no such
     treatment; ``KernelEnabled`` escalates separately when its read is empty.
     """
-    result = await host.run_shell_result(command)
+    result = await host.run_shell_result(command, tolerated_exit=True)
     if result.exit_status == 127:
         raise CommandNotFoundError(host.name, command, 127, result.stderr)
     combined = f"{result.stdout or ''} {result.stderr or ''}".lower()

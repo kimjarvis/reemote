@@ -1,0 +1,20 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: ct state established accept
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - match:
+        op: in
+        left:
+          ct:
+            key: state
+        right: established
+    - accept: null
+    handle: 11
+commands: []
+reason: rule already present

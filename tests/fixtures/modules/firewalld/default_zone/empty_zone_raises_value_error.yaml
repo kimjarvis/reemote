@@ -1,0 +1,5 @@
+kwargs:
+  zone: ''
+exception:
+  name: ValueError
+  message: zone must not be empty

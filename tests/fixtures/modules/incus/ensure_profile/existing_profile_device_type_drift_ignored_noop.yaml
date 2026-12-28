@@ -1,0 +1,18 @@
+kwargs:
+  profile_name: web
+  devices:
+  - - eth0
+    - - - type
+        - disk
+      - - network
+        - incusbr0
+facts:
+  incus.IncusProfiles doas=False, project=None, su=False, sudo=False:
+    web:
+      name: web
+      devices:
+        eth0:
+          type: nic
+          network: incusbr0
+commands: []
+reason: incus profile web already exists as configured

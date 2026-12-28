@@ -1,0 +1,12 @@
+kwargs:
+  paths:
+  - src
+  config: /srv/ruff.toml
+  cwd: /srv/app
+facts:
+  ruff.RuffFormatDiff config=/srv/ruff.toml, cwd=/srv/app, paths=('src',): '--- a.py
+
+    +++ a.py'
+commands:
+- cd /srv/app && ruff format --config /srv/ruff.toml src
+reason: ruff formatting differs, will format the selected paths

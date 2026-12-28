@@ -44,6 +44,7 @@ from reemote.drivers import (
 )
 from reemote.hosts import Host
 from reemote.modules import apk
+from reemote.modules.apk import apk as apk_module
 from reemote.modules.apk.apk import (
     ApkAutoremovablePackages,
     ApkExplicitPackages,
@@ -1730,3 +1731,172 @@ async def test_apk_upgrade_absorbs_unknown_kwargs():
     assert commands == [ApkSystemUpgradeCommand()]
     assert ctx.changed
     assert ctx.reason == "apk upgrade simulation failed, will run anyway"
+
+
+# --- Virtual provides (``p:`` lines in /lib/apk/db/installed) ---------------------
+
+
+class _VirtualApkShellHost(Host):
+    """Canned ``apk list --installed`` / installed-DB provides answers."""
+
+    def __init__(self, apk_list: str, provides_output: str):
+        super().__init__(name="canned")
+        self.apk_list = apk_list
+        self.provides_output = provides_output
+        self.shells: list[str] = []
+
+    async def run_shell(self, shell: str) -> str:
+        self.shells.append(shell)
+        if shell == ApkInstalledPackages.COMMAND:
+            return self.apk_list
+        if shell == apk_module._ApkProvides.COMMAND:
+            return self.provides_output
+        raise AssertionError(f"unexpected shell: {shell}")
+
+
+def _procps_host() -> _VirtualApkShellHost:
+    # Alpine 3.25: ``procps`` is a virtual name provided by ``procps-ng``;
+    # ``apk list --installed`` prints ``procps-ng`` (and ``util-linux``).
+    return _VirtualApkShellHost(
+        apk_list=(
+            "procps-ng-4.0.7-r2 x86_64 {procps-ng} (GPL-2.0-or-later) [installed]\n"
+            "util-linux-2.42.4-r3 x86_64 {util-linux} (GPL-2.0-or-later) [installed]\n"
+        ),
+        provides_output=(
+            "#reemote-apk-provides\n"
+            "procps-ng\t4.0.7-r2\tprocps=4.0.7-r2 cmd:ps=4.0.7-r2\n"
+            "musl\t1.2.5-r0\tso:libc.musl-x86_64.so.1=1.2.5\n"
+        ),
+    )
+
+
+def test_apk_provides_parse_reads_marked_rows_only():
+    rows = apk_module._ApkProvides.parse(
+        [
+            "#reemote-apk-provides",
+            "procps-ng\t4.0.7-r2\tprocps=4.0.7-r2 cmd:ps=4.0.7-r2 so:libc.musl=1.0 unversioned",
+            "pkg\t1.0-r0\tcap-only",
+            "badline",
+            "\t1.0\tempty-provider",
+        ]
+    )
+    assert rows == [
+        {"capability": "cap-only", "name": "pkg", "version": ""},
+        {"capability": "cmd:ps", "name": "procps-ng", "version": "4.0.7-r2"},
+        {"capability": "procps", "name": "procps-ng", "version": "4.0.7-r2"},
+        {"capability": "so:libc.musl", "name": "procps-ng", "version": "1.0"},
+        {"capability": "unversioned", "name": "procps-ng", "version": ""},
+    ]
+    assert apk_module._ApkProvides.parse([]) == []
+    assert apk_module._ApkProvides.parse(["procps-ng\t4.0.7-r2\tprocps=4.0.7-r2"]) == []
+
+
+async def test_apk_provides_process_canned_mismatch_and_simulated_seam():
+    canned = Host(name="canned")
+
+    async def fixed_stdout(shell: str) -> str:
+        canned.last_shell = shell
+        return "procps=4.0.7-r2\n"
+
+    canned.run_shell = fixed_stdout  # type: ignore[method-assign]
+    assert await apk_module._ApkProvides.process(canned) == []
+
+    host = SimulatedHost(
+        name="h",
+        apk_provides=[
+            {"capability": "cap-b", "name": "pkg", "version": "2"},
+            {"capability": "cap-a", "name": "pkg"},
+        ],
+    )
+    rows = await apk_module._ApkProvides.process(host)
+    assert rows == [
+        {"capability": "cap-a", "name": "pkg", "version": ""},
+        {"capability": "cap-b", "name": "pkg", "version": "2"},
+    ]
+    rows[0]["version"] = "mutated"
+    assert "version" not in host.apk_provides[1]
+
+
+async def test_apk_packages_virtual_provide_converges_alpine_procps():
+    host = _procps_host()
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in apk.packages(ctx, packages=("util-linux", "procps"))
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+    assert host.shells.count(apk_module._ApkProvides.COMMAND) == 1
+
+
+async def test_apk_packages_skips_provides_read_when_real_names_cover_all():
+    host = _procps_host()
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apk.packages(ctx, packages=("util-linux",))]
+    assert not ctx.changed
+    assert commands == []
+    assert apk_module._ApkProvides.COMMAND not in host.shells
+
+
+@pytest.mark.parametrize(
+    ("spec", "provides_version", "converged"),
+    [
+        ("procps=4.0.7-r2", "4.0.7-r2", True),
+        ("procps=4.0.6-r2", "4.0.7-r2", False),
+        ("procps=4.0.7-r2", "", False),
+        ("procps=4.0.*", "4.0.7-r2", True),
+    ],
+)
+async def test_apk_packages_pinned_virtual_spec_matches_provide_version(
+    spec, provides_version, converged
+):
+    host = SimulatedHost(
+        name="h",
+        apk_packages={"procps-ng": ["4.0.7-r2"]},
+        apk_provides=[
+            {"capability": "procps", "name": "procps-ng", "version": provides_version}
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apk.packages(ctx, packages=(spec,))]
+    assert ctx.changed is not converged
+    expected = [] if converged else [ApkInstallCommand(packages=(spec,))]
+    assert commands == expected
+
+
+async def test_apk_packages_unprovided_virtual_still_installs():
+    host = _procps_host()
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in apk.packages(ctx, packages=("util-linux", "procps-missing"))
+    ]
+    assert ctx.changed
+    assert commands == [ApkInstallCommand(packages=("procps-missing",))]
+
+
+async def test_apk_packages_remove_virtual_removes_providers_once():
+    host = SimulatedHost(
+        name="h",
+        apk_packages={"procps-ng": ["4.0.7-r2"]},
+        apk_provides=[
+            {"capability": "procps", "name": "procps-ng", "version": "4.0.7-r2"},
+            {"capability": "other-cap", "name": "procps-ng", "version": ""},
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apk.packages(
+            ctx,
+            packages=("procps", "other-cap", "absent-cap"),
+            present=False,
+        )
+    ]
+    assert ctx.changed
+    assert commands == [ApkRemoveCommand(packages=("procps-ng",))]
+
+
+def test_apk_provides_is_private():
+    assert "_ApkProvides" not in apk_module.__all__
+    assert "_ApkProvide" not in apk_module.__all__
+    assert not hasattr(apk, "_ApkProvides")

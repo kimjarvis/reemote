@@ -1,0 +1,7 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  present: false
+facts:
+  files.File path=/srv/app/ruff.toml: null
+commands: []
+reason: file /srv/app/ruff.toml does not exist

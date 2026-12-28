@@ -32,6 +32,12 @@ from reemote.actions import Result, Shell
 from reemote.core import op
 from reemote.hosts import CommandError, Host
 from reemote.modules import apk, apt, dnf, files, openrc, systemd
+from reemote.provision.podman.provision import (
+    DNF_REPO_BASEURL,
+    DNF_REPO_DESCRIPTION,
+    DNF_REPO_GPGKEY,
+    DNF_REPO_ID,
+)
 from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, act
 
@@ -46,20 +52,6 @@ BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 #: The Ubuntu archive package set: the Docker engine/CLI plus the separate
 #: Buildx plugin package.
 UBUNTU_BUILDX_PACKAGES = ("docker.io", "docker-buildx")
-
-#: The vendor's Enterprise Linux channel, spelled the way ``dnf.repo`` wants it:
-#: a repository *name* it writes into ``/etc/yum.repos.d/<name>.repo`` plus the
-#: fields of the single section for ``stable``. dnf -- not the shell, not this
-#: file -- expands the ``$``-variables per host, keeping one constant valid
-#: across releases. The id is this wave's own rather than the vendor's
-#: ``docker-ce-stable`` so it never collides with a multi-section vendor file
-#: another role downloads.
-DNF_REPO_ID = "reemote-docker-ce"
-DNF_REPO_BASEURL = (
-    "https://download.docker.com/linux/centos/$releasever/$basearch/stable"
-)
-DNF_REPO_DESCRIPTION = "Docker CE Stable - $basearch"
-DNF_REPO_GPGKEY = "https://download.docker.com/linux/centos/gpg"
 
 #: The CE package set: the engine, its CLI, the runtime the engine needs and the
 #: Buildx CLI plugin.

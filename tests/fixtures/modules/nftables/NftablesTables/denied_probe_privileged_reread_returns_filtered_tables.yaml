@@ -1,0 +1,20 @@
+command: nft -j list ruleset || sudo -n nft -j list ruleset
+arg:
+  family: ip
+output: ''
+fact:
+  '["ip", "nat"]':
+    family: ip
+    name: nat
+    handle: 10
+    flags:
+    - dormant
+exit_status: 1
+stderr: 'nft: operation not permitted'
+shell_results:
+  sudo nft -j list ruleset:
+    exit_status: 0
+    stdout: '{"nftables": [{"table": {"family": "inet", "name": "filter", "handle": 1}}, {"table": {"family":
+      "ip", "name": "nat", "handle": 10, "flags": ["dormant"]}}, {"table": {"family": "ip6", "name": "filter",
+      "handle": 20}}]}'
+    stderr: ''

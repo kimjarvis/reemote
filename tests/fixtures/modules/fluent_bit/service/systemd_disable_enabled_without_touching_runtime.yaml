@@ -1,0 +1,10 @@
+facts:
+  server.InitSystem: systemd
+  systemd.SystemdServiceState machine=None, service=fluent-bit, user_mode=False, user_name=None: active
+  systemd.SystemdServiceEnabled global_scope=False, machine=None, service=fluent-bit, user_mode=False, user_name=None: true
+kwargs:
+  running: null
+  enabled: false
+commands:
+- systemctl disable fluent-bit.service
+reason: fluent-bit enable state will be False

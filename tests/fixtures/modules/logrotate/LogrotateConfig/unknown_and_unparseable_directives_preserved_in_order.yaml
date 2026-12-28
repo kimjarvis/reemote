@@ -1,0 +1,22 @@
+command: for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+output: "/etc/logrotate.d/app\0/var/log/app.log {\n    create\n    create 'unclosed\n    rotate notanumber\n    dateext\n    maxage 30\n    compress # inline comment\n    notifempty\n}\n\0"
+fact:
+- source: /etc/logrotate.d/app
+  paths:
+  - /var/log/app.log
+  frequency: null
+  rotate: null
+  compress: true
+  delaycompress: false
+  missingok: false
+  notifempty: true
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives:
+  - create
+  - create 'unclosed
+  - rotate notanumber
+  - dateext
+  - maxage 30

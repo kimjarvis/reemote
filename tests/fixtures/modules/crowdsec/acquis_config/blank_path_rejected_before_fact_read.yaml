@@ -1,0 +1,7 @@
+kwargs:
+  content: io:x
+  path: ' '
+facts: {}
+exception:
+  name: ValueError
+  message: path must be a non-empty string without NUL

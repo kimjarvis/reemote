@@ -1,0 +1,12 @@
+elevated: true
+kwargs:
+  _su: true
+  running: false
+  enabled: false
+facts:
+  logrotate._TimerState: active
+  logrotate._TimerEnabled: true
+commands:
+- su -c 'systemctl stop logrotate.timer'
+- su -c 'systemctl disable logrotate.timer'
+reason: logrotate.timer is active, will stop; logrotate.timer is enabled, will disable

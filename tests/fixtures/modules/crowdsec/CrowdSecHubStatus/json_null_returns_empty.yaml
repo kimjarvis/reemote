@@ -1,0 +1,3 @@
+command: cscli hub list -o json
+output: 'null'
+fact: {}

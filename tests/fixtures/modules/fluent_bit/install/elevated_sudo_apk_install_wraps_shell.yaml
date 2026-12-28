@@ -1,0 +1,12 @@
+facts:
+  server.LinuxDistribution:
+    name: Alpine
+    family: Alpine
+  apk.ApkInstalledPackages: []
+kwargs:
+  _sudo: true
+elevated: true
+family: Alpine
+commands:
+- sudo apk add fluent-bit
+reason: fluent-bit latest is not installed, will install

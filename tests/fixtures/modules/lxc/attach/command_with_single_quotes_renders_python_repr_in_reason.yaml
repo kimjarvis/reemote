@@ -1,0 +1,8 @@
+kwargs:
+  container_name: web
+  command: echo 'hi there'
+facts: {}
+family: Alpine
+commands:
+- lxc-attach -n web -- echo 'hi there'
+reason: will run "echo 'hi there'" inside web

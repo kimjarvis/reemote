@@ -1,0 +1,16 @@
+kwargs:
+  path: /etc/caddy/my site/Caddyfile
+  content: |
+    new
+facts:
+  caddy.CaddyConfig path=/etc/caddy/my site/Caddyfile: |
+    old
+  files.File path=/etc/caddy/my site/Caddyfile: null
+commands:
+- command_type: CaddyConfigUploadCommand
+  content: |
+    new
+  dest: /tmp/reemote-caddy-e37d16a647b6cd66/content
+- sh -c 'caddy validate --config /tmp/reemote-caddy-e37d16a647b6cd66/content --adapter caddyfile; status=$?; [ "$status" -eq 0 ] || rm -rf -- /tmp/reemote-caddy-e37d16a647b6cd66; exit "$status"'
+- sh -c 'mkdir -p '"'"'/etc/caddy/my site'"'"' && spool_dir=/tmp/reemote-caddy-e37d16a647b6cd66 && tmp=$(mktemp '"'"'/etc/caddy/my site/.reemote-caddy.XXXXXX'"'"') || exit 1; trap '"'"'rm -f -- "$tmp"; rm -rf -- "$spool_dir"'"'"' EXIT; trap '"'"'exit 1'"'"' HUP INT TERM; cp -- /tmp/reemote-caddy-e37d16a647b6cd66/content "$tmp" && chown root:caddy "$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" '"'"'/etc/caddy/my site/Caddyfile'"'"''
+reason: will install /etc/caddy/my site/Caddyfile (content differs; owner or mode differs)

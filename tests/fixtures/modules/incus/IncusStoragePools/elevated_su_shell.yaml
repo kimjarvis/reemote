@@ -1,0 +1,30 @@
+arg:
+  su: true
+command: su -c 'incus storage list --format json'
+output: |-
+  [
+    {
+      "name": "fast",
+      "driver": "zfs",
+      "status": "Created",
+      "state": "Ready",
+      "config": {
+        "size": "10GB"
+      },
+      "locations": [
+        "member1"
+      ],
+      "used_by": []
+    }
+  ]
+fact:
+  fast:
+    name: fast
+    driver: zfs
+    status: Created
+    state: Ready
+    config:
+      size: 10GB
+    locations:
+    - member1
+    used_by: []

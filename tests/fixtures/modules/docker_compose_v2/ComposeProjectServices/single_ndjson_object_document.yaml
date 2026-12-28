@@ -1,0 +1,9 @@
+arg:
+- /srv/app
+command: docker compose --project-directory /srv/app ps --all --format json
+output: '{"Name": "app-web-1", "Service": "web", "State": "running", "Health": "healthy"}'
+fact:
+- Name: app-web-1
+  Service: web
+  State: running
+  Health: healthy

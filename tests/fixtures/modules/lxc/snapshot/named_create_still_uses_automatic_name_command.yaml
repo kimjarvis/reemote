@@ -1,0 +1,7 @@
+kwargs:
+  container_name: web
+  snapshot_name: snap5
+facts: {}
+commands:
+- lxc-snapshot -n web
+reason: will snapshot web

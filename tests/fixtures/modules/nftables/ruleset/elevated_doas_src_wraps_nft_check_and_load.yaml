@@ -1,0 +1,8 @@
+kwargs:
+  src: /etc/nftables.conf
+  _doas: true
+elevated: true
+commands:
+- doas -n nft -c -f /etc/nftables.conf
+- doas -n nft -f /etc/nftables.conf
+reason: will atomically load the requested ruleset

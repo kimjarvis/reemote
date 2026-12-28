@@ -1,0 +1,13 @@
+kwargs:
+  builder: multiarch
+facts:
+  buildx.BuildxBuilders doas=False, su=False, sudo=False:
+    multiarch:
+      driver: docker-container
+      status: running
+      platforms:
+      - linux/amd64
+      endpoint: ''
+      is_default: true
+commands: []
+reason: builder multiarch already in requested state

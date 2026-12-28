@@ -1,0 +1,7 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  set_type: ''
+exception:
+  name: ValueError
+  message: set_type must be non-empty and contain no NUL

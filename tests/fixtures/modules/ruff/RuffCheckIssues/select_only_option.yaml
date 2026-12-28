@@ -1,0 +1,6 @@
+arg:
+  select:
+  - F
+command: ruff check --output-format json --select F .
+output: '[]'
+fact: []

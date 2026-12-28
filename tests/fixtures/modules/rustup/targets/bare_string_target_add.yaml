@@ -1,0 +1,7 @@
+kwargs:
+  targets: wasm32-unknown-unknown
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=None: []
+commands:
+- rustup target add wasm32-unknown-unknown
+reason: target wasm32-unknown-unknown missing, will add

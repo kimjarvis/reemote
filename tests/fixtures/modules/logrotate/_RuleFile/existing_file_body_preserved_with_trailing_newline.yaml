@@ -1,0 +1,12 @@
+arg:
+  path: /etc/logrotate.d/my app
+command: test -e '/etc/logrotate.d/my app' && { printf '#reemote-logrotate-file\n'; cat -- '/etc/logrotate.d/my app'; }
+output: |
+  #reemote-logrotate-file
+  /var/log/a.log {
+      daily
+  }
+fact: |
+  /var/log/a.log {
+      daily
+  }

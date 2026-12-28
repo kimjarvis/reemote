@@ -1,0 +1,17 @@
+kwargs:
+  builder: multiarch
+  driver: remote
+facts:
+  buildx.BuildxBuilders doas=False, su=False, sudo=False:
+    multiarch:
+      driver: docker-container
+      status: running
+      platforms:
+      - linux/amd64
+      endpoint: ''
+      is_default: true
+commands:
+- docker buildx rm multiarch
+- docker buildx create --name multiarch --driver remote --bootstrap
+- docker buildx use multiarch
+reason: builder multiarch present, will recreate

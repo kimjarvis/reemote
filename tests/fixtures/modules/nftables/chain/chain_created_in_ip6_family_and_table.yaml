@@ -1,0 +1,12 @@
+kwargs:
+  chain_name: forward
+  table: filter6
+  family: ip6
+  chain_type: filter
+  hook: forward
+facts:
+  nftables.NftablesChains family=ip6, table=filter6: {}
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'add chain ip6 filter6 forward { type filter hook forward }'"'"' |
+  nft -f -'
+reason: chain forward absent, will create

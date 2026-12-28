@@ -1,0 +1,18 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  config:
+  - - line-length
+    - 88
+  user: app
+  group: adm
+facts:
+  files.FileContents path=/srv/app/ruff.toml: 'line-length = 88
+
+    '
+  files.File path=/srv/app/ruff.toml:
+    user: root
+    group: root
+    mode: 644
+commands:
+- chown app:adm /srv/app/ruff.toml
+reason: owner root:root differs, will chown

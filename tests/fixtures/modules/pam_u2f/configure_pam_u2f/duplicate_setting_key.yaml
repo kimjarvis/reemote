@@ -1,0 +1,10 @@
+kwargs:
+  settings:
+  - - cue
+    - ''
+  - - cue
+    - 'yes'
+facts: {}
+exception:
+  name: ValueError
+  message: 'duplicate pam_u2f setting: ''cue'''

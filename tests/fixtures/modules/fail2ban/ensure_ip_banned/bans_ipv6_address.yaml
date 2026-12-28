@@ -1,0 +1,9 @@
+kwargs:
+  jail: sshd
+  ip: 2001:db8::1
+facts:
+  fail2ban.Fail2banBannedIps doas=False, jail=sshd, su=False, sudo=False:
+  - 192.0.2.1
+commands:
+- fail2ban-client set sshd banip 2001:db8::1
+reason: 2001:db8::1 is not banned in jail sshd, will ban it

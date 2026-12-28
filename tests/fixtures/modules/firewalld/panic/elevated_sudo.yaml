@@ -1,0 +1,9 @@
+kwargs:
+  enabled: true
+  _sudo: true
+elevated: true
+facts:
+  firewalld._FirewalldPanicMode: false
+commands:
+- sudo firewall-cmd --panic-on
+reason: panic mode will be enabled

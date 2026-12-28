@@ -1,0 +1,7 @@
+arg:
+  doas: true
+command: doas -n cscli version
+output: 'version: 1.7.3
+
+  '
+fact: 1.7.3

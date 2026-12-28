@@ -1,0 +1,10 @@
+kwargs:
+  pool_name: p
+  driver: dir
+  config:
+  - - ''
+    - v
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid config entry ('''', ''v''): expected string key/value'

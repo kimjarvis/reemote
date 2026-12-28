@@ -1,0 +1,9 @@
+kwargs:
+  profile_name: p
+  config:
+  - - ''
+    - x
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid config entry ('''', ''x''): expected string key/value'

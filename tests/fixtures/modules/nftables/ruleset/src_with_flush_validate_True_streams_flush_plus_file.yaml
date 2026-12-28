@@ -1,0 +1,8 @@
+kwargs:
+  src: /etc/nftables.conf
+  flush: true
+  validate: true
+commands:
+- sh -c '{ printf '"'"'%s\n'"'"' '"'"'flush ruleset'"'"'; cat /etc/nftables.conf; } | nft -c -f -'
+- sh -c '{ printf '"'"'%s\n'"'"' '"'"'flush ruleset'"'"'; cat /etc/nftables.conf; } | nft -f -'
+reason: will atomically load the requested ruleset

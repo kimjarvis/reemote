@@ -1,0 +1,17 @@
+kwargs:
+  content: 'io:a: b
+
+    '
+  path: /etc/crowdsec/my dir/acquis.yaml
+facts:
+  crowdsec.CrowdSecAcquisConfigFile doas=False, path=/etc/crowdsec/my dir/acquis.yaml, su=False, sudo=False: null
+commands:
+- command_type: CrowdSecAcquisUploadCommand
+  content: 'a: b
+
+    '
+  dest: /tmp/reemote-crowdsec-acquis-config-91442540068ebb94/acquis-config
+- sh -c 'mkdir -p '"'"'/etc/crowdsec/my dir'"'"' && cp /tmp/reemote-crowdsec-acquis-config-91442540068ebb94/acquis-config '"'"'/etc/crowdsec/my
+  dir/acquis.yaml'"'"' && chmod 0644 '"'"'/etc/crowdsec/my dir/acquis.yaml'"'"' && rm -rf /tmp/reemote-crowdsec-acquis-config-91442540068ebb94
+  && systemctl reload crowdsec'
+reason: install acquisition config at /etc/crowdsec/my dir/acquis.yaml

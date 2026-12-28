@@ -1,0 +1,7 @@
+kwargs:
+  content: io:x
+  mode: 0o644
+facts: {}
+exception:
+  name: ValueError
+  message: mode must be a three- or four-digit octal string

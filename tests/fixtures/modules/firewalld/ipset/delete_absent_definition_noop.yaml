@@ -1,0 +1,8 @@
+kwargs:
+  ipset_name: blocked
+  present: false
+facts:
+  firewalld.FirewalldIpSets permanent=True: {}
+  firewalld.FirewalldIpSets permanent=False: {}
+commands: []
+reason: ipset blocked does not exist (permanent)

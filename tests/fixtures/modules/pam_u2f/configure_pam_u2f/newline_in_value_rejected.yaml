@@ -1,0 +1,10 @@
+kwargs:
+  settings:
+  - - origin
+    - 'line
+
+      break'
+facts: {}
+exception:
+  name: ValueError
+  message: setting 'origin' must be a single-line string

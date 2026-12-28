@@ -1,0 +1,10 @@
+facts:
+  server.LinuxDistribution:
+    name: Debian
+    family: Debian
+  apt.AptPackages: []
+kwargs:
+  version: 4.2.0; reboot
+commands:
+- apt-get install -y 'fluent-bit=4.2.0; reboot'
+reason: fluent-bit 4.2.0; reboot is not installed, will install

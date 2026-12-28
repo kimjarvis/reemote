@@ -1,0 +1,17 @@
+kwargs:
+  profile_name: web
+  config:
+  - - limits.cpu
+    - '4'
+  - - limits.memory
+    - 4GB
+facts:
+  incus.IncusProfiles doas=False, project=None, su=False, sudo=False:
+    web:
+      name: web
+      config:
+        limits.cpu: '2'
+        limits.memory: 4GB
+commands:
+- incus profile set web limits.cpu=4
+reason: 'incus profile web will be updated (config keys will be set: limits.cpu)'

@@ -1,0 +1,14 @@
+command: docker buildx ls --no-trunc
+output:
+- ''
+- ' \_ orphan0  ep0  running  v0.20.2  linux/amd64'
+- '*  docker-container'
+- valid  docker-container  running
+- ' \_'
+fact:
+  valid:
+    driver: docker-container
+    status: running
+    platforms: []
+    endpoint: ''
+    is_default: false

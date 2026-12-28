@@ -1,0 +1,27 @@
+arg:
+  paths:
+  - src
+  config: /tmp/ruff.toml
+  cwd: /srv/app
+command: cd /srv/app && ruff format --check --diff --config /tmp/ruff.toml src
+exit_status: 1
+output: '--- main.py
+
+  +++ main.py
+
+  @@ -1 +1 @@
+
+  -x=1
+
+  +x = 1
+
+  '
+fact: '--- main.py
+
+  +++ main.py
+
+  @@ -1 +1 @@
+
+  -x=1
+
+  +x = 1'

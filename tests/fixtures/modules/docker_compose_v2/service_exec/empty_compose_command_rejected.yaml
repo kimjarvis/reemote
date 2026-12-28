@@ -1,0 +1,9 @@
+kwargs:
+  project_directory: /srv/app
+  service: web
+  command: 'true'
+  compose_command: ' '
+exception:
+  name: OperationError
+  message: compose_command must not be empty
+commands: []

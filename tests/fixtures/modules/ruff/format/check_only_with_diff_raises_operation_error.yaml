@@ -1,0 +1,21 @@
+kwargs:
+  check_only: true
+facts:
+  ruff.RuffFormatDiff config=None, cwd=None, paths=('.',): '--- a.py
+
+    +++ a.py
+
+    -x=1
+
+    +x = 1'
+exception:
+  name: OperationError
+  message: 'ruff formatting check failed:
+
+    --- a.py
+
+    +++ a.py
+
+    -x=1
+
+    +x = 1'

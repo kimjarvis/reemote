@@ -1,0 +1,12 @@
+[
+  {
+    "host": "proxmox",
+    "family": "Ubuntu",
+    "connection": {
+      "address": "192.168.0.20",
+      "username": "root",
+      "known_hosts": null,
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  }
+]

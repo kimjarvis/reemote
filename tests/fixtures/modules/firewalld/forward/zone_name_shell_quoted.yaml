@@ -1,0 +1,25 @@
+kwargs:
+  zone: my zone
+  permanent: false
+facts:
+  firewalld.FirewalldZones permanent=False:
+    my zone:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands:
+- firewall-cmd --zone='my zone' --add-forward
+reason: forward will be enabled on zone my zone (runtime)

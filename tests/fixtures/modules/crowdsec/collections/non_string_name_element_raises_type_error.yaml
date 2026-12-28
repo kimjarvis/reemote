@@ -1,0 +1,7 @@
+kwargs:
+  names:
+  - 1
+facts: {}
+exception:
+  name: TypeError
+  message: names must contain strings

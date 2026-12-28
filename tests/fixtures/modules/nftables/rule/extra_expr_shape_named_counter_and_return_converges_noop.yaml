@@ -1,0 +1,16 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: counter name hits return
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - counter:
+        name: hits
+    - return: null
+    handle: 11
+commands: []
+reason: rule already present

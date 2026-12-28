@@ -1,0 +1,8 @@
+kwargs:
+  machine_name: w
+  password: p
+  api_url: ' '
+facts: {}
+exception:
+  name: ValueError
+  message: api_url must be a non-empty string without NUL

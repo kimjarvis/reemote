@@ -1,0 +1,8 @@
+facts:
+  files.FileExists path=/etc/fluent-bit/conf.d/inputs.conf: false
+kwargs:
+  src: 'io:'
+  dest: /etc/fluent-bit/conf.d/inputs.conf
+  present: false
+commands: []
+reason: pipeline include /etc/fluent-bit/conf.d/inputs.conf is already absent

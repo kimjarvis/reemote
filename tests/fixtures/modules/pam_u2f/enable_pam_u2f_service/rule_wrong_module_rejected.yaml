@@ -1,0 +1,6 @@
+kwargs:
+  rule: auth required pam_unix.so
+facts: {}
+exception:
+  name: ValueError
+  message: 'rule must be an active auth PAM rule using pam_u2f.so (for example: auth required pam_u2f.so cue)'

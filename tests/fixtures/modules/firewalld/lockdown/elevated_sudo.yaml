@@ -1,0 +1,9 @@
+kwargs:
+  enabled: true
+  _sudo: true
+elevated: true
+facts:
+  firewalld._FirewalldLockdown: false
+commands:
+- sudo firewall-cmd --lockdown-on
+reason: lockdown will be enabled

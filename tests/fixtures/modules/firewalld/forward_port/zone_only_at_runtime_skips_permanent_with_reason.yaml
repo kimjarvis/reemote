@@ -1,0 +1,30 @@
+kwargs:
+  zone: public
+  port: '80'
+  protocol: tcp
+  to_port: '8080'
+  to_addr: 10.0.0.5
+facts:
+  firewalld.FirewalldZones permanent=True: {}
+  firewalld.FirewalldZones permanent=False:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands:
+- firewall-cmd --zone=public --add-forward-port=port=80:proto=tcp:toport=8080:toaddr=10.0.0.5
+reason: zone public not found in permanent configuration; forward-port port=80:proto=tcp:toport=8080:toaddr=10.0.0.5
+  will be added to zone public (runtime)

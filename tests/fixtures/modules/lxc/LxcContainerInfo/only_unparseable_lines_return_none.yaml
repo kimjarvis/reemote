@@ -1,0 +1,7 @@
+arg:
+  container_name: web
+command: lxc-info -n web
+output:
+- no colon here
+- ''
+fact: null

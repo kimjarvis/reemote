@@ -1,0 +1,7 @@
+command: cscli version
+output: 'version: 1.6.4
+
+  build: test
+
+  '
+fact: 1.6.4

@@ -1,0 +1,20 @@
+kwargs:
+  content: |
+    new
+  mode: '0600'
+facts:
+  caddy.CaddyConfig path=/etc/caddy/Caddyfile: |
+    old
+  files.File path=/etc/caddy/Caddyfile:
+    mode: 644
+    user: root
+    group: caddy
+    isdir: false
+commands:
+- command_type: CaddyConfigUploadCommand
+  content: |
+    new
+  dest: /tmp/reemote-caddy-a6b697fdfb137170/content
+- sh -c 'caddy validate --config /tmp/reemote-caddy-a6b697fdfb137170/content --adapter caddyfile; status=$?; [ "$status" -eq 0 ] || rm -rf -- /tmp/reemote-caddy-a6b697fdfb137170; exit "$status"'
+- sh -c 'mkdir -p /etc/caddy && spool_dir=/tmp/reemote-caddy-a6b697fdfb137170 && tmp=$(mktemp /etc/caddy/.reemote-caddy.XXXXXX) || exit 1; trap '"'"'rm -f -- "$tmp"; rm -rf -- "$spool_dir"'"'"' EXIT; trap '"'"'exit 1'"'"' HUP INT TERM; cp -- /tmp/reemote-caddy-a6b697fdfb137170/content "$tmp" && chown root:caddy "$tmp" && chmod 600 "$tmp" && mv -f -- "$tmp" /etc/caddy/Caddyfile'
+reason: will install /etc/caddy/Caddyfile (content differs; owner or mode differs)

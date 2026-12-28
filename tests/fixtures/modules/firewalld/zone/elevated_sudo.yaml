@@ -1,0 +1,9 @@
+kwargs:
+  zone: dmz
+  _sudo: true
+elevated: true
+facts:
+  firewalld.FirewalldZones permanent=True: {}
+commands:
+- sudo firewall-cmd --permanent --new-zone=dmz
+reason: zone dmz will be created (permanent)

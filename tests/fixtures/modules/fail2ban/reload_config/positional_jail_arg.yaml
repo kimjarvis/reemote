@@ -1,0 +1,5 @@
+args:
+- sshd
+commands:
+- fail2ban-client reload sshd
+reason: Reloading fail2ban configuration for jail sshd

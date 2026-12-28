@@ -11,7 +11,8 @@ import pytest
 
 from reemote import CommandError
 from reemote.hosts import Host
-from reemote.modules import apk
+from reemote.modules import apk, files
+from reemote.stages import FactRequest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "caddy" / "provision.py"
@@ -71,9 +72,17 @@ async def test_main_accepts_the_drop_in_parameters(
 
     assert calls and calls[0][0] == inventory
     deploy = calls[0][1]
-    item = next(deploy(Host(name="web1", family="Alpine")))
-    assert item.func is apk.packages
-    assert item.kwargs.get("present", True) is expected_present
+    deploy_gen = deploy(Host(name="web1", family="Alpine"))
+    item = next(deploy_gen)
+    if expected_present:
+        assert item.func is apk.packages
+        assert item.kwargs.get("present", True) is True
+    else:
+        assert isinstance(item, FactRequest)
+        assert item.fact_cls is files.File
+        item = deploy_gen.send(None)
+        assert item.func is apk.packages
+        assert item.kwargs["present"] is False
     captured = capsys.readouterr()
     assert f"== Inventory loaded from {path} ==" in captured.out
     if expected_present:
@@ -104,8 +113,13 @@ async def test_provision_helpers_call_the_new_wave(monkeypatch):
     assert calls[0][0] == inventory and callable(calls[0][1])
     assert calls[1][0] == inventory and callable(calls[1][1])
     install_item = next(calls[0][1](Host(name="web1", family="Alpine")))
-    remove_item = next(calls[1][1](Host(name="web1", family="Alpine")))
+    remove_gen = calls[1][1](Host(name="web1", family="Alpine"))
+    remove_fact = next(remove_gen)
+    assert isinstance(remove_fact, FactRequest)
+    assert remove_fact.fact_cls is files.File
+    remove_item = remove_gen.send(None)
     assert install_item.kwargs.get("present", True) is True
+    assert remove_item.func is apk.packages
     assert remove_item.kwargs["present"] is False
 
 

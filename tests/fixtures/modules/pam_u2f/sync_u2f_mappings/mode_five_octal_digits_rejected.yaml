@@ -1,0 +1,7 @@
+kwargs:
+  user_mappings: []
+  mode: '00600'
+facts: {}
+exception:
+  name: ValueError
+  message: mode must be octal digits, for example 0600 or 0440

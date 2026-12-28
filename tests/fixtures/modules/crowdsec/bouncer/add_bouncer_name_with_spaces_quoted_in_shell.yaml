@@ -1,0 +1,12 @@
+kwargs:
+  bouncer_name: my bouncer
+  api_key: k
+facts:
+  crowdsec.CrowdSecBouncers doas=False, su=False, sudo=False: {}
+commands:
+- command_type: _KeyUploadCommand
+  content: k
+  dest: /tmp/reemote-crowdsec-bouncer-key-10909f155c87944a/bouncer-key
+- sh -c 'cscli bouncers add '"'"'my bouncer'"'"' --key "$(cat /tmp/reemote-crowdsec-bouncer-key-10909f155c87944a/bouncer-key)" -o raw >/dev/null;
+  rc=$?; rm -rf -- /tmp/reemote-crowdsec-bouncer-key-10909f155c87944a; exit $rc'
+reason: add bouncer my bouncer

@@ -1,0 +1,7 @@
+facts:
+  server.LinuxDistribution:
+    name: ''
+    family: Arch
+exception:
+  name: ValueError
+  message: 'unsupported distribution for caddy.packages: Arch'

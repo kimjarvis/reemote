@@ -1,0 +1,5 @@
+command: caddy version
+exit_status: 127
+stderr: 'sh: 1: caddy: not found'
+output: ''
+fact: null

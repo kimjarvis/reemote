@@ -1,0 +1,12 @@
+command: incus profile list --format json
+output: |-
+  [
+    {
+      "name": "demo",
+      "description": "left   right   end"
+    }
+  ]
+fact:
+  demo:
+    name: demo
+    description: 'left       right       end'

@@ -1,0 +1,10 @@
+facts:
+  server.LinuxDistribution:
+    name: RedHat
+    family: RedHat
+  dnf.DnfPackages:
+  - name: fluent-bit
+    versions:
+    - 4.2.0-1.el9
+commands: []
+reason: fluent-bit 4.2.0-1.el9 is already installed

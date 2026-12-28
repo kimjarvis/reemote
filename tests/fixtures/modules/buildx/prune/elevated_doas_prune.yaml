@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  _doas: true
+facts: {}
+commands:
+- doas -n docker buildx prune --force
+reason: will prune Buildx cache

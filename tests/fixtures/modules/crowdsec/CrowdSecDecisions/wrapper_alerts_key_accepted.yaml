@@ -1,0 +1,6 @@
+command: cscli decisions list -o json
+output: '{"alerts": [{"id": 5, "decisions": [{"value": "10.0.0.1", "scope": "Ip"}]}]}'
+fact:
+- value: 10.0.0.1
+  scope: Ip
+  alert_id: 5

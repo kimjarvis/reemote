@@ -1,0 +1,8 @@
+arg:
+  project_directory: /srv/app
+  sudo: true
+command: sudo docker compose --project-directory /srv/app config
+output: 'services: {}
+
+  '
+fact: 'services: {}'

@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  machine_name: worker
+  present: false
+  _su: true
+facts:
+  crowdsec.CrowdSecMachines doas=False, su=True, sudo=False:
+    worker: {}
+commands:
+- su -c 'cscli machines delete worker'
+reason: delete machine worker

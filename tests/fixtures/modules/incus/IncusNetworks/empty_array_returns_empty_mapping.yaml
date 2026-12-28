@@ -1,0 +1,4 @@
+command: incus network list --format json
+output: |-
+  []
+fact: {}

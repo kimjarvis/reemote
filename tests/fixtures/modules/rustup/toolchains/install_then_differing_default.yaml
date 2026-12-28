@@ -1,0 +1,14 @@
+kwargs:
+  toolchains:
+  - nightly
+  default: nightly
+facts:
+  rustup.RustupToolchains rustup_home=None:
+    stable-x86_64-unknown-linux-gnu:
+      default: true
+      channel: stable
+commands:
+- rustup toolchain install nightly
+- rustup default nightly
+reason: toolchain nightly not installed, will install; default is stable-x86_64-unknown-linux-gnu,
+  will set nightly

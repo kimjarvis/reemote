@@ -1,0 +1,8 @@
+kwargs:
+  jail: apache auth
+  ip: 192.0.2.1; echo unsafe
+facts:
+  fail2ban.Fail2banBannedIps doas=False, jail=apache auth, su=False, sudo=False: []
+commands:
+- fail2ban-client set 'apache auth' banip '192.0.2.1; echo unsafe'
+reason: 192.0.2.1; echo unsafe is not banned in jail apache auth, will ban it

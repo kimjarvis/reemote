@@ -1,0 +1,9 @@
+kwargs:
+  present: false
+  paths: []
+  config_file: /etc/logrotate.d/myapp
+facts:
+  logrotate._RuleFile path=/etc/logrotate.d/myapp: ''
+commands:
+- rm -f -- /etc/logrotate.d/myapp
+reason: remove /etc/logrotate.d/myapp

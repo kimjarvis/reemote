@@ -1,0 +1,13 @@
+elevated: true
+kwargs:
+  project_directory: /srv/app
+  project_name: app
+  present: false
+  _sudo: true
+facts:
+  ? docker_compose_v2.ComposeProjectServices compose_command=docker compose, doas=False, files=(), project_directory=/srv/app, project_name=app, su=False, sudo=True
+  : - Service: web
+      State: running
+commands:
+- sudo docker compose --project-directory /srv/app --project-name app down --remove-orphans
+reason: remove Compose project from /srv/app

@@ -1,0 +1,13 @@
+command: sh -c 'test -e /etc/security/pam_u2f.conf && { printf "#reemote-pam-u2f-file\n"; cat -- /etc/security/pam_u2f.conf
+  || printf "#reemote-pam-u2f-unreadable\n"; } || true'
+output: |
+  #reemote-pam-u2f-file
+  bad-key = x
+  1num = x
+  key.sub = x
+  valid.sub = x
+  _valid2 = ok
+  Valid_2 = yes
+fact:
+  _valid2: ok
+  Valid_2: 'yes'

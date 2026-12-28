@@ -1,0 +1,17 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  config:
+  - - line-length
+    - 88
+  mode: '0600'
+facts:
+  files.FileContents path=/srv/app/ruff.toml: 'line-length = 88
+
+    '
+  files.File path=/srv/app/ruff.toml:
+    user: root
+    group: root
+    mode: 644
+commands:
+- chmod 600 /srv/app/ruff.toml
+reason: mode 644 differs, will chmod 600

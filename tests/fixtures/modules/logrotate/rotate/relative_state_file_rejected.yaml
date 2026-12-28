@@ -1,0 +1,6 @@
+kwargs:
+  state: state
+facts: {}
+exception:
+  name: ValueError
+  message: state must be an absolute single-line path

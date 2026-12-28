@@ -1,0 +1,7 @@
+kwargs:
+  container_name: web
+  snapshot_name: -bad
+facts: {}
+exception:
+  name: ValueError
+  message: invalid LXC snapshot name '-bad'

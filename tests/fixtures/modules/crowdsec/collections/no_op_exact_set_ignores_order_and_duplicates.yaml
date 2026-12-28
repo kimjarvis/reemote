@@ -1,0 +1,11 @@
+kwargs:
+  names:
+  - crowdsecurity/sshd
+  - crowdsecurity/nginx
+  - crowdsecurity/sshd
+facts:
+  crowdsec.CrowdSecCollections doas=False, su=False, sudo=False:
+    crowdsecurity/nginx: {}
+    crowdsecurity/sshd: {}
+commands: []
+reason: collection set already matches desired state

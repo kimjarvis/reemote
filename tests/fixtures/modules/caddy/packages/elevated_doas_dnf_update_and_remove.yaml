@@ -1,0 +1,20 @@
+elevated: true
+kwargs:
+  _doas: true
+  update: true
+  present: false
+facts:
+  server.LinuxDistribution:
+    name: AlmaLinux
+    family: RedHat
+    major: 1
+    minor: 0
+    release_meta: {}
+  dnf.DnfPackages:
+  - name: caddy
+    versions:
+    - 2.9.0
+commands:
+- doas -n dnf -y makecache
+- doas -n dnf -y remove caddy
+reason: dnf indexes will be refreshed; caddy package installed, will remove

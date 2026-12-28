@@ -1,0 +1,14 @@
+kwargs:
+  content: |
+    same
+  mode: '644'
+facts:
+  caddy.CaddyConfig path=/etc/caddy/Caddyfile: |
+    same
+  files.File path=/etc/caddy/Caddyfile:
+    mode: 644
+    user: root
+    group: caddy
+    isdir: false
+commands: []
+reason: /etc/caddy/Caddyfile already matches the requested content and metadata

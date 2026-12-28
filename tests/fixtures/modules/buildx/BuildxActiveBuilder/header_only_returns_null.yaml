@@ -1,0 +1,4 @@
+command: docker buildx ls --no-trunc
+output:
+- NAME/NODE  DRIVER/ENDPOINT  STATUS  BUILDKIT  PLATFORMS
+fact: null

@@ -1,0 +1,15 @@
+kwargs:
+  container_name: web
+  _sudo: true
+  _su: true
+  _doas: true
+elevated: true
+facts:
+  lxc.LxcContainers doas=True, su=True, sudo=True:
+    web:
+      state: STOPPED
+      ipv4: 10.0.3.2
+      autostart: '1'
+commands:
+- doas -n sudo su -c 'lxc-start -n web'
+reason: web already exists; web will be started

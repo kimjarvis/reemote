@@ -1,23 +1,24 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Tests for the netplan module: facts, descriptors and operations.
+"""Pytest-only coverage for netplan beyond the YAML fixture leaves.
 
-Covers ``reemote.modules.netplan.netplan``: the private helpers
-(`_netplan_text`'s empty-view mapping, ``_dedent``/``_yaml_node``'s dotted-path
-projection of merged YAML); the four facts (``NetplanConfig`` whole/keyed reads,
-``NetplanRenderer``, ``NetplanFiles``, ``NetplanFile``) across their seam reads,
-their command rendering and their two-tier elevated real reads -- including the
-denied probe, the missing binary and the host with no escalation tool at all;
-the five typed descriptors (every ``sh -c`` chain shape, the non-shell
-transfer's ``__str__``); the ``config``/``absent``/``apply`` operations
-(idempotence against the seams, every option branch, each argument validation,
-seam mutation and the end-to-end plan/apply/dry/lockstep and determinism
-guards); and the exports.
+Comprehensive fact and operation behaviour lives in native fixture leaves under
+``tests/fixtures/modules/netplan/`` (``NetplanConfig``, ``NetplanRenderer``,
+``NetplanFiles``, ``NetplanFile``, ``config``, ``absent`` and ``apply``), which
+pin exact commands, command quoting, stubbed ``NetplanFile`` reads, ``ctx.reason``
+strings, body-time validation exceptions, elevation wrappers and op fact reads.
+
+This file keeps only what the fixture harness does not model: pure private
+helpers and ``parse`` edge contracts, ``SimulatedHost`` seams and permission
+modelling, privilege-unavailable and exit-127 ``CommandNotFoundError`` fact
+outcomes, structural descriptor contracts, ``op()`` unhashable-argument and
+unknown ``**kwargs`` guards, ``gather_fact`` fan-out, ``send_command`` seam
+mutators, end-to-end ``run``/``run_prepare``/``run_apply``/``dry=True`` driver
+integration and determinism guards, and public exports.
 """
 
 import dataclasses
-import shlex
 from collections.abc import Generator
 from types import SimpleNamespace
 
@@ -141,6 +142,10 @@ class ProbeHost(Host):
         self.probed: list[str] = []
         self.privileged: list[str] = []
 
+    async def _run_shell(self, shell: str) -> SimpleNamespace:
+        self.probed.append(shell)
+        return self.probe
+
     async def run_shell_result(self, shell: str) -> SimpleNamespace:
         self.probed.append(shell)
         return self.probe
@@ -157,11 +162,6 @@ async def materialize(host: Host, request: OperationRequest):
     ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
     commands = [cmd async for cmd in request.func(ctx, **request.kwargs)]
     return ctx, commands
-
-
-async def drain(generator) -> list:
-    """Collect an async generator's yields (for a direct-call validation test)."""
-    return [item async for item in generator]
 
 
 # --- Helpers -------------------------------------------------------------------
@@ -211,17 +211,6 @@ def test_yaml_node_skips_comments_and_blank_rows():
 # --- NetplanConfig -------------------------------------------------------------
 
 
-def test_netplan_config_command_quotes_the_key():
-    assert NetplanConfig.command() == "netplan get || sudo -n netplan get"
-    assert NetplanConfig.command("network.renderer") == (
-        "netplan get network.renderer || sudo -n netplan get network.renderer"
-    )
-    # A metacharacter-bearing key stays a literal lookup, never executed.
-    assert NetplanConfig.command("a;rm -rf /") == (
-        "netplan get 'a;rm -rf /' || sudo -n netplan get 'a;rm -rf /'"
-    )
-
-
 async def test_netplan_config_seam_reads_the_merged_text():
     host = SimulatedHost(name="h", netplan_config=_MERGED)
     assert await NetplanConfig.process(host) == _MERGED.strip()
@@ -241,36 +230,6 @@ async def test_netplan_config_seam_projects_a_keyed_read():
         "addresses:\n- 10.20.0.15/24\ndhcp4: false"
     )
     assert await NetplanConfig.process(host, "network.missing") is None
-
-
-async def test_netplan_config_real_transport_reads_the_probe_tier():
-    host = ProbeHost(stdout="network:\n  version: 2\n")
-    assert await NetplanConfig.process(host) == "network:\n  version: 2"
-    assert host.probed == ["netplan get || sudo -n netplan get"]
-    assert host.privileged == []
-
-
-async def test_netplan_config_denied_probe_falls_back_to_privileged_read():
-    host = ProbeHost(
-        exit_status=1,
-        stderr="Error: open /etc/netplan/01-netcfg.yaml: Permission denied\n",
-        privileged_stdout="network:\n  version: 2\n",
-    )
-    assert await NetplanConfig.process(host) == "network:\n  version: 2"
-    assert host.privileged == ["netplan get"]
-
-
-async def test_netplan_config_missing_binary_raises():
-    host = ProbeHost(exit_status=127, stderr="sh: netplan: not found\n")
-    with pytest.raises(CommandNotFoundError):
-        await NetplanConfig.process(host)
-
-
-async def test_netplan_config_without_any_privilege_tool_reads_none():
-    # The fallback is unobservable rather than refused: None, not a sentinel.
-    host = ProbeHost(exit_status=1, stderr="a password is required")
-    host.no_privilege_tool = True
-    assert await NetplanConfig.process(host) is None
 
 
 # --- NetplanRenderer -----------------------------------------------------------
@@ -296,36 +255,7 @@ async def test_netplan_renderer_reads_through_the_config_seam():
     assert await NetplanRenderer.process(bare) is None
 
 
-async def test_netplan_renderer_command_targets_the_dotted_key():
-    assert NetplanRenderer.COMMAND == (
-        "netplan get network.renderer || sudo -n netplan get network.renderer"
-    )
-
-
-async def test_netplan_renderer_real_transport_falls_back_elevated():
-    host = ProbeHost(exit_status=1, stderr="Permission denied")
-    host.privileged_stdout = "- NetworkManager\n"
-    assert await NetplanRenderer.process(host) == "NetworkManager"
-    assert host.privileged == ["netplan get network.renderer"]
-
-
 # --- NetplanFiles --------------------------------------------------------------
-
-
-def test_netplan_files_command_lists_one_level():
-    assert NetplanFiles.command() == (
-        r"find /etc/netplan -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \)"
-        r" 2>/dev/null | sort"
-    )
-    assert NetplanFiles.command("/run/netplan").startswith("find /run/netplan ")
-    assert NetplanFiles.command("/tmp/a b").startswith("find '/tmp/a b' ")
-
-
-def test_netplan_files_parse_drops_blank_rows():
-    assert NetplanFiles.parse(["/etc/netplan/50-a.yaml", "", "  "]) == [
-        "/etc/netplan/50-a.yaml"
-    ]
-    assert NetplanFiles.parse([]) == []
 
 
 async def test_netplan_files_seam_projects_remote_files():
@@ -350,31 +280,7 @@ async def test_netplan_files_seam_projects_remote_files():
     assert await NetplanFiles.process(empty) == []
 
 
-async def test_netplan_files_real_transport_sorts_the_rows():
-    host = CannedShellHost("/etc/netplan/70-b.yaml\n/etc/netplan/10-a.yaml\n")
-    assert await NetplanFiles.process(host) == [
-        "/etc/netplan/70-b.yaml",
-        "/etc/netplan/10-a.yaml",
-    ]
-    assert len(host.shells) == 1
-
-
 # --- NetplanFile ---------------------------------------------------------------
-
-
-def test_netplan_file_command_self_wraps_for_elevation():
-    command = NetplanFile.command(_PATH)
-    # The whole read is one simple command: sudo/doas exec their argument
-    # directly, so an unwrapped ``test -e ... && cat`` would elevate only the
-    # leading test and read the 0600 file as the login user.
-    assert command.startswith("sh -c ")
-    inner = shlex.split(command)[2]
-    assert inner == (
-        f'test -e {_PATH} && {{ printf "{NetplanFile.MARKER}\\n"; '
-        f'cat -- {_PATH} || printf "{NetplanFile.UNREADABLE}\\n"; }} || true'
-    )
-    # A path needing quotes stays quoted *inside* the wrapper.
-    assert "'/etc/netplan/a b.yaml'" in NetplanFile.command("/etc/netplan/a b.yaml")
 
 
 async def test_netplan_file_seam_reads_remote_files():
@@ -399,25 +305,6 @@ async def test_netplan_file_unreadable_seam_re_reads_elevated():
     assert await NetplanFile.process(host, _PATH) == _CONTENT
 
 
-async def test_netplan_file_real_transport_marker_tiers():
-    host = CannedShellHost(f"{NetplanFile.MARKER}\n{_CONTENT}")
-    assert await NetplanFile.process(host, _PATH) == _CONTENT
-    # No marker at all: the file is absent.
-    absent = CannedShellHost("")
-    assert await NetplanFile.process(absent, _PATH) is None
-
-    unreadable = CannedShellHost(f"{NetplanFile.MARKER}\n{NetplanFile.UNREADABLE}\n")
-
-    async def elevated(shell: str) -> str:
-        elevated.calls.append(shell)
-        return f"{NetplanFile.MARKER}\n{_CONTENT}"
-
-    elevated.calls = []
-    unreadable.run_shell_privileged_auto = elevated
-    assert await NetplanFile.process(unreadable, _PATH) == _CONTENT
-    assert elevated.calls == [NetplanFile.command(_PATH)]
-
-
 async def test_netplan_file_without_any_privilege_tool_reads_absent():
     host = CannedShellHost(f"{NetplanFile.MARKER}\n{NetplanFile.UNREADABLE}\n")
 
@@ -435,51 +322,6 @@ def test_upload_command_is_a_non_shell_transfer():
     command = NetplanFileUploadCommand(content=_CONTENT, dest=_SPOOL)
     assert str(command) == f"scp <netplan conf> -> {_SPOOL}"
     assert not hasattr(command, "shell")
-
-
-def test_install_command_renders_the_whole_elevated_chain():
-    shell = command_shell(
-        NetplanFileInstallCommand(spool=_SPOOL, dest=_PATH, mode=600)
-    )
-    assert shell.startswith("sh -c ")
-    inner = shell[len("sh -c ") :].strip("'")
-    assert inner.split(" && ") == [
-        "mkdir -p /etc/netplan",
-        f"cp {_SPOOL} {_PATH}",
-        "chmod 600 /etc/netplan/60-eth0.yaml",
-        f"rm -rf {_SPOOL_DIR}",
-    ]
-
-
-def test_install_command_owner_steps_mirror_files_install():
-    both = command_shell(
-        NetplanFileInstallCommand(
-            spool=_SPOOL, dest=_PATH, mode=600, user="root", group="netdev"
-        )
-    )
-    assert "chown root:netdev" in both
-    user_only = command_shell(
-        NetplanFileInstallCommand(spool=_SPOOL, dest=_PATH, mode=600, user="root")
-    )
-    assert "chown root " in user_only and "chgrp" not in user_only
-    group_only = command_shell(
-        NetplanFileInstallCommand(spool=_SPOOL, dest=_PATH, mode=600, group="netdev")
-    )
-    assert "chgrp netdev" in group_only and "chown" not in group_only
-    # chown precedes chmod, so a setuid bit requested in mode survives it.
-    assert group_only.index("chmod") > group_only.index("cp")
-
-
-def test_remove_generate_and_apply_shells():
-    assert command_shell(NetplanFileRemoveCommand(path=_PATH)) == f"rm -f {_PATH}"
-    assert command_shell(NetplanFileRemoveCommand(path="/etc/netplan/a b.yaml")) == (
-        "rm -f '/etc/netplan/a b.yaml'"
-    )
-    assert command_shell(NetplanGenerateCommand()) == "netplan generate"
-    assert command_shell(NetplanApplyCommand()) == "netplan apply"
-    assert command_shell(NetplanApplyCommand(use_try=True, timeout=90)) == (
-        "netplan try --timeout 90"
-    )
 
 
 def test_descriptors_are_hashable_and_freeze():
@@ -517,48 +359,6 @@ async def test_netplan_file_and_files_share_the_remote_files_store():
 # --- config ------------------------------------------------------------------
 
 
-async def test_config_installs_an_absent_file_and_validates():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host, op(netplan.config, path=_PATH, content=_CONTENT, sudo=True)
-    )
-    assert ctx.changed
-    assert ctx.reason == (
-        f"netplan config {_PATH} is absent, will install, "
-        "will validate with netplan generate"
-    )
-    assert commands == [
-        NetplanFileUploadCommand(content=_CONTENT, dest=_SPOOL),
-        NetplanFileInstallCommand(spool=_SPOOL, dest=_PATH, mode=600),
-        NetplanGenerateCommand(),
-    ]
-
-
-async def test_config_no_ops_when_the_file_already_holds_the_content():
-    # The whole-file idempotence model: the content is the state, and an
-    # unchanged file yields nothing at all -- not even ``netplan generate``,
-    # which is itself a (harmless) state change under /run.
-    host = SimulatedHost(name="h", remote_files={_PATH: _CONTENT.encode()})
-    ctx, commands = await materialize(
-        host, op(netplan.config, path=_PATH, content=_CONTENT, sudo=True)
-    )
-    assert not ctx.changed
-    assert ctx.reason == f"netplan config already up to date ({_PATH})"
-    assert commands == []
-
-
-async def test_config_rewrites_drifted_content_wholesale():
-    host = SimulatedHost(
-        name="h", remote_files={_PATH: b"network: {version: 3}\n"}
-    )
-    ctx, commands = await materialize(
-        host, op(netplan.config, path=_PATH, content=_CONTENT)
-    )
-    assert ctx.changed
-    assert ctx.reason.startswith(f"netplan config {_PATH} differs, will install")
-    assert commands[0] == NetplanFileUploadCommand(content=_CONTENT, dest=_SPOOL)
-
-
 async def test_config_reads_a_root_only_file_through_the_elevated_tier():
     # The convergence case that needs the two-tier read: a 0600 file the login
     # user cannot open still compares equal, so the re-run is a no-op.
@@ -577,79 +377,9 @@ async def test_config_reads_a_root_only_file_through_the_elevated_tier():
     assert commands == []
 
 
-async def test_config_validate_false_skips_the_generate_step():
-    host = SimulatedHost(name="h")
-    _ctx, commands = await materialize(
-        host, op(netplan.config, path=_PATH, content=_CONTENT, validate=False)
-    )
-    assert [type(cmd) for cmd in commands] == [
-        NetplanFileUploadCommand,
-        NetplanFileInstallCommand,
-    ]
-
-
-async def test_config_carries_mode_and_owner_onto_the_install():
-    host = SimulatedHost(name="h")
-    _ctx, commands = await materialize(
-        host,
-        op(
-            netplan.config,
-            path=_PATH,
-            content=_CONTENT,
-            mode="0640",
-            user="root",
-            group="netdev",
-            validate=False,
-        ),
-    )
-    assert commands[1] == NetplanFileInstallCommand(
-        spool=_SPOOL, dest=_PATH, mode=640, user="root", group="netdev"
-    )
-
-
-async def test_config_rejects_a_dict_content():
-    # The proposal's ``data: dict`` shape is refused with a pointed message,
-    # not silently dumped or hashed.
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
-    with pytest.raises(TypeError, match="content: str"):
-        await drain(netplan.config(ctx, path=_PATH, content={"network": {"version": 2}}))
-
-
 def test_op_rejects_an_unhashable_content_argument():
     with pytest.raises(UnhashableArgumentError):
         op(netplan.config, path=_PATH, content={"network": 2})
-
-
-async def test_config_rejects_a_non_octal_mode():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
-    for bad in ("", "077x", "u+rw", "600.0"):
-        with pytest.raises(ValueError, match="octal"):
-            await drain(netplan.config(ctx, path=_PATH, content=_CONTENT, mode=bad))
-
-
-async def test_config_refuses_a_path_netplan_would_never_read():
-    # The generator globs ``*.yaml`` only, so a ``.yml`` (or extension-less)
-    # target would stage a file that never takes effect.
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
-    for path in (
-        "/etc/netplan/60-eth0.yml",
-        "/etc/netplan/60-eth0",
-        "/etc/netplan/x.yaml.bak",
-    ):
-        with pytest.raises(ValueError, match=r"\*\.yaml"):
-            await drain(netplan.config(ctx, path=path, content=_CONTENT))
-
-
-async def test_config_kwargs_absorb_an_unknown_argument():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host, op(netplan.config, path=_PATH, content=_CONTENT, extra_global="ignored")
-    )
-    assert ctx.changed
-    assert len(commands) == 3
 
 
 async def test_config_installs_and_converges_through_the_seams():
@@ -678,22 +408,6 @@ async def test_config_installs_and_converges_through_the_seams():
 # --- absent ------------------------------------------------------------------
 
 
-async def test_absent_removes_a_managed_file():
-    host = SimulatedHost(name="h", remote_files={_PATH: _CONTENT.encode()})
-    ctx, commands = await materialize(host, op(netplan.absent, path=_PATH, sudo=True))
-    assert ctx.changed
-    assert ctx.reason == f"netplan config {_PATH} present, will remove"
-    assert commands == [NetplanFileRemoveCommand(path=_PATH)]
-
-
-async def test_absent_is_a_no_op_for_a_missing_file():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, op(netplan.absent, path=_PATH, sudo=True))
-    assert not ctx.changed
-    assert ctx.reason == f"netplan config already absent ({_PATH})"
-    assert commands == []
-
-
 async def test_absent_command_mutates_every_file_store():
     host = SimulatedHost(
         name="h",
@@ -719,43 +433,6 @@ async def test_absent_spares_a_file_it_cannot_read():
     ctx, commands = await materialize(host, op(netplan.absent, path=_PATH, sudo=True))
     assert ctx.changed
     assert commands == [NetplanFileRemoveCommand(path=_PATH)]
-
-
-# --- apply -------------------------------------------------------------------
-
-
-async def test_apply_always_yields_the_plain_apply():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(host, op(netplan.apply, sudo=True))
-    assert ctx.changed
-    assert ctx.reason == "netplan apply"
-    assert commands == [NetplanApplyCommand()]
-    # Stateless: a second run asks again, which is the point of a re-apply.
-    _ctx2, commands2 = await materialize(host, op(netplan.apply, sudo=True))
-    assert commands2 == commands
-
-
-async def test_apply_try_variant_carries_the_timeout():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host, op(netplan.apply, use_try=True, timeout=90, sudo=True)
-    )
-    assert ctx.reason == "netplan try (rollback after 90s)"
-    assert command_shell(commands[0]) == "netplan try --timeout 90"
-
-
-async def test_apply_rejects_a_non_positive_timeout():
-    host = SimulatedHost(name="h")
-    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
-    for timeout in (0, -1):
-        with pytest.raises(ValueError, match="positive"):
-            await drain(netplan.apply(ctx, use_try=True, timeout=timeout))
-
-
-async def test_apply_transfer_defaults_to_the_untried_form():
-    # A deploy that does not ask for the rollback window gets the direct apply,
-    # matching netplan's own default behaviour.
-    assert command_shell(NetplanApplyCommand(use_try=False, timeout=1)) == "netplan apply"
 
 
 # --- Seam arms ---------------------------------------------------------------
@@ -895,3 +572,77 @@ def test_netplan_exports():
         assert operation not in reemote.__all__
     assert "netplan" in reemote.__all__
     assert reemote.netplan is namespace
+
+
+# --- Fixture-harness gap coverage -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fact_cls", "args"),
+    [
+        (NetplanConfig, ()),
+        (NetplanRenderer, ()),
+        (NetplanFiles, ()),
+        (NetplanFile, (_PATH,)),
+    ],
+)
+async def test_exit_127_missing_binary_raises_command_not_found(fact_cls, args):
+    # Fact fixtures have no exception: support; pin exit-127 behaviour per fact.
+    host = ProbeHost(exit_status=127, stderr="sh: netplan: not found")
+    with pytest.raises(CommandNotFoundError):
+        await fact_cls.process(host, *args)
+
+
+@pytest.mark.parametrize("fact_cls", [NetplanConfig, NetplanRenderer])
+async def test_config_facts_without_any_privilege_tool_read_none(fact_cls):
+    # A host with no escalation tool answers None (unobservable), not a sentinel.
+    host = ProbeHost(
+        exit_status=1, stderr="Permission denied", no_privilege_tool=True
+    )
+    assert await fact_cls.process(host) is None
+
+
+@pytest.mark.parametrize(
+    ("func", "remote_files", "op_kwargs", "expected_commands"),
+    [
+        (netplan.config, {}, {"path": _PATH, "content": _CONTENT}, 3),
+        (netplan.absent, {_PATH: _CONTENT.encode()}, {"path": _PATH}, 1),
+        (netplan.apply, {}, {}, 1),
+    ],
+)
+async def test_kwargs_absorb_an_unknown_argument(
+    func, remote_files, op_kwargs, expected_commands
+):
+    host = SimulatedHost(name="h", remote_files=remote_files)
+    ctx, commands = await materialize(
+        host, op(func, **op_kwargs, extra_global="ignored")
+    )
+    assert ctx.changed
+    assert len(commands) == expected_commands
+
+
+# --- Edge-case regressions -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fact_cls", "expected"),
+    [(NetplanConfig, "network:\n  version: 2"), (NetplanRenderer, "networkd")],
+)
+async def test_non_denial_stderr_trailing_newline_skips_privileged_fallback(
+    fact_cls, expected
+):
+    # A trailing newline on stderr must not make `target != combined` fire.
+    host = ProbeHost(
+        exit_status=2,
+        stdout=f"{expected}\n",
+        stderr="warning: partial read\n",
+        privileged_stdout="wrong fallback answer",
+    )
+    assert await fact_cls.process(host) == expected
+    assert host.privileged == []
+
+
+async def test_renderer_process_reduces_multiline_real_output_to_first_content_row():
+    host = ProbeHost(stdout="# default renderer\n\n- 'NetworkManager'\n- networkd\n")
+    assert await NetplanRenderer.process(host) == "NetworkManager"
+    assert host.privileged == []

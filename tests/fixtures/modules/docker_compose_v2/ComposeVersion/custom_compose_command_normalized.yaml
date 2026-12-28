@@ -1,0 +1,5 @@
+arg:
+  compose_command: docker   --context remote compose
+command: docker --context remote compose version
+output: Docker Compose version v2.39.0
+fact: 2.39.0

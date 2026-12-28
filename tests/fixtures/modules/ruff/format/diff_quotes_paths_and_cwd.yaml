@@ -1,0 +1,9 @@
+kwargs:
+  paths:
+  - a b.py
+  cwd: /srv/my app
+facts:
+  ruff.RuffFormatDiff config=None, cwd=/srv/my app, paths=('a b.py',): diff
+commands:
+- cd '/srv/my app' && ruff format 'a b.py'
+reason: ruff formatting differs, will format the selected paths

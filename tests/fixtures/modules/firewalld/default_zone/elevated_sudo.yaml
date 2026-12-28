@@ -1,0 +1,9 @@
+kwargs:
+  zone: dmz
+  _sudo: true
+elevated: true
+facts:
+  firewalld.FirewalldDefaultZone: public
+commands:
+- sudo firewall-cmd --set-default-zone=dmz
+reason: default zone will be set to dmz

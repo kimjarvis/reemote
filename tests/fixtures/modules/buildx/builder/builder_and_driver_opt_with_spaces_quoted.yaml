@@ -1,0 +1,11 @@
+kwargs:
+  builder: multi arch
+  driver_opts:
+  - - image
+    - my repo/buildkit:1.0
+facts:
+  buildx.BuildxBuilders doas=False, su=False, sudo=False: {}
+commands:
+- docker buildx create --name 'multi arch' --driver docker-container --driver-opt 'image=my repo/buildkit:1.0' --bootstrap
+- docker buildx use 'multi arch'
+reason: builder multi arch absent, will create

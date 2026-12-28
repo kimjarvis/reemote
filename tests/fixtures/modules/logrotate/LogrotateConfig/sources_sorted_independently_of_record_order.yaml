@@ -1,0 +1,59 @@
+command: for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+output: "/etc/logrotate.d/zeta\0/var/log/zeta {\n daily\n}\n\0/etc/logrotate.conf\0/var/log/main {\n weekly\n}\n\0/etc/logrotate.d/alpha\0/var/log/alpha1 {\n monthly\n}\n/var/log/alpha2 {\n yearly\n}\n\0"
+fact:
+- source: /etc/logrotate.conf
+  paths:
+  - /var/log/main
+  frequency: weekly
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []
+- source: /etc/logrotate.d/alpha
+  paths:
+  - /var/log/alpha1
+  frequency: monthly
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []
+- source: /etc/logrotate.d/alpha
+  paths:
+  - /var/log/alpha2
+  frequency: yearly
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []
+- source: /etc/logrotate.d/zeta
+  paths:
+  - /var/log/zeta
+  frequency: daily
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []

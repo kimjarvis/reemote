@@ -1,0 +1,8 @@
+kwargs:
+  chain_name: input
+  table: filter
+  present: false
+facts:
+  nftables.NftablesChains family=inet, table=filter: {}
+commands: []
+reason: chain input already absent

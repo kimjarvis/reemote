@@ -1,0 +1,6 @@
+kwargs:
+  enabled: false
+facts:
+  firewalld._FirewalldPanicMode: false
+commands: []
+reason: panic mode already disabled

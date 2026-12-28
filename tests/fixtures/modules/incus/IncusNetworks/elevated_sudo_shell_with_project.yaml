@@ -1,0 +1,38 @@
+arg:
+  project: prod
+  sudo: true
+command: sudo incus network list --project prod --format json
+output: |-
+  [
+    {
+      "name": "incusbr0",
+      "type": "bridge",
+      "managed": true,
+      "status": "Created",
+      "state": "Ready",
+      "config": {
+        "ipv4.address": "10.0.0.1/24",
+        "ipv4.nat": "true"
+      },
+      "locations": [
+        "none"
+      ],
+      "used_by": [
+        "/1.0/instances/web01"
+      ]
+    }
+  ]
+fact:
+  incusbr0:
+    name: incusbr0
+    type: bridge
+    managed: true
+    status: Created
+    state: Ready
+    config:
+      ipv4.address: 10.0.0.1/24
+      ipv4.nat: 'true'
+    locations:
+    - none
+    used_by:
+    - /1.0/instances/web01

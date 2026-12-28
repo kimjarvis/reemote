@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _sudo: true
+facts:
+  caddy.CaddyServiceState service=caddy.service: inactive
+  caddy.CaddyServiceEnabled service=caddy.service: false
+commands:
+- sudo systemctl start caddy.service
+- sudo systemctl enable caddy.service
+reason: caddy.service not running (inactive), will start; caddy.service not enabled, will enable

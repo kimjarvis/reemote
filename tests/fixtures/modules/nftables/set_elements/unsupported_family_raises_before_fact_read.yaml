@@ -1,0 +1,9 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  elements:
+  - 10.0.0.1
+  family: bad
+exception:
+  name: ValueError
+  message: unsupported nftables family 'bad'

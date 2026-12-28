@@ -1,0 +1,12 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  elements:
+  - 192.0.2.1 timeout 1m
+  - 10.0.0.0/8
+facts:
+  nftables.NftablesSets family=inet, table=filter: {}
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'add element inet filter trusted { 10.0.0.0/8, 192.0.2.1 timeout 1m
+  }'"'"' | nft -f -'
+reason: set trusted membership differs, will add 2 and delete 0

@@ -1,0 +1,6 @@
+kwargs:
+  content: not a stream
+facts: {}
+exception:
+  name: TypeError
+  message: content must be a seekable IO-like object, not a path

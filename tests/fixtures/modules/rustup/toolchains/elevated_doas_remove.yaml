@@ -1,0 +1,14 @@
+elevated: true
+kwargs:
+  _doas: true
+  toolchains:
+  - nightly
+  present: false
+facts:
+  rustup.RustupToolchains rustup_home=None:
+    nightly:
+      default: false
+      channel: nightly
+commands:
+- doas -n rustup toolchain uninstall nightly
+reason: toolchain nightly installed, will uninstall

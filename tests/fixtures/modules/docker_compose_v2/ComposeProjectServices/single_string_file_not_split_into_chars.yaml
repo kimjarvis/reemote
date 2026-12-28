@@ -1,0 +1,6 @@
+arg:
+  project_directory: /srv/app
+  files: compose.yml
+command: docker compose --project-directory /srv/app -f /srv/app/compose.yml ps --all --format json
+output: '[]'
+fact: []

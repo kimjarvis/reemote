@@ -1,0 +1,4 @@
+command: docker compose ls --all --format json
+output: '{"Name": "app"}'
+fact:
+- Name: app

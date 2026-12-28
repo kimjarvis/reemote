@@ -1,0 +1,8 @@
+arg: web
+command: lxc-snapshot -n web -L
+output:
+- snap1 (/var/lib/lxc/web/snaps) 2026:12:05 16:22:11
+- snap0 (/var/lib/lxc/web/snaps) 2026:12:05 16:20:00
+fact:
+- snap1
+- snap0

@@ -1,0 +1,7 @@
+kwargs:
+  zone: my zone
+facts:
+  firewalld.FirewalldDefaultZone: public
+commands:
+- firewall-cmd --set-default-zone='my zone'
+reason: default zone will be set to my zone

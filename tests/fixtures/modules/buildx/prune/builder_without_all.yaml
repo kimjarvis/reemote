@@ -1,0 +1,6 @@
+kwargs:
+  builder: remote-builder
+facts: {}
+commands:
+- docker buildx prune --builder remote-builder --force
+reason: will prune Buildx cache

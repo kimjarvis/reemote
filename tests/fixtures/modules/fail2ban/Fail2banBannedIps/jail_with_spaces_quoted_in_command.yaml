@@ -1,0 +1,6 @@
+arg:
+  jail: apache auth
+command: fail2ban-client get 'apache auth' banip
+output: 192.0.2.50
+fact:
+- 192.0.2.50

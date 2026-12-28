@@ -1,0 +1,6 @@
+kwargs:
+  bouncer_name: ' '
+facts: {}
+exception:
+  name: ValueError
+  message: bouncer_name must be a non-empty string without NUL

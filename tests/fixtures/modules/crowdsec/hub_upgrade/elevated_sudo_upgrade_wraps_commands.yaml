@@ -1,0 +1,12 @@
+elevated: true
+kwargs:
+  _sudo: true
+facts:
+  crowdsec.CrowdSecHubStatus doas=False, su=False, sudo=True:
+    scenarios:
+    - name: ssh-bf
+      status: outdated
+commands:
+- sudo cscli hub update
+- sudo cscli hub upgrade
+reason: 'refresh Hub index and upgrade outdated Hub items: ssh-bf'

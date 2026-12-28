@@ -1,0 +1,16 @@
+command: nft -j list ruleset || sudo -n nft -j list ruleset
+arg:
+- ip
+- nat
+output: |-
+  {"nftables": [{"chain": {"family": "inet", "table": "filter", "name": "input", "type": "filter", "hook": "input", "prio": 0, "policy": "accept", "handle": 2}}, {"chain": {"family": "inet", "table": "filter", "name": "local_out", "handle": 3}}, {"chain": {"family": "ip", "table": "nat", "name": "postrouting", "type": "nat", "hook": "postrouting", "prio": 100, "handle": 11}}]}
+fact:
+  '["ip", "nat", "postrouting"]':
+    family: ip
+    table: nat
+    name: postrouting
+    type: nat
+    hook: postrouting
+    prio: 100
+    handle: 11
+    priority: 100

@@ -1,0 +1,13 @@
+arg:
+  jail: apache auth
+command: fail2ban-client status 'apache auth'
+output:
+- 'Currently failed: 2'
+- 'Banned IP list: 203.0.113.8'
+fact:
+  currently_failed: 2
+  total_failed: 0
+  currently_banned: 0
+  total_banned: 0
+  banned_ips:
+  - 203.0.113.8

@@ -1,0 +1,16 @@
+elevated: true
+kwargs:
+  _su: true
+  network_name: incusbr0
+  config:
+  - - ipv4.nat
+    - 'true'
+facts:
+  incus.IncusNetworks doas=False, project=None, su=True, sudo=False:
+    incusbr0:
+      name: incusbr0
+      config:
+        ipv4.nat: 'false'
+commands:
+- su -c 'incus network set incusbr0 ipv4.nat=true'
+reason: 'incus network incusbr0 config will be set: ipv4.nat'

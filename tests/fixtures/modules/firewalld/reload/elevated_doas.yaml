@@ -1,0 +1,7 @@
+kwargs:
+  mode: complete_reload
+  _doas: true
+elevated: true
+commands:
+- doas -n firewall-cmd --complete-reload
+reason: firewalld complete_reload will run

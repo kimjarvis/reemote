@@ -1,0 +1,4 @@
+command: rustup toolchain list
+output:
+- nightly-2026-05-01-x86_64-unknown-linux-gnu (active, default)
+fact: nightly-2026-05-01-x86_64-unknown-linux-gnu

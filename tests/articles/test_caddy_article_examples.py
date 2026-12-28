@@ -257,7 +257,7 @@ def test_article_inventory_validates_and_caddyfile_fences_are_present():
     )
     assert any("root * /var/www/reemote-caddy" in block for block in text_fences)
     assert any("reverse_proxy 127.0.0.1:8080" in block for block in text_fences)
-    assert any("www.example.com {" in block for block in text_fences)
+    assert any("https://www.example.com:8444 {" in block for block in text_fences)
 
 
 def test_article_covers_requested_caddy_references():
@@ -518,13 +518,19 @@ def test_https_renderer_rejects_metacharacters_and_uses_inventory_domain(
 ):
     module = examples["https_site"]
     assert module.render_caddyfile("www.example.com") == (
-        "www.example.com {\n    root * /var/www/reemote-caddy\n    file_server\n}\n"
+        "https://www.example.com:8444 {\n"
+        "    tls internal\n"
+        "    root * /var/www/reemote-caddy\n"
+        "    file_server\n"
+        "}\n"
     )
     with pytest.raises(ValueError, match="invalid site domain"):
         module.render_caddyfile("example.com {\n    respond bad")
+    with pytest.raises(ValueError, match="invalid site domain"):
+        module.render_caddyfile("example.com:80")
     # Order: EPEL lead, caddy.packages, files.install, caddy.config, service.
     request = drain(module.deploy, host)[3]
-    assert request.kwargs["content"].startswith("www.example.com {")
+    assert request.kwargs["content"].startswith("https://www.example.com:8444 {")
 
 
 def test_https_cli_previews_without_domain_but_apply_requires_one(examples):

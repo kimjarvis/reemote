@@ -1,0 +1,12 @@
+arg:
+  doas: true
+command: doas -n docker buildx ls --no-trunc
+output:
+- b  docker-container  inactive
+fact:
+  b:
+    driver: docker-container
+    status: inactive
+    platforms: []
+    endpoint: ''
+    is_default: false

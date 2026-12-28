@@ -1,0 +1,16 @@
+arg:
+  jail: sshd
+command: fail2ban-client status sshd
+output:
+- 'Total failed: 9'
+- 'Total banned: 11'
+- "|- Banned IP list:\t192.0.2.1 192.0.2.2"
+- '`- Banned IP list: 2001:db8::9   2001:db8::10  '
+fact:
+  currently_failed: 0
+  total_failed: 9
+  currently_banned: 0
+  total_banned: 11
+  banned_ips:
+  - 2001:db8::9
+  - 2001:db8::10

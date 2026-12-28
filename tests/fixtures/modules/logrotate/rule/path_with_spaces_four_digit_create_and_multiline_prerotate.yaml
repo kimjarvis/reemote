@@ -1,0 +1,42 @@
+kwargs:
+  paths:
+  - /var/log/my app/*.log
+  config_file: /etc/logrotate.d/custom
+  frequency: weekly
+  rotate: 0
+  delaycompress: false
+  notifempty: false
+  create:
+  - '0644'
+  - myapp
+  - adm
+  prerotate: |2
+
+        echo one
+        echo two
+  postrotate: echo endscript
+  validate: true
+facts:
+  logrotate._RuleFile path=/etc/logrotate.d/custom: null
+commands:
+- command_type: LogrotateUploadCommand
+  content: |
+    '/var/log/my app/*.log' {
+        weekly
+        rotate 0
+        compress
+        missingok
+        create 0644 myapp adm
+        sharedscripts
+        prerotate
+            echo one
+            echo two
+        endscript
+        postrotate
+            echo endscript
+        endscript
+    }
+  dest: /tmp/reemote-logrotate-18c970a1523040f3/logrotate.conf
+- sh -c 'cp /tmp/reemote-logrotate-18c970a1523040f3/logrotate.conf /tmp/reemote-logrotate-18c970a1523040f3/logrotate.conf.check && chmod 600 /tmp/reemote-logrotate-18c970a1523040f3/logrotate.conf.check && logrotate -d /tmp/reemote-logrotate-18c970a1523040f3/logrotate.conf.check; rc=$?; rm -f /tmp/reemote-logrotate-18c970a1523040f3/logrotate.conf.check; exit $rc'
+- sh -c 'mkdir -p /etc/logrotate.d && cp /tmp/reemote-logrotate-18c970a1523040f3/logrotate.conf /etc/logrotate.d/custom && chown root:root /etc/logrotate.d/custom && chmod 0644 /etc/logrotate.d/custom && rm -rf /tmp/reemote-logrotate-18c970a1523040f3'
+reason: install logrotate rule at /etc/logrotate.d/custom

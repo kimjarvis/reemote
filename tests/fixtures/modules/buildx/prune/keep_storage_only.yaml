@@ -1,0 +1,6 @@
+kwargs:
+  keep_storage: 5GB
+facts: {}
+commands:
+- docker buildx prune --max-used-space 5GB --force
+reason: will prune Buildx cache

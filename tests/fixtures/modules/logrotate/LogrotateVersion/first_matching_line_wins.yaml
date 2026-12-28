@@ -1,0 +1,5 @@
+command: logrotate --version 2>/dev/null || true
+output:
+- logrotate 3.19.0
+- logrotate 3.20.0
+fact: 3.19.0

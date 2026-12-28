@@ -1,0 +1,10 @@
+command: netplan get || sudo -n netplan get
+exit_status: 2
+output: |
+  network:
+    version: 2
+stderr: |
+  warning: partial read
+fact: |-
+  network:
+    version: 2

@@ -1,0 +1,7 @@
+command: docker buildx du
+output: []
+fact:
+  total: ''
+  reclaimable: ''
+  shared: ''
+  private: ''

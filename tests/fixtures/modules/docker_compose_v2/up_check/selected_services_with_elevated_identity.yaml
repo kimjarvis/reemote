@@ -1,0 +1,15 @@
+kwargs:
+  project_directory: /srv/app
+  files:
+  - base.yml
+  project_name: app
+  services:
+  - web
+  - worker
+  require_healthy: true
+  timeout: 60
+  interval: 2.5
+  _sudo: true
+commands:
+- wait: ComposeUpCheckCommand
+reason: wait for Compose services in /srv/app to be ready

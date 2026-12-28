@@ -1,0 +1,10 @@
+facts:
+  server.LinuxDistribution:
+    name: Debian
+    family: Debian
+  apt.AptPackages: []
+kwargs:
+  version: 4.2.0
+commands:
+- apt-get install -y fluent-bit=4.2.0
+reason: fluent-bit 4.2.0 is not installed, will install

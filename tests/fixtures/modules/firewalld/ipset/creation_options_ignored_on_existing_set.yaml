@@ -1,0 +1,19 @@
+kwargs:
+  ipset_name: blocked
+  options:
+  - timeout=300
+facts:
+  firewalld.FirewalldIpSets permanent=True:
+    blocked:
+      type: hash:ip
+      options:
+        family: inet
+      entries: []
+  firewalld.FirewalldIpSets permanent=False:
+    blocked:
+      type: hash:ip
+      options:
+        family: inet
+      entries: []
+commands: []
+reason: ipset blocked exists (permanent)

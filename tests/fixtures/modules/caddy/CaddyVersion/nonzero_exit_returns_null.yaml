@@ -1,0 +1,5 @@
+command: caddy version
+exit_status: 1
+stderr: permission denied
+output: v9.9.9 ignored
+fact: null

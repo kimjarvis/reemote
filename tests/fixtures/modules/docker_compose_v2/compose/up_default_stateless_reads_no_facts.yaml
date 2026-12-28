@@ -1,0 +1,5 @@
+kwargs:
+  project_directory: /srv/app
+commands:
+- docker compose --project-directory /srv/app up -d --remove-orphans
+reason: deploy Compose project from /srv/app

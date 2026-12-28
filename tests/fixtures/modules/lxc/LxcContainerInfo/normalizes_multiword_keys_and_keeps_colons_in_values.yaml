@@ -1,0 +1,10 @@
+arg: web
+command: lxc-info -n web
+output:
+- 'Some Key: value: with: colons'
+- 'lxc.arch: x86_64'
+- 'Empty Val:'
+fact:
+  some_key: 'value: with: colons'
+  lxc.arch: x86_64
+  empty_val: ''

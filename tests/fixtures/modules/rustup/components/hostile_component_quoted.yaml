@@ -1,0 +1,8 @@
+kwargs:
+  components:
+  - comp; rm -rf /
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=None: []
+commands:
+- rustup component add 'comp; rm -rf /'
+reason: component comp; rm -rf / missing, will add

@@ -1,0 +1,6 @@
+kwargs:
+  path: /etc/netplan/50-cloud-init.yaml
+facts:
+  netplan.NetplanFile path=/etc/netplan/50-cloud-init.yaml: null
+commands: []
+reason: netplan config already absent (/etc/netplan/50-cloud-init.yaml)

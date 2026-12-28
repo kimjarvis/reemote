@@ -1,0 +1,11 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  _su: true
+facts:
+  nftables.NftablesSets family=inet, table=filter: {}
+elevated: true
+commands:
+- su -c 'sh -c '"'"'printf '"'"'"'"'"'"'"'"'%s\n'"'"'"'"'"'"'"'"' '"'"'"'"'"'"'"'"'add set inet filter
+  trusted { type ipv4_addr; }'"'"'"'"'"'"'"'"' | nft -f -'"'"''
+reason: set trusted absent, will create

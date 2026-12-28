@@ -1,0 +1,16 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: 'log prefix "reemote-drop: " drop'
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - log:
+        prefix: 'reemote-drop: '
+    - drop: null
+    handle: 11
+commands: []
+reason: rule already present

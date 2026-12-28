@@ -1,0 +1,12 @@
+kwargs:
+  container_name: web
+  present: false
+facts:
+  lxc.LxcContainers doas=False, su=False, sudo=False:
+    web:
+      state: STOPPED
+      ipv4: 10.0.3.2
+      autostart: '1'
+commands:
+- lxc-destroy -n web
+reason: web will be destroyed

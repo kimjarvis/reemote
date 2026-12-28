@@ -1,0 +1,7 @@
+kwargs:
+  path: /etc/netplan/README.txt
+facts:
+  netplan.NetplanFile path=/etc/netplan/README.txt: notes
+commands:
+- rm -f /etc/netplan/README.txt
+reason: netplan config /etc/netplan/README.txt present, will remove

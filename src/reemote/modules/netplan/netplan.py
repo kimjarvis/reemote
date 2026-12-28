@@ -84,6 +84,7 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
     result = await host.run_shell_result(shell)
     if result.exit_status != 0:
         combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+        normalized = "\n".join(combined.splitlines())
         target = "\n".join(
             line
             for line in combined.splitlines()
@@ -93,11 +94,11 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
             )
         )
         target_missing = "command not found" in target or ": not found" in target
-        if target_missing or (result.exit_status == 127 and target == combined):
+        if target_missing or (result.exit_status == 127 and target == normalized):
             raise CommandNotFoundError(
                 host.name, shell, result.exit_status, result.stderr
             )
-        if target != combined or any(marker in combined for marker in _DENIAL_MARKERS):
+        if target != normalized or any(marker in combined for marker in _DENIAL_MARKERS):
             return _DENIED
     return result.stdout or ""
 
@@ -331,7 +332,11 @@ class NetplanRenderer:
         text = await NetplanConfig._read(host, "network.renderer", privileged=False)
         if text is _DENIED:
             text = await NetplanConfig._read(host, "network.renderer", privileged=True)
-        return None if isinstance(text, _ReadDenied) else cls.parse([text] if text else [])
+        return (
+            None
+            if isinstance(text, _ReadDenied)
+            else cls.parse(text.splitlines() if text else [])
+        )
 
 
 class NetplanFiles:

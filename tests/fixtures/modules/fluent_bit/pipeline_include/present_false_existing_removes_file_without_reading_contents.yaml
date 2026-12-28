@@ -1,0 +1,9 @@
+facts:
+  files.FileExists path=/etc/fluent-bit/conf.d/my inputs.conf: true
+kwargs:
+  src: 'io:'
+  dest: /etc/fluent-bit/conf.d/my inputs.conf
+  present: false
+commands:
+- rm -f '/etc/fluent-bit/conf.d/my inputs.conf'
+reason: pipeline include /etc/fluent-bit/conf.d/my inputs.conf exists, will remove

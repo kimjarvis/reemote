@@ -1,0 +1,12 @@
+kwargs:
+  instance_name: app01
+  image: images:debian/13
+  running: false
+facts:
+  incus.IncusInstances doas=False, project=None, su=False, sudo=False:
+    app01:
+      name: app01
+      status: Running
+commands:
+- incus stop app01
+reason: incus instance app01 will be updated (instance will be stopped)

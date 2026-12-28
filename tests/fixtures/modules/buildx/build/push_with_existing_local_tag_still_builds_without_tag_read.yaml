@@ -1,0 +1,9 @@
+kwargs:
+  path: /srv/app
+  tags:
+  - app:1
+  push: true
+facts: {}
+commands:
+- docker buildx build -t app:1 --push /srv/app
+reason: will build image from /srv/app

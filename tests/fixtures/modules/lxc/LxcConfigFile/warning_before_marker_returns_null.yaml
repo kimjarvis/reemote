@@ -1,0 +1,10 @@
+arg:
+- web
+- /var/lib/lxc
+command: sh -c 'test -e /var/lib/lxc/web/config && { printf "#reemote-lxc-config\n"; cat -- /var/lib/lxc/web/config; } || true'
+output: |
+  some warning
+  #reemote-lxc-config
+  # keep
+  lxc.env = A=B
+fact: null

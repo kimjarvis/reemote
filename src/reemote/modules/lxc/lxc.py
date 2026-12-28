@@ -18,7 +18,7 @@ from typing import Any, Literal, TypedDict
 
 from ...commands import Command, TransferCommand
 from ...core import OpContext
-from ...hosts import Host
+from ...hosts import CommandError, CommandNotFoundError, Host
 
 _CONTAINER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _CONFIG_KEY = re.compile(r"^lxc\.[A-Za-z0-9_.-]+$")
@@ -105,6 +105,22 @@ async def _fact_shell(
 def _fact_seam(host: Host, name: str, sudo: bool, su: bool, doas: bool) -> Any:
     seam = f"elevated_{name}" if sudo or su or doas else name
     return getattr(host, seam, None)
+
+
+def _tools_missing_at_plan_time(ctx: OpContext, exc: CommandError) -> bool:
+    """True when a planning read failed only because the LXC tools are absent.
+
+    A deploy that installs LXC before calling ``lxc.container`` has not run its
+    install yet during a ``dry=True`` preview, so ``lxc-ls`` or ``lxc-config``
+    is not on the host yet. A bare missing binary exits 127
+    (``CommandNotFoundError``); ``sudo`` exits 1 with ``command not found`` on
+    stderr. Any other failure is unrelated to a pending install and re-raises.
+    """
+    if not ctx.planning:
+        return False
+    if isinstance(exc, CommandNotFoundError):
+        return True
+    return "command not found" in exc.stderr.lower()
 
 
 # --- Facts -------------------------------------------------------------------
@@ -359,7 +375,7 @@ class LxcConfig:
     **Commands:**
 
     ```bash
-    lxc-info -n <container_name> -c 'lxc.*'
+    sh -c 'p=$(lxc-config lxc.lxcpath 2>/dev/null) || p=; p=${p:-/var/lib/lxc}; f="$p/<container_name>/config"; if test -f "$f"; then cat -- "$f" || true; fi'
     ```
 
     **Returns:**
@@ -378,12 +394,22 @@ class LxcConfig:
         Examples can be found in ``examples/modules/lxc/lxc_lxc_config.py``.
     """
 
-    # ``lxc-info -c 'lxc.*'`` resolves both default and overridden lxc.lxcpath
-    # values; parsing the config file directly would miss inherited defaults.
+    # ``lxc-info -c`` accepts only literal key names (liblxc get_config_item has
+    # no glob expansion), so ``-c 'lxc.*'`` exited 0 with empty stdout and an
+    # ``lxc.* invalid`` stderr warning on both liblxc 5.0.3 and 6.0.6. Read the
+    # container's config file instead, resolving lxc.lxcpath dynamically so a
+    # custom lxc.lxcpath is honoured, and self-wrap in ``sh -c`` so sudo/doas
+    # elevate the ``cat`` rather than only the leading ``lxc-config``.
     @classmethod
     def command(cls, container_name: str) -> str:
         _validate_container_name(container_name)
-        return f"lxc-info -n {shlex.quote(container_name)} -c 'lxc.*'"
+        inner = (
+            "p=$(lxc-config lxc.lxcpath 2>/dev/null) || p=; "
+            "p=${p:-/var/lib/lxc}; "
+            f'f="$p/{container_name}/config"; '
+            'if test -f "$f"; then cat -- "$f" || true; fi'
+        )
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
@@ -645,11 +671,20 @@ async def container(
     # ``container_name`` because op() reserves it for the request label; mutable
     # lists/dicts become tuples. Configuration uses spool-and-install, not an
     # in-place root-owned file edit. Reads use the request's escalation.
+    # In planning mode (a dry preview before an earlier package install in the
+    # same deploy has run) absent liblxc tools mean no containers exist yet;
+    # plan the create/start rather than failing on ``lxc-ls`` not being found.
     _validate_container_name(container_name)
     pairs = _config_pairs(config)
-    containers = await ctx.facts.get(LxcContainers, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
-    exists = container_name in containers
     reasons: list[str] = []
+    try:
+        containers = await ctx.facts.get(LxcContainers, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+    except CommandError as exc:
+        if not _tools_missing_at_plan_time(ctx, exc):
+            raise
+        containers = {}
+        reasons.append("LXC tools not installed yet at plan time; container assumed absent")
+    exists = container_name in containers
     if not present:
         if exists:
             ctx.changed = True
@@ -667,7 +702,12 @@ async def container(
         reasons.append(f"{container_name} already exists")
 
     if present and pairs:
-        base = await ctx.facts.get(LxcConfigPath, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+        try:
+            base = await ctx.facts.get(LxcConfigPath, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+        except CommandError as exc:
+            if not _tools_missing_at_plan_time(ctx, exc):
+                raise
+            base = "/var/lib/lxc"
         if not exists:
             current = None
         else:

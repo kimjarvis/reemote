@@ -1,0 +1,10 @@
+arg:
+  jail: sshd
+command: fail2ban-client status sshd
+output: ''
+fact:
+  currently_failed: 0
+  total_failed: 0
+  currently_banned: 0
+  total_banned: 0
+  banned_ips: []

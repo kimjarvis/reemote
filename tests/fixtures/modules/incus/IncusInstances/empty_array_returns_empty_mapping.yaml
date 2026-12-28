@@ -1,0 +1,4 @@
+command: incus list --format json
+output: |-
+  []
+fact: {}

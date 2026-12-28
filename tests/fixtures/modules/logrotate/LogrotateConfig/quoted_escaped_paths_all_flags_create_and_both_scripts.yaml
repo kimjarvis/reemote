@@ -1,0 +1,22 @@
+command: for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+output: "/etc/logrotate.d/myapp\0/var/log/myapp/*.log /var/log/other\\#app.log { # comment\n    daily\n    rotate\t14\n    compress\n    delaycompress\n    notifempty\n    create 0640 myapp adm\n    sharedscripts\n    prerotate\n        echo before\n    endscript\n    postrotate\n        systemctl reload myapp\n    endscript\n    dateext\n} # trailing comment\n/var/log/ignored.log\n    daily\n\0"
+fact:
+- source: /etc/logrotate.d/myapp
+  paths:
+  - /var/log/myapp/*.log
+  - /var/log/other#app.log
+  frequency: daily
+  rotate: 14
+  compress: true
+  delaycompress: true
+  missingok: false
+  notifempty: true
+  create:
+  - '0640'
+  - myapp
+  - adm
+  sharedscripts: true
+  prerotate: echo before
+  postrotate: systemctl reload myapp
+  directives:
+  - dateext

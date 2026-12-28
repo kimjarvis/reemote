@@ -1,0 +1,6 @@
+arg:
+- sshd
+command: fail2ban-client get sshd banip
+output: 198.51.100.9
+fact:
+- 198.51.100.9

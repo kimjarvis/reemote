@@ -1,0 +1,8 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  present: false
+facts:
+  nftables.NftablesSets family=inet, table=filter: {}
+commands: []
+reason: set trusted already absent

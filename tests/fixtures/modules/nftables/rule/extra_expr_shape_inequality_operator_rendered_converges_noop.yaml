@@ -1,0 +1,21 @@
+kwargs:
+  chain: input
+  table: filter
+  rule: ip daddr != 192.0.2.1 drop
+facts:
+  nftables.NftablesRules chain=input, family=inet, table=filter:
+  - family: inet
+    table: filter
+    chain: input
+    expr:
+    - match:
+        op: '!='
+        left:
+          payload:
+            protocol: ip
+            field: daddr
+        right: 192.0.2.1
+    - drop: null
+    handle: 11
+commands: []
+reason: rule already present

@@ -1,0 +1,7 @@
+facts:
+  server.InitSystem: openrc
+  openrc.OpenrcServices runlevel=default:
+    fluent-bit: crashed
+commands:
+- rc-service fluent-bit restart
+reason: fluent-bit is not started, will start

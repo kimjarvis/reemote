@@ -1,0 +1,12 @@
+command: firewall-cmd --get-default-zone || sudo -n firewall-cmd --get-default-zone
+exit_status: 1
+stderr: 'sudo: a password is required'
+output: ''
+shell_results:
+  sudo firewall-cmd --get-default-zone:
+    exit_status: 0
+    stdout: 'dmz
+
+      '
+    stderr: ''
+fact: dmz

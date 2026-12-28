@@ -1,15 +1,24 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline tests for the Incus facts, operations and simulated seams."""
+"""Offline SimulatedHost seam, transport and integration tests for Incus.
 
-import json
+Declarative fact parsing/shell and operation command/reason/exception contracts
+are covered by native YAML fixtures under ``tests/fixtures/modules/incus/``.
+These pytests retain what the fixture harness does not model: SimulatedHost
+seams, deepcopy and elevated-vs-unprivileged store isolation, privileged
+transport flag forwarding and exit-127 handling, ``send_command`` seam
+mutators, frozen/hashable descriptor contracts, unknown ``**kwargs``
+absorption, ``run``/``run_prepare``/``run_apply`` convergence and dry-run
+behaviour, and public exports.
+"""
+
 from types import SimpleNamespace
 
 import pytest
 
 import reemote
-from reemote.core import FactCache, OpContext, OperationError, op
+from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
     command_shell,
     format_log,
@@ -39,24 +48,12 @@ from reemote.modules.incus.incus import (
 from tests.simulated_host import SimulatedHost
 
 
-class CannedShellHost(Host):
-    """Return fixed stdout and record the fact shell instead of connecting."""
-
-    def __init__(self, stdout: str):
-        super().__init__(name="canned")
-        self._stdout = stdout
-        self.shells: list[str] = []
-
-    async def run_shell(self, shell: str, *, check: bool = False) -> str:
-        self.shells.append(shell)
-        return self._stdout
-
-
-class CannedPrivilegedHost(CannedShellHost):
+class CannedPrivilegedHost(Host):
     """Record elevated fact reads and return a configurable raw result."""
 
     def __init__(self, stdout: str = "[]", *, exit_status: int = 0, stderr: str = ""):
-        super().__init__(stdout)
+        super().__init__(name="canned")
+        self._stdout = stdout
         self.exit_status = exit_status
         self.stderr = stderr
         self.privileged_shells: list[tuple[str, bool, bool, bool]] = []
@@ -83,43 +80,6 @@ FACTS = [
     (IncusNetworks, "incus_networks", "incus network list"),
     (IncusProfiles, "incus_profiles", "incus profile list"),
 ]
-
-
-@pytest.mark.parametrize("fact,seam,prefix", FACTS)
-def test_incus_fact_parsers_are_total_and_name_keyed(fact, seam, prefix):
-    output = json.dumps(
-        [
-            {"name": "one", "config": {"limits.cpu": "2"}},
-            {"name": "two", "status": "Running"},
-            {"name": "one", "status": "Stopped"},
-            {"name": 42},
-            "not-a-record",
-        ]
-    )
-    assert fact.parse([output]) == {
-        "one": {"name": "one", "status": "Stopped"},
-        "two": {"name": "two", "status": "Running"},
-    }
-    for malformed in ("", "not json", "{}", "null", "[", "\x00"):
-        assert fact.parse([malformed]) == {}
-    assert fact.parse([None]) == {}
-
-
-@pytest.mark.parametrize("fact,seam,prefix", FACTS)
-async def test_incus_facts_use_real_transport_and_quote_project(fact, seam, prefix):
-    host = CannedShellHost('[{"name": "demo"}]')
-    assert await fact.process(host, project="my project") == {
-        "demo": {"name": "demo"}
-    }
-    assert host.shells == [f"{prefix} --project 'my project' --format json"]
-
-
-@pytest.mark.parametrize("fact,seam,prefix", FACTS)
-async def test_incus_facts_preserve_unicode_line_separators(fact, seam, prefix):
-    host = CannedShellHost(
-        json.dumps([{"name": "demo", "description": "left\u2028right"}], ensure_ascii=False)
-    )
-    assert (await fact.process(host))["demo"]["description"] == "left\u2028right"
 
 
 @pytest.mark.parametrize("fact,seam,prefix", FACTS)
@@ -249,7 +209,7 @@ def test_incus_descriptor_shells_quote_user_values():
         assert command_shell(command, sudo=True) == f"sudo {expected}"
 
 
-async def test_ensure_storage_pool_creates_then_converges():
+async def test_ensure_storage_pool_applies_via_send_command_and_converges():
     host = SimulatedHost(name="h")
     ctx, commands = await materialize(
         host,
@@ -259,13 +219,9 @@ async def test_ensure_storage_pool_creates_then_converges():
         config=(("source", "/srv/fast"),),
     )
     assert ctx.changed
-    assert commands == [
-        IncusStorageCreateCommand(
-            pool_name="fast", driver="dir", config=(("source", "/srv/fast"),)
-        )
-    ]
     for command in commands:
         await send_command(host, command)
+    assert host.incus_storage_pools["fast"]["config"]["source"] == "/srv/fast"
     ctx, commands = await materialize(
         host,
         incus.ensure_storage_pool,
@@ -277,7 +233,7 @@ async def test_ensure_storage_pool_creates_then_converges():
     assert commands == []
 
 
-async def test_ensure_storage_pool_reconciles_only_requested_keys():
+async def test_ensure_storage_pool_send_command_reconciles_only_requested_keys():
     host = SimulatedHost(
         name="h",
         incus_storage_pools={
@@ -298,17 +254,8 @@ async def test_ensure_storage_pool_reconciles_only_requested_keys():
         pool_name="fast",
         driver="dir",
         config=(("source", "/old"), ("rsync.compression", "true")),
-        ignored_future_option=True,
     )
     assert ctx.changed
-    assert commands == [
-        IncusSetCommand(
-            resource="storage",
-            target="fast",
-            key="rsync.compression",
-            value="true",
-        )
-    ]
     for command in commands:
         await send_command(host, command)
     assert host.incus_storage_pools["fast"]["config"] == {
@@ -319,35 +266,7 @@ async def test_ensure_storage_pool_reconciles_only_requested_keys():
     assert host.incus_storage_pools["fast"]["driver"] == "dir"
 
 
-async def test_ensure_storage_pool_rejects_source_drift_without_mutating():
-    host = SimulatedHost(
-        name="h",
-        incus_storage_pools={
-            "fast": {
-                "name": "fast",
-                "driver": "dir",
-                "config": {"source": "/old", "rsync.compression": "false"},
-            }
-        },
-    )
-    with pytest.raises(OperationError, match="source is creation-only"):
-        await materialize(
-            host,
-            incus.ensure_storage_pool,
-            pool_name="fast",
-            driver="dir",
-            config=(
-                ("rsync.compression", "true"),
-                ("source", "/new"),
-            ),
-        )
-    assert host.incus_storage_pools["fast"]["config"] == {
-        "source": "/old",
-        "rsync.compression": "false",
-    }
-
-
-async def test_ensure_network_creates_and_reconciles_config():
+async def test_ensure_network_send_command_creates_and_reconciles():
     host = SimulatedHost(name="h")
     _ctx, commands = await materialize(
         host,
@@ -355,15 +274,9 @@ async def test_ensure_network_creates_and_reconciles_config():
         network_name="incusbr0",
         config=(("ipv4.address", "10.10.10.1/24"), ("ipv4.nat", "true")),
     )
-    assert commands == [
-        IncusNetworkCreateCommand(
-            network_name="incusbr0",
-            network_type="bridge",
-            config=(("ipv4.address", "10.10.10.1/24"), ("ipv4.nat", "true")),
-        )
-    ]
     for command in commands:
         await send_command(host, command)
+    assert host.incus_networks["incusbr0"]["type"] == "bridge"
     host.incus_networks["incusbr0"]["config"]["ipv4.nat"] = "false"
     _ctx, commands = await materialize(
         host,
@@ -372,15 +285,16 @@ async def test_ensure_network_creates_and_reconciles_config():
         network_type="macvlan",
         config=(("ipv4.nat", "true"),),
     )
-    assert commands == [
-        IncusSetCommand(
-            resource="network", target="incusbr0", key="ipv4.nat", value="true"
-        )
-    ]
+    for command in commands:
+        await send_command(host, command)
+    assert host.incus_networks["incusbr0"]["config"] == {
+        "ipv4.address": "10.10.10.1/24",
+        "ipv4.nat": "true",
+    }
     assert host.incus_networks["incusbr0"]["type"] == "bridge"
 
 
-async def test_ensure_profile_creates_config_and_positional_device_type():
+async def test_ensure_profile_send_command_creates_and_converges():
     host = SimulatedHost(name="h")
     ctx, commands = await materialize(
         host,
@@ -390,18 +304,9 @@ async def test_ensure_profile_creates_config_and_positional_device_type():
         devices=(("eth0", (("type", "nic"), ("network", "incusbr0"))),),
     )
     assert ctx.changed
-    assert commands == [
-        IncusProfileCreateCommand(profile_name="web"),
-        IncusSetCommand(resource="profile", target="web", key="limits.cpu", value="2"),
-        IncusProfileDeviceAddCommand(
-            profile_name="web",
-            device_name="eth0",
-            device_type="nic",
-            config=(("network", "incusbr0"),),
-        ),
-    ]
     for command in commands:
         await send_command(host, command)
+    assert host.incus_profiles["web"]["config"]["limits.cpu"] == "2"
     assert host.incus_profiles["web"]["devices"]["eth0"] == {
         "type": "nic",
         "network": "incusbr0",
@@ -417,7 +322,7 @@ async def test_ensure_profile_creates_config_and_positional_device_type():
     assert commands == []
 
 
-async def test_ensure_profile_updates_device_properties_without_replacing_type():
+async def test_ensure_profile_device_set_preserves_type_and_stale_devices():
     host = SimulatedHost(
         name="h",
         incus_profiles={
@@ -437,55 +342,20 @@ async def test_ensure_profile_updates_device_properties_without_replacing_type()
         profile_name="web",
         devices=(("eth0", (("type", "disk"), ("network", "new"))),),
     )
-    assert commands == [
-        IncusProfileDeviceSetCommand(
-            profile_name="web", device_name="eth0", key="network", value="new"
-        )
-    ]
     for command in commands:
         await send_command(host, command)
-    assert host.incus_profiles["web"]["devices"]["eth0"]["type"] == "nic"
-    assert host.incus_profiles["web"]["devices"]["stale"]["type"] == "disk"
+    assert host.incus_profiles["web"]["devices"]["eth0"] == {
+        "type": "nic",
+        "network": "new",
+        "keep": "yes",
+    }
+    assert host.incus_profiles["web"]["devices"]["stale"] == {
+        "type": "disk",
+        "path": "/data",
+    }
 
 
-async def test_ensure_instance_inits_stopped_without_starting():
-    host = SimulatedHost(name="h")
-    ctx, commands = await materialize(
-        host,
-        incus.ensure_instance,
-        instance_name="app01",
-        image="images:debian/13",
-        profiles=("default", "web"),
-        config=(("limits.cpu", "2"),),
-        vm=True,
-        running=False,
-    )
-    assert ctx.reason == "incus instance app01 will be created stopped"
-    assert commands == [
-        IncusInitCommand(
-            image="images:debian/13",
-            instance_name="app01",
-            profiles=("default", "web"),
-            config=(("limits.cpu", "2"),),
-            vm=True,
-        )
-    ]
-    for command in commands:
-        await send_command(host, command)
-    assert host.incus_instances["app01"]["status"] == "Stopped"
-    assert host.incus_instances["app01"]["type"] == "virtual-machine"
-    ctx, commands = await materialize(
-        host,
-        incus.ensure_instance,
-        instance_name="app01",
-        image="images:debian/13",
-        running=False,
-    )
-    assert not ctx.changed
-    assert commands == []
-
-
-async def test_ensure_instance_reconciles_config_and_power_state():
+async def test_ensure_instance_send_command_reconciles_config_and_power():
     host = SimulatedHost(
         name="h",
         incus_instances={
@@ -505,14 +375,24 @@ async def test_ensure_instance_reconciles_config_and_power_state():
         config=(("limits.cpu", "2"),),
         running=False,
     )
-    assert commands == [
-        IncusSetCommand(resource="config", target="app01", key="limits.cpu", value="2"),
-        IncusStateCommand(instance_name="app01", action="stop"),
-    ]
     for command in commands:
         await send_command(host, command)
-    assert host.incus_instances["app01"]["config"]["keep"] == "yes"
+    assert host.incus_instances["app01"]["config"] == {
+        "limits.cpu": "2",
+        "keep": "yes",
+    }
     assert host.incus_instances["app01"]["status"] == "Stopped"
+
+    _ctx, commands = await materialize(
+        host,
+        incus.ensure_instance,
+        instance_name="app01",
+        image="images:debian/13",
+        running=True,
+    )
+    for command in commands:
+        await send_command(host, command)
+    assert host.incus_instances["app01"]["status"] == "Running"
 
 
 async def test_incus_elevated_operations_use_only_elevated_state():
@@ -520,9 +400,7 @@ async def test_incus_elevated_operations_use_only_elevated_state():
         name="h",
         incus_instances={"app01": {"name": "app01", "status": "Running", "config": {}}},
     )
-    ctx = OpContext(
-        host=host, facts=FactCache(host, phase="prepare"), sudo=True
-    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"), sudo=True)
     commands = [
         command
         async for command in incus.ensure_instance(
@@ -541,24 +419,31 @@ async def test_incus_elevated_operations_use_only_elevated_state():
 @pytest.mark.parametrize(
     "operation,kwargs",
     [
-        (incus.ensure_storage_pool, {"pool_name": "p", "driver": "dir", "config": ("bad",)}),
-        (incus.ensure_network, {"network_name": "n", "config": (("k", 1),)}),
-        (incus.ensure_profile, {"profile_name": "p", "devices": (("eth0", (("network", "n"),)),)}),
-        (incus.ensure_instance, {"instance_name": "i", "image": "img", "config": (("k", "v", "extra"),)}),
+        (incus.ensure_storage_pool, {"pool_name": "p", "driver": "dir"}),
+        (incus.ensure_network, {"network_name": "n"}),
+        (incus.ensure_profile, {"profile_name": "p"}),
+        (incus.ensure_instance, {"instance_name": "i", "image": "img"}),
     ],
 )
-async def test_incus_operations_validate_collection_shapes(operation, kwargs):
-    with pytest.raises((TypeError, ValueError)):
-        await materialize(SimulatedHost(name="h"), operation, **kwargs)
+async def test_incus_operations_absorb_unknown_kwargs(operation, kwargs):
+    ctx, commands = await materialize(
+        SimulatedHost(name="h"), operation, **kwargs, future_option=True
+    )
+    assert ctx.changed
+    assert commands
 
 
-async def test_incus_stopped_end_to_end_uses_init_and_stays_stopped():
+@pytest.mark.parametrize(
+    "vm,expected_type", [(False, "container"), (True, "virtual-machine")]
+)
+async def test_incus_stopped_end_to_end_uses_init_and_stays_stopped(vm, expected_type):
     def deploy(host):
         yield op(
             incus.ensure_instance,
             name="Init app01 stopped",
             instance_name="app01",
             image="images:debian/13",
+            vm=vm,
             running=False,
             sudo=True,
         )
@@ -573,6 +458,7 @@ async def test_incus_stopped_end_to_end_uses_init_and_stays_stopped():
     assert "incus launch" not in log
     assert "incus stop" not in log
     assert host.elevated_incus_instances["app01"]["status"] == "Stopped"
+    assert host.elevated_incus_instances["app01"]["type"] == expected_type
 
     _runtimes, plans = await run_prepare([host], deploy)
     assert not plans["h"][0].changed
@@ -601,7 +487,9 @@ async def test_incus_end_to_end_plan_apply_log_and_second_pass_noop():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.changed
-    assert "$ sudo incus launch images:debian/13 app01" in format_log(report, show_commands=True)
+    assert "$ sudo incus launch images:debian/13 app01" in format_log(
+        report, show_commands=True
+    )
     assert host.elevated_incus_instances["app01"]["status"] == "Running"
 
     _runtimes, plans = await run_prepare([host], deploy)

@@ -1,0 +1,5 @@
+kwargs:
+  installer: ''
+exception:
+  name: ValueError
+  message: installer must be 'uv', 'pipx' or 'pip'

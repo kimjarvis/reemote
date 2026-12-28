@@ -1,0 +1,19 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  config:
+  - - line-length
+    - 100
+  group: adm
+facts:
+  files.FileContents path=/srv/app/ruff.toml: 'old
+
+    '
+commands:
+- command_type: InstallSpoolCommand
+  content: 'line-length = 100
+
+    '
+  dest: /tmp/reemote-install-4d6f4e81930607a2/content
+- sh -c 'mkdir -p /srv/app && cp /tmp/reemote-install-4d6f4e81930607a2/content /srv/app/ruff.toml
+  && chgrp adm /srv/app/ruff.toml && chmod 644 /srv/app/ruff.toml && rm -rf /tmp/reemote-install-4d6f4e81930607a2'
+reason: content /srv/app/ruff.toml differs, will install

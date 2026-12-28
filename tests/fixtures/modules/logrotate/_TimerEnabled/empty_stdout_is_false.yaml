@@ -1,0 +1,3 @@
+command: systemctl is-enabled logrotate.timer 2>/dev/null || true
+output: ''
+fact: false

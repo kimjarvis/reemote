@@ -49,10 +49,12 @@ UBUNTU_PACKAGES = ("podman", "docker-compose-v2", "netavark", "aardvark-dns")
 REDHAT_PACKAGES = ("podman", "docker-compose-plugin")
 ALPINE_PACKAGES = ("podman", "nftables", "docker-cli-compose")
 
-#: The vendor's Enterprise Linux channel for the RedHat Compose plugin, spelled
+#: The vendor's Enterprise Linux channel for RedHat's Compose plugin, spelled
 #: the way ``dnf.repo`` wants it (dnf expands the ``$`` variables per host). The
 #: id is this wave's own rather than the vendor's ``docker-ce-stable`` so it
-#: never collides with a multi-section vendor file another role downloads.
+#: never collides with a multi-section vendor file another role downloads. This
+#: is the shared Docker CE repo definition reused by ``buildx`` and
+#: ``docker_compose_v2`` so all three waves write one RedHat section.
 DNF_REPO_ID = "reemote-podman-docker-ce"
 DNF_REPO_BASEURL = (
     "https://download.docker.com/linux/centos/$releasever/$basearch/stable"

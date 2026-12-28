@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  _doas: true
+facts: {}
+commands:
+- doas -n netplan apply
+reason: netplan apply

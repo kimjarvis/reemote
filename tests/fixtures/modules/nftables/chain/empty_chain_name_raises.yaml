@@ -1,0 +1,6 @@
+kwargs:
+  chain_name: ''
+  table: filter
+exception:
+  name: ValueError
+  message: chain_name must be non-empty and contain no NUL

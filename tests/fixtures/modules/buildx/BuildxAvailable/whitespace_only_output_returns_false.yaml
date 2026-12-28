@@ -1,0 +1,5 @@
+command: docker buildx version
+output:
+- '   '
+- "\t"
+fact: false

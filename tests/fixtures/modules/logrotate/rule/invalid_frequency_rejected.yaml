@@ -1,0 +1,9 @@
+kwargs:
+  paths:
+  - /var/log/a.log
+  config_file: /etc/logrotate.d/myapp
+  frequency: sometimes
+facts: {}
+exception:
+  name: ValueError
+  message: frequency must be one of ['daily', 'hourly', 'monthly', 'weekly', 'yearly']

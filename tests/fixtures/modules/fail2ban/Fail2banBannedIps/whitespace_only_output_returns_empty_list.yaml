@@ -1,0 +1,5 @@
+arg:
+  jail: sshd
+command: fail2ban-client get sshd banip
+output: "   \n\t  \n"
+fact: []

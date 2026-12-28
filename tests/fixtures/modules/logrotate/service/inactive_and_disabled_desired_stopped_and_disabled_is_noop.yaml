@@ -1,0 +1,8 @@
+kwargs:
+  running: false
+  enabled: false
+facts:
+  logrotate._TimerState: inactive
+  logrotate._TimerEnabled: false
+commands: []
+reason: logrotate.timer running state already matches; logrotate.timer boot state already matches

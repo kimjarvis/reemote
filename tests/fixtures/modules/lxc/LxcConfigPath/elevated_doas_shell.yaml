@@ -1,0 +1,6 @@
+arg:
+  doas: true
+command: doas -n lxc-config lxc.lxcpath
+output:
+- /var/lib/lxc
+fact: /var/lib/lxc

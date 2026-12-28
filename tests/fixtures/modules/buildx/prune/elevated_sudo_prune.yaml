@@ -1,0 +1,8 @@
+elevated: true
+kwargs:
+  all: true
+  _sudo: true
+facts: {}
+commands:
+- sudo docker buildx prune --all --force
+reason: will prune Buildx cache

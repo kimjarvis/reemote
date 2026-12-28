@@ -1,0 +1,7 @@
+kwargs:
+  table_name: filter
+  present: false
+facts:
+  nftables.NftablesTables family=inet: {}
+commands: []
+reason: table inet filter already absent

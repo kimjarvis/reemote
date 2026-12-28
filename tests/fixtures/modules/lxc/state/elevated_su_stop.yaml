@@ -1,0 +1,14 @@
+kwargs:
+  container_name: web
+  running: false
+  _su: true
+elevated: true
+facts:
+  lxc.LxcContainers doas=False, su=True, sudo=False:
+    web:
+      state: RUNNING
+      ipv4: 10.0.3.2
+      autostart: '1'
+commands:
+- su -c 'lxc-stop -n web'
+reason: web will be stopped

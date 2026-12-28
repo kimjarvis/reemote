@@ -940,6 +940,90 @@ class AptPackages:
         return cls.parse(stdout.splitlines())
 
 
+class _AptProvide(TypedDict):
+    capability: str
+    name: str
+    version: str
+
+
+class _AptProvides:
+    """Virtual capabilities provided by installed (``ii``) Debian packages.
+
+    **Commands:**
+
+    ```bash
+    printf '#reemote-provides\n'; dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Provides}\n'
+    ```
+
+    Returns ``_AptProvide`` rows (``capability``, provider ``name`` and the
+    ``=``-pinned provide ``version`` or ``""`` for unversioned/non-``=``
+    clauses). Internal companion to ``AptPackages`` for ``apt.packages``:
+    ``apt list --installed`` lists real package names only, so a capability an
+    installed package declares in ``Provides:`` (such as Ubuntu 26.04's
+    ``postgresql`` providing ``postgresql-contrib``) is otherwise invisible to
+    ``apt.packages`` and re-installs on every run.
+    """
+
+    MARKER = "#reemote-provides"
+    COMMAND = (
+        f"printf '{MARKER}\\n'; "
+        "dpkg-query -W -f='${db:Status-Abbrev}\\t${Package}\\t${Provides}\\n'"
+    )
+    ITEM_REGEX = r"^([^\s(]+)\s*(?:\(\s*(>=|<=|=|>>|<<)\s*([^\s)]+)\s*\))?$"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[_AptProvide]:
+        """Parse the marked ``dpkg-query`` rows into sorted provide rows.
+
+        Output without the leading marker line parses to ``[]`` so a canned
+        shell answering a different command never masquerades as provides.
+        """
+        lines = list(output)
+        if not lines or lines[0].strip() != cls.MARKER:
+            return []
+        versions_by_pair: dict[tuple[str, str], set[str]] = {}
+        for line in lines[1:]:
+            parts = line.split("\t", 2)
+            if len(parts) != 3 or parts[0].strip() != "ii":
+                continue
+            provider = parts[1].strip()
+            if not provider:
+                continue
+            for item in parts[2].split(","):
+                match = re.match(cls.ITEM_REGEX, item.strip())
+                if not match:
+                    continue
+                cap, operator, ver = match.groups()
+                version = ver if operator == "=" else ""
+                versions_by_pair.setdefault((cap, provider), set()).add(version)
+        return [
+            {"capability": cap, "name": name, "version": version}
+            for cap, name in sorted(versions_by_pair)
+            for version in sorted(versions_by_pair[(cap, name)])
+        ]
+
+    @classmethod
+    async def process(cls, host: Host) -> list[_AptProvide]:
+        apt_provides = getattr(host, "apt_provides", None)
+        if apt_provides is not None:
+            # SimulatedHost read-only seam (the ``apt_policy`` precedent): a
+            # test seeds the provide rows it wants installed packages to
+            # declare; copied and sorted so callers never mutate it.
+            return sorted(
+                (
+                    {
+                        "capability": row["capability"],
+                        "name": row["name"],
+                        "version": row.get("version", ""),
+                    }
+                    for row in apt_provides
+                ),
+                key=lambda row: (row["capability"], row["name"], row["version"]),
+            )
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
 class AptPolicyVersion(TypedDict):
     """
     Attributes:
@@ -3377,8 +3461,10 @@ async def packages(
             kwargs must stay hashable. Versions can be pinned as
             ``<pkg>=<version>``, and the pin may be a wildcard pattern
             (``nodejs=16.*``, Ansible's ``apt`` spelling) -- any installed
-            version matching the pattern satisfies the request. Defaults to
-            None.
+            version matching the pattern satisfies the request. A name not
+            installed directly is satisfied when an installed package
+            declares it in ``Provides:`` (e.g. Ubuntu's ``postgresql``
+            providing ``postgresql-contrib``). Defaults to None.
         present (bool, optional): Whether the packages should be installed.
             Defaults to True.
         latest (bool, optional): Whether to upgrade installed packages without
@@ -3586,12 +3672,62 @@ async def packages(
         installed = await ctx.facts.get(AptPackages)
         versions_by_name = {entry["name"]: entry["versions"] for entry in installed}
 
-        def is_installed(package: str) -> bool:
+        def real_name_hit(package: str) -> bool:
             name, version = _split_version(package)
             versions = versions_by_name.get(name)
             if versions is None:
                 return False
             return version is None or _pin_satisfied_by_any(version, versions)
+
+        # Virtual-provides fallback: ``apt list --installed`` reports real
+        # package names only, while ``apt-get install`` also satisfies a spec
+        # an installed package declares in ``Provides:`` (Ubuntu 26.04's
+        # ``postgresql`` provides ``postgresql-contrib``). Without this check
+        # a virtual spec stayed in ``to_install`` on every run even though apt
+        # installed nothing new. Only residual misses trigger the read; an
+        # unprovided capability stays unresolved for apt itself to report.
+        missed = tuple(
+            dict.fromkeys(
+                _split_version(package)[0]
+                for package in requested
+                if not real_name_hit(package)
+            )
+        )
+        wanted = set(missed)
+        providers_by_capability: dict[str, list[_AptProvide]] = {}
+        if missed:
+            for row in await ctx.facts.get(_AptProvides):
+                if row["capability"] in wanted:
+                    providers_by_capability.setdefault(row["capability"], []).append(row)
+
+        def is_installed(package: str) -> bool:
+            name, version = _split_version(package)
+            if real_name_hit(package):
+                return True
+            providers = providers_by_capability.get(name, ())
+            if version is None:
+                return bool(providers)
+            # A pinned virtual spec pins the provide's ``=`` version; an
+            # unversioned or non-``=`` clause cannot satisfy a version pin.
+            return any(
+                bool(entry["version"])
+                and _pin_satisfied_by(version, entry["version"])
+                for entry in providers
+            )
+
+        def removal_specs(package: str) -> tuple[str, ...]:
+            """The names to hand ``apt-get remove`` for a settled package."""
+            name, version = _split_version(package)
+            if name in versions_by_name:
+                return (package,)
+            return tuple(
+                dict.fromkeys(
+                    entry["name"]
+                    for entry in providers_by_capability.get(name, ())
+                    if not version
+                    or (entry["version"] and _pin_satisfied_by(version, entry["version"]))
+                )
+            )
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
@@ -3645,7 +3781,14 @@ async def packages(
             if not to_install and not to_upgrade:
                 reasons.append("all packages present")
         else:
-            to_remove = tuple(pkg for pkg in requested if is_installed(pkg))
+            to_remove = tuple(
+                dict.fromkeys(
+                    spec
+                    for pkg in requested
+                    if is_installed(pkg)
+                    for spec in removal_specs(pkg)
+                )
+            )
             if to_remove:
                 ctx.changed = True
                 reasons.append(f"{len(to_remove)} package(s) to remove")

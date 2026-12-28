@@ -1,0 +1,8 @@
+arg:
+  project_directory: /srv/app/
+  files:
+  - ./a.yml
+  - ../shared/b.yml
+command: docker compose --project-directory /srv/app/ -f /srv/app/./a.yml -f /srv/app/../shared/b.yml ps --all --format json
+output: '[]'
+fact: []

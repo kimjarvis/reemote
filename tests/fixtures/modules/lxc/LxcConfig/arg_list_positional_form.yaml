@@ -1,0 +1,6 @@
+arg:
+- db
+command: sh -c 'p=$(lxc-config lxc.lxcpath 2>/dev/null) || p=; p=${p:-/var/lib/lxc}; f="$p/db/config"; if test -f "$f"; then cat -- "$f" || true; fi'
+output: lxc.uts.name = db
+fact:
+  lxc.uts.name: db

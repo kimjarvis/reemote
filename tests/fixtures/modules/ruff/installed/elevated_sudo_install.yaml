@@ -1,0 +1,9 @@
+kwargs:
+  version: 0.8.2
+  _sudo: true
+elevated: true
+facts:
+  ruff.RuffVersion: null
+commands:
+- sudo uv tool install --force ruff==0.8.2
+reason: ruff is not installed, will install it

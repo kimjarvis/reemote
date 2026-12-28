@@ -1,0 +1,9 @@
+kwargs: {}
+facts:
+  crowdsec.CrowdSecHubStatus doas=False, su=False, sudo=False:
+    parsers:
+    - name: p
+      status: current
+commands:
+- cscli hub update
+reason: refresh Hub index; all installed Hub items are current

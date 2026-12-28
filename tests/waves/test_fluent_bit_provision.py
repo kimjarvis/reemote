@@ -453,6 +453,7 @@ async def test_dry_preview_shows_redhat_plan_without_applying():
         provision_wave(provision_vars(inventory, True)),
         host_factory=lambda entry: host,
         dry=True,
+        preview_barriers=True,
     )
 
     assert host.packages == {}

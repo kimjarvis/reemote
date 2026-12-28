@@ -1,0 +1,6 @@
+arg:
+  path: /etc/logrotate.d/empty
+command: test -e /etc/logrotate.d/empty && { printf '#reemote-logrotate-file\n'; cat -- /etc/logrotate.d/empty; }
+output: |
+  #reemote-logrotate-file
+fact: ''

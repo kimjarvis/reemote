@@ -1,0 +1,7 @@
+arg:
+  su: true
+command: su -c 'cscli version'
+output: 'version: 1.7.2
+
+  '
+fact: 1.7.2

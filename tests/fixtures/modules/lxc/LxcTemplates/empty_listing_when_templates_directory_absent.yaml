@@ -1,0 +1,3 @@
+command: ls -1 /usr/share/lxc/templates 2>/dev/null || true
+output: ''
+fact: []

@@ -1,0 +1,11 @@
+kwargs:
+  paths:
+  - /var/log/a.log
+  config_file: /etc/logrotate.d/myapp
+  prerotate: |
+    echo x
+    endscript
+facts: {}
+exception:
+  name: ValueError
+  message: scripts must not contain NUL or an endscript line

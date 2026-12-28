@@ -1,0 +1,8 @@
+kwargs:
+  user_mappings:
+  - - ../alice
+    - - key-handle,public-key,1,
+facts: {}
+exception:
+  name: ValueError
+  message: 'not a U2F username: ''../alice'''

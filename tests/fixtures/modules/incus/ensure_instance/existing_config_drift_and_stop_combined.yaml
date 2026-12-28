@@ -1,0 +1,19 @@
+kwargs:
+  instance_name: app01
+  image: images:debian/13
+  config:
+  - - limits.cpu
+    - '2'
+  running: false
+facts:
+  incus.IncusInstances doas=False, project=None, su=False, sudo=False:
+    app01:
+      name: app01
+      status: Running
+      config:
+        limits.cpu: '1'
+        keep: 'yes'
+commands:
+- incus config set app01 limits.cpu=2
+- incus stop app01
+reason: 'incus instance app01 will be updated (config keys will be set: limits.cpu; instance will be stopped)'

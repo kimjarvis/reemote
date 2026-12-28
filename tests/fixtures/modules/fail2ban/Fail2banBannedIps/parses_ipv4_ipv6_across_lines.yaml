@@ -1,0 +1,12 @@
+arg:
+  jail: sshd
+command: fail2ban-client get sshd banip
+output: '192.0.2.1 2001:db8::1
+
+  192.0.2.2
+
+  '
+fact:
+- 192.0.2.1
+- 2001:db8::1
+- 192.0.2.2

@@ -1659,3 +1659,58 @@ def test_phase_d_descriptors_and_operations_exports():
     # The private content fact is an internal helper, not part of the surface.
     assert "_SystemdConfFile" not in systemd.__all__
     assert not hasattr(reemote, "_SystemdConfFile")
+
+
+# --- UnitFileState ``indirect`` (socket-activated units) ------------------------
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("enabled\n", True),
+        ("static\n", True),
+        ("indirect\n", True),
+        ("disabled\n", False),
+        ("masked\n", False),
+        ("", False),
+    ],
+)
+async def test_systemd_service_enabled_unit_file_states(state, expected):
+    assert await SystemdServiceEnabled.process(CannedShellHost(state), "incus") is expected
+
+
+class _UnitPropertyShellHost(CannedShellHost):
+    """Answers ``ActiveState`` and ``UnitFileState`` property reads."""
+
+    def __init__(self, active_state: str, unit_file_state: str):
+        super().__init__("")
+        self.active_state = active_state
+        self.unit_file_state = unit_file_state
+
+    async def run_shell(self, shell: str, *, check: bool = False) -> str:
+        self.shells.append(shell)
+        if "ActiveState" in shell:
+            return f"{self.active_state}\n"
+        if "UnitFileState" in shell:
+            return f"{self.unit_file_state}\n"
+        raise AssertionError(f"unexpected shell: {shell}")
+
+
+async def test_service_indirect_unit_converges_enabled():
+    # incus.service has [Install] Also=... and no WantedBy=, so its UnitFileState
+    # is ``indirect`` while incus.socket is enabled; `systemctl enable` cannot
+    # move it off ``indirect``, so planning enable every run never converges.
+    host = _UnitPropertyShellHost("active", "indirect")
+    request = op(systemd.service, service="incus", running=True, enabled=True, sudo=True)
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert ctx.reason == "incus.service already running; incus.service already enabled"
+    assert commands == []
+
+    # enabled=False is still a change: ``systemctl disable`` removes the Also=
+    # symlinks that made the unit indirect.
+    ctx, commands = await materialize(
+        host, op(systemd.service, service="incus", running=True, enabled=False, sudo=True)
+    )
+    assert ctx.changed
+    assert commands == [SystemctlCommand(action="disable", unit="incus.service")]

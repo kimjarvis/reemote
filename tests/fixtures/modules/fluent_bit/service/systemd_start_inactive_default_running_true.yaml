@@ -1,0 +1,6 @@
+facts:
+  server.InitSystem: systemd
+  systemd.SystemdServiceState machine=None, service=fluent-bit, user_mode=False, user_name=None: inactive
+commands:
+- systemctl start fluent-bit.service
+reason: fluent-bit is not active, will start

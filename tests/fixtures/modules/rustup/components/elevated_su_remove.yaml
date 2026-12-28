@@ -1,0 +1,13 @@
+elevated: true
+kwargs:
+  _su: true
+  components:
+  - llvm-tools-preview
+  toolchain: nightly
+  present: false
+facts:
+  rustup.RustupComponents rustup_home=None, toolchain=nightly:
+  - llvm-tools-preview
+commands:
+- su -c 'rustup +nightly component remove llvm-tools-preview'
+reason: component llvm-tools-preview installed, will remove

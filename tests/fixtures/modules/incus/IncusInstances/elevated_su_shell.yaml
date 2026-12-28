@@ -1,0 +1,21 @@
+arg:
+  su: true
+command: su -c 'incus list --format json'
+output: |-
+  [
+    {
+      "name": "vm01",
+      "status": "Stopped",
+      "type": "virtual-machine",
+      "profiles": [
+        "default"
+      ]
+    }
+  ]
+fact:
+  vm01:
+    name: vm01
+    status: Stopped
+    type: virtual-machine
+    profiles:
+    - default

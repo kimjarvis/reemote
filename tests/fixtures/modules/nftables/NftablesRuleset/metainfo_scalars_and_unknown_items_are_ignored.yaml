@@ -1,0 +1,13 @@
+command: nft -j list ruleset || sudo -n nft -j list ruleset
+output: |-
+  {"nftables": ["junk", 42, ["nested"], {"metainfo": {"version": "1.0.9"}}, {}, {"table": {"family": "inet", "name": "filter", "handle": 1}}]}
+fact:
+  tables:
+    '["inet", "filter"]':
+      family: inet
+      name: filter
+      handle: 1
+  chains: {}
+  sets: {}
+  maps: {}
+  rules: []

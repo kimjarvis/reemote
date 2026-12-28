@@ -1,0 +1,13 @@
+kwargs:
+  builder: multi arch
+  all: true
+  keep_storage: 10GB
+  filters:
+  - - until
+    - 24h
+  - - exclude
+    - '*:moby/*'
+facts: {}
+commands:
+- docker buildx prune --builder 'multi arch' --all --filter until=24h --filter 'exclude=*:moby/*' --max-used-space 10GB --force
+reason: will prune Buildx cache

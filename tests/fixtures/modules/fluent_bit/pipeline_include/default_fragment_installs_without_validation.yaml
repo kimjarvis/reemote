@@ -1,0 +1,15 @@
+facts:
+  files.FileContents path=/etc/fluent-bit/conf.d/inputs.conf: null
+kwargs:
+  src: |
+    io:[INPUT]
+        Name tail
+  dest: /etc/fluent-bit/conf.d/inputs.conf
+commands:
+- command_type: InstallSpoolCommand
+  content: |
+    [INPUT]
+        Name tail
+  dest: /tmp/reemote-install-8072b5faf2e660cf/content
+- sh -c 'mkdir -p /etc/fluent-bit/conf.d && cp /tmp/reemote-install-8072b5faf2e660cf/content /etc/fluent-bit/conf.d/inputs.conf && chmod 644 /etc/fluent-bit/conf.d/inputs.conf && rm -rf /tmp/reemote-install-8072b5faf2e660cf'
+reason: content /etc/fluent-bit/conf.d/inputs.conf is absent, will install

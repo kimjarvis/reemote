@@ -1,0 +1,29 @@
+command: 'sh -c ''names=$(firewall-cmd --get-policies) || { err=$(firewall-cmd --get-policies
+  2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in
+  *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission
+  denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need
+  root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit
+  1;; *) exit 0;; esac; }; for s in $names; do echo "policy: $s"; firewall-cmd --info-policy
+  "$s" || true; done'' || sudo -n sh -c ''names=$(firewall-cmd --get-policies) ||
+  { err=$(firewall-cmd --get-policies 2>&1); echo "$err" >&2; el=$(printf "%s" "$err"
+  | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;;
+  *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must
+  be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "policy: $s"; firewall-cmd
+  --info-policy "$s" || true; done'''
+output: "policy: p\np\n  ingress-zones: ANY\n  egress-zones: HOST\n  masquerade: yes\n\
+  \  rich rules:\n\trule family=\"ipv4\" source address=\"10.0.0.0/8\" accept\n"
+fact:
+  p:
+    target: CONTINUE
+    ingress_zones:
+    - ANY
+    egress_zones:
+    - HOST
+    services: []
+    ports: []
+    protocols: []
+    forward_ports: []
+    masquerade: true
+    rich_rules:
+    - rule family="ipv4" source address="10.0.0.0/8" accept

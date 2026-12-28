@@ -1,0 +1,7 @@
+arg:
+  sudo: true
+command: sudo docker buildx version
+exit_status: 1
+output:
+- github.com/docker/buildx v0.20.2
+fact: false

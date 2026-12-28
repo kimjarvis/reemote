@@ -1,0 +1,19 @@
+command: if command -v fluent-bit >/dev/null 2>&1; then fluent-bit --help; else /opt/fluent-bit/bin/fluent-bit --help; fi || true
+output:
+- Inputs
+- '  tail  Tail input'
+- '  tail  Duplicate tail'
+- OutsideSection  ends section
+- '  cpu  ignored after non-indented reset'
+- 'Outputs:'
+- '  tail  output plugin sharing input name'
+- '  my-output_plugin  punctuation'
+- '  -x  option-like line skipped'
+- ''
+- '  mem  blank line reset section'
+- 'inputs:'
+- '  cpu  lowercase heading not recognized'
+fact:
+- input:tail
+- output:my-output_plugin
+- output:tail

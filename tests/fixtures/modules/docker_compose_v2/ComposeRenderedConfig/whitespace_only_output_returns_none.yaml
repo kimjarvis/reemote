@@ -1,0 +1,5 @@
+arg:
+- /srv/app
+command: docker compose --project-directory /srv/app config
+output: "  \n \t \n"
+fact: null

@@ -1,0 +1,14 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  set_type: ipv4_addr
+  flags:
+  - interval
+  - dynamic
+  timeout: 30m
+facts:
+  nftables.NftablesSets family=inet, table=filter: {}
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'add set inet filter trusted { type ipv4_addr; flags interval, dynamic;
+  timeout 30m; }'"'"' | nft -f -'
+reason: set trusted absent, will create

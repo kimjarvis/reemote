@@ -240,8 +240,8 @@ async def test_redhat_install_adds_epel_and_records_marker():
     barriers = barrier_records(report)
     assert len(barriers) == 1
     assert isinstance(barriers[0].barrier, FactRequest)
-    assert barriers[0].barrier.fact_cls is dnf.DnfPackages
-    assert barriers[0].barrier.name == "Read installed DNF packages"
+    assert barriers[0].barrier.fact_cls is dnf.DnfRepositories
+    assert barriers[0].barrier.name == "Read configured DNF repositories"
     requests = planned_requests(report)
     assert [request.func for request in requests] == [
         dnf.packages,
@@ -264,6 +264,14 @@ async def test_redhat_install_preserves_preexisting_epel():
         inventory[0],
         packages={"epel-release": ["9.0"]},
     )
+    host.repositories = [
+        {
+            "repoid": "epel",
+            "name": "EPEL",
+            "options": {"enabled": "1"},
+            "filename": "/etc/yum.repos.d/epel.repo",
+        }
+    ]
 
     report, _hosts = await run_waves(
         inventory,
@@ -274,17 +282,26 @@ async def test_redhat_install_preserves_preexisting_epel():
     assert set(host.packages) == {"epel-release", *REDHAT_PACKAGES}
     assert EPEL_STATE_PATH not in host.existing_files
     assert request_names(report, "host1") == [
-        "Install EPEL repository",
         "Install pam-u2f packages",
     ]
 
 
-async def test_redhat_install_recognizes_altarch_epel_package():
+async def test_redhat_install_recognizes_distro_shipped_epel_repo():
+    # AlmaLinux 10 configures [epel] in /etc/yum.repos.d/epel.repo without the
+    # bare epel-release RPM (it carries epel-release-almalinux-altarch instead).
     inventory = make_inventory("RedHat")
     host = make_host(
         inventory[0],
         packages={"epel-release-almalinux-altarch": ["10-9.el10"]},
     )
+    host.repositories = [
+        {
+            "repoid": "epel",
+            "name": "EPEL",
+            "options": {"enabled": "1"},
+            "filename": "/etc/yum.repos.d/epel.repo",
+        }
+    ]
 
     report, _hosts = await run_waves(
         inventory,
@@ -292,9 +309,9 @@ async def test_redhat_install_recognizes_altarch_epel_package():
         host_factory=lambda entry: host,
     )
 
+    assert "epel-release" not in host.packages
     assert EPEL_STATE_PATH not in host.existing_files
     assert request_names(report, "host1") == [
-        "Install EPEL repository",
         "Install pam-u2f packages",
     ]
 
@@ -456,7 +473,7 @@ def test_invalid_present_role_variable_is_rejected_at_resolve_time(value):
     ("family", "fact_cls"),
     [
         ("Ubuntu", apt.AptPackages),
-        ("RedHat", dnf.DnfPackages),
+        ("RedHat", dnf.DnfRepositories),
     ],
 )
 async def test_dry_preview_stops_at_install_fact_barrier(family, fact_cls):

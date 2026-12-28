@@ -1,0 +1,7 @@
+facts:
+  caddy.CaddyServiceState service=caddy.service: null
+  caddy.CaddyServiceEnabled service=caddy.service: false
+commands:
+- systemctl start caddy.service
+- systemctl enable caddy.service
+reason: caddy.service not running (None), will start; caddy.service not enabled, will enable

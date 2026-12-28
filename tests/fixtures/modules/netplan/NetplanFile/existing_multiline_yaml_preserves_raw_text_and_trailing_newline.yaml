@@ -1,0 +1,21 @@
+arg: /etc/netplan/60-eth0.yaml
+command: sh -c 'test -e /etc/netplan/60-eth0.yaml && { printf "#reemote-netplan-file\n"; cat -- /etc/netplan/60-eth0.yaml || printf "#reemote-netplan-file-unreadable\n"; } || true'
+output: |
+  #reemote-netplan-file
+  network:
+    version: 2
+    renderer: networkd
+    ethernets:
+      eth0:
+        dhcp4: false
+        addresses:
+        - 10.20.0.15/24
+fact: |
+  network:
+    version: 2
+    renderer: networkd
+    ethernets:
+      eth0:
+        dhcp4: false
+        addresses:
+        - 10.20.0.15/24

@@ -1,0 +1,5 @@
+kwargs: {}
+facts: {}
+commands:
+- docker buildx prune --force
+reason: will prune Buildx cache

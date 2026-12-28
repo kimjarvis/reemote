@@ -1,0 +1,16 @@
+elevated: true
+kwargs:
+  _su: true
+  pool_name: fast
+  driver: dir
+  config:
+  - - rsync.compression
+    - 'true'
+facts:
+  incus.IncusStoragePools doas=False, project=None, su=True, sudo=False:
+    fast:
+      name: fast
+      config: {}
+commands:
+- su -c 'incus storage set fast rsync.compression=true'
+reason: 'incus storage pool fast config will be set: rsync.compression'

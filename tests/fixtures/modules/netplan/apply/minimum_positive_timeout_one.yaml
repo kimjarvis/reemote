@@ -1,0 +1,7 @@
+kwargs:
+  use_try: true
+  timeout: 1
+facts: {}
+commands:
+- netplan try --timeout 1
+reason: netplan try (rollback after 1s)

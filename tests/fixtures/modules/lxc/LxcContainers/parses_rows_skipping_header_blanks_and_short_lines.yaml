@@ -1,0 +1,16 @@
+command: lxc-ls -f -F NAME,STATE,IPV4,AUTOSTART -1
+output:
+- NAME STATE IPV4 AUTOSTART
+- web RUNNING 10.0.3.2 1
+- ''
+- db STOPPED - 0
+- broken row
+fact:
+  web:
+    state: RUNNING
+    ipv4: 10.0.3.2
+    autostart: '1'
+  db:
+    state: STOPPED
+    ipv4: '-'
+    autostart: '0'

@@ -1,0 +1,14 @@
+elevated: true
+kwargs:
+  project_directory: /srv/app
+  service: web
+  command: printenv
+  env_vars:
+  - - INNER
+    - '1'
+  _sudo: true
+  _env:
+    COMPOSE_PROFILES: dev
+commands:
+- sudo env COMPOSE_PROFILES=dev docker compose --project-directory /srv/app run --rm --no-deps --env INNER=1 web sh -c printenv
+reason: run one-off command in Compose service web

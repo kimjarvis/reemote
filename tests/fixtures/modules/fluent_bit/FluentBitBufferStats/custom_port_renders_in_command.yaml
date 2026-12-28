@@ -1,0 +1,7 @@
+arg:
+  port: 2021
+command: if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 5 http://127.0.0.1:2021/api/v1/storage || true; fi
+output: '{"input_chunks": {"up": 2}}'
+fact:
+  input_chunks:
+    up: 2

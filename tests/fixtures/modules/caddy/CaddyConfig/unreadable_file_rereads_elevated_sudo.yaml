@@ -1,0 +1,12 @@
+command: sh -c 'test -e /etc/caddy/Caddyfile && { printf "#reemote-filecontents\n"; cat -- /etc/caddy/Caddyfile || printf "#reemote-filecontents-unreadable\n"; } || true'
+output: |
+  #reemote-filecontents
+  #reemote-filecontents-unreadable
+shell_results:
+  ? sudo sh -c 'test -e /etc/caddy/Caddyfile && { printf "#reemote-filecontents\n"; cat -- /etc/caddy/Caddyfile || printf "#reemote-filecontents-unreadable\n"; } || true'
+  : stdout: |
+      #reemote-filecontents
+      root-only:80
+    exit_status: 0
+fact: |
+  root-only:80

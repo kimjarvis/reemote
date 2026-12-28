@@ -1,0 +1,73 @@
+command: for f in /etc/logrotate.conf /etc/logrotate.d/*; do test -f "$f" && { printf '%s\0' "$f"; cat -- "$f"; printf '\0'; }; done 2>/dev/null || true
+output: "/etc/logrotate.d/freqs\0/var/log/hourly.log {\n hourly\n}\n/var/log/daily.log {\n daily\n}\n/var/log/weekly.log {\n weekly\n}\n/var/log/monthly.log {\n monthly\n}\n/var/log/yearly.log {\n yearly\n}\n\0"
+fact:
+- source: /etc/logrotate.d/freqs
+  paths:
+  - /var/log/hourly.log
+  frequency: hourly
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []
+- source: /etc/logrotate.d/freqs
+  paths:
+  - /var/log/daily.log
+  frequency: daily
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []
+- source: /etc/logrotate.d/freqs
+  paths:
+  - /var/log/weekly.log
+  frequency: weekly
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []
+- source: /etc/logrotate.d/freqs
+  paths:
+  - /var/log/monthly.log
+  frequency: monthly
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []
+- source: /etc/logrotate.d/freqs
+  paths:
+  - /var/log/yearly.log
+  frequency: yearly
+  rotate: null
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  create: null
+  sharedscripts: false
+  prerotate: null
+  postrotate: null
+  directives: []

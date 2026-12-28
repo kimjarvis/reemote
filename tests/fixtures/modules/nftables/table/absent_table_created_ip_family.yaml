@@ -1,0 +1,8 @@
+kwargs:
+  table_name: nat
+  family: ip
+facts:
+  nftables.NftablesTables family=ip: {}
+commands:
+- nft add table ip nat
+reason: table ip nat absent, will create

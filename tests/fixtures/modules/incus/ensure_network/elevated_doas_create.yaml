@@ -1,0 +1,10 @@
+elevated: true
+kwargs:
+  _doas: true
+  network_name: br2
+  network_type: macvlan
+facts:
+  incus.IncusNetworks doas=True, project=None, su=False, sudo=False: {}
+commands:
+- doas -n incus network create br2 --type=macvlan
+reason: incus network br2 will be created

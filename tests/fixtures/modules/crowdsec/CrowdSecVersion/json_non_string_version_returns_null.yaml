@@ -1,0 +1,3 @@
+command: cscli version
+output: '{"version": 10700}'
+fact: null

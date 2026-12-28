@@ -1,0 +1,21 @@
+kwargs:
+  paths:
+  - /var/log/app.log
+facts:
+  logrotate._RuleFile path=/etc/logrotate.d/reemote: null
+commands:
+- command_type: LogrotateUploadCommand
+  content: |
+    /var/log/app.log {
+        daily
+        rotate 7
+        compress
+        delaycompress
+        missingok
+        notifempty
+        sharedscripts
+    }
+  dest: /tmp/reemote-logrotate-52072dc6ed0098b5/logrotate.conf
+- sh -c 'cp /tmp/reemote-logrotate-52072dc6ed0098b5/logrotate.conf /tmp/reemote-logrotate-52072dc6ed0098b5/logrotate.conf.check && chmod 600 /tmp/reemote-logrotate-52072dc6ed0098b5/logrotate.conf.check && logrotate -d /tmp/reemote-logrotate-52072dc6ed0098b5/logrotate.conf.check; rc=$?; rm -f /tmp/reemote-logrotate-52072dc6ed0098b5/logrotate.conf.check; exit $rc'
+- sh -c 'mkdir -p /etc/logrotate.d && cp /tmp/reemote-logrotate-52072dc6ed0098b5/logrotate.conf /etc/logrotate.d/reemote && chown root:root /etc/logrotate.d/reemote && chmod 0644 /etc/logrotate.d/reemote && rm -rf /tmp/reemote-logrotate-52072dc6ed0098b5'
+reason: install logrotate rule at /etc/logrotate.d/reemote

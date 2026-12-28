@@ -1,0 +1,6 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  mode: 0688
+exception:
+  name: ValueError
+  message: 'Invalid file mode: ''0688'' expected octal digits (eg ''0644'' or ''600'')'

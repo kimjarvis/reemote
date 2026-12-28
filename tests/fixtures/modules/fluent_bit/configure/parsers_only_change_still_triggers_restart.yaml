@@ -1,0 +1,30 @@
+facts:
+  files.FileContents path=/etc/fluent-bit/fluent-bit.conf: |
+    [SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+  files.FileContents path=/etc/fluent-bit/parsers.conf: null
+  server.InitSystem: systemd
+  systemd.SystemdServiceState machine=None, service=fluent-bit, user_mode=False, user_name=None: active
+kwargs:
+  src: |
+    io:[SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+  parsers: |
+    io:[PARSER]
+        Name cri
+  restart_on_change: true
+commands:
+- command_type: InstallSpoolCommand
+  content: |
+    [PARSER]
+        Name cri
+  dest: /tmp/reemote-install-8499f72277f7272c/content
+- sh -c 'mkdir -p /etc/fluent-bit && cp /tmp/reemote-install-8499f72277f7272c/content /etc/fluent-bit/parsers.conf && chmod 644 /etc/fluent-bit/parsers.conf && rm -rf /tmp/reemote-install-8499f72277f7272c'
+- systemctl restart fluent-bit.service
+reason: content already up to date (/etc/fluent-bit/fluent-bit.conf); content /etc/fluent-bit/parsers.conf is absent, will install; fluent-bit will restart

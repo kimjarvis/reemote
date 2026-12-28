@@ -1,0 +1,8 @@
+elevated: true
+kwargs:
+  builder: multiarch
+  _doas: true
+facts:
+  buildx.BuildxActiveBuilder doas=True, su=False, sudo=False: multiarch
+commands: []
+reason: builder multiarch already selected

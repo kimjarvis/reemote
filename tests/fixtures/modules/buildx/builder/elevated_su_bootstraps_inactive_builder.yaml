@@ -1,0 +1,16 @@
+elevated: true
+kwargs:
+  builder: multiarch
+  _su: true
+facts:
+  buildx.BuildxBuilders doas=False, su=True, sudo=False:
+    multiarch:
+      driver: docker-container
+      status: inactive
+      platforms:
+      - linux/amd64
+      endpoint: ''
+      is_default: true
+commands:
+- su -c 'docker buildx inspect --bootstrap multiarch'
+reason: builder multiarch not running, will bootstrap

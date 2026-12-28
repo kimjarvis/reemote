@@ -1,0 +1,10 @@
+kwargs:
+  running: false
+  enabled: false
+facts:
+  caddy.CaddyServiceState service=caddy.service: active
+  caddy.CaddyServiceEnabled service=caddy.service: true
+commands:
+- systemctl stop caddy.service
+- systemctl disable caddy.service
+reason: caddy.service running, will stop; caddy.service enabled, will disable

@@ -1,0 +1,9 @@
+kwargs:
+  targets:
+  - absent
+  present: false
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=None:
+  - wasm32-unknown-unknown
+commands: []
+reason: no matching targets installed

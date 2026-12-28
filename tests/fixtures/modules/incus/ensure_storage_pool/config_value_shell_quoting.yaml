@@ -1,0 +1,11 @@
+kwargs:
+  pool_name: fast
+  driver: dir
+  config:
+  - - user.note
+    - hello 'world'
+facts:
+  incus.IncusStoragePools doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus storage create fast dir 'user.note=hello '"'"'world'"'"''
+reason: incus storage pool fast will be created

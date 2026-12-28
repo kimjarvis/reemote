@@ -1,0 +1,5 @@
+command: netplan get || sudo -n netplan get
+output:
+- ''
+- '   '
+fact: null

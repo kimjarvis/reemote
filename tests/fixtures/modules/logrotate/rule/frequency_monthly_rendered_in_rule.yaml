@@ -1,0 +1,23 @@
+kwargs:
+  paths:
+  - /var/log/app.log
+  config_file: /etc/logrotate.d/myapp
+  frequency: monthly
+  validate: false
+facts:
+  logrotate._RuleFile path=/etc/logrotate.d/myapp: null
+commands:
+- command_type: LogrotateUploadCommand
+  content: |
+    /var/log/app.log {
+        monthly
+        rotate 7
+        compress
+        delaycompress
+        missingok
+        notifempty
+        sharedscripts
+    }
+  dest: /tmp/reemote-logrotate-149703b345e7390a/logrotate.conf
+- sh -c 'mkdir -p /etc/logrotate.d && cp /tmp/reemote-logrotate-149703b345e7390a/logrotate.conf /etc/logrotate.d/myapp && chown root:root /etc/logrotate.d/myapp && chmod 0644 /etc/logrotate.d/myapp && rm -rf /tmp/reemote-logrotate-149703b345e7390a'
+reason: install logrotate rule at /etc/logrotate.d/myapp

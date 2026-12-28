@@ -1,0 +1,26 @@
+kwargs:
+  container_name: web
+  running: false
+  config:
+  - lxc.env=new
+facts:
+  lxc.LxcConfigPath doas=False, su=False, sudo=False: /srv lxc
+  lxc.LxcConfigFile container_name=web, doas=False, lxc_path=/srv lxc, su=False, sudo=False: |
+    # keep
+    lxc.env = old
+    lxc.other = 1
+  lxc.LxcContainers doas=False, su=False, sudo=False:
+    web:
+      state: RUNNING
+      ipv4: 10.0.3.2
+      autostart: '1'
+commands:
+- command_type: LxcConfigUploadCommand
+  content: |
+    # keep
+    lxc.env = new
+    lxc.other = 1
+  dest: /tmp/reemote-lxc-config-a8ce5ae24602e46d/config
+- sh -c 'mkdir -p '"'"'/srv lxc/web'"'"' && cp /tmp/reemote-lxc-config-a8ce5ae24602e46d/config '"'"'/srv lxc/web/config'"'"' && chmod 0644 '"'"'/srv lxc/web/config'"'"' && rm -rf /tmp/reemote-lxc-config-a8ce5ae24602e46d'
+- lxc-stop -n web
+reason: web already exists; configuration will be written for web; web will be stopped

@@ -1,0 +1,8 @@
+arg: web
+command: lxc-snapshot -n web -L
+output:
+- snap0
+- snap0
+fact:
+- snap0
+- snap0

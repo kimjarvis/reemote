@@ -1,0 +1,7 @@
+kwargs:
+  use_try: false
+  timeout: 0
+facts: {}
+exception:
+  name: ValueError
+  message: netplan try timeout must be a positive integer, got 0

@@ -1,0 +1,18 @@
+kwargs:
+  service: my-app
+  ports:
+  - 8080/tcp
+  short: My App
+facts:
+  firewalld._FirewalldServiceDefinition service=my-app:
+    short: My App
+    description: ''
+    ports:
+    - 8080/tcp
+    source_ports: []
+    protocols: []
+    modules: []
+    destination: {}
+commands: []
+reason: service my-app exists; service my-app ports already present; service my-app
+  short already My App

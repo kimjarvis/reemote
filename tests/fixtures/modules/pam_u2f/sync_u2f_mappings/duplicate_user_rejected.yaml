@@ -1,0 +1,10 @@
+kwargs:
+  user_mappings:
+  - - alice
+    - - key-handle,public-key,1,
+  - - alice
+    - - key-handle2,public-key2,2,
+facts: {}
+exception:
+  name: ValueError
+  message: 'duplicate U2F user: ''alice'''

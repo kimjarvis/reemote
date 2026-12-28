@@ -1,0 +1,13 @@
+kwargs:
+  paths:
+  - /var/log/a.log
+  config_file: /etc/logrotate.d/myapp
+  create:
+  - '0644'
+  - root
+  - root
+  - extra
+facts: {}
+exception:
+  name: ValueError
+  message: create must contain mode, owner and group

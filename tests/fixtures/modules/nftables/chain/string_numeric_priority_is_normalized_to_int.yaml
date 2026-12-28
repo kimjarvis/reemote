@@ -1,0 +1,9 @@
+kwargs:
+  chain_name: input
+  table: filter
+  priority: '10'
+facts:
+  nftables.NftablesChains family=inet, table=filter: {}
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'add chain inet filter input { priority 10; }'"'"' | nft -f -'
+reason: chain input absent, will create

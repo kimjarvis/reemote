@@ -1,0 +1,6 @@
+command: for dir in /lib /lib64 /usr/lib /usr/lib64 /usr/local/lib /usr/local/lib64; do find "$dir" -name pam_u2f.so -print
+  -quit 2>/dev/null; done
+output: ''
+exit_status: 1
+stderr: 'find: error'
+fact: false

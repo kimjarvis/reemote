@@ -1,0 +1,12 @@
+kwargs:
+  project_directory: /srv/app
+  files:
+  - base.yml
+  - prod.yml
+  project_name: app
+  pull: always
+  build: true
+  force_recreate: true
+commands:
+- docker compose --project-directory /srv/app --project-name app -f /srv/app/base.yml -f /srv/app/prod.yml up -d --pull always --build --force-recreate --remove-orphans
+reason: deploy Compose project from /srv/app

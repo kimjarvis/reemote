@@ -168,9 +168,9 @@ class LogEntry:
     env: tuple[tuple[str, str], ...] = ()
     skipped: bool = False  # True when the request's ``when`` guard failed
     # report path stamped by ``scoped()`` (design doc section 3.3). It never
-    # reaches a host and is read only by ``format_waves``/checkpoint slicing to
-    # group a line under its role, so it stays empty on the barrier-free
-    # ``run()`` path -- which never scopes an entry.
+    # reaches a host and is read only by ``format_waves``, ``format_results``
+    # and checkpoint slicing to group entries under their role, so it stays
+    # empty on the barrier-free ``run()`` path -- which never scopes an entry.
     scope: tuple[str, ...] = ()
 
 
@@ -1123,12 +1123,16 @@ def format_table(
 def format_results(report: ApplyReport) -> str:
     """Render an ``ApplyReport`` as a results summary table.
 
-    One row per operation name in first-appearance order with ``Hosts``,
-    ``Success`` and ``No Change`` counts, a ``Skipped`` column only when an
-    entry was guard-skipped, and a ``Grand total`` row. Zero counts render as
-    ``-``. ``Hosts`` counts log entries, so a repeated operation on one host
-    counts once per execution and ``Success`` + ``No Change`` + ``Skipped``
-    always equals ``Hosts``.
+    Rows are grouped by ``(scope, operation name)``, in first-appearance order
+    of scope and then of name within each scope, so same-named operations from
+    different waves or roles are never pooled into one row. A ``Scope`` column
+    (``"/".join(scope)``, ``(root)`` when unscoped) is included only when at
+    least one entry carries a scope, keeping ``run()``'s unscoped table compact.
+    Columns are ``Hosts``, ``Changed`` and ``No Change``, plus ``Skipped`` only
+    when an entry was guard-skipped, and a ``Grand total`` row. Zero counts
+    render as ``-``. ``Hosts`` counts log entries, so a repeated operation on
+    one host counts once per execution and ``Changed`` + ``No Change`` +
+    ``Skipped`` always equals ``Hosts``.
 
     Failure aborts the run before a report is produced, so there is no
     ``Error`` column. An empty report (e.g. a dry preview, which has no
@@ -1136,55 +1140,77 @@ def format_results(report: ApplyReport) -> str:
     """
     if not report.log:
         return ""
-    groups: dict[str, dict[str, int]] = {}
+    groups: dict[tuple[str, ...], dict[str, dict[str, int]]] = {}
     for entry in report.log:
-        counts = groups.get(entry.name)
+        scope = tuple(getattr(entry, "scope", ()) or ())
+        by_name = groups.get(scope)
+        if by_name is None:
+            by_name = {}
+            groups[scope] = by_name
+        counts = by_name.get(entry.name)
         if counts is None:
             counts = {
                 "hosts": 0,
-                "success": 0,
+                "changed": 0,
                 "no_change": 0,
                 "skipped": 0,
             }
-            groups[entry.name] = counts
+            by_name[entry.name] = counts
         counts["hosts"] += 1
         if entry.skipped:
             counts["skipped"] += 1
         elif entry.changed:
-            counts["success"] += 1
+            counts["changed"] += 1
         else:
             counts["no_change"] += 1
 
-    include_skipped = any(counts["skipped"] for counts in groups.values())
-    headers = ["Operation", "Hosts", "Success", "No Change"]
+    include_scope = any(scope for scope in groups)
+    include_skipped = any(
+        counts["skipped"]
+        for by_name in groups.values()
+        for counts in by_name.values()
+    )
+    headers = ["Operation", "Hosts", "Changed", "No Change"]
+    if include_scope:
+        headers.insert(0, "Scope")
     if include_skipped:
         headers.append("Skipped")
 
     totals = {
-        key: sum(counts[key] for counts in groups.values())
-        for key in ("hosts", "success", "no_change", "skipped")
+        key: sum(
+            counts[key]
+            for by_name in groups.values()
+            for counts in by_name.values()
+        )
+        for key in ("hosts", "changed", "no_change", "skipped")
     }
 
     rows: list[list[str]] = []
-    for name, counts in groups.items():
-        row = [
-            name,
-            _count_cell(counts["hosts"]),
-            _count_cell(counts["success"]),
-            _count_cell(counts["no_change"]),
-        ]
-        if include_skipped:
-            row.append(_count_cell(counts["skipped"]))
-        rows.append(row)
+    for scope, by_name in groups.items():
+        scope_cell = "/".join(scope) if scope else "(root)"
+        for name, counts in by_name.items():
+            row = [
+                name,
+                _count_cell(counts["hosts"]),
+                _count_cell(counts["changed"]),
+                _count_cell(counts["no_change"]),
+            ]
+            if include_skipped:
+                row.append(_count_cell(counts["skipped"]))
+            if include_scope:
+                row.insert(0, scope_cell)
+            rows.append(row)
 
     total_row = [
         "Grand total",
         _count_cell(totals["hosts"]),
-        _count_cell(totals["success"]),
+        _count_cell(totals["changed"]),
         _count_cell(totals["no_change"]),
     ]
     if include_skipped:
         total_row.append(_count_cell(totals["skipped"]))
+    if include_scope:
+        total_row.insert(0, "")
     rows.append(total_row)
 
     return format_table(headers, rows)

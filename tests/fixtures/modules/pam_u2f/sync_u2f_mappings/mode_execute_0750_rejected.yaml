@@ -1,0 +1,7 @@
+kwargs:
+  user_mappings: []
+  mode: '0750'
+facts: {}
+exception:
+  name: ValueError
+  message: U2F mapping mode must not grant execute or other permissions

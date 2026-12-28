@@ -1,0 +1,46 @@
+kwargs:
+  zone: public
+  _sudo: true
+elevated: true
+facts:
+  firewalld.FirewalldZones permanent=True:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+  firewalld.FirewalldZones permanent=False:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands:
+- sudo firewall-cmd --permanent --zone=public --add-icmp-block-inversion
+- sudo firewall-cmd --zone=public --add-icmp-block-inversion
+reason: icmp-block-inversion will be enabled on zone public (permanent); icmp-block-inversion
+  will be enabled on zone public (runtime)

@@ -1,0 +1,7 @@
+kwargs:
+  set_name: trusted
+  table: filter
+  family: nope
+exception:
+  name: ValueError
+  message: unsupported nftables family 'nope'

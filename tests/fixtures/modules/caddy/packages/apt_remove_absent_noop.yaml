@@ -1,0 +1,12 @@
+kwargs:
+  present: false
+facts:
+  server.LinuxDistribution:
+    name: Ubuntu
+    family: Debian
+    major: 1
+    minor: 0
+    release_meta: {}
+  apt.AptPackages: []
+commands: []
+reason: caddy package already absent

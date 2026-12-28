@@ -91,7 +91,9 @@ class CannedShellHost(Host):
         self.last_shell = shell
         return self._stdout
 
-    async def run_shell_result(self, shell: str) -> SimpleNamespace:
+    async def run_shell_result(
+        self, shell: str, *, tolerated_exit: bool = False
+    ) -> SimpleNamespace:
         # The store facts' _store_stdout rides this seam: the canned host
         # reports the fixed stdout under a plain success exit, so the
         # denial escalation below never fires on an ordinary read.
@@ -121,7 +123,10 @@ class DenialShellHost(Host):
         self.plain_shells: list[str] = []
         self.elevated_shells: list[str] = []
 
-    async def run_shell_result(self, shell: str) -> SimpleNamespace:
+    async def run_shell_result(
+        self, shell: str, *, tolerated_exit: bool = False
+    ) -> SimpleNamespace:
+        assert tolerated_exit is True
         self.plain_shells.append(shell)
         return SimpleNamespace(
             exit_status=1, stdout=self.denial_stdout, stderr=self.denial_stderr
@@ -420,7 +425,8 @@ async def test_store_read_missing_command_still_raises_not_found():
         def __init__(self):
             super().__init__(name="plain")
 
-        async def run_shell_result(self, shell):
+        async def run_shell_result(self, shell, *, tolerated_exit=False):
+            assert tolerated_exit is True
             return SimpleNamespace(
                 exit_status=127, stdout="", stderr="semanage: command not found"
             )

@@ -1,0 +1,17 @@
+kwargs:
+  network_name: incusbr0
+  network_type: macvlan
+  config:
+  - - ipv4.nat
+    - 'true'
+facts:
+  incus.IncusNetworks doas=False, project=None, su=False, sudo=False:
+    incusbr0:
+      name: incusbr0
+      type: bridge
+      config:
+        ipv4.nat: 'false'
+        keep: 'yes'
+commands:
+- incus network set incusbr0 ipv4.nat=true
+reason: 'incus network incusbr0 config will be set: ipv4.nat'

@@ -14,7 +14,7 @@ from reemote import CommandError
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import dnf, snap
-from reemote.stages import ActionRequest
+from reemote.stages import ActionRequest, FactRequest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "lxd" / "provision.py"
@@ -144,7 +144,11 @@ async def test_provision_helper_installs_snapd_first_on_redhat(monkeypatch):
 
     await module.provision_lxd(inventory)
 
-    item = next(calls[0][1](Host(name="web1", family="RedHat")))
+    gen = calls[0][1](Host(name="web1", family="RedHat"))
+    first = next(gen)
+    assert isinstance(first, FactRequest)
+    assert first.fact_cls is dnf.DnfRepositories
+    item = gen.send([])
     assert item.func is dnf.packages
     assert item.kwargs["packages"] == ("epel-release",)
 

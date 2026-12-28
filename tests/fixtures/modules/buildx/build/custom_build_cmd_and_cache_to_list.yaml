@@ -1,0 +1,14 @@
+kwargs:
+  path: .
+  build_cmd: docker build
+  cache_from:
+  - type=local,src=/tmp/c1
+  - type=local,src=/tmp/c2
+  cache_to: type=local,dest=/tmp/ct
+  push: true
+  tags:
+  - app:1
+facts: {}
+commands:
+- docker build -t app:1 --cache-from type=local,src=/tmp/c1 --cache-from type=local,src=/tmp/c2 --cache-to type=local,dest=/tmp/ct --push .
+reason: will build image from .

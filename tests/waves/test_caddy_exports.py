@@ -21,6 +21,7 @@ def test_waves_all_lists_the_wave_namespaces():
         "cargo",
         "crontab",
         "crowdsec",
+        "dev_hosts",
         "dnf",
         "docker_compose_v2",
         "fail2ban",
@@ -84,7 +85,7 @@ def test_waves_are_not_imported_into_reemote():
     tree = ast.parse(pathlib.Path(reemote.__file__).read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
-            assert (node.module or "").split(".")[0] != "waves"
+            assert (node.module or "").split(".")[0] != "provision"
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (

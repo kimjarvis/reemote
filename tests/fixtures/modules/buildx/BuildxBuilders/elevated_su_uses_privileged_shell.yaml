@@ -1,0 +1,13 @@
+arg:
+  su: true
+command: su -c 'docker buildx ls --no-trunc'
+output:
+- b*  docker-container  running  linux/amd64
+fact:
+  b:
+    driver: docker-container
+    status: running
+    platforms:
+    - linux/amd64
+    endpoint: ''
+    is_default: true

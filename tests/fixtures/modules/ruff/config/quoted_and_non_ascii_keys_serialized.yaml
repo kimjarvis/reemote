@@ -1,0 +1,20 @@
+kwargs:
+  path: /srv/app/ruff.toml
+  config:
+  - - not a bare key
+    - hello
+  - - règle
+    - false
+facts:
+  files.FileContents path=/srv/app/ruff.toml: null
+commands:
+- command_type: InstallSpoolCommand
+  content: '"not a bare key" = "hello"
+
+    "règle" = false
+
+    '
+  dest: /tmp/reemote-install-4d6f4e81930607a2/content
+- sh -c 'mkdir -p /srv/app && cp /tmp/reemote-install-4d6f4e81930607a2/content /srv/app/ruff.toml
+  && chmod 644 /srv/app/ruff.toml && rm -rf /tmp/reemote-install-4d6f4e81930607a2'
+reason: content /srv/app/ruff.toml is absent, will install

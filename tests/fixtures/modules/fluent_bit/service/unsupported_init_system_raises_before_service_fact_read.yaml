@@ -1,0 +1,5 @@
+facts:
+  server.InitSystem: sysvinit
+exception:
+  name: ValueError
+  message: 'unsupported init system for fluent_bit.service: sysvinit'

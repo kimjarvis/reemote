@@ -1,0 +1,11 @@
+kwargs:
+  targets:
+  - x86_64-unknown-linux-gnu
+  - aarch64-unknown-linux-musl
+  toolchain: stable
+facts:
+  rustup.RustupTargets rustup_home=None, toolchain=stable:
+  - x86_64-unknown-linux-gnu
+commands:
+- rustup +stable target add aarch64-unknown-linux-musl
+reason: target aarch64-unknown-linux-musl missing, will add

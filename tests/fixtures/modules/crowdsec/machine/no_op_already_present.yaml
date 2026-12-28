@@ -1,0 +1,8 @@
+kwargs:
+  machine_name: worker
+facts:
+  crowdsec.CrowdSecMachines doas=False, su=False, sudo=False:
+    worker:
+      machineId: worker
+commands: []
+reason: machine worker already present

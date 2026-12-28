@@ -1,0 +1,7 @@
+command: test -f /var/lib/logrotate/status && cat -- /var/lib/logrotate/status 2>/dev/null || true
+output:
+- '"/var/log/syslog" 2026-01-01'
+- '"/var/log/syslog" 2026-12-31-23:59:59'
+fact:
+  /var/log/syslog:
+    last_rotated: '2026-12-31T23:59:59'

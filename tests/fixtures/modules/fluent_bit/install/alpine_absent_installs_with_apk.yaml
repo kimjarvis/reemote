@@ -1,0 +1,11 @@
+facts:
+  server.LinuxDistribution:
+    name: Alpine
+    family: Alpine
+  apk.ApkInstalledPackages:
+  - name: busybox
+    version: 1.36.1
+family: Alpine
+commands:
+- apk add fluent-bit
+reason: fluent-bit latest is not installed, will install

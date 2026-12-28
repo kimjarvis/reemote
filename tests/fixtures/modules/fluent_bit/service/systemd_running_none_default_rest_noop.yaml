@@ -1,0 +1,7 @@
+facts:
+  server.InitSystem: systemd
+  systemd.SystemdServiceState machine=None, service=fluent-bit, user_mode=False, user_name=None: failed
+kwargs:
+  running: null
+commands: []
+reason: service fluent-bit already has the requested state

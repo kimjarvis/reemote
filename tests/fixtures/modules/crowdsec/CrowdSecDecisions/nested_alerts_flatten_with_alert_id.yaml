@@ -1,0 +1,15 @@
+command: cscli decisions list -o json
+output: "[\n  {\n    \"id\": 10,\n    \"decisions\": [\n      {\n        \"id\": 1,\n        \"value\": \"192.0.2.1\",\n        \"scope\": \"\
+  Ip\",\n        \"type\": \"ban\"\n      },\n      {\n        \"id\": 2,\n        \"value\": \"2001:db8::1\",\n        \"scope\": \"Ip\",\n \
+  \       \"type\": \"captcha\"\n      }\n    ]\n  },\n  {\n    \"id\": 11,\n    \"decisions\": null\n  }\n]"
+fact:
+- id: 1
+  value: 192.0.2.1
+  scope: Ip
+  type: ban
+  alert_id: 10
+- id: 2
+  value: 2001:db8::1
+  scope: Ip
+  type: captcha
+  alert_id: 10

@@ -1,0 +1,9 @@
+kwargs:
+  container_name: web
+family: RedHat
+facts:
+  lxc.LxcContainers doas=False, su=False, sudo=False: {}
+commands:
+- lxc-create -n web -t download
+- lxc-start -n web
+reason: web will be created; web will be started

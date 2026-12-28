@@ -1,0 +1,11 @@
+command: docker image ls --format '{{.Repository}}:{{.Tag}}'
+output:
+- app:2
+- app:1
+- <none>:<none>
+- ''
+- '   '
+- '  app:1  '
+fact:
+- app:1
+- app:2

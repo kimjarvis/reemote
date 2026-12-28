@@ -1,0 +1,48 @@
+kwargs:
+  zone: public
+  interface: eth1
+  present: false
+facts:
+  firewalld.FirewalldZones permanent=True:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces:
+      - eth1
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+  firewalld.FirewalldZones permanent=False:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces:
+      - eth1
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands:
+- firewall-cmd --permanent --zone=public --remove-interface=eth1
+- firewall-cmd --zone=public --remove-interface=eth1
+reason: interface eth1 will be removed from zone public (permanent); interface eth1
+  will be removed from zone public (runtime)

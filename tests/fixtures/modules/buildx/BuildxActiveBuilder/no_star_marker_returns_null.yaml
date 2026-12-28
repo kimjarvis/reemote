@@ -1,0 +1,5 @@
+command: docker buildx ls --no-trunc
+output:
+- one  docker-container  running
+- two  docker-container  running
+fact: null

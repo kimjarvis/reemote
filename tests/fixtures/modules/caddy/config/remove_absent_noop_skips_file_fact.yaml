@@ -1,0 +1,6 @@
+kwargs:
+  present: false
+facts:
+  caddy.CaddyConfig path=/etc/caddy/Caddyfile: null
+commands: []
+reason: /etc/caddy/Caddyfile already absent

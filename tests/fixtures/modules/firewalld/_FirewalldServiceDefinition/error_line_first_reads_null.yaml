@@ -1,0 +1,24 @@
+arg:
+- nope
+command: 'sh -c ''out=$(firewall-cmd --permanent --info-service=nope 2>&1) || { err=$(firewall-cmd
+  --permanent --info-service=nope 2>&1); echo "$err" >&2; el=$(printf "%s" "$err"
+  | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;;
+  *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must
+  be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"; s=nope; f=/etc/firewalld/services/"$s.xml";
+  [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed
+  -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"'' "$f"); echo "  short: $v"; v=$(sed
+  -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"'' "$f"); echo "  description:
+  $v"; fi'' || sudo -n sh -c ''out=$(firewall-cmd --permanent --info-service=nope
+  2>&1) || { err=$(firewall-cmd --permanent --info-service=nope 2>&1); echo "$err"
+  >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*":
+  not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation
+  not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password
+  is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;;
+  esac; }; echo "$out"; s=nope; f=/etc/firewalld/services/"$s.xml"; [ -f "$f" ] ||
+  f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"''
+  "$f"); echo "  short: $v"; v=$(sed -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"''
+  "$f"); echo "  description: $v"; fi'''
+output:
+- 'Error: INVALID_SERVICE: nope'
+fact: null

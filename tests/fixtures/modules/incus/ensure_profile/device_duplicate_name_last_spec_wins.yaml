@@ -1,0 +1,19 @@
+kwargs:
+  profile_name: web
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - network
+        - old
+  - - eth0
+    - - - type
+        - macvlan
+      - - parent
+        - eth1
+facts:
+  incus.IncusProfiles doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus profile create web
+- incus profile device add web eth0 macvlan parent=eth1
+reason: 'incus profile web will be updated (profile will be created; devices will be added: eth0)'

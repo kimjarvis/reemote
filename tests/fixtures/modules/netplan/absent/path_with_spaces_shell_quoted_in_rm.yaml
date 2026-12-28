@@ -1,0 +1,7 @@
+kwargs:
+  path: /etc/netplan/old config.yaml
+facts:
+  netplan.NetplanFile path=/etc/netplan/old config.yaml: x
+commands:
+- rm -f '/etc/netplan/old config.yaml'
+reason: netplan config /etc/netplan/old config.yaml present, will remove

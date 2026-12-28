@@ -1,0 +1,6 @@
+arg:
+- /srv/app
+command: docker compose --project-directory /srv/app ps --all --format json
+output: '[1, null, {}]'
+fact:
+- {}

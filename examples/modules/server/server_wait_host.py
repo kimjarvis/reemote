@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: start a web server on real hosts of every family, then wait until its network address answers.
+"""Example: wait until the provisioned web server's network address answers.
 
 This is a *usage* example, not part of the library. It shows the third routing
 of reemote's **waiting** design -- the ``host`` option that gives ``server.wait``
@@ -41,64 +41,41 @@ redirection. Either way the demo hosts answer, and both firewalls in the
 inventory (``firewalld`` on the RedHat hosts, ``ufw`` on the Ubuntu one) admit
 ``http``, so the LAN address is genuinely reachable and not merely bound.
 
-Here each host starts its web server and then probes the address a *client*
-would use for it -- the ``address`` of its own inventory entry, not
-``localhost`` -- so the wait asks whether the service answers across the LAN
-rather than merely that something holds the port open. ``peer_address`` and
-``web_server_unit`` read only static inventory data, which is what keeps the
-deploy deterministic.
-
-**The start is the family's own tool.** The first request branches on the static
-``host.family`` rather than guarding the host away: ``systemd.service``
-(``systemctl start``/``enable``) on the Ubuntu and RedHat hosts,
-``openrc.service`` (``rc-service nginx start``, ``rc-update add nginx default``)
-on the Alpine one, which ships no ``systemctl``. Both requests carry the same
-name and the same ``running``/``enabled`` arguments, so each host's sequence
-stays identical in the prepare and apply phases and the step pairs across
-families in the log. ``daemon_reload=True`` rides the systemd request because
-``main`` may have installed the unit moments earlier -- the gate reads
-``SystemdNeedDaemonReload``, so a host whose unit files are unchanged plans no
-reload at all.
+Here each host probes the address a *client* would use for its web server -- the
+``address`` of its own inventory entry, not ``localhost`` -- so the wait asks
+whether the provisioned service answers across the LAN rather than merely that
+something holds the port open. ``peer_address`` reads only static inventory
+data, which is what keeps the deploy deterministic.
 
 **Prerequisite.** This example assumes the supporting software is already
-present: run the standalone ``provision_server.py --inventory inventory.json
---present True`` first. It puts ``nginx`` on the Ubuntu and Alpine hosts and
-``httpd`` on the RedHat ones (one of which arrives with no web server at all),
-so there is always a unit to start and a LAN address that really accepts the
-connection. The example does not provision it itself.
+present and its web server already running: the aggregate provisioning installs
+``nginx`` on the Ubuntu and Alpine hosts and ``httpd`` on the RedHat ones and
+starts and enables the unit, and the standalone ``provision_server.py
+--inventory inventory.json --present True`` installs it. The example does not
+provision or start it itself, and it stops nothing on the way out.
 
 The wait reads no facts and is always planned as a change -- whether the
 endpoint is *already* reachable is discovered by the driver's poll loop, never at
 plan time, and a zero ``timeout`` still polls once so an open endpoint always
-succeeds. The service request is the idempotent half: it starts and enables the
-unit only where the state differs, so this run plans no service change on a
-converged host while the wait is planned again. The descriptor stays hashable --
-the address is a ``str`` and the port an ``int`` -- so the request is identical
-in prepare and apply.
+succeeds. The descriptor stays hashable -- the address is a ``str`` and the port
+an ``int`` -- so the request is identical in prepare and apply.
 
-Stop the server by hand (``sudo systemctl stop httpd``, ``rc-service nginx
-stop``) and the same deploy shows the pair working in sequence: the service
-request starts the unit, the wait probes ``TcpEndpoint`` until the LAN address
-accepts a connection. Unlike the pytest suite -- which injects
-``SimulatedHost``, seeds its ``tcp_endpoints`` seam and never touches the
-network -- this example uses the *default* factory (``Host.from_inventory``):
-each plain ``Host`` opens an asyncssh connection, runs ``systemctl`` under
-``sudo`` (or ``rc-service`` under the driver's passwordless ``doas -n``), and
-asks the target itself whether the endpoint is reachable.
+Unlike the pytest suite -- which injects ``SimulatedHost``, seeds its
+``tcp_endpoints`` seam and never touches the network -- this example uses the
+*default* factory (``Host.from_inventory``): each plain ``Host`` opens an
+asyncssh connection and asks the target itself whether the endpoint is
+reachable.
 
 No request carries a ``when`` guard, so no step renders as ``[skipped: when
 guard ...]`` in its lockstep slot: a TCP connect is a TCP connect on every
 Linux distribution, and the ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` hosts all
-get both the start request and the probe. What differs by family is the service
-tool, the unit name -- ``web_server_unit`` answers ``httpd`` for the RedHat hosts
-and ``nginx`` for the other two -- the probe tool the fact picks for itself, and
-the escalator, since the Alpine demo host ships no ``sudo`` binary. All of it
-reads static data, never a mutable fact, so both deploy phases decide alike.
+get the probe. What differs by family is the probe tool the fact picks for
+itself and the address each inventory entry carries. All of it reads static
+data, never a mutable fact, so both deploy phases decide alike.
 
-The run is self-restoring: a cleanup deploy in a ``finally`` stops and
-disables the web server unit the deploy started, so the shared hosts come back
-as the sweep found them. ``--check`` (``-c``) stops after the read-only dry
-plan and skips the cleanup because nothing is applied.
+The example changes nothing, so there is no cleanup pass: the provisioned web
+server keeps running and enabled. ``--check`` (``-c``) stops after the read-only
+dry plan.
 
 The inventory is read from the file named by ``--inventory`` (e.g. ``inventory.json``);
 edit that file to target your machines.
@@ -125,10 +102,8 @@ from reemote import (
     format_log,
     format_plan,
     op,
-    openrc,
     run,
     server,
-    systemd,
     validate_inventory,
 )
 
@@ -145,32 +120,6 @@ from provision_server import inventory_parser
 WEB_PORT = 80
 
 
-def is_alpine(host: Host) -> bool:
-    """Whether the host runs OpenRC (and escalates with ``doas``).
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, so both deploy phases
-    reach the same decision and the determinism guard holds. It is *not* a
-    ``when`` guard -- no request is skipped on any host -- but the choice of
-    service tool and escalator: the Alpine demo host has no ``systemctl`` and no
-    ``sudo``, so its request is ``openrc.service`` under ``doas``, while the
-    Ubuntu and RedHat hosts manage the unit through ``systemd.service`` under
-    ``sudo``.
-    """
-    return host.family == "Alpine"
-
-
-def web_server_unit(host: Host) -> str:
-    """The web server this family manages and runs (static data only).
-
-    ``httpd`` on the RHEL-family hosts, ``nginx`` on the Ubuntu and Alpine
-    ones -- the units ``provision_server.py`` installs.
-    ``host.family`` is inventory data, so the name is the same value in both
-    deploy phases.
-    """
-    return "httpd" if host.family == "RedHat" else "nginx"
-
-
 def peer_address(host: Host) -> str:
     """The address the host probes -- its own routable one, not loopback.
 
@@ -185,36 +134,13 @@ def peer_address(host: Host) -> str:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Converge the web server, then wait for its network address to answer.
+    """Wait for the provisioned web server on its network address to answer.
 
-    Two requests on every host, with the same names, so each host's sequence is
-    identical in the prepare and apply phases; ``web_server_unit`` and
-    ``peer_address`` read only static inventory data. Only the service request is
-    elevated -- the probe is a plain outgoing TCP connect, which needs no
-    privilege -- and which part of the module's state already holds is decided
-    inside each operation.
+    One request on every host, with the same name, so each host's sequence is
+    identical in the prepare and apply phases; ``peer_address`` reads only
+    static inventory data. The probe is a plain outgoing TCP connect, which
+    needs no privilege.
     """
-    doas = is_alpine(host)
-    unit = web_server_unit(host)
-    if doas:
-        yield op(
-            openrc.service,
-            name="Start the web server",
-            service=unit,
-            running=True,
-            enabled=True,
-            doas=True,
-        )
-    else:
-        yield op(
-            systemd.service,
-            name="Start the web server",
-            service=unit,
-            running=True,
-            enabled=True,
-            daemon_reload=True,
-            sudo=True,
-        )
     # ``host`` is the only difference from the documented default wait: instead
     # of polling the target's own socket table for port 80, this asks the target
     # to *connect* to 80 on its LAN address, which is the reachability question
@@ -230,36 +156,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
-def cleanup(host: Host) -> Generator[OperationRequest]:
-    """Stop and disable the web server unit the deploy started.
-
-    One request per host, using the same family branch as ``deploy``; the
-    service operation is idempotent, so a unit already stopped and disabled
-    plans no change.
-    """
-    doas = is_alpine(host)
-    unit = web_server_unit(host)
-    if doas:
-        yield op(
-            openrc.service,
-            name="Stop the web server",
-            service=unit,
-            running=False,
-            enabled=False,
-            doas=True,
-        )
-    else:
-        yield op(
-            systemd.service,
-            name="Stop the web server",
-            service=unit,
-            running=False,
-            enabled=False,
-            daemon_reload=True,
-            sudo=True,
-        )
-
-
 async def main(argv: list[str] | None = None) -> None:
     parser = inventory_parser()
     parser.add_argument("-c", "--check", action="store_true", help="Check, dry run")
@@ -271,11 +167,9 @@ async def main(argv: list[str] | None = None) -> None:
         print(f"== Inventory loaded from {inventory_path} ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # --dry: prepare phase only. The unit state is still gathered over SSH
-        # (read-only) so the plan reflects each host's real pre-deployment
-        # state; nothing is started and nothing is probed -- the reachability
-        # wait is simply planned, always as a change, and its loggable form names
-        # the fact and predicate the apply phase will poll.
+        # --dry: prepare phase only. Nothing is probed -- the reachability wait
+        # is simply planned, always as a change, and its loggable form names the
+        # fact and predicate the apply phase will poll.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
@@ -283,29 +177,14 @@ async def main(argv: list[str] | None = None) -> None:
         if args.check:
             return
 
-        ok = False
-        try:
-            # Real run: prepare, then apply in lockstep across hosts. Step 1
-            # starts and enables the unit where it differs; step 2 probes each
-            # host's endpoint until its LAN address accepts a TCP connection (or
-            # raises WaitTimeoutError after 60s).
-            plans, report, _hosts = await run(inventory, deploy)
-            print("\n== Run log (apply phase) ==")
-            assert report is not None
-            print(format_log(report))
-            ok = True
-        finally:
-            # Stop and disable the web server whatever happened above -- the
-            # shared hosts must come back as the sweep found them. A cleanup
-            # failure must not replace the deploy's own error: print it and
-            # exit non-zero only when the deploy itself succeeded.
-            print("\n== Stopping the web server ==")
-            try:
-                await run(inventory, cleanup)
-            except Exception as exc:
-                print(f"\nERROR: cleanup: {exc}", file=sys.stderr)
-                if ok:
-                    raise SystemExit(1) from exc
+        # Real run: prepare, then apply in lockstep across hosts, probing each
+        # host's endpoint until its LAN address accepts a TCP connection (or
+        # raises WaitTimeoutError after 60s). The provisioned server stays
+        # running and enabled; the example changes nothing to clean up.
+        plans, report, _hosts = await run(inventory, deploy)
+        print("\n== Run log (apply phase) ==")
+        assert report is not None
+        print(format_log(report))
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

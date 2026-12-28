@@ -1,0 +1,11 @@
+kwargs:
+  toolchains:
+  - '1.83'
+facts:
+  rustup.RustupToolchains rustup_home=None:
+    1.83.0-x86_64-unknown-linux-gnu:
+      default: true
+      channel: custom
+commands:
+- rustup toolchain install 1.83
+reason: toolchain 1.83 not installed, will install

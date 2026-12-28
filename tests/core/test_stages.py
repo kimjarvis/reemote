@@ -1517,7 +1517,7 @@ async def test_results_summarises_applied_entries_and_is_empty_when_dry():
     results = report.results()
     assert results == format_results(report.merged())
     lines = results.splitlines()
-    assert lines[0].split() == ["Operation", "Hosts", "Success", "No", "Change"]
+    assert lines[0].split() == ["Operation", "Hosts", "Changed", "No", "Change"]
     assert lines[1].split() == ["Write", "config", "2", "2", "-"]
     assert lines[2].split() == ["Grand", "total", "2", "2", "-"]
 
@@ -1540,7 +1540,7 @@ def test_format_results_counts_entries_and_renders_empty_as_blank():
     assert lines[0].split() == [
         "Operation",
         "Hosts",
-        "Success",
+        "Changed",
         "No",
         "Change",
         "Skipped",
@@ -1549,6 +1549,120 @@ def test_format_results_counts_entries_and_renders_empty_as_blank():
     assert lines[1].split() == ["Write", "config", "3", "1", "1", "1"]
     assert lines[2].split() == ["Grand", "total", "3", "1", "1", "1"]
     assert format_results(ApplyReport()) == ""
+
+
+def test_format_results_separates_scopes_and_keeps_rows_grouped_by_scope():
+    report = ApplyReport(
+        log=[
+            LogEntry(
+                host="web1",
+                name="Write config",
+                changed=True,
+                reason="",
+                scope=("alpha.provision",),
+            ),
+            LogEntry(
+                host="web1",
+                name="Write config",
+                changed=False,
+                reason="",
+                scope=("beta", "inner"),
+            ),
+            LogEntry(
+                host="web2",
+                name="Write config",
+                changed=False,
+                reason="",
+                scope=("alpha.provision",),
+            ),
+            LogEntry(
+                host="web2",
+                name="Write config",
+                changed=False,
+                reason="guard",
+                skipped=True,
+                scope=(),
+            ),
+        ]
+    )
+    out = format_results(report)
+    lines = out.splitlines()
+    assert lines[0].split() == [
+        "Scope",
+        "Operation",
+        "Hosts",
+        "Changed",
+        "No",
+        "Change",
+        "Skipped",
+    ]
+    assert lines[1].split() == [
+        "alpha.provision", "Write", "config", "2", "1", "1", "-"
+    ]
+    assert lines[2].split() == [
+        "beta/inner", "Write", "config", "1", "-", "1", "-"
+    ]
+    assert lines[3].split() == [
+        "(root)", "Write", "config", "1", "-", "-", "1"
+    ]
+    assert lines[4].split() == ["Grand", "total", "4", "1", "2", "1"]
+    # Grand total leaves the Scope cell blank and aligns with Operation.
+    assert lines[4].index("Grand") == lines[0].index("Operation")
+    assert lines[4].index("Grand") == lines[1].index("Write")
+
+
+def test_format_results_with_scope_omits_skipped_column_when_none_skipped():
+    report = ApplyReport(
+        log=[
+            LogEntry(
+                host="web1",
+                name="Write config",
+                changed=True,
+                reason="",
+                scope=("role",),
+            )
+        ]
+    )
+    out = format_results(report)
+    assert "Skipped" not in out
+    lines = out.splitlines()
+    assert lines[0].split() == [
+        "Scope", "Operation", "Hosts", "Changed", "No", "Change"
+    ]
+    assert lines[1].split() == ["role", "Write", "config", "1", "1", "-"]
+    assert lines[2].split() == ["Grand", "total", "1", "1", "-"]
+
+
+async def test_results_separates_same_named_operations_across_scoped_waves():
+    def first(host: Host):
+        yield op(files.file, name="Ensure config", path="/etc/alpha.conf")
+
+    def second(host: Host):
+        yield op(
+            files.file,
+            name="Ensure config",
+            path="/etc/beta.conf",
+            present=False,
+        )
+
+    def deploy(host: Host):
+        yield from scoped("alpha.provision", first)(host)
+        yield from scoped("beta.provision", second)(host)
+
+    report, _hosts = await run_waves(
+        INVENTORY, deploy, host_factory=host_factory
+    )
+    lines = report.results().splitlines()
+    assert lines[0].split() == [
+        "Scope", "Operation", "Hosts", "Changed", "No", "Change"
+    ]
+    assert lines[1].split() == [
+        "alpha.provision", "Ensure", "config", "2", "2", "-"
+    ]
+    assert lines[2].split() == [
+        "beta.provision", "Ensure", "config", "2", "-", "2"
+    ]
+    assert lines[3].split() == ["Grand", "total", "4", "2", "2"]
 
 
 # --- Stage 1: dry-report purity (F1/F2) and preview render markers (F8) --------

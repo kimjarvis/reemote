@@ -1,0 +1,9 @@
+kwargs:
+  restarted: true
+  reloaded: true
+facts:
+  caddy.CaddyServiceState service=caddy.service: inactive
+  caddy.CaddyServiceEnabled service=caddy.service: true
+commands:
+- systemctl start caddy.service
+reason: caddy.service not running (inactive), will start; caddy.service already enabled

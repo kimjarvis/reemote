@@ -1,0 +1,6 @@
+kwargs:
+  service: .
+facts: {}
+exception:
+  name: ValueError
+  message: 'not a PAM service name: ''.'''

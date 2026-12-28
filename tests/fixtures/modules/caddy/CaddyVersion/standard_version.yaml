@@ -1,0 +1,4 @@
+command: caddy version
+output: |
+  v2.10.2 h1:5f4a73f6d8b7d9e2a4f8c6f2c7a9
+fact: v2.10.2

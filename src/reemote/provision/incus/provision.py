@@ -36,6 +36,7 @@ from reemote.hosts import CommandError, Host, HostConnectionError
 from reemote.modules import apk, apt, dnf, openrc, server, systemd
 from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, act, control, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
@@ -484,12 +485,17 @@ def provision(v: VarsSet[IncusProvisionVars]) -> Deploy:
                     name="Read Linux distribution",
                 )
                 is_el10 = _is_el10(info)
-                yield op(
-                    dnf.packages,
-                    name="Install EPEL repository",
-                    packages=EPEL_PACKAGES,
-                    sudo=True,
+                repos = yield fact(
+                    dnf.DnfRepositories,
+                    name="Read configured DNF repositories",
                 )
+                if not epel_repo_configured(repos):
+                    yield op(
+                        dnf.packages,
+                        name="Install EPEL repository",
+                        packages=EPEL_PACKAGES,
+                        sudo=True,
+                    )
                 yield op(
                     dnf.repo,
                     name="Add the Incus Copr repository",

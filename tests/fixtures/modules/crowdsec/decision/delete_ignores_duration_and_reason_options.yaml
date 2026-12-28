@@ -1,0 +1,13 @@
+kwargs:
+  ip: 192.0.2.1
+  present: false
+  duration: 24h
+  reason: cleanup
+facts:
+  crowdsec.CrowdSecDecisions doas=False, su=False, sudo=False:
+  - value: 192.0.2.1
+    scope: IP
+    type: BAN
+commands:
+- cscli decisions delete --ip 192.0.2.1 --type ban
+reason: delete decision for ip:192.0.2.1

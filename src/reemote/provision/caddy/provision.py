@@ -13,9 +13,17 @@ Target families are ``Ubuntu``, ``RedHat`` and ``Alpine``. A host outside those
 families returns before its first yield and is never contacted. Ubuntu releases
 from 24.04 up install Caddy straight from the archive; older releases get the
 vendor Cloudsmith APT repository first. RedHat installs ``epel-release`` first
-and records a host marker when that package was missing, so teardown removes
-only an EPEL the wave added. Alpine installs through ``apk.packages`` because
-``caddy.packages`` rejects non-apt/dnf families.
+only when no enabled ``epel`` repository is already configured, and records a
+host marker when that repository was missing, so teardown removes only an EPEL
+the wave added. A non-default listen port writes the wave's
+Caddyfile and records a marker; on RedHat with SELinux enabled it also labels
+that tcp port ``http_port_t`` before the Caddyfile reload so Caddy can bind it,
+recording a marker only when the wave added the label. Returning to the
+default port converges that marker-owned Caddyfile back to port 80 (and drops
+a wave-added port label), and teardown removes both, while a packaged or
+operator-owned Caddyfile or pre-existing port label is never touched. Alpine
+installs through ``apk.packages`` because ``caddy.packages`` rejects
+non-apt/dnf families.
 """
 
 import io
@@ -26,9 +34,20 @@ from pydantic import BaseModel, ConfigDict
 
 from reemote.core import op
 from reemote.hosts import Host
-from reemote.modules import apk, apt, caddy, dnf, files, server, systemd
+from reemote.modules import (
+    apk,
+    apt,
+    caddy,
+    dnf,
+    files,
+    openrc,
+    selinux,
+    server,
+    systemd,
+)
 from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, fact
+from reemote.utilities import epel_repo_configured
 
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
@@ -45,6 +64,32 @@ EPEL_STATE_CONTENT = "epel-release was installed by provision_caddy\n"
 
 #: The Alpine community apk that owns the ``caddy`` executable.
 CADDY_PACKAGES = ("caddy",)
+
+#: The default listen port; at the default the packaged Caddyfile is left
+#: untouched and only the unit's running/enabled state is converged.
+DEFAULT_LISTEN_PORT = 80
+
+#: The packaged Caddyfile the wave rewrites for a non-default listen port.
+CADDYFILE_PATH = "/etc/caddy/Caddyfile"
+
+#: Host-side record left when provisioning wrote its own Caddyfile. Default-
+#: port convergence and teardown touch the Caddyfile only when this marker
+#: exists, so a packaged or operator-owned Caddyfile is preserved.
+CADDYFILE_STATE_PATH = "/var/lib/reemote-caddy-caddyfile"
+CADDYFILE_STATE_CONTENT = "Caddyfile was written by provision_caddy\n"
+
+#: The validator template ``files.install`` runs on the staged Caddyfile for
+#: Alpine, matching the check ``caddy.config`` performs on the systemd
+#: families. ``files.install`` substitutes the quoted spool path for
+#: ``{spool}``.
+CADDYFILE_VALIDATE = "caddy validate --config {spool} --adapter caddyfile"
+
+#: The SELinux port type Caddy's domain may bind on RedHat, and the marker
+#: recording a ``http_port_t`` tcp port label the wave itself added (its line
+#: is the port number). Without the label an enforcing SELinux blocks Caddy
+#: from binding a non-default port such as ``:8085`` (``bind: permission denied``).
+SELINUX_PORT_TYPE = "http_port_t"
+SELINUX_PORT_STATE_PATH = "/var/lib/reemote-caddy-selinux-port"
 
 #: The first Ubuntu release whose own archive carries ``caddy``; older releases
 #: get the vendor Cloudsmith repository instead.
@@ -194,6 +239,15 @@ class CaddyProvisionVars(BaseModel):
     #: Whether Caddy should be installed (``True``) or removed (``False``).
     present: bool = True
 
+    #: TCP port a non-default deployment listens on; ``80`` leaves the
+    #: packaged Caddyfile untouched.
+    listen_port: int = DEFAULT_LISTEN_PORT
+
+
+def _caddyfile_content(port: int) -> str:
+    """The plain-HTTP Caddyfile the wave writes for a non-default port."""
+    return f':{port} {{\n\trespond "Caddy provisioned by reemote"\n}}\n'
+
 
 def _ubuntu_major(info: dict[str, Any]) -> int:
     """The Ubuntu release major from a ``LinuxDistribution`` read.
@@ -209,6 +263,13 @@ def _ubuntu_major(info: dict[str, Any]) -> int:
 def _installed_names(packages: list[dict[str, Any]]) -> set[str]:
     """The package names from an installed-packages fact read."""
     return {package["name"] for package in packages}
+
+
+def _parse_selinux_port(text: str | None) -> int | None:
+    """The port number recorded in the SELinux label marker, or ``None``."""
+    if text is None or not text.strip().isdigit():
+        return None
+    return int(text.strip())
 
 
 def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
@@ -270,6 +331,44 @@ def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
                         update=refresh_caddy_index,
                         sudo=True,
                     )
+                if hv.listen_port != DEFAULT_LISTEN_PORT:
+                    yield op(
+                        caddy.config,
+                        name="Write the Caddyfile",
+                        content=_caddyfile_content(hv.listen_port),
+                        reload=True,
+                        sudo=True,
+                    )
+                    yield op(
+                        files.install,
+                        name="Record the wave-managed Caddyfile",
+                        content=CADDYFILE_STATE_CONTENT,
+                        dest=CADDYFILE_STATE_PATH,
+                        mode="0644",
+                        sudo=True,
+                    )
+                else:
+                    marker = yield fact(
+                        files.File,
+                        CADDYFILE_STATE_PATH,
+                        name="Read the Caddyfile provisioning marker",
+                    )
+                    if isinstance(marker, dict):
+                        yield op(
+                            caddy.config,
+                            name="Write the Caddyfile",
+                            content=_caddyfile_content(DEFAULT_LISTEN_PORT),
+                            reload=True,
+                            sudo=True,
+                        )
+                yield op(
+                    systemd.service,
+                    name="Start and enable Caddy",
+                    service="caddy",
+                    running=True,
+                    enabled=True,
+                    sudo=True,
+                )
             elif family == "RedHat":
                 packages = yield fact(
                     dnf.DnfPackages,
@@ -277,16 +376,18 @@ def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
                 )
                 installed = _installed_names(packages)
                 refresh_caddy_index = "caddy" not in installed
-                epel_was_missing = not any(
-                    package in installed for package in EPEL_PACKAGES
+                repos = yield fact(
+                    dnf.DnfRepositories,
+                    name="Read configured DNF repositories",
                 )
-                yield op(
-                    dnf.packages,
-                    name="Install EPEL repository",
-                    packages=EPEL_PACKAGES,
-                    sudo=True,
-                )
+                epel_was_missing = not epel_repo_configured(repos)
                 if epel_was_missing:
+                    yield op(
+                        dnf.packages,
+                        name="Install EPEL repository",
+                        packages=EPEL_PACKAGES,
+                        sudo=True,
+                    )
                     yield op(
                         files.install,
                         name="Record the provisioning-installed EPEL repository",
@@ -301,6 +402,105 @@ def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
                     update=refresh_caddy_index,
                     sudo=True,
                 )
+                port_marker_text = yield fact(
+                    files.FileContents,
+                    SELINUX_PORT_STATE_PATH,
+                    name="Read the SELinux port provisioning marker",
+                )
+                recorded_port = _parse_selinux_port(port_marker_text)
+                if hv.listen_port != DEFAULT_LISTEN_PORT:
+                    mode = yield fact(
+                        selinux.Mode,
+                        name="Read the SELinux mode",
+                    )
+                    if mode["mode"] != "disabled":
+                        if (
+                            recorded_port is not None
+                            and recorded_port != hv.listen_port
+                        ):
+                            yield op(
+                                selinux.port,
+                                name="Remove the previous SELinux port label",
+                                protocol="tcp",
+                                port_num=recorded_port,
+                                present=False,
+                                sudo=True,
+                            )
+                            recorded_port = None
+                        port_labels = yield fact(
+                            selinux.SEPorts,
+                            name="Read the SELinux port labels",
+                        )
+                        current_label = port_labels.get("tcp", {}).get(
+                            hv.listen_port, ""
+                        )
+                        # Label before ``caddy.config`` reloads/starts Caddy.
+                        yield op(
+                            selinux.port,
+                            name="Label the Caddy listen port for SELinux",
+                            protocol="tcp",
+                            port_num=hv.listen_port,
+                            se_type=SELINUX_PORT_TYPE,
+                            sudo=True,
+                        )
+                        if (
+                            recorded_port is None
+                            and current_label != SELINUX_PORT_TYPE
+                        ):
+                            yield op(
+                                files.install,
+                                name="Record the wave-managed SELinux port label",
+                                content=f"{hv.listen_port}\n",
+                                dest=SELINUX_PORT_STATE_PATH,
+                                mode="0644",
+                                sudo=True,
+                            )
+                elif recorded_port is not None:
+                    yield op(
+                        selinux.port,
+                        name="Remove the previous SELinux port label",
+                        protocol="tcp",
+                        port_num=recorded_port,
+                        present=False,
+                        sudo=True,
+                    )
+                    yield op(
+                        files.file,
+                        name="Remove the SELinux port provisioning marker",
+                        path=SELINUX_PORT_STATE_PATH,
+                        present=False,
+                        sudo=True,
+                    )
+                if hv.listen_port != DEFAULT_LISTEN_PORT:
+                    yield op(
+                        caddy.config,
+                        name="Write the Caddyfile",
+                        content=_caddyfile_content(hv.listen_port),
+                        reload=True,
+                        sudo=True,
+                    )
+                    yield op(
+                        files.install,
+                        name="Record the wave-managed Caddyfile",
+                        content=CADDYFILE_STATE_CONTENT,
+                        dest=CADDYFILE_STATE_PATH,
+                        mode="0644",
+                        sudo=True,
+                    )
+                else:
+                    marker = yield fact(
+                        files.File,
+                        CADDYFILE_STATE_PATH,
+                        name="Read the Caddyfile provisioning marker",
+                    )
+                    if isinstance(marker, dict):
+                        yield op(
+                            caddy.config,
+                            name="Write the Caddyfile",
+                            content=_caddyfile_content(DEFAULT_LISTEN_PORT),
+                            reload=True,
+                            sudo=True,
+                        )
                 yield op(
                     systemd.service,
                     name="Start and enable Caddy",
@@ -316,9 +516,75 @@ def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
                     packages=CADDY_PACKAGES,
                     doas=True,
                 )
+                changed = False
+                if hv.listen_port != DEFAULT_LISTEN_PORT:
+                    content = _caddyfile_content(hv.listen_port)
+                    current = yield fact(
+                        files.FileContents,
+                        CADDYFILE_PATH,
+                        name="Read the Caddyfile",
+                    )
+                    changed = current != content
+                    if changed:
+                        yield op(
+                            files.install,
+                            name="Write the Caddyfile",
+                            content=content,
+                            dest=CADDYFILE_PATH,
+                            mode="0644",
+                            validate=CADDYFILE_VALIDATE,
+                            doas=True,
+                        )
+                    yield op(
+                        files.install,
+                        name="Record the wave-managed Caddyfile",
+                        content=CADDYFILE_STATE_CONTENT,
+                        dest=CADDYFILE_STATE_PATH,
+                        mode="0644",
+                        doas=True,
+                    )
+                else:
+                    marker = yield fact(
+                        files.File,
+                        CADDYFILE_STATE_PATH,
+                        name="Read the Caddyfile provisioning marker",
+                    )
+                    if isinstance(marker, dict):
+                        content = _caddyfile_content(DEFAULT_LISTEN_PORT)
+                        current = yield fact(
+                            files.FileContents,
+                            CADDYFILE_PATH,
+                            name="Read the Caddyfile",
+                        )
+                        changed = current != content
+                        if changed:
+                            yield op(
+                                files.install,
+                                name="Write the Caddyfile",
+                                content=content,
+                                dest=CADDYFILE_PATH,
+                                mode="0644",
+                                validate=CADDYFILE_VALIDATE,
+                                doas=True,
+                            )
+                service_kwargs = {"restarted": True} if changed else {}
+                yield op(
+                    openrc.service,
+                    name="Start and enable Caddy",
+                    service="caddy",
+                    running=True,
+                    enabled=True,
+                    doas=True,
+                    **service_kwargs,
+                )
             return
 
         if family == "Ubuntu":
+            marker = yield fact(
+                files.File,
+                CADDYFILE_STATE_PATH,
+                name="Read the Caddyfile provisioning marker",
+            )
             yield op(
                 systemd.service,
                 name="Stop and disable caddy",
@@ -333,6 +599,21 @@ def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
                 present=False,
                 sudo=True,
             )
+            if isinstance(marker, dict):
+                yield op(
+                    files.file,
+                    name="Remove the Caddyfile",
+                    path=CADDYFILE_PATH,
+                    present=False,
+                    sudo=True,
+                )
+                yield op(
+                    files.file,
+                    name="Remove the Caddyfile provisioning marker",
+                    path=CADDYFILE_STATE_PATH,
+                    present=False,
+                    sudo=True,
+                )
             yield op(
                 apt.repo,
                 name="Remove the Caddy APT repository",
@@ -354,6 +635,17 @@ def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
                 EPEL_STATE_PATH,
                 name="Read the EPEL provisioning marker",
             )
+            caddyfile_marker = yield fact(
+                files.File,
+                CADDYFILE_STATE_PATH,
+                name="Read the Caddyfile provisioning marker",
+            )
+            port_marker_text = yield fact(
+                files.FileContents,
+                SELINUX_PORT_STATE_PATH,
+                name="Read the SELinux port provisioning marker",
+            )
+            recorded_port = _parse_selinux_port(port_marker_text)
             yield op(
                 systemd.service,
                 name="Stop and disable caddy",
@@ -368,6 +660,37 @@ def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
                 present=False,
                 sudo=True,
             )
+            if recorded_port is not None:
+                yield op(
+                    selinux.port,
+                    name="Remove the wave-managed SELinux port label",
+                    protocol="tcp",
+                    port_num=recorded_port,
+                    present=False,
+                    sudo=True,
+                )
+                yield op(
+                    files.file,
+                    name="Remove the SELinux port provisioning marker",
+                    path=SELINUX_PORT_STATE_PATH,
+                    present=False,
+                    sudo=True,
+                )
+            if isinstance(caddyfile_marker, dict):
+                yield op(
+                    files.file,
+                    name="Remove the Caddyfile",
+                    path=CADDYFILE_PATH,
+                    present=False,
+                    sudo=True,
+                )
+                yield op(
+                    files.file,
+                    name="Remove the Caddyfile provisioning marker",
+                    path=CADDYFILE_STATE_PATH,
+                    present=False,
+                    sudo=True,
+                )
             if isinstance(marker, dict):
                 yield op(
                     dnf.packages,
@@ -384,6 +707,11 @@ def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
                     sudo=True,
                 )
         else:
+            marker = yield fact(
+                files.File,
+                CADDYFILE_STATE_PATH,
+                name="Read the Caddyfile provisioning marker",
+            )
             yield op(
                 apk.packages,
                 name="Remove Caddy",
@@ -391,6 +719,21 @@ def provision(v: VarsSet[CaddyProvisionVars]) -> Deploy:
                 present=False,
                 doas=True,
             )
+            if isinstance(marker, dict):
+                yield op(
+                    files.file,
+                    name="Remove the Caddyfile",
+                    path=CADDYFILE_PATH,
+                    present=False,
+                    doas=True,
+                )
+                yield op(
+                    files.file,
+                    name="Remove the Caddyfile provisioning marker",
+                    path=CADDYFILE_STATE_PATH,
+                    present=False,
+                    doas=True,
+                )
 
     return deploy
 

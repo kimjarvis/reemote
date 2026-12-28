@@ -1,0 +1,10 @@
+arg:
+  container_name: web
+  doas: true
+command: doas -n lxc-info -n web
+output: |-
+  Name: web
+  State: RUNNING
+fact:
+  name: web
+  state: RUNNING

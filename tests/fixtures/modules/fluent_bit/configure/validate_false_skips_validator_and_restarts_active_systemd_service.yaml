@@ -1,0 +1,25 @@
+facts:
+  files.FileContents path=/etc/fluent-bit/fluent-bit.conf: |
+    old
+  server.InitSystem: systemd
+  systemd.SystemdServiceState machine=None, service=fluent-bit, user_mode=False, user_name=None: active
+kwargs:
+  validate: false
+  src: |
+    io:[SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+commands:
+- command_type: InstallSpoolCommand
+  content: |
+    [SERVICE]
+        Flush 1
+
+    [INPUT]
+        Name tail
+  dest: /tmp/reemote-install-ba8316d0523b6544/content
+- sh -c 'mkdir -p /etc/fluent-bit && cp /tmp/reemote-install-ba8316d0523b6544/content /etc/fluent-bit/fluent-bit.conf && chmod 644 /etc/fluent-bit/fluent-bit.conf && rm -rf /tmp/reemote-install-ba8316d0523b6544'
+- systemctl restart fluent-bit.service
+reason: content /etc/fluent-bit/fluent-bit.conf differs, will install; fluent-bit will restart

@@ -1,0 +1,7 @@
+kwargs:
+  table_name: filter
+facts:
+  nftables.NftablesTables family=inet: {}
+commands:
+- nft add table inet filter
+reason: table inet filter absent, will create

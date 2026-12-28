@@ -1,0 +1,6 @@
+command: docker buildx ls --no-trunc
+output:
+- NAME/NODE  DRIVER/ENDPOINT  STATUS  BUILDKIT  PLATFORMS
+- first  docker-container  running  v0.20.2  linux/amd64
+- second*  docker-container  running  v0.20.2  linux/amd64
+fact: second

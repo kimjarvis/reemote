@@ -1,0 +1,7 @@
+command: if command -v fluent-bit >/dev/null 2>&1; then fluent-bit --dry-run -c /etc/fluent-bit/fluent-bit.conf; else /opt/fluent-bit/bin/fluent-bit --dry-run -c /etc/fluent-bit/fluent-bit.conf; fi
+output:
+- Fluent Bit v4.2.0
+- Configuration OK
+fact:
+  valid: true
+  errors: []

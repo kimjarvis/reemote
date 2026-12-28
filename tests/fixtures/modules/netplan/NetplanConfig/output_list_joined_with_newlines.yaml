@@ -1,0 +1,7 @@
+command: netplan get || sudo -n netplan get
+output:
+- 'network:'
+- '  version: 2'
+fact: |-
+  network:
+    version: 2

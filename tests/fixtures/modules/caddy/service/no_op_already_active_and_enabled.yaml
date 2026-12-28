@@ -1,0 +1,5 @@
+facts:
+  caddy.CaddyServiceState service=caddy.service: active
+  caddy.CaddyServiceEnabled service=caddy.service: true
+commands: []
+reason: caddy.service already running; caddy.service already enabled

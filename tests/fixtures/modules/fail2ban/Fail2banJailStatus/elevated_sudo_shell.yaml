@@ -1,0 +1,13 @@
+arg:
+  jail: sshd
+  sudo: true
+command: sudo fail2ban-client status sshd
+output: "Status for the jail: sshd\n|- Filter\n|  |- Currently failed: 1\n|  |- Total failed: 3\n|  |- File list:\n|  |- Ignore list:\n|  |- Ignore count: 0\n|  |- Find time: 600\n|  |- Bantime: 3600\n|  |- Date: Wed Dec 02 10:00:00 2026\n|  `- Banned IP list:\t192.0.2.1 2001:db8::1\n`- Actions\n   |- Currently banned: 2\n   |- Total banned: 5\n   |- Banned IP list:\t192.0.2.1 2001:db8::1"
+fact:
+  currently_failed: 1
+  total_failed: 3
+  currently_banned: 2
+  total_banned: 5
+  banned_ips:
+  - 192.0.2.1
+  - 2001:db8::1

@@ -1,0 +1,14 @@
+arg:
+- /etc/security/pam_u2f.conf
+command: sh -c 'test -e /etc/security/pam_u2f.conf && { printf "#reemote-pam-u2f-file\n"; cat -- /etc/security/pam_u2f.conf
+  || printf "#reemote-pam-u2f-unreadable\n"; } || true'
+output: |
+  #reemote-pam-u2f-file
+  #reemote-pam-u2f-unreadable
+shell_results:
+  ? sudo sh -c 'test -e /etc/security/pam_u2f.conf && { printf "#reemote-pam-u2f-file\n"; cat -- /etc/security/pam_u2f.conf
+    || printf "#reemote-pam-u2f-unreadable\n"; } || true'
+  : |
+    #reemote-pam-u2f-file
+    #reemote-pam-u2f-unreadable
+fact: null

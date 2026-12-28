@@ -1,0 +1,15 @@
+kwargs:
+  container_name: web
+  template: download
+  template_args:
+  - -d
+  - debian
+  - -r
+  - bookworm
+family: Alpine
+facts:
+  lxc.LxcContainers doas=False, su=False, sudo=False: {}
+commands:
+- lxc-create -n web -t download -- -d debian -r bookworm
+- lxc-start -n web
+reason: web will be created; web will be started

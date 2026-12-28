@@ -1,0 +1,45 @@
+command: 'sh -c ''out=$(firewall-cmd --list-all-zones 2>&1) || { err=$(firewall-cmd
+  --list-all-zones 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z");
+  case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*)
+  exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need
+  to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization
+  failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"; for z in $(firewall-cmd --get-zones
+  2>/dev/null); do echo "ztext: $z"; f=/etc/firewalld/zones/"$z.xml"; [ -f "$f" ]
+  || f=/usr/lib/firewalld/zones/"$z.xml"; if [ -f "$f" ]; then v=$(sed -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"''
+  "$f"); echo "  short: $v"; v=$(sed -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"''
+  "$f"); echo "  description: $v"; fi; done'' || sudo -n sh -c ''out=$(firewall-cmd
+  --list-all-zones 2>&1) || { err=$(firewall-cmd --list-all-zones 2>&1); echo "$err"
+  >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*":
+  not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation
+  not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password
+  is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;;
+  esac; }; echo "$out"; for z in $(firewall-cmd --get-zones 2>/dev/null); do echo
+  "ztext: $z"; f=/etc/firewalld/zones/"$z.xml"; [ -f "$f" ] || f=/usr/lib/firewalld/zones/"$z.xml";
+  if [ -f "$f" ]; then v=$(sed -n ''"''"''s:.*<short>\(.*\)</short>.*:\1:p''"''"''
+  "$f"); echo "  short: $v"; v=$(sed -n ''"''"''s:.*<description>\(.*\)</description>.*:\1:p''"''"''
+  "$f"); echo "  description: $v"; fi; done'''
+output: "public\n  forward-ports:\n\tport=80:proto=tcp:toport=8080:toaddr=\n\tport=443:proto=tcp:toport=:toaddr=2001:db8::10\n\
+  \  services: ssh\n  rich rules:\n\trule family=\"ipv4\" source address=\"10.0.0.0/8\"\
+  \ accept\n"
+fact:
+  public:
+    active: false
+    target: default
+    short: ''
+    description: ''
+    icmp_block_inversion: false
+    interfaces: []
+    sources: []
+    services:
+    - ssh
+    ports: []
+    protocols: []
+    forward: false
+    masquerade: false
+    forward_ports:
+    - port=80:proto=tcp:toport=8080:toaddr=
+    - port=443:proto=tcp:toport=:toaddr=2001:db8::10
+    source_ports: []
+    icmp_blocks: []
+    rich_rules:
+    - rule family="ipv4" source address="10.0.0.0/8" accept

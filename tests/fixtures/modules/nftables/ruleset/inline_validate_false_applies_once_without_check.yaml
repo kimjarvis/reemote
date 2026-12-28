@@ -1,0 +1,7 @@
+kwargs:
+  ruleset: table inet filter { chain input { type filter hook input priority 0; policy accept; } }
+  validate: false
+commands:
+- sh -c 'printf '"'"'%s\n'"'"' '"'"'table inet filter { chain input { type filter hook input priority
+  0; policy accept; } }'"'"' | nft -f -'
+reason: will atomically load the requested ruleset

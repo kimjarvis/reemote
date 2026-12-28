@@ -1,0 +1,7 @@
+arg:
+  doas: true
+command: doas -n sh -c 'test -e /etc/crowdsec/acquis.yaml && { printf '"'"'#reemote-crowdsec-acquis-config\n'"'"'; cat -- /etc/crowdsec/acquis.yaml;
+  }'
+exit_status: 1
+output: ''
+fact: null

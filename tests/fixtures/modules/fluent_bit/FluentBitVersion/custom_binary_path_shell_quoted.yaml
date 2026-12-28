@@ -1,0 +1,6 @@
+arg:
+  binary: /opt/custom fb/fluent-bit
+command: if command -v '/opt/custom fb/fluent-bit' >/dev/null 2>&1; then '/opt/custom fb/fluent-bit' --version; else /opt/fluent-bit/bin/fluent-bit --version; fi || true
+output:
+- Fluent Bit v4.1.0
+fact: 4.1.0

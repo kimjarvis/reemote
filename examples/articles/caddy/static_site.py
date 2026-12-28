@@ -5,9 +5,12 @@
 
 Between the EPEL and Caddy installs, the deploy writes ``index.html`` to
 ``/var/www/reemote-caddy`` with a root-owned ``files.install`` and publishes a
-``root *``/``file_server`` Caddyfile on ``:80``. The config carries
-``reload=True`` so a changed Caddyfile is validated and reloaded, and
-``caddy.service`` keeps the daemon running and enabled.
+``root *``/``file_server`` Caddyfile on ``:8084`` (avoiding ``:80``, which the
+provisioned web server owns). The config carries ``reload=True`` so a changed
+Caddyfile is validated and reloaded, and ``caddy.service`` keeps the daemon
+running and enabled. Applying snapshots ``/etc/caddy/Caddyfile`` and the service
+state before changing them and restores both, and removes the
+``/var/www/reemote-caddy`` tree, in a ``finally``.
 
 Run it with::
 
@@ -31,9 +34,13 @@ from caddy_article_common import (
     is_redhat,
     is_ubuntu_or_redhat,
     parse_apply_flag,
+    restore_caddy,
+    snapshot_caddy,
 )
 
-__all__ = ["CADDYFILE", "INDEX_HTML", "INVENTORY", "deploy", "main"]
+__all__ = ["CADDYFILE", "DOC_ROOT", "INDEX_HTML", "INVENTORY", "cleanup", "deploy", "main", "snapshot_original"]
+
+DOC_ROOT = "/var/www/reemote-caddy"
 
 INDEX_HTML = """<!doctype html>
 <html lang="en">
@@ -42,11 +49,34 @@ INDEX_HTML = """<!doctype html>
 </html>
 """
 
-CADDYFILE = """:80 {
+CADDYFILE = """:8084 {
     root * /var/www/reemote-caddy
     file_server
 }
 """
+
+# Per-host pre-deploy snapshots, captured before the apply pass. Offline the
+# mappings are empty.
+ORIGINAL_CONFIG: dict[str, tuple[str, str, str, str] | None] = {}
+ORIGINAL_SERVICE: dict[str, tuple[bool, bool]] = {}
+
+
+async def snapshot_original(hosts: list[Host]) -> None:
+    """Record each host's Caddyfile and ``caddy.service`` state."""
+    await snapshot_caddy(hosts, ORIGINAL_CONFIG, ORIGINAL_SERVICE)
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Restore the captured Caddyfile and service state and drop the site tree."""
+    yield from restore_caddy(host, ORIGINAL_CONFIG, ORIGINAL_SERVICE)
+    yield op(
+        files.directory,
+        name="Remove the example document root",
+        path=DOC_ROOT,
+        present=False,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -69,7 +99,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         files.install,
         name="Publish the static index page",
         content=INDEX_HTML,
-        dest="/var/www/reemote-caddy/index.html",
+        dest=f"{DOC_ROOT}/index.html",
         user="root",
         group="root",
         mode="0644",
@@ -93,7 +123,12 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy,
+        apply_changes=parse_apply_flag(__doc__),
+        snapshot=snapshot_original,
+        cleanup=cleanup,
+    )
 
 
 if __name__ == "__main__":

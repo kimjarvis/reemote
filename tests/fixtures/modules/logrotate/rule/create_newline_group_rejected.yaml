@@ -1,0 +1,14 @@
+kwargs:
+  paths:
+  - /var/log/a.log
+  config_file: /etc/logrotate.d/myapp
+  create:
+  - '0644'
+  - root
+  - |-
+    ro
+    ot
+facts: {}
+exception:
+  name: ValueError
+  message: create owner and group must be non-empty single-line values

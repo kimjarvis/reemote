@@ -1,0 +1,8 @@
+facts:
+  server.InitSystem: systemd
+  systemd.SystemdServiceState machine=None, service=my-fb, user_mode=False, user_name=None: inactive
+kwargs:
+  service: my-fb
+commands:
+- systemctl start my-fb.service
+reason: my-fb is not active, will start

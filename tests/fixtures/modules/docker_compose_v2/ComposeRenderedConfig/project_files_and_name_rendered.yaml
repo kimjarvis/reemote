@@ -1,0 +1,11 @@
+arg:
+  project_directory: /srv/my app
+  files:
+  - compose.yaml
+  - /etc/base.yml
+  project_name: stack
+command: docker compose --project-directory '/srv/my app' --project-name stack -f '/srv/my app/compose.yaml' -f /etc/base.yml config
+output: 'services: {}
+
+  '
+fact: 'services: {}'

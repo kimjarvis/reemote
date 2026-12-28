@@ -1,0 +1,7 @@
+arg:
+  ignore:
+  - E501
+  - W
+command: ruff check --output-format json --ignore E501,W .
+output: '[]'
+fact: []

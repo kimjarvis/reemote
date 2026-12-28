@@ -1,0 +1,10 @@
+facts:
+  server.LinuxDistribution:
+    name: Alpine
+    family: Alpine
+  apk.ApkInstalledPackages:
+  - name: fluent-bit
+    version: 4.2.0-r0
+family: Alpine
+commands: []
+reason: fluent-bit 4.2.0-r0 is already installed

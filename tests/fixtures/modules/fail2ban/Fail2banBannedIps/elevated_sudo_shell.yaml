@@ -1,0 +1,7 @@
+arg:
+  jail: sshd
+  sudo: true
+command: sudo fail2ban-client get sshd banip
+output: 192.0.2.60
+fact:
+- 192.0.2.60

@@ -1,0 +1,13 @@
+arg:
+  sudo: true
+command: sudo docker buildx du
+output:
+- 'Shared: 1GB'
+- 'Private: 2GB'
+- 'Reclaimable: 3GB'
+- 'Total: 3GB'
+fact:
+  total: 3GB
+  reclaimable: 3GB
+  shared: 1GB
+  private: 2GB

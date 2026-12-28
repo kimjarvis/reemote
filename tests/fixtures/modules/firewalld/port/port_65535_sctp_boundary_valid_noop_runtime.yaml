@@ -1,0 +1,26 @@
+kwargs:
+  zone: public
+  port: 65535/sctp
+  permanent: false
+facts:
+  firewalld.FirewalldZones permanent=False:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports:
+      - 65535/sctp
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands: []
+reason: port 65535/sctp already in zone public (runtime)

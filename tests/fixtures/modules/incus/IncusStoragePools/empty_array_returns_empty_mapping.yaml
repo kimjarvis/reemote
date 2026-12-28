@@ -1,0 +1,4 @@
+command: incus storage list --format json
+output: |-
+  []
+fact: {}

@@ -1,0 +1,33 @@
+command: incus storage list --format json
+output: |-
+  [
+    {
+      "name": "one",
+      "config": {
+        "limits.cpu": "2"
+      }
+    },
+    {
+      "name": "two",
+      "status": "Running"
+    },
+    {
+      "name": "one",
+      "status": "Stopped"
+    },
+    {
+      "name": 42
+    },
+    "not-a-record",
+    null,
+    {
+      "status": "Running"
+    }
+  ]
+fact:
+  one:
+    name: one
+    status: Stopped
+  two:
+    name: two
+    status: Running

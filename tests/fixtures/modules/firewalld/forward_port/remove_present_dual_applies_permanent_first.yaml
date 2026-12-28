@@ -1,0 +1,52 @@
+kwargs:
+  zone: public
+  port: '80'
+  protocol: tcp
+  to_port: '8080'
+  to_addr: 10.0.0.5
+  present: false
+facts:
+  firewalld.FirewalldZones permanent=True:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports:
+      - port=80:proto=tcp:toport=8080:toaddr=10.0.0.5
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+  firewalld.FirewalldZones permanent=False:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports:
+      - port=80:proto=tcp:toport=8080:toaddr=10.0.0.5
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands:
+- firewall-cmd --permanent --zone=public --remove-forward-port=port=80:proto=tcp:toport=8080:toaddr=10.0.0.5
+- firewall-cmd --zone=public --remove-forward-port=port=80:proto=tcp:toport=8080:toaddr=10.0.0.5
+reason: forward-port port=80:proto=tcp:toport=8080:toaddr=10.0.0.5 will be removed
+  from zone public (permanent); forward-port port=80:proto=tcp:toport=8080:toaddr=10.0.0.5
+  will be removed from zone public (runtime)

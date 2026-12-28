@@ -1,0 +1,14 @@
+command: test -f /var/lib/logrotate/status && cat -- /var/lib/logrotate/status 2>/dev/null || true
+output:
+- malformed
+- '"/bad" not-a-date'
+- '"/short-month" 2026-12'
+- '"/short-time" 2026-12-01-3:4'
+- '"/trailing-junk" 2026-12-01-03:04:05extra'
+- '"unbalanced 2026-01-01'
+- ''
+- '# only a comment'
+- '"/ok" 2026-02-03'
+fact:
+  /ok:
+    last_rotated: '2026-02-03'

@@ -1,0 +1,7 @@
+kwargs:
+  present: false
+  paths: []
+facts:
+  logrotate._RuleFile path=/etc/logrotate.d/reemote: null
+commands: []
+reason: /etc/logrotate.d/reemote is already absent

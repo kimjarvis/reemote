@@ -1,0 +1,27 @@
+kwargs:
+  zone: public
+  source: 192.168.1.0/24
+facts:
+  firewalld.FirewalldZones permanent=True: {}
+  firewalld.FirewalldZones permanent=False:
+    public:
+      active: false
+      target: default
+      short: ''
+      description: ''
+      icmp_block_inversion: false
+      interfaces: []
+      sources: []
+      services: []
+      ports: []
+      protocols: []
+      forward: false
+      masquerade: false
+      forward_ports: []
+      source_ports: []
+      icmp_blocks: []
+      rich_rules: []
+commands:
+- firewall-cmd --zone=public --add-source=192.168.1.0/24
+reason: zone public not found in permanent configuration; source 192.168.1.0/24 will
+  be added to zone public (runtime)

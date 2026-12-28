@@ -1,0 +1,9 @@
+arg:
+  project_directory: /srv/app
+  doas: true
+command: doas -n docker compose --project-directory /srv/app ps --all --format json
+exit_status: 2
+output: '[{"Service": "db", "State": "exited"}]'
+fact:
+- Service: db
+  State: exited

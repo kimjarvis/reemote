@@ -1,0 +1,8 @@
+kwargs:
+  container_name: web
+  command: id
+  as_user: 1000;id
+facts: {}
+exception:
+  name: ValueError
+  message: as_user must be a numeric UID inside the container

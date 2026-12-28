@@ -510,6 +510,37 @@ async def test_mysql_databases_missing_client_raises_without_elevation():
     assert host.shells == ["mysql -Be 'SELECT * FROM information_schema.SCHEMATA'"]
 
 
+async def test_mysql_denied_read_traces_login_probe_tolerated_not_missing_client():
+    from reemote import trace_events
+
+    events: list[object] = []
+    host = CannedShellHost(
+        "",
+        exit_status=1,
+        stderr=ACCESS_DENIED_STDERR,
+        elevated_stdout=DATABASES_OUTPUT,
+    )
+    with trace_events(events.append):
+        assert await MysqlDatabases.process(host) == DATABASES_FACT
+
+    probes = [event for event in events if hasattr(event, "exit_status")]
+    by_command = {event.command: event for event in probes}
+    login = by_command["mysql -Be 'SELECT * FROM information_schema.SCHEMATA'"]
+    elevated = by_command[
+        "sudo mysql -Be 'SELECT * FROM information_schema.SCHEMATA'"
+    ]
+    assert login.tolerated is True
+    assert elevated.tolerated is False
+
+    denied_127 = CannedShellHost(
+        "", exit_status=127, stderr="sh: mysql: not found"
+    )
+    events.clear()
+    with trace_events(events.append), pytest.raises(CommandNotFoundError):
+        await MysqlDatabases.process(denied_127)
+    assert len(events) == 1 and events[0].tolerated is False
+
+
 async def test_mysql_tables_statement_error_does_not_elevate():
     # A non-auth failure keeps the tolerant empty parse: the fallback is
     # for denied reads only, so a host without sudo is never asked.

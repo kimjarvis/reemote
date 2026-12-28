@@ -1,0 +1,7 @@
+kwargs:
+  range: 2001:db8::/32
+facts:
+  crowdsec.CrowdSecDecisions doas=False, su=False, sudo=False: []
+commands:
+- cscli decisions add --range 2001:db8::/32 --duration 4h --type ban
+reason: add decision for range:2001:db8::/32

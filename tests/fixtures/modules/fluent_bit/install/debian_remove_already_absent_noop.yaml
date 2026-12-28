@@ -1,0 +1,12 @@
+facts:
+  server.LinuxDistribution:
+    name: Debian
+    family: Debian
+  apt.AptPackages:
+  - name: curl
+    versions:
+    - '8.0'
+kwargs:
+  present: false
+commands: []
+reason: fluent-bit is already absent

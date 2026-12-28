@@ -1,7 +1,20 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Tests for nftables JSON facts and targeted operations."""
+"""Class C tests for nftables JSON facts, descriptors and operations.
+
+Fixture-expressible fact parsing/transport/filtering, op command/reason/no-op
+branches, input ``ValueError`` validation, elevation rendering, live ``nft``
+JSON rule convergence and ownership-comment matching live in YAML fixtures
+under ``tests/fixtures/modules/nftables/`` (5 fact and 6 operation leaves).
+This module keeps only what the fixture harness cannot model: fact
+``ValueError``/``TypeError``/privilege exception contracts, ``PrivilegeUnavailableError``
+fallbacks, ``SimulatedHost`` seam copy/mutator semantics, positive tuple-keyed
+dict-fact branches, lazy ``.shell()`` ``ValueError`` errors, structural
+descriptor shells, unknown ``**kwargs`` absorption, and real ``bash`` execution
+against a fake ``nft`` binary. Existing-table/chain/set positive lookup
+branches also stay here because YAML cannot express tuple dict keys.
+"""
 
 import json
 import os
@@ -27,7 +40,11 @@ from reemote import (
 )
 from reemote.core import FactCache, OpContext
 from reemote.drivers import command_shell, send_command
-from reemote.hosts import CommandNotFoundError, Host, PrivilegeError
+from reemote.hosts import (
+    CommandNotFoundError,
+    Host,
+    PrivilegeError,
+)
 from tests.simulated_host import SimulatedHost
 
 
@@ -154,96 +171,11 @@ def seeded_host() -> SimulatedHost:
     return SimulatedHost(name="h", nftables_ruleset=NftablesRuleset.parse([RULESET_JSON]))
 
 
-def test_ruleset_normalizes_every_resource_kind():
-    result = NftablesRuleset.parse(RULESET_JSON.splitlines())
-    assert result["tables"][("inet", "filter")]["handle"] == 1
-    assert result["chains"][("inet", "filter", "input")]["priority"] == 0
-    assert result["sets"][("inet", "filter", "trusted")]["elements"] == [
-        "10.0.0.0/8",
-        "192.0.2.1",
-    ]
-    assert result["maps"][("inet", "filter", "ports")]["set_type"] == "inet_service"
-    assert result["rules"][0]["handle"] == 5
-
-
-async def test_hoisted_rule_comment_is_matched_and_idempotent():
-    """Real ``nft -j`` output carries the comment on the rule, not in ``expr``.
-
-    Matching only the expr-level shape makes every run re-add the rule, so the
-    demo chain accumulates duplicates instead of converging.
-    """
-    host = seeded_host()
-    rules = await NftablesRules.process(host)
-    assert rules[0]["comment"] == "reemote:ssh"
-    assert all("comment" not in expression for expression in rules[0]["expr"])
-    ctx = make_ctx(host)
-    assert [
-        command
-        async for command in nftables.rule(
-            ctx, "input", "filter", "tcp dport 22 accept", comment="reemote:ssh"
-        )
-    ] == []
-    assert not ctx.changed
-    ctx = make_ctx(host)
-    commands = [
-        command
-        async for command in nftables.rule(
-            ctx, "input", "filter", "tcp dport 22 accept", comment="other:tag"
-        )
-    ]
-    assert len(commands) == 1 and commands[0].action == "add"
-    assert shell_inner(commands[0].shell()).count("delete rule") == 0
-
-
-@pytest.mark.parametrize("empty", ["", "   ", '{"nftables": []}'])
-def test_ruleset_empty_output_is_real_empty_state(empty):
-    assert NftablesRuleset.parse([empty]) == {
-        "tables": {},
-        "chains": {},
-        "sets": {},
-        "maps": {},
-        "rules": [],
-    }
-
-
 def test_ruleset_rejects_invalid_json_and_non_object():
     with pytest.raises(ValueError):
         NftablesRuleset.parse(["not json"])
     with pytest.raises(TypeError):
         NftablesRuleset.parse(["[]"])
-
-
-async def test_facts_real_transport_and_filters():
-    host = CannedShellHost(RULESET_JSON)
-    assert (await NftablesTables.process(host))[("inet", "filter")]["handle"] == 1
-    assert await NftablesTables.process(host, "ip") == {}
-    assert (await NftablesChains.process(host, "inet", "filter"))[(
-        "inet", "filter", "input"
-    )]["policy"] == "accept"
-    assert (await NftablesSets.process(host))[("inet", "filter", "trusted")]["flags"] == [
-        "interval"
-    ]
-    assert (await NftablesSets.process(host))[("inet", "filter", "ports")]["set_type"] == (
-        "inet_service"
-    )
-    assert len(await NftablesRules.process(host, chain="input")) == 1
-    assert await NftablesRules.process(host, chain="output") == []
-    assert set(host.shells) == {NftablesRuleset.COMMAND}
-
-
-async def test_denied_read_reloads_elevated_and_seam_copies():
-    host = CannedShellHost(
-        "", exit_status=1, stderr="sudo: a password is required", elevated_stdout=RULESET_JSON
-    )
-    assert (await NftablesTables.process(host))[("inet", "filter")]["handle"] == 1
-    assert host.shells[-1] == "sudo nft -j list ruleset"
-    simulated = seeded_host()
-    simulated.firewall_reads_denied = True
-    result = await NftablesSets.process(simulated)
-    result[("inet", "filter", "trusted")]["elements"].append("bad")
-    assert "bad" not in simulated.nftables_ruleset["sets"][
-        ("inet", "filter", "trusted")
-    ]["elements"]
 
 
 async def test_missing_binary_and_elevated_refusal_fail_loud():
@@ -278,12 +210,6 @@ async def test_missing_binary_and_elevated_refusal_fail_loud():
 )
 def test_descriptor_shells(command, expected):
     assert command.shell() == expected
-
-
-def test_descriptor_quotes_names_and_elevates():
-    command = NftablesTableCommand(table="a;b")
-    assert command.shell() == "nft add table inet 'a;b'"
-    assert command_shell(command, sudo=True) == "sudo nft add table inet 'a;b'"
 
 
 async def test_table_create_noop_remove():
@@ -347,16 +273,6 @@ async def test_chain_policy_update_preserves_rules():
             priority="filter", policy="drop",
         )
     ] == []
-
-
-async def test_chain_validation_before_fact_read():
-    host = CannedShellHost()
-    ctx = make_ctx(host)
-    with pytest.raises(ValueError, match="supplied together"):
-        [command async for command in nftables.chain(ctx, "input", "filter", hook="input")]
-    with pytest.raises(ValueError, match="policy"):
-        [command async for command in nftables.chain(ctx, "input", "filter", policy="drop; id")]
-    assert host.shells == []
 
 
 async def test_set_definition_and_element_reconciliation():
@@ -440,54 +356,6 @@ async def test_rule_comment_identity_update_and_handle_removal():
     assert commands[0].handle == current["handle"]
     await send_command(host, commands[0])
     assert await NftablesRules.process(host) == []
-
-
-async def test_rule_exact_match_without_comment_and_insert():
-    host = seeded_host()
-    ctx = make_ctx(host)
-    assert [
-        command
-        async for command in nftables.rule(ctx, "input", "filter", "tcp dport 22 accept comment reemote:ssh")
-    ] == []
-    ctx = make_ctx(host)
-    commands = [
-        command
-        async for command in nftables.rule(
-            ctx, "input", "filter", "ip saddr 192.0.2.1 drop", position="insert"
-        )
-    ]
-    assert "insert rule inet filter input ip saddr 192.0.2.1 drop" in shell_inner(
-        commands[0].shell()
-    )
-
-
-def test_ruleset_commands_validate_inline_and_host_path():
-    inline = NftablesRulesetCommand(ruleset="table inet filter {}", flush=True)
-    assert shell_inner(inline.shell()) == (
-        "printf '%s\\n' 'flush ruleset\ntable inet filter {}' | nft -c -f -"
-    )
-    assert shell_inner(NftablesRulesetCommand(ruleset="", validate=False).shell()) == (
-        "printf '%s\\n' '' | nft -f -"
-    )
-    assert NftablesRulesetCommand(src="/etc/nftables.conf", validate=True).shell() == (
-        "nft -c -f /etc/nftables.conf"
-    )
-    flushed = NftablesRulesetCommand(src="/etc/nftables.conf", flush=True)
-    assert shell_inner(flushed.shell()) == (
-        "{ printf '%s\\n' 'flush ruleset'; cat /etc/nftables.conf; } | nft -c -f -"
-    )
-
-
-async def test_ruleset_operation_yields_fixed_validation_then_apply():
-    ctx = make_ctx(SimulatedHost(name="h"))
-    commands = [command async for command in nftables.ruleset(ctx, ruleset="")]
-    assert len(commands) == 2 and ctx.changed
-    assert "-c -f -" in shell_inner(commands[0].shell())
-    assert shell_inner(commands[1].shell()).endswith("| nft -f -")
-    ctx = make_ctx(SimulatedHost(name="h"))
-    assert len([command async for command in nftables.ruleset(ctx, src="/tmp/rules")]) == 2
-    with pytest.raises(ValueError, match="exactly one"):
-        [command async for command in nftables.ruleset(ctx)]
 
 
 def test_chain_definition_is_one_valid_privilege_wrapped_transaction(tmp_path):
@@ -612,27 +480,6 @@ def test_elements_add_and_delete_are_one_atomic_transaction(tmp_path):
     assert command_shell(command, sudo=True).startswith("sudo sh -c ")
 
 
-async def test_rule_replacement_preserves_insert_position():
-    host = seeded_host()
-    ctx = make_ctx(host)
-    commands = [
-        command
-        async for command in nftables.rule(
-            ctx,
-            "input",
-            "filter",
-            "tcp dport 443 accept",
-            comment="reemote:ssh",
-            position="insert",
-        )
-    ]
-    assert len(commands) == 1 and commands[0].action == "replace"
-    assert commands[0].insert
-    assert 'insert rule inet filter input tcp dport 443 accept comment "reemote:ssh"' in shell_inner(
-        commands[0].shell()
-    )
-
-
 async def test_set_definition_change_is_one_atomic_replacement():
     host = seeded_host()
     ctx = make_ctx(host)
@@ -650,45 +497,6 @@ async def test_set_definition_change_is_one_atomic_replacement():
         command
         async for command in nftables.set(ctx, "trusted", "filter", set_type="ipv6_addr")
     ] == []
-
-
-@pytest.mark.parametrize(
-    ("expression", "requested"),
-    [
-        ({"counter": {"packets": 9, "bytes": 1024}}, "counter accept"),
-        ({"counter": {"packets": 9, "bytes": 1024}}, "counter packets 1 bytes 2 accept"),
-        (
-            {"limit": {"rate": 10, "rate_unit": "packets", "per": "second"}},
-            "limit rate 10/second accept",
-        ),
-        (
-            {"limit": {"rate": 10, "rate_unit": "packets", "per": "second"}},
-            "limit rate 10 packets/second accept",
-        ),
-    ],
-)
-async def test_mutable_and_limit_rules_are_idempotent(expression, requested):
-    state = {
-        "tables": {},
-        "chains": {},
-        "sets": {},
-        "maps": {},
-        "rules": [
-            {
-                "family": "inet",
-                "table": "filter",
-                "chain": "input",
-                "expr": [expression, {"accept": None}],
-                "handle": 7,
-            }
-        ],
-    }
-    host = SimulatedHost(name="h", nftables_ruleset=state)
-    ctx = make_ctx(host)
-    assert [
-        command async for command in nftables.rule(ctx, "input", "filter", requested)
-    ] == []
-    assert not ctx.changed
 
 
 async def test_structured_set_elements_round_trip_and_delete_canonically(tmp_path):
@@ -846,269 +654,148 @@ async def test_chain_without_current_priority_is_recreated_without_crashing():
     ] == []
 
 
-# Expression lists captured from ``nft -j list table inet ...`` on nft 1.0.9, each
-# beside one of the rule texts that produces it. The kernel's spelling is what the
-# next run has to recognise: an echoed ``in`` operator, a restated default burst,
-# an unrendered ``log`` statement or a comma spacing difference all read as a
-# missing rule, so the chain grows by one duplicate per run instead of converging.
-LIVE_RULE_SHAPES = (
-    (
-        [
-            {"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": "established"}},
-            {"accept": None},
-        ],
-        "ct state established accept",
-    ),
-    (
-        [
-            {
-                "match": {
-                    "op": "in",
-                    "left": {"ct": {"key": "state"}},
-                    "right": ["established", "related"],
-                }
-            },
-            {"accept": None},
-        ],
-        "ct state established,related accept",
-    ),
-    (
-        [
-            {
-                "match": {
-                    "op": "==",
-                    "left": {"ct": {"key": "state"}},
-                    "right": {"set": ["established", "related"]},
-                }
-            },
-            {"accept": None},
-        ],
-        "ct state { established,related } accept",
-    ),
-    (
-        [
-            {"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": "invalid"}},
-            {"counter": {"packets": 0, "bytes": 0}},
-            {"drop": None},
-        ],
-        "ct state invalid counter drop",
-    ),
-    (
-        [{"match": {"op": "==", "left": {"meta": {"key": "iifname"}}, "right": "lo"}}, {"accept": None}],
-        'iifname "lo" accept',
-    ),
-    (
-        [{"match": {"op": "==", "left": {"meta": {"key": "l4proto"}}, "right": "icmp"}}, {"accept": None}],
-        "meta l4proto icmp accept",
-    ),
-    (
-        [
-            {
-                "match": {
-                    "op": "==",
-                    "left": {"payload": {"protocol": "icmp", "field": "type"}},
-                    "right": "echo-request",
-                }
-            },
-            {"limit": {"rate": 5, "burst": 5, "per": "second"}},
-            {"accept": None},
-        ],
-        "icmp type echo-request limit rate 5/second accept",
-    ),
-    (
-        [{"limit": {"rate": 5, "burst": 5, "per": "second"}}, {"accept": None}],
-        "limit rate 5/second burst 5 packets accept",
-    ),
-    # Read back on nft 1.0.9: the burst is always stated, and it defaults to five
-    # packets rather than to the rate, so ``limit rate 11/second`` comes back with
-    # ``burst 5 packets`` and a burst equal to the rate is a deliberate choice.
-    (
-        [{"limit": {"rate": 11, "burst": 5, "per": "second"}}, {"accept": None}],
-        "limit rate 11/second accept",
-    ),
-    (
-        [{"limit": {"rate": 10, "burst": 10, "per": "second"}}, {"accept": None}],
-        "limit rate 10/second burst 10 packets accept",
-    ),
-    # ``over`` is printed before the rate and a byte rate keeps its unit.
-    (
-        [
-            {"limit": {"rate": 5, "burst": 5, "per": "second", "inv": True}},
-            {"drop": None},
-        ],
-        "limit rate over 5/second drop",
-    ),
-    (
-        [
-            {
-                "limit": {
-                    "rate": 1024,
-                    "burst": 5,
-                    "per": "second",
-                    "rate_unit": "bytes",
-                }
-            },
-            {"accept": None},
-        ],
-        "limit rate 1024 bytes/second accept",
-    ),
-    # The rate-limited log statement the article's logging example writes.
-    (
-        [
-            {"limit": {"rate": 5, "burst": 10, "per": "minute"}},
-            {"log": {"prefix": "reemote-lab: "}},
-            {"counter": {"packets": 3, "bytes": 120}},
-            {"drop": None},
-        ],
-        'limit rate 5/minute burst 10 packets log prefix "reemote-lab: " counter drop',
-    ),
-    (
-        [{"log": {"prefix": "reemote-drop: "}}, {"drop": None}],
-        'log prefix "reemote-drop: " drop',
-    ),
-    # Read back on nft 1.0.9: a log statement that was given the default level or
-    # the default group does not mention them again, so spelling them out is not a
-    # change the deploy should chase.
-    (
-        [
-            {"log": {"prefix": "reemote-probe: "}},
-            {"counter": {"packets": 7, "bytes": 796}},
-            {"accept": None},
-        ],
-        'log prefix "reemote-probe: " level warn counter accept',
-    ),
-    (
-        [
-            {"log": {"prefix": "grp: "}},
-            {"counter": {"packets": 3, "bytes": 120}},
-            {"accept": None},
-        ],
-        'log prefix "grp: " group 0 counter accept',
-    ),
-    (
-        [
-            {"log": {"prefix": "reemote-drop: ", "level": "warn"}},
-            {"counter": {"packets": 0, "bytes": 0}},
-            {"drop": None},
-        ],
-        'log prefix "reemote-drop: " level warn counter drop',
-    ),
-    (
-        [
-            {
-                "match": {
-                    "op": "==",
-                    "left": {"payload": {"protocol": "ip", "field": "saddr"}},
-                    "right": "@badguys",
-                }
-            },
-            {"counter": {"packets": 0, "bytes": 0}},
-            {"drop": None},
-        ],
-        "ip saddr @badguys counter drop",
-    ),
+@pytest.mark.parametrize(
+    ("fact_cls", "kwargs", "expected"),
+    [
+        (
+            NftablesRuleset,
+            {},
+            {"tables": {}, "chains": {}, "sets": {}, "maps": {}, "rules": []},
+        ),
+        (NftablesTables, {}, {}),
+        (NftablesTables, {"family": "ip"}, {}),
+        (NftablesChains, {}, {}),
+        (NftablesChains, {"family": "inet", "table": "filter"}, {}),
+        (NftablesSets, {}, {}),
+        (NftablesSets, {"family": "inet", "table": "filter"}, {}),
+        (NftablesRules, {}, []),
+        (
+            NftablesRules,
+            {"family": "inet", "table": "filter", "chain": "input"},
+            [],
+        ),
+    ],
+    ids=[
+        "ruleset",
+        "tables",
+        "tables_family_filter",
+        "chains",
+        "chains_scope_filter",
+        "sets",
+        "sets_scope_filter",
+        "rules",
+        "rules_scope_filter",
+    ],
 )
+async def test_privilege_unavailable_falls_back_to_empty_state(
+    fact_cls, kwargs, expected
+):
+    """All 5 facts fall back to their empty shape when elevation has no tool.
+
+    Drives the real ``run_shell_privileged_auto`` tool probe (sudo and doas
+    both report ``command not found``) raising ``PrivilegeUnavailableError``.
+    Regression for double-unwrapping ``cls.parse([])[cls.CATEGORY]`` (KeyError
+    for tables/chains, TypeError for rules): must use ``_empty_ruleset()``
+    before category selection.
+    """
+    host = CannedShellHost("", exit_status=1, stderr="sudo: command not found")
+    assert await fact_cls.process(host, **kwargs) == expected
+    assert host.shells == [
+        NftablesRuleset.COMMAND,
+        "sudo -n true",
+        "doas -n true",
+    ]
 
 
-def live_host(expressions: list[dict], comment: str | None = None) -> SimulatedHost:
-    rule = {
-        "family": "inet",
-        "table": "filter",
-        "chain": "input",
-        "expr": expressions,
-        "handle": 11,
-    }
-    if comment is not None:
-        rule["comment"] = comment
-    return SimulatedHost(
-        name="h",
-        nftables_ruleset={
-            "tables": {},
-            "chains": {},
-            "sets": {},
-            "maps": {},
-            "rules": [rule],
-        },
-    )
+async def test_seam_returns_deepcopy_and_elevates_on_reads_denied_flag():
+    simulated = seeded_host()
+    result = await NftablesSets.process(simulated)
+    result[("inet", "filter", "trusted")]["elements"].append("bad")
+    assert "bad" not in simulated.nftables_ruleset["sets"][
+        ("inet", "filter", "trusted")
+    ]["elements"]
 
-
-@pytest.mark.parametrize(("expressions", "text"), LIVE_RULE_SHAPES)
-async def test_live_json_shape_converges(expressions, text):
-    host = live_host(expressions)
-    ctx = make_ctx(host)
-    assert [
-        command async for command in nftables.rule(ctx, "input", "filter", text)
-    ] == []
-    assert not ctx.changed
+    # On a seam host, firewall_reads_denied forces the unprivileged read to
+    # report _DENIED and the privileged re-read serves the seam copy.
+    simulated.firewall_reads_denied = True
+    elevated = await NftablesSets.process(simulated)
+    assert elevated[("inet", "filter", "trusted")]["name"] == "trusted"
 
 
 @pytest.mark.parametrize(
-    ("expressions", "text"),
+    ("command", "message"),
     [
         (
-            [{"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": "invalid"}}],
-            "ct state established accept",
+            NftablesChainCommand(table="filter", name="input", action="policy"),
+            "policy command requires a definition",
         ),
         (
-            [{"limit": {"rate": 5, "burst": 20, "per": "second"}}, {"accept": None}],
-            "limit rate 5/second accept",
+            NftablesChainCommand(table="filter", name="input", action="bogus"),
+            "unsupported chain action 'bogus'",
         ),
         (
-            [{"limit": {"rate": 5, "burst": 5, "per": "second"}}, {"accept": None}],
-            "limit rate 5/second burst 10 packets accept",
+            NftablesChainCommand(
+                table="filter", name="input", definition=" {\n  policy accept;\n}"
+            ),
+            "nftables transaction commands must be single-line strings",
         ),
         (
-            [
-                {
-                    "limit": {
-                        "rate": 5,
-                        "burst": 20,
-                        "per": "second",
-                        "inv": True,
-                    }
-                },
-                {"accept": None},
-            ],
-            "limit rate over 5/second accept",
+            NftablesSetCommand(table="filter", name="s", action="bogus"),
+            "unsupported set action 'bogus'",
         ),
         (
-            [{"log": {"prefix": "other: "}}, {"drop": None}],
-            'log prefix "reemote-drop: " drop',
+            NftablesElementsCommand(table="filter", name="s"),
+            "elements command requires additions or deletions",
         ),
         (
-            [{"log": {"prefix": "x: ", "level": "debug"}}, {"drop": None}],
-            'log prefix "x: " drop',
+            NftablesRuleCommand(table="filter", chain="input", action="delete"),
+            "deleting a rule requires its handle",
+        ),
+        (
+            NftablesRuleCommand(
+                table="filter", chain="input", action="replace", rule="accept"
+            ),
+            "replacing a rule requires at least one handle",
+        ),
+        (
+            NftablesRuleCommand(table="filter", chain="input", action="bogus"),
+            "unsupported rule action 'bogus'",
+        ),
+        (
+            NftablesRulesetCommand(),
+            "exactly one of ruleset or src is required",
+        ),
+        (
+            NftablesRulesetCommand(ruleset="table inet {}", src="/tmp/r.nft"),
+            "exactly one of ruleset or src is required",
         ),
     ],
 )
-async def test_a_different_live_shape_still_changes(expressions, text):
-    """The round-trip leniency must not swallow a real difference."""
-    host = live_host(expressions)
+def test_descriptor_lazy_shell_value_errors(command, message):
+    """Raised inside ``.shell()`` during ``parse_commands``, outside op ``try``."""
+    with pytest.raises(ValueError, match=message):
+        command.shell()
+
+
+@pytest.mark.parametrize(
+    ("args", "kwargs"),
+    [
+        (("table", "filter"), {"present": False}),
+        (("chain", "input", "filter"), {"present": False}),
+        (("set", "trusted", "filter"), {"present": False}),
+        (("set_elements", "trusted", "filter", []), {}),
+        (("rule", "input", "filter", "accept"), {"present": False}),
+        (("ruleset",), {"ruleset": "table inet filter {}"}),
+    ],
+)
+async def test_ops_absorb_extra_kwargs(args, kwargs):
+    op_name = args[0]
+    op_func = getattr(nftables, op_name)
+    host = SimulatedHost(name="h")
     ctx = make_ctx(host)
     commands = [
-        command async for command in nftables.rule(ctx, "input", "filter", text)
-    ]
-    assert len(commands) == 1 and ctx.changed
-
-
-async def test_ownership_comment_matches_a_live_membership_rule():
-    """The comment and the operator fix have to hold together."""
-    host = live_host(
-        [
-            {"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": "established"}},
-            {"accept": None},
-        ],
-        comment="reemote:baseline",
-    )
-    ctx = make_ctx(host)
-    assert [
         command
-        async for command in nftables.rule(
-            ctx,
-            "input",
-            "filter",
-            "ct state established accept",
-            comment="reemote:baseline",
-        )
-    ] == []
-    assert not ctx.changed
+        async for command in op_func(ctx, *args[1:], future_flag=True, **kwargs)
+    ]
+    assert ctx.changed == (op_name == "ruleset")
+    assert len(commands) == (2 if op_name == "ruleset" else 0)

@@ -1,0 +1,16 @@
+kwargs:
+  instance_name: app01
+  image: images:debian/13
+  profiles:
+  - default
+  - web
+  config:
+  - - limits.cpu
+    - '2'
+  vm: true
+  running: false
+facts:
+  incus.IncusInstances doas=False, project=None, su=False, sudo=False: {}
+commands:
+- incus init images:debian/13 app01 --vm --profile default --profile web --config limits.cpu=2
+reason: incus instance app01 will be created stopped

@@ -1,0 +1,4 @@
+command: docker buildx version
+exit_status: 1
+output: []
+fact: false
