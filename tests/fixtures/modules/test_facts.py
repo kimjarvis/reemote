@@ -80,11 +80,20 @@ def _check_manifest_matches_disk(
         )
     found = _discover_fixture_dirs(modules_folder)
     expected = set(fact_manifest) | set(operation_manifest)
-    if set(found) != expected:
+    # Disabled entries emit skip-only cases and need no fixture folder on disk.
+    required = {
+        name
+        for manifest in (fact_manifest, operation_manifest)
+        for name, entry in manifest.items()
+        if entry["status"] != "disabled"
+    }
+    missing = required - set(found)
+    unclassified = set(found) - expected
+    if missing or unclassified:
         raise RuntimeError(
             "manifest/fixtures mismatch: "
-            f"missing_on_disk={sorted(expected - set(found))}, "
-            f"unclassified_on_disk={sorted(set(found) - expected)}"
+            f"missing_on_disk={sorted(missing)}, "
+            f"unclassified_on_disk={sorted(unclassified)}"
         )
     return found
 

@@ -62,8 +62,9 @@ asyncio_mode = "auto"
 # Linked git worktrees (wt-*/) live inside this directory and would otherwise
 # be collected, colliding with tests/ on module names and aborting collection.
 testpaths = ["tests"]
-# "tests/fixtures" is excluded during incremental fixture bring-up; run those
-# loaders by explicit path. Remove it once the enabled fixture suite is green.
+# "tests/fixtures" is excluded from bare pytest runs (pinned by
+# tests/core/test_live_adapters_offline.py); run the fixture loaders by explicit
+# path, as CI does, so live scenarios are never armed implicitly.
 norecursedirs = ["wt-*", ".venv", "site", "dist", "tests/fixtures"]
 # Keep pytest from treating the fixture TestGenerator metaclass as a test class.
 python_classes = "Test* !TestGenerator"

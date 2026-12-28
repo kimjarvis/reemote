@@ -37,5 +37,13 @@ jobs:
       - name: Pytest
         run: uv run pytest -q
 
+      - name: Module fixtures
+        run: uv run pytest tests/fixtures/modules -q
+
+      - name: Live fixture validation and unarmed suite
+        run: |
+          uv run python -m reemote_testing.live validate
+          uv run pytest tests/fixtures/live -q
+
       - name: Strict zensical build
         run: uv run zensical build --strict
