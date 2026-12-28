@@ -1,0 +1,12 @@
+args:
+- /web(/.*)?
+kwargs:
+  se_type: httpd_sys_content_t
+  present: true
+facts:
+  selinux.FileContextMapping:
+    target=/web(/.*)?:
+      type: some_other_t
+commands:
+- semanage fcontext -m -t httpd_sys_content_t '/web(/.*)?'
+reason: mapping for '/web(/.*)?' will change type to 'httpd_sys_content_t'

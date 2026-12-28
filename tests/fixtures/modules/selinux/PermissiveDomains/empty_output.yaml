@@ -1,0 +1,3 @@
+command: semanage permissive -l
+output: []
+fact: []

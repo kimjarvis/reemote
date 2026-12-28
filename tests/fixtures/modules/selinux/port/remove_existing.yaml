@@ -1,14 +1,15 @@
 args:
-  - tcp
-  - 22
-  - ssh_port_t
+- tcp
+- 22
+- ssh_port_t
 kwargs:
   present: false
 facts:
   selinux.SEPorts:
     tcp:
       22: ssh_port_t
-  server.Which:
+  selinux._Which:
     command=sepolicy: null
 commands:
-  - semanage port -d -p tcp 22
+- semanage port -d -p tcp 22
+reason: setype for 'tcp/22' set, will remove

@@ -1,0 +1,8 @@
+command: semanage login -ln
+output:
+- deploy               staff_u              s0
+fact:
+  deploy:
+    seuser: staff_u
+    mls_range: s0
+    service: '*'

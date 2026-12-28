@@ -1,0 +1,7 @@
+command: grubby --info=ALL
+output:
+- args="ro"
+- index=0
+- kernel="/boot/vmlinuz-0"
+- args="ro"
+fact: null

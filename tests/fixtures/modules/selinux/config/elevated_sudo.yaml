@@ -1,0 +1,17 @@
+args: []
+kwargs:
+  SELINUX: enforcing
+  SELINUXTYPE: targeted
+  _sudo: true
+facts:
+  selinux.SelinuxConfigFile:
+    path=/etc/selinux/config: null
+commands:
+- command_type: SelinuxConfigUploadCommand
+  content: |
+    SELINUX=enforcing
+    SELINUXTYPE=targeted
+  dest: /tmp/reemote-selinux-config-efc9e480a54d0173/config
+- sudo sh -c 'mkdir -p /etc/selinux && cp /tmp/reemote-selinux-config-efc9e480a54d0173/config /etc/selinux/config && chmod 0644 /etc/selinux/config && rm -rf /tmp/reemote-selinux-config-efc9e480a54d0173'
+reason: SELINUX=enforcing, SELINUXTYPE=targeted will be set in /etc/selinux/config
+elevated: true

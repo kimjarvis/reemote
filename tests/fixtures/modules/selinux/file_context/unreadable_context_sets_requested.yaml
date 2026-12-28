@@ -1,0 +1,11 @@
+args:
+- /new
+kwargs:
+  se_type: var_t
+  se_level: s0
+facts:
+  selinux.FileContext:
+    path=/new: null
+commands:
+- chcon -t var_t -l s0 /new
+reason: 'file_context: ''/new'' will get level, type'

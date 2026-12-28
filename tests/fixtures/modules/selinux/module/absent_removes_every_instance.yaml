@@ -1,0 +1,22 @@
+args:
+- myhttpd
+kwargs:
+  state: absent
+facts:
+  selinux.Modules:
+  - name: myhttpd
+    priority: 400
+    format: pp
+    enabled: false
+  - name: myhttpd
+    priority: 200
+    format: pp
+    enabled: true
+  - name: base
+    priority: 400
+    format: pp
+    enabled: true
+commands:
+- semodule -X 200 -r myhttpd
+- semodule -X 400 -r myhttpd
+reason: module 'myhttpd' present, will remove

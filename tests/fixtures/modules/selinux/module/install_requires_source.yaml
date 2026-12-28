@@ -1,0 +1,8 @@
+args:
+- myhttpd
+kwargs: {}
+facts:
+  selinux.Modules: []
+exception:
+  name: ValueError
+  message: source must be given to install module 'myhttpd'

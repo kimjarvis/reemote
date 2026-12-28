@@ -1,0 +1,5 @@
+args: []
+kwargs: {}
+exception:
+  name: ValueError
+  message: at least one of SELINUX and SELINUXTYPE must be given

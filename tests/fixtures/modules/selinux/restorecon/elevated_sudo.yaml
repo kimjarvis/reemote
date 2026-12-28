@@ -1,0 +1,8 @@
+args:
+- /web
+kwargs:
+  _sudo: true
+commands:
+- sudo restorecon -R /web
+reason: restorecon will relabel '/web'
+elevated: true

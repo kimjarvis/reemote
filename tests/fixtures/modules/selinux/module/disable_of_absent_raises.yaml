@@ -1,0 +1,9 @@
+args:
+- myhttpd
+kwargs:
+  state: disabled
+facts:
+  selinux.Modules: []
+exception:
+  name: ValueError
+  message: module 'myhttpd' is not installed; cannot set it disabled

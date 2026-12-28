@@ -1,0 +1,10 @@
+args:
+- my user
+kwargs:
+  seuser: staff_u; whoami
+  mls_range: s0 s0
+facts:
+  selinux.SELogin: {}
+commands:
+- semanage login -a -s 'staff_u; whoami' -r 's0 s0' 'my user'
+reason: login 'my user' unmapped, will map to 'staff_u; whoami'

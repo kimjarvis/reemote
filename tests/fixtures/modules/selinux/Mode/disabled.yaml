@@ -1,0 +1,7 @@
+command: sestatus
+output:
+- 'SELinux status:                 disabled'
+fact:
+  mode: disabled
+  config_mode: ''
+  policy: ''

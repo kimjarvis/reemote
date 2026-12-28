@@ -1,0 +1,4 @@
+arg: /etc/etc/etc/etc/etc/etc
+command: set -o pipefail && semanage fcontext -n -l | (grep '^/etc/etc/etc/etc/etc/etc' || true)
+output: []
+fact: null

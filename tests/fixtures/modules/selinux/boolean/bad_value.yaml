@@ -1,0 +1,8 @@
+args:
+- some_boolean
+- really-off
+kwargs:
+  persistent: true
+exception:
+  name: ValueError
+  message: Invalid value 'really-off' for boolean operation

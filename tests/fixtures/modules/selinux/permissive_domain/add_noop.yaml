@@ -1,0 +1,8 @@
+args:
+- cupsd_t
+kwargs: {}
+facts:
+  selinux.PermissiveDomains:
+  - cupsd_t
+commands: []
+reason: domain 'cupsd_t' is already permissive

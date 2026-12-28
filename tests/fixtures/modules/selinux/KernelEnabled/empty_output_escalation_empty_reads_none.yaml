@@ -1,0 +1,6 @@
+command: grubby --info=ALL
+output: []
+shell_results:
+  sudo sh -c 'grubby --info=ALL':
+    stdout: ''
+fact: null

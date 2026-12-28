@@ -1,12 +1,13 @@
 args:
-  - "tcp; rm -rf /"
-  - 80
-  - "http_port_t; whoami"
+- tcp; rm -rf /
+- 80
+- http_port_t; whoami
 kwargs:
   present: true
 facts:
   selinux.SEPorts: {}
-  server.Which:
+  selinux._Which:
     command=sepolicy: null
 commands:
-  - semanage port -a -t 'http_port_t; whoami' -p 'tcp; rm -rf /' 80
+- semanage port -a -t 'http_port_t; whoami' -p 'tcp; rm -rf /' 80
+reason: setype for 'tcp; rm -rf //80' unset, will add

@@ -1,0 +1,11 @@
+args:
+- /web dir(/.*)?
+kwargs:
+  se_type: httpd_sys_content_t
+  present: true
+facts:
+  selinux.FileContextMapping:
+    target=/web dir(/.*)?: null
+commands:
+- semanage fcontext -a -t httpd_sys_content_t '/web dir(/.*)?'
+reason: mapping for '/web dir(/.*)?' absent, will add

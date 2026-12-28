@@ -1,0 +1,9 @@
+args: []
+kwargs:
+  _sudo: true
+facts:
+  selinux._AutorelabelPending: false
+commands:
+- sudo touch /.autorelabel
+reason: will create /.autorelabel to relabel at next boot
+elevated: true

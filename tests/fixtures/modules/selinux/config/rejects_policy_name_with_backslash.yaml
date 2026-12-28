@@ -1,0 +1,6 @@
+args: []
+kwargs:
+  SELINUXTYPE: back\slash
+exception:
+  name: ValueError
+  message: 'not a policy type name: ''back\\slash'''

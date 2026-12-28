@@ -1,0 +1,15 @@
+args: []
+kwargs:
+  SELINUX: enforcing
+facts:
+  selinux.SelinuxConfigFile:
+    path=/etc/selinux/config: |
+      # SELINUX=disabled
+      SELINUX=enforcing
+commands:
+- command_type: SelinuxConfigUploadCommand
+  content: |
+    SELINUX=enforcing
+  dest: /tmp/reemote-selinux-config-efc9e480a54d0173/config
+- sh -c 'mkdir -p /etc/selinux && cp /tmp/reemote-selinux-config-efc9e480a54d0173/config /etc/selinux/config && chmod 0644 /etc/selinux/config && rm -rf /tmp/reemote-selinux-config-efc9e480a54d0173'
+reason: SELINUX=enforcing will be set in /etc/selinux/config

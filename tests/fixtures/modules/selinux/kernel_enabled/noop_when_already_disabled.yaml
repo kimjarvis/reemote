@@ -1,0 +1,7 @@
+args: []
+kwargs:
+  enabled: false
+facts:
+  selinux.KernelEnabled: false
+commands: []
+reason: SELinux is already disabled in every kernel boot entry

@@ -1,0 +1,13 @@
+args:
+- /srv/export
+kwargs:
+  se_user: system_u
+  se_role: object_r
+  se_type: public_content_rw_t
+  se_level: s0:c0
+facts:
+  selinux.FileContext:
+    path=/srv/export: null
+commands:
+- chcon -u system_u -r object_r -t public_content_rw_t -l s0:c0 /srv/export
+reason: 'file_context: ''/srv/export'' will get level, role, type, user'

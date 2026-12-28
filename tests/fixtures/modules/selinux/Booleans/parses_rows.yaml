@@ -1,0 +1,11 @@
+command: getsebool -a
+output:
+- abrt_anon_write --> off
+- httpd_can_network_connect --> on
+- selinuxuser_ping --> on
+- virt_use_nfs --> off
+fact:
+  abrt_anon_write: false
+  httpd_can_network_connect: true
+  selinuxuser_ping: true
+  virt_use_nfs: false

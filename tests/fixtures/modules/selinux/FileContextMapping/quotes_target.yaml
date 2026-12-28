@@ -1,0 +1,4 @@
+arg: /etc/my dir(/.*)?
+command: set -o pipefail && semanage fcontext -n -l | (grep '^/etc/my dir(/.*)?' || true)
+output: []
+fact: null

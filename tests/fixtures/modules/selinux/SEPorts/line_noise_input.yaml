@@ -1,0 +1,4 @@
+command: semanage port -ln
+output:
+- '!$%(*&Q#(*&%_)*Q%#(*Q)%@#(*&Q)@(*$)Q(*@$)(*)(Q@*$()*Q@$)'
+fact: {}

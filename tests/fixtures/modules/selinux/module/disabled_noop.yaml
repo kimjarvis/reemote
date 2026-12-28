@@ -1,0 +1,12 @@
+args:
+- myhttpd
+kwargs:
+  state: disabled
+facts:
+  selinux.Modules:
+  - name: myhttpd
+    priority: 400
+    format: pp
+    enabled: false
+commands: []
+reason: module 'myhttpd' already disabled

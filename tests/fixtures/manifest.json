@@ -778,25 +778,57 @@
       "status": "enabled",
       "note": "Reemote-native fact (no upstream leaf): pg_tablespace query parsed to list of {oid, name, owner, location}, empty output."
     },
+    "selinux.Booleans": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): parses 'getsebool -a' rows into {name: bool}; malformed lines and empty output covered."
+    },
     "selinux.FileContext": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: 'stat -c %C <path> || exit 0' parsed into user/role/type/level, None for missing or unlabeled paths, shell-quoted paths."
     },
     "selinux.FileContextMapping": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: 'semanage fcontext -n -l' prefix grep parsed to user/role/type/level; None on no/ambiguous/non-context rows, shell-quoted target."
+    },
+    "selinux.KernelEnabled": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): parses 'grubby --info=ALL' args per kernel entry into bool tri-state (None mixed/incomplete), empty-output sudo escalation."
+    },
+    "selinux.Mode": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): parses 'sestatus' into {mode, config_mode, policy}, lowercases modes, keeps policy verbatim, disabled/empty shapes."
+    },
+    "selinux.Modules": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): parses 'semodule -lfull' into list of {name, priority, format, enabled}, skipping non-numeric rows."
+    },
+    "selinux.PermissiveDomains": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): parses 'semanage permissive -l' sections into deduped ordered domain list, skipping headers/blank lines."
     },
     "selinux.SEBoolean": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: 'getsebool <name>' arrow suffix value, shell-quoted name; malformed output reads empty string."
+    },
+    "selinux.SELogin": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): parses 'semanage login -ln' into {login: {seuser, mls_range, service}} with absent service defaulting to '*'."
     },
     "selinux.SEPort": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: '(sepolicy network -p <port> 2>/dev/null || true) | grep <protocol>' picks specific setype, empty on missing/generic-only; quoted protocol."
     },
     "selinux.SEPorts": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: parses 'semanage port -ln' into {protocol: {port: type}} with range expansion/unreserved filtering, protocol/se_type filters as arg dicts."
+    },
+    "selinux.SEUser": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): parses 'semanage user -ln' into {name: {prefix, mls_level, mls_range, roles}}, skipping short rows."
+    },
+    "selinux.SelinuxConfigFile": {
+      "status": "enabled",
+      "note": "Reemote-native raw-content fact (str | None): cat behind #reemote-selinuxconfig marker for /etc/selinux/config; present-empty reads ''."
     },
     "server.Arch": {
       "status": "enabled"
@@ -1790,21 +1822,53 @@
       "status": "enabled",
       "note": "Reemote-native operation (no upstream leaf): PostgresqlTablespaces-gated CREATE/ALTER OWNER/DROP TABLESPACE with location/owner drift OperationError, requires-location ValueError and custom connection."
     },
+    "selinux.autorelabel": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): _AutorelabelPending-gated touch /.autorelabel boot flag no-op/write/sudo cases."
+    },
     "selinux.boolean": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: SEBoolean-gated setsebool with -P persistence, shell-quoted names, validation ValueError, noop/change reasons and sudo/su/doas elevation."
+    },
+    "selinux.config": {
+      "status": "enabled",
+      "note": "Reemote-native spool-and-install operation (no upstream leaf): SelinuxConfigFile-backed SELINUX/SELINUXTYPE transform with spool upload+install commands, validation, noop fixpoint and sudo elevation."
     },
     "selinux.file_context": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: FileContext-gated chcon flags (-u/-r/-t/-l) with quoted values/path, missing/context noop and validation ValueError."
     },
     "selinux.file_context_mapping": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: FileContextMapping-gated semanage fcontext -a/-m/-d with quoted target, None-fact add/remove branches, noop and validation ValueError."
+    },
+    "selinux.kernel_enabled": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): KernelEnabled-gated grubby --update-kernel=ALL enable/disable with tri-state reasons, TypeError validation and sudo elevation."
+    },
+    "selinux.login": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): SELogin-gated semanage login -a/-m/-d mapping with range/seuser drift, service ignored, quoted values, validation ValueError."
+    },
+    "selinux.mode": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): Mode-gated setenforce 1/0 runtime switch with default enforcing, noop, disabled-subsystem ValueError and sudo elevation."
+    },
+    "selinux.module": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): Modules-gated semodule -X install/remove and -e/-d enable/disable with multi-instance priority ordering, validation ValueErrors."
+    },
+    "selinux.permissive_domain": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PermissiveDomains-gated semanage permissive -a/-d with quoted domain and noop reasons."
     },
     "selinux.port": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: _Which/SEPort/SEPorts-gated semanage port -a/-m/-d direct and indirect lookups, quoted operands, noop branches and validation ValueError."
+    },
+    "selinux.restorecon": {
+      "status": "enabled",
+      "note": "Reemote-native stateless operation (no upstream leaf): restorecon with recurse/force flags, quoted path and sudo elevation."
     },
     "server.etc_hosts": {
       "status": "enabled"

@@ -1,0 +1,8 @@
+args: []
+kwargs:
+  SELINUXTYPE: |-
+    new
+    line
+exception:
+  name: ValueError
+  message: 'not a policy type name: ''new\nline'''

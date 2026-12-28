@@ -1,0 +1,8 @@
+args:
+- myhttpd
+kwargs:
+  state: absent
+facts:
+  selinux.Modules: []
+commands: []
+reason: module 'myhttpd' already absent

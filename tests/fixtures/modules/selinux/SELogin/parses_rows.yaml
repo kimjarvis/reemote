@@ -1,0 +1,13 @@
+command: semanage login -ln
+output:
+- __default__          unconfined_u         s0-s0:c0.c1023       *
+- deploy               staff_u              s0                   *
+fact:
+  __default__:
+    seuser: unconfined_u
+    mls_range: s0-s0:c0.c1023
+    service: '*'
+  deploy:
+    seuser: staff_u
+    mls_range: s0
+    service: '*'

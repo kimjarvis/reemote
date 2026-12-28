@@ -1,0 +1,9 @@
+arg:
+  protocol: tcp
+  se_type: dns_port_t
+command: semanage port -ln
+output:
+- http_port_t                    tcp      80,443
+- dns_port_t                     udp      53
+- http_port_t                    udp      8080
+fact: {}

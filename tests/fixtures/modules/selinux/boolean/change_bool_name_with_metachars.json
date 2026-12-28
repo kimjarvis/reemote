@@ -1,6 +1,0 @@
-{
-    "args": ["httpd`id`", "on"],
-    "kwargs": {"persistent": true},
-    "facts": {"selinux.SEBoolean": {"boolean=httpd`id`": "off"}},
-    "commands": ["setsebool -P 'httpd`id`' on"]
-}

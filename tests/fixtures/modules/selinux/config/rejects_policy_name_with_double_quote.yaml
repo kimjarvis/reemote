@@ -1,0 +1,6 @@
+args: []
+kwargs:
+  SELINUXTYPE: quo"ted
+exception:
+  name: ValueError
+  message: 'not a policy type name: ''quo"ted'''

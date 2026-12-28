@@ -1,0 +1,11 @@
+args:
+- enforcing
+kwargs: {}
+facts:
+  selinux.Mode:
+    mode: disabled
+    config_mode: ''
+    policy: ''
+exception:
+  name: ValueError
+  message: SELinux is disabled; setenforce cannot enable it -- set SELINUX=enforcing (or permissive) with selinux.config, request selinux.autorelabel and reboot first

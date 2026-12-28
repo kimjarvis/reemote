@@ -1,0 +1,6 @@
+command: sestatus
+output: []
+fact:
+  mode: ''
+  config_mode: ''
+  policy: ''

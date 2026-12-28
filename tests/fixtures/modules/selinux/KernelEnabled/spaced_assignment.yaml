@@ -1,0 +1,6 @@
+command: grubby --info=ALL
+output:
+- index=0
+- kernel="/boot/vmlinuz-0"
+- args = "ro selinux=0"
+fact: null

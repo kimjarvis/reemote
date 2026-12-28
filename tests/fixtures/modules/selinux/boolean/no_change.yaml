@@ -1,0 +1,10 @@
+args:
+- some_boolean
+- 'on'
+kwargs:
+  persistent: true
+facts:
+  selinux.SEBoolean:
+    boolean=some_boolean: 'on'
+commands: []
+reason: boolean 'some_boolean' already had the value 'on'

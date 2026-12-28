@@ -1,0 +1,13 @@
+args:
+- deploy
+kwargs:
+  present: false
+facts:
+  selinux.SELogin:
+    deploy:
+      seuser: staff_u
+      mls_range: s0
+      service: '*'
+commands:
+- semanage login -d deploy
+reason: login 'deploy' mapped, will remove

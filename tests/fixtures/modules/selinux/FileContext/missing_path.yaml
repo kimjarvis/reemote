@@ -1,0 +1,4 @@
+arg: /nope
+command: stat -c %C /nope || exit 0
+output: []
+fact: null

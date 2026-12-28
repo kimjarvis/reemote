@@ -1,0 +1,5 @@
+arg: /etc/systemd/system
+command: set -o pipefail && semanage fcontext -n -l | (grep '^/etc/systemd/system' || true)
+output:
+- /etc/systemd/system = /usr/lib/systemd/system
+fact: null

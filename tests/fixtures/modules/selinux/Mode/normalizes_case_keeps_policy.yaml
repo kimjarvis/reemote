@@ -1,0 +1,10 @@
+command: sestatus
+output:
+- 'SELinux status:                 enabled'
+- 'Loaded policy name:             MLS'
+- 'Current mode:                   Permissive'
+- 'Mode from config file:          Enforcing'
+fact:
+  mode: permissive
+  config_mode: enforcing
+  policy: MLS

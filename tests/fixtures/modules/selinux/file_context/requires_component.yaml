@@ -1,0 +1,6 @@
+args:
+- /etc
+kwargs: {}
+exception:
+  name: ValueError
+  message: file_context requires at least one of se_type, se_user, se_role or se_level

@@ -1,0 +1,7 @@
+args: []
+kwargs: {}
+facts:
+  selinux._AutorelabelPending: false
+commands:
+- touch /.autorelabel
+reason: will create /.autorelabel to relabel at next boot

@@ -1,0 +1,10 @@
+args: []
+kwargs: {}
+facts:
+  selinux.Mode:
+    mode: permissive
+    config_mode: enforcing
+    policy: targeted
+commands:
+- setenforce 1
+reason: SELinux is permissive, will switch to enforcing

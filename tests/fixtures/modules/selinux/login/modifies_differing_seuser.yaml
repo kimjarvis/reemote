@@ -1,0 +1,13 @@
+args:
+- deploy
+kwargs:
+  seuser: staff_u
+facts:
+  selinux.SELogin:
+    deploy:
+      seuser: unconfined_u
+      mls_range: s0
+      service: '*'
+commands:
+- semanage login -m -s staff_u -r s0 deploy
+reason: login 'deploy' will map to 'staff_u' with range 's0'

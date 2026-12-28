@@ -1,0 +1,6 @@
+args:
+- /web
+kwargs: {}
+commands:
+- restorecon -R /web
+reason: restorecon will relabel '/web'

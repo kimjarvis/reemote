@@ -1,0 +1,12 @@
+args:
+- deploy
+kwargs:
+  seuser: staff_u
+facts:
+  selinux.SELogin:
+    deploy:
+      seuser: staff_u
+      mls_range: s0
+      service: sshd
+commands: []
+reason: login 'deploy' already maps to 'staff_u' with range 's0'

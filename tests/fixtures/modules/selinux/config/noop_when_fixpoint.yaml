@@ -1,0 +1,11 @@
+args: []
+kwargs:
+  SELINUX: enforcing
+  SELINUXTYPE: targeted
+facts:
+  selinux.SelinuxConfigFile:
+    path=/etc/selinux/config: |
+      SELINUX=enforcing
+      SELINUXTYPE=targeted
+commands: []
+reason: /etc/selinux/config already sets SELINUX=enforcing, SELINUXTYPE=targeted

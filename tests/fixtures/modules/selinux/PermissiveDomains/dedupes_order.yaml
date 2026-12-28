@@ -1,0 +1,8 @@
+command: semanage permissive -l
+output:
+- a_t
+- b_t
+- a_t
+fact:
+- a_t
+- b_t

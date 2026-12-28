@@ -1,0 +1,6 @@
+args: []
+kwargs:
+  SELINUXTYPE: sin'gle
+exception:
+  name: ValueError
+  message: 'not a policy type name: "sin''gle"'

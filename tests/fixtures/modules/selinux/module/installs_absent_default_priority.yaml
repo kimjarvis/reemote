@@ -1,0 +1,9 @@
+args:
+- myhttpd
+kwargs:
+  source: /root/myhttpd.pp
+facts:
+  selinux.Modules: []
+commands:
+- semodule -X 400 -i /root/myhttpd.pp
+reason: module 'myhttpd' absent, will install

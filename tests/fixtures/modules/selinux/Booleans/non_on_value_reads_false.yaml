@@ -1,0 +1,5 @@
+command: getsebool -a
+output:
+- weird --> maybe
+fact:
+  weird: false

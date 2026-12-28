@@ -1,0 +1,11 @@
+command: semanage permissive -l
+output:
+- Built-in Permissive Types
+- ''
+- Customized Permissive Types
+- ''
+- cupsd_t
+- my_daemon_t
+fact:
+- cupsd_t
+- my_daemon_t

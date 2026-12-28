@@ -1,0 +1,12 @@
+command: grubby --info=ALL
+output: []
+shell_results:
+  sudo sh -c 'grubby --info=ALL':
+    stdout: |-
+      index=0
+      kernel="/boot/vmlinuz-1"
+      args="ro root=/dev/vda1 selinux=1"
+      index=1
+      kernel="/boot/vmlinuz-2"
+      args="ro root=/dev/vda1 quiet"
+fact: true

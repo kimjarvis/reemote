@@ -1,0 +1,17 @@
+args:
+- myhttpd
+kwargs:
+  state: enabled
+facts:
+  selinux.Modules:
+  - name: myhttpd
+    priority: 400
+    format: pp
+    enabled: false
+  - name: myhttpd
+    priority: 200
+    format: pp
+    enabled: true
+commands:
+- semodule -e myhttpd
+reason: module 'myhttpd' will be enabled

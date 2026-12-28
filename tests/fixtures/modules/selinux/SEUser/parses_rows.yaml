@@ -1,0 +1,26 @@
+command: semanage user -ln
+output:
+- guest_u              user       s0         s0                       guest_r
+- staff_u              staff      s0         s0-s0:c0.c1023           staff_r sysadm_r
+- unconfined_u         unconfined s0         s0-s0:c0.c1023           system_r unconfined_r
+fact:
+  guest_u:
+    prefix: user
+    mls_level: s0
+    mls_range: s0
+    roles:
+    - guest_r
+  staff_u:
+    prefix: staff
+    mls_level: s0
+    mls_range: s0-s0:c0.c1023
+    roles:
+    - staff_r
+    - sysadm_r
+  unconfined_u:
+    prefix: unconfined
+    mls_level: s0
+    mls_range: s0-s0:c0.c1023
+    roles:
+    - system_r
+    - unconfined_r

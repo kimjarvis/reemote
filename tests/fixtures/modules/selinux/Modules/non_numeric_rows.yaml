@@ -1,0 +1,6 @@
+command: semodule -lfull
+output:
+- ''
+- 'Modules:'
+- foo bar pp
+fact: []

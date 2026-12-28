@@ -1,0 +1,9 @@
+command: grubby --info=ALL
+output:
+- index=0
+- kernel="/boot/vmlinuz-1"
+- args="ro root=/dev/vda1"
+- index=1
+- kernel="/boot/vmlinuz-2"
+- args="ro root=/dev/vda1 selinux=0"
+fact: null

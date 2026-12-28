@@ -1,0 +1,6 @@
+arg:
+- t c p
+- 22
+command: (sepolicy network -p 22 2>/dev/null || true) | grep 't c p'
+output: []
+fact: ''

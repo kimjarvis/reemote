@@ -1,0 +1,6 @@
+args: []
+kwargs:
+  SELINUXTYPE: two words
+exception:
+  name: ValueError
+  message: 'not a policy type name: ''two words'''

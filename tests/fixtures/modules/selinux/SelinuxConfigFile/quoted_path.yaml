@@ -1,0 +1,7 @@
+arg: /etc/my config
+command: test -e '/etc/my config' && { printf '#reemote-selinuxconfig\n'; cat -- '/etc/my config'; }
+output: |
+  #reemote-selinuxconfig
+  SELINUX=disabled
+fact: |
+  SELINUX=disabled

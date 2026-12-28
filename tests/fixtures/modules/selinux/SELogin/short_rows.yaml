@@ -1,0 +1,6 @@
+command: semanage login -ln
+output:
+- ''
+- '  '
+- deploy staff_u
+fact: {}

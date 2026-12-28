@@ -1,0 +1,21 @@
+args: []
+kwargs:
+  SELINUX: permissive
+facts:
+  selinux.SelinuxConfigFile:
+    path=/etc/selinux/config: |
+      # This file controls the state of SELinux on the system.
+      # SELINUX= can take one of these three values:
+      SELINUX=enforcing
+      # SELINUXTYPE= can take one of these three values:
+      SELINUXTYPE=targeted
+commands:
+- command_type: SelinuxConfigUploadCommand
+  content: |
+    # This file controls the state of SELinux on the system.
+    # SELINUXTYPE= can take one of these three values:
+    SELINUXTYPE=targeted
+    SELINUX=permissive
+  dest: /tmp/reemote-selinux-config-efc9e480a54d0173/config
+- sh -c 'mkdir -p /etc/selinux && cp /tmp/reemote-selinux-config-efc9e480a54d0173/config /etc/selinux/config && chmod 0644 /etc/selinux/config && rm -rf /tmp/reemote-selinux-config-efc9e480a54d0173'
+reason: SELINUX=permissive will be set in /etc/selinux/config

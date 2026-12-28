@@ -1,0 +1,4 @@
+command: grubby --info=ALL
+output:
+- not a grubby args line
+fact: null

@@ -1,0 +1,6 @@
+args: []
+kwargs:
+  SELINUXTYPE: has#hash
+exception:
+  name: ValueError
+  message: 'not a policy type name: ''has#hash'''

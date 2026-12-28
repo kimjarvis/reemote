@@ -1,0 +1,6 @@
+arg: /etc/zebra(/.*)?
+command: set -o pipefail && semanage fcontext -n -l | (grep '^/etc/zebra(/.*)?' || true)
+output:
+- /etc/zebra(/.*)?                                   all files          system_u:object_r:zebra_conf_t:s0
+- /etc/zebra/conf(/.*)?                                   all files          system_u:object_r:zebra_conf_t:s0
+fact: null

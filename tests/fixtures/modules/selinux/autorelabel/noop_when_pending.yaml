@@ -1,0 +1,6 @@
+args: []
+kwargs: {}
+facts:
+  selinux._AutorelabelPending: true
+commands: []
+reason: a full relabel is already pending (/.autorelabel exists)

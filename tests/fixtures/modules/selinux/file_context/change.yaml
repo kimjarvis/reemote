@@ -1,0 +1,11 @@
+args:
+- /etc
+- var_t
+kwargs: {}
+facts:
+  selinux.FileContext:
+    path=/etc:
+      type: etc_t
+commands:
+- chcon -t var_t /etc
+reason: 'file_context: ''/etc'' will get type'

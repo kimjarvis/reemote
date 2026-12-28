@@ -1,0 +1,4 @@
+command: grubby --info=ALL
+output:
+- args="unterminated
+fact: null

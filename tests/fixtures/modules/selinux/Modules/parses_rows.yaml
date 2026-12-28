@@ -1,0 +1,23 @@
+command: semodule -lfull
+output:
+- 400 base                          pp
+- 400 myhttpd                       pp disabled
+- 200 myhttpd                       pp
+- 100 zebra                         cil
+fact:
+- name: base
+  priority: 400
+  format: pp
+  enabled: true
+- name: myhttpd
+  priority: 400
+  format: pp
+  enabled: false
+- name: myhttpd
+  priority: 200
+  format: pp
+  enabled: true
+- name: zebra
+  priority: 100
+  format: cil
+  enabled: true

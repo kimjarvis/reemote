@@ -1,14 +1,14 @@
 args:
-  - tcp
-  - 22
-  - ssh_port_t
+- tcp
+- 22
+- ssh_port_t
 kwargs:
   present: true
 facts:
   selinux.SEPorts:
     tcp:
       22: ssh_port_t
-  server.Which:
+  selinux._Which:
     command=sepolicy: null
 commands: []
-noop_description: "setype for 'tcp/22' is already 'ssh_port_t'"
+reason: setype for 'tcp/22' is already 'ssh_port_t'

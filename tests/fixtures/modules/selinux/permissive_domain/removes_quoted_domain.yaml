@@ -1,0 +1,10 @@
+args:
+- my domain; reboot
+kwargs:
+  present: false
+facts:
+  selinux.PermissiveDomains:
+  - my domain; reboot
+commands:
+- semanage permissive -d 'my domain; reboot'
+reason: domain 'my domain; reboot' permissive, will enforce

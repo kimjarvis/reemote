@@ -1,0 +1,5 @@
+arg: httpd`id`
+command: getsebool 'httpd`id`'
+output:
+- httpd`id` --> on
+fact: 'on'

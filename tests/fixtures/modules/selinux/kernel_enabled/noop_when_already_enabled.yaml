@@ -1,0 +1,6 @@
+args: []
+kwargs: {}
+facts:
+  selinux.KernelEnabled: true
+commands: []
+reason: SELinux is already enabled in every kernel boot entry

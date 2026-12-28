@@ -1,0 +1,10 @@
+args: []
+kwargs:
+  SELINUX: enforcing
+facts:
+  selinux.SelinuxConfigFile:
+    path=/etc/selinux/config: |-
+      SELINUX=enforcing
+      SELINUXTYPE=mls
+commands: []
+reason: /etc/selinux/config already sets SELINUX=enforcing

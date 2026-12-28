@@ -1,0 +1,10 @@
+args:
+- /my file; reboot
+kwargs:
+  se_type: var_t; whoami
+facts:
+  selinux.FileContext:
+    path=/my file; reboot: null
+commands:
+- chcon -t 'var_t; whoami' '/my file; reboot'
+reason: 'file_context: ''/my file; reboot'' will get type'

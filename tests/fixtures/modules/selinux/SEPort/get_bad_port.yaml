@@ -1,0 +1,6 @@
+arg:
+- tcp
+- portname
+command: (sepolicy network -p portname 2>/dev/null || true) | grep tcp
+output: []
+fact: ''

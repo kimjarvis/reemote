@@ -1,0 +1,9 @@
+args:
+- /web(/.*)?
+kwargs:
+  present: false
+facts:
+  selinux.FileContextMapping:
+    target=/web(/.*)?: null
+commands: []
+reason: no existing mapping for '/web(/.*)?'

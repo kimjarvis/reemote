@@ -1,0 +1,13 @@
+args:
+- myhttpd
+kwargs:
+  source: /root/myhttpd.pp
+  priority: 500
+facts:
+  selinux.Modules:
+  - name: myhttpd
+    priority: 400
+    format: pp
+    enabled: true
+commands: []
+reason: module 'myhttpd' already present and enabled

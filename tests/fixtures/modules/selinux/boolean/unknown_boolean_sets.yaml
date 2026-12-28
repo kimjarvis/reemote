@@ -1,0 +1,10 @@
+args:
+- some_boolean
+- 'on'
+kwargs: {}
+facts:
+  selinux.SEBoolean:
+    boolean=some_boolean: ''
+commands:
+- setsebool some_boolean on
+reason: boolean 'some_boolean' will be set to 'on'

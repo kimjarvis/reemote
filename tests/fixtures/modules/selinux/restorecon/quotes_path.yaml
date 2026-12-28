@@ -1,0 +1,6 @@
+args:
+- /my file
+kwargs: {}
+commands:
+- restorecon -R '/my file'
+reason: restorecon will relabel '/my file'

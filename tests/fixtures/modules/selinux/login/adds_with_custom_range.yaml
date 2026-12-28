@@ -1,0 +1,10 @@
+args:
+- deploy
+kwargs:
+  seuser: staff_u
+  mls_range: s0-s0:c0.c1023
+facts:
+  selinux.SELogin: {}
+commands:
+- semanage login -a -s staff_u -r s0-s0:c0.c1023 deploy
+reason: login 'deploy' unmapped, will map to 'staff_u'

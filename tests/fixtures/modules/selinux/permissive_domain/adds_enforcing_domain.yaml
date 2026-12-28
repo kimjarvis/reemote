@@ -1,0 +1,8 @@
+args:
+- cupsd_t
+kwargs: {}
+facts:
+  selinux.PermissiveDomains: []
+commands:
+- semanage permissive -a cupsd_t
+reason: domain 'cupsd_t' enforcing, will make permissive

@@ -1,0 +1,5 @@
+arg: /etc/selinux/config
+command: test -e /etc/selinux/config && { printf '#reemote-selinuxconfig\n'; cat -- /etc/selinux/config; }
+output: |
+  #reemote-selinuxconfig
+fact: ''

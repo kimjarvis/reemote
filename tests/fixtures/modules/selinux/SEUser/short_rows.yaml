@@ -1,0 +1,5 @@
+command: semanage user -ln
+output:
+- ''
+- guest_u user s0 s0
+fact: {}

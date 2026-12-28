@@ -1,0 +1,6 @@
+args:
+- deploy
+kwargs: {}
+exception:
+  name: ValueError
+  message: seuser must have a valid value if present is set

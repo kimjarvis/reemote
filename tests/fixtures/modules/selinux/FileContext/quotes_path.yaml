@@ -1,0 +1,4 @@
+arg: /my file; reboot
+command: stat -c %C '/my file; reboot' || exit 0
+output: []
+fact: null

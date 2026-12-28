@@ -1,0 +1,13 @@
+args:
+- my httpd
+kwargs:
+  state: absent
+facts:
+  selinux.Modules:
+  - name: my httpd
+    priority: 400
+    format: pp
+    enabled: true
+commands:
+- semodule -X 400 -r 'my httpd'
+reason: module 'my httpd' present, will remove

@@ -1,0 +1,13 @@
+args:
+- permissive
+kwargs:
+  _sudo: true
+facts:
+  selinux.Mode:
+    mode: enforcing
+    config_mode: enforcing
+    policy: targeted
+commands:
+- sudo setenforce 0
+reason: SELinux is enforcing, will switch to permissive
+elevated: true

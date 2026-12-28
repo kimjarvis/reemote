@@ -1,0 +1,6 @@
+args: []
+kwargs:
+  SELINUX: bogus
+exception:
+  name: ValueError
+  message: 'not an SELinux boot mode: ''bogus'''

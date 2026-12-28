@@ -1,0 +1,7 @@
+args:
+- /web
+kwargs:
+  recurse: false
+commands:
+- restorecon /web
+reason: restorecon will relabel '/web'

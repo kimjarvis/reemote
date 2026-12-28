@@ -1,0 +1,7 @@
+args:
+- myhttpd
+kwargs:
+  state: loaded
+exception:
+  name: ValueError
+  message: Invalid state 'loaded' -- must be present, absent, enabled or disabled

@@ -1,0 +1,8 @@
+args: []
+kwargs:
+  enabled: false
+facts:
+  selinux.KernelEnabled: true
+commands:
+- grubby --update-kernel=ALL --args selinux=0
+reason: SELinux is enabled in every kernel boot entry, will make it disabled

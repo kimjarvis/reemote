@@ -1,0 +1,9 @@
+args:
+- httpd_t
+kwargs:
+  present: false
+facts:
+  selinux.PermissiveDomains:
+  - cupsd_t
+commands: []
+reason: domain 'httpd_t' is already enforcing

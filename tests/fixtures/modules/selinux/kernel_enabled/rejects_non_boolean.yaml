@@ -1,0 +1,6 @@
+args: []
+kwargs:
+  enabled: 'yes'
+exception:
+  name: TypeError
+  message: enabled must be a boolean
