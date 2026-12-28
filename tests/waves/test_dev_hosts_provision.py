@@ -23,7 +23,9 @@ PROVISION_ROLE = "dev_hosts.provision"
 NODE_NAME = "proxmox"
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-GUESTS = provision_module.load_guests("guests/development_guests.json")
+GUESTS = provision_module.load_guests(
+    str(REPO_ROOT / "guests" / "development_guests.json")
+)
 BRIDGE = provision_module.BRIDGE
 DISK_SIZE = provision_module.DISK_SIZE
 DROP_KEYS = provision_module.DROP_KEYS
@@ -47,7 +49,7 @@ def make_inventory(family: str = "Ubuntu", host: str = NODE_NAME) -> list[dict]:
 def provision_vars(
     inventory: list[dict],
     *,
-    guests_file: str = "guests/development_guests.json",
+    guests_file: str = str(REPO_ROOT / "guests" / "development_guests.json"),
     present: bool = True,
     reseed: bool = False,
     guests: tuple[str, ...] = (),
@@ -408,7 +410,7 @@ def test_inventory_role_variables_select_guests_reseed_and_teardown():
     inventory = make_inventory()
     inventory[0]["roles"] = {
         PROVISION_ROLE: {
-            "guests_file": "guests/development_guests.json",
+            "guests_file": str(REPO_ROOT / "guests" / "development_guests.json"),
             "present": False,
             "reseed": True,
             "guests": ["dev-alma10"],
@@ -425,7 +427,7 @@ def test_override_takes_precedence_over_inventory_role_variables():
     inventory = make_inventory()
     inventory[0]["roles"] = {
         PROVISION_ROLE: {
-            "guests_file": "guests/development_guests.json",
+            "guests_file": str(REPO_ROOT / "guests" / "development_guests.json"),
             "present": False,
             "guests": ["dev-alma10"],
         }

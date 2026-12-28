@@ -21,7 +21,6 @@ def test_waves_all_lists_the_wave_namespaces():
         "cargo",
         "crontab",
         "crowdsec",
-        "dev_hosts",
         "dnf",
         "docker_compose_v2",
         "fail2ban",

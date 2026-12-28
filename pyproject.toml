@@ -62,6 +62,9 @@ asyncio_mode = "auto"
 # Linked git worktrees (wt-*/) live inside this directory and would otherwise
 # be collected, colliding with tests/ on module names and aborting collection.
 testpaths = ["tests"]
+# Put the repo root on sys.path so tests importing scripts.* pass under bare
+# pytest invocations of tests/waves/ (which has no __init__.py).
+pythonpath = ["."]
 # "tests/fixtures" is excluded from bare pytest runs (pinned by
 # tests/core/test_live_adapters_offline.py); run the fixture loaders by explicit
 # path, as CI does, so live scenarios are never armed implicitly.
