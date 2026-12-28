@@ -1,0 +1,6 @@
+arg:
+  directory: /app dir; rm -rf /
+command: '! test -d ''/app dir; rm -rf /'' || (cd ''/app dir; rm -rf /'' && npm ls --depth=0 --json)'
+output:
+- '{}'
+fact: []

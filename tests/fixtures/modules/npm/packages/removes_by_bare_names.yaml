@@ -1,0 +1,20 @@
+args:
+- - react
+  - test=1.1
+  - left-pad
+  - '@scope/name=1.2.3'
+kwargs:
+  present: false
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: '@scope/name'
+    version: 1.2.3
+  - name: left-pad
+    version: ''
+  - name: react
+    version: 18.2.0
+  - name: test
+    version: '1.1'
+commands:
+- npm uninstall -g react test left-pad @scope/name
+reason: 4 package(s) to remove

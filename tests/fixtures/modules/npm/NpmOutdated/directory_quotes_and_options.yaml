@@ -1,0 +1,9 @@
+arg:
+  directory: /app dir; rm -rf /
+  prefix: /p
+  executable: /opt/my node/npm
+  registry: https://registry.example.test/a b
+command: '! test -d ''/app dir; rm -rf /'' || (cd ''/app dir; rm -rf /'' && NPM_CONFIG_PREFIX=/p ''/opt/my node/npm'' outdated --json --registry ''https://registry.example.test/a b'' )'
+output:
+- '{}'
+fact: []

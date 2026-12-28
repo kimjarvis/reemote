@@ -1,0 +1,8 @@
+args:
+- - odd=1=2
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: odd=1
+    version: '2'
+commands: []
+reason: all packages present

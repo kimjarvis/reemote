@@ -1,0 +1,13 @@
+args:
+- - git=1.1
+  - react
+  - test=1.1
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: git
+    version: '1.0'
+  - name: test
+    version: '1.1'
+commands:
+- npm install -g git@1.1 react
+reason: 2 package(s) to install

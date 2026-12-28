@@ -1,0 +1,8 @@
+kwargs:
+  ci: true
+  global_: false
+  directory: /srv/app
+facts: {}
+commands:
+- cd /srv/app && npm ci
+reason: npm ci in /srv/app

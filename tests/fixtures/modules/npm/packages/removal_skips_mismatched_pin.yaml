@@ -1,0 +1,10 @@
+args:
+- - git=1.1
+kwargs:
+  present: false
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: git
+    version: '1.0'
+commands: []
+reason: no packages to remove

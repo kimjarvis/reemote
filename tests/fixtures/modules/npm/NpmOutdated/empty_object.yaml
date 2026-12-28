@@ -1,0 +1,4 @@
+command: npm outdated -g --json
+output:
+- '{}'
+fact: []

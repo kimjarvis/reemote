@@ -1,0 +1,13 @@
+args:
+- - react
+kwargs:
+  present: false
+  _doas: true
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: react
+    version: 18.2.0
+commands:
+- doas -n npm uninstall -g react
+reason: 1 package(s) to remove
+elevated: true

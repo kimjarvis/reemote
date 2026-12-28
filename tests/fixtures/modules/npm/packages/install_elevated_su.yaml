@@ -1,0 +1,10 @@
+args:
+- - react
+kwargs:
+  _su: true
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None: []
+commands:
+- su -c 'npm install -g react'
+reason: 1 package(s) to install
+elevated: true

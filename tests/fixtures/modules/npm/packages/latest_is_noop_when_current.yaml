@@ -1,0 +1,15 @@
+args:
+- - react
+kwargs:
+  latest: true
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: react
+    version: 18.3.1
+  npm.NpmOutdated directory=None, executable=None, prefix=None, registry=None:
+  - name: react
+    current: 18.3.1
+    wanted: 18.3.1
+    latest: 19.0.0
+commands: []
+reason: all packages present

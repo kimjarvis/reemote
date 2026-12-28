@@ -1,0 +1,8 @@
+args:
+- - react
+kwargs:
+  global_: false
+facts: {}
+exception:
+  name: ValueError
+  message: npm.packages with global_=False needs the directory whose package.json to manage

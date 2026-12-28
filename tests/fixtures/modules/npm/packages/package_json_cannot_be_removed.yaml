@@ -1,0 +1,7 @@
+kwargs:
+  package_json: /srv/app/package.json
+  present: false
+facts: {}
+exception:
+  name: ValueError
+  message: 'npm.packages cannot remove a package_json: npm installs a manifest but has no uninstall-from-manifest form'

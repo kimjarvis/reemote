@@ -1,0 +1,6 @@
+kwargs:
+  package_json: /srv/app/package.json
+facts: {}
+commands:
+- cd /srv/app && npm install
+reason: package.json /srv/app/package.json to install

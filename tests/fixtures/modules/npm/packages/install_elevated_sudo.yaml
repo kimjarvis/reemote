@@ -1,0 +1,11 @@
+args:
+- - react
+kwargs:
+  prefix: /usr/local/lib/npm
+  _sudo: true
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=/usr/local/lib/npm, registry=None: []
+commands:
+- sudo NPM_CONFIG_PREFIX=/usr/local/lib/npm npm install -g react
+reason: 1 package(s) to install
+elevated: true

@@ -1,0 +1,12 @@
+args:
+- - react
+kwargs:
+  global_: false
+  directory: app
+  prefix: /p
+  unsafe_perm: true
+facts:
+  npm.NpmPackages directory=app, executable=None, prefix=/p, registry=None: []
+commands:
+- cd app && NPM_CONFIG_PREFIX=/p NPM_CONFIG_UNSAFE_PERM=true npm install react
+reason: 1 package(s) to install

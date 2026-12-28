@@ -1,0 +1,7 @@
+arg:
+  executable: /opt/my node/npm
+  registry: https://registry.example.test/a b
+command: '''/opt/my node/npm'' ls -g --depth=0 --json --registry ''https://registry.example.test/a b'''
+output:
+- '{}'
+fact: []

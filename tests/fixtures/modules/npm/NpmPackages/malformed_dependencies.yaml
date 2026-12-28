@@ -1,0 +1,4 @@
+command: npm ls -g --depth=0 --json
+output:
+- '{"dependencies": ["react", "vue"]}'
+fact: []

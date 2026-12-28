@@ -1,0 +1,18 @@
+arg:
+  prefix: /opt/npm
+  executable: /opt/node/bin/npm
+  registry: https://registry.example.test
+command: NPM_CONFIG_PREFIX=/opt/npm /opt/node/bin/npm outdated -g --json --registry https://registry.example.test
+output:
+- '{'
+- '  "react": {'
+- '    "current": "18.2.0",'
+- '    "wanted": "18.3.1",'
+- '    "latest": "19.0.0"'
+- '  }'
+- '}'
+fact:
+- name: react
+  current: 18.2.0
+  wanted: 18.3.1
+  latest: 19.0.0

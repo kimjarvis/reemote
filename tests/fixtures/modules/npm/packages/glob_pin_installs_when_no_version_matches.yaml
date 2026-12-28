@@ -1,0 +1,9 @@
+args:
+- - jslint=0.9.*
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: jslint
+    version: 0.8.0
+commands:
+- npm install -g 'jslint@0.9.*'
+reason: 1 package(s) to install

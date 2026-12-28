@@ -1,0 +1,10 @@
+args:
+- - react
+kwargs:
+  prefix: /opt/npm
+  unsafe_perm: true
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=/opt/npm, registry=None: []
+commands:
+- NPM_CONFIG_PREFIX=/opt/npm NPM_CONFIG_UNSAFE_PERM=true npm install -g react
+reason: 1 package(s) to install

@@ -1,0 +1,12 @@
+args:
+- - react
+kwargs:
+  executable: /opt/node/bin/npm
+  registry: https://registry.example.test
+  ignore_scripts: true
+  production: true
+facts:
+  npm.NpmPackages directory=None, executable=/opt/node/bin/npm, prefix=None, registry=https://registry.example.test: []
+commands:
+- /opt/node/bin/npm install -g --ignore-scripts --production --registry https://registry.example.test react
+reason: 1 package(s) to install

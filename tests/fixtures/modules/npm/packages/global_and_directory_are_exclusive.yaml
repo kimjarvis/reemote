@@ -1,0 +1,8 @@
+args:
+- - react
+kwargs:
+  directory: /srv/app
+facts: {}
+exception:
+  name: ValueError
+  message: 'npm.packages takes directory only when global_=False: a global install goes into npm''s prefix, not a project directory'

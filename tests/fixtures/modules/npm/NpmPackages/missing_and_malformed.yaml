@@ -1,0 +1,28 @@
+command: npm ls -g --depth=0 --json
+exit_status: 1
+output:
+- '{'
+- '  "name": "app",'
+- '  "problems": ['
+- '    "ERESOLVE"'
+- '  ],'
+- '  "error": {'
+- '    "code": "ELSPROBLEMS"'
+- '  },'
+- '  "dependencies": {'
+- '    "left-pad": {'
+- '      "required": "^1.3.0",'
+- '      "missing": true'
+- '    },'
+- '    "got": {'
+- '      "version": "11.8.6"'
+- '    },'
+- '    "broken": "not-a-mapping",'
+- '    "versionless": {'
+- '      "overridden": false'
+- '    }'
+- '  }'
+- '}'
+fact:
+- name: got
+  version: 11.8.6

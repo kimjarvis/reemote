@@ -1,18 +1,45 @@
-command: npm list -g --depth=0
-requires_command: npm
-output: |
-  ├── pydash@3.48
-  ├── @scope/name@1.2.3
-  ├── prerelease@1.1.0-beta.4
-  ├── tagged@latest
-  ├── built@1.2.3+build.5
-  |-- ascii@1.0.0
-  └── locale@0.1.0
+command: npm ls -g --depth=0 --json
+output:
+- npm warn Unknown builtin config "globalignorefile". This will stop working in the next major version of npm.
+- '{'
+- '  "name": "lib",'
+- '  "dependencies": {'
+- '    "pydash": {'
+- '      "version": "3.48",'
+- '      "overridden": false'
+- '    },'
+- '    "@scope/name": {'
+- '      "version": "1.2.3"'
+- '    },'
+- '    "prerelease": {'
+- '      "version": "1.1.0-beta.4"'
+- '    },'
+- '    "tagged": {'
+- '      "version": "latest"'
+- '    },'
+- '    "built": {'
+- '      "version": "1.2.3+build.5"'
+- '    },'
+- '    "ascii": {'
+- '      "version": "1.0.0"'
+- '    },'
+- '    "locale": {'
+- '      "version": "0.1.0"'
+- '    }'
+- '  }'
+- '}'
 fact:
-  pydash: ["3.48"]
-  "@scope/name": ["1.2.3"]
-  prerelease: ["1.1.0-beta.4"]
-  tagged: ["latest"]
-  built: ["1.2.3+build.5"]
-  ascii: ["1.0.0"]
-  locale: ["0.1.0"]
+- name: '@scope/name'
+  version: 1.2.3
+- name: ascii
+  version: 1.0.0
+- name: built
+  version: 1.2.3+build.5
+- name: locale
+  version: 0.1.0
+- name: prerelease
+  version: 1.1.0-beta.4
+- name: pydash
+  version: '3.48'
+- name: tagged
+  version: latest

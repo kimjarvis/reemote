@@ -1,0 +1,7 @@
+args:
+- react
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None: []
+commands:
+- npm install -g react
+reason: 1 package(s) to install

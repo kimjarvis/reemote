@@ -1,0 +1,10 @@
+args:
+- - react
+kwargs:
+  global_: false
+  directory: /app dir; rm -rf /
+facts:
+  npm.NpmPackages directory=/app dir; rm -rf /, executable=None, prefix=None, registry=None: []
+commands:
+- cd '/app dir; rm -rf /' && npm install react
+reason: 1 package(s) to install

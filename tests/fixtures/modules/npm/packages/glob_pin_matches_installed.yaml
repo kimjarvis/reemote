@@ -1,0 +1,8 @@
+args:
+- - jslint=0.9.*
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: jslint
+    version: 0.9.3
+commands: []
+reason: all packages present

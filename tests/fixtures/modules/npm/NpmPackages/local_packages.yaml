@@ -1,0 +1,18 @@
+arg: somedir
+command: '! test -d somedir || (cd somedir && npm ls --depth=0 --json)'
+output:
+- '{'
+- '  "dependencies": {'
+- '    "pydash": {'
+- '      "version": "3.48"'
+- '    },'
+- '    "thing": {'
+- '      "version": "1.9"'
+- '    }'
+- '  }'
+- '}'
+fact:
+- name: pydash
+  version: '3.48'
+- name: thing
+  version: '1.9'

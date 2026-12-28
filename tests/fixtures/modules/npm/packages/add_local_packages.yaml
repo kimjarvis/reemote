@@ -1,0 +1,16 @@
+args:
+- - git=1.1
+  - react
+  - test=1.1
+kwargs:
+  global_: false
+  directory: testdir
+facts:
+  npm.NpmPackages directory=testdir, executable=None, prefix=None, registry=None:
+  - name: git
+    version: '1.0'
+  - name: test
+    version: '1.1'
+commands:
+- cd testdir && npm install git@1.1 react
+reason: 2 package(s) to install

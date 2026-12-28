@@ -1,0 +1,10 @@
+args:
+- - react
+kwargs:
+  executable: /opt/my node/npm
+  registry: https://registry.example.test/a b
+facts:
+  npm.NpmPackages directory=None, executable=/opt/my node/npm, prefix=None, registry=https://registry.example.test/a b: []
+commands:
+- '''/opt/my node/npm'' install -g --registry ''https://registry.example.test/a b'' react'
+reason: 1 package(s) to install

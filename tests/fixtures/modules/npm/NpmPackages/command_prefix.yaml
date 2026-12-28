@@ -1,0 +1,6 @@
+arg:
+  prefix: /srv/npm prefix
+command: NPM_CONFIG_PREFIX='/srv/npm prefix' npm ls -g --depth=0 --json
+output:
+- '{}'
+fact: []

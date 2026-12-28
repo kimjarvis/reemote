@@ -1,0 +1,6 @@
+arg:
+  directory: /srv/app
+command: '! test -d /srv/app || (cd /srv/app && npm outdated --json)'
+output:
+- '{}'
+fact: []

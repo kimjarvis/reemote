@@ -1,0 +1,36 @@
+args:
+- - react
+  - current
+  - pinned=1.0.0
+kwargs:
+  latest: true
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: current
+    version: 1.0.0
+  - name: pinned
+    version: 1.0.0
+  - name: react
+    version: 18.2.0
+  - name: unrequested
+    version: 1.0.0
+  npm.NpmOutdated directory=None, executable=None, prefix=None, registry=None:
+  - name: current
+    current: 1.0.0
+    wanted: 2.0.0
+    latest: 2.0.0
+  - name: pinned
+    current: 1.0.0
+    wanted: 2.0.0
+    latest: 2.0.0
+  - name: react
+    current: 18.2.0
+    wanted: 18.3.1
+    latest: 19.0.0
+  - name: unrequested
+    current: 1.0.0
+    wanted: 2.0.0
+    latest: 2.0.0
+commands:
+- npm update -g react current
+reason: '2 package(s) to upgrade (react: 18.2.0 -> 18.3.1, current: 1.0.0 -> 2.0.0)'

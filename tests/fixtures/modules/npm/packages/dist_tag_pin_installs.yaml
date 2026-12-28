@@ -1,0 +1,9 @@
+args:
+- - typescript=latest
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: typescript
+    version: 5.7.2
+commands:
+- npm install -g typescript@latest
+reason: 1 package(s) to install

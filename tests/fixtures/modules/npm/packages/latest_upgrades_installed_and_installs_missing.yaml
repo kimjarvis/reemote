@@ -1,0 +1,18 @@
+args:
+- - react
+  - pyinfra
+kwargs:
+  latest: true
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: react
+    version: 18.2.0
+  npm.NpmOutdated directory=None, executable=None, prefix=None, registry=None:
+  - name: react
+    current: 18.2.0
+    wanted: 18.3.1
+    latest: 19.0.0
+commands:
+- npm install -g pyinfra
+- npm update -g react
+reason: '1 package(s) to install; 1 package(s) to upgrade (react: 18.2.0 -> 18.3.1)'

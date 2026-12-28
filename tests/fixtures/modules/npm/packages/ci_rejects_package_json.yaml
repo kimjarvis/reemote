@@ -1,0 +1,9 @@
+kwargs:
+  ci: true
+  global_: false
+  directory: /srv/app
+  package_json: /srv/app/package.json
+facts: {}
+exception:
+  name: ValueError
+  message: npm.packages ci=True cannot be combined with packages, package_json, latest or present=False

@@ -621,8 +621,12 @@
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
     },
     "npm.NpmPackages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reemote NpmPackages: npm ls JSON parsing (warnings, scoped, prerelease, build and tag versions, missing/malformed entries, top-level only, empty and unparseable fail-open) and directory/prefix/executable/registry command quoting."
+    },
+    "npm.NpmOutdated": {
+      "status": "enabled",
+      "note": "Reemote-native NpmOutdated fact (no upstream leaf): npm outdated JSON parsing (warnings, complete/incomplete entries, sorted) and directory/prefix/executable/registry command quoting."
     },
     "openrc.OpenrcConfigFile": {
       "status": "enabled",
@@ -1562,8 +1566,8 @@
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
     },
     "npm.packages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Reemote npm.packages: NpmPackages/NpmOutdated entry-list stubs keyed by full composite kwargs, pkg=version pins translated to @, glob fnmatch pins, latest upgrade gating, bare-name removal dedup, project/global scope and validation errors, stateless package_json, ci, options/env/quoting and elevated sudo/su/doas."
     },
     "openrc.config": {
       "status": "enabled",

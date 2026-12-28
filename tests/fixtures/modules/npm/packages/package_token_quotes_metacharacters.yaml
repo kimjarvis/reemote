@@ -1,0 +1,7 @@
+args:
+- - react;touch /tmp/pwned
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None: []
+commands:
+- npm install -g 'react;touch /tmp/pwned'
+reason: 1 package(s) to install

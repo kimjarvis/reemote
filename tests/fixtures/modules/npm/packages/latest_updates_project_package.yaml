@@ -1,0 +1,18 @@
+args:
+- - react
+kwargs:
+  latest: true
+  global_: false
+  directory: /srv/app
+facts:
+  npm.NpmPackages directory=/srv/app, executable=None, prefix=None, registry=None:
+  - name: react
+    version: 18.2.0
+  npm.NpmOutdated directory=/srv/app, executable=None, prefix=None, registry=None:
+  - name: react
+    current: 18.2.0
+    wanted: 18.3.1
+    latest: 19.0.0
+commands:
+- cd /srv/app && npm update react
+reason: '1 package(s) to upgrade (react: 18.2.0 -> 18.3.1)'

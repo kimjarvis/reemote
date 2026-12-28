@@ -1,0 +1,18 @@
+command: npm ls -g --depth=0 --json
+output:
+- '{'
+- '  "name": "lib",'
+- '  "dependencies": {'
+- '    "pydash": {'
+- '      "version": "3.48"'
+- '    },'
+- '    "thing": {'
+- '      "version": "1.9"'
+- '    }'
+- '  }'
+- '}'
+fact:
+- name: pydash
+  version: '3.48'
+- name: thing
+  version: '1.9'

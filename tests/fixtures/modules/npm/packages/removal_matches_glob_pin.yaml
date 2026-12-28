@@ -1,0 +1,11 @@
+args:
+- - jslint=0.9.*
+kwargs:
+  present: false
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: jslint
+    version: 0.9.3
+commands:
+- npm uninstall -g jslint
+reason: 1 package(s) to remove

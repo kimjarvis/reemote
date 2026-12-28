@@ -1,0 +1,20 @@
+command: npm ls -g --depth=0 --json
+output:
+- '{'
+- '  "dependencies": {'
+- '    "react": {'
+- '      "version": "18.2.0",'
+- '      "requires": {'
+- '        "loose-envify": "^1.1.0"'
+- '      },'
+- '      "dependencies": {'
+- '        "loose-envify": {'
+- '          "version": "1.4.0"'
+- '        }'
+- '      }'
+- '    }'
+- '  }'
+- '}'
+fact:
+- name: react
+  version: 18.2.0

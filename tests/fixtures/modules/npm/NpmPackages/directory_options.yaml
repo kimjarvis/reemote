@@ -1,0 +1,9 @@
+arg:
+  directory: /srv/app
+  prefix: /p
+  executable: /opt/node/bin/npm
+  registry: https://registry.example.test
+command: '! test -d /srv/app || (cd /srv/app && NPM_CONFIG_PREFIX=/p /opt/node/bin/npm ls --depth=0 --json --registry https://registry.example.test )'
+output:
+- '{}'
+fact: []

@@ -1,0 +1,20 @@
+args:
+- - react
+kwargs:
+  latest: true
+  executable: /opt/node/bin/npm
+  registry: https://registry.example.test
+  ignore_scripts: true
+  production: true
+facts:
+  npm.NpmPackages directory=None, executable=/opt/node/bin/npm, prefix=None, registry=https://registry.example.test:
+  - name: react
+    version: 18.2.0
+  npm.NpmOutdated directory=None, executable=/opt/node/bin/npm, prefix=None, registry=https://registry.example.test:
+  - name: react
+    current: 18.2.0
+    wanted: 18.3.1
+    latest: 19.0.0
+commands:
+- /opt/node/bin/npm update -g --ignore-scripts --production --registry https://registry.example.test react
+reason: '1 package(s) to upgrade (react: 18.2.0 -> 18.3.1)'

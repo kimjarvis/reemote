@@ -1,0 +1,6 @@
+kwargs:
+  ci: true
+facts: {}
+exception:
+  name: ValueError
+  message: npm.packages ci=True requires global_=False and directory

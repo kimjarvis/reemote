@@ -1,0 +1,13 @@
+args:
+- - react
+  - pyinfra
+kwargs:
+  package_json: /srv/app/package.json
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None:
+  - name: react
+    version: 18.2.0
+commands:
+- cd /srv/app && npm install
+- npm install -g pyinfra
+reason: package.json /srv/app/package.json to install; 1 package(s) to install

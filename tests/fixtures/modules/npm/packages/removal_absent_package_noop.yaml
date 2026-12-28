@@ -1,0 +1,8 @@
+args:
+- - react
+kwargs:
+  present: false
+facts:
+  npm.NpmPackages directory=None, executable=None, prefix=None, registry=None: []
+commands: []
+reason: no packages to remove

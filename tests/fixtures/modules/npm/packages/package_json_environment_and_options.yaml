@@ -1,0 +1,12 @@
+kwargs:
+  package_json: /srv/app/package.json
+  prefix: /p
+  unsafe_perm: true
+  executable: /opt/node/bin/npm
+  registry: https://registry.example.test
+  ignore_scripts: true
+  production: true
+facts: {}
+commands:
+- cd /srv/app && NPM_CONFIG_PREFIX=/p NPM_CONFIG_UNSAFE_PERM=true /opt/node/bin/npm install --ignore-scripts --production --registry https://registry.example.test
+reason: package.json /srv/app/package.json to install

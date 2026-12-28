@@ -1,0 +1,29 @@
+command: npm outdated -g --json
+output:
+- npm warn outdated uses the registry configured for this project
+- '{'
+- '  "react": {'
+- '    "current": "18.2.0",'
+- '    "wanted": "18.3.1",'
+- '    "latest": "19.0.0"'
+- '  },'
+- '  "@scope/name": {'
+- '    "current": "1.0.0",'
+- '    "wanted": "1.1.0",'
+- '    "latest": "2.0.0"'
+- '  },'
+- '  "incomplete": {'
+- '    "current": "1.0.0",'
+- '    "wanted": "1.1.0"'
+- '  },'
+- '  "broken": "not-a-mapping"'
+- '}'
+fact:
+- name: '@scope/name'
+  current: 1.0.0
+  wanted: 1.1.0
+  latest: 2.0.0
+- name: react
+  current: 18.2.0
+  wanted: 18.3.1
+  latest: 19.0.0
