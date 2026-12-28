@@ -1,0 +1,7 @@
+arg:
+  service: httpd
+  user_mode: true
+command: systemctl --user show -p ActiveState --value httpd.service
+output:
+- active
+fact: active

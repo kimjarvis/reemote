@@ -1,0 +1,20 @@
+args:
+- my config
+kwargs:
+  content: 'd /run/myapp 0755 root root -
+
+    '
+facts:
+  systemd._SystemdConfFile path=/etc/tmpfiles.d/my config.conf: null
+commands:
+- command_type: SystemdFileUploadCommand
+  content: 'd /run/myapp 0755 root root -
+
+    '
+  dest: /tmp/reemote-systemd-dee23900b56fe7b9/systemd.conf
+- sh -c 'mkdir -p /etc/tmpfiles.d && cp /tmp/reemote-systemd-dee23900b56fe7b9/systemd.conf
+  '"'"'/etc/tmpfiles.d/my config.conf'"'"' && chmod 0644 '"'"'/etc/tmpfiles.d/my config.conf'"'"'
+  && rm -rf /tmp/reemote-systemd-dee23900b56fe7b9'
+- systemd-tmpfiles --create '/etc/tmpfiles.d/my config.conf'
+reason: tmpfiles config /etc/tmpfiles.d/my config.conf missing or differs from the
+  desired content

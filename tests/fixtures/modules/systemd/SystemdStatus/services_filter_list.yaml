@@ -1,0 +1,14 @@
+arg:
+  services:
+  - first.service
+  - second.timer
+command: systemctl show --all --property Id --property SubState first.service second.timer
+output:
+- Id=first.service
+- SubState=running
+- ''
+- Id=second.timer
+- SubState=exited
+fact:
+  first.service: true
+  second.timer: true

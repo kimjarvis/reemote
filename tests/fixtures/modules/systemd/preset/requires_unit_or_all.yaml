@@ -1,0 +1,4 @@
+facts: {}
+exception:
+  name: ValueError
+  message: systemd.preset requires a unit unless all_units=True

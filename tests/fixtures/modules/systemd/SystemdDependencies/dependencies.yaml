@@ -1,0 +1,24 @@
+arg:
+  unit: httpd
+command: systemctl show httpd.service --property=Requires,Wants,After,Before,Conflicts
+output:
+- Id=httpd.service
+- Requires=network.target syslog.target
+- Wants=tmp.mount
+- After=network.target basic.target
+- Before=shutdown.target
+- Conflicts=shutdown.target
+- Unknown=foo
+fact:
+  Requires:
+  - network.target
+  - syslog.target
+  Wants:
+  - tmp.mount
+  After:
+  - network.target
+  - basic.target
+  Before:
+  - shutdown.target
+  Conflicts:
+  - shutdown.target

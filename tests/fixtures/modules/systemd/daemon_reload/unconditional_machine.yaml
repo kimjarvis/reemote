@@ -1,0 +1,6 @@
+kwargs:
+  machine: testmachine
+facts: {}
+commands:
+- systemctl --machine=testmachine daemon-reload
+reason: daemon-reload

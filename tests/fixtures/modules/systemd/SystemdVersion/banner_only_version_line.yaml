@@ -1,0 +1,7 @@
+command: systemctl --version
+output:
+- systemd 252 (252.22-1~deb12u1)
+fact:
+  version: 252
+  release: 252.22-1~deb12u1
+  features: ''

@@ -1,0 +1,9 @@
+arg:
+  global_scope: true
+command: systemctl --global list-unit-files --no-legend --no-pager
+output:
+- user@.service enabled enabled
+fact:
+  user@.service:
+    state: enabled
+    preset: enabled

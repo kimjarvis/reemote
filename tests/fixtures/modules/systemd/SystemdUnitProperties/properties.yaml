@@ -1,0 +1,21 @@
+arg:
+  unit: httpd
+command: systemctl show httpd.service --property=Id,Description,LoadState,ActiveState,SubState,UnitFileState,FragmentPath,MainPID
+output:
+- Id=httpd.service
+- Description=The Apache HTTP Server
+- LoadState=loaded
+- ActiveState=active
+- SubState=running
+- UnitFileState=enabled
+- FragmentPath=/usr/lib/systemd/system/httpd.service
+- MainPID=1234
+fact:
+  Id: httpd.service
+  Description: The Apache HTTP Server
+  LoadState: loaded
+  ActiveState: active
+  SubState: running
+  UnitFileState: enabled
+  FragmentPath: /usr/lib/systemd/system/httpd.service
+  MainPID: '1234'

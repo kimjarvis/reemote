@@ -1,0 +1,11 @@
+args:
+- redis-server.service
+kwargs:
+  global_scope: true
+  running: null
+  restarted: true
+facts: {}
+exception:
+  name: ValueError
+  message: global_scope supports only the enabled unit-file state; set running=None
+    and leave runtime options unset

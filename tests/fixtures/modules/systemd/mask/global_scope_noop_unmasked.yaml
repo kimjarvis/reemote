@@ -1,0 +1,11 @@
+kwargs:
+  unit: httpd
+  masked: false
+  global_scope: true
+facts:
+  systemd.SystemdUnitFiles global_scope=True, machine=None, user_mode=False, user_name=None:
+    httpd.service:
+      state: disabled
+      preset: ''
+commands: []
+reason: httpd.service already unmasked

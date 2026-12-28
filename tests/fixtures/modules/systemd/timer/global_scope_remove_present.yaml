@@ -1,0 +1,21 @@
+args:
+- backup
+kwargs:
+  present: false
+  global_scope: true
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/user/backup.timer: '[Timer]
+
+    OnCalendar=*-*-* 02:00:00
+
+    Persistent=false
+
+
+    [Install]
+
+    WantedBy=timers.target
+
+    '
+commands:
+- rm -f /etc/systemd/user/backup.timer
+reason: timer /etc/systemd/user/backup.timer present, will remove

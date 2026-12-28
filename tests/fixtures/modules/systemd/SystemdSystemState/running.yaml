@@ -1,0 +1,4 @@
+command: systemctl is-system-running || true
+output:
+- running
+fact: running

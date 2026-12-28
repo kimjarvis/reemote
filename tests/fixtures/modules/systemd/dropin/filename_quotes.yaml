@@ -1,0 +1,25 @@
+args:
+- my service
+- my config
+kwargs:
+  content: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/system/my service.service.d/my config.conf: null
+commands:
+- command_type: SystemdFileUploadCommand
+  content: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+  dest: /tmp/reemote-systemd-1427c24c1633a324/systemd.conf
+- sh -c 'mkdir -p '"'"'/etc/systemd/system/my service.service.d'"'"' && cp /tmp/reemote-systemd-1427c24c1633a324/systemd.conf
+  '"'"'/etc/systemd/system/my service.service.d/my config.conf'"'"' && chmod 0644
+  '"'"'/etc/systemd/system/my service.service.d/my config.conf'"'"' && rm -rf /tmp/reemote-systemd-1427c24c1633a324'
+- systemctl daemon-reload
+reason: drop-in /etc/systemd/system/my service.service.d/my config.conf missing or
+  differs from the desired content

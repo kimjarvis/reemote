@@ -1,0 +1,7 @@
+args:
+- myapp.timer
+facts:
+  systemd.SystemdServiceState machine=None, service=myapp.timer, user_mode=False, user_name=None: failed
+commands:
+- systemctl reset-failed myapp.timer
+reason: myapp.timer failed, will reset-failed

@@ -1,0 +1,6 @@
+arg:
+  machine: testmachine
+  user_name: testuser
+command: systemctl --machine=testuser@testmachine list-unit-files --no-legend --no-pager
+output: []
+fact: {}

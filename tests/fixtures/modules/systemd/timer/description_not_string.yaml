@@ -1,0 +1,9 @@
+args:
+- backup
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+  description: 123
+facts: {}
+exception:
+  name: TypeError
+  message: description must be a string

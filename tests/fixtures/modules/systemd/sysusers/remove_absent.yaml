@@ -1,0 +1,8 @@
+kwargs:
+  filename: myapp
+  content: ''
+  present: false
+facts:
+  systemd._SystemdConfFile path=/etc/sysusers.d/myapp.conf: null
+commands: []
+reason: sysusers config already absent (/etc/sysusers.d/myapp.conf)

@@ -1,0 +1,7 @@
+arg:
+  service: httpd
+  global_scope: true
+command: systemctl --global is-enabled httpd.service
+output:
+- disabled
+fact: false

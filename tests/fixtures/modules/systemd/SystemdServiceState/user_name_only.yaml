@@ -1,0 +1,7 @@
+arg:
+  service: httpd
+  user_name: testuser
+command: systemctl --machine=testuser@.host show -p ActiveState --value httpd.service
+output:
+- inactive
+fact: inactive

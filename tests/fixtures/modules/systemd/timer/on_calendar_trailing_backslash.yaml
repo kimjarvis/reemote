@@ -1,0 +1,8 @@
+args:
+- backup
+kwargs:
+  on_calendar: daily\
+facts: {}
+exception:
+  name: ValueError
+  message: on_calendar must not end with a backslash

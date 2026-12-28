@@ -1,0 +1,45 @@
+command: systemctl show --all --property Id --property SubState '*'
+output:
+- Id=svc1.service
+- SubState=running
+- ''
+- Id=svc2.service
+- SubState=waiting
+- ''
+- Id=svc3.service
+- SubState=listening
+- ''
+- Id=svc4.service
+- SubState=mounted
+- ''
+- Id=svc5.service
+- SubState=active
+- ''
+- Id=svc6.service
+- SubState=plugged
+- ''
+- Id=svc7.service
+- SubState=exited
+- ''
+- Id=svc8.service
+- SubState=dead
+- ''
+- Id=svc9.service
+- SubState=failed
+- ''
+- Id=svc10.service
+- SubState=auto-restart
+- ''
+- Id=bad unit
+- SubState=running
+fact:
+  svc1.service: true
+  svc2.service: true
+  svc3.service: true
+  svc4.service: true
+  svc5.service: true
+  svc6.service: true
+  svc7.service: true
+  svc8.service: false
+  svc9.service: false
+  svc10.service: false

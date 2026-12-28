@@ -1,0 +1,9 @@
+args:
+- redis-server.service
+kwargs:
+  reloaded: true
+facts:
+  systemd.SystemdServiceState machine=None, service=redis-server.service, user_mode=False, user_name=None: active
+commands:
+- systemctl reload redis-server.service
+reason: redis-server.service already running; redis-server.service will reload

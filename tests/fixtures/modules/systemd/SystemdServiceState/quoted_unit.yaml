@@ -1,0 +1,6 @@
+arg:
+  service: my-service; whoami
+command: systemctl show -p ActiveState --value 'my-service; whoami.service'
+output:
+- inactive
+fact: inactive

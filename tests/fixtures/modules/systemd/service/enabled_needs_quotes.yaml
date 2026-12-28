@@ -1,0 +1,13 @@
+args:
+- my-service; whoami
+kwargs:
+  enabled: true
+facts:
+  systemd.SystemdServiceState machine=None, service=my-service; whoami.service, user_mode=False, user_name=None: active
+  ? systemd.SystemdServiceEnabled global_scope=False, machine=None, service=my-service;
+    whoami.service, user_mode=False, user_name=None
+  : false
+commands:
+- systemctl enable 'my-service; whoami.service'
+reason: my-service; whoami.service already running; my-service; whoami.service not
+  enabled, will enable

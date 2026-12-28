@@ -1,0 +1,9 @@
+arg:
+  user_mode: true
+command: systemctl --user list-unit-files --no-legend --no-pager
+output:
+- sshd.service enabled enabled
+fact:
+  sshd.service:
+    state: enabled
+    preset: enabled

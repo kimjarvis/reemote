@@ -1,0 +1,10 @@
+args:
+- backup.timer
+facts:
+  systemd.SystemdUnitFiles global_scope=False, machine=None, user_mode=False, user_name=None:
+    backup.timer:
+      state: disabled
+      preset: enabled
+commands:
+- systemctl preset backup.timer
+reason: backup.timer state disabled differs from preset enabled, will preset

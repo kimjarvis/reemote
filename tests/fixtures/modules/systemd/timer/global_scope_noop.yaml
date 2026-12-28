@@ -1,0 +1,20 @@
+args:
+- backup
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+  global_scope: true
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/user/backup.timer: '[Timer]
+
+    OnCalendar=*-*-* 02:00:00
+
+    Persistent=false
+
+
+    [Install]
+
+    WantedBy=timers.target
+
+    '
+commands: []
+reason: timer already up to date (/etc/systemd/user/backup.timer)

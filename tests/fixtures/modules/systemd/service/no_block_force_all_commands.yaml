@@ -1,0 +1,21 @@
+args:
+- redis-server.service
+kwargs:
+  daemon_reload: true
+  reset_failed: true
+  enabled: true
+  no_block: true
+  force: true
+facts:
+  systemd.SystemdNeedDaemonReload machine=None, unit=redis-server.service, user_mode=False, user_name=None: true
+  systemd.SystemdServiceState machine=None, service=redis-server.service, user_mode=False, user_name=None: failed
+  ? systemd.SystemdServiceEnabled global_scope=False, machine=None, service=redis-server.service,
+    user_mode=False, user_name=None
+  : false
+commands:
+- systemctl --no-block --force daemon-reload
+- systemctl --no-block --force reset-failed redis-server.service
+- systemctl --no-block --force start redis-server.service
+- systemctl --no-block --force enable redis-server.service
+reason: daemon-reload; redis-server.service failed, will reset-failed; redis-server.service
+  not running (failed), will start; redis-server.service not enabled, will enable

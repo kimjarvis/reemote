@@ -1,0 +1,3 @@
+command: systemctl show '*.timer' --property=Id,ActiveState,UnitFileState,NextElapseUSecRealtime,LastTriggerUSec
+output: []
+fact: {}

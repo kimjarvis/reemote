@@ -1,0 +1,6 @@
+kwargs:
+  user_name: testuser
+facts: {}
+commands:
+- systemctl --machine=testuser@.host daemon-reload
+reason: daemon-reload

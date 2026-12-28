@@ -1,0 +1,3 @@
+command: systemctl show --all --property Id --property SubState '*'
+output: []
+fact: {}

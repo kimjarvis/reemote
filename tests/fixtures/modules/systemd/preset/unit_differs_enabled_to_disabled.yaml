@@ -1,0 +1,10 @@
+args:
+- httpd
+facts:
+  systemd.SystemdUnitFiles global_scope=False, machine=None, user_mode=False, user_name=None:
+    httpd.service:
+      state: enabled
+      preset: disabled
+commands:
+- systemctl preset httpd.service
+reason: httpd.service state enabled differs from preset disabled, will preset

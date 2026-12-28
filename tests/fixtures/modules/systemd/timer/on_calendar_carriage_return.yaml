@@ -1,0 +1,8 @@
+args:
+- backup
+kwargs:
+  on_calendar: "daily\r"
+facts: {}
+exception:
+  name: ValueError
+  message: on_calendar must be a single line without NUL bytes

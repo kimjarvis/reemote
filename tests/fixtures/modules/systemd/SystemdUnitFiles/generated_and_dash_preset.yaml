@@ -1,0 +1,24 @@
+command: systemctl list-unit-files --no-legend --no-pager
+output:
+- httpd.service enabled enabled
+- nginx.service disabled disabled
+- getty@.service enabled enabled
+- systemd-tmpfiles-clean.timer static -
+- foo.service generated
+- 5 unit files listed.
+fact:
+  httpd.service:
+    state: enabled
+    preset: enabled
+  nginx.service:
+    state: disabled
+    preset: disabled
+  getty@.service:
+    state: enabled
+    preset: enabled
+  systemd-tmpfiles-clean.timer:
+    state: static
+    preset: '-'
+  foo.service:
+    state: generated
+    preset: ''

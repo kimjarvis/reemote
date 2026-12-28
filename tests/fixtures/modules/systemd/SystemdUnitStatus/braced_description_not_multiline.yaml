@@ -1,0 +1,12 @@
+arg:
+  unit: weird
+command: systemctl show weird.service
+output:
+- Id=weird.service
+- Description={not
+- a continuation
+- ActiveState=active
+fact:
+  Id: weird.service
+  Description: '{not'
+  ActiveState: active

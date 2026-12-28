@@ -1,0 +1,3 @@
+command: systemctl is-system-running || true
+output: []
+fact: unknown

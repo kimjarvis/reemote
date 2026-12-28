@@ -1,0 +1,13 @@
+args:
+- myapp
+kwargs:
+  content: 'd /run/myapp 0755 root root -
+
+    '
+facts:
+  systemd._SystemdConfFile path=/etc/tmpfiles.d/myapp.conf: 'd /run/myapp 0755 root
+    root -
+
+    '
+commands: []
+reason: tmpfiles config already up to date (/etc/tmpfiles.d/myapp.conf)

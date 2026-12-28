@@ -1,0 +1,9 @@
+kwargs:
+  unit: firewall
+  no_block: true
+  force: true
+facts:
+  systemd.SystemdNeedDaemonReload machine=None, unit=firewall.service, user_mode=False, user_name=None: true
+commands:
+- systemctl --no-block --force daemon-reload
+reason: firewall.service reload-pending, will daemon-reload

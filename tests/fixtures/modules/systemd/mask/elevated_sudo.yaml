@@ -1,0 +1,10 @@
+kwargs:
+  unit: httpd
+  _sudo: true
+facts:
+  systemd.SystemdUnitProperties machine=None, unit=httpd.service, user_mode=False, user_name=None:
+    UnitFileState: disabled
+commands:
+- sudo systemctl mask httpd.service
+reason: httpd.service not masked, will mask
+elevated: true

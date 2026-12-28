@@ -1,0 +1,7 @@
+arg:
+  unit: logrotate.timer
+  user_mode: true
+  machine: testmachine
+command: systemctl --user --machine=testmachine show logrotate.timer
+output: []
+fact: {}

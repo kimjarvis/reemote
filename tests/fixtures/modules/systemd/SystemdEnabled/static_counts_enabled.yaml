@@ -1,0 +1,14 @@
+command: systemctl show --all --property Id --property UnitFileState '*'
+output:
+- Id=sshd.service
+- UnitFileState=static
+- ''
+- Id=sshd.socket
+- UnitFileState=disabled
+- ''
+- Id=linked.service
+- UnitFileState=linked
+fact:
+  sshd.service: true
+  sshd.socket: false
+  linked.service: false

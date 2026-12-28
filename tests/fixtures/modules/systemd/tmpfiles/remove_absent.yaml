@@ -1,0 +1,8 @@
+kwargs:
+  filename: myapp
+  content: ''
+  present: false
+facts:
+  systemd._SystemdConfFile path=/etc/tmpfiles.d/myapp.conf: null
+commands: []
+reason: tmpfiles config already absent (/etc/tmpfiles.d/myapp.conf)

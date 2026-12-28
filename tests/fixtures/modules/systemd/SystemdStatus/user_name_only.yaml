@@ -1,0 +1,9 @@
+arg:
+  user_name: testuser
+command: systemctl --machine=testuser@.host show --all --property Id --property SubState
+  '*'
+output:
+- Id=ebtables.timer
+- SubState=exited
+fact:
+  ebtables.timer: true

@@ -1,0 +1,6 @@
+args:
+- backup
+facts: {}
+exception:
+  name: ValueError
+  message: systemd.timer requires on_calendar unless present=False

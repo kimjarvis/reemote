@@ -1,0 +1,25 @@
+args:
+- httpd
+- harden
+kwargs:
+  content: '[Service]
+
+    X=1
+
+    '
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/system/httpd.service.d/harden.conf: null
+commands:
+- command_type: SystemdFileUploadCommand
+  content: '[Service]
+
+    X=1
+
+    '
+  dest: /tmp/reemote-systemd-a0ae3c0f70dcbe9d/systemd.conf
+- sh -c 'mkdir -p /etc/systemd/system/httpd.service.d && cp /tmp/reemote-systemd-a0ae3c0f70dcbe9d/systemd.conf
+  /etc/systemd/system/httpd.service.d/harden.conf && chmod 0644 /etc/systemd/system/httpd.service.d/harden.conf
+  && rm -rf /tmp/reemote-systemd-a0ae3c0f70dcbe9d'
+- systemctl daemon-reload
+reason: drop-in /etc/systemd/system/httpd.service.d/harden.conf missing or differs
+  from the desired content

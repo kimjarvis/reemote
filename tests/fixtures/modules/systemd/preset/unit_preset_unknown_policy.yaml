@@ -1,0 +1,9 @@
+args:
+- httpd
+facts:
+  systemd.SystemdUnitFiles global_scope=False, machine=None, user_mode=False, user_name=None:
+    httpd.service:
+      state: disabled
+      preset: indirect
+commands: []
+reason: httpd.service already matches its preset (indirect)

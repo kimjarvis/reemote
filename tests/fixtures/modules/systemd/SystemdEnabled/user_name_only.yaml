@@ -1,0 +1,9 @@
+arg:
+  user_name: testuser
+command: systemctl --machine=testuser@.host show --all --property Id --property UnitFileState
+  '*'
+output:
+- Id=vboxadd.service
+- UnitFileState=enabled
+fact:
+  vboxadd.service: true

@@ -1,0 +1,11 @@
+arg:
+  unit: httpd
+command: systemctl show httpd.service
+output:
+- Description={not an Exec property}
+- Id=httpd.service
+- ActiveState=active
+fact:
+  Description: '{not an Exec property}'
+  Id: httpd.service
+  ActiveState: active

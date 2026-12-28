@@ -1,0 +1,8 @@
+args:
+- ''
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+facts: {}
+exception:
+  name: ValueError
+  message: unit must be a non-empty systemd timer unit name

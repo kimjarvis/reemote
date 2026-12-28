@@ -1,0 +1,10 @@
+kwargs:
+  unit: httpd
+  global_scope: true
+facts:
+  systemd.SystemdUnitFiles global_scope=True, machine=None, user_mode=False, user_name=None:
+    httpd.service:
+      state: enabled
+      preset: enabled
+commands: []
+reason: httpd.service already matches its preset (enabled)

@@ -1,0 +1,9 @@
+kwargs:
+  unit: myapp
+  _sudo: true
+facts:
+  systemd.SystemdServiceState machine=None, service=myapp.service, user_mode=False, user_name=None: failed
+commands:
+- sudo systemctl reset-failed myapp.service
+reason: myapp.service failed, will reset-failed
+elevated: true

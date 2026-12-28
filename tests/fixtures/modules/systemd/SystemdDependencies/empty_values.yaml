@@ -1,0 +1,15 @@
+arg:
+  unit: httpd
+command: systemctl show httpd.service --property=Requires,Wants,After,Before,Conflicts
+output:
+- Requires=
+- Wants=
+- After=
+- Before=
+- Conflicts=
+fact:
+  Requires: []
+  Wants: []
+  After: []
+  Before: []
+  Conflicts: []

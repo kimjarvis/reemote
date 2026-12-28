@@ -1,0 +1,11 @@
+kwargs:
+  all_units: true
+  user_mode: true
+  machine: testmachine
+  user_name: testuser
+  no_block: true
+  force: true
+facts: {}
+commands:
+- systemctl --user --machine=testuser@testmachine --no-block --force preset-all
+reason: preset-all

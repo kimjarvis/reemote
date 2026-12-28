@@ -1,0 +1,11 @@
+arg:
+  user_mode: true
+command: systemctl --user --failed --no-legend --no-pager
+output:
+- httpd.service loaded failed failed Web
+fact:
+- unit: httpd.service
+  load: loaded
+  active: failed
+  sub: failed
+  description: Web

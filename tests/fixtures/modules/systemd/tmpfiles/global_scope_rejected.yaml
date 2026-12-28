@@ -1,0 +1,10 @@
+kwargs:
+  filename: myapp
+  content: 'd /run/myapp 0755 root root -
+
+    '
+  global_scope: true
+facts: {}
+exception:
+  name: ValueError
+  message: global_scope is not supported for tmpfiles

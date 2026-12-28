@@ -1,0 +1,9 @@
+args:
+- backup
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+  daemon_reload: 'yes'
+facts: {}
+exception:
+  name: TypeError
+  message: daemon_reload must be a bool or None

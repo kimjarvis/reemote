@@ -1,0 +1,25 @@
+args:
+- backup.timer
+- override
+kwargs:
+  content: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/system/backup.timer.d/override.conf: null
+commands:
+- command_type: SystemdFileUploadCommand
+  content: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+  dest: /tmp/reemote-systemd-4b10d71adb9754c6/systemd.conf
+- sh -c 'mkdir -p /etc/systemd/system/backup.timer.d && cp /tmp/reemote-systemd-4b10d71adb9754c6/systemd.conf
+  /etc/systemd/system/backup.timer.d/override.conf && chmod 0644 /etc/systemd/system/backup.timer.d/override.conf
+  && rm -rf /tmp/reemote-systemd-4b10d71adb9754c6'
+- systemctl daemon-reload
+reason: drop-in /etc/systemd/system/backup.timer.d/override.conf missing or differs
+  from the desired content

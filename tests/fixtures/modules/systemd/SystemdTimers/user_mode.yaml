@@ -1,0 +1,11 @@
+arg:
+  user_mode: true
+command: systemctl --user show '*.timer' --property=Id,ActiveState,UnitFileState,NextElapseUSecRealtime,LastTriggerUSec
+output:
+- Id=minimal.timer
+fact:
+  minimal.timer:
+    active_state: ''
+    unit_file_state: ''
+    next_elapse_usec: null
+    last_trigger_usec: null

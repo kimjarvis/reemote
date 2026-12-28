@@ -1,0 +1,15 @@
+arg:
+  services:
+  - vboxadd.service
+  - vgauth.timer
+command: systemctl show --all --property Id --property UnitFileState vboxadd.service
+  vgauth.timer
+output:
+- Id=vboxadd.service
+- UnitFileState=enabled
+- ''
+- Id=vgauth.timer
+- UnitFileState=enabled
+fact:
+  vboxadd.service: true
+  vgauth.timer: true

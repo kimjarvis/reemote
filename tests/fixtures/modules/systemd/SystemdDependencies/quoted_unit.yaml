@@ -1,0 +1,5 @@
+arg:
+  unit: my service
+command: systemctl show 'my service.service' --property=Requires,Wants,After,Before,Conflicts
+output: []
+fact: {}

@@ -1,0 +1,9 @@
+args:
+- backup
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+  persistent: 'yes'
+facts: {}
+exception:
+  name: TypeError
+  message: persistent must be a bool

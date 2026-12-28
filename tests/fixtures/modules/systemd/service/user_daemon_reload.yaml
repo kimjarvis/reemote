@@ -1,0 +1,11 @@
+args:
+- redis-server.service
+kwargs:
+  daemon_reload: true
+  user_mode: true
+facts:
+  systemd.SystemdNeedDaemonReload machine=None, unit=redis-server.service, user_mode=True, user_name=None: true
+  systemd.SystemdServiceState machine=None, service=redis-server.service, user_mode=True, user_name=None: active
+commands:
+- systemctl --user daemon-reload
+reason: daemon-reload; redis-server.service already running

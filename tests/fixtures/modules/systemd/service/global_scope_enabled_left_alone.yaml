@@ -1,0 +1,8 @@
+args:
+- redis-server.service
+kwargs:
+  running: null
+  global_scope: true
+facts: {}
+commands: []
+reason: redis-server.service unit-file state left alone

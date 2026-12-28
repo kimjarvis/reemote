@@ -1,0 +1,6 @@
+arg:
+  unit: httpd
+  user_mode: true
+command: systemctl --user show httpd.service
+output: []
+fact: {}

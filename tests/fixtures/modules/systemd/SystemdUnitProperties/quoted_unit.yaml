@@ -1,0 +1,5 @@
+arg:
+  unit: my service
+command: systemctl show 'my service.service' --property=Id,Description,LoadState,ActiveState,SubState,UnitFileState,FragmentPath,MainPID
+output: []
+fact: {}

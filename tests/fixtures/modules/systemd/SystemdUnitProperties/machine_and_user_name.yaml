@@ -1,0 +1,7 @@
+arg:
+  unit: logrotate.timer
+  machine: testmachine
+  user_name: testuser
+command: systemctl --machine=testuser@testmachine show logrotate.timer --property=Id,Description,LoadState,ActiveState,SubState,UnitFileState,FragmentPath,MainPID
+output: []
+fact: {}

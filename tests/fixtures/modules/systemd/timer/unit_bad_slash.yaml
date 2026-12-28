@@ -1,0 +1,8 @@
+args:
+- bad/name
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid systemd timer unit name: ''bad/name'''

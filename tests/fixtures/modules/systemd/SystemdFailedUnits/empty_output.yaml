@@ -1,0 +1,3 @@
+command: systemctl --failed --no-legend --no-pager
+output: []
+fact: []

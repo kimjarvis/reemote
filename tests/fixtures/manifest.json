@@ -1021,13 +1021,57 @@
       "status": "enabled",
       "note": "Rewritten upstream JSON->YAML: 'snap list 2>/dev/null || true' (requires_command dropped). Header discarded, leading Name token in listing order, blank lines skipped, duplicates dropped; header-only and empty output read as []."
     },
+    "systemd.SystemdDependencies": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): 'systemctl show <unit> --property=Requires,Wants,After,Before,Conflicts' split into per-property unit lists, empty values -> [], machine/user_mode scope flags and shell-quoted unit."
+    },
     "systemd.SystemdEnabled": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML (requires_command dropped): SystemdStatus subclass keyed on UnitFileState with only enabled/static counting as enabled (upstream 'generated' now False), user_mode wraps the probe in ( ... 2>/dev/null || true ), machine/user_name scope flags and services filter forms (string/list/quoted)."
+    },
+    "systemd.SystemdFailedUnits": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): '<base> --failed --no-legend --no-pager' rows split into {unit, load, active, sub, description}, bullet stripped, short rows skipped, scope flags."
+    },
+    "systemd.SystemdNeedDaemonReload": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf; backs service/dropin daemon_reload gating): combined 'systemctl show -p NeedDaemonReload -p FragmentPath -p DropInPaths' plus _load_root_scan report; stale, shadowed fragment and new drop-in pendings, fresh/converged/unloadable no-ops, machine/user_name drop the scan, user_mode scan roots, quoted unit."
+    },
+    "systemd.SystemdServiceEnabled": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf; re-exported as server.SystemdServiceEnabled): show -p UnitFileState --value or systemctl --global is-enabled, enabled/static True with disabled/masked/empty False, machine/user_name scope flags and quoted unit."
+    },
+    "systemd.SystemdServiceState": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf; re-exported as server.SystemdServiceState): show -p ActiveState --value trimmed or None on empty output, machine/user_mode scope flags and quoted unit."
     },
     "systemd.SystemdStatus": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML (requires_command dropped): Id/SubState pairs with active SubState set (running/waiting/exited/listening/mounted/active/plugged), invalid Id regex and stray no-equals lines reset the unit, services filter forms, user_mode wrapper and scope flags."
+    },
+    "systemd.SystemdSystemState": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): '<base> is-system-running || true' first non-blank trimmed state with 'unknown' fallback, scope flags."
+    },
+    "systemd.SystemdTimers": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): 'systemctl show '*.timer' --property=Id,ActiveState,UnitFileState,NextElapseUSecRealtime,LastTriggerUSec' blank-block parse to {unit: {active_state, unit_file_state, next_elapse_usec, last_trigger_usec}}, numeric usec else None, scope flags."
+    },
+    "systemd.SystemdUnitFiles": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf; backs mask/preset global scope): 'list-unit-files --no-legend --no-pager' rows filtered by unit-name regex into {unit: {state, preset}}, global_scope and scope flags."
+    },
+    "systemd.SystemdUnitProperties": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): 'systemctl show <unit> --property=Id,Description,LoadState,ActiveState,SubState,UnitFileState,FragmentPath,MainPID' raw strings, first '=' split, empty -> {}, scope flags and quoted unit."
+    },
+    "systemd.SystemdUnitStatus": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): 'systemctl show <unit>' full property map with multi-line braced Exec* values joined until closing brace, malformed no-equals lines skipped, scope flags and quoted unit."
+    },
+    "systemd.SystemdVersion": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): 'systemctl --version' parsed to {version, release, features}, version/release from the banner regex and features from the second line, unparseable/empty fallback to None/empty strings."
     },
     "uv.AvailablePythons": {
       "status": "enabled",
@@ -1976,9 +2020,44 @@
       "status": "enabled",
       "note": "Rewritten upstream JSON->YAML: SnapPackage-gated install/refresh/remove with install-before-refresh yield order, upstream SnapPackages stub dropped (reemote reads only SnapPackage), snap_id key rename, classic applies only to install, noop reasons ('all packages present', 'no packages to remove', 'no packages requested'), package and channel shell quoting, sudo/su/doas elevation. Unknown **kwargs absorption stays in pytest."
     },
+    "systemd.daemon_reload": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): unconditional systemctl daemon-reload reason 'daemon-reload' and unit-gated SystemdNeedDaemonReload noop/pending reasons; user_mode/machine/user_name and no_block/force flags, sudo elevation, global_scope ValueError."
+    },
+    "systemd.dropin": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): _SystemdConfFile-backed spool upload + elevated install/rm idempotence under /etc/systemd/system (or /etc/systemd/user global_scope), daemon_reload default True system/False global, restart and no_block/force flags, .conf suffix and quoting, global_scope daemon_reload/restart ValueErrors and sudo elevation (transfer stays unprivileged)."
+    },
+    "systemd.mask": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): SystemdUnitProperties (or SystemdUnitFiles global_scope) masked-state reconcile with mask/unmask/noop reasons, scope flags, no_block/force, global_scope manager ValueError and sudo elevation."
+    },
+    "systemd.preset": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): stateless all_units preset-all reason 'preset-all' and SystemdUnitFiles-gated per-unit preset drift/matching/no-policy/absent reasons, scope flags, global_scope manager ValueError and sudo elevation."
+    },
+    "systemd.reset_failed": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): SystemdServiceState-gated reset-failed only when failed (incl. None state noop), scope flags, no_block/force, timer suffix, global_scope ValueError and sudo elevation."
+    },
     "systemd.service": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "allowed_dropped_kwargs": [
+        "command"
+      ],
+      "note": "Rewritten upstream JSON->YAML: SystemdServiceState/SystemdServiceEnabled/SystemdNeedDaemonReload fact keys replace pyinfra SystemdStatus/SystemdEnabled stubs; reasons merged from per-branch strings; upstream 24 cases plus restart/sleep, reload/soft_reload, running=None, reset_failed, now, no_block/force, global_scope, dropped 'command' kwarg and sudo/doas/su elevation."
+    },
+    "systemd.sysusers": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): _SystemdConfFile-backed spool upload + elevated install/systemd-sysusers and rm removal under /etc/sysusers.d with idempotent reasons, .conf suffix/quoting, global_scope ValueError and sudo elevation."
+    },
+    "systemd.timer": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): typed [Timer] rendering (OnCalendar/Persistent/optional Description) validated and idempotent via _SystemdConfFile under /etc/systemd/system (or /etc/systemd/user global_scope), spool upload + install + daemon_reload (global_scope rejects explicit daemon_reload), removal, validation Type/ValueErrors and sudo elevation. Tuple on_calendar and unknown-scope kwargs rejection stay in pytest."
+    },
+    "systemd.tmpfiles": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): _SystemdConfFile-backed spool upload + elevated install/systemd-tmpfiles --create and rm removal under /etc/tmpfiles.d with idempotent reasons, .conf suffix/quoting, global_scope ValueError and sudo elevation."
     },
     "uv.packages": {
       "status": "enabled",

@@ -1,0 +1,5 @@
+arg:
+  unit: httpd
+command: systemctl show httpd.service --property=Id,Description,LoadState,ActiveState,SubState,UnitFileState,FragmentPath,MainPID
+output: []
+fact: {}

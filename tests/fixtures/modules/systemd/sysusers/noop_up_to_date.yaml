@@ -1,0 +1,13 @@
+args:
+- myapp
+kwargs:
+  content: 'u myapp - "My App" /nonexistent /sbin/nologin
+
+    '
+facts:
+  systemd._SystemdConfFile path=/etc/sysusers.d/myapp.conf: 'u myapp - "My App" /nonexistent
+    /sbin/nologin
+
+    '
+commands: []
+reason: sysusers config already up to date (/etc/sysusers.d/myapp.conf)

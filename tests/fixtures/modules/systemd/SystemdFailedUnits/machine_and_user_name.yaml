@@ -1,0 +1,12 @@
+arg:
+  machine: testmachine
+  user_name: testuser
+command: systemctl --machine=testuser@testmachine --failed --no-legend --no-pager
+output:
+- httpd.service loaded failed failed Web
+fact:
+- unit: httpd.service
+  load: loaded
+  active: failed
+  sub: failed
+  description: Web

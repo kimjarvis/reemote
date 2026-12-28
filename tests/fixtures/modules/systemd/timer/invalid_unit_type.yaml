@@ -1,0 +1,8 @@
+args:
+- 123
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+facts: {}
+exception:
+  name: TypeError
+  message: unit must be a string

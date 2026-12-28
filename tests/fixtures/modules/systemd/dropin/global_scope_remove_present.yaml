@@ -1,0 +1,16 @@
+args:
+- httpd
+- override
+kwargs:
+  content: ''
+  present: false
+  global_scope: true
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/user/httpd.service.d/override.conf: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+commands:
+- rm -f /etc/systemd/user/httpd.service.d/override.conf
+reason: drop-in /etc/systemd/user/httpd.service.d/override.conf present, will remove

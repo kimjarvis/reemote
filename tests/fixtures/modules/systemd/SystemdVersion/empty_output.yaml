@@ -1,0 +1,6 @@
+command: systemctl --version
+output: []
+fact:
+  version: null
+  release: ''
+  features: ''

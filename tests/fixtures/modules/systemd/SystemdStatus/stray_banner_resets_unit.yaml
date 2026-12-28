@@ -1,0 +1,12 @@
+command: systemctl show --all --property Id --property SubState '*'
+output:
+- Id=first.service
+- SubState=running
+- stray banner
+- SubState=dead
+- ''
+- Id=second.service
+- SubState=inactive
+fact:
+  first.service: true
+  second.service: false

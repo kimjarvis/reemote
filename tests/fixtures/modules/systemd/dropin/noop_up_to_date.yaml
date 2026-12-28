@@ -1,0 +1,17 @@
+args:
+- httpd
+- override
+kwargs:
+  content: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/system/httpd.service.d/override.conf: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+commands: []
+reason: drop-in already up to date (/etc/systemd/system/httpd.service.d/override.conf)

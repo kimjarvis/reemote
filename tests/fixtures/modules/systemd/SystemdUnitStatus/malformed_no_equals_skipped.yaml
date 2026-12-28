@@ -1,0 +1,10 @@
+arg:
+  unit: httpd
+command: systemctl show httpd.service
+output:
+- Id=httpd.service
+- garbage
+- ActiveState=inactive
+fact:
+  Id: httpd.service
+  ActiveState: inactive

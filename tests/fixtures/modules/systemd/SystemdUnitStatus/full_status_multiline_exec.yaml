@@ -1,0 +1,22 @@
+arg:
+  unit: nginx
+command: systemctl show nginx.service
+output:
+- Id=nginx.service
+- Description=nginx - high performance web server
+- ActiveState=active
+- ExecStart={
+- ' path=/usr/sbin/nginx ; argv[]=/usr/sbin/nginx -g daemon off;'
+- ' ignore_errors=no ; code=exited ; status=0 }'
+- ExecStartPre={ path=/usr/sbin/nginx ; argv[]=/usr/sbin/nginx -t ; ignore_errors=yes
+  ; }
+- MainPID=1234
+fact:
+  Id: nginx.service
+  Description: nginx - high performance web server
+  ActiveState: active
+  ExecStart: "{\n path=/usr/sbin/nginx ; argv[]=/usr/sbin/nginx -g daemon off;\n ignore_errors=no\
+    \ ; code=exited ; status=0 }"
+  ExecStartPre: '{ path=/usr/sbin/nginx ; argv[]=/usr/sbin/nginx -t ; ignore_errors=yes
+    ; }'
+  MainPID: '1234'

@@ -1,0 +1,5 @@
+arg:
+  user_name: testuser
+command: systemctl --machine=testuser@.host is-system-running || true
+output: []
+fact: unknown

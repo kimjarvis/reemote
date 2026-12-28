@@ -1,0 +1,6 @@
+arg:
+  service: logrotate.timer
+command: systemctl show -p ActiveState --value logrotate.timer
+output:
+- inactive
+fact: inactive

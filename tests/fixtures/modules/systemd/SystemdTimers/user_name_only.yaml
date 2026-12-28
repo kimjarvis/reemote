@@ -1,0 +1,5 @@
+arg:
+  user_name: testuser
+command: systemctl --machine=testuser@.host show '*.timer' --property=Id,ActiveState,UnitFileState,NextElapseUSecRealtime,LastTriggerUSec
+output: []
+fact: {}

@@ -1,0 +1,18 @@
+command: systemctl show --all --property Id --property UnitFileState '*'
+output:
+- Id=vboxadd.service
+- UnitFileState=enabled
+- ''
+- stray line without equals
+- UnitFileState=masked
+- Id=bad name.service
+- UnitFileState=enabled
+- Id=no-suffix
+- UnitFileState=enabled
+- Id=x11-common.service
+- UnitFileState=linked
+- ''
+- Id=vgauth.timer
+fact:
+  vboxadd.service: true
+  x11-common.service: false

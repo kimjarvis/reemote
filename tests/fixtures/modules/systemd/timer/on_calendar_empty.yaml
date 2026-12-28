@@ -1,0 +1,8 @@
+args:
+- backup
+kwargs:
+  on_calendar: '  '
+facts: {}
+exception:
+  name: ValueError
+  message: on_calendar must not be empty

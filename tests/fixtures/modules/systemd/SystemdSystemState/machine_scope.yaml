@@ -1,0 +1,6 @@
+arg:
+  machine: testmachine
+command: systemctl --machine=testmachine is-system-running || true
+output:
+- degraded
+fact: degraded

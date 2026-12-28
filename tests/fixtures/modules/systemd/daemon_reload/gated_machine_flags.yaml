@@ -1,0 +1,10 @@
+kwargs:
+  unit: firewall
+  user_mode: true
+  machine: testmachine
+  user_name: testuser
+facts:
+  systemd.SystemdNeedDaemonReload machine=testmachine, unit=firewall.service, user_mode=True, user_name=testuser: true
+commands:
+- systemctl --user --machine=testuser@testmachine daemon-reload
+reason: firewall.service reload-pending, will daemon-reload

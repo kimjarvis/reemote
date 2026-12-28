@@ -1,0 +1,7 @@
+command: systemctl --failed --no-legend --no-pager
+output:
+- ● broken.service
+- too few columns
+- '   '
+- ● three.service loaded failed
+fact: []

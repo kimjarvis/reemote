@@ -1,0 +1,13 @@
+kwargs:
+  unit: myapp
+  user_mode: true
+  machine: testmachine
+  user_name: testuser
+  no_block: true
+  force: true
+facts:
+  systemd.SystemdServiceState machine=testmachine, service=myapp.service, user_mode=True, user_name=testuser: failed
+commands:
+- systemctl --user --machine=testuser@testmachine --no-block --force reset-failed
+  myapp.service
+reason: myapp.service failed, will reset-failed

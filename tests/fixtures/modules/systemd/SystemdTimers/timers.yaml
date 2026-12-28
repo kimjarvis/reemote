@@ -1,0 +1,27 @@
+command: systemctl show '*.timer' --property=Id,ActiveState,UnitFileState,NextElapseUSecRealtime,LastTriggerUSec
+output:
+- Id=logrotate.timer
+- ActiveState=active
+- UnitFileState=enabled
+- NextElapseUSecRealtime=1735689600000000
+- LastTriggerUSec=1735603200000000
+- ''
+- Id=backup.timer
+- ActiveState=inactive
+- UnitFileState=disabled
+- NextElapseUSecRealtime=0
+- LastTriggerUSec=Sat 2026-11-07 05:52:09 CET
+- ''
+- This block has no id
+- ActiveState=active
+fact:
+  logrotate.timer:
+    active_state: active
+    unit_file_state: enabled
+    next_elapse_usec: 1735689600000000
+    last_trigger_usec: 1735603200000000
+  backup.timer:
+    active_state: inactive
+    unit_file_state: disabled
+    next_elapse_usec: null
+    last_trigger_usec: null

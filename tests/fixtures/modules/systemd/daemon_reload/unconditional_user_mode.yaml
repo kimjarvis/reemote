@@ -1,0 +1,6 @@
+kwargs:
+  user_mode: true
+facts: {}
+commands:
+- systemctl --user daemon-reload
+reason: daemon-reload

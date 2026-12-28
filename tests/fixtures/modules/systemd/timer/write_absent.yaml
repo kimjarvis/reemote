@@ -1,0 +1,34 @@
+args:
+- backup
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+  persistent: true
+  description: Nightly backup
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/system/backup.timer: null
+commands:
+- command_type: SystemdFileUploadCommand
+  content: '[Unit]
+
+    Description=Nightly backup
+
+
+    [Timer]
+
+    OnCalendar=*-*-* 02:00:00
+
+    Persistent=true
+
+
+    [Install]
+
+    WantedBy=timers.target
+
+    '
+  dest: /tmp/reemote-systemd-2c60915368f78d7e/systemd.conf
+- sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-systemd-2c60915368f78d7e/systemd.conf
+  /etc/systemd/system/backup.timer && chmod 0644 /etc/systemd/system/backup.timer
+  && rm -rf /tmp/reemote-systemd-2c60915368f78d7e'
+- systemctl daemon-reload
+reason: timer /etc/systemd/system/backup.timer missing or differs from the desired
+  content

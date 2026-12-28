@@ -1,0 +1,10 @@
+args:
+- httpd.service
+kwargs:
+  masked: false
+facts:
+  systemd.SystemdUnitProperties machine=None, unit=httpd.service, user_mode=False, user_name=None:
+    UnitFileState: masked
+commands:
+- systemctl unmask httpd.service
+reason: httpd.service masked, will unmask

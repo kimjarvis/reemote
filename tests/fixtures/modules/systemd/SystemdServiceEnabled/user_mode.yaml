@@ -1,0 +1,7 @@
+arg:
+  service: httpd
+  user_mode: true
+command: systemctl --user show -p UnitFileState --value httpd.service
+output:
+- enabled
+fact: true

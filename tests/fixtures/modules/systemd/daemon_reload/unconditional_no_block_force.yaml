@@ -1,0 +1,7 @@
+kwargs:
+  no_block: true
+  force: true
+facts: {}
+commands:
+- systemctl --no-block --force daemon-reload
+reason: daemon-reload

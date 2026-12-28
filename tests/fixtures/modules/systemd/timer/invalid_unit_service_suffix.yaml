@@ -1,0 +1,8 @@
+args:
+- backup.service
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+facts: {}
+exception:
+  name: ValueError
+  message: unit must name a .timer unit, got 'backup.service'

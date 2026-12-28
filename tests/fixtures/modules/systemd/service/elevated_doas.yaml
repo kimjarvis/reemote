@@ -1,0 +1,10 @@
+args:
+- redis-server.service
+kwargs:
+  _doas: true
+facts:
+  systemd.SystemdServiceState machine=None, service=redis-server.service, user_mode=False, user_name=None: inactive
+commands:
+- doas -n systemctl start redis-server.service
+reason: redis-server.service not running (inactive), will start
+elevated: true

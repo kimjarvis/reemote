@@ -1,0 +1,9 @@
+args:
+- backup
+kwargs:
+  present: false
+  global_scope: true
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/user/backup.timer: null
+commands: []
+reason: timer already absent (/etc/systemd/user/backup.timer)

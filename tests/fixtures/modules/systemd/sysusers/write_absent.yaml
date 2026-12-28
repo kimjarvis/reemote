@@ -1,0 +1,19 @@
+args:
+- myapp
+kwargs:
+  content: 'u myapp - "My App" /nonexistent /sbin/nologin
+
+    '
+facts:
+  systemd._SystemdConfFile path=/etc/sysusers.d/myapp.conf: null
+commands:
+- command_type: SystemdFileUploadCommand
+  content: 'u myapp - "My App" /nonexistent /sbin/nologin
+
+    '
+  dest: /tmp/reemote-systemd-c8812970acceef1f/systemd.conf
+- sh -c 'mkdir -p /etc/sysusers.d && cp /tmp/reemote-systemd-c8812970acceef1f/systemd.conf
+  /etc/sysusers.d/myapp.conf && chmod 0644 /etc/sysusers.d/myapp.conf && rm -rf /tmp/reemote-systemd-c8812970acceef1f'
+- systemd-sysusers /etc/sysusers.d/myapp.conf
+reason: sysusers config /etc/sysusers.d/myapp.conf missing or differs from the desired
+  content

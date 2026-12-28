@@ -1,0 +1,10 @@
+args:
+- backup
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+  global_scope: true
+  daemon_reload: true
+facts: {}
+exception:
+  name: ValueError
+  message: global_scope timers cannot chain daemon-reload

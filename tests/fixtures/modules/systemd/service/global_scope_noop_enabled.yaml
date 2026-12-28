@@ -1,0 +1,12 @@
+args:
+- redis-server.service
+kwargs:
+  running: null
+  enabled: true
+  global_scope: true
+facts:
+  ? systemd.SystemdServiceEnabled global_scope=True, machine=None, service=redis-server.service,
+    user_mode=False, user_name=None
+  : true
+commands: []
+reason: redis-server.service already enabled globally

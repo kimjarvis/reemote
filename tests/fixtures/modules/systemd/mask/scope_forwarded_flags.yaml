@@ -1,0 +1,13 @@
+kwargs:
+  unit: httpd
+  user_mode: true
+  machine: testmachine
+  user_name: testuser
+  no_block: true
+  force: true
+facts:
+  systemd.SystemdUnitProperties machine=testmachine, unit=httpd.service, user_mode=True, user_name=testuser:
+    UnitFileState: disabled
+commands:
+- systemctl --user --machine=testuser@testmachine --no-block --force mask httpd.service
+reason: httpd.service not masked, will mask

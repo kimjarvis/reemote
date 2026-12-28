@@ -1,0 +1,29 @@
+args:
+- httpd
+- override
+kwargs:
+  content: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+  restart: true
+  no_block: true
+  force: true
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/system/httpd.service.d/override.conf: null
+commands:
+- command_type: SystemdFileUploadCommand
+  content: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+  dest: /tmp/reemote-systemd-c70e61110dbfea6d/systemd.conf
+- sh -c 'mkdir -p /etc/systemd/system/httpd.service.d && cp /tmp/reemote-systemd-c70e61110dbfea6d/systemd.conf
+  /etc/systemd/system/httpd.service.d/override.conf && chmod 0644 /etc/systemd/system/httpd.service.d/override.conf
+  && rm -rf /tmp/reemote-systemd-c70e61110dbfea6d'
+- systemctl --no-block --force daemon-reload
+- systemctl --no-block --force restart httpd.service
+reason: drop-in /etc/systemd/system/httpd.service.d/override.conf missing or differs
+  from the desired content

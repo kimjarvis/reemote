@@ -1,0 +1,14 @@
+arg:
+  unit: httpd
+command: u=httpd.service; systemctl show "$u" -p NeedDaemonReload -p FragmentPath
+  -p DropInPaths; for d in /etc/systemd/system /run/systemd/system /usr/local/lib/systemd/system
+  /usr/lib/systemd/system; do f="$d/$u"; { [ -f "$f" ] || [ -L "$f" ]; } && printf
+  "unit %s\n" "$f"; for c in "$d/$u.d/"*.conf; do [ -f "$c" ] && printf "dropin %s\n"
+  "$c"; done; done; true
+output:
+- NeedDaemonReload=no
+- FragmentPath=/usr/lib/systemd/system/httpd.service
+- DropInPaths=
+- unit /usr/lib/systemd/system/httpd.service
+- dropin /etc/systemd/system/httpd.service.d/override.conf
+fact: true

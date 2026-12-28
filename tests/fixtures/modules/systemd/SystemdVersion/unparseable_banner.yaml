@@ -1,0 +1,8 @@
+command: systemctl --version
+output:
+- not systemd
+- +PAM +SELINUX
+fact:
+  version: null
+  release: ''
+  features: +PAM +SELINUX

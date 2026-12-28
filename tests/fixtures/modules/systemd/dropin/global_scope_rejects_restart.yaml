@@ -1,0 +1,15 @@
+args:
+- httpd
+- override
+kwargs:
+  content: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+  global_scope: true
+  restart: true
+facts: {}
+exception:
+  name: ValueError
+  message: global_scope drop-ins cannot chain daemon-reload or restart

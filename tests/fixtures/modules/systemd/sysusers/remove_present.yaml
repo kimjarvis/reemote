@@ -1,0 +1,12 @@
+kwargs:
+  filename: myapp
+  content: ''
+  present: false
+facts:
+  systemd._SystemdConfFile path=/etc/sysusers.d/myapp.conf: 'u myapp - "My App" /nonexistent
+    /sbin/nologin
+
+    '
+commands:
+- rm -f /etc/sysusers.d/myapp.conf
+reason: sysusers config /etc/sysusers.d/myapp.conf present, will remove

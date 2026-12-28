@@ -1,0 +1,7 @@
+args:
+- some-timer.timer
+facts:
+  systemd.SystemdServiceState machine=None, service=some-timer.timer, user_mode=False, user_name=None: inactive
+commands:
+- systemctl start some-timer.timer
+reason: some-timer.timer not running (inactive), will start

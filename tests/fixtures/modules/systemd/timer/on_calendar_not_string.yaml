@@ -1,0 +1,8 @@
+args:
+- backup
+kwargs:
+  on_calendar: 123
+facts: {}
+exception:
+  name: TypeError
+  message: on_calendar must be a string or a tuple of strings

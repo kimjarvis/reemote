@@ -1,0 +1,7 @@
+arg:
+  service: httpd
+  user_name: testuser
+command: systemctl --machine=testuser@.host show -p UnitFileState --value httpd.service
+output:
+- enabled
+fact: true

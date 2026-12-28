@@ -1,0 +1,10 @@
+kwargs:
+  filename: myapp
+  content: 'u myapp - "My App" /nonexistent /sbin/nologin
+
+    '
+  global_scope: true
+facts: {}
+exception:
+  name: ValueError
+  message: global_scope is not supported for sysusers

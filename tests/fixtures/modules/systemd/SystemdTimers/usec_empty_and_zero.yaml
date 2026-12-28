@@ -1,0 +1,13 @@
+command: systemctl show '*.timer' --property=Id,ActiveState,UnitFileState,NextElapseUSecRealtime,LastTriggerUSec
+output:
+- Id=t.timer
+- ActiveState=active
+- UnitFileState=static
+- NextElapseUSecRealtime=
+- LastTriggerUSec=0
+fact:
+  t.timer:
+    active_state: active
+    unit_file_state: static
+    next_elapse_usec: null
+    last_trigger_usec: null

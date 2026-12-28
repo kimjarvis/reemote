@@ -1,0 +1,11 @@
+args:
+- backup
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+  description: 'bad
+
+    desc'
+facts: {}
+exception:
+  name: ValueError
+  message: description must be a single line without NUL bytes

@@ -1,0 +1,6 @@
+arg:
+  service: httpd
+command: systemctl show -p ActiveState --value httpd.service
+output:
+- active
+fact: active

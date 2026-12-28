@@ -1,0 +1,7 @@
+args:
+- logrotate.timer
+facts:
+  systemd.SystemdServiceState machine=None, service=logrotate.timer, user_mode=False, user_name=None: inactive
+commands:
+- systemctl start logrotate.timer
+reason: logrotate.timer not running (inactive), will start

@@ -1,0 +1,6 @@
+arg:
+  user_mode: true
+command: systemctl --user is-system-running || true
+output:
+- running
+fact: running

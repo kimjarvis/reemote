@@ -1,0 +1,7 @@
+kwargs:
+  _sudo: true
+facts: {}
+commands:
+- sudo systemctl daemon-reload
+reason: daemon-reload
+elevated: true

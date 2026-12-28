@@ -1,0 +1,11 @@
+args:
+- redis-server.service
+kwargs:
+  reset_failed: true
+  running: false
+facts:
+  systemd.SystemdServiceState machine=None, service=redis-server.service, user_mode=False, user_name=None: failed
+commands:
+- systemctl reset-failed redis-server.service
+reason: redis-server.service failed, will reset-failed; redis-server.service already
+  stopped

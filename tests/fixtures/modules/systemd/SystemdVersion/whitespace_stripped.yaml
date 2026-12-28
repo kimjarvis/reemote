@@ -1,0 +1,8 @@
+command: systemctl --version
+output:
+- '  systemd 253 (253.5-1ubuntu6.2)  '
+- '  +PAM +AUDIT  '
+fact:
+  version: 253
+  release: 253.5-1ubuntu6.2
+  features: +PAM +AUDIT

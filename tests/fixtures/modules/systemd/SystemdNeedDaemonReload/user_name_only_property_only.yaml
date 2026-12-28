@@ -1,0 +1,10 @@
+arg:
+  unit: httpd
+  user_name: testuser
+command: u=httpd.service; systemctl --machine=testuser@.host show "$u" -p NeedDaemonReload
+  -p FragmentPath -p DropInPaths
+output:
+- NeedDaemonReload=yes
+- FragmentPath=
+- DropInPaths=
+fact: true

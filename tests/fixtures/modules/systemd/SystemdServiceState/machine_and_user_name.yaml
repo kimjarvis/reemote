@@ -1,0 +1,8 @@
+arg:
+  service: httpd
+  machine: testmachine
+  user_name: testuser
+command: systemctl --machine=testuser@testmachine show -p ActiveState --value httpd.service
+output:
+- active
+fact: active

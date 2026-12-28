@@ -1,0 +1,25 @@
+command: systemctl list-unit-files --no-legend --no-pager
+output:
+- sshd.service enabled enabled
+- getty@.service static enabled
+- foo.service disabled disabled
+- bar.service masked masked
+- orphan.service
+- 2 unit files listed.
+- not-a-unit-row enabled enabled
+fact:
+  sshd.service:
+    state: enabled
+    preset: enabled
+  getty@.service:
+    state: static
+    preset: enabled
+  foo.service:
+    state: disabled
+    preset: disabled
+  bar.service:
+    state: masked
+    preset: masked
+  orphan.service:
+    state: ''
+    preset: ''

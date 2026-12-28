@@ -1,0 +1,10 @@
+args:
+- httpd
+- override
+kwargs:
+  content: ''
+  present: false
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/system/httpd.service.d/override.conf: null
+commands: []
+reason: drop-in already absent (/etc/systemd/system/httpd.service.d/override.conf)

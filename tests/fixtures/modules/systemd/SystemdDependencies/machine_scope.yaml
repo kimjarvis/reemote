@@ -1,0 +1,9 @@
+arg:
+  unit: httpd
+  machine: testmachine
+command: systemctl --machine=testmachine show httpd.service --property=Requires,Wants,After,Before,Conflicts
+output:
+- Requires=network.target
+fact:
+  Requires:
+  - network.target

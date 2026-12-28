@@ -1,0 +1,8 @@
+arg:
+  services: sshd.service
+command: systemctl show --all --property Id --property SubState sshd.service
+output:
+- Id=sshd.service
+- SubState=running
+fact:
+  sshd.service: true

@@ -1,0 +1,6 @@
+kwargs:
+  all_units: true
+facts: {}
+commands:
+- systemctl preset-all
+reason: preset-all

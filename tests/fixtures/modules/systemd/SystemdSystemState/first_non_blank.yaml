@@ -1,0 +1,7 @@
+command: systemctl is-system-running || true
+output:
+- ''
+- '   '
+- '  starting  '
+- stopping
+fact: starting

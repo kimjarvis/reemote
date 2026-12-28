@@ -1,0 +1,10 @@
+args:
+- redis-server.service
+kwargs:
+  running: null
+  global_scope: true
+  user_mode: true
+facts: {}
+exception:
+  name: ValueError
+  message: global_scope cannot be combined with user_mode, machine, or user_name

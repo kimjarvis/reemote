@@ -1,0 +1,8 @@
+kwargs:
+  all_units: true
+  _sudo: true
+facts: {}
+commands:
+- sudo systemctl preset-all
+reason: preset-all
+elevated: true

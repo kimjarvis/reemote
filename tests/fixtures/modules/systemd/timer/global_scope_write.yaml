@@ -1,0 +1,26 @@
+args:
+- backup
+kwargs:
+  on_calendar: '*-*-* 02:00:00'
+  global_scope: true
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/user/backup.timer: null
+commands:
+- command_type: SystemdFileUploadCommand
+  content: '[Timer]
+
+    OnCalendar=*-*-* 02:00:00
+
+    Persistent=false
+
+
+    [Install]
+
+    WantedBy=timers.target
+
+    '
+  dest: /tmp/reemote-systemd-88b09e71b6ec7028/systemd.conf
+- sh -c 'mkdir -p /etc/systemd/user && cp /tmp/reemote-systemd-88b09e71b6ec7028/systemd.conf
+  /etc/systemd/user/backup.timer && chmod 0644 /etc/systemd/user/backup.timer && rm
+  -rf /tmp/reemote-systemd-88b09e71b6ec7028'
+reason: timer /etc/systemd/user/backup.timer missing or differs from the desired content

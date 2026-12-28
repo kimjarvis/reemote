@@ -1,0 +1,12 @@
+kwargs:
+  filename: myapp
+  content: ''
+  present: false
+facts:
+  systemd._SystemdConfFile path=/etc/tmpfiles.d/myapp.conf: 'd /run/myapp 0755 root
+    root -
+
+    '
+commands:
+- rm -f /etc/tmpfiles.d/myapp.conf
+reason: tmpfiles config /etc/tmpfiles.d/myapp.conf present, will remove

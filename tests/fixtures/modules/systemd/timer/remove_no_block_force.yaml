@@ -1,0 +1,23 @@
+args:
+- backup
+kwargs:
+  present: false
+  no_block: true
+  force: true
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/system/backup.timer: '[Timer]
+
+    OnCalendar=*-*-* 02:00:00
+
+    Persistent=false
+
+
+    [Install]
+
+    WantedBy=timers.target
+
+    '
+commands:
+- rm -f /etc/systemd/system/backup.timer
+- systemctl --no-block --force daemon-reload
+reason: timer /etc/systemd/system/backup.timer present, will remove

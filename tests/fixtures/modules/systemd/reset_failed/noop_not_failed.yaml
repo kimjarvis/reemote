@@ -1,0 +1,6 @@
+args:
+- myapp.service
+facts:
+  systemd.SystemdServiceState machine=None, service=myapp.service, user_mode=False, user_name=None: inactive
+commands: []
+reason: myapp.service not failed (inactive), nothing to reset

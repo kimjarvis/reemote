@@ -1,0 +1,13 @@
+args:
+- redis-server.service
+kwargs:
+  restarted: true
+  sleep: 0
+facts:
+  systemd.SystemdServiceState machine=None, service=redis-server.service, user_mode=False, user_name=None: active
+commands:
+- systemctl stop redis-server.service
+- sleep 0
+- systemctl start redis-server.service
+reason: redis-server.service already running; redis-server.service will restart (stop,
+  sleep 0s, start)

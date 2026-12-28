@@ -1,0 +1,13 @@
+args:
+- redis-server.service
+kwargs:
+  daemon_reload: true
+  enabled: true
+facts:
+  systemd.SystemdNeedDaemonReload machine=None, unit=redis-server.service, user_mode=False, user_name=None: false
+  systemd.SystemdServiceState machine=None, service=redis-server.service, user_mode=False, user_name=None: active
+  ? systemd.SystemdServiceEnabled global_scope=False, machine=None, service=redis-server.service,
+    user_mode=False, user_name=None
+  : true
+commands: []
+reason: redis-server.service already running; redis-server.service already enabled

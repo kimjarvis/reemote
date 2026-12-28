@@ -1,0 +1,22 @@
+command: systemctl --failed --no-legend --no-pager
+output:
+- ● nginx.service loaded failed failed A high performance web server
+- ''
+- ● backup.service loaded failed failed Nightly backup with spaces
+- ● oneshot.service loaded failed failed
+fact:
+- unit: nginx.service
+  load: loaded
+  active: failed
+  sub: failed
+  description: A high performance web server
+- unit: backup.service
+  load: loaded
+  active: failed
+  sub: failed
+  description: Nightly backup with spaces
+- unit: oneshot.service
+  load: loaded
+  active: failed
+  sub: failed
+  description: ''

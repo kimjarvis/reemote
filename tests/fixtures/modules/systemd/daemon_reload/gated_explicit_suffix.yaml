@@ -1,0 +1,7 @@
+kwargs:
+  unit: firewall.timer
+facts:
+  systemd.SystemdNeedDaemonReload machine=None, unit=firewall.timer, user_mode=False, user_name=None: true
+commands:
+- systemctl daemon-reload
+reason: firewall.timer reload-pending, will daemon-reload

@@ -1,0 +1,9 @@
+kwargs:
+  all_units: true
+  global_scope: true
+  no_block: true
+  force: true
+facts: {}
+commands:
+- systemctl --global --no-block --force preset-all
+reason: preset-all

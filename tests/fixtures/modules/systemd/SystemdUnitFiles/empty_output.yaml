@@ -1,0 +1,3 @@
+command: systemctl list-unit-files --no-legend --no-pager
+output: []
+fact: {}

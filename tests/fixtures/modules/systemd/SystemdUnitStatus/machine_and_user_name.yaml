@@ -1,0 +1,7 @@
+arg:
+  unit: httpd
+  machine: testmachine
+  user_name: testuser
+command: systemctl --machine=testuser@testmachine show httpd.service
+output: []
+fact: {}

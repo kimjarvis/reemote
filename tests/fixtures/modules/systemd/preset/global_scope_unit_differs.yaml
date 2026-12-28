@@ -1,0 +1,11 @@
+kwargs:
+  unit: httpd
+  global_scope: true
+facts:
+  systemd.SystemdUnitFiles global_scope=True, machine=None, user_mode=False, user_name=None:
+    httpd.service:
+      state: disabled
+      preset: enabled
+commands:
+- systemctl --global preset httpd.service
+reason: httpd.service state disabled differs from preset enabled, will preset

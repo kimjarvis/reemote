@@ -1,0 +1,5 @@
+arg:
+  services: my;unit.service
+command: systemctl show --all --property Id --property UnitFileState 'my;unit.service'
+output: []
+fact: {}

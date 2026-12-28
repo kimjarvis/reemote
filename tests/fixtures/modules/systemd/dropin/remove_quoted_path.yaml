@@ -1,0 +1,17 @@
+args:
+- my service
+- my config
+kwargs:
+  content: ''
+  present: false
+facts:
+  systemd._SystemdConfFile path=/etc/systemd/system/my service.service.d/my config.conf: '[Service]
+
+    LimitNOFILE=4096
+
+    '
+commands:
+- rm -f '/etc/systemd/system/my service.service.d/my config.conf'
+- systemctl daemon-reload
+reason: drop-in /etc/systemd/system/my service.service.d/my config.conf present, will
+  remove

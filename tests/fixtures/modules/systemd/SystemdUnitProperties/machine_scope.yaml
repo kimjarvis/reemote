@@ -1,0 +1,10 @@
+arg:
+  unit: httpd
+  machine: testmachine
+command: systemctl --machine=testmachine show httpd.service --property=Id,Description,LoadState,ActiveState,SubState,UnitFileState,FragmentPath,MainPID
+output:
+- Id=httpd.service
+- ActiveState=active
+fact:
+  Id: httpd.service
+  ActiveState: active

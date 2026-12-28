@@ -1,0 +1,15 @@
+args:
+- redis-server.service
+kwargs:
+  enabled: true
+  now: true
+facts:
+  systemd.SystemdServiceState machine=None, service=redis-server.service, user_mode=False, user_name=None: inactive
+  ? systemd.SystemdServiceEnabled global_scope=False, machine=None, service=redis-server.service,
+    user_mode=False, user_name=None
+  : false
+commands:
+- systemctl start redis-server.service
+- systemctl enable --now redis-server.service
+reason: redis-server.service not running (inactive), will start; redis-server.service
+  not enabled, will enable

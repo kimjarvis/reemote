@@ -1,0 +1,4 @@
+facts: {}
+commands:
+- systemctl daemon-reload
+reason: daemon-reload
