@@ -1,0 +1,15 @@
+description: >-
+  FlatpakPackages returns an empty list when the invoking user has no flatpak
+  applications installed.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakPackages/packages_user.yaml
+arg: user
+expect:
+  fact: []
+  shell:
+    - cmd: 'test ! -d "$HOME/.local/share/flatpak/app" || test -z "$(ls -A "$HOME/.local/share/flatpak/app" 2>/dev/null)"'
+      exit_status: 0
+notes: >-
+  A scalar positional argument selects the user installation; the dev hosts
+  have no flatpak or user applications, so the fact returns an empty list.

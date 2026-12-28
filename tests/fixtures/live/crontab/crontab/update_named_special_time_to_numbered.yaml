@@ -1,0 +1,41 @@
+description: crontab.crontab updates a marker-named @daily entry to a new command and numbered schedule and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-report-old
+    cron_name: reemote-live-report
+    present: false
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-report-old
+    cron_name: reemote-live-report
+    special_time: '@daily'
+kwargs:
+  command: echo reemote-live-report-new
+  cron_name: reemote-live-report
+  minute: 15
+  hour: 4
+  day_of_week: 1
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-report-new schedule differs, will update
+  shell:
+  - cmd: crontab -l | grep -F '# reemote-name=reemote-live-report'
+    exit_status: 0
+    stdout_contains: '# reemote-name=reemote-live-report'
+  - cmd: crontab -l | grep -F '15 4 * * 1 echo reemote-live-report-new'
+    exit_status: 0
+    stdout_contains: 15 4 * * 1 echo reemote-live-report-new
+  - cmd: if crontab -l | grep -F '@daily echo reemote-live-report-old'; then exit 1; else exit 0; fi
+    exit_status: 0
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-report-new
+    cron_name: reemote-live-report
+    present: false

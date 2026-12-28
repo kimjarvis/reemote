@@ -1,0 +1,31 @@
+description: >-
+  flatpak.packages present=False for an absent user-scope application is a
+  no-op reporting no packages to remove.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/packages/remove_packages_user.yaml
+timeout: 300
+args: []
+kwargs:
+  packages:
+    - org.videolan.VLC
+  present: false
+  method: user
+expect:
+  changed: false
+  reason: "no packages to remove"
+  facts:
+    - fact: flatpak.FlatpakPackages
+      arg:
+        method: user
+      equals: []
+  shell:
+    - cmd: 'test ! -d "$HOME/.local/share/flatpak/app" || test -z "$(ls -A "$HOME/.local/share/flatpak/app" 2>/dev/null)"'
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
+notes: >-
+  The offline fixture removes an installed user application; the approved Ubuntu
+  dev host has no user-scope flatpak applications, so the removal is a no-op.
+  The user-scope request itself does not set escalation.

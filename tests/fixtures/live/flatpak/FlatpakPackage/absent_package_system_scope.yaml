@@ -1,0 +1,17 @@
+description: >-
+  FlatpakPackage returns None for an application ID that is absent from the
+  system-wide flatpak installation.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakPackage/not_found.yaml
+arg: not_found.test.test
+expect:
+  fact: null
+  allow_none: true
+  shell:
+    - cmd: test ! -d /var/lib/flatpak/app/not_found.test.test
+      exit_status: 0
+notes: >-
+  The dev hosts do not have flatpak installed; the fact guards its command with
+  2>/dev/null || true so absent flatpak and an absent application both yield
+  None. The oracle separately confirms the application directory is absent.

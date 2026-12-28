@@ -8,4 +8,4 @@ facts: {}
 commands: []
 exception:
   name: ValueError
-  message: 'gem.packages takes gem_home/gem_path only when user_install=False: --user-install selects the invoking user''s gem directory, while GEM_HOME/GEM_PATH relocate the store -- one scope choice, not both'
+  message: override_platform_install_dir cannot be combined with gem_home/gem_path

@@ -13,8 +13,8 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, dnf, lxc, server, systemd
 from reemote.stages import ActionRequest, FactRequest
-from reemote.waves.lxc import LxcProvisionVars
-from reemote.waves.lxc import provision as provision_wave
+from reemote.provision.lxc import LxcProvisionVars
+from reemote.provision.lxc import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.lxc.provision")

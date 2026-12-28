@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import ufw
+from reemote.provision import ufw
 
 # Families the ufw examples cover; an inventory entry of any other family is
 # left alone entirely (ufw is unsupported and not recommended on RedHat).

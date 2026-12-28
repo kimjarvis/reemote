@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
-from reemote.waves.apt import AptProvisionVars
-from reemote.waves.apt import provision as provision_wave
+from reemote.provision.apt import AptProvisionVars
+from reemote.provision.apt import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 PROVISION_ROLE = "apt.provision"

@@ -3,10 +3,10 @@
 
 """Example: gather the ``gem.GemRemoteVersions`` fact on real hosts.
 
-This is a *usage* example, not part of the library. Like
-``gem_gem_packages.py``, it reads a single **fact** directly over the *real SSH
-transport* (asyncssh) instead of driving the two-phase execution model. The
-target hosts come from the file named by ``--inventory``:
+This is a *usage* example, not part of the library. It reads a single **fact**
+directly over the *real SSH transport* (asyncssh) instead of driving the
+two-phase execution model. The target hosts come from the file named by
+``--inventory``:
 
 1. Read the inventory file named by ``--inventory`` (e.g. ``inventory.json``)
    and parse it as JSON, then validate it up front with ``validate_inventory``
@@ -14,19 +14,23 @@ target hosts come from the file named by ``--inventory``:
 2. Materialize every entry as a plain ``Host`` with ``Host.from_inventory``.
    Each host lazily opens its asyncssh connection when the fact is gathered.
 3. Gather ``GemRemoteVersions`` for ``rainbow`` across every host with
-   ``gather_fact`` -- once with the default RubyGems source and once with an
-   explicit ``repository``, ``pre_release=True`` and ``norc=False`` to exercise
-   the optional query flags -- and print each host's answers as JSON.
+   ``gather_fact``, passing an explicit ``repository``, ``pre_release=True``
+   and ``norc=False`` so ``--source`` and ``--prerelease`` are rendered while
+   ``--norc`` is omitted, and print each host's answers as JSON.
 
 ``GemRemoteVersions`` runs ``gem list --remote --all --exact <name> --norc``
 and parses the same rows as the installed-package fact. The result is a list of
 ``GemPackageInfo`` entries in RubyGems' newest-first order, with duplicate
-name/version pairs removed and platform tags stripped. The default query leaves
-prereleases out; the second query passes ``repository``,
-``pre_release=True`` and ``norc=False``, which render ``--source``,
-``--prerelease`` and omit ``--norc``. Repository and prerelease choices do not
-alter the exact-name query. ``gem_home``, ``gem_path`` and ``gem_bin`` relocate
-the store or name a non-default ``gem`` executable when a host needs them.
+name/version pairs removed and platform tags stripped. Repository and prerelease
+choices do not alter the exact-name query. ``gem_home``, ``gem_path`` and
+``gem_bin`` relocate the store or name a non-default ``gem`` executable when a
+host needs them.
+
+The live fixtures under ``tests/fixtures/live/gem/GemRemoteVersions/`` cover the
+default query, the prerelease and explicit-repository queries, an empty answer
+and a store-scoped query -- all with the default ``norc=True``. This example
+keeps the one query form the live scenarios do not cover: ``norc=False``,
+which honours the host's ``.gemrc`` by omitting ``--norc``.
 
 A successful empty answer is ``[]``. A failed remote command raises
 ``CommandError`` rather than masquerading as an empty repository, which is what
@@ -75,7 +79,7 @@ from provision_gem import inventory_parser
 
 PACKAGE = "rainbow"
 
-# The explicit query controls exercised by the second gather.
+# The explicit query controls exercised by the gather.
 REPOSITORY = "https://rubygems.org"
 
 
@@ -95,12 +99,11 @@ async def main(argv: list[str] | None = None) -> None:
         # gather_fact fans GemRemoteVersions.process out concurrently and
         # returns a host-name-keyed mapping. The required package argument is
         # forwarded to every host; each answer preserves remote newest-first
-        # order as a list of GemPackageInfo entries.
-        remote_versions = await gather_fact(hosts, GemRemoteVersions, PACKAGE)
-        # The same query with every optional control set: an explicit source
+        # order as a list of GemPackageInfo entries. An explicit source
         # (``--source``), prereleases included (``--prerelease``) and the
-        # host's ``.gemrc`` honoured (``--norc`` omitted).
-        prerelease_versions = await gather_fact(
+        # host's ``.gemrc`` honoured (``--norc`` omitted) cover the query form
+        # the live fixtures do not.
+        remote_versions = await gather_fact(
             hosts,
             GemRemoteVersions,
             PACKAGE,
@@ -128,13 +131,11 @@ async def main(argv: list[str] | None = None) -> None:
 
     # Print in inventory order (gather_fact keys the results by host name).
     for host in hosts:
-        print(f"== {host.name}: gem.GemRemoteVersions({PACKAGE}) ==")
-        print(json.dumps(remote_versions[host.name], indent=2))
         print(
             f"== {host.name}: gem.GemRemoteVersions({PACKAGE}, "
             f"repository={REPOSITORY}, pre_release=True, norc=False) =="
         )
-        print(json.dumps(prerelease_versions[host.name], indent=2))
+        print(json.dumps(remote_versions[host.name], indent=2))
 
 
 if __name__ == "__main__":

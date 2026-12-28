@@ -1,0 +1,36 @@
+# Live gem scenario: gem.GemPackages (scoped_multiple_versions_present)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemPackages over a scoped store reports one entry per installed version when two versions of the same gem coexist.
+tier: isolated
+requires_egress: true
+timeout: 120
+seeded_from: tests/fixtures/modules/gem/GemPackages/packages.yaml
+notes: Two versions of paint installed side by side in one run-scoped store; the sorted order is enforced by the offline parse
+  tests.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-gp-multi/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-gp-multi/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-gp-multi/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    - paint=2.2.0
+    gem_home: ${RUN_DIR}/pk-gp-multi/store
+    gem_path: ${RUN_DIR}/pk-gp-multi/store
+    gem_bin: ${RUN_DIR}/pk-gp-multi/wrap/gemwrap
+  timeout: 180
+arg:
+- false
+- ${RUN_DIR}/pk-gp-multi/store
+- ${RUN_DIR}/pk-gp-multi/store
+- ${RUN_DIR}/pk-gp-multi/wrap/gemwrap
+expect:
+  contains:
+  - name: paint
+    version: 2.2.0
+  - name: paint
+    version: 2.3.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-gp-multi'
+  timeout: 60

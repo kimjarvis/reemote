@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
-from reemote.waves.logrotate import LogrotateProvisionVars
-from reemote.waves.logrotate import provision as provision_wave
+from reemote.provision.logrotate import LogrotateProvisionVars
+from reemote.provision.logrotate import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 PROVISION_ROLE = "logrotate.provision"

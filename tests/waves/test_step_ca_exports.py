@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.step_ca
-from reemote import waves
+import reemote.provision.step_ca
+from reemote import provision
 
 
 def test_waves_all_includes_step_ca():
-    assert "step_ca" in waves.__all__
+    assert "step_ca" in provision.__all__
 
 
 def test_step_ca_wave_all_exports_vars_and_provision():
-    assert waves.step_ca.__all__ == ["StepCaProvisionVars", "provision"]
-    assert callable(waves.step_ca.provision)
-    assert waves.step_ca.StepCaProvisionVars.model_fields["present"].default is True
+    assert provision.step_ca.__all__ == ["StepCaProvisionVars", "provision"]
+    assert callable(provision.step_ca.provision)
+    assert provision.step_ca.StepCaProvisionVars.model_fields["present"].default is True
 
 
 def test_step_ca_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.step_ca.provision")
-    assert module.provision is waves.step_ca.provision
-    assert module.StepCaProvisionVars is waves.step_ca.StepCaProvisionVars
+    assert module.provision is provision.step_ca.provision
+    assert module.StepCaProvisionVars is provision.step_ca.StepCaProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_step_ca_module_namespace_is_unchanged():
     assert reemote.step_ca.__name__ == "reemote.modules.step_ca"
-    assert waves.step_ca is not reemote.step_ca
+    assert provision.step_ca is not reemote.step_ca

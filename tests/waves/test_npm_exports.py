@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.npm
-from reemote import waves
+import reemote.provision.npm
+from reemote import provision
 
 
 def test_waves_all_lists_the_npm_namespace():
-    assert "npm" in waves.__all__
+    assert "npm" in provision.__all__
 
 
 def test_npm_wave_all_exports_vars_and_provision():
-    assert waves.npm.__all__ == ["NpmProvisionVars", "provision"]
-    assert callable(waves.npm.provision)
-    assert waves.npm.NpmProvisionVars.model_fields["present"].default is True
+    assert provision.npm.__all__ == ["NpmProvisionVars", "provision"]
+    assert callable(provision.npm.provision)
+    assert provision.npm.NpmProvisionVars.model_fields["present"].default is True
 
 
 def test_npm_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.npm.provision")
-    assert module.provision is waves.npm.provision
-    assert module.NpmProvisionVars is waves.npm.NpmProvisionVars
+    assert module.provision is provision.npm.provision
+    assert module.NpmProvisionVars is provision.npm.NpmProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_npm_module_namespace_is_unchanged():
     assert reemote.npm.__name__ == "reemote.modules.npm"
-    assert waves.npm is not reemote.npm
+    assert provision.npm is not reemote.npm

@@ -12,8 +12,8 @@ from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
 from reemote.modules import apk, apt, dnf, fail2ban, files, openrc, systemd
 from reemote.stages import CheckpointRequest
-from reemote.waves.fail2ban import Fail2banProvisionVars
-from reemote.waves.fail2ban import provision as provision_wave
+from reemote.provision.fail2ban import Fail2banProvisionVars
+from reemote.provision.fail2ban import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.fail2ban.provision")

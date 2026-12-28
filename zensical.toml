@@ -247,17 +247,11 @@ nav = [
     # One page per module directory under examples/modules/, in the same
     # order as the mkdocstrings paths list above.
     { "Modules" = [
-      { "apk" = "examples/modules/apk.md" },
-      { "apt" = "examples/modules/apt.md" },
       { "buildx" = "examples/modules/buildx.md" },
       { "caddy" = "examples/modules/caddy.md" },
-      { "cargo" = "examples/modules/cargo.md" },
-      { "crontab" = "examples/modules/crontab.md" },
       { "crowdsec" = "examples/modules/crowdsec.md" },
-      { "dnf" = "examples/modules/dnf.md" },
       { "docker_compose_v2" = "examples/modules/docker_compose_v2.md" },
       { "fail2ban" = "examples/modules/fail2ban.md" },
-      { "files" = "examples/modules/files.md" },
       { "firewalld" = "examples/modules/firewalld.md" },
       { "flatpak" = "examples/modules/flatpak.md" },
       { "fluent_bit" = "examples/modules/fluent_bit.md" },
@@ -340,17 +334,11 @@ paths = [
   # Besides the installed reemote package, the example scripts are
   # importable by file name so docs/examples.md can render their
   # module docstrings (the explanation lives in the example itself).
-  "examples/modules/apk",
-  "examples/modules/apt",
   "examples/modules/buildx",
   "examples/modules/caddy",
-  "examples/modules/cargo",
-  "examples/modules/crontab",
   "examples/modules/crowdsec",
-  "examples/modules/dnf",
   "examples/modules/docker_compose_v2",
   "examples/modules/fail2ban",
-  "examples/modules/files",
   "examples/modules/firewalld",
   "examples/modules/flatpak",
   "examples/modules/fluent_bit",

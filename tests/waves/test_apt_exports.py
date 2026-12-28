@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.apt
-from reemote import waves
+import reemote.provision.apt
+from reemote import provision
 
 
 def test_waves_all_lists_the_apt_namespace():
-    assert "apt" in waves.__all__
+    assert "apt" in provision.__all__
 
 
 def test_apt_wave_all_exports_vars_and_provision():
-    assert waves.apt.__all__ == ["AptProvisionVars", "provision"]
-    assert callable(waves.apt.provision)
-    assert waves.apt.AptProvisionVars.model_fields["present"].default is True
+    assert provision.apt.__all__ == ["AptProvisionVars", "provision"]
+    assert callable(provision.apt.provision)
+    assert provision.apt.AptProvisionVars.model_fields["present"].default is True
 
 
 def test_apt_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.apt.provision")
-    assert module.provision is waves.apt.provision
-    assert module.AptProvisionVars is waves.apt.AptProvisionVars
+    assert module.provision is provision.apt.provision
+    assert module.AptProvisionVars is provision.apt.AptProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_apt_module_namespace_is_unchanged():
     assert reemote.apt.__name__ == "reemote.modules.apt"
-    assert waves.apt is not reemote.apt
+    assert provision.apt is not reemote.apt

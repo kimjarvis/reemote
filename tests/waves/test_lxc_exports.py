@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.lxc
-from reemote import waves
+import reemote.provision.lxc
+from reemote import provision
 
 
 def test_waves_all_lists_the_lxc_namespace():
-    assert "lxc" in waves.__all__
+    assert "lxc" in provision.__all__
 
 
 def test_lxc_wave_all_exports_vars_and_provision():
-    assert waves.lxc.__all__ == ["LxcProvisionVars", "provision"]
-    assert callable(waves.lxc.provision)
-    assert waves.lxc.LxcProvisionVars.model_fields["present"].default is True
+    assert provision.lxc.__all__ == ["LxcProvisionVars", "provision"]
+    assert callable(provision.lxc.provision)
+    assert provision.lxc.LxcProvisionVars.model_fields["present"].default is True
 
 
 def test_lxc_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.lxc.provision")
-    assert module.provision is waves.lxc.provision
-    assert module.LxcProvisionVars is waves.lxc.LxcProvisionVars
+    assert module.provision is provision.lxc.provision
+    assert module.LxcProvisionVars is provision.lxc.LxcProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_lxc_module_namespace_is_unchanged():
     assert reemote.lxc.__name__ == "reemote.modules.lxc"
-    assert waves.lxc is not reemote.lxc
+    assert provision.lxc is not reemote.lxc

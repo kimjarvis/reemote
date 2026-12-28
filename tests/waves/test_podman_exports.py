@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.podman
-from reemote import waves
+import reemote.provision.podman
+from reemote import provision
 
 
 def test_waves_all_lists_the_podman_namespace():
-    assert "podman" in waves.__all__
+    assert "podman" in provision.__all__
 
 
 def test_podman_wave_all_exports_vars_and_provision():
-    assert waves.podman.__all__ == ["PodmanProvisionVars", "provision"]
-    assert callable(waves.podman.provision)
-    assert waves.podman.PodmanProvisionVars.model_fields["present"].default is True
+    assert provision.podman.__all__ == ["PodmanProvisionVars", "provision"]
+    assert callable(provision.podman.provision)
+    assert provision.podman.PodmanProvisionVars.model_fields["present"].default is True
 
 
 def test_podman_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.podman.provision")
-    assert module.provision is waves.podman.provision
-    assert module.PodmanProvisionVars is waves.podman.PodmanProvisionVars
+    assert module.provision is provision.podman.provision
+    assert module.PodmanProvisionVars is provision.podman.PodmanProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_podman_module_namespace_is_unchanged():
     assert reemote.podman.__name__ == "reemote.modules.podman"
-    assert waves.podman is not reemote.podman
+    assert provision.podman is not reemote.podman

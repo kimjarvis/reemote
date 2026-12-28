@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.systemd
-from reemote import waves
+import reemote.provision.systemd
+from reemote import provision
 
 
 def test_waves_all_lists_the_systemd_namespace():
-    assert "systemd" in waves.__all__
+    assert "systemd" in provision.__all__
 
 
 def test_systemd_wave_all_exports_vars_and_provision():
-    assert waves.systemd.__all__ == ["SystemdProvisionVars", "provision"]
-    assert callable(waves.systemd.provision)
-    assert waves.systemd.SystemdProvisionVars.model_fields["present"].default is True
+    assert provision.systemd.__all__ == ["SystemdProvisionVars", "provision"]
+    assert callable(provision.systemd.provision)
+    assert provision.systemd.SystemdProvisionVars.model_fields["present"].default is True
 
 
 def test_systemd_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.systemd.provision")
-    assert module.provision is waves.systemd.provision
-    assert module.SystemdProvisionVars is waves.systemd.SystemdProvisionVars
+    assert module.provision is provision.systemd.provision
+    assert module.SystemdProvisionVars is provision.systemd.SystemdProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_systemd_module_namespace_is_unchanged():
     assert reemote.systemd.__name__ == "reemote.modules.systemd"
-    assert waves.systemd is not reemote.systemd
+    assert provision.systemd is not reemote.systemd

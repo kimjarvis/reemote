@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
-from reemote.waves.git import GitProvisionVars
-from reemote.waves.git import provision as provision_wave
+from reemote.provision.git import GitProvisionVars
+from reemote.provision.git import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 PROVISION_ROLE = "git.provision"

@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
-from reemote.waves.ufw import UfwProvisionVars
-from reemote.waves.ufw import provision as provision_wave
+from reemote.provision.ufw import UfwProvisionVars
+from reemote.provision.ufw import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 PROVISION_ROLE = "ufw.provision"

@@ -8,26 +8,26 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.nftables
-from reemote import waves
+import reemote.provision.nftables
+from reemote import provision
 
 
 def test_waves_all_lists_the_nftables_namespace():
-    assert "nftables" in waves.__all__
+    assert "nftables" in provision.__all__
 
 
 def test_nftables_wave_all_exports_vars_and_provision():
-    assert waves.nftables.__all__ == ["NftablesProvisionVars", "provision"]
-    assert callable(waves.nftables.provision)
-    model = waves.nftables.NftablesProvisionVars
+    assert provision.nftables.__all__ == ["NftablesProvisionVars", "provision"]
+    assert callable(provision.nftables.provision)
+    model = provision.nftables.NftablesProvisionVars
     assert model.model_fields["present"].default is True
 
 
 def test_nftables_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.nftables.provision")
-    assert module.provision is waves.nftables.provision
+    assert module.provision is provision.nftables.provision
     assert (
-        module.NftablesProvisionVars is waves.nftables.NftablesProvisionVars
+            module.NftablesProvisionVars is provision.nftables.NftablesProvisionVars
     )
 
 
@@ -46,4 +46,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_nftables_module_namespace_is_unchanged():
     assert reemote.nftables.__name__ == "reemote.modules.nftables"
-    assert waves.nftables is not reemote.nftables
+    assert provision.nftables is not reemote.nftables

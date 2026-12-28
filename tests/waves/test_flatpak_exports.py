@@ -8,26 +8,26 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.flatpak
-from reemote import waves
+import reemote.provision.flatpak
+from reemote import provision
 
 
 def test_waves_all_lists_the_flatpak_namespace():
-    assert "flatpak" in waves.__all__
+    assert "flatpak" in provision.__all__
 
 
 def test_flatpak_wave_all_exports_vars_and_provision():
-    assert waves.flatpak.__all__ == ["FlatpakProvisionVars", "provision"]
-    assert callable(waves.flatpak.provision)
+    assert provision.flatpak.__all__ == ["FlatpakProvisionVars", "provision"]
+    assert callable(provision.flatpak.provision)
     assert (
-        waves.flatpak.FlatpakProvisionVars.model_fields["present"].default is True
+            provision.flatpak.FlatpakProvisionVars.model_fields["present"].default is True
     )
 
 
 def test_flatpak_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.flatpak.provision")
-    assert module.provision is waves.flatpak.provision
-    assert module.FlatpakProvisionVars is waves.flatpak.FlatpakProvisionVars
+    assert module.provision is provision.flatpak.provision
+    assert module.FlatpakProvisionVars is provision.flatpak.FlatpakProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -45,4 +45,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_flatpak_module_namespace_is_unchanged():
     assert reemote.flatpak.__name__ == "reemote.modules.flatpak"
-    assert waves.flatpak is not reemote.flatpak
+    assert provision.flatpak is not reemote.flatpak

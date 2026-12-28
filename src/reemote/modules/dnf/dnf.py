@@ -1211,9 +1211,6 @@ class RpmPackage:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/dnf/dnf_rpm.py``.
     """
 
     # Given a package *name* or a ``.rpm``
@@ -2347,8 +2344,6 @@ async def update(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         # Upgrade every package on the host (stateless: always runs, needs root)
         yield op(dnf.update, name="Full system update", sudo=True)
         ```
-
-        Examples can be found in ``examples/modules/dnf/dnf_update.py``.
     """
 
     # ``dnf.update``: upgrade every package.
@@ -2994,8 +2989,6 @@ async def rpm(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/dnf/dnf_rpm.py``.
     """
 
     # ``dnf.rpm``: install or remove a ``.rpm`` file package.

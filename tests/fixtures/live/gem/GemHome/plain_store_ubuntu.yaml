@@ -1,0 +1,14 @@
+# Live gem scenario: gem.GemHome (plain_store_ubuntu)
+# Safety tier: isolated. Read-only fact; touches nothing.
+description: GemHome resolves the unprivileged gem store on the Ubuntu demo host from gem's configuration default.
+tier: isolated
+families:
+- Ubuntu
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemHome/command_default.yaml
+notes: Expected path is the configuration-resolved store snapshotted on dev-ubuntu26; gem env home reports the same directory.
+expect:
+  fact: /var/lib/gems/3.3.0
+  shell:
+  - cmd: gem env home
+    stdout_contains: /var/lib/gems/3.3.0

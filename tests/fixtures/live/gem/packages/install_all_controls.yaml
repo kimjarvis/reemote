@@ -1,0 +1,40 @@
+# Live gem scenario: gem.packages (install_all_controls)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages forwards include_dependencies, force, env_shebang and norc=False to gem install while installing the
+  pinned gem.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/install_all_controls.yaml
+notes: Real gem install accepts the combined flag set without --norc.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-controls/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-controls/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-controls/wrap/gemwrap'
+  timeout: 30
+kwargs:
+  packages:
+  - paint=2.3.0
+  gem_home: ${RUN_DIR}/pk-controls/store
+  gem_path: ${RUN_DIR}/pk-controls/store
+  gem_bin: ${RUN_DIR}/pk-controls/wrap/gemwrap
+  include_dependencies: false
+  force: true
+  env_shebang: true
+  norc: false
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: gem.GemPackages
+    arg:
+      gem_home: ${RUN_DIR}/pk-controls/store
+      gem_path: ${RUN_DIR}/pk-controls/store
+      gem_bin: ${RUN_DIR}/pk-controls/wrap/gemwrap
+    contains:
+    - name: paint
+      version: 2.3.0
+  shell:
+  - cmd: test -e '${RUN_DIR}/pk-controls/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-controls'
+  timeout: 60

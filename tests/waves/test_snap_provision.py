@@ -13,8 +13,8 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import dnf, files, systemd
 from reemote.stages import ActionRequest, FactRequest
-from reemote.waves.snap import SnapProvisionVars
-from reemote.waves.snap import provision as provision_wave
+from reemote.provision.snap import SnapProvisionVars
+from reemote.provision.snap import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.snap.provision")

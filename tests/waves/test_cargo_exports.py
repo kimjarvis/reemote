@@ -8,12 +8,12 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.cargo
-from reemote import waves
+import reemote.provision.cargo
+from reemote import provision
 
 
 def test_waves_all_lists_the_wave_namespaces():
-    assert waves.__all__ == [
+    assert provision.__all__ == [
         "apk",
         "apt",
         "buildx",
@@ -69,15 +69,15 @@ def test_waves_all_lists_the_wave_namespaces():
 
 
 def test_cargo_wave_all_exports_vars_and_provision():
-    assert waves.cargo.__all__ == ["CargoProvisionVars", "provision"]
-    assert callable(waves.cargo.provision)
-    assert waves.cargo.CargoProvisionVars.model_fields["present"].default is True
+    assert provision.cargo.__all__ == ["CargoProvisionVars", "provision"]
+    assert callable(provision.cargo.provision)
+    assert provision.cargo.CargoProvisionVars.model_fields["present"].default is True
 
 
 def test_cargo_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.cargo.provision")
-    assert module.provision is waves.cargo.provision
-    assert module.CargoProvisionVars is waves.cargo.CargoProvisionVars
+    assert module.provision is provision.cargo.provision
+    assert module.CargoProvisionVars is provision.cargo.CargoProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -95,4 +95,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_cargo_module_namespace_is_unchanged():
     assert reemote.cargo.__name__ == "reemote.modules.cargo"
-    assert waves.cargo is not reemote.cargo
+    assert provision.cargo is not reemote.cargo

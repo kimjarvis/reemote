@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.gpg
-from reemote import waves
+import reemote.provision.gpg
+from reemote import provision
 
 
 def test_waves_all_lists_the_gpg_namespace():
-    assert "gpg" in waves.__all__
+    assert "gpg" in provision.__all__
 
 
 def test_gpg_wave_all_exports_vars_and_provision():
-    assert waves.gpg.__all__ == ["GpgProvisionVars", "provision"]
-    assert callable(waves.gpg.provision)
-    assert waves.gpg.GpgProvisionVars.model_fields["present"].default is True
+    assert provision.gpg.__all__ == ["GpgProvisionVars", "provision"]
+    assert callable(provision.gpg.provision)
+    assert provision.gpg.GpgProvisionVars.model_fields["present"].default is True
 
 
 def test_gpg_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.gpg.provision")
-    assert module.provision is waves.gpg.provision
-    assert module.GpgProvisionVars is waves.gpg.GpgProvisionVars
+    assert module.provision is provision.gpg.provision
+    assert module.GpgProvisionVars is provision.gpg.GpgProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_gpg_module_namespace_is_unchanged():
     assert reemote.gpg.__name__ == "reemote.modules.gpg"
-    assert waves.gpg is not reemote.gpg
+    assert provision.gpg is not reemote.gpg

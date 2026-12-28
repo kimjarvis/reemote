@@ -875,26 +875,4 @@ with no effect. Yielding `apt.update` then `apt.upgrade` in one deploy
 composes the classic refresh-then-patch flow, each half an explicit,
 separately plannable step.
 
-## Example
-
-The fact scripts and the reversible operation forms (keyring, repository and
-sources-file writes, package install/removal, hold changes, repairs, deb
-installs and PPAs) are covered by the live fixtures under
-`tests/fixtures/live/apt/`, leaving five examples under
-[`examples/modules/apt/`](../examples/modules/apt.md).
-
-The `apt_dist_upgrade.py` and `apt_upgrade.py` scripts demonstrate the
-whole-machine upgrade operations gated by the dry-run simulation, each
-yielding its request twice to show simulation-gated idempotence. The
-`apt_clean.py` script demonstrates `apt.clean`, the stateless cache wipe that
-always reports a change. The `apt_update.py` script demonstrates the
-freshness-gated `apt.update` form: a request with `cache_valid_time=300`,
-which refreshes when the update stamp is stale and skips with no change when
-it is fresh. The `apt_build_dep.py` script demonstrates `apt.build_dep`: it
-adds its own temporary `deb-src` source file (through `apt.sources_file`),
-installs the build dependencies gated by the dry-run simulation, and removes
-the source file again so the host's apt sources are restored. All five are
-rendered on the
-[apt examples page](../examples/modules/apt.md).
-
 --->

@@ -8,27 +8,27 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.logrotate
-from reemote import waves
+import reemote.provision.logrotate
+from reemote import provision
 
 
 def test_waves_all_lists_the_logrotate_namespace():
-    assert "logrotate" in waves.__all__
+    assert "logrotate" in provision.__all__
 
 
 def test_logrotate_wave_all_exports_vars_and_provision():
-    assert waves.logrotate.__all__ == ["LogrotateProvisionVars", "provision"]
-    assert callable(waves.logrotate.provision)
+    assert provision.logrotate.__all__ == ["LogrotateProvisionVars", "provision"]
+    assert callable(provision.logrotate.provision)
     assert (
-        waves.logrotate.LogrotateProvisionVars.model_fields["present"].default
-        is True
+            provision.logrotate.LogrotateProvisionVars.model_fields["present"].default
+            is True
     )
 
 
 def test_logrotate_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.logrotate.provision")
-    assert module.provision is waves.logrotate.provision
-    assert module.LogrotateProvisionVars is waves.logrotate.LogrotateProvisionVars
+    assert module.provision is provision.logrotate.provision
+    assert module.LogrotateProvisionVars is provision.logrotate.LogrotateProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -46,4 +46,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_logrotate_module_namespace_is_unchanged():
     assert reemote.logrotate.__name__ == "reemote.modules.logrotate"
-    assert waves.logrotate is not reemote.logrotate
+    assert provision.logrotate is not reemote.logrotate

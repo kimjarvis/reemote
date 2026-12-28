@@ -298,9 +298,6 @@ class GemPackages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/gem/gem_gem_packages.py``.
     """
 
     # The reemote shape of pyinfra's ``gem.GemPackages`` fact, reading the
@@ -599,9 +596,6 @@ class GemUserInstallDir:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/gem/gem_gem_user_install_dir.py``.
     """
 
     @classmethod
@@ -645,10 +639,6 @@ class GemHome:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/gem/gem_gem_home.py``; the
-        removal gate of ``gem.packages`` is this fact's consumer.
     """
 
     # A plain ``gem list --local`` reads gem's whole GEM_PATH -- every tree gem
@@ -1058,6 +1048,13 @@ async def packages(
     # requests ``sudo=True``; a ``user_install`` request into the login
     # user's own directory does not. ``**kwargs`` absorbs pyinfra's global
     # arguments (``op()`` already strips ``name``/``sudo``/``su``/``doas``).
+    if override_platform_install_dir and not user_install:
+        raise ValueError("override_platform_install_dir requires user_install=True")
+    if override_platform_install_dir and (gem_home is not None or gem_path is not None):
+        raise ValueError(
+            "override_platform_install_dir cannot be combined with gem_home/gem_path"
+        )
+
     if user_install and (gem_home is not None or gem_path is not None):
         raise ValueError(
             "gem.packages takes gem_home/gem_path only when user_install=False: "
@@ -1067,12 +1064,6 @@ async def packages(
 
     if gem_source is not None and repository is not None:
         raise ValueError("gem.packages takes gem_source or repository, not both")
-    if override_platform_install_dir and not user_install:
-        raise ValueError("override_platform_install_dir requires user_install=True")
-    if override_platform_install_dir and (gem_home is not None or gem_path is not None):
-        raise ValueError(
-            "override_platform_install_dir cannot be combined with gem_home/gem_path"
-        )
 
     reasons: list[str] = []
 

@@ -13,8 +13,8 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apk, apt, dnf, files
 from reemote.stages import ActionRequest
-from reemote.waves.pnpm import PnpmProvisionVars
-from reemote.waves.pnpm import provision as provision_wave
+from reemote.provision.pnpm import PnpmProvisionVars
+from reemote.provision.pnpm import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.pnpm.provision")

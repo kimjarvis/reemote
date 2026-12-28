@@ -3,12 +3,12 @@
 
 """Example: a site-wide privilege policy over unprivileged third-party roles.
 
-This is a *usage* example, not part of the library. It builds on
-``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
-transport) and shows the third composition scenario: role functions written
-elsewhere -- here, as if by a colleague targeting a root login -- that carry
-no elevation flags at all, adopted under a site policy that connects as an
-ordinary user and elevates everywhere.
+This is a *usage* example, not part of the library. It uses the same
+two-phase ``run`` flow over the real asyncssh transport as the other
+composition examples and shows the third composition scenario: role
+functions written elsewhere -- here, as if by a colleague targeting a root
+login -- that carry no elevation flags at all, adopted under a site policy
+that connects as an ordinary user and elevates everywhere.
 
 The inventory is read from the file named by ``--inventory`` (e.g.
 ``inventory.json``) and validated up front with ``validate_inventory``, and

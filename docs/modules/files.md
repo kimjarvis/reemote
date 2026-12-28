@@ -293,10 +293,8 @@ result differs from the current content. Any "edit a file in place" task — a
 with no new operation; a few common formats have since grown dedicated
 operations built on the same read-transform-write idea
 (`server.etc_hosts` for the hosts file, `sysctl.setting` for sysctl keys),
-while the generic primitive stays the answer for everything else. The baseline's `files.block` is covered exactly that way: the
-`block_transform` factory in the
-[block example](../examples/modules/files.md#managing-a-marked-block-baseline-filesblock-parity)
-builds a marked-block transform from the baseline's option set (content, markers,
+while the generic primitive stays the answer for everything else. The baseline's `files.block` is covered exactly that way: a marked-block
+transform built from the baseline's option set (content, markers,
 regex positioning, removal), so no bespoke block editor is ported. The
 transform must be idempotent (so a second edit is a
 fixpoint) and a stable, hashable module-level callable (it is compared by value

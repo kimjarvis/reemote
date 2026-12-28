@@ -8,27 +8,27 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.firewalld
-from reemote import waves
+import reemote.provision.firewalld
+from reemote import provision
 
 
 def test_waves_all_lists_the_firewalld_namespace():
-    assert "firewalld" in waves.__all__
+    assert "firewalld" in provision.__all__
 
 
 def test_firewalld_wave_all_exports_vars_and_provision():
-    assert waves.firewalld.__all__ == ["FirewalldProvisionVars", "provision"]
-    assert callable(waves.firewalld.provision)
+    assert provision.firewalld.__all__ == ["FirewalldProvisionVars", "provision"]
+    assert callable(provision.firewalld.provision)
     assert (
-        waves.firewalld.FirewalldProvisionVars.model_fields["present"].default is True
+            provision.firewalld.FirewalldProvisionVars.model_fields["present"].default is True
     )
 
 
 def test_firewalld_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.firewalld.provision")
-    assert module.provision is waves.firewalld.provision
+    assert module.provision is provision.firewalld.provision
     assert (
-        module.FirewalldProvisionVars is waves.firewalld.FirewalldProvisionVars
+            module.FirewalldProvisionVars is provision.firewalld.FirewalldProvisionVars
     )
 
 
@@ -47,4 +47,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_firewalld_module_namespace_is_unchanged():
     assert reemote.firewalld.__name__ == "reemote.modules.firewalld"
-    assert waves.firewalld is not reemote.firewalld
+    assert provision.firewalld is not reemote.firewalld

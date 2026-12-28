@@ -1,0 +1,40 @@
+# Live cargo scenario: cargo.packages (multi_package_removal_removes_installed_crates)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False removes a multi-token tuple mixing a literal pin and a bare crate name when both installed crates satisfy them, and converges to nothing to remove on pass 2.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/packages/remove_packages.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - fortune=0.2.0
+  - cargo-arch
+  present: false
+  cargo_home: ${RUN_DIR}/pk-multi-rm/home
+  root: ${RUN_DIR}/pk-multi-rm/root
+expect:
+  changed: true
+  reason: 2 package(s) to remove
+  facts:
+  - fact: cargo.CargoPackages
+    arg:
+      cargo_home: ${RUN_DIR}/pk-multi-rm/home
+      root: ${RUN_DIR}/pk-multi-rm/root
+    equals: []
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/pk-multi-rm/root/bin/fortune' && test ! -e '${RUN_DIR}/pk-multi-rm/root/bin/cargo-arch'
+setup:
+- op: cargo.packages
+  kwargs:
+    packages:
+    - fortune=0.2.0
+    - cargo-arch
+    locked: true
+    cargo_home: ${RUN_DIR}/pk-multi-rm/home
+    root: ${RUN_DIR}/pk-multi-rm/root
+  timeout: 300
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-multi-rm'
+  timeout: 60
+notes: Substituted fast zero-dependency fortune=0.2.0 for the xsv pin from the offline remove_packages seed and
+  shortened its token list; setup installs both crates so pass 1 removes two tokens and pass 2 is a no-op.

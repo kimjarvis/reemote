@@ -1,0 +1,21 @@
+# Live gem scenario: gem.GemPackages (user_install_reads_user_store)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemPackages with user_install resolves gem's user directory, reads it without creating it, and still reports
+  Ruby's default gems.
+tier: isolated
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemPackages/command_user_install.yaml
+notes: Demonstration hosts have no user gem directory yet; the oracle proves the read-only listing did not create one while
+  default gems remain visible.
+arg:
+- true
+expect:
+  contains:
+  - name: find
+    version: 0.2.0
+    default: true
+  - name: open3
+    version: 0.2.1
+    default: true
+  shell:
+  - cmd: test ! -d "$(gem env user_gemhome)"

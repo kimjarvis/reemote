@@ -1,0 +1,38 @@
+# Live gem scenario: gem.packages (install_with_bindir_executable)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages with bindir places rake's executable in the run-scoped bin directory while installing the gem into the
+  scoped store.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/install_bindir_and_env.yaml
+notes: Offline seed's hostile env spellings are replaced by a run-scoped bindir; rake 13.1.0 ships the rake executable.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-bindir/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-bindir/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-bindir/wrap/gemwrap'
+  timeout: 30
+kwargs:
+  packages:
+  - rake=13.1.0
+  gem_home: ${RUN_DIR}/pk-bindir/store
+  gem_path: ${RUN_DIR}/pk-bindir/store
+  gem_bin: ${RUN_DIR}/pk-bindir/wrap/gemwrap
+  bindir: ${RUN_DIR}/pk-bindir/bin
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: gem.GemPackages
+    arg:
+      gem_home: ${RUN_DIR}/pk-bindir/store
+      gem_path: ${RUN_DIR}/pk-bindir/store
+      gem_bin: ${RUN_DIR}/pk-bindir/wrap/gemwrap
+    contains:
+    - name: rake
+      version: 13.1.0
+  shell:
+  - cmd: test -x '${RUN_DIR}/pk-bindir/bin/rake'
+  - cmd: test -e '${RUN_DIR}/pk-bindir/store/specifications/rake-13.1.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-bindir'
+  timeout: 60

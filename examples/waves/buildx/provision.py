@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import buildx
+from reemote.provision import buildx
 
 # Families the Buildx examples cover. All three reemote families are
 # supported; an inventory entry of any other family is left alone entirely.

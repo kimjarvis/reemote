@@ -1,0 +1,36 @@
+# Live gem scenario: gem.packages (remove_pinned_single)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False with a pin uninstalls only that version and leaves the other installed version in place.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/remove_matched_pin_own_command.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-remove-pinned/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-remove-pinned/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-remove-pinned/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    - paint=2.2.0
+    gem_home: ${RUN_DIR}/pk-remove-pinned/store
+    gem_path: ${RUN_DIR}/pk-remove-pinned/store
+    gem_bin: ${RUN_DIR}/pk-remove-pinned/wrap/gemwrap
+  timeout: 180
+kwargs:
+  packages:
+  - paint=2.2.0
+  gem_home: ${RUN_DIR}/pk-remove-pinned/store
+  gem_path: ${RUN_DIR}/pk-remove-pinned/store
+  gem_bin: ${RUN_DIR}/pk-remove-pinned/wrap/gemwrap
+  present: false
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/pk-remove-pinned/store/specifications/paint-2.2.0.gemspec'
+  - cmd: test -e '${RUN_DIR}/pk-remove-pinned/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-pinned'
+  timeout: 60

@@ -296,8 +296,7 @@ APT_CACHE_VALID_TIME = 600
 
 #: The marked-block fences of the ``sshd_config`` transform. The Ansible task
 #: used ``blockinfile``'s default ``ANSIBLE MANAGED BLOCK`` marker; reemote's
-#: block convention (``examples/modules/files/files_block.py``) is the
-#: deviation D5.
+#: block convention is the deviation D5.
 BLOCK_BEGIN = "# BEGIN REEMOTE BLOCK"
 BLOCK_END = "# END REEMOTE BLOCK"
 
@@ -760,8 +759,8 @@ def render_l2chroot(jail_path: str) -> str:
 def sshd_block_transform(block: str) -> Callable[[str | None], str]:
     """Build the pure, idempotent marked-block transform for ``sshd_config``.
 
-    The ``blockinfile`` mapping of construct-recipes 6, carried role-local (the
-    ``examples/modules/files/files_block.py`` semantics narrowed to the
+    The ``blockinfile`` mapping of construct-recipes 6, carried role-local
+    (reemote's marked-block semantics narrowed to the
     ``insertafter: EOF`` case the task uses): the block's lines fenced by
     :data:`BLOCK_BEGIN`/:data:`BLOCK_END` replace an existing marked region in
     place, are appended when no markers exist, and a byte-identical region is

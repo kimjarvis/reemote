@@ -3,10 +3,10 @@
 
 """Example: independently written roles sharing a baseline, deduplicated.
 
-This is a *usage* example, not part of the library. It builds on
-``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
-transport) and shows the first composition scenario: roles written in
-isolation that each declare the same prerequisite.
+This is a *usage* example, not part of the library. It uses the same
+two-phase ``run`` flow over the real asyncssh transport as the other
+composition examples and shows the first composition scenario: roles written
+in isolation that each declare the same prerequisite.
 
 The inventory is read from the file named by ``--inventory`` (e.g.
 ``inventory.json``) and validated up front with ``validate_inventory``, and

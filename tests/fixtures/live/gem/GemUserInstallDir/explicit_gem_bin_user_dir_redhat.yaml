@@ -1,0 +1,16 @@
+# Live gem scenario: gem.GemUserInstallDir (explicit_gem_bin_user_dir_redhat)
+# Safety tier: isolated. Read-only fact; touches nothing.
+description: GemUserInstallDir with an explicit gem_bin resolves the same user gem directory on the RedHat demo host.
+tier: isolated
+families:
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemUserInstallDir/command_gem_bin_hostile.yaml
+notes: Offline seed's hostile executable path is replaced by the real /usr/bin/gem binary found on dev-alma10.
+arg:
+- /usr/bin/gem
+expect:
+  fact: /home/supervisor/.local/share/gem/ruby
+  shell:
+  - cmd: /usr/bin/gem env user_gemhome
+    stdout_contains: /home/supervisor/.local/share/gem/ruby

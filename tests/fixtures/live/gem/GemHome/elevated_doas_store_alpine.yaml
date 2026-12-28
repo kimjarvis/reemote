@@ -1,0 +1,17 @@
+# Live gem scenario: gem.GemHome (elevated_doas_store_alpine)
+# Safety tier: isolated. Read-only fact; touches nothing.
+description: GemHome under doas resolves the elevated gem store on the Alpine demo host.
+tier: isolated
+families:
+- Alpine
+doas: true
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemHome/elevated_sudo_read.yaml
+notes: Elevated store snapshotted on dev-alpine325 via doas; the fact asks the identity the mutation would run as.
+arg:
+- gem
+- false
+- false
+- true
+expect:
+  fact: /usr/lib/ruby/gems/4.0.0

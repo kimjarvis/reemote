@@ -1,0 +1,25 @@
+description: fname glob combined with maxdepth 2 lists matching regular files within the depth bound; shell oracle proves a deeper match and a non-matching file exist.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindFiles/args_guard_fname_quirk_checks_dash_fname.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/ff-both'
+- shell: mkdir -p '${RUN_DIR}/ff-both/a/b' && touch '${RUN_DIR}/ff-both/top.conf' '${RUN_DIR}/ff-both/a/mid.conf' '${RUN_DIR}/ff-both/a/b/deep.conf' '${RUN_DIR}/ff-both/a/skip.log'
+arg:
+  path: ${RUN_DIR}/ff-both
+  fname: '*.conf'
+  maxdepth: 2
+expect:
+  contains:
+  - ${RUN_DIR}/ff-both/top.conf
+  - ${RUN_DIR}/ff-both/a/mid.conf
+  shell:
+  - cmd: test -f '${RUN_DIR}/ff-both/a/b/deep.conf'
+    exit_status: 0
+  - cmd: test -f '${RUN_DIR}/ff-both/a/skip.log'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/ff-both'

@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import pip
+from reemote.provision import pip
 
 # Families the pip examples cover; an inventory entry of any other family is
 # left alone entirely.

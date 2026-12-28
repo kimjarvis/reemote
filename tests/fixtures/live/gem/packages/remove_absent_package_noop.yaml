@@ -1,0 +1,24 @@
+# Live gem scenario: gem.packages (remove_absent_package_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False for a gem missing from the scoped store reports no packages to remove and yields no commands.
+tier: isolated
+timeout: 120
+seeded_from: tests/fixtures/modules/gem/packages/remove_absent_package_noop.yaml
+expect_no_commands: true
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-remove-absent/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-remove-absent/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-remove-absent/wrap/gemwrap'
+  timeout: 30
+kwargs:
+  packages:
+  - paint
+  gem_home: ${RUN_DIR}/pk-remove-absent/store
+  gem_path: ${RUN_DIR}/pk-remove-absent/store
+  gem_bin: ${RUN_DIR}/pk-remove-absent/wrap/gemwrap
+  present: false
+expect:
+  changed: false
+  reason: no packages to remove
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-absent'
+  timeout: 60

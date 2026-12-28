@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import flatpak
+from reemote.provision import flatpak
 
 # Families the flatpak examples cover; an inventory entry of any other family
 # is left alone entirely.

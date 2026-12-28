@@ -2371,8 +2371,6 @@ async def dist_upgrade(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_dist_upgrade.py``.
     """
 
     # baseline ``apt.dist_upgrade`` parity.
@@ -2533,8 +2531,6 @@ async def clean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         # Remove every cached .deb file
         yield op(apt.clean, name="Clear apt package cache", sudo=True)
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_clean.py``.
     """
 
     ctx.changed = True
@@ -2709,8 +2705,6 @@ async def build_dep(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_build_dep.py``.
     """
 
     if not package.strip():
@@ -3724,8 +3718,6 @@ async def update(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_update.py``.
     """
 
     # baseline ``apt.update`` parity.
@@ -3793,8 +3785,6 @@ async def upgrade(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apt/apt_upgrade.py``.
     """
 
     # baseline ``apt.upgrade`` parity.

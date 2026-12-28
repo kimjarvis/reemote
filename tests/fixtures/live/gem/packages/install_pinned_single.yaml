@@ -1,0 +1,37 @@
+# Live gem scenario: gem.packages (install_pinned_single)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages installs a pinned gem into a run-scoped GEM_HOME/GEM_PATH store, reports one install and converges on
+  pass 2.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/gem_home_and_path_install.yaml
+notes: Offline seed used a simulated store; live run installs the real paint gem through a wrapper so the spec cache stays
+  under RUN_DIR.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-install-pinned/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-install-pinned/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-install-pinned/wrap/gemwrap'
+  timeout: 30
+kwargs:
+  packages:
+  - paint=2.3.0
+  gem_home: ${RUN_DIR}/pk-install-pinned/store
+  gem_path: ${RUN_DIR}/pk-install-pinned/store
+  gem_bin: ${RUN_DIR}/pk-install-pinned/wrap/gemwrap
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: gem.GemPackages
+    arg:
+      gem_home: ${RUN_DIR}/pk-install-pinned/store
+      gem_path: ${RUN_DIR}/pk-install-pinned/store
+      gem_bin: ${RUN_DIR}/pk-install-pinned/wrap/gemwrap
+    contains:
+    - name: paint
+      version: 2.3.0
+  shell:
+  - cmd: test -e '${RUN_DIR}/pk-install-pinned/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install-pinned'
+  timeout: 60

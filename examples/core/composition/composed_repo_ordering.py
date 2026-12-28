@@ -3,11 +3,11 @@
 
 """Example: ordering guarantees across roles -- repositories before packages.
 
-This is a *usage* example, not part of the library. It builds on
-``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
-transport) and shows the fourth composition scenario: a package that only
-resolves once an extra index is in place, and ``compose`` making that ordering
-explicit and reusable.
+This is a *usage* example, not part of the library. It uses the same
+two-phase ``run`` flow over the real asyncssh transport as the other
+composition examples and shows the fourth composition scenario: a package
+that only resolves once an extra index is in place, and ``compose`` making
+that ordering explicit and reusable.
 
 The inventory is read from the file named by ``--inventory`` (e.g.
 ``inventory.json``) and validated up front with ``validate_inventory``, and

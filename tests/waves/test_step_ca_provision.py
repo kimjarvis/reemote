@@ -13,8 +13,8 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apk, apt, step_ca
 from reemote.stages import ActionRequest
-from reemote.waves.step_ca import StepCaProvisionVars
-from reemote.waves.step_ca import provision as provision_wave
+from reemote.provision.step_ca import StepCaProvisionVars
+from reemote.provision.step_ca import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.step_ca.provision")

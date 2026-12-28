@@ -143,7 +143,7 @@ TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
 
 #: The marked-block fences of the profile transform. The Ansible task used
 #: blockinfile's default ``ANSIBLE MANAGED BLOCK`` marker; reemote's block
-#: convention (``examples/modules/files/files_block.py``) is the deviation D5.
+#: convention is the deviation D5.
 BLOCK_BEGIN = "# BEGIN REEMOTE BLOCK"
 BLOCK_END = "# END REEMOTE BLOCK"
 
@@ -420,9 +420,9 @@ def authorized_keys_paths(home: str, authorized_keys_file: str) -> tuple[str, st
 def profile_block_transform(block: str) -> Callable[[str | None], str]:
     """Build the pure, idempotent marked-block transform for one profile.
 
-    The blockinfile mapping of construct-recipes 6, carried role-local (the
-    ``examples/modules/files/files_block.py`` ``block_transform`` semantics
-    narrowed to the plain append/replace case the task uses): the block
+    The blockinfile mapping of construct-recipes 6, carried role-local
+    (reemote's marked-block ``files.edit`` semantics narrowed to the plain
+    append/replace case the task uses): the block
     lines fenced by :data:`BLOCK_BEGIN`/data:`BLOCK_END` replace an existing
     marked region in place, are appended when no markers exist (an absent
     file transforms from ``None``, which is the task's ``create: true``),

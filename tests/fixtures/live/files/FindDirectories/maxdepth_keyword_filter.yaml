@@ -1,0 +1,23 @@
+description: maxdepth 1 lists only the start path and its immediate subdirectories; shell oracle proves a deeper directory exists.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindDirectories/directories.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fd-maxd'
+- shell: mkdir -p '${RUN_DIR}/fd-maxd/top' '${RUN_DIR}/fd-maxd/other' '${RUN_DIR}/fd-maxd/other/nested'
+arg:
+  path: ${RUN_DIR}/fd-maxd
+  maxdepth: 1
+expect:
+  contains:
+  - ${RUN_DIR}/fd-maxd
+  - ${RUN_DIR}/fd-maxd/top
+  - ${RUN_DIR}/fd-maxd/other
+  shell:
+  - cmd: test -d '${RUN_DIR}/fd-maxd/other/nested'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fd-maxd'

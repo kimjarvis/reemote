@@ -14,8 +14,8 @@ from reemote.hosts import Host
 from reemote.modules import apk, dnf, snap, systemd
 from reemote.modules import ruff as ruff_module
 from reemote.stages import ActionRequest
-from reemote.waves.ruff import RuffProvisionVars
-from reemote.waves.ruff import provision as provision_wave
+from reemote.provision.ruff import RuffProvisionVars
+from reemote.provision.ruff import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.ruff.provision")

@@ -1,0 +1,34 @@
+# Live gem scenario: gem.packages (install_gem_home_only_scoped)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages with gem_home alone installs into that store and reads it back through the same gem_home-scoped listing.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/gem_home_relocated_install.yaml
+notes: GEM_PATH stays gem's default while GEM_HOME points at the run-scoped store; gem install --no-user-install writes into
+  GEM_HOME.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-home-only/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-home-only/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-home-only/wrap/gemwrap'
+  timeout: 30
+kwargs:
+  packages:
+  - paint=2.3.0
+  gem_home: ${RUN_DIR}/pk-home-only/store
+  gem_bin: ${RUN_DIR}/pk-home-only/wrap/gemwrap
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: gem.GemPackages
+    arg:
+      gem_home: ${RUN_DIR}/pk-home-only/store
+      gem_bin: ${RUN_DIR}/pk-home-only/wrap/gemwrap
+    contains:
+    - name: paint
+      version: 2.3.0
+  shell:
+  - cmd: test -e '${RUN_DIR}/pk-home-only/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-home-only'
+  timeout: 60

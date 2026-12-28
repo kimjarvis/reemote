@@ -8,12 +8,12 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.apk
-from reemote import waves
+import reemote.provision.apk
+from reemote import provision
 
 
 def test_waves_all_lists_the_wave_namespaces():
-    assert waves.__all__ == [
+    assert provision.__all__ == [
         "apk",
         "apt",
         "buildx",
@@ -69,15 +69,15 @@ def test_waves_all_lists_the_wave_namespaces():
 
 
 def test_apk_wave_all_exports_vars_and_provision():
-    assert waves.apk.__all__ == ["ApkProvisionVars", "provision"]
-    assert callable(waves.apk.provision)
-    assert waves.apk.ApkProvisionVars.model_fields["present"].default is True
+    assert provision.apk.__all__ == ["ApkProvisionVars", "provision"]
+    assert callable(provision.apk.provision)
+    assert provision.apk.ApkProvisionVars.model_fields["present"].default is True
 
 
 def test_apk_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.apk.provision")
-    assert module.provision is waves.apk.provision
-    assert module.ApkProvisionVars is waves.apk.ApkProvisionVars
+    assert module.provision is provision.apk.provision
+    assert module.ApkProvisionVars is provision.apk.ApkProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -95,4 +95,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_apk_module_namespace_is_unchanged():
     assert reemote.apk.__name__ == "reemote.modules.apk"
-    assert waves.apk is not reemote.apk
+    assert provision.apk is not reemote.apk

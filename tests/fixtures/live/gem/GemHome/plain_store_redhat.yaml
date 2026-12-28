@@ -1,0 +1,14 @@
+# Live gem scenario: gem.GemHome (plain_store_redhat)
+# Safety tier: isolated. Read-only fact; touches nothing.
+description: GemHome resolves the unprivileged gem store on the RedHat demo host from gem's configuration default.
+tier: isolated
+families:
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemHome/command_default.yaml
+notes: Expected path is the configuration-resolved store snapshotted on dev-alma10; gem env home reports the same directory.
+expect:
+  fact: /home/supervisor/.local/share/gem/ruby
+  shell:
+  - cmd: gem env home
+    stdout_contains: /home/supervisor/.local/share/gem/ruby

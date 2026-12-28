@@ -1,0 +1,15 @@
+description: >-
+  FlatpakUpdates returns an empty list when no system-wide applications have
+  pending updates.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakUpdates/empty_output.yaml
+requires_egress: true
+expect:
+  fact: []
+  shell:
+    - cmd: 'test ! -d /var/lib/flatpak/app || test -z "$(ls -A /var/lib/flatpak/app 2>/dev/null)"'
+      exit_status: 0
+notes: >-
+  The dev hosts do not have flatpak installed, so the guarded remote-ls command
+  emits no output and the fact returns an empty list.

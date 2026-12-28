@@ -1,0 +1,14 @@
+# Live gem scenario: gem.GemUserInstallDir (plain_user_dir_redhat)
+# Safety tier: isolated. Read-only fact; touches nothing.
+description: GemUserInstallDir resolves the invoking user's gem directory on the RedHat demo host through gem env user_gemhome.
+tier: isolated
+families:
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemUserInstallDir/command_default.yaml
+notes: User gem directory snapshotted on dev-alma10; the directory need not exist yet.
+expect:
+  fact: /home/supervisor/.local/share/gem/ruby
+  shell:
+  - cmd: gem env user_gemhome
+    stdout_contains: /home/supervisor/.local/share/gem/ruby

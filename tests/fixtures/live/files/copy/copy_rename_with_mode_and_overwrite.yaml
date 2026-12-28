@@ -1,0 +1,35 @@
+description: Live files.copy coverage for copy rename with mode and overwrite on a drifted destination scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/copy/copies_directory_into_directory.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/copy-mode'
+- shell: printf 'new\n' > '${RUN_DIR}/copy-mode/src.txt' && printf 'old\n' > '${RUN_DIR}/copy-mode/dest.txt'
+kwargs:
+  src: ${RUN_DIR}/copy-mode/src.txt
+  dest: ${RUN_DIR}/copy-mode/dest.txt
+  overwrite: true
+  mode: '0600'
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - ${RUN_DIR}/copy-mode/dest.txt
+    equals: 'new
+
+      '
+  - fact: files.File
+    arg:
+    - ${RUN_DIR}/copy-mode/dest.txt
+    contains:
+      mode: 600
+  shell:
+  - cmd: grep -q new '${RUN_DIR}/copy-mode/dest.txt'
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/copy-mode'

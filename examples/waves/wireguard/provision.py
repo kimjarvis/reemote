@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import wireguard
+from reemote.provision import wireguard
 
 # Families the WireGuard examples cover; an inventory entry of any other family
 # is left alone entirely.

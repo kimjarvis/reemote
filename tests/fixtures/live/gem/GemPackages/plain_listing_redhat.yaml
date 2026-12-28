@@ -1,0 +1,214 @@
+# Live gem scenario: gem.GemPackages (plain_listing_redhat)
+# Safety tier: isolated. Read-only fact; touches nothing.
+description: GemPackages in the plain scope reports the complete parsed gem list -- Ruby default gems plus system gems --
+  snapshotted on the RedHat demo host.
+tier: isolated
+families:
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemPackages/live_listing.yaml
+notes: Snapshot of gem list --local parsed by GemPackages.parse on dev-alma10 (69 entries). Exact equality follows the offline
+  parse rules; a host gem update changes this snapshot.
+expect:
+  fact:
+  - name: abbrev
+    version: 0.1.2
+    default: true
+  - name: base64
+    version: 0.2.0
+    default: true
+  - name: benchmark
+    version: 0.3.0
+    default: true
+  - name: bigdecimal
+    version: 3.1.5
+  - name: bundler
+    version: 2.5.22
+  - name: cgi
+    version: 0.4.2
+    default: true
+  - name: csv
+    version: 3.2.8
+    default: true
+  - name: date
+    version: 3.3.4
+    default: true
+  - name: delegate
+    version: 0.3.1
+    default: true
+  - name: did_you_mean
+    version: 1.6.3
+    default: true
+  - name: digest
+    version: 3.1.1
+    default: true
+  - name: drb
+    version: 2.2.0
+    default: true
+  - name: english
+    version: 0.8.0
+    default: true
+  - name: erb
+    version: 4.0.3.1
+    default: true
+  - name: error_highlight
+    version: 0.6.0
+    default: true
+  - name: etc
+    version: 1.4.3
+    default: true
+  - name: fcntl
+    version: 1.1.0
+    default: true
+  - name: fiddle
+    version: 1.1.2
+    default: true
+  - name: fileutils
+    version: 1.7.2
+    default: true
+  - name: find
+    version: 0.2.0
+    default: true
+  - name: forwardable
+    version: 1.3.3
+    default: true
+  - name: getoptlong
+    version: 0.2.1
+    default: true
+  - name: io-console
+    version: 0.7.1
+  - name: io-nonblock
+    version: 0.3.0
+    default: true
+  - name: io-wait
+    version: 0.3.1
+    default: true
+  - name: ipaddr
+    version: 1.2.6
+    default: true
+  - name: json
+    version: 2.7.2
+  - name: logger
+    version: 1.6.0
+    default: true
+  - name: mutex_m
+    version: 0.2.0
+    default: true
+  - name: net-http
+    version: 0.4.1
+    default: true
+  - name: net-protocol
+    version: 0.2.2
+    default: true
+  - name: nkf
+    version: 0.1.3
+    default: true
+  - name: observer
+    version: 0.1.2
+    default: true
+  - name: open-uri
+    version: 0.4.1
+    default: true
+  - name: open3
+    version: 0.2.1
+    default: true
+  - name: openssl
+    version: 3.2.4
+    default: true
+  - name: optparse
+    version: 0.4.0
+    default: true
+  - name: ostruct
+    version: 0.6.0
+    default: true
+  - name: pathname
+    version: 0.3.0
+    default: true
+  - name: pp
+    version: 0.5.0
+    default: true
+  - name: prettyprint
+    version: 0.2.0
+    default: true
+  - name: prism
+    version: 0.19.0
+    default: true
+  - name: pstore
+    version: 0.2.1
+    default: true
+  - name: psych
+    version: 5.1.2
+  - name: rdoc
+    version: 6.6.3.1
+  - name: readline
+    version: 0.0.4
+    default: true
+  - name: reline
+    version: 0.5.10
+    default: true
+  - name: resolv
+    version: 0.3.2
+    default: true
+  - name: resolv-replace
+    version: 0.1.1
+    default: true
+  - name: rinda
+    version: 0.2.0
+    default: true
+  - name: ruby2_keywords
+    version: 0.0.5
+    default: true
+  - name: securerandom
+    version: 0.3.1
+    default: true
+  - name: set
+    version: 1.1.0
+    default: true
+  - name: shellwords
+    version: 0.2.0
+    default: true
+  - name: singleton
+    version: 0.2.0
+    default: true
+  - name: stringio
+    version: 3.1.1
+    default: true
+  - name: strscan
+    version: 3.0.9
+    default: true
+  - name: syntax_suggest
+    version: 2.0.3
+    default: true
+  - name: syslog
+    version: 0.1.2
+    default: true
+  - name: tempfile
+    version: 0.2.1
+    default: true
+  - name: time
+    version: 0.3.0
+    default: true
+  - name: timeout
+    version: 0.4.1
+    default: true
+  - name: tmpdir
+    version: 0.2.0
+    default: true
+  - name: tsort
+    version: 0.2.0
+    default: true
+  - name: un
+    version: 0.3.0
+    default: true
+  - name: uri
+    version: 0.13.3
+    default: true
+  - name: weakref
+    version: 0.1.3
+    default: true
+  - name: yaml
+    version: 0.3.0
+    default: true
+  - name: zlib
+    version: 3.1.2
+    default: true

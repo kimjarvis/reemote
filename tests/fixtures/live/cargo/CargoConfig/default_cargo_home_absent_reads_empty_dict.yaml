@@ -1,0 +1,11 @@
+# Live cargo scenario: cargo.CargoConfig (default_cargo_home_absent_reads_empty_dict)
+# Safety tier: isolated. Read-only baseline check; touches nothing.
+description: CargoConfig with no cargo_home resolves the host's own $CARGO_HOME or ~/.cargo and reads {} when no config file exists.
+tier: isolated
+seeded_from: tests/fixtures/modules/cargo/CargoConfig/absent_config_reads_empty.yaml
+timeout: 60
+expect:
+  fact: {}
+  shell:
+  - cmd: test ! -e "${CARGO_HOME:-$HOME/.cargo}/config.toml" && test ! -e "${CARGO_HOME:-$HOME/.cargo}/config"
+notes: Demo hosts have CARGO_HOME unset and no config file under ~/.cargo; verifies the no-arg default-resolution shell branch.

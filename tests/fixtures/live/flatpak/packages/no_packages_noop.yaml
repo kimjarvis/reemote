@@ -1,0 +1,18 @@
+description: >-
+  flatpak.packages with packages omitted reports no packages requested and
+  yields no commands.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/packages/no_packages_noop.yaml
+sudo: true
+timeout: 300
+args: []
+kwargs: {}
+expect:
+  changed: false
+  reason: "no packages requested"
+expect_no_commands: true
+idempotence: true
+notes: >-
+  packages defaults to None; the operation returns before reading any fact or
+  yielding a command, so no setup or teardown is needed.

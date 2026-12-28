@@ -13,8 +13,8 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, dnf, server
 from reemote.stages import ActionRequest
-from reemote.waves.quadlet import QuadletProvisionVars
-from reemote.waves.quadlet import provision as provision_wave
+from reemote.provision.quadlet import QuadletProvisionVars
+from reemote.provision.quadlet import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.quadlet.provision")

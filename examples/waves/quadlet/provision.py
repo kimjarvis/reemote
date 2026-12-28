@@ -34,7 +34,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import quadlet
+from reemote.provision import quadlet
 
 # Families the quadlet examples cover; an inventory entry of any other family
 # is left alone entirely. Quadlet is a systemd generator, so OpenRC Alpine is

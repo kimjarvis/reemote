@@ -1,0 +1,46 @@
+description: crontab.cron_file adds an entry at an absolute /etc/cron.d path whose five schedule fields are all comma-joined lists.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+notes: YAML lists stand in for the tuple form used by the example; crontab._comma_sep treats both types identically.
+setup:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-absolute
+  sudo: true
+kwargs:
+  path: /etc/cron.d/reemote-live-cronfile-absolute
+  command: /bin/true
+  user: root
+  minute:
+  - 0
+  - 30
+  hour:
+  - 1
+  - 13
+  day_of_month:
+  - 1
+  - 15
+  month:
+  - 1
+  - 6
+  day_of_week:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+expect:
+  changed: true
+  reason: cron file entry root /bin/true absent, will add
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-absolute
+      sudo: true
+    equals: '0,30 1,13 1,15 1,6 1,2,3,4,5 root /bin/true
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-absolute
+  sudo: true

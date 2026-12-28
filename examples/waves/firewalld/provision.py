@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import firewalld
+from reemote.provision import firewalld
 
 # Families the firewalld examples cover; an inventory entry of any other family
 # is left alone entirely.

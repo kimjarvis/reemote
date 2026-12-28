@@ -8,12 +8,12 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.iptables
-from reemote import waves
+import reemote.provision.iptables
+from reemote import provision
 
 
 def test_waves_all_lists_the_wave_namespaces():
-    assert waves.__all__ == [
+    assert provision.__all__ == [
         "apk",
         "apt",
         "buildx",
@@ -69,15 +69,15 @@ def test_waves_all_lists_the_wave_namespaces():
 
 
 def test_iptables_wave_all_exports_vars_and_provision():
-    assert waves.iptables.__all__ == ["IptablesProvisionVars", "provision"]
-    assert callable(waves.iptables.provision)
-    assert waves.iptables.IptablesProvisionVars.model_fields["present"].default is True
+    assert provision.iptables.__all__ == ["IptablesProvisionVars", "provision"]
+    assert callable(provision.iptables.provision)
+    assert provision.iptables.IptablesProvisionVars.model_fields["present"].default is True
 
 
 def test_iptables_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.iptables.provision")
-    assert module.provision is waves.iptables.provision
-    assert module.IptablesProvisionVars is waves.iptables.IptablesProvisionVars
+    assert module.provision is provision.iptables.provision
+    assert module.IptablesProvisionVars is provision.iptables.IptablesProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -95,4 +95,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_iptables_module_namespace_is_unchanged():
     assert reemote.iptables.__name__ == "reemote.modules.iptables"
-    assert waves.iptables is not reemote.iptables
+    assert provision.iptables is not reemote.iptables

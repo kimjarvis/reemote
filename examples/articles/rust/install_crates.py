@@ -28,14 +28,12 @@ from reemote import Host, OperationRequest, cargo, op
 # installs Ubuntu's ``rustup`` deb (whose ``/usr/bin/cargo`` is a proxy into a
 # downloaded toolchain) or the AppStream ``cargo`` RPM on Enterprise Linux, and
 # is idempotent, so a host that already ran ``install_rust.py`` sends nothing.
-# The helper lives in the cargo module example directory, so both directories go
-# on sys.path: ``import provision_cargo`` has to resolve whether this script is
-# run by path or imported by the offline example harness.
+# The helper lives beside this script, so only this directory goes on sys.path:
+# ``import provision_cargo`` has to resolve whether this script is run by path
+# or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
-_CARGO_DIR = _HERE.parents[1] / "modules" / "cargo"
-for _dir in (_HERE, _CARGO_DIR):
-    if str(_dir) not in sys.path:
-        sys.path.insert(0, str(_dir))
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 from provision_cargo import provision_cargo
 from rust_article_common import INVENTORY, execute, parse_apply_flag
 

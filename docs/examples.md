@@ -5,11 +5,10 @@
 Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
-of a library module (currently `apk`, `apt`, `buildx`, `caddy`, `cargo`, `crontab`, `crowdsec`, `dnf`, `docker_compose_v2`, `fail2ban`, `files`, `firewalld`,
+of a library module (currently `buildx`, `caddy`, `crowdsec`, `docker_compose_v2`, `fail2ban`, `firewalld`,
 `flatpak`, `fluent_bit`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxc`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `ruff`, `rustup`, `selinux`,
-`server`, `snap`, `step_ca`, `sysctl`, `sysctl_d`, `systemd`, `systemd_journald`, `systemd_networkd`, `tailscale`, `ufw`, `uv`, `wireguard` and `zfs`), plus the cross-module `dnf_put_get`
-health-check scenario under `files/`,
+`server`, `snap`, `step_ca`, `sysctl`, `sysctl_d`, `systemd`, `systemd_journald`, `systemd_networkd`, `tailscale`, `ufw`, `uv`, `wireguard` and `zfs`),
 `examples/core/actions/` holds [action](actions.md) demonstrations (bespoke shell,
 staged scripts, connection waits), and
 `examples/core/<topic>/` holds scenario scripts — `composition/`,
@@ -24,17 +23,11 @@ sub-directory. Pick a page from the navigation, or start from this table:
 
 | Examples directory | Documentation page |
 | --- | --- |
-| `examples/modules/apk/` | [Module examples: apk](examples/modules/apk.md) |
-| `examples/modules/apt/` | [Module examples: apt](examples/modules/apt.md) |
 | `examples/modules/buildx/` | [Module examples: buildx](examples/modules/buildx.md) |
 | `examples/modules/caddy/` | [Module examples: caddy](examples/modules/caddy.md) |
-| `examples/modules/cargo/` | [Module examples: cargo](examples/modules/cargo.md) |
-| `examples/modules/crontab/` | [Module examples: crontab](examples/modules/crontab.md) |
 | `examples/modules/crowdsec/` | [Module examples: crowdsec](examples/modules/crowdsec.md) |
-| `examples/modules/dnf/` | [Module examples: dnf](examples/modules/dnf.md) |
 | `examples/modules/docker_compose_v2/` | [Module examples: docker_compose_v2](examples/modules/docker_compose_v2.md) |
 | `examples/modules/fail2ban/` | [Module examples: fail2ban](examples/modules/fail2ban.md) |
-| `examples/modules/files/` | [Module examples: files](examples/modules/files.md) |
 | `examples/modules/firewalld/` | [Module examples: firewalld](examples/modules/firewalld.md) |
 | `examples/modules/flatpak/` | [Module examples: flatpak](examples/modules/flatpak.md) |
 | `examples/modules/fluent_bit/` | [Module examples: fluent_bit](examples/modules/fluent_bit.md) |
@@ -88,10 +81,8 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `inventory.json` parse it from the current working directory and validate it
     up front with `validate_inventory`; examples revised to the `--inventory`
     convention (such as the
-    [`apt`](examples/modules/apt.md),
     [`crowdsec`](examples/modules/crowdsec.md),
     [`fail2ban`](examples/modules/fail2ban.md),
-    [`files`](examples/modules/files.md),
     [`git`](examples/modules/git.md),
     [`pip`](examples/modules/pip.md),
     [`systemd`](examples/modules/systemd.md),
@@ -103,23 +94,6 @@ sub-directory. Pick a page from the navigation, or start from this table:
     is `is_redhat` (`host.family == "RedHat"`), keeping every
     gather and request on the RedHat-family hosts and
     skipping hosts in other families with a visible reason. The
-    [`files`](examples/modules/files.md) module carries no guard at all: apart
-    from its cross-module
-    `dnf_put_get` scenario (which keeps its `is_redhat` guard and removes the
-    `tree` package and uploaded motd it created), every
-    gather and request there is family-neutral, and the elevated ones
-    spread the host family's escalation tool (`sudo` on Ubuntu and RedHat,
-    passwordless `doas` on Alpine, which ships no sudo) — so those scripts
-    contact every host in the inventory named by `--inventory`, and plan and
-    log show a real command or a "no change" in every lockstep slot instead
-    of a skipped line. Every `files` script takes `--inventory` (validated up
-    front with `validate_inventory`), the dry-then-apply scripts also take
-    `--check` to stop after the plan, each example undoes its own host changes
-    in a cleanup pass, and the standalone
-    `provision_files.py --inventory inventory.json --present True`/`False`
-    installs or removes the supporting `curl` on the Ubuntu and Alpine hosts
-    (RedHat ships it with `rpm` and is left as found; the base `tar` is left
-    alone; the examples only import its `inventory_parser()` utility). The
     [`sysctl`](examples/modules/sysctl.md) examples carry no family guard at all
     for the same reason — `sysctl` is a universal Linux interface (`procps`/`procps-ng`
     on Ubuntu and RedHat, BusyBox's own `sysctl` applet on Alpine): the three fact
@@ -152,18 +126,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
     a broken drop-in elsewhere on the host. The [`sysctl`](examples/modules/sysctl.md)
     directory still ships its `deprovision_sysctl.py` teardown that removes what
     the examples wrote and replays the host's own configuration. The
-    [`apk` examples](examples/modules/apk.md) guard on `is_alpine`
-    instead (each run targets every Alpine host and skips the other families;
-    the reversible examples undo their own host changes — the package, virtual
-    and hold examples restore the pre-run state from read-only snapshots and
-    repeat the restoration in a `finally`, while `apk_upgrade.py` is
-    irreversible and makes no cleanup pass; the scripts demonstrate only the
-    forms not already covered by the live fixtures under
-    `tests/fixtures/live/apk/`; the directory's standalone `provision_apk.py
-    --inventory inventory.json --present True`/`False` is an explicit no-op
-    because `apk` ships with Alpine, every script takes `--inventory`, and the
-    dry-then-apply scripts also take `--check`), the
-    [`openrc` examples](examples/modules/openrc.md) guard on `is_alpine` too
+    [`openrc` examples](examples/modules/openrc.md) guard on `is_alpine`
     (each run targets every Alpine host and skips the other families; the six
     read-only fact scripts cover `OpenrcStatus`, `OpenrcEnabled`,
     `OpenrcServices`, `OpenrcRunlevels`, `OpenrcVersion` and
@@ -181,30 +144,6 @@ sub-directory. Pick a page from the navigation, or start from this table:
     --inventory inventory.json --present True`/`False` is an explicit no-op
     because OpenRC ships with Alpine, every script takes `--inventory`, and the
     dry-then-apply scripts also take `--check`), the
-    [`dnf` examples](examples/modules/dnf.md) on `is_redhat` (RedHat only, from
-    `SUPPORTED_FAMILIES = ("RedHat",)`; their standalone `provision_dnf.py
-    --inventory inventory.json --present True`/`False` is an explicit no-op
-    because `dnf` and `rpm` ship with the family, every script takes
-    `--inventory`, both also take `--check`, and the scripts demonstrate only
-    the forms not already covered by the live fixtures under
-    `tests/fixtures/live/dnf/`: `dnf_rpm.py` covers the `package`/`version`
-    identity-hint fallback and self-restores its staged rpm, while
-    `dnf_update.py`'s whole-system upgrade is irreversible and makes no
-    cleanup pass), the
-    [`apt` examples](examples/modules/apt.md) on `is_ubuntu` (the inventory
-    file holds hosts in the `Ubuntu` family alongside hosts in other families,
-    so each run targets the Ubuntu hosts and skips every other one; the
-    directory's standalone `provision_apt.py --inventory inventory.json
-    --present True` installs the `software-properties-common` supporting
-    package and `--present False` uninstalls it, every example supports
-    `--inventory` and dry-then-apply examples support `--check`, and the
-    scripts demonstrate only the forms not already covered by the live
-    fixtures under `tests/fixtures/live/apt/`, keeping the irreversible runs
-    that make no restoring pass: `apt_update.py` (freshness-gated
-    `cache_valid_time` request), `apt_upgrade.py`, `apt_dist_upgrade.py` and
-    `apt_clean.py` change package or cache state without a restore, and
-    `apt_build_dep.py` removes its temporary `deb-src` source but leaves its
-    installed build dependencies behind), the
     [`netplan` examples](examples/modules/netplan.md) on `is_netplan_host`
     (Ubuntu only, from `SUPPORTED_FAMILIES = ("Ubuntu",)` in their standalone
     `provision_netplan.py`: netplan is Ubuntu's own network configuration
@@ -446,11 +385,18 @@ sub-directory. Pick a page from the navigation, or start from this table:
     escalator, `sudo` on Ubuntu and RedHat and passwordless `doas` on Alpine,
     and `--present False` reverses it; the examples assume RubyGems is present,
     only import utility functions from the helper and undo their own changes:
-    the read-only fact scripts gather `GemPackages`, `GemRemoteVersions`,
-    `GemUserInstallDir` and `GemHome` — the last both unprivileged and as root —
-    and `gem_packages.py` installs, upgrades and removes gems across the system,
-    user and relocated scopes with a `finally` cleanup deploy and a `--check`
-    switch, so the deploy and the gather run on all three families),
+    `gem_gem_remote_versions.py` is the read-only fact script that keeps the
+    one query form the live fixtures do not cover (`GemRemoteVersions` with
+    `repository`, `pre_release=True` and `norc=False`), while `gem_packages.py`
+    exercises only the operation forms the live `gem.packages` scenarios do not
+    — the elevated system-store cycle with a mixed pinned/unpinned tuple and
+    wildcard convergence, `include_doc=True`/`build_flags` install controls,
+    the user-install pair, the Fedora `override_platform_install_dir` pair and
+    the `gem_home`-only relocated removal — with a `finally` cleanup deploy and
+    a `--check` switch; the other gem facts (`GemPackages`, `GemUserInstallDir`,
+    `GemHome`), the rest of `GemRemoteVersions` and the rest of `gem.packages`
+    are covered by `tests/fixtures/live/gem/`, so both scripts run on all three
+    families),
     the `go` examples carry no family guard at
     all (their standalone `provision_go.py --inventory inventory.json --present
     True` installs the family's own Go toolchain package — `golang-go` through
@@ -510,37 +456,6 @@ sub-directory. Pick a page from the navigation, or start from this table:
     tools are present, only import utility functions from the helper and, being
     read-only fact gathers, undo nothing, so every gather runs on all three
     families),
-    the `cargo` examples carry no family guard at
-    all (their standalone `provision_cargo.py --inventory inventory.json --present True`
-    installs the family's own cargo package — the `rustup` deb on Ubuntu
-    24.04+, the plain `cargo` deb on older Ubuntu, the `cargo` RPM or the
-    `cargo` apk — plus the C compiler `cargo install` links through, on every
-    host, and `--present False` reverses it; the examples assume cargo is
-    present, only import utility functions from the helper and undo their own
-    changes, the deploy scripts carry `--check`, and the gather scripts stay
-    read-only, so the deploy and the gather run on all three families),
-    the `crontab` examples carry no family guard at all (their standalone
-    `provision_crontab.py --inventory inventory.json --present True` installs
-    the family's cron package — `cron` through `apt.packages` on Ubuntu,
-    `cronie` through `dnf.packages` on RedHat, and `busybox-suid` through
-    `apk.packages` on Alpine — and starts and enables the daemon in a second
-    deploy — the systemd `cron` unit on Ubuntu, the systemd `crond` unit on
-    RedHat, and the OpenRC `crond` service on Alpine — while `--present False`
-    stops and disables the service and removes the package; every request is
-    fact-gated, with `sudo` on Ubuntu and RedHat and passwordless `doas` on
-    Alpine. The examples read the inventory file named by `--inventory` (for
-    example `inventory.json`, validated up front with `validate_inventory`),
-    assume cron is present and only import utility functions from the helper;
-    each operation example undoes its own changes in a `finally` cleanup deploy
-    — `crontab_crontab.py` removes the user entries it created (removing the
-    last entry leaves an empty table) and `crontab_cron_file.py` removes its
-    `/etc/cron.d` entries and files, then re-checks with `CronFiles` that no
-    non-hidden regular cron files remain before removing the directory itself
-    (recursively, so hidden entries, subdirectories, or files created after the
-    re-check are not protected) only where `/etc/cron.d` was absent before the
-    run — and carries `--check` to stop
-    after the dry plan, while the read-only fact scripts have no `--check`
-    switch),
     the `rustup` examples carry no family guard at
     all (their standalone `provision_rustup.py --inventory inventory.json
     --present True` installs the rustup toolchain manager on every host: the

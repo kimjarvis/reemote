@@ -1,0 +1,34 @@
+# Live gem scenario: gem.GemPackages (scoped_gem_home_and_path_lists_installed)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemPackages with gem_home and gem_path pinned to a run-scoped store lists the gem installed there alongside Ruby's
+  default gems.
+tier: isolated
+requires_egress: true
+timeout: 120
+seeded_from: tests/fixtures/modules/gem/GemPackages/command_gem_home_and_path.yaml
+notes: Offline seed simulated the host; live run installs paint 2.3.0 into the run-scoped store through a wrapper around /usr/bin/gem
+  so the remote spec cache stays under RUN_DIR.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-gp-scoped/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-gp-scoped/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-gp-scoped/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    gem_home: ${RUN_DIR}/pk-gp-scoped/store
+    gem_path: ${RUN_DIR}/pk-gp-scoped/store
+    gem_bin: ${RUN_DIR}/pk-gp-scoped/wrap/gemwrap
+  timeout: 180
+arg:
+- false
+- ${RUN_DIR}/pk-gp-scoped/store
+- ${RUN_DIR}/pk-gp-scoped/store
+- ${RUN_DIR}/pk-gp-scoped/wrap/gemwrap
+expect:
+  contains:
+  - name: paint
+    version: 2.3.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-gp-scoped'
+  timeout: 60

@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.sysctl_d
-from reemote import waves
+import reemote.provision.sysctl_d
+from reemote import provision
 
 
 def test_sysctl_d_wave_is_registered_in_waves_all():
-    assert "sysctl_d" in waves.__all__
+    assert "sysctl_d" in provision.__all__
 
 
 def test_sysctl_d_wave_all_exports_vars_and_provision():
-    assert waves.sysctl_d.__all__ == ["SysctlDProvisionVars", "provision"]
-    assert callable(waves.sysctl_d.provision)
-    assert waves.sysctl_d.SysctlDProvisionVars.model_fields["present"].default is True
+    assert provision.sysctl_d.__all__ == ["SysctlDProvisionVars", "provision"]
+    assert callable(provision.sysctl_d.provision)
+    assert provision.sysctl_d.SysctlDProvisionVars.model_fields["present"].default is True
 
 
 def test_sysctl_d_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.sysctl_d.provision")
-    assert module.provision is waves.sysctl_d.provision
-    assert module.SysctlDProvisionVars is waves.sysctl_d.SysctlDProvisionVars
+    assert module.provision is provision.sysctl_d.provision
+    assert module.SysctlDProvisionVars is provision.sysctl_d.SysctlDProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_sysctl_d_module_namespace_is_unchanged():
     assert reemote.sysctl_d.__name__ == "reemote.modules.sysctl_d"
-    assert waves.sysctl_d is not reemote.sysctl_d
+    assert provision.sysctl_d is not reemote.sysctl_d

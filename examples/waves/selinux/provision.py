@@ -32,7 +32,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import selinux
+from reemote.provision import selinux
 
 # Families the selinux examples cover. SELinux tooling and enforcing policy
 # live on the RedHat demo images; an inventory entry of any other family is

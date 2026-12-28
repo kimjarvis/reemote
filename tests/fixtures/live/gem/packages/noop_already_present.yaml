@@ -1,0 +1,43 @@
+# Live gem scenario: gem.packages (noop_already_present)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages reports all packages present and yields no commands when the exact pin is already installed.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/noop_already_present.yaml
+expect_no_commands: true
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-noop-present/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-noop-present/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-noop-present/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    gem_home: ${RUN_DIR}/pk-noop-present/store
+    gem_path: ${RUN_DIR}/pk-noop-present/store
+    gem_bin: ${RUN_DIR}/pk-noop-present/wrap/gemwrap
+  timeout: 180
+kwargs:
+  packages:
+  - paint=2.3.0
+  gem_home: ${RUN_DIR}/pk-noop-present/store
+  gem_path: ${RUN_DIR}/pk-noop-present/store
+  gem_bin: ${RUN_DIR}/pk-noop-present/wrap/gemwrap
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: gem.GemPackages
+    arg:
+      gem_home: ${RUN_DIR}/pk-noop-present/store
+      gem_path: ${RUN_DIR}/pk-noop-present/store
+      gem_bin: ${RUN_DIR}/pk-noop-present/wrap/gemwrap
+    contains:
+    - name: paint
+      version: 2.3.0
+  shell:
+  - cmd: test -e '${RUN_DIR}/pk-noop-present/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-noop-present'
+  timeout: 60

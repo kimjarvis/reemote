@@ -1,0 +1,18 @@
+description: >-
+  FlatpakUpdates returns an empty list when the invoking user has no pending
+  flatpak application updates.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakUpdates/user_scope.yaml
+requires_egress: true
+arg: user
+expect:
+  fact: []
+  shell:
+    - cmd: 'test ! -d "$HOME/.local/share/flatpak/app" || test -z "$(ls -A "$HOME/.local/share/flatpak/app" 2>/dev/null)"'
+      exit_status: 0
+notes: >-
+  A scalar positional argument selects the user installation (the offline
+  fixture uses the equivalent method=user mapping). The dev hosts have no
+  user-scope flatpak applications; the guarded remote-ls command emits no
+  output and the fact returns an empty list.

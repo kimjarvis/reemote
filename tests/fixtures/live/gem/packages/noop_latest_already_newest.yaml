@@ -1,0 +1,46 @@
+# Live gem scenario: gem.packages (noop_latest_already_newest)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages latest=True reports all packages present and yields no commands when the newest remote version is already
+  installed.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/latest_already_newest_with_older_version_noop.yaml
+expect_no_commands: true
+notes: Setup installs the live newest paint release through latest=True so the no-op stays valid as new releases appear.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-latest-noop/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-latest-noop/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-latest-noop/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint
+    gem_home: ${RUN_DIR}/pk-latest-noop/store
+    gem_path: ${RUN_DIR}/pk-latest-noop/store
+    gem_bin: ${RUN_DIR}/pk-latest-noop/wrap/gemwrap
+    latest: true
+  timeout: 240
+kwargs:
+  packages:
+  - paint
+  gem_home: ${RUN_DIR}/pk-latest-noop/store
+  gem_path: ${RUN_DIR}/pk-latest-noop/store
+  gem_bin: ${RUN_DIR}/pk-latest-noop/wrap/gemwrap
+  latest: true
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: gem.GemPackages
+    arg:
+      gem_home: ${RUN_DIR}/pk-latest-noop/store
+      gem_path: ${RUN_DIR}/pk-latest-noop/store
+      gem_bin: ${RUN_DIR}/pk-latest-noop/wrap/gemwrap
+    contains:
+    - name: paint
+  shell:
+  - cmd: ls '${RUN_DIR}/pk-latest-noop/store/specifications'/paint-*.gemspec
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest-noop'
+  timeout: 60

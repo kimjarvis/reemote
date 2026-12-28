@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import mysql
+from reemote.provision import mysql
 
 # Families the mysql examples cover; an inventory entry of any other family is
 # left alone entirely.

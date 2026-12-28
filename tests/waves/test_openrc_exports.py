@@ -8,12 +8,12 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.openrc
-from reemote import waves
+import reemote.provision.openrc
+from reemote import provision
 
 
 def test_waves_all_lists_the_wave_namespaces():
-    assert waves.__all__ == [
+    assert provision.__all__ == [
         "apk",
         "apt",
         "buildx",
@@ -69,15 +69,15 @@ def test_waves_all_lists_the_wave_namespaces():
 
 
 def test_openrc_wave_all_exports_vars_and_provision():
-    assert waves.openrc.__all__ == ["OpenrcProvisionVars", "provision"]
-    assert callable(waves.openrc.provision)
-    assert waves.openrc.OpenrcProvisionVars.model_fields["present"].default is True
+    assert provision.openrc.__all__ == ["OpenrcProvisionVars", "provision"]
+    assert callable(provision.openrc.provision)
+    assert provision.openrc.OpenrcProvisionVars.model_fields["present"].default is True
 
 
 def test_openrc_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.openrc.provision")
-    assert module.provision is waves.openrc.provision
-    assert module.OpenrcProvisionVars is waves.openrc.OpenrcProvisionVars
+    assert module.provision is provision.openrc.provision
+    assert module.OpenrcProvisionVars is provision.openrc.OpenrcProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -95,4 +95,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_openrc_module_namespace_is_unchanged():
     assert reemote.openrc.__name__ == "reemote.modules.openrc"
-    assert waves.openrc is not reemote.openrc
+    assert provision.openrc is not reemote.openrc

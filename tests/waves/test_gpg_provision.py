@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
-from reemote.waves.gpg import GpgProvisionVars
-from reemote.waves.gpg import provision as provision_wave
+from reemote.provision.gpg import GpgProvisionVars
+from reemote.provision.gpg import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 PROVISION_ROLE = "gpg.provision"

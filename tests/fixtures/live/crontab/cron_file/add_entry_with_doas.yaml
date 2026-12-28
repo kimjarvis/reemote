@@ -1,0 +1,29 @@
+description: crontab.cron_file with doas adds an entry to a relative /etc/cron.d path on Alpine and is idempotent on pass 2.
+tier: system-wide
+families:
+- Alpine
+doas: true
+seeded_from: tests/fixtures/modules/crontab/cron_file/elevated_doas_remove_uses_doas.yaml
+setup:
+- shell: sh -c 'mkdir -p -- /etc/cron.d && rm -f -- /etc/cron.d/reemote-live-cronfile-doas'
+  doas: true
+kwargs:
+  path: reemote-live-cronfile-doas
+  command: /bin/true
+  user: root
+  minute: 0
+  hour: 2
+expect:
+  changed: true
+  reason: cron file entry root /bin/true absent, will add
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-doas
+      doas: true
+    equals: '0 2 * * * root /bin/true
+
+      '
+teardown:
+- shell: sh -c 'rm -f -- /etc/cron.d/reemote-live-cronfile-doas; rmdir /etc/cron.d 2>/dev/null || true'
+  doas: true

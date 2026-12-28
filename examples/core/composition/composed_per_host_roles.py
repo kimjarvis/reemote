@@ -3,11 +3,11 @@
 
 """Example: per-host variation keyed on static inventory data.
 
-This is a *usage* example, not part of the library. It builds on
-``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
-transport) and shows the fifth composition scenario: one deploy whose
-request sequence differs per host -- extra canary tooling on one machine
-only -- without endangering the determinism guard.
+This is a *usage* example, not part of the library. It uses the same
+two-phase ``run`` flow over the real asyncssh transport as the other
+composition examples and shows the fifth composition scenario: one deploy
+whose request sequence differs per host -- extra canary tooling on one
+machine only -- without endangering the determinism guard.
 
 The inventory is read from the file named by ``--inventory`` (e.g.
 ``inventory.json``) and validated up front with ``validate_inventory``, and

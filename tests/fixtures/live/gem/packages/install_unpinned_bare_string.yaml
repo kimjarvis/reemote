@@ -1,0 +1,34 @@
+# Live gem scenario: gem.packages (install_unpinned_bare_string)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages accepts a bare gem name as a string and installs the newest release into the run-scoped store.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/bare_string_install.yaml
+notes: The installed version tracks RubyGems' newest paint release, so the assertion checks the name plus the installed gemspec
+  file.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-bare-string/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-bare-string/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-bare-string/wrap/gemwrap'
+  timeout: 30
+kwargs:
+  packages: paint
+  gem_home: ${RUN_DIR}/pk-bare-string/store
+  gem_path: ${RUN_DIR}/pk-bare-string/store
+  gem_bin: ${RUN_DIR}/pk-bare-string/wrap/gemwrap
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: gem.GemPackages
+    arg:
+      gem_home: ${RUN_DIR}/pk-bare-string/store
+      gem_path: ${RUN_DIR}/pk-bare-string/store
+      gem_bin: ${RUN_DIR}/pk-bare-string/wrap/gemwrap
+    contains:
+    - name: paint
+  shell:
+  - cmd: ls '${RUN_DIR}/pk-bare-string/store/specifications'/paint-*.gemspec
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-bare-string'
+  timeout: 60

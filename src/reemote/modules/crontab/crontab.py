@@ -346,9 +346,6 @@ class Crontab:
     ```python
     HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crontab/crontab_crontab_raw.py``.
     """
 
     # The single read of the namespace, mirroring ``sysctl.SysctlFile``'s
@@ -499,10 +496,6 @@ class CrontabEntries:
     ```python
     HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/crontab/crontab_crontab_entries.py``.
     """
 
     # Mirrors pyinfra's ``crontab.Crontab`` (whose documented example result
@@ -648,10 +641,6 @@ class CronFile:
     ```python
     HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/crontab/crontab_cron_file_raw.py``.
     """
 
     # The marker distinguishes an existing empty file ("") from an absent one
@@ -722,10 +711,6 @@ class CronFileEntries:
     ```python
     HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/crontab/crontab_cron_file_entries.py``.
     """
 
     @classmethod
@@ -810,9 +795,6 @@ class CronFiles:
     ```python
     HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crontab/crontab_cron_files.py``.
     """
 
     MARKER = "#reemote-cron-files"
@@ -824,6 +806,11 @@ class CronFiles:
         'printf "\\000"; done'
     )
     COMMAND = f"sh -c {shlex.quote(_COMMAND)}"
+
+    @classmethod
+    def command(cls) -> str:
+        """Shell dumping every regular ``/etc/cron.d`` file in NUL-framed records."""
+        return cls.COMMAND
 
     @classmethod
     def parse(cls, output: str) -> dict[str, list[CronFileEntry]]:
@@ -1039,8 +1026,6 @@ async def crontab(
             present=False,
         )
         ```
-
-        Examples can be found in ``examples/modules/crontab/crontab_crontab.py``.
     """
 
     # pyinfra ``crontab.crontab`` parity.
@@ -1331,8 +1316,6 @@ async def cron_file(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/crontab/crontab_cron_file.py``.
     """
 
     dest = _cron_file_path(path)

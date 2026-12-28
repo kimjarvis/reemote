@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import postgresql
+from reemote.provision import postgresql
 
 # Families the postgresql examples cover; an inventory entry of any other
 # family is left alone entirely.

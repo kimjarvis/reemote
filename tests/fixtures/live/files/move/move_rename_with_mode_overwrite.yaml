@@ -1,0 +1,42 @@
+description: Live files.move coverage for move rename with mode and overwrite on an existing destination scoped to ${RUN_DIR}.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/move/dest_parent_missing.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/move-mode'
+- shell: printf 'winner\n' > '${RUN_DIR}/move-mode/src.txt' && printf 'loser\n' > '${RUN_DIR}/move-mode/dest.txt'
+kwargs:
+  src: ${RUN_DIR}/move-mode/src.txt
+  dest: ${RUN_DIR}/move-mode/dest.txt
+  overwrite: true
+  mode: '0600'
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - ${RUN_DIR}/move-mode/dest.txt
+    equals: 'winner
+
+      '
+  - fact: files.File
+    arg:
+    - ${RUN_DIR}/move-mode/dest.txt
+    contains:
+      mode: 600
+  - fact: files.FileExists
+    arg:
+    - ${RUN_DIR}/move-mode/src.txt
+    equals: false
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/move-mode/src.txt'
+    exit_status: 0
+  - cmd: grep -q winner '${RUN_DIR}/move-mode/dest.txt'
+    exit_status: 0
+idempotence: false
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/move-mode'
+notes: files.move is stateless (always changed=True and never no-ops); once src is moved away, a second pass raises ValueError(src ... does not exist). idempotence=false is required and post-state is asserted via expect after pass 1.

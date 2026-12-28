@@ -4,7 +4,7 @@
 """Example: gather the ``go.GoVersion`` fact on real hosts of all three families.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/gem/gem_gem_packages.py``, it reads a single **fact**
+``examples/modules/gem/gem_gem_remote_versions.py``, it reads a single **fact**
 directly over the *real SSH transport* (asyncssh) instead of driving the
 two-phase execution model -- the target hosts are not hard-coded: the inventory
 file is named by ``--inventory`` (e.g. ``inventory.json``):

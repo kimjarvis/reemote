@@ -13,8 +13,8 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, dnf
 from reemote.stages import ActionRequest
-from reemote.waves.zfs import ZfsProvisionVars
-from reemote.waves.zfs import provision as provision_wave
+from reemote.provision.zfs import ZfsProvisionVars
+from reemote.provision.zfs import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.zfs.provision")

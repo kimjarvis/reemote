@@ -1,0 +1,36 @@
+# Live gem scenario: gem.packages (remove_all_versions_bare)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False with a bare name passes -a and removes every installed version of that gem.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/remove_bare_installed_all_versions.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-remove-all/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-remove-all/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-remove-all/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    - paint=2.2.0
+    gem_home: ${RUN_DIR}/pk-remove-all/store
+    gem_path: ${RUN_DIR}/pk-remove-all/store
+    gem_bin: ${RUN_DIR}/pk-remove-all/wrap/gemwrap
+  timeout: 180
+kwargs:
+  packages:
+  - paint
+  gem_home: ${RUN_DIR}/pk-remove-all/store
+  gem_path: ${RUN_DIR}/pk-remove-all/store
+  gem_bin: ${RUN_DIR}/pk-remove-all/wrap/gemwrap
+  present: false
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/pk-remove-all/store/specifications/paint-2.2.0.gemspec'
+  - cmd: test ! -e '${RUN_DIR}/pk-remove-all/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-all'
+  timeout: 60

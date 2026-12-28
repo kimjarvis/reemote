@@ -30,7 +30,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import uv
+from reemote.provision import uv
 
 # Families the uv examples cover; an inventory entry of any other family is
 # left alone entirely.

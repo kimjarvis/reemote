@@ -3,9 +3,9 @@
 
 """Example: layered environments assembled from static configuration.
 
-This is a *usage* example, not part of the library. It builds on
-``dnf_rpm.py`` (same two-phase ``run`` flow over the real asyncssh
-transport) and shows the second composition scenario: staging and
+This is a *usage* example, not part of the library. It uses the same
+two-phase ``run`` flow over the real asyncssh transport as the other
+composition examples and shows the second composition scenario: staging and
 production deploys differing only in *which* roles are assembled.
 
 The inventory is read from the file named by ``--inventory`` (e.g.

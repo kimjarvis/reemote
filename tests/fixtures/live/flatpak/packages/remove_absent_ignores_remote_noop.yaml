@@ -1,0 +1,32 @@
+description: >-
+  flatpak.packages present=False ignores remote and is a no-op for an absent
+  system-wide application.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/packages/remove_ignores_remote.yaml
+sudo: true
+timeout: 300
+args: []
+kwargs:
+  packages:
+    - org.videolan.VLC
+  remote: flathub
+  present: false
+expect:
+  changed: false
+  reason: "no packages to remove"
+  facts:
+    - fact: flatpak.FlatpakPackages
+      arg:
+        method: system
+      equals: []
+  shell:
+    - cmd: 'test ! -d /var/lib/flatpak/app || test -z "$(ls -A /var/lib/flatpak/app 2>/dev/null)"'
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
+notes: >-
+  The offline fixture asserts remote is ignored when removing an installed
+  application; the approved Ubuntu dev host has no such application, so removal
+  with remote supplied is a no-op.

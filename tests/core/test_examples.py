@@ -59,7 +59,6 @@ import types
 import pytest
 
 from reemote import (
-    ApplyReport,
     Host,
     Result,
     VarsSet,
@@ -223,39 +222,6 @@ SNAPSHOT_ARGS = {
         "examples/modules/lxd/lxd_image_alias.py",
         "build_alias_image",
     ): lambda name: {name: "0" * 64},
-    # The apk packages deploy and cleanup close over the pre-deploy
-    # ApkInstalledPackages snapshot of example names already installed; an empty
-    # preinstalled set makes both factories build every request.
-    (
-        "examples/modules/apk/apk_packages.py",
-        "make_deploy",
-    ): lambda name: {name: frozenset()},
-    (
-        "examples/modules/apk/apk_packages.py",
-        "build_cleanup",
-    ): lambda name: {name: frozenset()},
-    # The apk hold deploy and cleanup close over the pre-deploy installed-name
-    # set and prior held constraints snapshot; no preinstalled packages and no
-    # prior holds make both factories build every request.
-    (
-        "examples/modules/apk/apk_hold.py",
-        "make_deploy",
-    ): lambda name: {name: (frozenset(), ())},
-    (
-        "examples/modules/apk/apk_hold.py",
-        "build_cleanup",
-    ): lambda name: {name: (frozenset(), ())},
-    # The apk virtual deploy and cleanup close over the pre-deploy
-    # ApkExplicitPackages snapshot of managed tags already present; an empty
-    # pre-existing set makes both factories build every request.
-    (
-        "examples/modules/apk/apk_virtual.py",
-        "make_deploy",
-    ): lambda name: {name: frozenset()},
-    (
-        "examples/modules/apk/apk_virtual.py",
-        "build_cleanup",
-    ): lambda name: {name: frozenset()},
     # The SELinux kernel example snapshots one consistent Boolean per host; True
     # makes both its flip-and-no-op demo and its restore pass build requests.
     (
@@ -376,13 +342,6 @@ SNAPSHOT_ARGS = {
         },
         {name: None},
     ),
-    # The fetch_url example freezes the Composer installer signature main()
-    # fetches control-side into the download's checksum; a 96-char hex str is
-    # the sha384 shape main() reads.
-    (
-        "examples/modules/files/files_fetch_url.py",
-        "build_installer",
-    ): lambda name: "0" * 96,
     # The pnpm example carries the per-host PATH it reads control-side into each
     # request's ``env`` meta-parameter, so the drain only needs some PATH; the
     # requests are identical apart from that text.
@@ -1101,165 +1060,6 @@ def test_example_builds_hashable_requests_offline(path: pathlib.Path):
     assert built or all(
         (rel, name) in DRIVER_ONLY_ENTRYPOINTS for name, _how in entrypoints
     ), f"{rel}: no request built by {entrypoints}"
-
-
-@pytest.mark.parametrize(
-    ("family", "uses_sudo", "uses_doas"),
-    [
-        ("Ubuntu", True, False),
-        ("RedHat", True, False),
-        ("Alpine", False, True),
-    ],
-)
-def test_crontab_cron_file_cleanup_drains_verified_empty_directory(
-    monkeypatch, family: str, uses_sudo: bool, uses_doas: bool
-):
-    """The directory-removal branch builds one escalated removal request.
-
-    ``main`` enables the branch only after a fresh ``CronFiles`` read finds no
-    cron files left in an example-created ``/etc/cron.d``; the gate is empty at
-    import time, so the branch is drained here with the gate populated. The
-    entry cleanup deploy itself never removes the directory, and the removal
-    request uses the family's escalation tool and hashes like every other
-    example request.
-    """
-    module = import_example(
-        EXAMPLES_ROOT / "modules" / "crontab" / "crontab_cron_file.py"
-    )
-    host = Host(name="cron-host", family=family)
-
-    cleanup_requests = requests_in(drain(module.cleanup(host)))
-    assert cleanup_requests
-    assert all(
-        request.func is not module.files.directory for request in cleanup_requests
-    )
-    assert requests_in(drain(module.cleanup_directory(host))) == []
-
-    monkeypatch.setattr(module, "CRON_D_TO_REMOVE", frozenset({host.name}))
-    requests = requests_in(drain(module.cleanup_directory(host)))
-
-    assert len(requests) == 1
-    request = requests[0]
-    assert request.func is module.files.directory
-    assert request.kwargs == {
-        "path": module.CRON_D_DIR,
-        "present": False,
-    }
-    assert request.name == "Remove the example-created /etc/cron.d directory"
-    assert request.sudo.elevates() is uses_sudo
-    assert request.doas.elevates() is uses_doas
-    assert request.su.elevates() is False
-    hash(request)
-
-
-async def test_crontab_cron_file_empty_check_selects_only_empty_hosts(monkeypatch):
-    """Only absent hosts whose fresh ``CronFiles`` read is empty are removable.
-
-    The check skips hosts that pre-existed ``/etc/cron.d`` and hosts that still
-    have a cron file, and it gathers each family with that family's escalation
-    tool.
-    """
-    module = import_example(
-        EXAMPLES_ROOT / "modules" / "crontab" / "crontab_cron_file.py"
-    )
-    inventory = [
-        {"host": "u1", "family": "Ubuntu", "connection": {}},
-        {"host": "r1", "family": "RedHat", "connection": {}},
-        {"host": "a1", "family": "Alpine", "connection": {}},
-    ]
-    calls = []
-
-    async def fake_gather_fact(hosts, fact, **kwargs):
-        calls.append((fact, [host.name for host in hosts], kwargs))
-        return {
-            "u1": {},
-            "a1": {"/etc/cron.d/leftover": []},
-        }
-
-    monkeypatch.setattr(module, "gather_fact", fake_gather_fact)
-    selected = await module._snapshot_empty_cron_d(
-        inventory, frozenset({"u1", "a1"})
-    )
-
-    assert selected == frozenset({"u1"})
-    assert calls == [
-        (module.CronFiles, ["u1"], {"sudo": True}),
-        (module.CronFiles, ["a1"], {"doas": True}),
-    ]
-
-
-@pytest.mark.parametrize(
-    ("empty_check_result", "directory_removal_expected"),
-    [
-        (frozenset({"a1"}), True),
-        (frozenset(), False),
-    ],
-)
-async def test_crontab_cron_file_main_cleans_entries_before_empty_check(
-    monkeypatch,
-    tmp_path: pathlib.Path,
-    empty_check_result: frozenset[str],
-    directory_removal_expected: bool,
-):
-    """``main`` runs cleanup, re-checks emptiness, then removes verified directories.
-
-    The entry cleanup deploy must finish before the fresh ``CronFiles`` check
-    runs, the check must receive only the hosts that started without
-    ``/etc/cron.d``, and the directory-removal deploy runs only when that check
-    selects at least one host. Stale gate values from an earlier call are
-    cleared at the start of ``main``.
-    """
-    module = import_example(
-        EXAMPLES_ROOT / "modules" / "crontab" / "crontab_cron_file.py"
-    )
-    inventory_path = tmp_path / "inventory.json"
-    inventory_path.write_text(
-        json.dumps(
-            [
-                {"host": "u1", "family": "Ubuntu", "connection": {}},
-                {"host": "a1", "family": "Alpine", "connection": {}},
-            ]
-        ),
-        encoding="utf-8",
-    )
-    events: list[tuple] = []
-
-    async def fake_snapshot_absent(inventory):
-        assert module.CRON_D_ABSENT == frozenset()
-        assert module.CRON_D_TO_REMOVE == frozenset()
-        events.append(("snapshot_absent",))
-        return frozenset({"a1"})
-
-    async def fake_run(inventory, deploy, *, dry=False):
-        events.append(("run", deploy.__name__, dry))
-        if deploy is module.cleanup_directory:
-            assert module.CRON_D_TO_REMOVE == empty_check_result
-        if deploy is module.deploy and not dry:
-            return {}, ApplyReport(), []
-        return {}, None, []
-
-    async def fake_snapshot_empty(inventory, absent):
-        events.append(("snapshot_empty", absent))
-        return empty_check_result
-
-    monkeypatch.setattr(module, "_snapshot_cron_d_absent", fake_snapshot_absent)
-    monkeypatch.setattr(module, "_snapshot_empty_cron_d", fake_snapshot_empty)
-    monkeypatch.setattr(module, "run", fake_run)
-    monkeypatch.setattr(module, "CRON_D_ABSENT", frozenset({"stale"}))
-    monkeypatch.setattr(module, "CRON_D_TO_REMOVE", frozenset({"stale"}))
-
-    await module.main(["-i", str(inventory_path)])
-
-    expected = [
-        ("snapshot_absent",),
-        ("run", "deploy", True),
-        ("run", "deploy", False),
-        ("run", "cleanup", False),
-        ("snapshot_empty", frozenset({"a1"})),
-    ]
-    if directory_removal_expected:
-        expected.append(("run", "cleanup_directory", False))
-    assert events == expected
 
 
 # --- imports: a sibling helper must resolve from the importing script --------

@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.pip
-from reemote import waves
+import reemote.provision.pip
+from reemote import provision
 
 
 def test_waves_all_lists_the_pip_namespace():
-    assert "pip" in waves.__all__
+    assert "pip" in provision.__all__
 
 
 def test_pip_wave_all_exports_vars_and_provision():
-    assert waves.pip.__all__ == ["PipProvisionVars", "provision"]
-    assert callable(waves.pip.provision)
-    assert waves.pip.PipProvisionVars.model_fields["present"].default is True
+    assert provision.pip.__all__ == ["PipProvisionVars", "provision"]
+    assert callable(provision.pip.provision)
+    assert provision.pip.PipProvisionVars.model_fields["present"].default is True
 
 
 def test_pip_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.pip.provision")
-    assert module.provision is waves.pip.provision
-    assert module.PipProvisionVars is waves.pip.PipProvisionVars
+    assert module.provision is provision.pip.provision
+    assert module.PipProvisionVars is provision.pip.PipProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_pip_module_namespace_is_unchanged():
     assert reemote.pip.__name__ == "reemote.modules.pip"
-    assert waves.pip is not reemote.pip
+    assert provision.pip is not reemote.pip

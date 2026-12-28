@@ -8,34 +8,34 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.docker_compose_v2
-from reemote import waves
+import reemote.provision.docker_compose_v2
+from reemote import provision
 
 
 def test_waves_all_lists_the_docker_compose_v2_namespace():
-    assert "docker_compose_v2" in waves.__all__
+    assert "docker_compose_v2" in provision.__all__
 
 
 def test_docker_compose_v2_wave_all_exports_vars_and_provision():
-    assert waves.docker_compose_v2.__all__ == [
+    assert provision.docker_compose_v2.__all__ == [
         "DockerComposeV2ProvisionVars",
         "provision",
     ]
-    assert callable(waves.docker_compose_v2.provision)
+    assert callable(provision.docker_compose_v2.provision)
     assert (
-        waves.docker_compose_v2.DockerComposeV2ProvisionVars.model_fields[
+            provision.docker_compose_v2.DockerComposeV2ProvisionVars.model_fields[
             "present"
         ].default
-        is True
+            is True
     )
 
 
 def test_docker_compose_v2_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.docker_compose_v2.provision")
-    assert module.provision is waves.docker_compose_v2.provision
+    assert module.provision is provision.docker_compose_v2.provision
     assert (
-        module.DockerComposeV2ProvisionVars
-        is waves.docker_compose_v2.DockerComposeV2ProvisionVars
+            module.DockerComposeV2ProvisionVars
+            is provision.docker_compose_v2.DockerComposeV2ProvisionVars
     )
 
 
@@ -54,4 +54,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_docker_compose_v2_module_namespace_is_unchanged():
     assert reemote.docker_compose_v2.__name__ == "reemote.modules.docker_compose_v2"
-    assert waves.docker_compose_v2 is not reemote.docker_compose_v2
+    assert provision.docker_compose_v2 is not reemote.docker_compose_v2

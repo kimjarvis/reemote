@@ -1,0 +1,31 @@
+# Live gem scenario: gem.GemRemoteVersions (paint_default_contains_released_versions)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemRemoteVersions queries RubyGems for paint with the default options and returns the released versions newest
+  first.
+tier: isolated
+requires_egress: true
+timeout: 120
+seeded_from: tests/fixtures/modules/gem/GemRemoteVersions/command_default.yaml
+notes: Two long-standing paint releases are asserted so the scenario survives new upstream releases; the wrapper keeps the
+  spec cache inside RUN_DIR.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-rv-default/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-rv-default/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-rv-default/wrap/gemwrap'
+  timeout: 30
+arg:
+- paint
+- null
+- false
+- true
+- null
+- null
+- ${RUN_DIR}/pk-rv-default/wrap/gemwrap
+expect:
+  contains:
+  - name: paint
+    version: 2.3.0
+  - name: paint
+    version: 0.8.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-rv-default'
+  timeout: 60

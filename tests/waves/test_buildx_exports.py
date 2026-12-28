@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.buildx
-from reemote import waves
+import reemote.provision.buildx
+from reemote import provision
 
 
 def test_waves_all_lists_the_wave_namespaces():
-    assert "buildx" in waves.__all__
+    assert "buildx" in provision.__all__
 
 
 def test_buildx_wave_all_exports_vars_and_provision():
-    assert waves.buildx.__all__ == ["BuildxProvisionVars", "provision"]
-    assert callable(waves.buildx.provision)
-    assert waves.buildx.BuildxProvisionVars.model_fields["present"].default is True
+    assert provision.buildx.__all__ == ["BuildxProvisionVars", "provision"]
+    assert callable(provision.buildx.provision)
+    assert provision.buildx.BuildxProvisionVars.model_fields["present"].default is True
 
 
 def test_buildx_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.buildx.provision")
-    assert module.provision is waves.buildx.provision
-    assert module.BuildxProvisionVars is waves.buildx.BuildxProvisionVars
+    assert module.provision is provision.buildx.provision
+    assert module.BuildxProvisionVars is provision.buildx.BuildxProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_buildx_module_namespace_is_unchanged():
     assert reemote.buildx.__name__ == "reemote.modules.buildx"
-    assert waves.buildx is not reemote.buildx
+    assert provision.buildx is not reemote.buildx

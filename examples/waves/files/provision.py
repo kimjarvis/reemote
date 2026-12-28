@@ -3,12 +3,10 @@
 
 """Provision or deprovision curl for the files examples through the ``files.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/files/provision_files.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.waves.files.provision` through
-:func:`reemote.run_waves`::
+This CLI drives the library wave :func:`reemote.waves.files.provision`. It
+accepts ``--inventory`` and ``--present`` parameters, prints user-facing
+progress messages as it goes, resolves the wave's ``present`` role variable
+and runs the per-host work through :func:`reemote.run_waves`::
 
     uv run python examples/waves/files/provision.py --inventory inventory.json --present True
 
@@ -31,7 +29,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import files
+from reemote.provision import files
 
 # Families the files examples cover; an inventory entry of any other family is
 # left alone entirely.

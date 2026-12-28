@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import pnpm
+from reemote.provision import pnpm
 
 # Families the pnpm examples cover; an inventory entry of any other family is
 # left alone entirely.

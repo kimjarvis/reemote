@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import lxd
+from reemote.provision import lxd
 
 # Families LXD reaches on the demo inventory; an inventory entry of any other
 # family is left alone entirely. Enterprise Linux carries no lxd RPM, so the

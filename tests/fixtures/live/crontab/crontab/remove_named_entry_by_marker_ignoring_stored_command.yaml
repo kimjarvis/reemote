@@ -1,0 +1,29 @@
+description: crontab.crontab present=false removes a marker-named entry even when the passed command differs from the stored one.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-stored-new
+    cron_name: reemote-live-marker-rm
+    minute: 0
+    hour: 1
+kwargs:
+  command: echo reemote-live-passed-old
+  cron_name: reemote-live-marker-rm
+  present: false
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-passed-old present, will remove
+  shell:
+  - cmd: if crontab -l 2>/dev/null | grep -F -e 'echo reemote-live-stored-new' -e '# reemote-name=reemote-live-marker-rm'; then exit 1; else exit 0; fi
+    exit_status: 0
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-passed-old
+    cron_name: reemote-live-marker-rm
+    present: false

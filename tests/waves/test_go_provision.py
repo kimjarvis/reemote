@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
-from reemote.waves.go import GoProvisionVars
-from reemote.waves.go import provision as provision_wave
+from reemote.provision.go import GoProvisionVars
+from reemote.provision.go import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 PROVISION_ROLE = "go.provision"

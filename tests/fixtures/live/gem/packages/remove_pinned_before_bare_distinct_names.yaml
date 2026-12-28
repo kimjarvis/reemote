@@ -1,0 +1,37 @@
+# Live gem scenario: gem.packages (remove_pinned_before_bare_distinct_names)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False emits a pinned removal before the batched bare removal for distinct gem names.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/remove_pinned_before_bare_distinct_names.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-remove-order/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-remove-order/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-remove-order/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    - rake=13.1.0
+    gem_home: ${RUN_DIR}/pk-remove-order/store
+    gem_path: ${RUN_DIR}/pk-remove-order/store
+    gem_bin: ${RUN_DIR}/pk-remove-order/wrap/gemwrap
+  timeout: 180
+kwargs:
+  packages:
+  - rake=13.1.0
+  - paint
+  gem_home: ${RUN_DIR}/pk-remove-order/store
+  gem_path: ${RUN_DIR}/pk-remove-order/store
+  gem_bin: ${RUN_DIR}/pk-remove-order/wrap/gemwrap
+  present: false
+expect:
+  changed: true
+  reason: 2 package(s) to remove
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/pk-remove-order/store/specifications/rake-13.1.0.gemspec'
+  - cmd: test ! -e '${RUN_DIR}/pk-remove-order/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-order'
+  timeout: 60

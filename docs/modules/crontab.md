@@ -3,17 +3,14 @@
 The `crontab` module manages scheduled cron entries — per-user crontab tables and
 system files such as those under `/etc/cron.d` — reconciling each entry against
 the current table or file. It does not install or manage the cron daemon itself:
-the standalone example helper `provision_crontab.py --inventory inventory.json
---present True` (or `--present False` to reverse it) installs and starts the
-daemon per family — `cron` through `apt.packages` plus the systemd `cron` unit
-on Ubuntu, `cronie` through `dnf.packages` plus the systemd `crond` unit on
-RedHat, and `busybox-suid` through `apk.packages` plus the OpenRC `crond`
-service on Alpine — and the examples assume it has been run; compose
-package-manager and [`systemd`](systemd.md) (or [`openrc`](openrc.md)) operations
-for other setups. The examples read the inventory named by `--inventory` (for
-example `inventory.json`), only import utility functions from the helper, and
-undo their own changes; the two operation examples carry `--check` to stop after
-the dry plan, while the fact examples are read-only.
+the module's facts and operations assume a cron daemon is already present —
+`cron` through `apt.packages` plus the systemd `cron` unit on Ubuntu, `cronie`
+through `dnf.packages` plus the systemd `crond` unit on RedHat, and
+`busybox-suid` through `apk.packages` plus the OpenRC `crond` service on Alpine
+— so compose package-manager and [`systemd`](systemd.md) (or
+[`openrc`](openrc.md)) operations to provision it, as the `crontab.provision`
+wave does. The module's facts and operations are demonstrated by live fixtures
+under `tests/fixtures/live/crontab/`.
 
 <!---
 

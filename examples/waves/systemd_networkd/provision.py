@@ -33,7 +33,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import systemd_networkd
+from reemote.provision import systemd_networkd
 
 # Families the systemd_networkd examples cover; an inventory entry of any other
 # family is left alone entirely.

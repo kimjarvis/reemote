@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.git
-from reemote import waves
+import reemote.provision.git
+from reemote import provision
 
 
 def test_waves_all_lists_the_git_namespace():
-    assert "git" in waves.__all__
+    assert "git" in provision.__all__
 
 
 def test_git_wave_all_exports_vars_and_provision():
-    assert waves.git.__all__ == ["GitProvisionVars", "provision"]
-    assert callable(waves.git.provision)
-    assert waves.git.GitProvisionVars.model_fields["present"].default is True
+    assert provision.git.__all__ == ["GitProvisionVars", "provision"]
+    assert callable(provision.git.provision)
+    assert provision.git.GitProvisionVars.model_fields["present"].default is True
 
 
 def test_git_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.git.provision")
-    assert module.provision is waves.git.provision
-    assert module.GitProvisionVars is waves.git.GitProvisionVars
+    assert module.provision is provision.git.provision
+    assert module.GitProvisionVars is provision.git.GitProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_git_module_namespace_is_unchanged():
     assert reemote.git.__name__ == "reemote.modules.git"
-    assert waves.git is not reemote.git
+    assert provision.git is not reemote.git

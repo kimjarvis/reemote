@@ -1,8 +1,8 @@
 # Module examples: rustup
 
 Scripts under `examples/modules/rustup/` — one per fact and operation of the
-[`rustup`](../../modules/rustup.md) module (the cargo facts and operations are
-demonstrated on the [cargo page](cargo.md)). See the
+[`rustup`](../../modules/rustup.md) module (the cargo facts and operations live
+in the [`cargo` module reference](../../modules/cargo.md)). See the
 [Examples overview](../../examples.md) for the shared "connects for real"
 warning and the error-reporting contract every script follows.
 

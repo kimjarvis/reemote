@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.ufw
-from reemote import waves
+import reemote.provision.ufw
+from reemote import provision
 
 
 def test_waves_all_lists_the_ufw_namespace():
-    assert "ufw" in waves.__all__
+    assert "ufw" in provision.__all__
 
 
 def test_ufw_wave_all_exports_vars_and_provision():
-    assert waves.ufw.__all__ == ["UfwProvisionVars", "provision"]
-    assert callable(waves.ufw.provision)
-    assert waves.ufw.UfwProvisionVars.model_fields["present"].default is True
+    assert provision.ufw.__all__ == ["UfwProvisionVars", "provision"]
+    assert callable(provision.ufw.provision)
+    assert provision.ufw.UfwProvisionVars.model_fields["present"].default is True
 
 
 def test_ufw_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.ufw.provision")
-    assert module.provision is waves.ufw.provision
-    assert module.UfwProvisionVars is waves.ufw.UfwProvisionVars
+    assert module.provision is provision.ufw.provision
+    assert module.UfwProvisionVars is provision.ufw.UfwProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_ufw_module_namespace_is_unchanged():
     assert reemote.ufw.__name__ == "reemote.modules.ufw"
-    assert waves.ufw is not reemote.ufw
+    assert provision.ufw is not reemote.ufw

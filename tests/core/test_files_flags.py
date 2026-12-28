@@ -17,8 +17,6 @@ clear), and end-to-end plan/log behaviour including the idempotent repeat
 and a ``dry=True`` run that sends nothing.
 """
 
-import importlib.util
-import pathlib
 import shlex
 from collections.abc import Generator
 
@@ -480,55 +478,63 @@ async def test_flags_dry_run_sends_nothing():
     assert hosts[0].file_flags[PATH] == {"a"}
 
 
-# --- The converge-style example: literal no-op on rerun --------------------------
-
-# The example under test ships under examples/ and is not a package, so it is
-# loaded by file path (module-level code opens no connection). The demo hosts
-# are never contacted: run() is driven against a SimulatedHost factory.
-_REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+# --- The converge-style deploy: literal no-op on rerun ---------------------------
 
 
-def _load_converge_example():
-    path = _REPO_ROOT / "examples/modules/files/files_flags_converge.py"
-    spec = importlib.util.spec_from_file_location("files_flags_converge", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+# A local stand-in for the sibling wave examples/files/files_flags_converge.py,
+# kept in sync by hand: the wave now names its marker with a run-unique
+# per-process token instead of this fixed path.
+MARKER = "/tmp/reemote-flags-converge.txt"
+DESIRED_MODE = 600
+
+
+def converge_deploy(host: Host) -> Generator[OperationRequest]:
+    """Converge a /tmp marker to mode 600 and immutable."""
+    yield op(
+        files.file,
+        name="Ensure marker with fixed mode",
+        path=MARKER,
+        mode=DESIRED_MODE,
+    )
+    yield op(
+        files.flags,
+        name="Ensure immutable flag",
+        path=MARKER,
+        flags=("i",),
+        present=True,
+        sudo=True,
+    )
 
 
 def converge_factory(entry: dict) -> SimulatedHost:
-    """A host modelling the example's /tmp parent so only chattr lands."""
+    """A host modelling the marker's /tmp parent so only chattr lands."""
     host = SimulatedHost.from_inventory(entry)
     host.directory_stats = {"/tmp": {"mode": 1777}}
     return host
 
 
-async def test_converge_example_rerun_is_all_no_op():
-    example = _load_converge_example()
-    marker = example.MARKER
-    # The example loads the shared inventory.json (it keeps no module-level
-    # INVENTORY), so the test supplies its own single entry -- in the
-    # "RedHat" family, or the deploy's is_redhat guard would skip every
-    # request. One host suffices for the fixpoint.
-    inventory = [{**INVENTORY[0], "family": "RedHat"}]
+async def test_converge_rerun_is_all_no_op():
+    marker = MARKER
 
     # Run 1: fresh host. Both steps converge a not-yet-existing marker.
-    plans, report, hosts = await run(inventory, example.deploy, host_factory=converge_factory)
+    plans, report, hosts = await run(
+        INVENTORY, converge_deploy, host_factory=converge_factory
+    )
     host = hosts[0]
     assert report is not None
     assert [p.changed for p in plans["web1"]] == [True, True]
     log1 = format_log(report, show_commands=True)
-    assert f"$ chmod {example.DESIRED_MODE} {marker}" in log1
+    assert f"$ chmod {DESIRED_MODE} {marker}" in log1
     assert f"$ sudo chattr +i {marker}" in log1
     # The converged end state is readable straight off the seams.
-    assert host.file_stats[marker]["mode"] == example.DESIRED_MODE
+    assert host.file_stats[marker]["mode"] == DESIRED_MODE
     assert host.file_flags[marker] == {"i"}
 
     # Run 2: the *same* deploy over the state run 1 left behind. Every step
     # reads back exactly what it requested, so the whole run is a no-op --
     # nothing is planned, sent or logged as a command line.
     plans, report, _hosts = await run(
-        inventory, example.deploy, host_factory=lambda entry: host
+        INVENTORY, converge_deploy, host_factory=lambda entry: host
     )
     assert [p.changed for p in plans["web1"]] == [False, False]
     assert report is not None
@@ -538,5 +544,5 @@ async def test_converge_example_rerun_is_all_no_op():
     assert "chattr" not in log2
     assert f"'{marker}' already has 'i' set" in log2
     # Net state is untouched by the second run.
-    assert host.file_stats[marker]["mode"] == example.DESIRED_MODE
+    assert host.file_stats[marker]["mode"] == DESIRED_MODE
     assert host.file_flags[marker] == {"i"}

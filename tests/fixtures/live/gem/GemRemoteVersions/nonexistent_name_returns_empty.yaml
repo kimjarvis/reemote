@@ -1,0 +1,26 @@
+# Live gem scenario: gem.GemRemoteVersions (nonexistent_name_returns_empty)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemRemoteVersions for a name RubyGems does not know returns an empty list instead of failing on the header-only
+  output.
+tier: isolated
+requires_egress: true
+timeout: 120
+seeded_from: tests/fixtures/modules/gem/GemRemoteVersions/parse_no_matches_header_only.yaml
+notes: The name is deliberately unknown on rubygems.org.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-rv-none/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-rv-none/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-rv-none/wrap/gemwrap'
+  timeout: 30
+arg:
+- reemote-fixture-nonexistent-gem
+- null
+- false
+- true
+- null
+- null
+- ${RUN_DIR}/pk-rv-none/wrap/gemwrap
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-rv-none'
+  timeout: 60

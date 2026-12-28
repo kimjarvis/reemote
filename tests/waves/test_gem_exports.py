@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.gem
-from reemote import waves
+import reemote.provision.gem
+from reemote import provision
 
 
 def test_waves_all_lists_the_gem_namespace():
-    assert "gem" in waves.__all__
+    assert "gem" in provision.__all__
 
 
 def test_gem_wave_all_exports_vars_and_provision():
-    assert waves.gem.__all__ == ["GemProvisionVars", "provision"]
-    assert callable(waves.gem.provision)
-    assert waves.gem.GemProvisionVars.model_fields["present"].default is True
+    assert provision.gem.__all__ == ["GemProvisionVars", "provision"]
+    assert callable(provision.gem.provision)
+    assert provision.gem.GemProvisionVars.model_fields["present"].default is True
 
 
 def test_gem_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.gem.provision")
-    assert module.provision is waves.gem.provision
-    assert module.GemProvisionVars is waves.gem.GemProvisionVars
+    assert module.provision is provision.gem.provision
+    assert module.GemProvisionVars is provision.gem.GemProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_gem_module_namespace_is_unchanged():
     assert reemote.gem.__name__ == "reemote.modules.gem"
-    assert waves.gem is not reemote.gem
+    assert provision.gem is not reemote.gem

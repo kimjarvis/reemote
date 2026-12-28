@@ -8,12 +8,12 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.crontab
-from reemote import waves
+import reemote.provision.crontab
+from reemote import provision
 
 
 def test_waves_all_lists_the_wave_namespaces():
-    assert waves.__all__ == [
+    assert provision.__all__ == [
         "apk",
         "apt",
         "buildx",
@@ -69,15 +69,15 @@ def test_waves_all_lists_the_wave_namespaces():
 
 
 def test_crontab_wave_all_exports_vars_and_provision():
-    assert waves.crontab.__all__ == ["CrontabProvisionVars", "provision"]
-    assert callable(waves.crontab.provision)
-    assert waves.crontab.CrontabProvisionVars.model_fields["present"].default is True
+    assert provision.crontab.__all__ == ["CrontabProvisionVars", "provision"]
+    assert callable(provision.crontab.provision)
+    assert provision.crontab.CrontabProvisionVars.model_fields["present"].default is True
 
 
 def test_crontab_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.crontab.provision")
-    assert module.provision is waves.crontab.provision
-    assert module.CrontabProvisionVars is waves.crontab.CrontabProvisionVars
+    assert module.provision is provision.crontab.provision
+    assert module.CrontabProvisionVars is provision.crontab.CrontabProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -95,4 +95,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_crontab_module_namespace_is_unchanged():
     assert reemote.crontab.__name__ == "reemote.modules.crontab"
-    assert waves.crontab is not reemote.crontab
+    assert provision.crontab is not reemote.crontab

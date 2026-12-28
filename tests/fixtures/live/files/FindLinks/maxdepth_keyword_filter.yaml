@@ -1,0 +1,21 @@
+description: maxdepth 1 lists only top-level symlinks; shell oracle proves a nested symlink exists.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/files/FindLinks/empty.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/fln-maxd'
+- shell: mkdir -p '${RUN_DIR}/fln-maxd/sub' && touch '${RUN_DIR}/fln-maxd/base' '${RUN_DIR}/fln-maxd/sub/base' && ln -s base '${RUN_DIR}/fln-maxd/toplink' && ln -s base '${RUN_DIR}/fln-maxd/sub/deeplink'
+arg:
+  path: ${RUN_DIR}/fln-maxd
+  maxdepth: 1
+expect:
+  contains:
+  - ${RUN_DIR}/fln-maxd/toplink
+  shell:
+  - cmd: test -L '${RUN_DIR}/fln-maxd/sub/deeplink'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fln-maxd'

@@ -1,0 +1,14 @@
+description: >-
+  FlatpakPackages returns an empty list when the system-wide installation has
+  no applications.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakPackages/empty_output.yaml
+expect:
+  fact: []
+  shell:
+    - cmd: 'test ! -d /var/lib/flatpak/app || test -z "$(ls -A /var/lib/flatpak/app 2>/dev/null)"'
+      exit_status: 0
+notes: >-
+  The dev hosts do not have flatpak installed, so the guarded list command emits
+  no output and the fact returns an empty list.

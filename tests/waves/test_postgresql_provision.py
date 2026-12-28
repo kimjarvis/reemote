@@ -13,8 +13,8 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apk, apt, dnf, openrc, systemd
 from reemote.stages import ActionRequest
-from reemote.waves.postgresql import PostgresqlProvisionVars
-from reemote.waves.postgresql import provision as provision_wave
+from reemote.provision.postgresql import PostgresqlProvisionVars
+from reemote.provision.postgresql import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.postgresql.provision")

@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import zfs
+from reemote.provision import zfs
 
 # Families the zfs examples cover; Alpine is deliberately absent because its
 # demo kernel ships no OpenZFS module.

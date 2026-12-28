@@ -1,0 +1,50 @@
+description: crontab.cron_file updates a marker-named entry whose stored command, user, and special-time schedule all differ from the request, preserving other lines.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+notes: 'Direct-authored gap scenario: existing live named update keeps the same user and a numbered schedule.'
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}'' && printf ''%s\n'' ''# keep
+
+    MAILTO=root
+
+    # reemote-name=maintenance
+
+    @weekly root /usr/local/bin/old-maintenance.sh
+
+    * * * * * root /bin/other'' > ''${RUN_DIR}/cronfile-update-all.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfile-update-all.cron' /etc/cron.d/reemote-live-cronfile-update-all
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-update-all
+  command: /usr/local/bin/new-maintenance.sh
+  user: nobody
+  cron_name: maintenance
+  minute: 15
+  hour: 4
+  day_of_week: '1'
+expect:
+  changed: true
+  reason: cron file entry nobody /usr/local/bin/new-maintenance.sh differs, will update
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-update-all
+      sudo: true
+    equals: '# keep
+
+      MAILTO=root
+
+      # reemote-name=maintenance
+
+      15 4 * * 1 nobody /usr/local/bin/new-maintenance.sh
+
+      * * * * * root /bin/other
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-update-all
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-update-all.cron'

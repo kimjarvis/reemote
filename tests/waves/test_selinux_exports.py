@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.selinux
-from reemote import waves
+import reemote.provision.selinux
+from reemote import provision
 
 
 def test_waves_all_lists_the_wave_namespaces():
-    assert "selinux" in waves.__all__
+    assert "selinux" in provision.__all__
 
 
 def test_selinux_wave_all_exports_vars_and_provision():
-    assert waves.selinux.__all__ == ["SelinuxProvisionVars", "provision"]
-    assert callable(waves.selinux.provision)
-    assert waves.selinux.SelinuxProvisionVars.model_fields["present"].default is True
+    assert provision.selinux.__all__ == ["SelinuxProvisionVars", "provision"]
+    assert callable(provision.selinux.provision)
+    assert provision.selinux.SelinuxProvisionVars.model_fields["present"].default is True
 
 
 def test_selinux_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.selinux.provision")
-    assert module.provision is waves.selinux.provision
-    assert module.SelinuxProvisionVars is waves.selinux.SelinuxProvisionVars
+    assert module.provision is provision.selinux.provision
+    assert module.SelinuxProvisionVars is provision.selinux.SelinuxProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_selinux_module_namespace_is_unchanged():
     assert reemote.selinux.__name__ == "reemote.modules.selinux"
-    assert waves.selinux is not reemote.selinux
+    assert provision.selinux is not reemote.selinux

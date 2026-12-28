@@ -1,0 +1,11 @@
+kwargs:
+  packages:
+  - rails
+  user_install: true
+  gem_home: /opt/gems
+  override_platform_install_dir: true
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: override_platform_install_dir cannot be combined with gem_home/gem_path

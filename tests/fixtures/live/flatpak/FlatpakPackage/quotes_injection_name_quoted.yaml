@@ -1,0 +1,20 @@
+description: >-
+  FlatpakPackage shell-quotes an application ID containing shell metacharacters
+  and does not execute the injected touch command.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakPackage/quotes_name.yaml
+arg: 'org.videolan.VLC;touch /tmp/reemote-live-flatpak-injected'
+setup:
+  - shell: rm -f -- /tmp/reemote-live-flatpak-injected
+expect:
+  fact: null
+  allow_none: true
+  shell:
+    - cmd: test ! -e /tmp/reemote-live-flatpak-injected
+      exit_status: 0
+teardown:
+  - shell: rm -f -- /tmp/reemote-live-flatpak-injected
+notes: >-
+  The offline fixture used /tmp/pwned as the injected marker; a unique marker
+  path keeps the oracle independent of unrelated host files.

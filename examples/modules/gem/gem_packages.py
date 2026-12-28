@@ -36,66 +36,59 @@ a pinned request is present when one of its installed versions satisfies the pin
 ``rainbow=3.1.*`` (issue #81) -- and an unpinned one when the name is installed
 at any version, so re-running is a no-op. With ``latest=True``, every unpinned
 request instead reads ``GemRemoteVersions`` and converges on the newest *exact*
-remote version: missing gems install that version directly, outdated gems join a
-later exact-pinned install batch, and an already-newest gem is a no-op even when
-older versions remain installed. Pinned and wildcard-pinned requests are never
-upgrade candidates.
+remote version.
 
-The script exercises the operation across several scopes and controls, each
-request built by the same deploy:
+The live fixtures under ``tests/fixtures/live/gem/packages/`` already exercise
+the operation's ordinary forms: single pinned and bare-string installs,
+multi-version and multi-package requests, repeated requests (idempotence),
+``latest=True`` (missing install, upgrade, already-newest no-op, version-pin
+skip and option forwarding), every scoped removal shape, the no-op and
+store-gate branches, the ``gem_source`` local-artifact install and the isolated
+store options. This example therefore yields only the request forms the live
+scenarios do not cover, each request built by the same deploy:
 
-* **System store, pinned and unpinned** -- installs ``rainbow=3.1.1`` and
-  ``paint`` twice, then removes them twice. The pin is reemote's one user-facing
-  spelling, shared with apt, dnf, apk and npm, and rides through to the install
-  shell translated into gem's own grammar as ``rainbow:3.1.1``; ``paint`` is
-  unpinned. Removal is version-aware: the pinned removal renders ``--version
-  3.1.1`` (gem uninstall has no ``name:version`` token) and the bare-name
-  ``paint`` goes with ``-a`` -- both non-interactive with ``-x`` and ``-I``.
+* **System store with the family escalator** -- the live scenarios isolate
+  every write into a ``${RUN_DIR}`` store, so the example keeps the elevated
+  system-store cycle: installs the mixed pinned/unpinned tuple ``rainbow=3.1.1``
+  and ``paint``, converges through a wildcard pin, then removes both. The pin
+  rides through to the install shell translated into gem's own grammar as
+  ``rainbow:3.1.1``; removal renders ``--version 3.1.1`` for the pin (gem's
+  uninstall has no ``name:version`` token) and the bare-name ``paint`` goes
+  with ``-a``. Every system request is elevated, because gem's root-owned
+  ``GEM_HOME`` writes need root: ``sudo`` on Ubuntu and RedHat, and passwordless
+  ``doas -n`` on the Alpine host, which has no ``sudo`` installed at all.
 * **Wildcard convergence** -- a ``rainbow=3.1.*`` request follows the install.
   In the prepare phase it sees the gem absent and plans an install; apply
   re-evaluates against the fresh listing after the first request landed 3.1.1
   and reports no change, showing the ``fnmatch`` presence gate without feeding a
   glob requirement to gem's CLI.
-* **``latest=True``** -- an unpinned ``rainbow`` installs the newest exact remote
-  version (3.1.1) and its repeat is a no-op; then ``rainbow=3.1.0`` is installed
-  deliberately and a further ``latest=True`` request upgrades it by installing
-  the exact newest version. The bare-name removal clears every installed
-  version.
 * **Install controls** -- ``paint=2.3.0`` is installed with ``repository``,
   ``include_dependencies=False``, ``force=True``, ``norc=False``,
   ``pre_release=True``, ``include_doc=True``, ``env_shebang=True`` and
   ``build_flags`` set, so every non-source installation flag is rendered in the
-  real command; the repeat is a no-op.
+  real command; notably ``include_doc=True`` (``--document``) and
+  ``build_flags`` have no live scenario.
 * **User scope** -- ``rainbow=3.1.1`` is installed into the invoking user's gem
-  directory with ``user_install=True`` (unprivileged), repeated as a no-op, and
-  removed with the same scope. A second pair installs and removes
-  ``paint=2.3.0`` with ``override_platform_install_dir=True``, which resolves
-  ``GemUserInstallDir`` and passes it as an explicit ``--install-dir`` with
-  ``<dir>/bin`` as the default bindir.
+  directory with ``user_install=True`` (unprivileged) and removed with the same
+  scope. A second pair installs and removes ``paint=2.3.0`` with
+  ``override_platform_install_dir=True``, which resolves ``GemUserInstallDir``
+  and passes it as an explicit ``--install-dir`` with ``<dir>/bin`` as the
+  default bindir.
 * **Relocated store** -- ``rainbow=3.1.1`` is installed into
   ``/tmp/reemote-gem-example-store`` with ``gem_home``, ``gem_path`` and an
-  explicit ``bindir`` under that tree, repeated as a no-op, then removed again.
-  The removal names only ``gem_home``: RubyGems 3.2 on CentOS Stream 9 builds a
-  ``Gem::RDoc`` unconditionally in ``gem uninstall``, so a ``GEM_PATH`` pinned
-  solely to the relocated store hides the distro's ``rdoc`` gem and aborts the
-  uninstall with ``uninitialized constant Gem::RDoc``; leaving the default
-  lookup path keeps the same relocated ``GEM_HOME`` target. The cleanup deploy
-  deletes the whole store directory.
+  explicit ``bindir`` under that tree, then removed again. The removal names
+  only ``gem_home``: RubyGems 3.2 on CentOS Stream 9 builds a ``Gem::RDoc``
+  unconditionally in ``gem uninstall``, so a ``GEM_PATH`` pinned solely to the
+  relocated store hides the distro's ``rdoc`` gem and aborts the uninstall with
+  ``uninitialized constant Gem::RDoc``; leaving the default lookup path keeps
+  the same relocated ``GEM_HOME`` target. The cleanup deploy deletes the whole
+  store directory.
 
-``gem_source`` is not exercised live: it requires a local ``.gem`` artifact and
-is deliberately stateless, so every present request reports a change. The pytest
-suite covers it. Removal's store gate -- skipping ``default:`` gems and gems
-outside the writable home -- is likewise covered by the module tests; this
-script's removals target gems it installed into a writable store.
-
-Every system-store request is elevated, because gem's root-owned ``GEM_HOME``
-writes need root: ``sudo`` on Ubuntu and RedHat, and passwordless ``doas -n`` on
-the Alpine host, which has no ``sudo`` installed at all. The user-scope and
-relocated-store requests write under the connecting user's own directories and
-carry no escalation. The deploy reads the Alpine split from the host's static
-``family``, so both execution phases make the same decision. A cleanup deploy
-runs in a ``finally`` after the apply run: it removes any residual system or
-user copies of ``rainbow`` and ``paint`` and deletes the relocated store, so
+The user-scope and relocated-store requests write under the connecting user's
+own directories and carry no escalation. The deploy reads the Alpine split from
+the host's static ``family``, so both execution phases make the same decision. A
+cleanup deploy runs in a ``finally`` after the apply run: it removes any
+residual copies of ``rainbow`` and ``paint`` and deletes the relocated store, so
 even a failed run leaves the shared hosts clean; a cleanup failure never
 replaces the deploy's own error, but exits non-zero when the deploy succeeded.
 ``--check`` stops after the dry plan and never runs that cleanup or creates the
@@ -149,8 +142,6 @@ from provision_gem import inventory_parser
 # tuples, so the request kwargs stay hashable and identical in both phases.
 PACKAGES = ("rainbow=3.1.1", "paint")
 WILDCARD_PACKAGES = ("rainbow=3.1.*",)
-LATEST_PACKAGES = ("rainbow",)
-OLD_PACKAGES = ("rainbow=3.1.0",)
 
 # The install controls pair. ``paint=2.3.0`` is the newest published paint.
 FLAGS_PACKAGES = ("paint=2.3.0",)
@@ -185,29 +176,22 @@ def is_alpine(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Exercise the system, user and relocated scopes of ``gem.packages``.
+    """Exercise the uncovered system, user and relocated ``gem.packages`` forms.
 
     Branch-free apart from the static family escalation, so the request
     sequence is identical in the prepare and apply phases. Prepare plans
     against the pre-deployment facts; apply re-evaluates each request against
-    the fresh per-step fact cache, so repeats converge to no-ops and each pair
-    installs then removes its own gems.
+    the fresh per-step fact cache, so the wildcard request converges to a no-op
+    and each pair installs then removes its own gems.
     """
     doas = is_alpine(host)
     sudo = not doas
 
-    # System store: pinned + unpinned install twice, wildcard convergence, then
-    # removal twice (pinned --version and bare -a).
+    # System store: mixed pinned/unpinned tuple install, wildcard convergence,
+    # then removal (pinned --version and bare -a). Repeats are live-covered.
     yield op(
         gem.packages,
         name="Install rainbow and paint system-wide",
-        packages=PACKAGES,
-        sudo=sudo,
-        doas=doas,
-    )
-    yield op(
-        gem.packages,
-        name="Re-run install (no-op)",
         packages=PACKAGES,
         sudo=sudo,
         doas=doas,
@@ -227,85 +211,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sudo=sudo,
         doas=doas,
     )
-    yield op(
-        gem.packages,
-        name="Re-run removal (no-op)",
-        packages=PACKAGES,
-        present=False,
-        sudo=sudo,
-        doas=doas,
-    )
-
-    # latest=True: a missing gem installs the newest exact remote version, its
-    # repeat is a no-op; then an older pinned version is upgraded in place.
-    yield op(
-        gem.packages,
-        name="Install unpinned rainbow at latest",
-        packages=LATEST_PACKAGES,
-        latest=True,
-        sudo=sudo,
-        doas=doas,
-    )
-    yield op(
-        gem.packages,
-        name="Re-run latest install (no-op)",
-        packages=LATEST_PACKAGES,
-        latest=True,
-        sudo=sudo,
-        doas=doas,
-    )
-    yield op(
-        gem.packages,
-        name="Remove rainbow again",
-        packages=LATEST_PACKAGES,
-        present=False,
-        sudo=sudo,
-        doas=doas,
-    )
-    yield op(
-        gem.packages,
-        name="Install rainbow 3.1.0 to set up an upgrade",
-        packages=OLD_PACKAGES,
-        sudo=sudo,
-        doas=doas,
-    )
-    yield op(
-        gem.packages,
-        name="Upgrade installed rainbow to latest",
-        packages=LATEST_PACKAGES,
-        latest=True,
-        sudo=sudo,
-        doas=doas,
-    )
-    yield op(
-        gem.packages,
-        name="Remove all rainbow versions",
-        packages=LATEST_PACKAGES,
-        present=False,
-        sudo=sudo,
-        doas=doas,
-    )
 
     # Install controls: repository, include_dependencies, force, norc,
-    # pre_release, include_doc, env_shebang and build_flags.
+    # pre_release, include_doc, env_shebang and build_flags. ``include_doc``
+    # and ``build_flags`` have no live scenario.
     yield op(
         gem.packages,
         name="Install paint with every install control set",
-        packages=FLAGS_PACKAGES,
-        repository=FLAG_REPOSITORY,
-        include_dependencies=False,
-        force=True,
-        norc=False,
-        pre_release=True,
-        include_doc=True,
-        env_shebang=True,
-        build_flags=FLAG_BUILD_FLAGS,
-        sudo=sudo,
-        doas=doas,
-    )
-    yield op(
-        gem.packages,
-        name="Re-run controlled install (no-op)",
         packages=FLAGS_PACKAGES,
         repository=FLAG_REPOSITORY,
         include_dependencies=False,
@@ -336,12 +248,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         gem.packages,
-        name="Re-run user install (no-op)",
-        packages=USER_PACKAGES,
-        user_install=True,
-    )
-    yield op(
-        gem.packages,
         name="Remove rainbow from the user gem directory",
         packages=USER_PACKAGES,
         present=False,
@@ -366,18 +272,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         override_platform_install_dir=True,
     )
 
-    # Relocated store under /tmp: gem_home, gem_path and explicit bindir.
+    # Relocated store under /tmp: gem_home, gem_path and explicit bindir. The
+    # install stages the gem for the gem_home-only removal below.
     yield op(
         gem.packages,
         name="Install rainbow into a relocated gem store",
-        packages=RELOCATED_PACKAGES,
-        gem_home=RELOCATED_STORE,
-        gem_path=RELOCATED_STORE,
-        bindir=RELOCATED_BINDIR,
-    )
-    yield op(
-        gem.packages,
-        name="Re-run relocated install (no-op)",
         packages=RELOCATED_PACKAGES,
         gem_home=RELOCATED_STORE,
         gem_path=RELOCATED_STORE,

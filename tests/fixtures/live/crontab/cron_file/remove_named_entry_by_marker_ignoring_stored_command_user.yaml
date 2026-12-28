@@ -1,0 +1,35 @@
+description: crontab.cron_file removes a marker-named entry even when the request carries a different command and user than the stored line, keeping other comments.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}'' && printf ''%s\n'' ''# keep
+
+    # reemote-name=maintenance
+
+    15 4 * * 1 nobody /usr/local/bin/new-maintenance.sh'' > ''${RUN_DIR}/cronfile-rm-marker.cron'''
+- shell: install -m 0644 '${RUN_DIR}/cronfile-rm-marker.cron' /etc/cron.d/reemote-live-cronfile-rm-marker
+  sudo: true
+kwargs:
+  path: reemote-live-cronfile-rm-marker
+  command: /usr/local/bin/old-maintenance.sh
+  user: root
+  cron_name: maintenance
+  present: false
+expect:
+  changed: true
+  reason: cron file entry root /usr/local/bin/old-maintenance.sh present, will remove
+  facts:
+  - fact: crontab.CronFile
+    arg:
+      path: /etc/cron.d/reemote-live-cronfile-rm-marker
+      sudo: true
+    equals: '# keep
+
+      '
+teardown:
+- shell: rm -f -- /etc/cron.d/reemote-live-cronfile-rm-marker
+  sudo: true
+- shell: rm -f -- '${RUN_DIR}/cronfile-rm-marker.cron'

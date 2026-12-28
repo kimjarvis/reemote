@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.zfs
-from reemote import waves
+import reemote.provision.zfs
+from reemote import provision
 
 
 def test_waves_all_lists_the_zfs_namespace():
-    assert "zfs" in waves.__all__
+    assert "zfs" in provision.__all__
 
 
 def test_zfs_wave_all_exports_vars_and_provision():
-    assert waves.zfs.__all__ == ["ZfsProvisionVars", "provision"]
-    assert callable(waves.zfs.provision)
-    assert waves.zfs.ZfsProvisionVars.model_fields["present"].default is True
+    assert provision.zfs.__all__ == ["ZfsProvisionVars", "provision"]
+    assert callable(provision.zfs.provision)
+    assert provision.zfs.ZfsProvisionVars.model_fields["present"].default is True
 
 
 def test_zfs_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.zfs.provision")
-    assert module.provision is waves.zfs.provision
-    assert module.ZfsProvisionVars is waves.zfs.ZfsProvisionVars
+    assert module.provision is provision.zfs.provision
+    assert module.ZfsProvisionVars is provision.zfs.ZfsProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_zfs_module_namespace_is_unchanged():
     assert reemote.zfs.__name__ == "reemote.modules.zfs"
-    assert waves.zfs is not reemote.zfs
+    assert provision.zfs is not reemote.zfs

@@ -8,26 +8,26 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.netplan
-from reemote import waves
+import reemote.provision.netplan
+from reemote import provision
 
 
 def test_waves_all_lists_the_netplan_namespace():
-    assert "netplan" in waves.__all__
+    assert "netplan" in provision.__all__
 
 
 def test_netplan_wave_all_exports_vars_and_provision():
-    assert waves.netplan.__all__ == ["NetplanProvisionVars", "provision"]
-    assert callable(waves.netplan.provision)
-    model = waves.netplan.NetplanProvisionVars
+    assert provision.netplan.__all__ == ["NetplanProvisionVars", "provision"]
+    assert callable(provision.netplan.provision)
+    model = provision.netplan.NetplanProvisionVars
     assert model.model_fields["present"].default is True
     assert model.model_fields["remove_base_package"].default is False
 
 
 def test_netplan_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.netplan.provision")
-    assert module.provision is waves.netplan.provision
-    assert module.NetplanProvisionVars is waves.netplan.NetplanProvisionVars
+    assert module.provision is provision.netplan.provision
+    assert module.NetplanProvisionVars is provision.netplan.NetplanProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -45,4 +45,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_netplan_module_namespace_is_unchanged():
     assert reemote.netplan.__name__ == "reemote.modules.netplan"
-    assert waves.netplan is not reemote.netplan
+    assert provision.netplan is not reemote.netplan

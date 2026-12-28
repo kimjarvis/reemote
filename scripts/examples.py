@@ -58,7 +58,6 @@ EXCLUDED = {
     "apt": {"provision_apt.py"},
     "buildx": {"provision_buildx.py"},
     "caddy": {"provision_caddy.py"},
-    "cargo": {"provision_cargo.py"},
     "composition": {"provision_composition.py"},
     "crontab": {"provision_crontab.py"},
     "crowdsec": {
@@ -204,11 +203,6 @@ def buildx_steps(inventory: str) -> tuple[Step, ...]:
 def caddy_steps(inventory: str) -> tuple[Step, ...]:
     """The caddy suite: provision, its module examples, deprovision."""
     return _suite_steps("caddy", inventory)
-
-
-def cargo_steps(inventory: str) -> tuple[Step, ...]:
-    """The cargo suite: provision, its module examples, deprovision."""
-    return _suite_steps("cargo", inventory)
 
 
 def composition_steps(inventory: str) -> tuple[Step, ...]:
@@ -469,7 +463,6 @@ MODULES = {
     "apt": apt_steps,
     "buildx": buildx_steps,
     "caddy": caddy_steps,
-    "cargo": cargo_steps,
     "composition": composition_steps,
     "crontab": crontab_steps,
     "crowdsec": crowdsec_steps,

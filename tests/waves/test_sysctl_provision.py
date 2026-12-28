@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
-from reemote.waves.sysctl import SysctlProvisionVars
-from reemote.waves.sysctl import provision as provision_wave
+from reemote.provision.sysctl import SysctlProvisionVars
+from reemote.provision.sysctl import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 PROVISION_ROLE = "sysctl.provision"

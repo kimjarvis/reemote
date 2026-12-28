@@ -1,0 +1,29 @@
+# Live gem scenario: gem.GemPackages (plain_contains_common_defaults)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemPackages with default scope runs gem list --local and reports Ruby default gems as entries carrying the default
+  flag.
+tier: isolated
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemPackages/live_listing.yaml
+notes: Only the default gems shared by all three demo hosts are asserted; the full per-host listing is snapshot-pinned by
+  the single-family scenarios.
+expect:
+  contains:
+  - name: find
+    version: 0.2.0
+    default: true
+  - name: net-protocol
+    version: 0.2.2
+    default: true
+  - name: open3
+    version: 0.2.1
+    default: true
+  - name: prettyprint
+    version: 0.2.0
+    default: true
+  - name: tsort
+    version: 0.2.0
+    default: true
+  - name: un
+    version: 0.3.0
+    default: true

@@ -193,8 +193,6 @@ class FileLink:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_link.py``.
     """
 
     @classmethod
@@ -242,8 +240,6 @@ class FileExists:
     HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_file.py``.
     """
 
     # Mirrors the baseline's ``files.FileExists``: the bare ``test -e`` probe,
@@ -377,9 +373,6 @@ class RemoteFileSha1:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_put.py`` and
-        ``examples/modules/files/files_get.py``.
     """
 
     @classmethod
@@ -490,8 +483,6 @@ class Sha256File(_HashFileBase):
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_sha256.py``.
     """
 
     # Mirrors the baseline's ``files.Sha256File`` -- the hash family's SHA-256
@@ -526,8 +517,6 @@ class Sha384File(_HashFileBase):
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_sha384.py``.
     """
 
     # Mirrors the baseline's ``files.Sha384File`` -- the hash family's SHA-384
@@ -559,8 +548,6 @@ class Md5File(_HashFileBase):
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_md5.py``.
     """
 
     # Mirrors the baseline's ``files.Md5File`` -- the hash family's MD5 member
@@ -616,8 +603,6 @@ class FileContents:
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_edit.py``.
     """
 
     # Mirrors the baseline's ``files.FileContents`` (gathered with ``cat``), with one
@@ -958,8 +943,6 @@ class File:
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_file.py``.
     """
 
     # Mirrors the baseline's ``files.File``: the path is guarded with
@@ -1161,8 +1144,6 @@ class Directory(File):
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_directory.py``.
     """
 
     # Mirrors the baseline's ``files.Directory`` -- its ``File`` subclass with
@@ -1211,8 +1192,6 @@ class Link(File):
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_link.py``.
     """
 
     # Mirrors the baseline's ``files.Link`` -- its ``File`` subclass with
@@ -1269,8 +1248,6 @@ class Socket(File):
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_socket.py``.
     """
 
     # Mirrors the baseline's ``files.Socket`` -- its ``File`` subclass with
@@ -1318,8 +1295,6 @@ class SameFile:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_same_file.py``.
     """
 
     # Mirrors the baseline's ``files.SameFile``: the shell ``-ef`` operator reduced
@@ -1394,8 +1369,6 @@ class FileFlags:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_flags.py``.
     """
 
     # Replaces the baseline's ``files.Flags``, which read BSD ``stat -f %Sf``
@@ -1663,8 +1636,6 @@ class FindFiles(_FindPathsBase):
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_find_files.py``.
     """
 
     # Mirrors the baseline's ``files.FindFiles`` -- the enumeration fact the
@@ -1701,8 +1672,6 @@ class FindDirectories(_FindPathsBase):
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_find_directories.py``.
     """
 
     # Mirrors the baseline's ``files.FindDirectories`` -- the shared base with
@@ -1735,8 +1704,6 @@ class FindLinks(_FindPathsBase):
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_find_links.py``.
     """
 
     # Mirrors the baseline's ``files.FindLinks`` -- the shared base with
@@ -1767,8 +1734,6 @@ class FindInFile:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_find_in_file.py``.
     """
 
     # Mirrors the baseline's ``files.FindInFile``: grep prints the matching
@@ -1876,8 +1841,6 @@ class FindInFiles:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_find_in_files.py``.
     """
 
     # A reemote ORIGINAL closing a genuine gap the baseline's find-path
@@ -2001,8 +1964,6 @@ class FindFilesInfo:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_find_files_info.py``.
     """
 
     # A reemote ORIGINAL: the baseline ships no counterpart -- its FindFiles
@@ -2189,8 +2150,6 @@ class DirectoryEntries:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_directory_entries.py``.
     """
 
     # A reemote ORIGINAL: the baseline ships no counterpart. This is the
@@ -2363,8 +2322,6 @@ async def link(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_op_link.py``.
     """
 
     # baseline ``files.link`` parity -- the ``files.file``/``files.directory``
@@ -2618,8 +2575,6 @@ async def file(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_op_file.py``.
     """
 
     # baseline ``files.file`` parity -- the ``files.directory`` shape with
@@ -2800,8 +2755,6 @@ async def put(ctx: OpContext, src: IO[Any], dest: str) -> AsyncGenerator[Command
             dest="/srv/app/config.ini",
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_put.py``.
     """
 
     # ``src`` is a seekable IO-like object on the control machine (a file
@@ -2893,8 +2846,6 @@ async def get(ctx: OpContext, src: str, dest: IO[Any]) -> AsyncGenerator[Command
             dest=backup,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_get.py``.
     """
 
     # The mirror of ``files.put``: ``dest`` is a seekable, writable IO-like
@@ -2972,8 +2923,6 @@ async def edit(
             transform=set_max_connections,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_edit.py``.
     """
 
     # The generic content-editing primitive: instead of a bespoke operation
@@ -3283,8 +3232,6 @@ async def install(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_install.py``.
     """
 
     # A reemote original: the generic "write content to a path"
@@ -3489,8 +3436,6 @@ async def transform(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_transform.py``.
     """
 
     # The spool-and-install sibling of ``files.edit``: the same contract for the
@@ -3718,8 +3663,6 @@ async def ini_option(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_ini_option.py``.
     """
 
     # Ansible ``ini_file`` parity: one option in one section, preserving every
@@ -4608,8 +4551,6 @@ async def htpasswd(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_htpasswd.py``.
     """
 
     # Ansible ``community.general.htpasswd`` parity (issue #74), and the shape
@@ -4783,8 +4724,6 @@ async def fetch_url(url: str, *, checksum: str | None = None) -> str:
     OSError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/files/files_fetch_url.py``.
     """
 
     # The uri ``return_content: true`` GET shape: the *control* machine opens
@@ -4909,8 +4848,6 @@ async def download_url(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_download_url.py``.
     """
 
     # The general download-to-path operation, and the answer to the friction
@@ -5388,8 +5325,6 @@ async def download(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_download.py``.
     """
 
     # pyinfra ``files.download`` parity, the host-side half of the URL pair:
@@ -5790,8 +5725,6 @@ async def unarchive(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_unarchive.py``.
     """
 
     # pyinfra ``files.unarchive`` parity, with the issue #21 resolution of the
@@ -6023,8 +5956,6 @@ async def move(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_move.py``.
     """
 
     # Mirrors the baseline's ``files.move``, extended with the issue #22
@@ -6213,8 +6144,6 @@ async def copy(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_copy.py``.
     """
 
     # Mirrors the baseline's ``files.copy``, extended with the issue #22
@@ -6529,8 +6458,6 @@ async def directory(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_op_directory.py``.
     """
 
     # baseline ``files.directory`` parity. The parameter is named ``path``
@@ -6703,8 +6630,6 @@ async def flags(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/files/files_flags.py``.
     """
 
     # baseline ``files.flags`` parity, in the developer-chosen Linux

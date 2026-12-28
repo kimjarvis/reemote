@@ -38,7 +38,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import logrotate
+from reemote.provision import logrotate
 
 # Families the logrotate examples cover; an inventory entry of any other family
 # is left alone entirely.

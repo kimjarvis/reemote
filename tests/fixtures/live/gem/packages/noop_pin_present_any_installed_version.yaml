@@ -1,0 +1,47 @@
+# Live gem scenario: gem.packages (noop_pin_present_any_installed_version)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages treats a pin as satisfied when any installed version matches it, even while another version is also
+  installed.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/pin_present_any_installed_version.yaml
+expect_no_commands: true
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-noop-any-version/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname
+    "$0")/spec-cache"' 'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-noop-any-version/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-noop-any-version/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    - paint=2.2.0
+    gem_home: ${RUN_DIR}/pk-noop-any-version/store
+    gem_path: ${RUN_DIR}/pk-noop-any-version/store
+    gem_bin: ${RUN_DIR}/pk-noop-any-version/wrap/gemwrap
+  timeout: 180
+kwargs:
+  packages:
+  - paint=2.2.0
+  gem_home: ${RUN_DIR}/pk-noop-any-version/store
+  gem_path: ${RUN_DIR}/pk-noop-any-version/store
+  gem_bin: ${RUN_DIR}/pk-noop-any-version/wrap/gemwrap
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: gem.GemPackages
+    arg:
+      gem_home: ${RUN_DIR}/pk-noop-any-version/store
+      gem_path: ${RUN_DIR}/pk-noop-any-version/store
+      gem_bin: ${RUN_DIR}/pk-noop-any-version/wrap/gemwrap
+    contains:
+    - name: paint
+      version: 2.2.0
+    - name: paint
+      version: 2.3.0
+  shell:
+  - cmd: test -e '${RUN_DIR}/pk-noop-any-version/store/specifications/paint-2.2.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-noop-any-version'
+  timeout: 60

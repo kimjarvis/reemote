@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import fail2ban
+from reemote.provision import fail2ban
 
 # Families the fail2ban examples cover; an inventory entry of any other family
 # is left alone entirely.

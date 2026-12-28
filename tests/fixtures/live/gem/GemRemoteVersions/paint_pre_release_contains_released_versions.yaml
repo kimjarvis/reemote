@@ -1,0 +1,29 @@
+# Live gem scenario: gem.GemRemoteVersions (paint_pre_release_contains_released_versions)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemRemoteVersions with pre_release=True forwards --prerelease to gem list --remote and reports paint's released
+  versions.
+tier: isolated
+requires_egress: true
+timeout: 180
+seeded_from: tests/fixtures/modules/gem/GemRemoteVersions/command_all_options.yaml
+notes: paint publishes no prereleases, so --prerelease still returns the released series; the Alma host takes about 30 seconds
+  for this query.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-rv-pre/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-rv-pre/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-rv-pre/wrap/gemwrap'
+  timeout: 30
+arg:
+- paint
+- null
+- true
+- true
+- null
+- null
+- ${RUN_DIR}/pk-rv-pre/wrap/gemwrap
+expect:
+  contains:
+  - name: paint
+    version: 2.3.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-rv-pre'
+  timeout: 60

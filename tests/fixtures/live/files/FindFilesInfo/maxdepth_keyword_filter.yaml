@@ -1,0 +1,22 @@
+description: 'Ubuntu/RedHat only: FindFilesInfo maxdepth 1 returns only top-level regular files with metadata; shell oracle proves the deeper file exists and mtime is omitted to stay time-independent.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/files/FindFilesInfo/bare_command.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/ffinfo-maxd'
+- shell: mkdir -p '${RUN_DIR}/ffinfo-maxd/sub' && printf 'hello\n' > '${RUN_DIR}/ffinfo-maxd/top.txt' && chmod 640 '${RUN_DIR}/ffinfo-maxd/top.txt' && printf 'deeper\n' > '${RUN_DIR}/ffinfo-maxd/sub/deep.txt' && chmod 600 '${RUN_DIR}/ffinfo-maxd/sub/deep.txt'
+arg:
+  path: ${RUN_DIR}/ffinfo-maxd
+  maxdepth: 1
+expect:
+  contains:
+  - path: ${RUN_DIR}/ffinfo-maxd/top.txt
+    size: 6
+    mode: 640
+  shell:
+  - cmd: test -f '${RUN_DIR}/ffinfo-maxd/sub/deep.txt'
+    exit_status: 0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/ffinfo-maxd'

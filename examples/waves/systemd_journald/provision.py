@@ -33,7 +33,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import systemd_journald
+from reemote.provision import systemd_journald
 
 # Families the systemd_journald examples cover; an inventory entry of any other
 # family is left alone entirely.

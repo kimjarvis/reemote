@@ -1,0 +1,19 @@
+description: >-
+  flatpak.latest with an empty package list for the user installation reports
+  no packages requested and yields no commands.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/latest/no_packages_noop.yaml
+timeout: 300
+args: []
+kwargs:
+  packages: []
+  method: user
+expect:
+  changed: false
+  reason: "no packages requested"
+expect_no_commands: true
+idempotence: true
+notes: >-
+  User-scope empty request variant of the no_packages_noop seed; the operation
+  returns before reading any fact or yielding a command and sets no escalation.

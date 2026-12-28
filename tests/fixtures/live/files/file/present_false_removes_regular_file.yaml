@@ -1,0 +1,21 @@
+description: >-
+  files.file with present false removes an existing regular file under the run
+  directory and is a no-op on pass 2.
+tier: isolated
+families: [Ubuntu, RedHat, Alpine]
+setup:
+  - shell: "mkdir -p -- '${RUN_DIR}'"
+  - shell: "printf 'remove me\n' > '${RUN_DIR}/gone.txt'"
+kwargs:
+  path: "${RUN_DIR}/gone.txt"
+  present: false
+expect:
+  changed: true
+  facts:
+    - fact: files.FileExists
+      arg: "${RUN_DIR}/gone.txt"
+      equals: false
+  shell:
+    - cmd: "test ! -e '${RUN_DIR}/gone.txt'"
+      exit_status: 0
+idempotence: true

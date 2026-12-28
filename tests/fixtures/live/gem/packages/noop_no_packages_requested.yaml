@@ -1,0 +1,15 @@
+# Live gem scenario: gem.packages (noop_no_packages_requested)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages with no packages argument reports no packages requested and issues no commands or facts.
+tier: isolated
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/packages/no_packages_requested.yaml
+expect_no_commands: true
+notes: 'State-free no-op: the operation never reads or writes the store.'
+kwargs:
+  gem_home: ${RUN_DIR}/pk-no-packages/store
+  gem_path: ${RUN_DIR}/pk-no-packages/store
+  gem_bin: ${RUN_DIR}/pk-no-packages/wrap/gemwrap
+expect:
+  changed: false
+  reason: no packages requested

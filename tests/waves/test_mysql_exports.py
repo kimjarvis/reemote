@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.mysql
-from reemote import waves
+import reemote.provision.mysql
+from reemote import provision
 
 
 def test_mysql_is_listed_in_waves_all():
-    assert "mysql" in waves.__all__
+    assert "mysql" in provision.__all__
 
 
 def test_mysql_wave_all_exports_vars_and_provision():
-    assert waves.mysql.__all__ == ["MysqlProvisionVars", "provision"]
-    assert callable(waves.mysql.provision)
-    assert waves.mysql.MysqlProvisionVars.model_fields["present"].default is True
+    assert provision.mysql.__all__ == ["MysqlProvisionVars", "provision"]
+    assert callable(provision.mysql.provision)
+    assert provision.mysql.MysqlProvisionVars.model_fields["present"].default is True
 
 
 def test_mysql_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.mysql.provision")
-    assert module.provision is waves.mysql.provision
-    assert module.MysqlProvisionVars is waves.mysql.MysqlProvisionVars
+    assert module.provision is provision.mysql.provision
+    assert module.MysqlProvisionVars is provision.mysql.MysqlProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_mysql_module_namespace_is_unchanged():
     assert reemote.mysql.__name__ == "reemote.modules.mysql"
-    assert waves.mysql is not reemote.mysql
+    assert provision.mysql is not reemote.mysql

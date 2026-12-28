@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import lxc
+from reemote.provision import lxc
 
 # Families classic LXC reaches; an inventory entry of any other family is left
 # alone entirely. Alpine is deliberately absent: its demo kernel has no bridge

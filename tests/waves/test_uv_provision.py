@@ -13,8 +13,8 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import files
 from reemote.stages import ActionRequest
-from reemote.waves.uv import UvProvisionVars
-from reemote.waves.uv import provision as provision_wave
+from reemote.provision.uv import UvProvisionVars
+from reemote.provision.uv import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.uv.provision")

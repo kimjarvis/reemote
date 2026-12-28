@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import fluent_bit
+from reemote.provision import fluent_bit
 
 # Families the fluent_bit examples cover. Fluent Bit publishes official packages
 # for Ubuntu and the Red Hat family; Alpine is not an officially supported target

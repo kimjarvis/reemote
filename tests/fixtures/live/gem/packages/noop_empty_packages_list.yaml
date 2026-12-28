@@ -1,0 +1,16 @@
+# Live gem scenario: gem.packages (noop_empty_packages_list)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages with an empty packages list reports no packages requested and issues no commands.
+tier: isolated
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/packages/empty_packages_list_noop.yaml
+expect_no_commands: true
+notes: 'State-free no-op: an empty request short-circuits before any fact read.'
+kwargs:
+  packages: []
+  gem_home: ${RUN_DIR}/pk-empty-list/store
+  gem_path: ${RUN_DIR}/pk-empty-list/store
+  gem_bin: ${RUN_DIR}/pk-empty-list/wrap/gemwrap
+expect:
+  changed: false
+  reason: no packages requested

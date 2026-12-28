@@ -8,34 +8,34 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.systemd_journald
-from reemote import waves
+import reemote.provision.systemd_journald
+from reemote import provision
 
 
 def test_systemd_journald_wave_is_registered_in_waves_all():
-    assert "systemd_journald" in waves.__all__
+    assert "systemd_journald" in provision.__all__
 
 
 def test_systemd_journald_wave_all_exports_vars_and_provision():
-    assert waves.systemd_journald.__all__ == [
+    assert provision.systemd_journald.__all__ == [
         "SystemdJournaldProvisionVars",
         "provision",
     ]
-    assert callable(waves.systemd_journald.provision)
+    assert callable(provision.systemd_journald.provision)
     assert (
-        waves.systemd_journald.SystemdJournaldProvisionVars.model_fields[
+            provision.systemd_journald.SystemdJournaldProvisionVars.model_fields[
             "present"
         ].default
-        is True
+            is True
     )
 
 
 def test_systemd_journald_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.systemd_journald.provision")
-    assert module.provision is waves.systemd_journald.provision
+    assert module.provision is provision.systemd_journald.provision
     assert (
-        module.SystemdJournaldProvisionVars
-        is waves.systemd_journald.SystemdJournaldProvisionVars
+            module.SystemdJournaldProvisionVars
+            is provision.systemd_journald.SystemdJournaldProvisionVars
     )
 
 
@@ -54,4 +54,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_systemd_journald_module_namespace_is_unchanged():
     assert reemote.systemd_journald.__name__ == "reemote.modules.systemd_journald"
-    assert waves.systemd_journald is not reemote.systemd_journald
+    assert provision.systemd_journald is not reemote.systemd_journald

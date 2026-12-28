@@ -1,0 +1,36 @@
+# Live gem scenario: gem.packages (remove_ignores_absent_among_present)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False requests an installed gem beside an absent one and only queues the installed name for
+  removal.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/remove_ignores_absent_among_present.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-remove-absent-mix/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname
+    "$0")/spec-cache"' 'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-remove-absent-mix/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-remove-absent-mix/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    gem_home: ${RUN_DIR}/pk-remove-absent-mix/store
+    gem_path: ${RUN_DIR}/pk-remove-absent-mix/store
+    gem_bin: ${RUN_DIR}/pk-remove-absent-mix/wrap/gemwrap
+  timeout: 180
+kwargs:
+  packages:
+  - paint
+  - rake
+  gem_home: ${RUN_DIR}/pk-remove-absent-mix/store
+  gem_path: ${RUN_DIR}/pk-remove-absent-mix/store
+  gem_bin: ${RUN_DIR}/pk-remove-absent-mix/wrap/gemwrap
+  present: false
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/pk-remove-absent-mix/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-absent-mix'
+  timeout: 60

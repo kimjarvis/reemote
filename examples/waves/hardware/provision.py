@@ -34,7 +34,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import hardware
+from reemote.provision import hardware
 
 # Families the hardware examples cover; an inventory entry of any other family
 # is left alone entirely.

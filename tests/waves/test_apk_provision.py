@@ -8,8 +8,8 @@ from pydantic import ValidationError
 
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
-from reemote.waves.apk import ApkProvisionVars
-from reemote.waves.apk import provision as provision_wave
+from reemote.provision.apk import ApkProvisionVars
+from reemote.provision.apk import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 PROVISION_ROLE = "apk.provision"

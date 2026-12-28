@@ -12,8 +12,8 @@ from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
 from reemote.modules import dnf, server, systemd
 from reemote.stages import FactRequest
-from reemote.waves.firewalld import FirewalldProvisionVars
-from reemote.waves.firewalld import provision as provision_wave
+from reemote.provision.firewalld import FirewalldProvisionVars
+from reemote.provision.firewalld import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.firewalld.provision")

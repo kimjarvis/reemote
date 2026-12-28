@@ -4,14 +4,13 @@
 """Tests for the ``files.block`` migration: a managed block as a files.edit transform.
 
 the baseline's ``files.block`` is not ported as a bespoke operation -- the developer
-chose the transform route: the ``block_transform`` factory in
-``examples/modules/files/files_block.py`` builds a pure, idempotent
-``files.edit`` transform with the baseline's option set (content, present,
-line/before/after positioning, escape_regex_characters, marker/begin/end),
-and the generic primitive supplies the fact read, the content-equality
-idempotence and the ``PutCommand`` write. These tests import that factory
-straight from the example module, so the shipped demonstration code is what
-is verified.
+chose the transform route: the ``block_transform`` factory below builds a
+pure, idempotent ``files.edit`` transform with the baseline's option set
+(content, present, line/before/after positioning, escape_regex_characters,
+marker/begin/end), and the generic primitive supplies the fact read, the
+content-equality idempotence and the ``PutCommand`` write. The factory is
+kept local to the test (its runnable wave lives with the other files waves
+in the examples repository), so the same parity assertions still run offline.
 
 Covers the factory's controller-side validation (the baseline's
 ``OperationValueError`` messages as ``ValueError``), every transform branch
@@ -24,9 +23,8 @@ no-op, and the ``DeterminismError`` a factory call inside the deploy
 generator would trip.
 """
 
-import importlib.util
-from collections.abc import Generator
-from pathlib import Path
+import re
+from collections.abc import Callable, Generator
 
 import pytest
 
@@ -42,20 +40,96 @@ from reemote.modules import files
 from reemote.modules.files.files import PutCommand, read_source_bytes
 from tests.simulated_host import SimulatedHost
 
-# Import the example module by path: the factory under test lives in
-# examples/ (demo content never enters src/), and the example is not a
-# package on sys.path.
-_example_path = (
-    Path(__file__).resolve().parents[2]
-    / "examples"
-    / "modules"
-    / "files"
-    / "files_block.py"
-)
-_spec = importlib.util.spec_from_file_location("files_block_example", _example_path)
-files_block = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(files_block)
-block_transform = files_block.block_transform
+
+def _adjust_regex(line: str, escape_regex_characters: bool) -> str:
+    """The baseline's whole-line regex adjustment (``operations/util/files.py``)."""
+    match_line = line
+
+    if escape_regex_characters:
+        match_line = re.sub(r"([\.\\\+\*\?\[\^\]\$\(\)\{\}\-])", r"\\\1", match_line)
+
+    if not match_line.startswith("^"):
+        match_line = f"^.*{match_line}"
+    if not match_line.endswith("$"):
+        match_line = f"{match_line}.*$"
+
+    return match_line
+
+
+def block_transform(
+    content: str | list[str] | None = None,
+    present: bool = True,
+    line: str | None = None,
+    before: bool = False,
+    after: bool = False,
+    escape_regex_characters: bool = False,
+    marker: str | None = None,
+    begin: str | None = None,
+    end: str | None = None,
+) -> Callable[[str | None], str]:
+    """Build the pure, idempotent ``files.edit`` transform for a marked block."""
+    if present:
+        if not content:
+            raise ValueError("'content' must be supplied when 'present' == True")
+        if line:
+            if before == after:
+                raise ValueError(
+                    "only one of 'before' or 'after' used when 'line` is specified"
+                )
+        elif before != after:
+            raise ValueError(
+                "'line' must be supplied or 'before' and 'after' must be equal"
+            )
+
+    mark_begin = (marker or "# {mark} REEMOTE BLOCK").format(
+        mark=begin or "BEGIN"
+    )
+    mark_end = (marker or "# {mark} REEMOTE BLOCK").format(mark=end or "END")
+
+    content_lines = (
+        content.split("\n") if isinstance(content, str) else list(content or [])
+    )
+    block_lines = [mark_begin, *content_lines, mark_end]
+    pattern = re.compile(_adjust_regex(line, escape_regex_characters)) if line else None
+
+    def transform(current):
+        if current is None and not present:
+            return None
+        text = current or ""
+        lines = text.splitlines()
+
+        start = stop = None
+        if mark_begin in lines:
+            i = lines.index(mark_begin)
+            if mark_end in lines[i + 1 :]:
+                start, stop = i, lines.index(mark_end, i + 1)
+
+        if not present:
+            if start is None:
+                return text
+            kept = lines[:start] + lines[stop + 1 :]
+            return "\n".join(kept) + "\n" if kept else ""
+
+        if start is not None:
+            if lines[start : stop + 1] == block_lines:
+                return text
+            new_lines = lines[:start] + block_lines + lines[stop + 1 :]
+        elif pattern is not None:
+            idx = next((i for i, ln in enumerate(lines) if pattern.search(ln)), None)
+            if idx is None:
+                new_lines = lines + block_lines
+            elif before:
+                new_lines = lines[:idx] + block_lines + lines[idx:]
+            else:
+                new_lines = lines[: idx + 1] + block_lines + lines[idx + 1 :]
+        elif before:
+            new_lines = block_lines + lines
+        else:
+            new_lines = lines + block_lines
+        return "\n".join(new_lines) + "\n"
+
+    return transform
+
 
 INVENTORY = [
     {

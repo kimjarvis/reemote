@@ -1,0 +1,32 @@
+description: crontab.crontab adds a cron_name-marked special_time entry and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-named-daily
+    cron_name: reemote-live-named-daily
+    present: false
+kwargs:
+  command: echo reemote-live-named-daily
+  cron_name: reemote-live-named-daily
+  special_time: '@daily'
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-named-daily absent, will add
+  shell:
+  - cmd: crontab -l | grep -F '# reemote-name=reemote-live-named-daily'
+    exit_status: 0
+    stdout_contains: '# reemote-name=reemote-live-named-daily'
+  - cmd: crontab -l | grep -F '@daily echo reemote-live-named-daily'
+    exit_status: 0
+    stdout_contains: '@daily echo reemote-live-named-daily'
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-named-daily
+    cron_name: reemote-live-named-daily
+    present: false

@@ -13,8 +13,8 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, dnf, files, mysql, server, systemd
 from reemote.stages import ActionRequest, FactRequest
-from reemote.waves.mysql import MysqlProvisionVars
-from reemote.waves.mysql import provision as provision_wave
+from reemote.provision.mysql import MysqlProvisionVars
+from reemote.provision.mysql import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.mysql.provision")

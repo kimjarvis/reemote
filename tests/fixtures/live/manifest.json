@@ -253,6 +253,34 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "flatpak.FlatpakPackage": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "flatpak.FlatpakPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "flatpak.FlatpakUpdates": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gem.GemHome": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gem.GemPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gem.GemRemoteVersions": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gem.GemUserInstallDir": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "server.Arch": {
       "status": "enabled",
       "tier": "isolated"
@@ -600,6 +628,18 @@
       "tier": "isolated"
     },
     "files.unarchive": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "flatpak.latest": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "flatpak.packages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "gem.packages": {
       "status": "enabled",
       "tier": "isolated"
     },

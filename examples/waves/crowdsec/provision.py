@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import crowdsec
+from reemote.provision import crowdsec
 
 # Families the crowdsec examples cover; an inventory entry of any other family
 # is left alone entirely. Alpine is deliberately absent: CrowdSec publishes no

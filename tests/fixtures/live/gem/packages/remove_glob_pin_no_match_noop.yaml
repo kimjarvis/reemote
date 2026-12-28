@@ -1,0 +1,36 @@
+# Live gem scenario: gem.packages (remove_glob_pin_no_match_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False with a glob pin that matches no installed version reports no packages to remove and yields
+  no commands.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/remove_glob_pin_no_match_noop.yaml
+expect_no_commands: true
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-remove-glob-miss/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname
+    "$0")/spec-cache"' 'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-remove-glob-miss/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-remove-glob-miss/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    gem_home: ${RUN_DIR}/pk-remove-glob-miss/store
+    gem_path: ${RUN_DIR}/pk-remove-glob-miss/store
+    gem_bin: ${RUN_DIR}/pk-remove-glob-miss/wrap/gemwrap
+  timeout: 180
+kwargs:
+  packages:
+  - paint=1.*
+  gem_home: ${RUN_DIR}/pk-remove-glob-miss/store
+  gem_path: ${RUN_DIR}/pk-remove-glob-miss/store
+  gem_bin: ${RUN_DIR}/pk-remove-glob-miss/wrap/gemwrap
+  present: false
+expect:
+  changed: false
+  reason: no packages to remove
+  shell:
+  - cmd: test -e '${RUN_DIR}/pk-remove-glob-miss/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-glob-miss'
+  timeout: 60

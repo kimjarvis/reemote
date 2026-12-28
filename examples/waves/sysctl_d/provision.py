@@ -33,7 +33,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import sysctl_d
+from reemote.provision import sysctl_d
 
 # Families the sysctl_d examples cover; an inventory entry of any other family
 # is left alone entirely.

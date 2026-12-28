@@ -8,12 +8,12 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.caddy
-from reemote import waves
+import reemote.provision.caddy
+from reemote import provision
 
 
 def test_waves_all_lists_the_wave_namespaces():
-    assert waves.__all__ == [
+    assert provision.__all__ == [
         "apk",
         "apt",
         "buildx",
@@ -69,15 +69,15 @@ def test_waves_all_lists_the_wave_namespaces():
 
 
 def test_caddy_wave_all_exports_vars_and_provision():
-    assert waves.caddy.__all__ == ["CaddyProvisionVars", "provision"]
-    assert callable(waves.caddy.provision)
-    assert waves.caddy.CaddyProvisionVars.model_fields["present"].default is True
+    assert provision.caddy.__all__ == ["CaddyProvisionVars", "provision"]
+    assert callable(provision.caddy.provision)
+    assert provision.caddy.CaddyProvisionVars.model_fields["present"].default is True
 
 
 def test_caddy_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.caddy.provision")
-    assert module.provision is waves.caddy.provision
-    assert module.CaddyProvisionVars is waves.caddy.CaddyProvisionVars
+    assert module.provision is provision.caddy.provision
+    assert module.CaddyProvisionVars is provision.caddy.CaddyProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -95,4 +95,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_caddy_module_namespace_is_unchanged():
     assert reemote.caddy.__name__ == "reemote.modules.caddy"
-    assert waves.caddy is not reemote.caddy
+    assert provision.caddy is not reemote.caddy

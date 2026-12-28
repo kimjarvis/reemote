@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import pam_u2f
+from reemote.provision import pam_u2f
 
 # Families the pam_u2f examples cover; an inventory entry of any other family
 # is left alone entirely. See the module example for why Alpine is excluded.

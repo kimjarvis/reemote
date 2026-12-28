@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import rustup
+from reemote.provision import rustup
 
 # Families the rustup examples cover; an inventory entry of any other family is
 # left alone entirely.

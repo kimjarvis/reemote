@@ -8,26 +8,26 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.hardware
-from reemote import waves
+import reemote.provision.hardware
+from reemote import provision
 
 
 def test_waves_all_lists_hardware_namespace():
-    assert "hardware" in waves.__all__
+    assert "hardware" in provision.__all__
 
 
 def test_hardware_wave_all_exports_vars_and_provision():
-    assert waves.hardware.__all__ == ["HardwareProvisionVars", "provision"]
-    assert callable(waves.hardware.provision)
-    model = waves.hardware.HardwareProvisionVars
+    assert provision.hardware.__all__ == ["HardwareProvisionVars", "provision"]
+    assert callable(provision.hardware.provision)
+    model = provision.hardware.HardwareProvisionVars
     assert model.model_fields["present"].default is True
     assert model.model_fields["remove_base_tools"].default is False
 
 
 def test_hardware_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.hardware.provision")
-    assert module.provision is waves.hardware.provision
-    assert module.HardwareProvisionVars is waves.hardware.HardwareProvisionVars
+    assert module.provision is provision.hardware.provision
+    assert module.HardwareProvisionVars is provision.hardware.HardwareProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -45,4 +45,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_hardware_module_namespace_is_unchanged():
     assert reemote.hardware.__name__ == "reemote.modules.hardware"
-    assert waves.hardware is not reemote.hardware
+    assert provision.hardware is not reemote.hardware

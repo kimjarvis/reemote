@@ -1,0 +1,17 @@
+# Live gem scenario: gem.GemHome (elevated_sudo_store_ubuntu)
+# Safety tier: isolated. Read-only fact; touches nothing.
+description: GemHome under sudo resolves the elevated gem store on the Ubuntu demo host.
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemHome/elevated_sudo_read.yaml
+notes: Elevated store snapshotted on dev-ubuntu26 via sudo; the fact asks the identity the mutation would run as.
+arg:
+- gem
+- true
+- false
+- false
+expect:
+  fact: /var/lib/gems/3.3.0

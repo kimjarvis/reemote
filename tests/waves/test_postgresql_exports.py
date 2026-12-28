@@ -8,27 +8,27 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.postgresql
-from reemote import waves
+import reemote.provision.postgresql
+from reemote import provision
 
 
 def test_postgresql_is_listed_in_waves_all():
-    assert "postgresql" in waves.__all__
+    assert "postgresql" in provision.__all__
 
 
 def test_postgresql_wave_all_exports_vars_and_provision():
-    assert waves.postgresql.__all__ == ["PostgresqlProvisionVars", "provision"]
-    assert callable(waves.postgresql.provision)
+    assert provision.postgresql.__all__ == ["PostgresqlProvisionVars", "provision"]
+    assert callable(provision.postgresql.provision)
     assert (
-        waves.postgresql.PostgresqlProvisionVars.model_fields["present"].default
-        is True
+            provision.postgresql.PostgresqlProvisionVars.model_fields["present"].default
+            is True
     )
 
 
 def test_postgresql_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.postgresql.provision")
-    assert module.provision is waves.postgresql.provision
-    assert module.PostgresqlProvisionVars is waves.postgresql.PostgresqlProvisionVars
+    assert module.provision is provision.postgresql.provision
+    assert module.PostgresqlProvisionVars is provision.postgresql.PostgresqlProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -46,4 +46,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_postgresql_module_namespace_is_unchanged():
     assert reemote.postgresql.__name__ == "reemote.modules.postgresql"
-    assert waves.postgresql is not reemote.postgresql
+    assert provision.postgresql is not reemote.postgresql

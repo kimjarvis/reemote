@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import tailscale
+from reemote.provision import tailscale
 
 # Families the tailscale examples cover; an inventory entry of any other family
 # is left alone entirely.

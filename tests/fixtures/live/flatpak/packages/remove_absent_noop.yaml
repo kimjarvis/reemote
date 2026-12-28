@@ -1,0 +1,31 @@
+description: >-
+  flatpak.packages present=False for an absent system-wide application is a
+  no-op reporting no packages to remove.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/packages/remove_absent_noop.yaml
+sudo: true
+timeout: 300
+args: []
+kwargs:
+  packages:
+    - org.videolan.VLC
+  present: false
+expect:
+  changed: false
+  reason: "no packages to remove"
+  facts:
+    - fact: flatpak.FlatpakPackages
+      arg:
+        method: system
+      equals: []
+  shell:
+    - cmd: 'test ! -d /var/lib/flatpak/app || test -z "$(ls -A /var/lib/flatpak/app 2>/dev/null)"'
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
+notes: >-
+  The approved Ubuntu dev host has no flatpak installation, so the requested
+  application is absent and the operation yields no uninstall command; the
+  postcheck fact confirms the system application list is empty.

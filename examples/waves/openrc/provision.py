@@ -32,7 +32,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import openrc
+from reemote.provision import openrc
 
 # Families the openrc examples cover; an inventory entry of any other family is
 # left alone entirely.

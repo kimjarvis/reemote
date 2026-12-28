@@ -8,26 +8,26 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.incus
-from reemote import waves
+import reemote.provision.incus
+from reemote import provision
 
 
 def test_waves_all_includes_incus():
-    assert "incus" in waves.__all__
+    assert "incus" in provision.__all__
 
 
 def test_incus_wave_all_exports_vars_and_provision():
-    assert waves.incus.__all__ == ["IncusProvisionVars", "provision"]
-    assert callable(waves.incus.provision)
-    fields = waves.incus.IncusProvisionVars.model_fields
+    assert provision.incus.__all__ == ["IncusProvisionVars", "provision"]
+    assert callable(provision.incus.provision)
+    fields = provision.incus.IncusProvisionVars.model_fields
     assert fields["present"].default is True
     assert fields["reboot_if_needed"].default is False
 
 
 def test_incus_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.incus.provision")
-    assert module.provision is waves.incus.provision
-    assert module.IncusProvisionVars is waves.incus.IncusProvisionVars
+    assert module.provision is provision.incus.provision
+    assert module.IncusProvisionVars is provision.incus.IncusProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -45,4 +45,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_incus_module_namespace_is_unchanged():
     assert reemote.incus.__name__ == "reemote.modules.incus"
-    assert waves.incus is not reemote.incus
+    assert provision.incus is not reemote.incus

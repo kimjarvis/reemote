@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.server
-from reemote import waves
+import reemote.provision.server
+from reemote import provision
 
 
 def test_server_wave_is_registered_in_waves_all():
-    assert "server" in waves.__all__
+    assert "server" in provision.__all__
 
 
 def test_server_wave_all_exports_vars_and_provision():
-    assert waves.server.__all__ == ["ServerProvisionVars", "provision"]
-    assert callable(waves.server.provision)
-    assert waves.server.ServerProvisionVars.model_fields["present"].default is True
+    assert provision.server.__all__ == ["ServerProvisionVars", "provision"]
+    assert callable(provision.server.provision)
+    assert provision.server.ServerProvisionVars.model_fields["present"].default is True
 
 
 def test_server_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.server.provision")
-    assert module.provision is waves.server.provision
-    assert module.ServerProvisionVars is waves.server.ServerProvisionVars
+    assert module.provision is provision.server.provision
+    assert module.ServerProvisionVars is provision.server.ServerProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_server_module_namespace_is_unchanged():
     assert reemote.server.__name__ == "reemote.modules.server"
-    assert waves.server is not reemote.server
+    assert provision.server is not reemote.server

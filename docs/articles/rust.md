@@ -347,7 +347,7 @@ uv run python examples/articles/rust/extend_rustup.py --apply
 
 The [`cargo` module](https://reemote.org/modules/cargo/) manages crates installed globally with `cargo install`. Its package fact parses Cargo's installed-crate listing, and `cargo.packages` compares that state with the requested crates before installing, upgrading or removing anything. Bare names are accepted, as are Reemote's `<crate>=<version>` pins and wildcard pins.
 
-This example installs two more command-line crates: `fd-find`, whose Cargo-installed binary is named `fd`, and `bat`, a syntax-aware file viewer. Together with `ripgrep` from the role, they give the final program three real tools to invoke. Because `cargo.packages` plans against `cargo install --list`, the script also awaits the `cargo` namespace's own prerequisite helper, `examples/modules/cargo/provision_cargo.py`: the plan phase reads that fact over SSH, so a host that is handed over without a client fails before any `--apply`.
+This example installs two more command-line crates: `fd-find`, whose Cargo-installed binary is named `fd`, and `bat`, a syntax-aware file viewer. Together with `ripgrep` from the role, they give the final program three real tools to invoke. Because `cargo.packages` plans against `cargo install --list`, the script also awaits its sibling prerequisite helper, `examples/articles/rust/provision_cargo.py`: the plan phase reads that fact over SSH, so a host that is handed over without a client fails before any `--apply`.
 
 Save this as `install_crates.py`:
 
@@ -383,14 +383,12 @@ from reemote import Host, OperationRequest, cargo, op
 # installs Ubuntu's ``rustup`` deb (whose ``/usr/bin/cargo`` is a proxy into a
 # downloaded toolchain) or the AppStream ``cargo`` RPM on Enterprise Linux, and
 # is idempotent, so a host that already ran ``install_rust.py`` sends nothing.
-# The helper lives in the cargo module example directory, so both directories go
-# on sys.path: ``import provision_cargo`` has to resolve whether this script is
-# run by path or imported by the offline example harness.
+# The helper lives beside this script, so only this directory goes on sys.path:
+# ``import provision_cargo`` has to resolve whether this script is run by path
+# or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
-_CARGO_DIR = _HERE.parents[1] / "modules" / "cargo"
-for _dir in (_HERE, _CARGO_DIR):
-    if str(_dir) not in sys.path:
-        sys.path.insert(0, str(_dir))
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
 from provision_cargo import provision_cargo
 from rust_article_common import INVENTORY, execute, parse_apply_flag
 

@@ -1,0 +1,34 @@
+# Live gem scenario: gem.GemPackages (gem_path_only_scoped_contains_paint)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemPackages with only gem_path overridden adds the run-scoped store to the search path and reports the gem installed
+  there.
+tier: isolated
+requires_egress: true
+timeout: 120
+seeded_from: tests/fixtures/modules/gem/GemPackages/command_gem_path_only.yaml
+notes: The store is installed via both env variables during setup, then read with GEM_PATH alone so the default GEM_HOME listing
+  is merged with it.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-gp-path-only/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-gp-path-only/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-gp-path-only/wrap/gemwrap'
+  timeout: 30
+- op: gem.packages
+  kwargs:
+    packages:
+    - paint=2.3.0
+    gem_home: ${RUN_DIR}/pk-gp-path-only/store
+    gem_path: ${RUN_DIR}/pk-gp-path-only/store
+    gem_bin: ${RUN_DIR}/pk-gp-path-only/wrap/gemwrap
+  timeout: 180
+arg:
+- false
+- null
+- ${RUN_DIR}/pk-gp-path-only/store
+- ${RUN_DIR}/pk-gp-path-only/wrap/gemwrap
+expect:
+  contains:
+  - name: paint
+    version: 2.3.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-gp-path-only'
+  timeout: 60

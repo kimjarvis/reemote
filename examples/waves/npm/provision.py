@@ -31,7 +31,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import npm
+from reemote.provision import npm
 
 # Families the npm examples cover; an inventory entry of any other family is
 # left alone entirely.

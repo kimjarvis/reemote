@@ -210,7 +210,7 @@ def test_curated_live_tree_covers_shared_modules_and_tiers():
             assert tier == "system-wide", case.scenario_id
         # Never combine sudo and doas on the same scenario/step.
         assert not (data.get("sudo") and data.get("doas"))
-    assert tiers == {"isolated": 297, "system-wide": 214}
+    assert tiers == {"isolated": 376, "system-wide": 232}
 
     # CLI validate passes from repo root without --data-root override.
     proc = subprocess.run(
@@ -322,7 +322,7 @@ def test_pytest_gate_and_unarmed_tripwire_subprocesses(tmp_path):
     # 1. Unarmed explicit run passes all scenarios without --live-allow-system-wide.
     unarmed = _run_pytest("tests/fixtures/live", "-q")
     assert unarmed.returncode == 0, unarmed.stdout + unarmed.stderr
-    assert "511 passed" in unarmed.stdout
+    assert "608 passed" in unarmed.stdout
     assert re.search(r"[1-9]\d* skipped", unarmed.stdout) is None
     assert "executed_pairs=0" in unarmed.stdout
     assert "LIVE FIXTURES NOT ARMED" in unarmed.stdout
@@ -339,7 +339,7 @@ def test_pytest_gate_and_unarmed_tripwire_subprocesses(tmp_path):
     combined = gated.stdout + gated.stderr
     assert "INTERNALERROR" not in combined and "network operation forbidden" not in combined
     assert "system-wide live scenarios selected without --live-allow-system-wide" in combined
-    assert "(214 offending)" in combined
+    assert "(232 offending)" in combined
     assert "operations:apt.packages/install_hello_package" in combined
     assert "executed_pairs=0" in combined and "no tests ran" in combined
 
@@ -364,5 +364,5 @@ def test_pytest_gate_and_unarmed_tripwire_subprocesses(tmp_path):
         "TestLiveOp_files or TestLiveFact_files",
     )
     assert narrowed_unarmed.returncode == 0, narrowed_unarmed.stdout + narrowed_unarmed.stderr
-    assert "84 passed" in narrowed_unarmed.stdout
+    assert "93 passed" in narrowed_unarmed.stdout
     assert re.search(r"[1-9]\d* skipped\b", narrowed_unarmed.stdout) is None

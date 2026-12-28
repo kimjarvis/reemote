@@ -11,8 +11,8 @@ from pydantic import ValidationError
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
 from reemote.modules import apk, apt, dnf
-from reemote.waves.wireguard import WireguardProvisionVars
-from reemote.waves.wireguard import provision as provision_wave
+from reemote.provision.wireguard import WireguardProvisionVars
+from reemote.provision.wireguard import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.wireguard.provision")

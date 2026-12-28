@@ -74,8 +74,8 @@ async def execute(
 ) -> ApplyReport | None:
     """Preview a request-only deploy, then apply it only after opt-in.
 
-    ``provision`` is an optional prerequisite step -- the cargo example passes the
-    cargo namespace's own ``provision_cargo``. It runs before the preview, not
+    ``provision`` is an optional prerequisite step -- the crates example passes
+    the Rust article's sibling ``provision_cargo``. It runs before the preview, not
     only before the apply, because the plan is gathered from real facts: on a host
     without the tool the *read-only* phase is what fails, before any opt-in. A
     provisioner takes this selected inventory and is idempotent, so a host that

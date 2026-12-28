@@ -864,7 +864,7 @@ return "\n".join(lines) + "\n"         # restore the trailing newline
 | `lineinfile: {path, regexp, line}` (set the line matching a regex) | a transform that rewrites every `regexp`-matching line to `line`, appending when none matched |
 | `lineinfile: {path, regexp, state: absent}` | a transform that drops every `regexp`-matching line |
 | `replace: {path, regexp, replace}` | a transform running `re.sub(regexp, replace, current)` over the whole text |
-| `blockinfile: {path, block, marker}` | a transform that keeps the marked region between the `marker` lines and replaces its contents — see the [`block_transform` factory](examples/modules/files.md#managing-a-marked-block-baseline-filesblock-parity) |
+| `blockinfile: {path, block, marker}` | a transform that keeps the marked region between the `marker` lines and replaces its contents, built once as a `block_transform`-style factory |
 | `create: yes` | free: an absent file reaches the transform as `None`, so `transform(None)` produces the content to create it from |
 | `backup: yes` | dropped — the timestamped `cp` is non-deterministic across phases; snapshot with your own tooling if you need one |
 | the module's own privilege escalation | `sudo=True` on the [`op(...)`][reemote.core.op]: the spool transfer stays unprivileged, only the install elevates |
@@ -940,8 +940,8 @@ The `notify: restart httpd` half is a separate concern — see the
 restarts only when this request actually changed the file.
 
 The runnable version of this — an `ensure_listen_directive` transform applied
-twice to prove the second is a no-op — is the
-[`files.transform` example](examples/modules/files.md#editing-a-root-owned-file-with-a-pure-transform).
+twice to prove the second is a no-op — lives with the `files` waves in the
+companion examples repository.
 
 ### What to watch
 
@@ -1045,9 +1045,8 @@ The `ternary` filter collapses to an ordinary Python conditional evaluated
 control-side, before the request is built — the value reaching the operation
 is a plain literal string, identical in both phases.
 
-The runnable version — the same option set twice to prove the second is a
-no-op — is the
-[`files.ini_option` example](examples/modules/files.md#setting-one-ini-option-in-a-root-owned-file-ansible-ini_file-parity).
+The same option set twice to prove the second is a no-op is exercised by the
+live fixtures under `tests/fixtures/live/files/ini_option/`.
 
 ### What to watch
 
@@ -1198,9 +1197,11 @@ Both `get_url` tasks become one `files.download_url` each, and the downloaded
 an `io.BytesIO` (fetched control-side) — `dnf.key` imports content, it does not
 read the path `files.download_url` wrote.
 
-The runnable version of this — the two Docker CE downloads, run twice to prove
-the second is a no-op — is the
-[`files.download_url` example](examples/modules/files.md#downloading-a-url-to-a-root-owned-path).
+Control-side fetches — including an unpinned download run twice to prove the
+second is a no-op — are exercised by the live fixtures under
+`tests/fixtures/live/files/download_url/`. The host-side `files.download`
+shape — the two Docker CE downloads, pinned or gated by `cache_time` — is the
+`files_download.py` wave in the companion examples repository.
 The companion shape — a role that needs the response *body back in the
 program* rather than installed at a path (Ansible's `uri` with
 `return_content: true`) — is
@@ -1346,7 +1347,7 @@ The registered variable becomes an ordinary `str`: the `uri` task is the
 `await files.fetch_url(...)` line, and the `get_url` task is the
 checksum-pinned `files.download_url` request the factory yields. The runnable
 version — signature fetch, pinned download, second-run no-op — is the
-[`files.fetch_url` example](examples/modules/files.md#fetching-a-urls-content-control-side).
+`files_fetch_url.py` wave in the companion examples repository.
 
 ### What to watch
 

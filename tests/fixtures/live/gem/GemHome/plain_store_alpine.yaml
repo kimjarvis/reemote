@@ -1,0 +1,14 @@
+# Live gem scenario: gem.GemHome (plain_store_alpine)
+# Safety tier: isolated. Read-only fact; touches nothing.
+description: GemHome resolves the unprivileged gem store on the Alpine demo host from gem's configuration default.
+tier: isolated
+families:
+- Alpine
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/GemHome/command_default.yaml
+notes: Expected path is the configuration-resolved store snapshotted on dev-alpine325; gem env home reports the same directory.
+expect:
+  fact: /usr/lib/ruby/gems/4.0.0
+  shell:
+  - cmd: gem env home
+    stdout_contains: /usr/lib/ruby/gems/4.0.0

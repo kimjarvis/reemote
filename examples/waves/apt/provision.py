@@ -34,7 +34,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import apt
+from reemote.provision import apt
 
 # Families the apt examples cover; an inventory entry of any other family is
 # left alone entirely.

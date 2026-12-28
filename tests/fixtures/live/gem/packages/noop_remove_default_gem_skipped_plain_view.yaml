@@ -1,0 +1,19 @@
+# Live gem scenario: gem.packages (noop_remove_default_gem_skipped_plain_view)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages present=False in the plain system scope skips a Ruby default gem the uninstaller cannot reach and reports
+  it in the reason.
+tier: isolated
+timeout: 60
+seeded_from: tests/fixtures/modules/gem/packages/remove_store_gate_skips_default_gem.yaml
+expect_no_commands: true
+notes: 'Read-only plain-scope check: GemPackages, GemHome and the store-gated second GemPackages listing all run against the
+  real gem without sudo.'
+kwargs:
+  packages:
+  - find
+  present: false
+expect:
+  changed: false
+  reason: 'no packages to remove; not removable by gem (default or outside the writable store): find'
+  shell:
+  - cmd: test -n "$(gem list --local --exact find 2>/dev/null)"

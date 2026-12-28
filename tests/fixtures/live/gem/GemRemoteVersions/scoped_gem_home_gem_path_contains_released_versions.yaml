@@ -1,0 +1,31 @@
+# Live gem scenario: gem.GemRemoteVersions (scoped_gem_home_gem_path_contains_released_versions)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemRemoteVersions with gem_home and gem_path pinned to a run-scoped store still queries RubyGems and lists paint's
+  released versions.
+tier: isolated
+requires_egress: true
+timeout: 120
+seeded_from: tests/fixtures/modules/gem/GemRemoteVersions/command_quotes_hostile_options.yaml
+notes: Offline seed's hostile option spellings are replaced by run-scoped paths and a wrapper binary so the query stays inside
+  RUN_DIR.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-rv-scoped/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-rv-scoped/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-rv-scoped/wrap/gemwrap'
+  timeout: 30
+- shell: mkdir -p -- '${RUN_DIR}/pk-rv-scoped/store'
+  timeout: 30
+arg:
+- paint
+- null
+- false
+- true
+- ${RUN_DIR}/pk-rv-scoped/store
+- ${RUN_DIR}/pk-rv-scoped/store
+- ${RUN_DIR}/pk-rv-scoped/wrap/gemwrap
+expect:
+  contains:
+  - name: paint
+    version: 2.3.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-rv-scoped'
+  timeout: 60

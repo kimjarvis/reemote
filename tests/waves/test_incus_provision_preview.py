@@ -15,8 +15,8 @@ import importlib
 from reemote import resolve_vars, run_waves
 from reemote.actions import Shell, WaitForConnection
 from reemote.stages import ActionRequest, ControlRequest
-from reemote.waves.incus import IncusProvisionVars
-from reemote.waves.incus import provision as provision_wave
+from reemote.provision.incus import IncusProvisionVars
+from reemote.provision.incus import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.incus.provision")

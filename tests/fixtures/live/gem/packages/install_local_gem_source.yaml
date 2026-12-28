@@ -1,0 +1,40 @@
+# Live gem scenario: gem.packages (install_local_gem_source)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages with gem_source installs a fetched local .gem artifact into the scoped store and always reports a change.
+tier: isolated
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/gem/packages/install_local_source_stateless.yaml
+idempotence: false
+notes: 'Idempotence is disabled by design: the installed listing carries no source provenance, so a local artifact is reinstalled
+  on every request. Setup fetches the real paint 2.3.0 .gem file into RUN_DIR.'
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-local-source/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-local-source/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-local-source/wrap/gemwrap'
+  timeout: 30
+- shell: (cd '${RUN_DIR}/pk-local-source' && '${RUN_DIR}/pk-local-source/wrap/gemwrap' fetch paint -v 2.3.0)
+  timeout: 120
+kwargs:
+  packages:
+  - paint
+  gem_home: ${RUN_DIR}/pk-local-source/store
+  gem_path: ${RUN_DIR}/pk-local-source/store
+  gem_bin: ${RUN_DIR}/pk-local-source/wrap/gemwrap
+  gem_source: ${RUN_DIR}/pk-local-source/paint-2.3.0.gem
+expect:
+  changed: true
+  reason: install paint from local gem source
+  facts:
+  - fact: gem.GemPackages
+    arg:
+      gem_home: ${RUN_DIR}/pk-local-source/store
+      gem_path: ${RUN_DIR}/pk-local-source/store
+      gem_bin: ${RUN_DIR}/pk-local-source/wrap/gemwrap
+    contains:
+    - name: paint
+      version: 2.3.0
+  shell:
+  - cmd: test -e '${RUN_DIR}/pk-local-source/store/specifications/paint-2.3.0.gemspec'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-local-source'
+  timeout: 60

@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.dnf
-from reemote import waves
+import reemote.provision.dnf
+from reemote import provision
 
 
 def test_waves_all_lists_the_dnf_namespace():
-    assert "dnf" in waves.__all__
+    assert "dnf" in provision.__all__
 
 
 def test_dnf_wave_all_exports_vars_and_provision():
-    assert waves.dnf.__all__ == ["DnfProvisionVars", "provision"]
-    assert callable(waves.dnf.provision)
-    assert waves.dnf.DnfProvisionVars.model_fields["present"].default is True
+    assert provision.dnf.__all__ == ["DnfProvisionVars", "provision"]
+    assert callable(provision.dnf.provision)
+    assert provision.dnf.DnfProvisionVars.model_fields["present"].default is True
 
 
 def test_dnf_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.dnf.provision")
-    assert module.provision is waves.dnf.provision
-    assert module.DnfProvisionVars is waves.dnf.DnfProvisionVars
+    assert module.provision is provision.dnf.provision
+    assert module.DnfProvisionVars is provision.dnf.DnfProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_dnf_module_namespace_is_unchanged():
     assert reemote.dnf.__name__ == "reemote.modules.dnf"
-    assert waves.dnf is not reemote.dnf
+    assert provision.dnf is not reemote.dnf

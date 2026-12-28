@@ -1,0 +1,27 @@
+# Live gem scenario: gem.GemRemoteVersions (paint_repository_contains_released_versions)
+# Safety tier: isolated. Read-only or run-scoped state under ${RUN_DIR}, removed by teardown.
+description: GemRemoteVersions with an explicit repository forwards --source and reads paint's released versions from rubygems.org.
+tier: isolated
+requires_egress: true
+timeout: 120
+seeded_from: tests/fixtures/modules/gem/GemRemoteVersions/command_all_options.yaml
+notes: Explicit --source https://rubygems.org matches gem's default source.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/pk-rv-repo/wrap' && printf '%s\n' '#!/bin/sh' 'export GEM_SPEC_CACHE="$(dirname "$0")/spec-cache"'
+    'exec /usr/bin/gem "$@"' > '${RUN_DIR}/pk-rv-repo/wrap/gemwrap' && chmod +x '${RUN_DIR}/pk-rv-repo/wrap/gemwrap'
+  timeout: 30
+arg:
+- paint
+- https://rubygems.org
+- false
+- true
+- null
+- null
+- ${RUN_DIR}/pk-rv-repo/wrap/gemwrap
+expect:
+  contains:
+  - name: paint
+    version: 2.3.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-rv-repo'
+  timeout: 60

@@ -25,7 +25,7 @@ uninstalls them and returns the hosts to their previous state. This script is
 responsible only for installing and uninstalling supporting software, not for
 undoing changes made by the example scripts. Each example undoes its own host
 changes: the gem operation example removes the gems it installs and the store
-it creates, and the fact examples are read-only.
+it creates, and the fact example is read-only.
 
 Provisioning is the reemote equivalent of one package-manager command per
 family::

@@ -1,0 +1,45 @@
+description: crontab.crontab comma-joins list values for all five schedule fields and is idempotent on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/crontab/crontab/list_schedule_fields_comma_joined.yaml
+notes: YAML lists stand in for the tuple form used by the example; crontab._comma_sep treats both types identically.
+setup:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-all-fields
+    present: false
+kwargs:
+  command: echo reemote-live-all-fields
+  minute:
+  - 0
+  - 30
+  hour:
+  - 1
+  - 13
+  day_of_month:
+  - 1
+  - 15
+  month:
+  - 1
+  - 6
+  day_of_week:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+expect:
+  changed: true
+  reason: crontab entry echo reemote-live-all-fields absent, will add
+  shell:
+  - cmd: crontab -l | grep -F '0,30 1,13 1,15 1,6 1,2,3,4,5 echo reemote-live-all-fields'
+    exit_status: 0
+    stdout_contains: 0,30 1,13 1,15 1,6 1,2,3,4,5 echo reemote-live-all-fields
+teardown:
+- op: crontab.crontab
+  kwargs:
+    command: echo reemote-live-all-fields
+    present: false

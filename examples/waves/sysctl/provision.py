@@ -33,7 +33,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import sysctl
+from reemote.provision import sysctl
 
 # Families the sysctl examples cover; sysctl is a universal Linux interface, so
 # an inventory entry of any other family is left alone entirely.

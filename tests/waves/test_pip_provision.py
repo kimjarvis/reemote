@@ -12,8 +12,8 @@ from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
 from reemote.modules import apt, dnf, files
 from reemote.stages import FactRequest
-from reemote.waves.pip import PipProvisionVars
-from reemote.waves.pip import provision as provision_wave
+from reemote.provision.pip import PipProvisionVars
+from reemote.provision.pip import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
 provision_module = importlib.import_module("reemote.waves.pip.provision")

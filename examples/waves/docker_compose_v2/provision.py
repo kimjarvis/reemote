@@ -32,7 +32,7 @@ from reemote import (
     run_waves,
     validate_inventory,
 )
-from reemote.waves import docker_compose_v2
+from reemote.provision import docker_compose_v2
 
 # Families the docker_compose_v2 examples cover; an inventory entry of any
 # other family is left alone entirely.

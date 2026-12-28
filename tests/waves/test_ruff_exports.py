@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.ruff
-from reemote import waves
+import reemote.provision.ruff
+from reemote import provision
 
 
 def test_ruff_wave_is_registered_in_waves_all():
-    assert "ruff" in waves.__all__
+    assert "ruff" in provision.__all__
 
 
 def test_ruff_wave_all_exports_vars_and_provision():
-    assert waves.ruff.__all__ == ["RuffProvisionVars", "provision"]
-    assert callable(waves.ruff.provision)
-    assert waves.ruff.RuffProvisionVars.model_fields["present"].default is True
+    assert provision.ruff.__all__ == ["RuffProvisionVars", "provision"]
+    assert callable(provision.ruff.provision)
+    assert provision.ruff.RuffProvisionVars.model_fields["present"].default is True
 
 
 def test_ruff_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.ruff.provision")
-    assert module.provision is waves.ruff.provision
-    assert module.RuffProvisionVars is waves.ruff.RuffProvisionVars
+    assert module.provision is provision.ruff.provision
+    assert module.RuffProvisionVars is provision.ruff.RuffProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_ruff_module_namespace_is_unchanged():
     assert reemote.ruff.__name__ == "reemote.modules.ruff"
-    assert waves.ruff is not reemote.ruff
+    assert provision.ruff is not reemote.ruff

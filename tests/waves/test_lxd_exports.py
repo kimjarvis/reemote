@@ -8,24 +8,24 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.lxd
-from reemote import waves
+import reemote.provision.lxd
+from reemote import provision
 
 
 def test_waves_all_lists_the_lxd_namespace():
-    assert "lxd" in waves.__all__
+    assert "lxd" in provision.__all__
 
 
 def test_lxd_wave_all_exports_vars_and_provision():
-    assert waves.lxd.__all__ == ["LxdProvisionVars", "provision"]
-    assert callable(waves.lxd.provision)
-    assert waves.lxd.LxdProvisionVars.model_fields["present"].default is True
+    assert provision.lxd.__all__ == ["LxdProvisionVars", "provision"]
+    assert callable(provision.lxd.provision)
+    assert provision.lxd.LxdProvisionVars.model_fields["present"].default is True
 
 
 def test_lxd_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.lxd.provision")
-    assert module.provision is waves.lxd.provision
-    assert module.LxdProvisionVars is waves.lxd.LxdProvisionVars
+    assert module.provision is provision.lxd.provision
+    assert module.LxdProvisionVars is provision.lxd.LxdProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -43,4 +43,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_lxd_module_namespace_is_unchanged():
     assert reemote.lxd.__name__ == "reemote.modules.lxd"
-    assert waves.lxd is not reemote.lxd
+    assert provision.lxd is not reemote.lxd

@@ -184,10 +184,6 @@ class CargoPackages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/cargo/cargo_cargo_packages.py``.
     """
 
     # Mirrors pyinfra's ``cargo.CargoPackages``: the same
@@ -314,10 +310,6 @@ class CargoAvailableVersion:
     ```python
     CommandNotFoundError, CommandError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/cargo/cargo_cargo_available_version.py``.
     """
 
     # A reemote original: cargo has no installed-package command that reports
@@ -382,9 +374,6 @@ class CargoConfig:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/cargo/cargo_cargo_config.py``.
     """
 
     # Adapts the proposed ``CargoConfig`` fact (described in pyinfra idiom;
@@ -709,8 +698,6 @@ async def packages(
             git="https://github.com/rust-cli/rustup.git",
         )
         ```
-
-        Examples can be found in ``examples/modules/cargo/cargo_packages.py``.
     """
 
     # pyinfra ``cargo.packages`` parity.
@@ -1074,9 +1061,6 @@ async def cache_clean(
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/cargo/cargo_cache_clean.py``.
     """
 
     # The design's ``cargo.cache_clean``, ported *without* its ``min_bytes``

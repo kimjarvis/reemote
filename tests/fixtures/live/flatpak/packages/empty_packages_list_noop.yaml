@@ -1,0 +1,19 @@
+description: >-
+  flatpak.packages with an empty package list reports no packages requested and
+  yields no commands.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/packages/empty_packages_list_noop.yaml
+sudo: true
+timeout: 300
+args: []
+kwargs:
+  packages: []
+expect:
+  changed: false
+  reason: "no packages requested"
+expect_no_commands: true
+idempotence: true
+notes: >-
+  An empty list short-circuits before reading any fact or yielding a command,
+  so no setup or teardown is needed.

@@ -8,26 +8,26 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.quadlet
-from reemote import waves
+import reemote.provision.quadlet
+from reemote import provision
 
 
 def test_waves_all_lists_the_quadlet_namespace():
-    assert "quadlet" in waves.__all__
+    assert "quadlet" in provision.__all__
 
 
 def test_quadlet_wave_all_exports_vars_and_provision():
-    assert waves.quadlet.__all__ == ["QuadletProvisionVars", "provision"]
-    assert callable(waves.quadlet.provision)
+    assert provision.quadlet.__all__ == ["QuadletProvisionVars", "provision"]
+    assert callable(provision.quadlet.provision)
     assert (
-        waves.quadlet.QuadletProvisionVars.model_fields["present"].default is True
+            provision.quadlet.QuadletProvisionVars.model_fields["present"].default is True
     )
 
 
 def test_quadlet_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.quadlet.provision")
-    assert module.provision is waves.quadlet.provision
-    assert module.QuadletProvisionVars is waves.quadlet.QuadletProvisionVars
+    assert module.provision is provision.quadlet.provision
+    assert module.QuadletProvisionVars is provision.quadlet.QuadletProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -45,4 +45,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_quadlet_module_namespace_is_unchanged():
     assert reemote.quadlet.__name__ == "reemote.modules.quadlet"
-    assert waves.quadlet is not reemote.quadlet
+    assert provision.quadlet is not reemote.quadlet

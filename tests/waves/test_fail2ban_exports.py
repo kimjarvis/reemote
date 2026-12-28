@@ -8,26 +8,26 @@ import importlib
 import pathlib
 
 import reemote
-import reemote.waves.fail2ban
-from reemote import waves
+import reemote.provision.fail2ban
+from reemote import provision
 
 
 def test_waves_all_lists_the_fail2ban_namespace():
-    assert "fail2ban" in waves.__all__
+    assert "fail2ban" in provision.__all__
 
 
 def test_fail2ban_wave_all_exports_vars_and_provision():
-    assert waves.fail2ban.__all__ == ["Fail2banProvisionVars", "provision"]
-    assert callable(waves.fail2ban.provision)
+    assert provision.fail2ban.__all__ == ["Fail2banProvisionVars", "provision"]
+    assert callable(provision.fail2ban.provision)
     assert (
-        waves.fail2ban.Fail2banProvisionVars.model_fields["present"].default is True
+            provision.fail2ban.Fail2banProvisionVars.model_fields["present"].default is True
     )
 
 
 def test_fail2ban_wave_names_are_reachable_from_their_module():
     module = importlib.import_module("reemote.waves.fail2ban.provision")
-    assert module.provision is waves.fail2ban.provision
-    assert module.Fail2banProvisionVars is waves.fail2ban.Fail2banProvisionVars
+    assert module.provision is provision.fail2ban.provision
+    assert module.Fail2banProvisionVars is provision.fail2ban.Fail2banProvisionVars
 
 
 def test_waves_are_not_imported_into_reemote():
@@ -45,4 +45,4 @@ def test_waves_are_not_imported_into_reemote():
 
 def test_fail2ban_module_namespace_is_unchanged():
     assert reemote.fail2ban.__name__ == "reemote.modules.fail2ban"
-    assert waves.fail2ban is not reemote.fail2ban
+    assert provision.fail2ban is not reemote.fail2ban

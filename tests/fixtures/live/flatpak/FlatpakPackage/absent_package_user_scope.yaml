@@ -1,0 +1,18 @@
+description: >-
+  FlatpakPackage returns None for an application ID that is absent from the
+  invoking user's flatpak installation.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakPackage/user_scope.yaml
+arg:
+  package: org.videolan.VLC
+  method: user
+expect:
+  fact: null
+  allow_none: true
+  shell:
+    - cmd: 'test ! -d "$HOME/.local/share/flatpak/app/org.videolan.VLC"'
+      exit_status: 0
+notes: >-
+  The dev hosts have no user-scope VLC installation; the guarded flatpak info
+  command emits no tracked rows and the fact returns None.

@@ -761,9 +761,6 @@ class ApkPackage:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apk/apk_apk_package.py``.
     """
 
     # A reemote original: nothing else reports a single package's
@@ -1156,9 +1153,6 @@ class ApkUpgradable:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/apk/apk_apk_upgradable.py``.
     """
 
     # A reemote original. ``ApkInstalledPackages`` reports what is installed but
@@ -1542,8 +1536,6 @@ async def packages(
             doas=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apk/apk_packages.py``.
     """
 
     # The ``ApkInstalledPackages`` fact reports each name's installed versions,
@@ -1704,8 +1696,6 @@ async def update(
         # Refresh without reading or writing the local package cache
         yield op(apk.update, name="Update apk indexes without cache", no_cache=True, doas=True)
         ```
-
-        Examples can be found in ``examples/modules/apk/apk_update.py``.
     """
 
     # Like apt.update's default mode, refreshing indexes is stateless: every
@@ -1779,8 +1769,6 @@ async def upgrade(
         # Permit replacements, downgrades, and removals during the upgrade
         yield op(apk.upgrade, name="Reconcile apk packages with repositories", available=True, doas=True)
         ```
-
-        Examples can be found in ``examples/modules/apk/apk_upgrade.py``.
     """
 
     # The public ``ApkUpgradable`` fact is the governing plan: an empty list is
@@ -1885,8 +1873,6 @@ async def virtual(
             doas=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apk/apk_virtual.py``.
     """
 
     # A reemote original: nothing else manages virtual groups, so this
@@ -2044,8 +2030,6 @@ async def hold(
             doas=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/apk/apk_hold.py``.
     """
 
     # The apk counterpart of ``apt.mark``: there is no apk hold elsewhere, and apk
