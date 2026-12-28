@@ -1115,24 +1115,29 @@
       "reason": "consolidated into reemote uv.Info (clean version field drops 'uv ' and build parenthetical); covered by native uv.Info fixture cases"
     },
     "zfs.Datasets": {
-      "status": "disabled",
-      "reason": "reemote.modules.zfs has no fact class Datasets"
+      "status": "alias",
+      "target": "zfs.ZfsDatasets",
+      "note": "pyinfra zfs.Datasets maps to reemote zfs.ZfsDatasets (same 'zfs get -H all' command; sorted {name: {property: value}} with source column ignored); requires_command dropped (no command-existence gate). Malformed rows skipped and last row wins."
     },
     "zfs.Filesystems": {
-      "status": "disabled",
-      "reason": "reemote.modules.zfs has no fact class Filesystems"
+      "status": "alias",
+      "target": "zfs.ZfsFilesystems",
+      "note": "pyinfra zfs.Filesystems maps to reemote zfs.ZfsFilesystems, a projection over ZfsDatasets filtering type=filesystem (issues the shared 'zfs get -H all' shell via load_fact); requires_command dropped."
     },
     "zfs.Pools": {
-      "status": "disabled",
-      "reason": "reemote.modules.zfs has no fact class Pools"
+      "status": "alias",
+      "target": "zfs.ZfsPools",
+      "note": "pyinfra zfs.Pools maps to reemote zfs.ZfsPools (same 'zpool get -H all' command; sorted {pool: {property: value}} with source column ignored); requires_command dropped. Malformed rows skipped and last row wins."
     },
     "zfs.Snapshots": {
-      "status": "disabled",
-      "reason": "reemote.modules.zfs has no fact class Snapshots"
+      "status": "alias",
+      "target": "zfs.ZfsSnapshots",
+      "note": "pyinfra zfs.Snapshots maps to reemote zfs.ZfsSnapshots, a projection over ZfsDatasets filtering type=snapshot (issues the shared 'zfs get -H all' shell via load_fact); requires_command dropped."
     },
     "zfs.Volumes": {
-      "status": "disabled",
-      "reason": "reemote.modules.zfs has no fact class Volumes"
+      "status": "alias",
+      "target": "zfs.ZfsVolumes",
+      "note": "pyinfra zfs.Volumes maps to reemote zfs.ZfsVolumes, a projection over ZfsDatasets filtering type=volume (issues the shared 'zfs get -H all' shell via load_fact); requires_command dropped."
     },
     "apt.AptAutocleanPending": {
       "status": "enabled"
@@ -1992,20 +1997,20 @@
       "note": "Reemote uv.venv: private uv._VenvExists path=... probe stubs (files.File/pip.PythonVersion facts dropped); --system-site-packages flag name; extra_args string; existence-only reconcile (on_mismatch dropped from kwargs and clear_existing/python mismatch cases rewritten to document that an existing venv is never recreated); both ValueErrors raised on present=False too before fact reads; 'rm -rf' removal; elevated sudo/su/doas."
     },
     "zfs.dataset": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: ZfsDatasets-gated create/clone/set/destroy with properties mapping, boolean/size normalization, create-only fail/warn/ignore policies, quoted operands, noop reasons, validation ValueErrors and sudo/su/doas elevation. pyinfra extra-props **kwargs shorthand stays in pytest (fixture harness rejects non-formal kwargs)."
     },
     "zfs.filesystem": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: ZfsDatasets-gated create/clone/set/destroy (no volume options) with origin clone, destroy_dependents, create-only policies, noop reasons, validation ValueErrors and doas elevation. pyinfra extra-props **kwargs shorthand stays in pytest."
     },
     "zfs.snapshot": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: ZfsSnapshots-gated zfs snap/create, set and destroy with recursive creation, ignored recursive deletion, create-only policies, quoted operands, noop reasons, validation ValueErrors and sudo elevation. pyinfra extra-props **kwargs shorthand stays in pytest."
     },
     "zfs.volume": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: ZfsDatasets-gated volume create with -V size/sparse (falsy size omits -V), set/destroy, destroy_dependents, create-only policies, noop reasons, validation ValueErrors and su elevation. pyinfra extra-props **kwargs shorthand stays in pytest."
     },
     "apt.auto_remove": {
       "status": "enabled",

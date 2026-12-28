@@ -1,0 +1,12 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  properties:
+    volblocksize: '16384'
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      volblocksize: 16K
+commands: []
+reason: tank/home is already present

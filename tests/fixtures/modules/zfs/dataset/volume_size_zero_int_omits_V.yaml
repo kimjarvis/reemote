@@ -1,0 +1,10 @@
+args:
+- tank/vm
+kwargs:
+  present: true
+  volume_size: 0
+facts:
+  zfs.ZfsDatasets: {}
+commands:
+- zfs create tank/vm
+reason: tank/vm is absent, will create

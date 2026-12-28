@@ -1,0 +1,15 @@
+args:
+- tank/home@old
+kwargs:
+  present: true
+  properties:
+    encryption: 'on'
+facts:
+  zfs.ZfsSnapshots:
+    tank/home@old:
+      type: snapshot
+      encryption: 'off'
+exception:
+  name: ValueError
+  message: Property encryption can only be set when the dataset is created, current value
+    'off' differs from requested value 'on'

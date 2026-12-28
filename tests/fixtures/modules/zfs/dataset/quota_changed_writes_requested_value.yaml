@@ -1,0 +1,13 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  properties:
+    quota: 2G
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      quota: 1G
+commands:
+- zfs set quota=2G tank/home
+reason: tank/home properties differ, will update

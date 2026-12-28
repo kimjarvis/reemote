@@ -1,0 +1,12 @@
+args:
+- tank/vm
+- 1G
+kwargs:
+  present: true
+  _su: true
+facts:
+  zfs.ZfsDatasets: {}
+elevated: true
+commands:
+- su -c 'zfs create -V 1G tank/vm'
+reason: tank/vm is absent, will create

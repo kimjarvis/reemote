@@ -1,10 +1,12 @@
 args:
-  - tank/myzvol
+- tank/myzvol
 kwargs:
   present: true
   recursive: true
-  compression: lz4
+  properties:
+    compression: lz4
 facts:
   zfs.ZfsDatasets: {}
 commands:
-  - zfs create -o compression=lz4 -p tank/myzvol
+- zfs create -o compression=lz4 -p tank/myzvol
+reason: tank/myzvol is absent, will create

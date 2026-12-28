@@ -1,0 +1,13 @@
+args:
+- tank/home@old
+kwargs:
+  present: true
+  properties:
+    compression: lz4
+facts:
+  zfs.ZfsSnapshots:
+    tank/home@old:
+      type: snapshot
+      compression: lz4
+commands: []
+reason: tank/home@old is already present

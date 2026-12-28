@@ -1,0 +1,4 @@
+command: zfs get -H all
+output:
+- "tank\tsize\t2.71T\t-"
+fact: {}

@@ -1,5 +1,5 @@
 args:
-  - tank/home/james
+- tank/home/james
 kwargs:
   present: false
 facts:
@@ -7,4 +7,5 @@ facts:
     tank/home/james:
       mountpoint: /home/james
 commands:
-  - zfs destroy tank/home/james
+- zfs destroy tank/home/james
+reason: tank/home/james is present, will destroy

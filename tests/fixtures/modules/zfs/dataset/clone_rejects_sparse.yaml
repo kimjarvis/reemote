@@ -1,0 +1,11 @@
+args:
+- tank/clone
+kwargs:
+  present: true
+  origin: tank/home@old
+  sparse: true
+facts:
+  zfs.ZfsDatasets: {}
+exception:
+  name: ValueError
+  message: cannot specify sparse or volume_size when cloning

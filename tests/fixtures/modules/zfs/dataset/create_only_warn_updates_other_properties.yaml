@@ -1,0 +1,17 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  create_only_mismatch: warn
+  properties:
+    encryption: 'on'
+    compression: lz4
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      encryption: 'off'
+      compression: zstd
+commands:
+- zfs set compression=lz4 tank/home
+reason: 'tank/home properties differ, will update; create-only properties left unchanged:
+  encryption'

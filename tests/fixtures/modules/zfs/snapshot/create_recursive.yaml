@@ -1,0 +1,10 @@
+args:
+- tank/home@old
+kwargs:
+  present: true
+  recursive: true
+facts:
+  zfs.ZfsSnapshots: {}
+commands:
+- zfs snap -r tank/home@old
+reason: tank/home@old is absent, will create snapshot

@@ -1,0 +1,13 @@
+args:
+- tank/home
+kwargs:
+  present: false
+  _su: true
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      type: filesystem
+elevated: true
+commands:
+- su -c 'zfs destroy tank/home'
+reason: tank/home is present, will destroy

@@ -1,0 +1,12 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  properties:
+    quota: 1G
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      quota: '1073741824'
+commands: []
+reason: tank/home is already present

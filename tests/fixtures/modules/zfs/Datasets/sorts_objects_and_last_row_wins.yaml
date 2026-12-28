@@ -1,0 +1,12 @@
+command: zfs get -H all
+output:
+- "z/child\ttype\tvolume\tlocal"
+- "a\tashift\t12\tlocal"
+- "a\ttype\tfilesystem\t-"
+- "a\tashift\t13\tdefault"
+fact:
+  a:
+    ashift: '13'
+    type: filesystem
+  z/child:
+    type: volume

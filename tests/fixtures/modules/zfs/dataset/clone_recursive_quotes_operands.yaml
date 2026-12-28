@@ -1,0 +1,17 @@
+args:
+- tank/clone; reboot
+kwargs:
+  present: true
+  recursive: true
+  origin: tank/home@old; reboot
+  properties:
+    comment: two words
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      type: filesystem
+    tank/home@old:
+      type: snapshot
+commands:
+- zfs clone -o 'comment=two words' -p 'tank/home@old; reboot' 'tank/clone; reboot'
+reason: tank/clone; reboot is absent, will clone from tank/home@old; reboot

@@ -1,0 +1,15 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  _doas: true
+  properties:
+    compression: lz4
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      compression: zstd
+elevated: true
+commands:
+- doas -n zfs set compression=lz4 tank/home
+reason: tank/home properties differ, will update

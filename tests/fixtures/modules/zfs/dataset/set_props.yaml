@@ -1,16 +1,17 @@
 args:
-  - tank/home/james
+- tank/home/james
 kwargs:
   present: true
-  mountpoint: /home/james
-  compression: lz4
   properties:
-    "com.sun:auto_snapshot": 'true'
+    com.sun:auto_snapshot: 'true'
+    mountpoint: /home/james
+    compression: lz4
 facts:
   zfs.ZfsDatasets:
     tank/home/james:
       compression: zstd
       mountpoint: /home/james
-      "com.sun:auto_snapshot": 'false'
+      com.sun:auto_snapshot: 'false'
 commands:
-  - zfs set com.sun:auto_snapshot=true compression=lz4 tank/home/james
+- zfs set com.sun:auto_snapshot=true compression=lz4 tank/home/james
+reason: tank/home/james properties differ, will update

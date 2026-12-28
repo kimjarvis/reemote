@@ -1,11 +1,12 @@
 args:
-  - tank/home/james
+- tank/home/james
 kwargs:
   present: true
-  mountpoint: /home/james
   properties:
-    "com.sun:auto_snapshot": 'true'
+    com.sun:auto_snapshot: 'true'
+    mountpoint: /home/james
 facts:
   zfs.ZfsDatasets: {}
 commands:
-  - zfs create -o com.sun:auto_snapshot=true -o mountpoint=/home/james tank/home/james
+- zfs create -o com.sun:auto_snapshot=true -o mountpoint=/home/james tank/home/james
+reason: tank/home/james is absent, will create

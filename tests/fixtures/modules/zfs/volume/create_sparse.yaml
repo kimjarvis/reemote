@@ -1,0 +1,11 @@
+args:
+- tank/vm
+- 1G
+kwargs:
+  present: true
+  sparse: true
+facts:
+  zfs.ZfsDatasets: {}
+commands:
+- zfs create -s -V 1G tank/vm
+reason: tank/vm is absent, will create

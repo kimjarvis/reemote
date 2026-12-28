@@ -1,0 +1,14 @@
+args:
+- tank/home@old
+kwargs:
+  present: true
+  properties:
+    compression: zstd
+facts:
+  zfs.ZfsSnapshots:
+    tank/home@old:
+      type: snapshot
+      compression: lz4
+commands:
+- zfs set compression=zstd tank/home@old
+reason: tank/home@old properties differ, will update

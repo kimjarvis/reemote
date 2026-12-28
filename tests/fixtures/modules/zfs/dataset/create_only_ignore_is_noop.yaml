@@ -1,0 +1,13 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  create_only_mismatch: ignore
+  properties:
+    encryption: 'on'
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      encryption: 'off'
+commands: []
+reason: tank/home is already present

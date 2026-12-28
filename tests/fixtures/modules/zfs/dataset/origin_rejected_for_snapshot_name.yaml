@@ -1,0 +1,9 @@
+args:
+- tank/home@old
+kwargs:
+  present: true
+  origin: tank/home@older
+facts: {}
+exception:
+  name: ValueError
+  message: cannot specify origin when operating on a snapshot

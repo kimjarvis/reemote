@@ -1,0 +1,12 @@
+args:
+- tank/home/james
+kwargs:
+  present: false
+  destroy_dependents: true
+facts:
+  zfs.ZfsDatasets:
+    tank/home/james:
+      type: filesystem
+commands:
+- zfs destroy -R tank/home/james
+reason: tank/home/james is present, will destroy

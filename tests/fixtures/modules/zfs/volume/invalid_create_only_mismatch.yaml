@@ -1,0 +1,10 @@
+args:
+- tank/vm
+- 1G
+kwargs:
+  present: true
+  create_only_mismatch: sometimes
+facts: {}
+exception:
+  name: ValueError
+  message: 'create_only_mismatch must be one of: fail, ignore, warn'

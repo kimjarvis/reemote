@@ -1,10 +1,12 @@
 args:
-  - tank/myzvol
-  - 5G
+- tank/myzvol
+- 5G
 kwargs:
   present: true
-  compression: lz4
+  properties:
+    compression: lz4
 facts:
   zfs.ZfsDatasets: {}
 commands:
-  - zfs create -o compression=lz4 -V 5G tank/myzvol
+- zfs create -o compression=lz4 -V 5G tank/myzvol
+reason: tank/myzvol is absent, will create

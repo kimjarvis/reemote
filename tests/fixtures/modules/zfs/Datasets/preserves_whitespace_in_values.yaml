@@ -1,0 +1,6 @@
+command: zfs get -H all
+output:
+- "a\tcomment\t  spaced value  \tlocal"
+fact:
+  a:
+    comment: '  spaced value  '

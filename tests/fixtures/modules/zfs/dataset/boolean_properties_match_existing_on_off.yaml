@@ -1,0 +1,14 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  properties:
+    canmount: true
+    readonly: false
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      canmount: 'on'
+      readonly: 'off'
+commands: []
+reason: tank/home is already present

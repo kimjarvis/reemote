@@ -1,0 +1,17 @@
+command: zpool get -H all
+output:
+- ''
+- '   '
+- no tabs
+- "a\tb\tc"
+- "a\tb\tc\td\te"
+- "\tcompression\tlz4\t-"
+- "tank\t\tvalue\t-"
+- "zpool\tashift\t12\tlocal"
+- "tank\tcompression\tlz4\t-"
+- "tank\tcompression\tzstd\tlocal"
+fact:
+  tank:
+    compression: zstd
+  zpool:
+    ashift: '12'

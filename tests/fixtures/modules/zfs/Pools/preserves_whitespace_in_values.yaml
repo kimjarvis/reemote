@@ -1,0 +1,6 @@
+command: zpool get -H all
+output:
+- "tank\tcomment\t  spaced value  \tlocal"
+fact:
+  tank:
+    comment: '  spaced value  '

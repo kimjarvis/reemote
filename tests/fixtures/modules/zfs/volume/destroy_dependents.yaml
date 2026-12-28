@@ -1,0 +1,13 @@
+args:
+- tank/vm
+- 1G
+kwargs:
+  present: false
+  destroy_dependents: true
+facts:
+  zfs.ZfsDatasets:
+    tank/vm:
+      type: volume
+commands:
+- zfs destroy -R tank/vm
+reason: tank/vm is present, will destroy

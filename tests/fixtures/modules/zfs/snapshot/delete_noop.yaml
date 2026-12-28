@@ -1,0 +1,8 @@
+args:
+- tank/home@new
+kwargs:
+  present: false
+facts:
+  zfs.ZfsSnapshots: {}
+commands: []
+reason: tank/home@new is already absent

@@ -1,0 +1,12 @@
+args:
+- tank/home@old; reboot
+kwargs:
+  present: true
+  recursive: true
+  properties:
+    comment: two words
+facts:
+  zfs.ZfsSnapshots: {}
+commands:
+- zfs snap -o 'comment=two words' -r 'tank/home@old; reboot'
+reason: tank/home@old; reboot is absent, will create snapshot

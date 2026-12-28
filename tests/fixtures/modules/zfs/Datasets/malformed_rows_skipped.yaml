@@ -1,0 +1,13 @@
+command: zfs get -H all
+output:
+- ''
+- '   '
+- no tabs
+- "a\tb\tc"
+- "a\tb\tc\td\te"
+- "\ttype\tfilesystem\t-"
+- "a\t\tvalue\t-"
+- "a\ttype\tfilesystem\t-"
+fact:
+  a:
+    type: filesystem

@@ -1,0 +1,12 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  properties:
+    canmount: true
+    readonly: false
+facts:
+  zfs.ZfsDatasets: {}
+commands:
+- zfs create -o canmount=on -o readonly=off tank/home
+reason: tank/home is absent, will create

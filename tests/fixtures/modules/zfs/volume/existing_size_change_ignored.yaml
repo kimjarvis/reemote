@@ -1,0 +1,12 @@
+args:
+- tank/vm
+- 10
+kwargs:
+  present: true
+facts:
+  zfs.ZfsDatasets:
+    tank/vm:
+      type: volume
+      volsize: 5G
+commands: []
+reason: tank/vm is already present

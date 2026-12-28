@@ -1,0 +1,12 @@
+args:
+- tank/home/james
+kwargs:
+  present: true
+  properties:
+    compression: lz4
+facts:
+  zfs.ZfsDatasets:
+    tank/home/james:
+      compression: lz4
+commands: []
+reason: tank/home/james is already present

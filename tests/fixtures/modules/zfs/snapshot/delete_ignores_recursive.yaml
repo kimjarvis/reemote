@@ -1,0 +1,12 @@
+args:
+- tank/home@old
+kwargs:
+  present: false
+  recursive: true
+facts:
+  zfs.ZfsSnapshots:
+    tank/home@old:
+      type: snapshot
+commands:
+- zfs destroy tank/home@old
+reason: tank/home@old is present, will destroy

@@ -1,0 +1,14 @@
+args:
+- tank/clone
+kwargs:
+  present: true
+  origin: tank/home@old
+  sparse: true
+  volume_size: 1G
+facts:
+  zfs.ZfsDatasets:
+    tank/clone:
+      type: filesystem
+      origin: tank/home@old
+commands: []
+reason: tank/clone is already present

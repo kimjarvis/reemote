@@ -1,0 +1,11 @@
+args:
+- tank/home@old
+kwargs:
+  present: true
+  _sudo: true
+facts:
+  zfs.ZfsSnapshots: {}
+elevated: true
+commands:
+- sudo zfs snap tank/home@old
+reason: tank/home@old is absent, will create snapshot

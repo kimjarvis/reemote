@@ -1,0 +1,16 @@
+args:
+- tank/clone
+kwargs:
+  present: true
+  origin: tank/home@old
+  properties:
+    compression: lz4
+facts:
+  zfs.ZfsDatasets:
+    tank/home:
+      type: filesystem
+    tank/home@old:
+      type: snapshot
+commands:
+- zfs clone -o compression=lz4 tank/home@old tank/clone
+reason: tank/clone is absent, will clone from tank/home@old

@@ -1,0 +1,12 @@
+args:
+- tank/home/james
+kwargs:
+  present: true
+  properties:
+    comment: two words; $(reboot)
+    compression: lz4
+facts:
+  zfs.ZfsDatasets: {}
+commands:
+- zfs create -o 'comment=two words; $(reboot)' -o compression=lz4 tank/home/james
+reason: tank/home/james is absent, will create

@@ -1,0 +1,14 @@
+args:
+- tank/vm
+- 1G
+kwargs:
+  present: true
+  properties:
+    compression: lz4
+facts:
+  zfs.ZfsDatasets:
+    tank/vm:
+      compression: zstd
+commands:
+- zfs set compression=lz4 tank/vm
+reason: tank/vm properties differ, will update

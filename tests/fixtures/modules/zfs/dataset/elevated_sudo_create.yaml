@@ -1,0 +1,11 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  _sudo: true
+facts:
+  zfs.ZfsDatasets: {}
+elevated: true
+commands:
+- sudo zfs create tank/home
+reason: tank/home is absent, will create

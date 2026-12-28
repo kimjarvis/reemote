@@ -1,0 +1,11 @@
+args:
+- tank/home
+kwargs:
+  present: true
+  _doas: true
+facts:
+  zfs.ZfsDatasets: {}
+elevated: true
+commands:
+- doas -n zfs create tank/home
+reason: tank/home is absent, will create

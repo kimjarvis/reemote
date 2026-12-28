@@ -1,9 +1,11 @@
 args:
-  - "tank/x; reboot"
+- tank/x; reboot
 kwargs:
   present: true
-  compression: lz4
+  properties:
+    compression: lz4
 facts:
   zfs.ZfsDatasets: {}
 commands:
-  - "zfs create -o compression=lz4 'tank/x; reboot'"
+- zfs create -o compression=lz4 'tank/x; reboot'
+reason: tank/x; reboot is absent, will create
