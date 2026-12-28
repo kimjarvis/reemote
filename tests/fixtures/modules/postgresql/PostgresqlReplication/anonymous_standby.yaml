@@ -1,0 +1,12 @@
+command: psql -Ac 'SELECT application_name, client_addr, state, sync_state, replay_lag
+  FROM pg_catalog.pg_stat_replication'
+output:
+- application_name|client_addr|state|sync_state|replay_lag
+- '|192.168.0.30|streaming|async|'
+- (1 row)
+fact:
+- application_name: ''
+  client_addr: 192.168.0.30
+  state: streaming
+  sync_state: async
+  replay_lag: null

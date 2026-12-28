@@ -1,0 +1,9 @@
+args:
+- somefile
+kwargs:
+  psql_user: root
+  psql_password: somepass
+  psql_database: somedb
+commands:
+- sh -c 'psql -d somedb -U root < somefile'
+reason: somefile will be loaded into the postgresql database

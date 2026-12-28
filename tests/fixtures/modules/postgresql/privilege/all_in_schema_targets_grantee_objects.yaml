@@ -1,0 +1,21 @@
+kwargs:
+  privileges: INSERT
+  role: alice
+  all_in_schema: app
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - object_type: table
+    schema: app
+    name: users
+    grantee: alice
+    privilege: SELECT
+    grantable: false
+  - object_type: table
+    schema: app
+    name: orders
+    grantee: alice
+    privilege: INSERT
+    grantable: false
+commands:
+- psql -Ac 'GRANT INSERT ON ALL TABLES IN SCHEMA "app" TO "alice"'
+reason: postgresql will grant INSERT to alice

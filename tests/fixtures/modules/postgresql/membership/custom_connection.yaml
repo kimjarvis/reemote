@@ -1,0 +1,11 @@
+args:
+- alice
+- readonly
+kwargs:
+  psql_user: postgres
+  psql_database: appdb
+facts:
+  postgresql.PostgresqlRoleMemberships psql_database=appdb, psql_host=None, psql_port=None, psql_user=postgres: []
+commands:
+- psql -d appdb -U postgres -Ac 'GRANT "readonly" TO "alice"'
+reason: postgresql role alice will be granted readonly

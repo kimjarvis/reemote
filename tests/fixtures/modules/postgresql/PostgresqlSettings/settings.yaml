@@ -1,0 +1,24 @@
+command: psql -Ac 'SELECT name, setting, unit, source, pending_restart FROM pg_catalog.pg_settings
+  ORDER BY name'
+output:
+- name|setting|unit|source|pending_restart
+- max_connections|100||configuration file|f
+- shared_buffers|16384|8kB|configuration file|t
+- wal_level|replica||default|f
+- (3 rows)
+fact:
+- name: max_connections
+  setting: '100'
+  unit: null
+  source: configuration file
+  pending_restart: false
+- name: shared_buffers
+  setting: '16384'
+  unit: 8kB
+  source: configuration file
+  pending_restart: true
+- name: wal_level
+  setting: replica
+  unit: null
+  source: default
+  pending_restart: false

@@ -1,0 +1,14 @@
+args:
+- sub
+kwargs:
+  present: false
+facts:
+  postgresql.PostgresqlSubscriptions psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: sub
+    owner: postgres
+    enabled: true
+    publications:
+    - pub_a
+commands:
+- psql -Ac 'DROP SUBSCRIPTION "sub"'
+reason: postgresql subscription sub will be dropped

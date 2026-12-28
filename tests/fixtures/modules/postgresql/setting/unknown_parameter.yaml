@@ -1,0 +1,14 @@
+args:
+- not_a_guc
+kwargs:
+  value: '1'
+facts:
+  postgresql.PostgresqlSettings psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: max_connections
+    setting: '100'
+    unit: null
+    source: configuration file
+    pending_restart: false
+exception:
+  name: ValueError
+  message: unknown postgresql configuration parameter not_a_guc

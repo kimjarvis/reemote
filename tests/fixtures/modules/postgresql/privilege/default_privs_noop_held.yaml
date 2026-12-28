@@ -1,0 +1,16 @@
+kwargs:
+  privileges: select
+  role: alice
+  object_type: default_privs
+  objects:
+  - tables
+facts:
+  postgresql.PostgresqlDefaultPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - target_role: postgres
+    schema: null
+    object_class: TABLES
+    grantee: alice
+    privilege: SELECT
+    grantable: false
+commands: []
+reason: postgresql role alice already has the default tables privileges

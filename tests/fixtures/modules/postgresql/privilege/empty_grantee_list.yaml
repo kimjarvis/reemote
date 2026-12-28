@@ -1,0 +1,8 @@
+kwargs:
+  privileges: SELECT
+  role: []
+  objects:
+  - users
+exception:
+  name: ValueError
+  message: postgresql.privilege requires at least one grantee role

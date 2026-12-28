@@ -1,0 +1,16 @@
+args:
+- max_connections
+kwargs:
+  present: false
+  reload: true
+facts:
+  postgresql.PostgresqlSettings psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: max_connections
+    setting: '100'
+    unit: null
+    source: configuration file
+    pending_restart: false
+commands:
+- psql -Ac 'ALTER SYSTEM RESET "max_connections"'
+- psql -Ac 'SELECT pg_reload_conf()'
+reason: postgresql setting max_connections will be reset

@@ -1,0 +1,13 @@
+args:
+- uuid-ossp
+kwargs:
+  present: false
+  cascade: true
+facts:
+  postgresql.PostgresqlExtensions psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: uuid-ossp
+    version: '1.1'
+    schema: public
+commands:
+- psql -Ac 'DROP EXTENSION "uuid-ossp" CASCADE'
+reason: postgresql extension uuid-ossp will be dropped

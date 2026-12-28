@@ -1,0 +1,11 @@
+kwargs:
+  privileges: EXECUTE
+  role: alice
+  object_type: function
+  objects:
+  - public.fn
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'GRANT EXECUTE ON FUNCTION "public"."fn" TO "alice"'
+reason: postgresql will grant EXECUTE to alice

@@ -1,0 +1,15 @@
+args:
+- pub
+kwargs:
+  tables:
+  - users
+facts:
+  postgresql.PostgresqlPublications psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: pub
+    owner: postgres
+    all_tables: true
+    tables: []
+exception:
+  name: OperationError
+  message: postgresql publication pub cannot switch between FOR TABLE and FOR ALL
+    TABLES; drop it first

@@ -1,0 +1,14 @@
+args:
+- fast
+kwargs:
+  location: /mnt/other
+facts:
+  postgresql.PostgresqlTablespaces psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - oid: 16385
+    name: fast
+    owner: postgres
+    location: /mnt/fast
+exception:
+  name: OperationError
+  message: postgresql tablespace fast cannot change location (/mnt/fast -> /mnt/other);
+    drop it first

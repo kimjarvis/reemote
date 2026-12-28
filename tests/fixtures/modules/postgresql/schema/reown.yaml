@@ -1,0 +1,11 @@
+args:
+- app
+kwargs:
+  owner: bob
+facts:
+  postgresql.PostgresqlSchemas psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: app
+    owner: alice
+commands:
+- psql -Ac 'ALTER SCHEMA "app" OWNER TO "bob"'
+reason: postgresql schema app owner will become bob

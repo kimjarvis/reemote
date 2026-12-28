@@ -1,0 +1,6 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+exception:
+  name: ValueError
+  message: postgresql.privilege requires exactly one of objects or all_in_schema

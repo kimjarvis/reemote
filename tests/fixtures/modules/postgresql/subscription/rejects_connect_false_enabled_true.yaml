@@ -1,0 +1,12 @@
+args:
+- sub
+kwargs:
+  connection: host=192.168.0.10
+  publications:
+  - pub_a
+  connect: false
+facts:
+  postgresql.PostgresqlSubscriptions psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+exception:
+  name: ValueError
+  message: postgresql.subscription connect=False requires enabled=False

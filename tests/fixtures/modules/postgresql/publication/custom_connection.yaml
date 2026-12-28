@@ -1,0 +1,11 @@
+args:
+- pub
+kwargs:
+  tables:
+  - users
+  psql_database: appdb
+facts:
+  postgresql.PostgresqlPublications psql_database=appdb, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -d appdb -Ac 'CREATE PUBLICATION "pub" FOR TABLE "public"."users"'
+reason: postgresql publication pub will be created

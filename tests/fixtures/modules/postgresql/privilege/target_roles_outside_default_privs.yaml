@@ -1,0 +1,9 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  objects:
+  - users
+  target_roles: app_owner
+exception:
+  name: ValueError
+  message: target_roles is only valid for object_type default_privs

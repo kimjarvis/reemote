@@ -1,0 +1,12 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  objects:
+  - users
+  psql_database: appdb
+  psql_user: postgres
+facts:
+  postgresql.PostgresqlPrivileges psql_database=appdb, psql_host=None, psql_port=None, psql_user=postgres: []
+commands:
+- psql -d appdb -U postgres -Ac 'GRANT SELECT ON TABLE "public"."users" TO "alice"'
+reason: postgresql will grant SELECT to alice

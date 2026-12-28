@@ -1,0 +1,25 @@
+kwargs:
+  privileges:
+  - SELECT
+  - UPDATE
+  role: alice
+  objects:
+  - users
+  present: false
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - object_type: table
+    schema: public
+    name: users
+    grantee: alice
+    privilege: SELECT
+    grantable: false
+  - object_type: table
+    schema: public
+    name: users
+    grantee: alice
+    privilege: INSERT
+    grantable: false
+commands:
+- psql -Ac 'REVOKE SELECT ON TABLE "public"."users" FROM "alice"'
+reason: postgresql will revoke SELECT from alice

@@ -1,0 +1,9 @@
+kwargs:
+  privileges: EXECUTE
+  role: alice
+  objects:
+  - users
+exception:
+  name: ValueError
+  message: 'privileges EXECUTE are not valid on a table (valid: SELECT, INSERT, UPDATE,
+    DELETE, TRUNCATE, REFERENCES, TRIGGER)'

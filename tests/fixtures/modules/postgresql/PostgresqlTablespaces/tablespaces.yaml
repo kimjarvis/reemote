@@ -1,0 +1,22 @@
+command: psql -Ac 'SELECT oid, spcname AS name, pg_catalog.pg_get_userbyid(spcowner)
+  AS owner, pg_catalog.pg_tablespace_location(oid) AS location FROM pg_catalog.pg_tablespace
+  ORDER BY spcname'
+output:
+- oid|name|owner|location
+- 1663|pg_default|postgres|
+- 1664|pg_global|postgres|
+- 16385|fastspace|alice|/mnt/fast
+- (3 rows)
+fact:
+- oid: 1663
+  name: pg_default
+  owner: postgres
+  location: null
+- oid: 1664
+  name: pg_global
+  owner: postgres
+  location: null
+- oid: 16385
+  name: fastspace
+  owner: alice
+  location: /mnt/fast

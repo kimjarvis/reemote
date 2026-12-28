@@ -1,0 +1,3 @@
+command: psql -Ac 'SELECT pid, datname, usename, client_addr, state FROM pg_catalog.pg_stat_activity'
+output: []
+fact: []

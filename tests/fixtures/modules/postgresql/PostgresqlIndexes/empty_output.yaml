@@ -1,0 +1,10 @@
+command: psql -Ac 'SELECT n.nspname AS schema, c.relname AS name, t.relname AS table_name,
+  pg_catalog.pg_get_userbyid(c.relowner) AS owner, ts.spcname AS tablespace, i.indisunique,
+  am.amname AS method FROM pg_catalog.pg_class c JOIN pg_catalog.pg_index i ON i.indexrelid
+  = c.oid JOIN pg_catalog.pg_class t ON t.oid = i.indrelid JOIN pg_catalog.pg_namespace
+  n ON n.oid = c.relnamespace JOIN pg_catalog.pg_am am ON am.oid = c.relam LEFT JOIN
+  pg_catalog.pg_tablespace ts ON ts.oid = c.reltablespace WHERE n.nspname NOT LIKE
+  '"'"'pg\_%'"'"' AND n.nspname <> '"'"'information_schema'"'"' ORDER BY n.nspname,
+  c.relname'
+output: []
+fact: []

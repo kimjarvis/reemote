@@ -1,0 +1,9 @@
+args:
+- /root/dump.sql
+kwargs:
+  _sudo: true
+  psql_database: appdb
+commands:
+- sudo sh -c 'mkdir -p /root && pg_dump -d appdb > /root/dump.sql'
+reason: postgresql database will be dumped to /root/dump.sql
+elevated: true

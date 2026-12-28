@@ -1,0 +1,21 @@
+command: psql -Ac 'SELECT p.pubname, pg_catalog.pg_get_userbyid(p.pubowner) AS owner,
+  p.puballtables, COALESCE(string_agg(t.schemaname || '"'"'.'"'"' || t.tablename,
+  '"'"','"'"' ORDER BY t.schemaname, t.tablename), '"'"''"'"') AS tables FROM pg_catalog.pg_publication
+  p LEFT JOIN pg_catalog.pg_publication_tables t ON t.pubname = p.pubname GROUP BY
+  p.pubname, p.pubowner, p.puballtables ORDER BY p.pubname'
+output:
+- pubname|owner|puballtables|tables
+- all_pub|alice|t|
+- some_pub|alice|f|public.orders,public.users
+- (2 rows)
+fact:
+- name: all_pub
+  owner: alice
+  all_tables: true
+  tables: []
+- name: some_pub
+  owner: alice
+  all_tables: false
+  tables:
+  - public.orders
+  - public.users

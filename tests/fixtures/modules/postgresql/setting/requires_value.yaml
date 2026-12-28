@@ -1,0 +1,5 @@
+args:
+- max_connections
+exception:
+  name: ValueError
+  message: postgresql.setting requires value when present=True

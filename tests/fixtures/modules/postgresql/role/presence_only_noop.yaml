@@ -1,0 +1,19 @@
+args:
+- app
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    app:
+      super: true
+      inherit: true
+      createrole: false
+      createdb: false
+      canlogin: false
+      replication: false
+      connlimit: 5
+      password: null
+      validuntil: null
+      bypassrls: true
+      config: null
+      oid: 16384
+commands: []
+reason: postgresql role app exists and does not need updates

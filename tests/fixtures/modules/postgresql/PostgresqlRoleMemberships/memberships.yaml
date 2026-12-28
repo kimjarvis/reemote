@@ -1,0 +1,15 @@
+command: psql -Ac 'SELECT r.rolname AS role, m.rolname AS member, am.admin_option
+  FROM pg_catalog.pg_auth_members am JOIN pg_catalog.pg_roles r ON r.oid = am.roleid
+  JOIN pg_catalog.pg_roles m ON m.oid = am.member ORDER BY r.rolname, m.rolname'
+output:
+- role|member|admin_option
+- readonly|alice|f
+- admin|bob|t
+- (2 rows)
+fact:
+- role: readonly
+  member: alice
+  admin_option: false
+- role: admin
+  member: bob
+  admin_option: true

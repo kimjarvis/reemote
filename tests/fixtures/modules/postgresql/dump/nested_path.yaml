@@ -1,0 +1,8 @@
+args:
+- /backups/appdb.sql
+kwargs:
+  psql_database: appdb
+  psql_user: postgres
+commands:
+- sh -c 'mkdir -p /backups && pg_dump -d appdb -U postgres > /backups/appdb.sql'
+reason: postgresql database will be dumped to /backups/appdb.sql

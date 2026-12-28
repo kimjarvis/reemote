@@ -1,0 +1,10 @@
+args:
+- testuser
+kwargs:
+  present: false
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    testuser: {}
+commands:
+- psql -Ac 'DROP ROLE "testuser"'
+reason: postgresql role testuser will be dropped

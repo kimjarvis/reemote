@@ -1,0 +1,9 @@
+args:
+- /var/backups/my db.sql
+kwargs:
+  psql_database: my db
+  psql_host: localhost
+commands:
+- sh -c 'mkdir -p /var/backups && pg_dump -d '"'"'my db'"'"' -h localhost > '"'"'/var/backups/my
+  db.sql'"'"''
+reason: postgresql database will be dumped to /var/backups/my db.sql

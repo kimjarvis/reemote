@@ -1,0 +1,13 @@
+kwargs:
+  privileges:
+  - USAGE
+  - SELECT
+  role: alice
+  object_type: sequence
+  objects:
+  - seq
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'GRANT SELECT, USAGE ON SEQUENCE "public"."seq" TO "alice"'
+reason: postgresql will grant SELECT, USAGE to alice

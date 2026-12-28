@@ -1,0 +1,10 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  object_type: widgets
+  objects:
+  - users
+exception:
+  name: ValueError
+  message: unknown postgresql object_type 'widgets'; expected one of database, default_privs,
+    function, schema, sequence, table, tablespace

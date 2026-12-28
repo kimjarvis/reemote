@@ -1,0 +1,13 @@
+args:
+- app
+kwargs:
+  psql_user: myuser
+  psql_host: myhost
+  psql_port: 5432
+  psql_database: mydb
+facts:
+  postgresql.PostgresqlRoles psql_database=mydb, psql_host=myhost, psql_port=5432, psql_user=myuser: {}
+commands:
+- psql -d mydb -U myuser -h myhost -p 5432 -Ac 'CREATE ROLE "app" LOGIN NOSUPERUSER
+  INHERIT NOCREATEDB NOCREATEROLE NOREPLICATION'
+reason: postgresql role app will be created

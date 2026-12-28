@@ -1,0 +1,10 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  objects:
+  - users
+  present: false
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands: []
+reason: postgresql role alice has none of the privileges

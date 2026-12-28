@@ -1,0 +1,12 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  object_type: default_privs
+  target_roles: app_owner
+  session_role: owner_role
+facts:
+  postgresql.PostgresqlDefaultPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'SET ROLE "owner_role"; ALTER DEFAULT PRIVILEGES FOR ROLE "app_owner" GRANT
+  SELECT ON TABLES TO "alice"'
+reason: postgresql will grant SELECT on default tables to alice

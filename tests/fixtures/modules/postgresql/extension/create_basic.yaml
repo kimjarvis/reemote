@@ -1,0 +1,7 @@
+args:
+- pg_stat_statements
+facts:
+  postgresql.PostgresqlExtensions psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'CREATE EXTENSION "pg_stat_statements"'
+reason: postgresql extension pg_stat_statements will be created

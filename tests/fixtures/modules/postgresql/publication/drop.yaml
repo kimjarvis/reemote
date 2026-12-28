@@ -1,0 +1,14 @@
+args:
+- pub
+kwargs:
+  present: false
+facts:
+  postgresql.PostgresqlPublications psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: pub
+    owner: postgres
+    all_tables: false
+    tables:
+    - public.users
+commands:
+- psql -Ac 'DROP PUBLICATION "pub"'
+reason: postgresql publication pub will be dropped

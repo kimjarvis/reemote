@@ -1,0 +1,5 @@
+args:
+- sub
+exception:
+  name: ValueError
+  message: postgresql.subscription requires connection and publications when present=True

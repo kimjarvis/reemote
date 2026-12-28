@@ -1,0 +1,11 @@
+args:
+- somefile
+kwargs:
+  psql_user: root
+  psql_password: somepass
+  psql_host: localhost
+  psql_port: 3306
+  psql_database: somedb
+commands:
+- sh -c 'mkdir -p . && pg_dump -d somedb -U root -h localhost -p 3306 > somefile'
+reason: postgresql database will be dumped to somefile

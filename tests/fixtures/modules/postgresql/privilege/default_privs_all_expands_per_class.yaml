@@ -1,0 +1,16 @@
+kwargs:
+  privileges: ALL
+  role: alice
+  object_type: default_privs
+  objects:
+  - functions
+  - sequences
+facts:
+  postgresql.PostgresqlDefaultPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" GRANT EXECUTE ON FUNCTIONS
+  TO "alice"'
+- psql -Ac 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" GRANT SELECT, UPDATE, USAGE
+  ON SEQUENCES TO "alice"'
+reason: postgresql will grant EXECUTE on default functions to alice; postgresql will
+  grant SELECT, UPDATE, USAGE on default sequences to alice

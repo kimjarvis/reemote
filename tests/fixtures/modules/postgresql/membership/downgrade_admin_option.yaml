@@ -1,0 +1,11 @@
+args:
+- alice
+- readonly
+facts:
+  postgresql.PostgresqlRoleMemberships psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - role: readonly
+    member: alice
+    admin_option: true
+commands:
+- psql -Ac 'REVOKE ADMIN OPTION FOR "readonly" FROM "alice"'
+reason: postgresql role alice will lose admin option on readonly

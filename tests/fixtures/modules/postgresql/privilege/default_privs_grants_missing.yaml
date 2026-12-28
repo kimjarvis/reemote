@@ -1,0 +1,10 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  object_type: default_privs
+facts:
+  postgresql.PostgresqlDefaultPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" GRANT SELECT ON TABLES TO
+  "alice"'
+reason: postgresql will grant SELECT on default tables to alice

@@ -1,0 +1,28 @@
+args:
+- somedb
+kwargs:
+  owner: someowner
+  tablespace: someothertablespace
+facts:
+  postgresql.PostgresqlDatabases psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    somedb:
+      owner: someotherowner
+      tablespace: 1663
+      encoding: UTF8
+      collate: en_US.UTF-8
+      ctype: en_US.UTF-8
+      connlimit: -1
+      allowconn: true
+  postgresql.PostgresqlTablespaces psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - oid: 1663
+    name: pg_default
+    owner: postgres
+    location: null
+  - oid: 16386
+    name: someothertablespace
+    owner: postgres
+    location: /mnt/other
+commands:
+- psql -Ac 'ALTER DATABASE "somedb" OWNER TO "someowner"; ALTER DATABASE "somedb"
+  SET TABLESPACE "someothertablespace";'
+reason: postgresql database somedb will be altered

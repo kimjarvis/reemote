@@ -1,0 +1,8 @@
+command: psql -Ac 'SELECT n.nspname AS schema, c.relname AS name, pg_catalog.pg_get_userbyid(c.relowner)
+  AS owner, ts.spcname AS tablespace, c.reltuples::bigint AS rows FROM pg_catalog.pg_class
+  c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_catalog.pg_tablespace
+  ts ON ts.oid = c.reltablespace WHERE c.relkind IN ('"'"'r'"'"', '"'"'p'"'"') AND
+  n.nspname NOT LIKE '"'"'pg\_%'"'"' AND n.nspname <> '"'"'information_schema'"'"'
+  ORDER BY n.nspname, c.relname'
+output: []
+fact: []

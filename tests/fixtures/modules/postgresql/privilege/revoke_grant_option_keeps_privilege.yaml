@@ -1,0 +1,18 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  objects:
+  - users
+  present: false
+  grant_option: true
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - object_type: table
+    schema: public
+    name: users
+    grantee: alice
+    privilege: SELECT
+    grantable: true
+commands:
+- psql -Ac 'REVOKE GRANT OPTION FOR SELECT ON TABLE "public"."users" FROM "alice"'
+reason: postgresql will revoke grant option for SELECT from alice

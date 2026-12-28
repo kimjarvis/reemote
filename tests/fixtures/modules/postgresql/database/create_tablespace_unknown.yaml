@@ -1,0 +1,15 @@
+args:
+- somedb
+kwargs:
+  tablespace: missing
+facts:
+  postgresql.PostgresqlDatabases psql_database=None, psql_host=None, psql_port=None, psql_user=None: {}
+  postgresql.PostgresqlTablespaces psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - oid: 1663
+    name: pg_default
+    owner: postgres
+    location: null
+exception:
+  name: OperationError
+  message: postgresql tablespace missing does not exist; create it with postgresql.tablespace
+    first

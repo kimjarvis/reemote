@@ -1,0 +1,10 @@
+args:
+- app
+kwargs:
+  bypassrls: false
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None: {}
+commands:
+- psql -Ac 'CREATE ROLE "app" LOGIN NOSUPERUSER INHERIT NOCREATEDB NOCREATEROLE NOREPLICATION
+  NOBYPASSRLS'
+reason: postgresql role app will be created

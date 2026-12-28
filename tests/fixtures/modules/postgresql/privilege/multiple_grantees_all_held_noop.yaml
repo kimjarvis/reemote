@@ -1,0 +1,24 @@
+kwargs:
+  privileges: SELECT
+  role:
+  - alice
+  - bob
+  objects:
+  - users
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - object_type: table
+    schema: public
+    name: users
+    grantee: alice
+    privilege: SELECT
+    grantable: false
+  - object_type: table
+    schema: public
+    name: users
+    grantee: bob
+    privilege: SELECT
+    grantable: false
+commands: []
+reason: postgresql role alice already has the privileges; postgresql role bob already
+  has the privileges

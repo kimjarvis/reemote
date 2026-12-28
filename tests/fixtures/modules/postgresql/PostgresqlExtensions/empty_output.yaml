@@ -1,0 +1,4 @@
+command: psql -Ac 'SELECT e.extname, e.extversion, n.nspname FROM pg_catalog.pg_extension
+  e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace ORDER BY e.extname'
+output: []
+fact: []

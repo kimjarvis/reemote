@@ -1,0 +1,7 @@
+args:
+- users_email_idx
+facts:
+  postgresql.PostgresqlIndexes psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+exception:
+  name: ValueError
+  message: postgresql.index requires table and columns when present=True

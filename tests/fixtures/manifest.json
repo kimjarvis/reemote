@@ -710,13 +710,65 @@
       "status": "disabled",
       "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
     },
+    "postgresql.PostgresqlConnections": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_stat_activity query parsed to {pid, user, application_name, state, query} with background-worker null handling, empty output and custom connection."
+    },
     "postgresql.PostgresqlDatabases": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: psql -d/-U/-h/-p shell fact, psql_password removed (dropped by reemote), pipe-delimited/dropped-trailer parse, empty output, quoted connection operands; requires_command dropped."
+    },
+    "postgresql.PostgresqlDefaultPrivileges": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): ALTER DEFAULT PRIVILEGES catalog query parsed to {target_role, schema, object_class, grantee, privilege, grantable}, empty output."
+    },
+    "postgresql.PostgresqlExtensions": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_extension query parsed to {name: {schema, version, relocatable}}, empty output and psql_database override."
+    },
+    "postgresql.PostgresqlIndexes": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_indexes query parsed to {table: {name: {unique, method, columns, tablespace}}}, empty output."
+    },
+    "postgresql.PostgresqlPrivileges": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): table/schema ACL fact query parsed into per-grantee privilege maps, empty output."
+    },
+    "postgresql.PostgresqlPublications": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_publication/pg_publication_tables query parsed to {name: {all_tables, owner, tables}}, empty output."
+    },
+    "postgresql.PostgresqlReplication": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_stat_replication query parsed to per-standby rows with anonymous standby and null replay_lag, empty output."
+    },
+    "postgresql.PostgresqlRoleMemberships": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_auth_members query parsed to {role: {member: {admin_option}}}, empty output."
     },
     "postgresql.PostgresqlRoles": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: psql -U/-h/-p shell fact (upstream PGPASSWORD removed), pipe-delimited role parse with oid/config, empty output and quoted connection operands; requires_command dropped."
+    },
+    "postgresql.PostgresqlSchemas": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_namespace query parsed to {name: owner}, empty output."
+    },
+    "postgresql.PostgresqlSettings": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_settings query parsed to {name: {setting, boot_val, source, unit}}, empty output."
+    },
+    "postgresql.PostgresqlSubscriptions": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_subscription query parsed to {name: {enabled, publications, ...}}, empty output."
+    },
+    "postgresql.PostgresqlTables": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): information_schema tables query parsed to {schema: {table: owner}}, empty output."
+    },
+    "postgresql.PostgresqlTablespaces": {
+      "status": "enabled",
+      "note": "Reemote-native fact (no upstream leaf): pg_tablespace query parsed to list of {oid, name, owner, location}, empty output."
     },
     "selinux.FileContext": {
       "status": "disabled",
@@ -1633,24 +1685,70 @@
       "note": "Reemote-native operation (no upstream leaf): PnpmOutdated-gated project update --latest yielding only when current != latest (deprecation-only rows ignored), explicit up-to-date/outdated reasons, quoted/spaced directories and elevated sudo/su/doas."
     },
     "postgresql.database": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: PostgresqlDatabases/PostgresqlTablespaces facts with canonical psql_* kwargs_str, tablespace lookup by OID, quoted identifiers/literals, ALTER clause order, idempotent no-ops with explicit reasons, immutable-option skips, validation OperationError, sudo/doas and custom connection."
     },
     "postgresql.dump": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: stateless sh -c mkdir -p && pg_dump with quoted paths/connection operands and sudo; psql_password dropped (allowed_dropped_kwargs).",
+      "allowed_dropped_kwargs": [
+        "psql_password"
+      ]
+    },
+    "postgresql.extension": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PostgresqlExtensions-gated CREATE/ALTER SET SCHEMA/UPDATE/DROP EXTENSION with quoted identifiers/versions, no-op/drop/absent reasons and custom connection."
+    },
+    "postgresql.index": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PostgresqlIndexes-gated CREATE/DROP INDEX with unique/concurrent/method/tablespace/expression columns, drift OperationErrors, definition validation ValueErrors, no-op and custom connection."
     },
     "postgresql.load": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: stateless sh -c psql < src with quoted paths/connection operands and doas; psql_password dropped (allowed_dropped_kwargs).",
+      "allowed_dropped_kwargs": [
+        "psql_password"
+      ]
+    },
+    "postgresql.membership": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PostgresqlRoleMemberships-gated GRANT/REVOKE/ADMIN OPTION membership commands with explicit reasons and custom connection."
+    },
+    "postgresql.privilege": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PostgresqlPrivileges/PostgresqlDefaultPrivileges-gated GRANT/REVOKE with ALL expansion, grant_option upgrades, schema-all lookup, sorted grantees/session_role, default_privs validation/rendering and custom connection."
+    },
+    "postgresql.publication": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PostgresqlPublications-gated CREATE/ALTER/DROP PUBLICATION with FOR TABLE/FOR ALL TABLES modes, owner alteration, mode-switch OperationError, validation and custom connection."
     },
     "postgresql.role": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: PostgresqlRoles fact with canonical psql_* kwargs_str, full LOGIN/NO* CREATE clauses, minimal ALTER diffs in sorted reason list, bypassrls, dropped password/valid_until kwargs (allowed_dropped_kwargs), sudo drop.",
+      "allowed_dropped_kwargs": [
+        "password",
+        "valid_until"
+      ]
+    },
+    "postgresql.schema": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PostgresqlSchemas-gated CREATE/ALTER OWNER/DROP SCHEMA with cascade, explicit reasons and custom connection."
+    },
+    "postgresql.setting": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PostgresqlSettings-gated ALTER SYSTEM SET/RESET with reload via PostgresqlSqlCommand only on change, parameter/value validation ValueErrors and custom connection."
     },
     "postgresql.sql": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream JSON->YAML: stateless psql -Ac with quoted SQL/database operands and sudo."
+    },
+    "postgresql.subscription": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PostgresqlSubscriptions-gated CREATE/ALTER/DROP SUBSCRIPTION with publication/connect/enabled options, validation, connection-drift no-op and custom connection."
+    },
+    "postgresql.tablespace": {
+      "status": "enabled",
+      "note": "Reemote-native operation (no upstream leaf): PostgresqlTablespaces-gated CREATE/ALTER OWNER/DROP TABLESPACE with location/owner drift OperationError, requires-location ValueError and custom connection."
     },
     "selinux.boolean": {
       "status": "disabled",

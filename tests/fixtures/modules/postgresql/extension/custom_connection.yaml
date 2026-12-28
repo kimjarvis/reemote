@@ -1,0 +1,10 @@
+args:
+- pgcrypto
+kwargs:
+  psql_database: appdb
+  psql_user: postgres
+facts:
+  postgresql.PostgresqlExtensions psql_database=appdb, psql_host=None, psql_port=None, psql_user=postgres: []
+commands:
+- psql -d appdb -U postgres -Ac 'CREATE EXTENSION "pgcrypto"'
+reason: postgresql extension pgcrypto will be created

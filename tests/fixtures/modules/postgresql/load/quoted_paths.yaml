@@ -1,0 +1,7 @@
+args:
+- /backups/my dump.sql
+kwargs:
+  psql_database: my db
+commands:
+- sh -c 'psql -d '"'"'my db'"'"' < '"'"'/backups/my dump.sql'"'"''
+reason: /backups/my dump.sql will be loaded into the postgresql database

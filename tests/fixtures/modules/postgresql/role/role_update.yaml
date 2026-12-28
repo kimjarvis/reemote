@@ -1,0 +1,23 @@
+args:
+- testuser
+kwargs:
+  connection_limit: 15
+  password: abc
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    testuser:
+      super: false
+      inherit: true
+      createrole: false
+      createdb: false
+      canlogin: true
+      replication: false
+      connlimit: 10
+      password: null
+      validuntil: null
+      bypassrls: false
+      config: null
+      oid: 16384
+commands:
+- psql -Ac 'ALTER ROLE "testuser" CONNECTION LIMIT 15'
+reason: postgresql role testuser will be altered (connection_limit)

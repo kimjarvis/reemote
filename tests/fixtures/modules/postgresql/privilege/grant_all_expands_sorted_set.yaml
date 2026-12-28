@@ -1,0 +1,12 @@
+kwargs:
+  privileges: ALL
+  role: alice
+  objects:
+  - users
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
+  TABLE "public"."users" TO "alice"'
+reason: postgresql will grant DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE,
+  UPDATE to alice

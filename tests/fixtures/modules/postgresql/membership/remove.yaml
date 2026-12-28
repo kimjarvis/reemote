@@ -1,0 +1,13 @@
+args:
+- alice
+- readonly
+kwargs:
+  present: false
+facts:
+  postgresql.PostgresqlRoleMemberships psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - role: readonly
+    member: alice
+    admin_option: true
+commands:
+- psql -Ac 'REVOKE "readonly" FROM "alice"'
+reason: postgresql role alice will be removed from readonly

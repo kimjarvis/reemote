@@ -1,0 +1,5 @@
+args:
+- pub
+exception:
+  name: ValueError
+  message: postgresql.publication requires tables or all_tables when present=True

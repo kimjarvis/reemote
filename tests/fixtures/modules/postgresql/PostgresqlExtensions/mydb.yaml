@@ -1,0 +1,11 @@
+arg:
+  psql_database: mydb
+command: psql -d mydb -Ac 'SELECT e.extname, e.extversion, n.nspname FROM pg_catalog.pg_extension
+  e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace ORDER BY e.extname'
+output:
+- extname|extversion|nspname
+- pg_stat_statements|1.10|public
+fact:
+- name: pg_stat_statements
+  version: '1.10'
+  schema: public

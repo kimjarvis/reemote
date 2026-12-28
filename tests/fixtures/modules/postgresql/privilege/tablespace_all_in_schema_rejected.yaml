@@ -1,0 +1,8 @@
+kwargs:
+  privileges: CREATE
+  role: alice
+  object_type: tablespace
+  all_in_schema: public
+exception:
+  name: ValueError
+  message: tablespaces cannot be addressed ALL IN SCHEMA

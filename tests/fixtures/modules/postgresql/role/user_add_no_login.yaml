@@ -1,0 +1,10 @@
+args:
+- testuser
+kwargs:
+  login: false
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None: {}
+commands:
+- psql -Ac 'CREATE ROLE "testuser" NOLOGIN NOSUPERUSER INHERIT NOCREATEDB NOCREATEROLE
+  NOREPLICATION'
+reason: postgresql role testuser will be created

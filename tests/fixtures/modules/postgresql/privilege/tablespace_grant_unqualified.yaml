@@ -1,0 +1,11 @@
+kwargs:
+  privileges: CREATE
+  role: alice
+  object_type: tablespace
+  objects:
+  - fast
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'GRANT CREATE ON TABLESPACE "fast" TO "alice"'
+reason: postgresql will grant CREATE to alice

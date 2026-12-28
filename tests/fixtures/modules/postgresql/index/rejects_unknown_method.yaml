@@ -1,0 +1,13 @@
+args:
+- idx
+kwargs:
+  table: users
+  columns:
+  - email
+  method: btree; DROP TABLE users
+facts:
+  postgresql.PostgresqlIndexes psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+exception:
+  name: ValueError
+  message: unknown postgresql index method 'btree; DROP TABLE users'; expected one
+    of btree, hash, gin, gist, spgist, brin

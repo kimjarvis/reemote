@@ -1,0 +1,12 @@
+kwargs:
+  privileges: EXECUTE
+  role: alice
+  object_type: default_privs
+  objects:
+  - tables
+facts:
+  postgresql.PostgresqlDefaultPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+exception:
+  name: ValueError
+  message: 'privileges EXECUTE are not valid on default tables (valid: SELECT, INSERT,
+    UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER)'

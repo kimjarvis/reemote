@@ -1,0 +1,10 @@
+args:
+- app
+kwargs:
+  psql_database: appdb
+  psql_user: postgres
+facts:
+  postgresql.PostgresqlSchemas psql_database=appdb, psql_host=None, psql_port=None, psql_user=postgres: []
+commands:
+- psql -d appdb -U postgres -Ac 'CREATE SCHEMA "app"'
+reason: postgresql schema app will be created

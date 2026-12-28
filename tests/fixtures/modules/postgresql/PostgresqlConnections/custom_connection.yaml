@@ -1,0 +1,16 @@
+arg:
+  psql_user: monitor
+  psql_host: 127.0.0.1
+  psql_port: 5432
+  psql_database: mydb
+command: psql -d mydb -U monitor -h 127.0.0.1 -p 5432 -Ac 'SELECT pid, datname, usename,
+  client_addr, state FROM pg_catalog.pg_stat_activity'
+output:
+- pid|datname|usename|client_addr|state
+- 1234|mydb|alice|192.168.0.10|active
+fact:
+- pid: 1234
+  database: mydb
+  username: alice
+  client_addr: 192.168.0.10
+  state: active

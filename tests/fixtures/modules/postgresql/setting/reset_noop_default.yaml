@@ -1,0 +1,13 @@
+args:
+- max_connections
+kwargs:
+  present: false
+facts:
+  postgresql.PostgresqlSettings psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: max_connections
+    setting: '100'
+    unit: null
+    source: default
+    pending_restart: false
+commands: []
+reason: postgresql setting max_connections is already the default

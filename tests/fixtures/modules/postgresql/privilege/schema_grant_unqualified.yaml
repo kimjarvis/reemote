@@ -1,0 +1,11 @@
+kwargs:
+  privileges: USAGE
+  role: PUBLIC
+  object_type: schema
+  objects:
+  - app
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'GRANT USAGE ON SCHEMA "app" TO "PUBLIC"'
+reason: postgresql will grant USAGE to PUBLIC

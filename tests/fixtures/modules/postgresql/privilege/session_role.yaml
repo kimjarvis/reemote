@@ -1,0 +1,11 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  objects:
+  - users
+  session_role: owner_role
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'SET ROLE "owner_role"; GRANT SELECT ON TABLE "public"."users" TO "alice"'
+reason: postgresql will grant SELECT to alice

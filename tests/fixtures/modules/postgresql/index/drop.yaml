@@ -1,0 +1,18 @@
+args:
+- public.users_email_idx
+kwargs:
+  present: false
+  concurrent: true
+  cascade: true
+facts:
+  postgresql.PostgresqlIndexes psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - schema: public
+    name: users_email_idx
+    table: users
+    owner: alice
+    tablespace: null
+    unique: true
+    method: btree
+commands:
+- psql -Ac 'DROP INDEX CONCURRENTLY "public"."users_email_idx" CASCADE'
+reason: postgresql index public.users_email_idx will be dropped

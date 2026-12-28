@@ -1,0 +1,15 @@
+args:
+- max_connections
+kwargs:
+  value: '200'
+  psql_database: appdb
+facts:
+  postgresql.PostgresqlSettings psql_database=appdb, psql_host=None, psql_port=None, psql_user=None:
+  - name: max_connections
+    setting: '100'
+    unit: null
+    source: configuration file
+    pending_restart: false
+commands:
+- psql -d appdb -Ac 'ALTER SYSTEM SET "max_connections" = '"'"'200'"'"''
+reason: postgresql setting max_connections will be set to 200

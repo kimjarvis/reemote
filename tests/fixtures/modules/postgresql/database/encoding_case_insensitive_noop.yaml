@@ -1,0 +1,16 @@
+args:
+- somedb
+kwargs:
+  encoding: utf8
+facts:
+  postgresql.PostgresqlDatabases psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    somedb:
+      owner: postgres
+      encoding: UTF8
+      collate: en_US.UTF-8
+      ctype: en_US.UTF-8
+      tablespace: 1663
+      connlimit: -1
+      allowconn: true
+commands: []
+reason: postgresql database somedb already exists with the same parameters

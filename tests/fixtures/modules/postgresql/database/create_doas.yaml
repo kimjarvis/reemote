@@ -1,0 +1,10 @@
+args:
+- somedb
+kwargs:
+  _doas: true
+facts:
+  postgresql.PostgresqlDatabases psql_database=None, psql_host=None, psql_port=None, psql_user=None: {}
+commands:
+- doas -n psql -Ac 'CREATE DATABASE "somedb"'
+reason: postgresql database somedb will be created
+elevated: true

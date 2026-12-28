@@ -1,0 +1,12 @@
+args:
+- users_email_idx
+kwargs:
+  table: users
+  columns:
+  - email
+  unique: true
+facts:
+  postgresql.PostgresqlIndexes psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'CREATE UNIQUE INDEX "users_email_idx" ON "users" (email)'
+reason: postgresql index users_email_idx will be created

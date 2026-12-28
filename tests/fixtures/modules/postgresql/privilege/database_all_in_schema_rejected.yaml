@@ -1,0 +1,8 @@
+kwargs:
+  privileges: CONNECT
+  role: alice
+  object_type: database
+  all_in_schema: app
+exception:
+  name: ValueError
+  message: databases cannot be addressed ALL IN SCHEMA

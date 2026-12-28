@@ -1,0 +1,10 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  object_type: default_privs
+  objects:
+  - widgets
+exception:
+  name: ValueError
+  message: unknown default_privs object class 'widgets'; expected one of FUNCTIONS,
+    SCHEMAS, SEQUENCES, TABLES, TYPES

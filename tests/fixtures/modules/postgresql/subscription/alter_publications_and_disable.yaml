@@ -1,0 +1,19 @@
+args:
+- sub
+kwargs:
+  connection: host=192.168.0.10
+  publications:
+  - pub_b
+  enabled: false
+facts:
+  postgresql.PostgresqlSubscriptions psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: sub
+    owner: postgres
+    enabled: true
+    publications:
+    - pub_a
+commands:
+- psql -Ac 'ALTER SUBSCRIPTION "sub" SET PUBLICATION "pub_b"; ALTER SUBSCRIPTION "sub"
+  DISABLE;'
+reason: postgresql subscription sub will be altered (publications will be updated,
+  disabled)

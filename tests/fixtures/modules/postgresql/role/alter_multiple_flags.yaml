@@ -1,0 +1,25 @@
+args:
+- app
+kwargs:
+  login: false
+  createdb: true
+  connection_limit: 15
+  superuser: true
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    app:
+      super: false
+      inherit: true
+      createrole: false
+      createdb: false
+      canlogin: true
+      replication: false
+      connlimit: -1
+      password: null
+      validuntil: null
+      bypassrls: false
+      config: null
+      oid: 16384
+commands:
+- psql -Ac 'ALTER ROLE "app" NOLOGIN SUPERUSER CREATEDB CONNECTION LIMIT 15'
+reason: postgresql role app will be altered (connection_limit, createdb, login, superuser)

@@ -1,0 +1,10 @@
+args:
+- /backups/appdb.sql
+kwargs:
+  psql_user: postgres
+  psql_host: 127.0.0.1
+  psql_port: 5432
+  psql_database: appdb
+commands:
+- sh -c 'psql -d appdb -U postgres -h 127.0.0.1 -p 5432 < /backups/appdb.sql'
+reason: /backups/appdb.sql will be loaded into the postgresql database

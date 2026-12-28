@@ -1,0 +1,5 @@
+args:
+- SELECT 'it''s'
+commands:
+- psql -Ac 'SELECT '"'"'it'"'"''"'"'s'"'"''
+reason: postgresql SQL will be executed

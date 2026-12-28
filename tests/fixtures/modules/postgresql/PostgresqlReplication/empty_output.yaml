@@ -1,0 +1,4 @@
+command: psql -Ac 'SELECT application_name, client_addr, state, sync_state, replay_lag
+  FROM pg_catalog.pg_stat_replication'
+output: []
+fact: []

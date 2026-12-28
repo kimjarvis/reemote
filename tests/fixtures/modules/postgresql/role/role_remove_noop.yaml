@@ -1,0 +1,8 @@
+args:
+- testuser
+kwargs:
+  present: false
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None: {}
+commands: []
+reason: postgresql role testuser does not exist

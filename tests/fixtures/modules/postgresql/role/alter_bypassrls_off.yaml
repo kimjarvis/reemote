@@ -1,0 +1,22 @@
+args:
+- app
+kwargs:
+  bypassrls: false
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    app:
+      super: false
+      inherit: true
+      createrole: false
+      createdb: false
+      canlogin: true
+      replication: false
+      connlimit: -1
+      password: null
+      validuntil: null
+      bypassrls: true
+      config: null
+      oid: 16384
+commands:
+- psql -Ac 'ALTER ROLE "app" NOBYPASSRLS'
+reason: postgresql role app will be altered (bypassrls)

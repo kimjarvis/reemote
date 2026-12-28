@@ -1,0 +1,23 @@
+command: psql -Ac 'SELECT pid, datname, usename, client_addr, state FROM pg_catalog.pg_stat_activity'
+output:
+- pid|datname|usename|client_addr|state
+- 1234|mydb|alice|192.168.0.10|active
+- 1235|mydb|bob||idle
+- 9||||
+- (3 rows)
+fact:
+- pid: 1234
+  database: mydb
+  username: alice
+  client_addr: 192.168.0.10
+  state: active
+- pid: 1235
+  database: mydb
+  username: bob
+  client_addr: null
+  state: idle
+- pid: 9
+  database: null
+  username: null
+  client_addr: null
+  state: null

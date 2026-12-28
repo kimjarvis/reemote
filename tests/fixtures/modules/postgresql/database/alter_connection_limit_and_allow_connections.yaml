@@ -1,0 +1,19 @@
+args:
+- somedb
+kwargs:
+  connection_limit: 10
+  allow_connections: false
+facts:
+  postgresql.PostgresqlDatabases psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    somedb:
+      owner: postgres
+      tablespace: 1663
+      encoding: UTF8
+      collate: en_US.UTF-8
+      ctype: en_US.UTF-8
+      connlimit: -1
+      allowconn: true
+commands:
+- psql -Ac 'ALTER DATABASE "somedb" CONNECTION LIMIT 10; ALTER DATABASE "somedb" WITH
+  ALLOW_CONNECTIONS false;'
+reason: postgresql database somedb will be altered

@@ -1,0 +1,8 @@
+args:
+- users_email_idx
+kwargs:
+  present: false
+facts:
+  postgresql.PostgresqlIndexes psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands: []
+reason: postgresql index users_email_idx does not exist

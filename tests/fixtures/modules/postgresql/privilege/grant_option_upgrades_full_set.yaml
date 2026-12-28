@@ -1,0 +1,19 @@
+kwargs:
+  privileges:
+  - SELECT
+  - INSERT
+  role: alice
+  objects:
+  - users
+  grant_option: true
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - object_type: table
+    schema: public
+    name: users
+    grantee: alice
+    privilege: SELECT
+    grantable: false
+commands:
+- psql -Ac 'GRANT INSERT, SELECT ON TABLE "public"."users" TO "alice" WITH GRANT OPTION'
+reason: postgresql will grant INSERT, SELECT to alice

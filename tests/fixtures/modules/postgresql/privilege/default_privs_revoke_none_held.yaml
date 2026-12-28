@@ -1,0 +1,9 @@
+kwargs:
+  privileges: SELECT
+  role: alice
+  object_type: default_privs
+  present: false
+facts:
+  postgresql.PostgresqlDefaultPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands: []
+reason: postgresql role alice has none of the default tables privileges

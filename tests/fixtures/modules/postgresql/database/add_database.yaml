@@ -1,0 +1,7 @@
+args:
+- somedb
+facts:
+  postgresql.PostgresqlDatabases psql_database=None, psql_host=None, psql_port=None, psql_user=None: {}
+commands:
+- psql -Ac 'CREATE DATABASE "somedb"'
+reason: postgresql database somedb will be created

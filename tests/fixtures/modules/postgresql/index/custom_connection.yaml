@@ -1,0 +1,12 @@
+args:
+- idx
+kwargs:
+  table: t
+  columns:
+  - a
+  psql_database: appdb
+facts:
+  postgresql.PostgresqlIndexes psql_database=appdb, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -d appdb -Ac 'CREATE INDEX "idx" ON "t" (a)'
+reason: postgresql index idx will be created

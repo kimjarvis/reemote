@@ -1,0 +1,4 @@
+command: psql -Ac 'SELECT name, setting, unit, source, pending_restart FROM pg_catalog.pg_settings
+  ORDER BY name'
+output: []
+fact: []

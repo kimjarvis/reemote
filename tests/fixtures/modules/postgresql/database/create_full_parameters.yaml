@@ -1,0 +1,23 @@
+args:
+- somedb
+kwargs:
+  owner: someowner
+  template: template0
+  encoding: UTF8
+  lc_collate: C
+  lc_ctype: C
+  tablespace: fast
+  connection_limit: 10
+  allow_connections: false
+facts:
+  postgresql.PostgresqlDatabases psql_database=None, psql_host=None, psql_port=None, psql_user=None: {}
+  postgresql.PostgresqlTablespaces psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - oid: 16385
+    name: fast
+    owner: postgres
+    location: /mnt/fast
+commands:
+- psql -Ac 'CREATE DATABASE "somedb" OWNER "someowner" TEMPLATE "template0" ENCODING
+  '"'"'UTF8'"'"' LC_COLLATE '"'"'C'"'"' LC_CTYPE '"'"'C'"'"' TABLESPACE "fast" CONNECTION
+  LIMIT 10 ALLOW_CONNECTIONS false'
+reason: postgresql database somedb will be created

@@ -1,0 +1,12 @@
+args:
+- app
+kwargs:
+  present: false
+  _sudo: true
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    app: {}
+commands:
+- sudo psql -Ac 'DROP ROLE "app"'
+reason: postgresql role app will be dropped
+elevated: true

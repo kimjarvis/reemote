@@ -1,0 +1,17 @@
+args:
+- testuser
+kwargs:
+  superuser: true
+facts:
+  postgresql.PostgresqlRoles psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    testuser:
+      super: false
+      inherit: false
+      createrole: false
+      createdb: false
+      canlogin: false
+      replication: false
+      connlimit: -1
+commands:
+- psql -Ac 'ALTER ROLE "testuser" SUPERUSER'
+reason: postgresql role testuser will be altered (superuser)

@@ -1,0 +1,13 @@
+args:
+- fast
+kwargs:
+  present: false
+facts:
+  postgresql.PostgresqlTablespaces psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - oid: 16385
+    name: fast
+    owner: postgres
+    location: /mnt/fast
+commands:
+- psql -Ac 'DROP TABLESPACE "fast"'
+reason: postgresql tablespace fast will be dropped

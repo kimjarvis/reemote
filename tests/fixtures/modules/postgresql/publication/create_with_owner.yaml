@@ -1,0 +1,13 @@
+args:
+- pub
+kwargs:
+  tables:
+  - users
+  - orders
+  owner: alice
+facts:
+  postgresql.PostgresqlPublications psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'CREATE PUBLICATION "pub" FOR TABLE "public"."orders", "public"."users"'
+- psql -Ac 'ALTER PUBLICATION "pub" OWNER TO "alice";'
+reason: postgresql publication pub will be created; owner will become alice

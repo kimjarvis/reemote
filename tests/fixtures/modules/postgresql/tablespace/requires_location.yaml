@@ -1,0 +1,7 @@
+args:
+- fast
+facts:
+  postgresql.PostgresqlTablespaces psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+exception:
+  name: ValueError
+  message: postgresql.tablespace requires location when creating

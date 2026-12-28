@@ -1,0 +1,22 @@
+args:
+- somedb
+kwargs:
+  template: template0
+  encoding: latin1
+  lc_collate: C
+  lc_ctype: C
+facts:
+  postgresql.PostgresqlDatabases psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    somedb:
+      owner: postgres
+      tablespace: 1663
+      encoding: UTF8
+      collate: en_US.UTF-8
+      ctype: en_US.UTF-8
+      connlimit: -1
+      allowconn: true
+commands: []
+reason: postgresql database somedb already exists with the same parameters; TEMPLATE
+  cannot be changed on an existing database; ENCODING cannot be changed on an existing
+  database; LC_COLLATE cannot be changed on an existing database; LC_CTYPE cannot
+  be changed on an existing database

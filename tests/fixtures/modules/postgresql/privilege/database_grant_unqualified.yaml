@@ -1,0 +1,11 @@
+kwargs:
+  privileges: CONNECT
+  role: alice
+  object_type: database
+  objects:
+  - mydb
+facts:
+  postgresql.PostgresqlPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'GRANT CONNECT ON DATABASE "mydb" TO "alice"'
+reason: postgresql will grant CONNECT to alice

@@ -1,0 +1,12 @@
+args:
+- uuid-ossp
+kwargs:
+  schema: public
+  version: '1.1'
+facts:
+  postgresql.PostgresqlExtensions psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - name: uuid-ossp
+    version: '1.1'
+    schema: public
+commands: []
+reason: postgresql extension uuid-ossp is already installed

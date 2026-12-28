@@ -1,0 +1,18 @@
+args:
+- users_email_idx
+kwargs:
+  table: public.users
+  columns:
+  - email
+  unique: true
+facts:
+  postgresql.PostgresqlIndexes psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - schema: public
+    name: users_email_idx
+    table: users
+    owner: alice
+    tablespace: null
+    unique: true
+    method: btree
+commands: []
+reason: postgresql index users_email_idx already exists

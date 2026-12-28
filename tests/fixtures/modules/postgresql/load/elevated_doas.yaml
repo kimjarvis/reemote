@@ -1,0 +1,9 @@
+args:
+- /root/restore.sql
+kwargs:
+  _doas: true
+  psql_database: appdb
+commands:
+- doas -n sh -c 'psql -d appdb < /root/restore.sql'
+reason: /root/restore.sql will be loaded into the postgresql database
+elevated: true

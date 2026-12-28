@@ -1,0 +1,9 @@
+args:
+- sub
+kwargs:
+  connection: host=192.168.0.10
+  publications:
+  - pub,a
+exception:
+  name: ValueError
+  message: publication name 'pub,a' may not contain commas or braces

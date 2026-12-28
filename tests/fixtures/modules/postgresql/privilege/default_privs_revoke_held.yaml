@@ -1,0 +1,19 @@
+kwargs:
+  privileges:
+  - SELECT
+  - INSERT
+  role: alice
+  object_type: default_privs
+  present: false
+facts:
+  postgresql.PostgresqlDefaultPrivileges psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - target_role: postgres
+    schema: null
+    object_class: TABLES
+    grantee: alice
+    privilege: SELECT
+    grantable: false
+commands:
+- psql -Ac 'ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" REVOKE SELECT ON TABLES FROM
+  "alice"'
+reason: postgresql will revoke SELECT on default tables from alice

@@ -1,0 +1,12 @@
+args:
+- somedb
+kwargs:
+  psql_user: myuser
+  psql_host: myhost
+  psql_port: 5432
+  psql_database: mydb
+facts:
+  postgresql.PostgresqlDatabases psql_database=mydb, psql_host=myhost, psql_port=5432, psql_user=myuser: {}
+commands:
+- psql -d mydb -U myuser -h myhost -p 5432 -Ac 'CREATE DATABASE "somedb"'
+reason: postgresql database somedb will be created

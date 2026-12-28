@@ -1,0 +1,31 @@
+args:
+- somedb
+kwargs:
+  owner: newowner
+  tablespace: fast
+  connection_limit: 5
+  allow_connections: false
+facts:
+  postgresql.PostgresqlDatabases psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+    somedb:
+      owner: oldowner
+      tablespace: 1663
+      encoding: UTF8
+      collate: en_US.UTF-8
+      ctype: en_US.UTF-8
+      connlimit: -1
+      allowconn: true
+  postgresql.PostgresqlTablespaces psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - oid: 1663
+    name: pg_default
+    owner: postgres
+    location: null
+  - oid: 16385
+    name: fast
+    owner: postgres
+    location: /mnt/fast
+commands:
+- psql -Ac 'ALTER DATABASE "somedb" OWNER TO "newowner"; ALTER DATABASE "somedb" SET
+  TABLESPACE "fast"; ALTER DATABASE "somedb" CONNECTION LIMIT 5; ALTER DATABASE "somedb"
+  WITH ALLOW_CONNECTIONS false;'
+reason: postgresql database somedb will be altered

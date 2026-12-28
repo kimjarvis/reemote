@@ -1,0 +1,10 @@
+command: psql -Ac 'SELECT pg_catalog.pg_get_userbyid(d.defaclrole) AS target_role,
+  n.nspname AS schema, CASE d.defaclobjtype WHEN '"'"'r'"'"' THEN '"'"'TABLES'"'"'
+  WHEN '"'"'S'"'"' THEN '"'"'SEQUENCES'"'"' WHEN '"'"'f'"'"' THEN '"'"'FUNCTIONS'"'"'
+  WHEN '"'"'T'"'"' THEN '"'"'TYPES'"'"' WHEN '"'"'n'"'"' THEN '"'"'SCHEMAS'"'"' END
+  AS object_class, COALESCE(pg_catalog.pg_get_userbyid(acl.grantee), '"'"'PUBLIC'"'"')
+  AS grantee, acl.privilege_type, acl.is_grantable FROM pg_catalog.pg_default_acl
+  d LEFT JOIN pg_catalog.pg_namespace n ON n.oid = d.defaclnamespace, LATERAL pg_catalog.aclexplode(d.defaclacl)
+  acl ORDER BY target_role, n.nspname, object_class, grantee, acl.privilege_type'
+output: []
+fact: []

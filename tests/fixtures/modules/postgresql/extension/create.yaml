@@ -1,0 +1,10 @@
+args:
+- uuid-ossp
+kwargs:
+  schema: public
+  version: '1.1'
+facts:
+  postgresql.PostgresqlExtensions psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'CREATE EXTENSION "uuid-ossp" WITH SCHEMA "public" VERSION '"'"'1.1'"'"''
+reason: postgresql extension uuid-ossp will be created

@@ -1,0 +1,10 @@
+args:
+- alice
+- readonly
+kwargs:
+  admin_option: true
+facts:
+  postgresql.PostgresqlRoleMemberships psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands:
+- psql -Ac 'GRANT "readonly" TO "alice" WITH ADMIN OPTION'
+reason: postgresql role alice will be granted readonly

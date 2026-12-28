@@ -1,0 +1,21 @@
+args:
+- users_email_idx
+kwargs:
+  table: users
+  columns:
+  - email
+  unique: true
+  tablespace: fast
+facts:
+  postgresql.PostgresqlIndexes psql_database=None, psql_host=None, psql_port=None, psql_user=None:
+  - schema: public
+    name: users_email_idx
+    table: users
+    owner: alice
+    tablespace: null
+    unique: true
+    method: btree
+exception:
+  name: OperationError
+  message: postgresql index users_email_idx exists with a different definition (tablespace
+    differ); drop it first to rebuild

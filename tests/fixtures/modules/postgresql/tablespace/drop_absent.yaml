@@ -1,0 +1,8 @@
+args:
+- fast
+kwargs:
+  present: false
+facts:
+  postgresql.PostgresqlTablespaces psql_database=None, psql_host=None, psql_port=None, psql_user=None: []
+commands: []
+reason: postgresql tablespace fast does not exist

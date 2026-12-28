@@ -1,0 +1,7 @@
+args:
+- SELECT current_database()
+kwargs:
+  psql_database: appdb
+commands:
+- psql -d appdb -Ac 'SELECT current_database()'
+reason: postgresql SQL will be executed
