@@ -15,7 +15,7 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt
 
-podman_wave = importlib.import_module("reemote.waves.podman.provision")
+podman_wave = importlib.import_module("reemote.provision.podman.provision")
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "podman" / "provision.py"

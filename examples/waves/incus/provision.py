@@ -7,7 +7,7 @@ This is the wave-based drop-in replacement for
 ``examples/modules/incus/provision_incus.py``. It accepts the same
 ``--inventory``, ``--present`` and ``--reboot-if-needed`` parameters and prints
 the same user-facing messages, but resolves the wave's role variables and
-delegates the per-host work to :func:`reemote.waves.incus.provision` through
+delegates the per-host work to :func:`reemote.provision.incus.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/incus/provision.py --inventory inventory.json --present True

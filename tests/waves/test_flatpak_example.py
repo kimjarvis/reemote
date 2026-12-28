@@ -18,7 +18,7 @@ from reemote.stages import ActionRequest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "flatpak" / "provision.py"
 
-wave_module = importlib.import_module("reemote.waves.flatpak.provision")
+wave_module = importlib.import_module("reemote.provision.flatpak.provision")
 REMOTE_ADD_COMMAND = wave_module.REMOTE_ADD_COMMAND
 REMOTE_DELETE_COMMAND = wave_module.REMOTE_DELETE_COMMAND
 

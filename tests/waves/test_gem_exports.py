@@ -23,7 +23,7 @@ def test_gem_wave_all_exports_vars_and_provision():
 
 
 def test_gem_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.gem.provision")
+    module = importlib.import_module("reemote.provision.gem.provision")
     assert module.provision is provision.gem.provision
     assert module.GemProvisionVars is provision.gem.GemProvisionVars
 
@@ -36,8 +36,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

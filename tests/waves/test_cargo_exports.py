@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Export invariants for the ``reemote.waves`` package."""
+"""Export invariants for the ``reemote.provision`` package."""
 
 import ast
 import importlib
@@ -75,7 +75,7 @@ def test_cargo_wave_all_exports_vars_and_provision():
 
 
 def test_cargo_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.cargo.provision")
+    module = importlib.import_module("reemote.provision.cargo.provision")
     assert module.provision is provision.cargo.provision
     assert module.CargoProvisionVars is provision.cargo.CargoProvisionVars
 
@@ -88,8 +88,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

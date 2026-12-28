@@ -18,7 +18,7 @@ from reemote.stages import ActionRequest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "npm" / "provision.py"
 
-wave_module = importlib.import_module("reemote.waves.npm.provision")
+wave_module = importlib.import_module("reemote.provision.npm.provision")
 NPM_PROBE_COMMAND = wave_module.NPM_PROBE_COMMAND
 
 

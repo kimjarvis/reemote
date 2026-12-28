@@ -75,7 +75,7 @@ def test_files_wave_all_exports_vars_and_provision():
 
 
 def test_files_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.files.provision")
+    module = importlib.import_module("reemote.provision.files.provision")
     assert module.provision is provision.files.provision
     assert module.FilesProvisionVars is provision.files.FilesProvisionVars
 
@@ -88,8 +88,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

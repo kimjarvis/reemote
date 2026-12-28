@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apk, apt, dnf, files
-from reemote.stages import ActionRequest
 from reemote.provision.pnpm import PnpmProvisionVars
 from reemote.provision.pnpm import provision as provision_wave
+from reemote.stages import ActionRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.pnpm.provision")
+provision_module = importlib.import_module("reemote.provision.pnpm.provision")
 
 PROVISION_ROLE = "pnpm.provision"
 PNPM_INSTALL_URL = provision_module.PNPM_INSTALL_URL

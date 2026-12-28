@@ -13,12 +13,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import WaitForConnection
 from reemote.hosts import Host, HostConnectionError
 from reemote.modules import apk, apt, dnf, openrc, server, systemd
-from reemote.stages import ActionRequest, FactRequest
 from reemote.provision.incus import IncusProvisionVars
 from reemote.provision.incus import provision as provision_wave
+from reemote.stages import ActionRequest, FactRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.incus.provision")
+provision_module = importlib.import_module("reemote.provision.incus.provision")
 
 PROVISION_ROLE = "incus.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

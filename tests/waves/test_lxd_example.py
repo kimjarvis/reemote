@@ -31,7 +31,7 @@ def load_example():
 
 
 def wave_module():
-    return importlib.import_module("reemote.waves.lxd.provision")
+    return importlib.import_module("reemote.provision.lxd.provision")
 
 
 def write_inventory(tmp_path: pathlib.Path, entries: list[dict]) -> pathlib.Path:

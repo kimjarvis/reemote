@@ -15,7 +15,7 @@ from reemote.provision.wireguard import WireguardProvisionVars
 from reemote.provision.wireguard import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.wireguard.provision")
+provision_module = importlib.import_module("reemote.provision.wireguard.provision")
 
 PROVISION_ROLE = "wireguard.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

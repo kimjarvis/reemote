@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, dnf, server
-from reemote.stages import ActionRequest
 from reemote.provision.quadlet import QuadletProvisionVars
 from reemote.provision.quadlet import provision as provision_wave
+from reemote.stages import ActionRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.quadlet.provision")
+provision_module = importlib.import_module("reemote.provision.quadlet.provision")
 
 PROVISION_ROLE = "quadlet.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

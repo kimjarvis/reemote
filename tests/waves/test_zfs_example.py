@@ -20,7 +20,7 @@ from reemote.stages import ActionRequest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "zfs" / "provision.py"
 
-wave_module = importlib.import_module("reemote.waves.zfs.provision")
+wave_module = importlib.import_module("reemote.provision.zfs.provision")
 REDHAT_REPO_COMMAND = wave_module.REDHAT_REPO_COMMAND
 POOL_TEARDOWN_COMMAND = wave_module.POOL_TEARDOWN_COMMAND
 

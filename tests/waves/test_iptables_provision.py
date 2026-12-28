@@ -15,7 +15,7 @@ from reemote.provision.iptables import IptablesProvisionVars
 from reemote.provision.iptables import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.iptables.provision")
+provision_module = importlib.import_module("reemote.provision.iptables.provision")
 
 PROVISION_ROLE = "iptables.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

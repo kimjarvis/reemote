@@ -25,7 +25,7 @@ def test_fluent_bit_wave_all_exports_vars_and_provision():
 
 
 def test_fluent_bit_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.fluent_bit.provision")
+    module = importlib.import_module("reemote.provision.fluent_bit.provision")
     assert module.provision is provision.fluent_bit.provision
     assert module.FluentBitProvisionVars is provision.fluent_bit.FluentBitProvisionVars
 
@@ -38,8 +38,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

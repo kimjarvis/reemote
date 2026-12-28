@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apk, apt, step_ca
-from reemote.stages import ActionRequest
 from reemote.provision.step_ca import StepCaProvisionVars
 from reemote.provision.step_ca import provision as provision_wave
+from reemote.stages import ActionRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.step_ca.provision")
+provision_module = importlib.import_module("reemote.provision.step_ca.provision")
 
 PROVISION_ROLE = "step_ca.provision"
 VERSION = provision_module.VERSION

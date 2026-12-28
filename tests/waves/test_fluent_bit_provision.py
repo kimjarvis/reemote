@@ -11,12 +11,12 @@ from pydantic import ValidationError
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
 from reemote.modules import apt, dnf, fluent_bit, server
-from reemote.stages import FactRequest
 from reemote.provision.fluent_bit import FluentBitProvisionVars
 from reemote.provision.fluent_bit import provision as provision_wave
+from reemote.stages import FactRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.fluent_bit.provision")
+provision_module = importlib.import_module("reemote.provision.fluent_bit.provision")
 apt_module = importlib.import_module("reemote.modules.apt.apt")
 
 PROVISION_ROLE = "fluent_bit.provision"

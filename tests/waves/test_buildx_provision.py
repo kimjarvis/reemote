@@ -11,12 +11,12 @@ from pydantic import ValidationError
 from reemote import resolve_vars, run_waves
 from reemote.hosts import CommandError, Host
 from reemote.modules import apk, apt, dnf, files, openrc, systemd
-from reemote.stages import ActionRequest
 from reemote.provision.buildx import BuildxProvisionVars
 from reemote.provision.buildx import provision as provision_wave
+from reemote.stages import ActionRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.buildx.provision")
+provision_module = importlib.import_module("reemote.provision.buildx.provision")
 
 PROVISION_ROLE = "buildx.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

@@ -18,7 +18,7 @@ from reemote.stages import ActionRequest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "pnpm" / "provision.py"
 
-wave_module = importlib.import_module("reemote.waves.pnpm.provision")
+wave_module = importlib.import_module("reemote.provision.pnpm.provision")
 PNPM_DATA_CLEANUP_COMMAND = wave_module.PNPM_DATA_CLEANUP_COMMAND
 
 

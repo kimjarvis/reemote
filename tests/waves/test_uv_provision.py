@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import files
-from reemote.stages import ActionRequest
 from reemote.provision.uv import UvProvisionVars
 from reemote.provision.uv import provision as provision_wave
+from reemote.stages import ActionRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.uv.provision")
+provision_module = importlib.import_module("reemote.provision.uv.provision")
 
 PROVISION_ROLE = "uv.provision"
 UV_INSTALL_URL = provision_module.UV_INSTALL_URL

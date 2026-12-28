@@ -7,7 +7,7 @@ This is the wave-based drop-in replacement for
 ``examples/modules/systemd_networkd/provision_systemd_networkd.py``. It accepts
 the same ``--inventory`` and ``--present`` parameters and prints the same
 user-facing messages, but resolves the wave's ``present`` role variable and
-delegates the per-host work to :func:`reemote.waves.systemd_networkd.provision`
+delegates the per-host work to :func:`reemote.provision.systemd_networkd.provision`
 through :func:`reemote.run_waves`::
 
     uv run python examples/waves/systemd_networkd/provision.py --inventory inventory.json --present True

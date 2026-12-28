@@ -15,7 +15,7 @@ from reemote.provision.crowdsec import CrowdSecProvisionVars
 from reemote.provision.crowdsec import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.crowdsec.provision")
+provision_module = importlib.import_module("reemote.provision.crowdsec.provision")
 apt_module = importlib.import_module("reemote.modules.apt.apt")
 
 PROVISION_ROLE = "crowdsec.provision"

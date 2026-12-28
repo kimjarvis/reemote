@@ -15,7 +15,7 @@ from reemote.provision.crontab import CrontabProvisionVars
 from reemote.provision.crontab import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.crontab.provision")
+provision_module = importlib.import_module("reemote.provision.crontab.provision")
 
 PROVISION_ROLE = "crontab.provision"
 UBUNTU_CRON_PACKAGES = provision_module.UBUNTU_CRON_PACKAGES

@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import server
-from reemote.stages import ActionRequest, FactRequest
 from reemote.provision.cargo import CargoProvisionVars
 from reemote.provision.cargo import provision as provision_wave
+from reemote.stages import ActionRequest, FactRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.cargo.provision")
+provision_module = importlib.import_module("reemote.provision.cargo.provision")
 
 PROVISION_ROLE = "cargo.provision"
 SELF_UPDATE_COMMAND = provision_module.SELF_UPDATE_COMMAND

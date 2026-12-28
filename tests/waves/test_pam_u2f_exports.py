@@ -14,7 +14,7 @@ from reemote import provision
 
 def test_waves_all_includes_the_pam_u2f_namespace():
     assert "pam_u2f" in provision.__all__
-    assert provision.pam_u2f.__name__ == "reemote.waves.pam_u2f"
+    assert provision.pam_u2f.__name__ == "reemote.provision.pam_u2f"
 
 
 def test_pam_u2f_wave_all_exports_vars_and_provision():
@@ -24,7 +24,7 @@ def test_pam_u2f_wave_all_exports_vars_and_provision():
 
 
 def test_pam_u2f_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.pam_u2f.provision")
+    module = importlib.import_module("reemote.provision.pam_u2f.provision")
     assert module.provision is provision.pam_u2f.provision
     assert module.PamU2fProvisionVars is provision.pam_u2f.PamU2fProvisionVars
 
@@ -37,8 +37,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

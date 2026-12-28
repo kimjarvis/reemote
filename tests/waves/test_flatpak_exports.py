@@ -25,7 +25,7 @@ def test_flatpak_wave_all_exports_vars_and_provision():
 
 
 def test_flatpak_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.flatpak.provision")
+    module = importlib.import_module("reemote.provision.flatpak.provision")
     assert module.provision is provision.flatpak.provision
     assert module.FlatpakProvisionVars is provision.flatpak.FlatpakProvisionVars
 
@@ -38,8 +38,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

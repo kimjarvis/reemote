@@ -24,7 +24,7 @@ def test_nftables_wave_all_exports_vars_and_provision():
 
 
 def test_nftables_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.nftables.provision")
+    module = importlib.import_module("reemote.provision.nftables.provision")
     assert module.provision is provision.nftables.provision
     assert (
             module.NftablesProvisionVars is provision.nftables.NftablesProvisionVars
@@ -39,8 +39,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

@@ -10,7 +10,7 @@ baseline ``procps``/``procps-ng`` package and Alpine's BusyBox carries its own
 ``sysctl`` applet. Both directions are explicit no-ops that contact no host.
 It accepts ``--inventory`` and ``--present``, resolves the wave's ``present``
 role variable and delegates the per-host work to
-:func:`reemote.waves.sysctl.provision` through :func:`reemote.run_waves`::
+:func:`reemote.provision.sysctl.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/sysctl/provision.py --inventory inventory.json --present True
 

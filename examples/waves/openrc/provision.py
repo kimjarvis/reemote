@@ -7,7 +7,7 @@ This is the wave-based drop-in replacement for
 ``examples/modules/openrc/provision_openrc.py``. It accepts the same
 ``--inventory`` and ``--present`` parameters and prints the same user-facing
 messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.waves.openrc.provision` through
+per-host work to :func:`reemote.provision.openrc.provision` through
 :func:`reemote.run_waves`. Both directions are explicit no-ops because OpenRC
 ships with Alpine, so no host is contacted and nothing is changed::
 

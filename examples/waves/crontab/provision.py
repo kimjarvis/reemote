@@ -5,7 +5,7 @@
 
 The script accepts ``--inventory`` and ``--present`` parameters, resolves the
 wave's ``present`` role variable and delegates the per-host work to
-:func:`reemote.waves.crontab.provision` through :func:`reemote.run_waves`::
+:func:`reemote.provision.crontab.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/crontab/provision.py --inventory inventory.json --present True
 

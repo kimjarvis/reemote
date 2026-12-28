@@ -19,7 +19,7 @@ from reemote.stages import FactRequest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "selinux" / "provision.py"
 
-wave_module = importlib.import_module("reemote.waves.selinux.provision")
+wave_module = importlib.import_module("reemote.provision.selinux.provision")
 MARKER_PATH = wave_module.MARKER_PATH
 SELINUX_PACKAGES = wave_module.SELINUX_PACKAGES
 

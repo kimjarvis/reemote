@@ -51,7 +51,7 @@ def host_entry(family: str = "Ubuntu") -> dict:
 
 def test_example_constants_match_the_wave():
     module = load_example()
-    wave = importlib.import_module("reemote.waves.lxc.provision")
+    wave = importlib.import_module("reemote.provision.lxc.provision")
     assert module.SUPPORTED_FAMILIES == wave.SUPPORTED_FAMILIES
     assert module.BRIDGE_NAME == wave.BRIDGE_NAME
     assert module.FIXTURE_CONTAINER == wave.FIXTURE_CONTAINER

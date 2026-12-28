@@ -19,7 +19,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "incus" / "provision.py"
 
 provision_module = __import__(
-    "reemote.waves.incus.provision", fromlist=["INCUS_PROVISION_ROLE"]
+    "reemote.provision.incus.provision", fromlist=["INCUS_PROVISION_ROLE"]
 )
 
 

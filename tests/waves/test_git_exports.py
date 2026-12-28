@@ -23,7 +23,7 @@ def test_git_wave_all_exports_vars_and_provision():
 
 
 def test_git_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.git.provision")
+    module = importlib.import_module("reemote.provision.git.provision")
     assert module.provision is provision.git.provision
     assert module.GitProvisionVars is provision.git.GitProvisionVars
 
@@ -36,8 +36,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

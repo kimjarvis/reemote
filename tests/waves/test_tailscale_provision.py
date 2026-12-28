@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apk, apt, dnf, files, openrc, systemd
-from reemote.stages import ActionRequest
 from reemote.provision.tailscale import TailscaleProvisionVars
 from reemote.provision.tailscale import provision as provision_wave
+from reemote.stages import ActionRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.tailscale.provision")
+provision_module = importlib.import_module("reemote.provision.tailscale.provision")
 
 PROVISION_ROLE = "tailscale.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

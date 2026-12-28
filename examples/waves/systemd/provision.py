@@ -7,7 +7,7 @@ This is the wave-based drop-in replacement for
 ``examples/modules/systemd/provision_systemd.py``. It accepts the same
 ``--inventory`` and ``--present`` parameters and prints the same user-facing
 messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.waves.systemd.provision` through
+per-host work to :func:`reemote.provision.systemd.provision` through
 :func:`reemote.run_waves`. Both directions are explicit no-ops because Ubuntu
 and RedHat ship systemd as their baseline init system, so no host is contacted
 and nothing is changed::

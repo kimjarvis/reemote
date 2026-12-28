@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import dnf, files, systemd
-from reemote.stages import ActionRequest, FactRequest
 from reemote.provision.snap import SnapProvisionVars
 from reemote.provision.snap import provision as provision_wave
+from reemote.stages import ActionRequest, FactRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.snap.provision")
+provision_module = importlib.import_module("reemote.provision.snap.provision")
 
 PROVISION_ROLE = "snap.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

@@ -15,7 +15,7 @@ from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, server
 
-quadlet_wave = importlib.import_module("reemote.waves.quadlet.provision")
+quadlet_wave = importlib.import_module("reemote.provision.quadlet.provision")
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "quadlet" / "provision.py"

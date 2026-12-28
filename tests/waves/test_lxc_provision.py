@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, dnf, lxc, server, systemd
-from reemote.stages import ActionRequest, FactRequest
 from reemote.provision.lxc import LxcProvisionVars
 from reemote.provision.lxc import provision as provision_wave
+from reemote.stages import ActionRequest, FactRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.lxc.provision")
+provision_module = importlib.import_module("reemote.provision.lxc.provision")
 
 PROVISION_ROLE = "lxc.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

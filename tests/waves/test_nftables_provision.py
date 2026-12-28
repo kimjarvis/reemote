@@ -11,12 +11,12 @@ from pydantic import ValidationError
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
 from reemote.modules import apk, apt, dnf, files
-from reemote.stages import FactRequest
 from reemote.provision.nftables import NftablesProvisionVars
 from reemote.provision.nftables import provision as provision_wave
+from reemote.stages import FactRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.nftables.provision")
+provision_module = importlib.import_module("reemote.provision.nftables.provision")
 
 PROVISION_ROLE = "nftables.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

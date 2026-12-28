@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, dnf
-from reemote.stages import ActionRequest
 from reemote.provision.npm import NpmProvisionVars
 from reemote.provision.npm import provision as provision_wave
+from reemote.stages import ActionRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.npm.provision")
+provision_module = importlib.import_module("reemote.provision.npm.provision")
 
 PROVISION_ROLE = "npm.provision"
 NPM_PROBE_COMMAND = provision_module.NPM_PROBE_COMMAND

@@ -20,7 +20,7 @@ from reemote.stages import ActionRequest, FactRequest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "snap" / "provision.py"
 
-wave_module = importlib.import_module("reemote.waves.snap.provision")
+wave_module = importlib.import_module("reemote.provision.snap.provision")
 EPEL_PACKAGES = wave_module.EPEL_PACKAGES
 SNAPD_PACKAGES = wave_module.SNAPD_PACKAGES
 EPEL_STATE_PATH = wave_module.EPEL_STATE_PATH

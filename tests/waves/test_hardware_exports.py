@@ -25,7 +25,7 @@ def test_hardware_wave_all_exports_vars_and_provision():
 
 
 def test_hardware_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.hardware.provision")
+    module = importlib.import_module("reemote.provision.hardware.provision")
     assert module.provision is provision.hardware.provision
     assert module.HardwareProvisionVars is provision.hardware.HardwareProvisionVars
 
@@ -38,8 +38,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

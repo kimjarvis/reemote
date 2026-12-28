@@ -18,7 +18,7 @@ from reemote.stages import ActionRequest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "docker_compose_v2" / "provision.py"
 
-wave_module = importlib.import_module("reemote.waves.docker_compose_v2.provision")
+wave_module = importlib.import_module("reemote.provision.docker_compose_v2.provision")
 PROJECT_DOWN_COMMAND = wave_module.PROJECT_DOWN_COMMAND
 PROJECT_STATE_RECORD_COMMAND = wave_module.PROJECT_STATE_RECORD_COMMAND
 ALPINE_DAEMON_BACKUP_COMMAND = wave_module.ALPINE_DAEMON_BACKUP_COMMAND

@@ -12,12 +12,12 @@ from reemote import resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import CommandError, Host
 from reemote.modules import apk, apt, dnf, files, openrc, systemd
-from reemote.stages import ActionRequest
 from reemote.provision.docker_compose_v2 import DockerComposeV2ProvisionVars
 from reemote.provision.docker_compose_v2 import provision as provision_wave
+from reemote.stages import ActionRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.docker_compose_v2.provision")
+provision_module = importlib.import_module("reemote.provision.docker_compose_v2.provision")
 
 PROVISION_ROLE = "docker_compose_v2.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

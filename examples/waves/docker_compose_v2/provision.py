@@ -8,7 +8,7 @@ This is the wave-based drop-in replacement for
 accepts the same ``--inventory`` and ``--present`` parameters and prints the
 same user-facing messages, but resolves the wave's ``present`` role variable and
 delegates the per-host work to
-:func:`reemote.waves.docker_compose_v2.provision` through
+:func:`reemote.provision.docker_compose_v2.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/docker_compose_v2/provision.py --inventory inventory.json --present True

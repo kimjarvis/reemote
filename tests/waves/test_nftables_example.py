@@ -19,7 +19,7 @@ from reemote.stages import FactRequest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "nftables" / "provision.py"
 
-wave_module = importlib.import_module("reemote.waves.nftables.provision")
+wave_module = importlib.import_module("reemote.provision.nftables.provision")
 MARKER_PATH = wave_module.MARKER_PATH
 NFTABLES_PACKAGES = wave_module.NFTABLES_PACKAGES
 

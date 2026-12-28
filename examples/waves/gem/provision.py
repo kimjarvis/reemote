@@ -7,7 +7,7 @@ This is the wave-based drop-in replacement for
 ``examples/modules/gem/provision_gem.py``. It accepts the same ``--inventory``
 and ``--present`` parameters and prints the same user-facing messages, but
 resolves the wave's ``present`` role variable and delegates the per-host work
-to :func:`reemote.waves.gem.provision` through :func:`reemote.run_waves`::
+to :func:`reemote.provision.gem.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/gem/provision.py --inventory inventory.json --present True
 

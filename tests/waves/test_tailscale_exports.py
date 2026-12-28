@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Export invariants for the ``reemote.waves.tailscale`` namespace."""
+"""Export invariants for the ``reemote.provision.tailscale`` namespace."""
 
 import ast
 import importlib
@@ -27,7 +27,7 @@ def test_tailscale_wave_all_exports_vars_and_provision():
 
 
 def test_tailscale_wave_names_are_reachable_from_their_module():
-    module = importlib.import_module("reemote.waves.tailscale.provision")
+    module = importlib.import_module("reemote.provision.tailscale.provision")
     assert module.provision is provision.tailscale.provision
     assert module.TailscaleProvisionVars is provision.tailscale.TailscaleProvisionVars
 
@@ -40,8 +40,8 @@ def test_waves_are_not_imported_into_reemote():
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 assert not (
-                    alias.name == "reemote.waves"
-                    or alias.name.startswith("reemote.waves.")
+                    alias.name == "reemote.provision"
+                    or alias.name.startswith("reemote.provision.")
                 )
 
 

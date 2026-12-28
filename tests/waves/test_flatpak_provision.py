@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, dnf
-from reemote.stages import ActionRequest
 from reemote.provision.flatpak import FlatpakProvisionVars
 from reemote.provision.flatpak import provision as provision_wave
+from reemote.stages import ActionRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.flatpak.provision")
+provision_module = importlib.import_module("reemote.provision.flatpak.provision")
 
 PROVISION_ROLE = "flatpak.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

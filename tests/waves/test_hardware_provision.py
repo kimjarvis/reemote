@@ -14,7 +14,7 @@ from reemote.provision.hardware import HardwareProvisionVars
 from reemote.provision.hardware import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.hardware.provision")
+provision_module = importlib.import_module("reemote.provision.hardware.provision")
 
 PROVISION_ROLE = "hardware.provision"
 

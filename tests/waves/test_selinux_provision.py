@@ -11,12 +11,12 @@ from pydantic import ValidationError
 from reemote import resolve_vars, run_waves
 from reemote.hosts import Host
 from reemote.modules import dnf, files
-from reemote.stages import FactRequest
 from reemote.provision.selinux import SelinuxProvisionVars
 from reemote.provision.selinux import provision as provision_wave
+from reemote.stages import FactRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.selinux.provision")
+provision_module = importlib.import_module("reemote.provision.selinux.provision")
 
 PROVISION_ROLE = "selinux.provision"
 SUPPORTED_FAMILIES = provision_module.SUPPORTED_FAMILIES

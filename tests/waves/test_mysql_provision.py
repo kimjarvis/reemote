@@ -12,12 +12,12 @@ from reemote import CommandError, resolve_vars, run_waves
 from reemote.actions import Shell
 from reemote.hosts import Host
 from reemote.modules import apt, dnf, files, mysql, server, systemd
-from reemote.stages import ActionRequest, FactRequest
 from reemote.provision.mysql import MysqlProvisionVars
 from reemote.provision.mysql import provision as provision_wave
+from reemote.stages import ActionRequest, FactRequest
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.mysql.provision")
+provision_module = importlib.import_module("reemote.provision.mysql.provision")
 
 PROVISION_ROLE = "mysql.provision"
 UBUNTU_MYSQL_PACKAGES = provision_module.UBUNTU_MYSQL_PACKAGES

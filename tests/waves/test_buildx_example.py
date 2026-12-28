@@ -18,7 +18,7 @@ from reemote.stages import ActionRequest
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXAMPLE_PATH = REPO_ROOT / "examples" / "waves" / "buildx" / "provision.py"
 
-wave_module = importlib.import_module("reemote.waves.buildx.provision")
+wave_module = importlib.import_module("reemote.provision.buildx.provision")
 ALPINE_DAEMON_BACKUP_COMMAND = wave_module.ALPINE_DAEMON_BACKUP_COMMAND
 SOCKET_QUIESCE_COMMAND = wave_module.SOCKET_QUIESCE_COMMAND
 STORAGE_STATE_RECORD_COMMAND = wave_module.STORAGE_STATE_RECORD_COMMAND

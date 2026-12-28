@@ -14,7 +14,7 @@ from reemote.provision.netplan import NetplanProvisionVars
 from reemote.provision.netplan import provision as provision_wave
 from tests.simulated_host import SimulatedHost
 
-provision_module = importlib.import_module("reemote.waves.netplan.provision")
+provision_module = importlib.import_module("reemote.provision.netplan.provision")
 
 PROVISION_ROLE = "netplan.provision"
 

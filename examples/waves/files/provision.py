@@ -3,7 +3,7 @@
 
 """Provision or deprovision curl for the files examples through the ``files.provision`` wave.
 
-This CLI drives the library wave :func:`reemote.waves.files.provision`. It
+This CLI drives the library wave :func:`reemote.provision.files.provision`. It
 accepts ``--inventory`` and ``--present`` parameters, prints user-facing
 progress messages as it goes, resolves the wave's ``present`` role variable
 and runs the per-host work through :func:`reemote.run_waves`::

@@ -7,7 +7,7 @@ This is the wave-based drop-in replacement for
 ``examples/modules/pam_u2f/provision_pam_u2f.py``. It accepts the same
 ``--inventory`` and ``--present`` parameters and prints the same user-facing
 messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.waves.pam_u2f.provision` through
+per-host work to :func:`reemote.provision.pam_u2f.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/pam_u2f/provision.py --inventory inventory.json --present True
