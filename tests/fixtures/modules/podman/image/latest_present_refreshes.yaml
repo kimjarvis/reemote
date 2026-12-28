@@ -1,0 +1,12 @@
+kwargs:
+  image: nginx:latest
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False:
+  - Id: sha256:1111222233334444
+    Names:
+    - docker.io/library/nginx:latest
+    RepoTags: []
+    RepoDigests: []
+commands:
+- podman image pull nginx:latest
+reason: image nginx:latest will be pulled

@@ -1,0 +1,12 @@
+kwargs:
+  image: abc123
+  present: false
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False:
+  - Id: abc123def4567890
+    Names: []
+    RepoTags: []
+    RepoDigests: []
+commands:
+- podman image rm abc123
+reason: image abc123 present, will remove

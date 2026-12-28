@@ -1,0 +1,4 @@
+arg: abc123
+command: podman container inspect abc123
+output: '[1]'
+fact: null

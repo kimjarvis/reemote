@@ -1,0 +1,7 @@
+kwargs:
+  volume: data
+  present: false
+facts:
+  podman.PodmanVolumes doas=False, su=False, sudo=False: []
+commands: []
+reason: volume data already absent

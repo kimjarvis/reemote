@@ -1,0 +1,11 @@
+kwargs:
+  image: registry.local:5000/app:1
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False:
+  - Id: sha256:1111222233334444
+    Names:
+    - registry.local:5000/app:1
+    RepoTags: []
+    RepoDigests: []
+commands: []
+reason: image registry.local:5000/app:1 already present

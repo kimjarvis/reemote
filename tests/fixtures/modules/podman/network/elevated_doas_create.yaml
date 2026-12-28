@@ -1,0 +1,9 @@
+kwargs:
+  network: app
+  _doas: true
+elevated: true
+facts:
+  podman.PodmanNetworks doas=True, su=False, sudo=False: []
+commands:
+- doas -n podman network create app
+reason: network app absent, will create

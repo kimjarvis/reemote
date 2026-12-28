@@ -1,0 +1,3 @@
+command: podman network ls --format=json
+output: 'null'
+fact: []

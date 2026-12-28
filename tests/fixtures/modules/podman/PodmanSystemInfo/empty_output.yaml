@@ -1,0 +1,3 @@
+command: podman system info --format=json
+output: ''
+fact: {}

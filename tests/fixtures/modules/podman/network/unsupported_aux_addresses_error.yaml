@@ -1,0 +1,9 @@
+kwargs:
+  network: app
+  aux_addresses:
+  - - host
+    - 10.0.0.2
+facts: {}
+exception:
+  name: OperationError
+  message: podman.network does not support --scope, --ingress, --attachable or --aux-address

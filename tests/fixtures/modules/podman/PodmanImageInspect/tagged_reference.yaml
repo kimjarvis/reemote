@@ -1,0 +1,48 @@
+arg: nginx:alpine
+command: podman image inspect nginx:alpine
+output: |-
+  [
+    {
+      "Id": "sha256:abc123def456",
+      "Digest": "sha256:feedface",
+      "RepoTags": [
+        "docker.io/library/nginx:alpine"
+      ],
+      "RepoDigests": [
+        "docker.io/library/nginx@sha256:feedface"
+      ],
+      "Size": 123456,
+      "Config": {
+        "Env": [
+          "PATH=/usr/local/sbin:/usr/local/bin"
+        ],
+        "Labels": {
+          "maintainer": "example"
+        },
+        "ExposedPorts": {
+          "80/tcp": {}
+        }
+      },
+      "Architecture": "amd64",
+      "Os": "linux",
+      "UnknownField": null
+    }
+  ]
+fact:
+  Id: sha256:abc123def456
+  Digest: sha256:feedface
+  RepoTags:
+  - docker.io/library/nginx:alpine
+  RepoDigests:
+  - docker.io/library/nginx@sha256:feedface
+  Size: 123456
+  Config:
+    Env:
+    - PATH=/usr/local/sbin:/usr/local/bin
+    Labels:
+      maintainer: example
+    ExposedPorts:
+      80/tcp: {}
+  Architecture: amd64
+  Os: linux
+  UnknownField: null

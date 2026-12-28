@@ -1,0 +1,9 @@
+kwargs:
+  network: app
+  present: false
+facts:
+  podman.PodmanNetworks doas=False, su=False, sudo=False:
+  - name: app
+commands:
+- podman network rm app
+reason: network app present, will remove

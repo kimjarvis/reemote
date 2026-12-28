@@ -1,0 +1,3 @@
+command: podman ps --format=json --all
+output: ''
+fact: []

@@ -1,0 +1,12 @@
+kwargs:
+  image: nginx:alpine@sha256:bbb
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False:
+  - Id: sha256:1111222233334444
+    Names: []
+    RepoTags: []
+    RepoDigests:
+    - docker.io/library/nginx@sha256:aaa
+commands:
+- podman image pull nginx:alpine@sha256:bbb
+reason: image nginx:alpine@sha256:bbb will be pulled

@@ -1,0 +1,6 @@
+kwargs:
+  volumes: true
+facts: {}
+commands:
+- podman system prune --volumes -f
+reason: prune unused Podman resources

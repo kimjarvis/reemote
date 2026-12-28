@@ -1,0 +1,14 @@
+kwargs:
+  container: app
+  start: false
+  _doas: true
+elevated: true
+facts:
+  podman.PodmanPs doas=True, su=False, sudo=False:
+  - Id: abc123def456
+    Names:
+    - app
+    State: running
+commands:
+- doas -n podman container stop app
+reason: container app running, will stop

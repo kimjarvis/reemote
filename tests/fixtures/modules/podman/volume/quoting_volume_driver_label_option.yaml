@@ -1,0 +1,12 @@
+kwargs:
+  volume: my data
+  driver: local driver
+  labels:
+  - note=it's ok
+  options:
+  - o=two words
+facts:
+  podman.PodmanVolumes doas=False, su=False, sudo=False: []
+commands:
+- podman volume create 'my data' -d 'local driver' --label 'note=it'"'"'s ok' --opt 'o=two words'
+reason: volume my data absent, will create

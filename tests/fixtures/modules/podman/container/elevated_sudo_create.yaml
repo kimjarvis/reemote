@@ -1,0 +1,11 @@
+kwargs:
+  container: app
+  image: nginx:alpine
+  _sudo: true
+elevated: true
+facts:
+  podman.PodmanPs doas=False, su=False, sudo=True: []
+commands:
+- sudo podman container create --name app nginx:alpine
+- sudo podman container start app
+reason: container app absent, will create

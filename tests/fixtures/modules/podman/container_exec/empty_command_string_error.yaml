@@ -1,0 +1,7 @@
+kwargs:
+  container: app
+  command: ''
+facts: {}
+exception:
+  name: OperationError
+  message: podman.container_exec requires a command

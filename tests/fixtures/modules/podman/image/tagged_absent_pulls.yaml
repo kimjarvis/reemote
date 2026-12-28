@@ -1,0 +1,7 @@
+kwargs:
+  image: nginx:alpine
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False: []
+commands:
+- podman image pull nginx:alpine
+reason: image nginx:alpine will be pulled

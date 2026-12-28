@@ -1,0 +1,10 @@
+arg: abc123def456
+command: podman container inspect abc123def456
+output: |-
+  [
+    {
+      "Id": "abc123def456"
+    }
+  ]
+fact:
+  Id: abc123def456

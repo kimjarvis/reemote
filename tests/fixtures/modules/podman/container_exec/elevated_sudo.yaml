@@ -1,0 +1,9 @@
+kwargs:
+  container: app
+  command: 'true'
+  _sudo: true
+elevated: true
+facts: {}
+commands:
+- sudo podman exec app sh -c true
+reason: execute command in container app

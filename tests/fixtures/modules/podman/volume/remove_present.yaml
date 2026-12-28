@@ -1,0 +1,9 @@
+kwargs:
+  volume: data
+  present: false
+facts:
+  podman.PodmanVolumes doas=False, su=False, sudo=False:
+  - Name: data
+commands:
+- podman volume rm data
+reason: volume data present, will remove

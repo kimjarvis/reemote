@@ -1,0 +1,18 @@
+kwargs:
+  network: app
+  driver: bridge
+  gateway: 10.0.0.1
+  ip_range: 10.0.0.128/25
+  ipam_driver: host-local
+  subnet: 10.0.0.0/24
+  opts:
+  - mtu=1400
+  ipam_opts:
+  - route=10.1.0.0/16
+  labels:
+  - env=test
+facts:
+  podman.PodmanNetworks doas=False, su=False, sudo=False: []
+commands:
+- podman network create app -d bridge --gateway 10.0.0.1 --ip-range 10.0.0.128/25 --ipam-driver host-local --subnet 10.0.0.0/24 --opt mtu=1400 --ipam-opt route=10.1.0.0/16 --label env=test
+reason: network app absent, will create

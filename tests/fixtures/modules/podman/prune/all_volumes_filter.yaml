@@ -1,0 +1,8 @@
+kwargs:
+  all: true
+  volumes: true
+  filter: until=24h
+facts: {}
+commands:
+- podman system prune -a --filter=until=24h --volumes -f
+reason: prune unused Podman resources

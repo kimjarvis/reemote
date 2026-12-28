@@ -1,0 +1,14 @@
+kwargs:
+  project_directory: /srv/app
+  files:
+  - compose.yml
+  - compose.prod.yml
+  project_name: app
+  pull: always
+  build: true
+  force_recreate: true
+  remove_orphans: true
+facts: {}
+commands:
+- podman compose --project-directory /srv/app --project-name app -f compose.yml -f compose.prod.yml up -d --pull always --build --force-recreate --remove-orphans
+reason: deploy compose project from /srv/app

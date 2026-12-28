@@ -682,33 +682,41 @@
       "status": "enabled",
       "note": "Rewritten upstream fixture: pnpm --version joined/stripped output, empty and whitespace cases and multiline join; requires_command dropped."
     },
+    "podman.PodmanContainerInspect": {
+      "status": "enabled",
+      "note": "Reemote-native PodmanContainerInspect fact (no upstream leaf): inspect array first-object parsing, fail-open None shapes, and shell-quoted references."
+    },
+    "podman.PodmanImageInspect": {
+      "status": "enabled",
+      "note": "Reemote-native PodmanImageInspect fact (no upstream leaf): inspect array first-object parsing, fail-open None shapes, and shell-quoted references."
+    },
     "podman.PodmanImages": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixture to YAML (requires_command stripped); added empty/malformed/non-list/scalar JSON fail-open cases."
     },
     "podman.PodmanNetworks": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixture to YAML (requires_command stripped); added empty/malformed/non-list/scalar JSON fail-open cases."
     },
     "podman.PodmanPods": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixture to YAML (requires_command stripped); added empty/malformed/non-list/scalar JSON fail-open cases."
     },
     "podman.PodmanPs": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixture to YAML (requires_command stripped); added empty/malformed/non-list/scalar JSON fail-open cases."
     },
     "podman.PodmanQuadlets": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixture to YAML (requires_command stripped); added empty/malformed/non-list/scalar JSON fail-open cases."
     },
     "podman.PodmanSystemInfo": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixture to YAML (requires_command stripped); added empty/malformed/non-object/scalar JSON fail-open cases."
     },
     "podman.PodmanVolumes": {
-      "status": "disabled",
-      "reason": "pending-triage: symbol exists with matching name; fixture data and commands not yet triaged against reemote"
+      "status": "enabled",
+      "note": "Rewritten upstream fixture to YAML (requires_command stripped); added empty/malformed/non-list/scalar JSON fail-open cases."
     },
     "postgresql.PostgresqlConnections": {
       "status": "enabled",
@@ -1683,6 +1691,38 @@
     "pnpm.update": {
       "status": "enabled",
       "note": "Reemote-native operation (no upstream leaf): PnpmOutdated-gated project update --latest yielding only when current != latest (deprecation-only rows ignored), explicit up-to-date/outdated reasons, quoted/spaced directories and elevated sudo/su/doas."
+    },
+    "podman.build": {
+      "status": "enabled",
+      "note": "Reemote podman.build: tag-based idempotence over PodmanImages, tagless/forced builds, full option shell quoting, context validation and sudo elevation."
+    },
+    "podman.compose": {
+      "status": "enabled",
+      "note": "Reemote podman.compose: stateless up/down flag combinations, files/project/pull/build/recreate/volumes options, input validation errors and sudo elevation."
+    },
+    "podman.container": {
+      "status": "enabled",
+      "note": "Reemote podman.container: create/start/stop/remove/force-recreate over PodmanPs, ID prefix matching, full create option shell quoting, image validation and sudo/doas elevation."
+    },
+    "podman.container_exec": {
+      "status": "enabled",
+      "note": "Reemote podman.container_exec: stateless shell-wrapped command execution, option/env/container shell quoting, input validation errors and sudo elevation."
+    },
+    "podman.image": {
+      "status": "enabled",
+      "note": "Reemote podman.image: PodmanImages reference normalization (tags/latest/digests/ID prefixes), forced pulls skipping facts, remove no-ops, quoting and sudo elevation."
+    },
+    "podman.network": {
+      "status": "enabled",
+      "note": "Reemote podman.network: PodmanNetworks create/remove reconciliation, supported option shell rendering, unsupported option validation before fact read, quoting and doas elevation."
+    },
+    "podman.prune": {
+      "status": "enabled",
+      "note": "Reemote podman.prune: stateless prune flag combinations and filter quoting, plus su elevation."
+    },
+    "podman.volume": {
+      "status": "enabled",
+      "note": "Reemote podman.volume: PodmanVolumes create/remove reconciliation, driver/label/option shell rendering, quoting and sudo elevation."
     },
     "postgresql.database": {
       "status": "enabled",

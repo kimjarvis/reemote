@@ -1,0 +1,29 @@
+kwargs:
+  path: /srv/my app
+  tags:
+  - app:1
+  - registry.local/app:latest
+  dockerfile: docker/Containerfile
+  build_args:
+  - - VERSION
+    - '1'
+  labels:
+  - - org.opencontainers.image.source
+    - https://example.test/app
+  target: runtime
+  platform: linux/arm64
+  network: host
+  cache_from:
+  - type=registry,ref=registry.local/app:cache
+  cache_to:
+  - type=local,dest=/tmp/cache
+  secrets:
+  - id=token,src=/run/token
+  pull: true
+  no_cache: true
+  builder: multiarch
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False: []
+commands:
+- podman build --builder multiarch -t app:1 -t registry.local/app:latest -f docker/Containerfile --build-arg VERSION=1 --label org.opencontainers.image.source=https://example.test/app --target runtime --platform linux/arm64 --network host --cache-from type=registry,ref=registry.local/app:cache --cache-to type=local,dest=/tmp/cache --secret id=token,src=/run/token --pull --no-cache '/srv/my app'
+reason: will build image from /srv/my app

@@ -1,0 +1,7 @@
+kwargs:
+  image: nginx@sha256:abc
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False: []
+commands:
+- podman image pull nginx@sha256:abc
+reason: image nginx@sha256:abc will be pulled

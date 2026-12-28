@@ -1,0 +1,7 @@
+kwargs:
+  project_directory: /srv/app
+  pull: missing
+facts: {}
+commands:
+- podman compose --project-directory /srv/app up -d --pull missing --remove-orphans
+reason: deploy compose project from /srv/app

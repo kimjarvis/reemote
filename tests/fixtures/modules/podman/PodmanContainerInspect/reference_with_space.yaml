@@ -1,0 +1,54 @@
+arg: web app
+command: podman container inspect 'web app'
+output: |-
+  [
+    {
+      "Id": "abc123def456",
+      "Name": "web app",
+      "Image": "docker.io/library/nginx:alpine",
+      "State": {
+        "Status": "running",
+        "Running": true,
+        "Pid": 1234
+      },
+      "Config": {
+        "Env": [
+          "MODE=prod"
+        ],
+        "Labels": {
+          "tier": "frontend"
+        }
+      },
+      "Mounts": [
+        {
+          "Type": "volume",
+          "Name": "data",
+          "Destination": "/data"
+        }
+      ],
+      "HostConfig": {
+        "NetworkMode": "proxy"
+      },
+      "UnknownField": null
+    }
+  ]
+fact:
+  Id: abc123def456
+  Name: web app
+  Image: docker.io/library/nginx:alpine
+  State:
+    Status: running
+    Running: true
+    Pid: 1234
+  Config:
+    Env:
+    - MODE=prod
+    Labels:
+      tier: frontend
+  Mounts:
+  - Type: volume
+    Name: data
+    Destination: /data
+  HostConfig:
+    NetworkMode: proxy
+  UnknownField: null

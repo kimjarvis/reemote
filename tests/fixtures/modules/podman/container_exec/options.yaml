@@ -1,0 +1,15 @@
+kwargs:
+  container: app
+  command: echo ready > /tmp/ready
+  user: appuser
+  workdir: /srv
+  env:
+  - - STAGE
+    - prod
+  detach: true
+  privileged: true
+  tty: true
+facts: {}
+commands:
+- podman exec --detach --privileged --tty --user appuser --workdir /srv --env STAGE=prod app sh -c 'echo ready > /tmp/ready'
+reason: execute command in container app

@@ -1,0 +1,7 @@
+kwargs:
+  container: app
+  command: echo ready > /tmp/ready
+facts: {}
+commands:
+- podman exec app sh -c 'echo ready > /tmp/ready'
+reason: execute command in container app

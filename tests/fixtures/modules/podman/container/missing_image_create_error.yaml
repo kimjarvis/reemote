@@ -1,0 +1,7 @@
+kwargs:
+  container: app
+facts:
+  podman.PodmanPs doas=False, su=False, sudo=False: []
+exception:
+  name: OperationError
+  message: podman.container requires an image when creating

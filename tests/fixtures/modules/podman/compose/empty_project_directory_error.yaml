@@ -1,0 +1,6 @@
+kwargs:
+  project_directory: ''
+facts: {}
+exception:
+  name: OperationError
+  message: podman.compose requires a project_directory

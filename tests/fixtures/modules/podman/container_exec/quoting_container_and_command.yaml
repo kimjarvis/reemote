@@ -1,0 +1,7 @@
+kwargs:
+  container: web app
+  command: printf 'a b' && echo done
+facts: {}
+commands:
+- podman exec 'web app' sh -c 'printf '"'"'a b'"'"' && echo done'
+reason: execute command in container web app

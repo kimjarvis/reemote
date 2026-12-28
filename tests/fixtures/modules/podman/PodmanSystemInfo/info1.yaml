@@ -1,5 +1,4 @@
 command: podman system info --format=json
-requires_command: podman
 output: |
   {
     "host": {

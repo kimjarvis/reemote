@@ -1,0 +1,5 @@
+kwargs: {}
+facts: {}
+commands:
+- podman system prune -f
+reason: prune unused Podman resources

@@ -1,0 +1,3 @@
+command: podman image ls --format=json --all
+output: not json
+fact: []

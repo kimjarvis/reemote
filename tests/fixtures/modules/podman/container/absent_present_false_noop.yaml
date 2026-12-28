@@ -1,0 +1,7 @@
+kwargs:
+  container: app
+  present: false
+facts:
+  podman.PodmanPs doas=False, su=False, sudo=False: []
+commands: []
+reason: container app already absent

@@ -1,0 +1,11 @@
+kwargs:
+  network: app net
+  opts:
+  - com.example.bridge.name=br two
+  labels:
+  - note=it's ok
+facts:
+  podman.PodmanNetworks doas=False, su=False, sudo=False: []
+commands:
+- podman network create 'app net' --opt 'com.example.bridge.name=br two' --label 'note=it'"'"'s ok'
+reason: network app net absent, will create

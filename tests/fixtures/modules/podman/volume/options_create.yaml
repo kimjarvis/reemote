@@ -1,0 +1,12 @@
+kwargs:
+  volume: data
+  driver: local
+  labels:
+  - env=test
+  options:
+  - type=tmpfs
+facts:
+  podman.PodmanVolumes doas=False, su=False, sudo=False: []
+commands:
+- podman volume create data -d local --label env=test --opt type=tmpfs
+reason: volume data absent, will create

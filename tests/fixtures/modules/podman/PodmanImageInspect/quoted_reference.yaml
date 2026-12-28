@@ -1,0 +1,15 @@
+arg: registry.local:5000/my image:1
+command: podman image inspect 'registry.local:5000/my image:1'
+output: |-
+  [
+    {
+      "Id": "sha256:0011",
+      "RepoTags": [
+        "registry.local:5000/my image:1"
+      ]
+    }
+  ]
+fact:
+  Id: sha256:0011
+  RepoTags:
+  - registry.local:5000/my image:1

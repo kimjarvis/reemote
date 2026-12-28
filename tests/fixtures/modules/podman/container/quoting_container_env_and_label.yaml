@@ -1,0 +1,13 @@
+kwargs:
+  container: app; rm -rf /
+  image: nginx:alpine
+  env_vars:
+  - MESSAGE=hello world
+  labels:
+  - note=it's ok
+facts:
+  podman.PodmanPs doas=False, su=False, sudo=False: []
+commands:
+- podman container create --name 'app; rm -rf /' -e 'MESSAGE=hello world' --label 'note=it'"'"'s ok' nginx:alpine
+- podman container start 'app; rm -rf /'
+reason: container app; rm -rf / absent, will create

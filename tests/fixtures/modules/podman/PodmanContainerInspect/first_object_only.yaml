@@ -1,0 +1,16 @@
+arg: abc123
+command: podman container inspect abc123
+output: |-
+  [
+    {
+      "Id": "abc123",
+      "Name": "app"
+    },
+    {
+      "Id": "def456",
+      "Name": "other"
+    }
+  ]
+fact:
+  Id: abc123
+  Name: app

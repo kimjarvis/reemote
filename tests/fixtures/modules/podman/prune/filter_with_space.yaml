@@ -1,0 +1,6 @@
+kwargs:
+  filter: label!=prod keep
+facts: {}
+commands:
+- podman system prune '--filter=label!=prod keep' -f
+reason: prune unused Podman resources

@@ -1,0 +1,15 @@
+kwargs:
+  container: app
+  image: nginx:alpine
+  force: true
+facts:
+  podman.PodmanPs doas=False, su=False, sudo=False:
+  - Id: abc123def456
+    Names:
+    - app
+    State: running
+commands:
+- podman container rm -f app
+- podman container create --name app nginx:alpine
+- podman container start app
+reason: container app present, will recreate

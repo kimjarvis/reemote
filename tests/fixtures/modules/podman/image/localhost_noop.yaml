@@ -1,0 +1,11 @@
+kwargs:
+  image: localhost/app:1
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False:
+  - Id: sha256:1111222233334444
+    Names:
+    - localhost/app:1
+    RepoTags: []
+    RepoDigests: []
+commands: []
+reason: image localhost/app:1 already present

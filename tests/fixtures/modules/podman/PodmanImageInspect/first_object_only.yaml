@@ -1,0 +1,16 @@
+arg: abc123def456
+command: podman image inspect abc123def456
+output: |-
+  [
+    {
+      "Id": "abc123def456",
+      "Size": 10
+    },
+    {
+      "Id": "ffeedd998877",
+      "Size": 20
+    }
+  ]
+fact:
+  Id: abc123def456
+  Size: 10

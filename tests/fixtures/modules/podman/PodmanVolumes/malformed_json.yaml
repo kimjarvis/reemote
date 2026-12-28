@@ -1,0 +1,3 @@
+command: podman volume ls --format=json
+output: not json
+fact: []

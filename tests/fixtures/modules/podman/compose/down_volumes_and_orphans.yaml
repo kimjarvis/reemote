@@ -1,0 +1,8 @@
+kwargs:
+  project_directory: /srv/app
+  present: false
+  remove_volumes: true
+facts: {}
+commands:
+- podman compose --project-directory /srv/app down -v --remove-orphans
+reason: remove compose project from /srv/app

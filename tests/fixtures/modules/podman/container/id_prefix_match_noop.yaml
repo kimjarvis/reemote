@@ -1,0 +1,9 @@
+kwargs:
+  container: abc123
+facts:
+  podman.PodmanPs doas=False, su=False, sudo=False:
+  - Id: abc123def4567890
+    Names: []
+    State: running
+commands: []
+reason: container abc123 already in requested state

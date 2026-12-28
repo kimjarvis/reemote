@@ -1,0 +1,11 @@
+kwargs:
+  image: nginx:alpine
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False:
+  - Id: sha256:1111222233334444
+    Names:
+    - docker.io/library/nginx:alpine
+    RepoTags: []
+    RepoDigests: []
+commands: []
+reason: image nginx:alpine already present

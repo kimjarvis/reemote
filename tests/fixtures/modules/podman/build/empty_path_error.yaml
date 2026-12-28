@@ -1,0 +1,6 @@
+kwargs:
+  path: ''
+facts: {}
+exception:
+  name: OperationError
+  message: podman.build requires a context path

@@ -1,0 +1,7 @@
+kwargs:
+  network: app
+  present: false
+facts:
+  podman.PodmanNetworks doas=False, su=False, sudo=False: []
+commands: []
+reason: network app already absent

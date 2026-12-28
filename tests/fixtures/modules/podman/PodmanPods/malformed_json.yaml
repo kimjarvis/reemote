@@ -1,0 +1,3 @@
+command: podman pod ps --format=json
+output: not json
+fact: []

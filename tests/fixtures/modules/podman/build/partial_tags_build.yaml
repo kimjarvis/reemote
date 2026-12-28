@@ -1,0 +1,15 @@
+kwargs:
+  path: /srv/app
+  tags:
+  - app:1
+  - app:2
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False:
+  - Id: sha256:1111222233334444
+    Names:
+    - docker.io/library/app:1
+    RepoTags: []
+    RepoDigests: []
+commands:
+- podman build -t app:1 -t app:2 /srv/app
+reason: will build image from /srv/app

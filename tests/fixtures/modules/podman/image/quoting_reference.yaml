@@ -1,0 +1,7 @@
+kwargs:
+  image: my image:1
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False: []
+commands:
+- podman image pull 'my image:1'
+reason: image my image:1 will be pulled

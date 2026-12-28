@@ -1,0 +1,9 @@
+kwargs:
+  project_directory: /srv/my app
+  project_name: my app
+  files:
+  - compose yml.yml
+facts: {}
+commands:
+- podman compose --project-directory '/srv/my app' --project-name 'my app' -f 'compose yml.yml' up -d --remove-orphans
+reason: deploy compose project from /srv/my app

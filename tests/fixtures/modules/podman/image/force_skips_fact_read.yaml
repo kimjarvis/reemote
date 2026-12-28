@@ -1,0 +1,7 @@
+kwargs:
+  image: nginx:alpine
+  force: true
+facts: {}
+commands:
+- podman image pull nginx:alpine
+reason: image nginx:alpine will be pulled (forced)

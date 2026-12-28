@@ -1,0 +1,7 @@
+kwargs:
+  path: /srv/app
+  build_cmd: buildah bud
+facts: {}
+commands:
+- buildah bud /srv/app
+reason: will build image from /srv/app

@@ -1,0 +1,38 @@
+kwargs:
+  container: web app
+  image: nginx:alpine
+  ports:
+  - 8080:80
+  networks:
+  - proxy
+  volumes:
+  - data:/data
+  env_vars:
+  - MODE=prod
+  env_files:
+  - /etc/app.env
+  labels:
+  - tier=frontend
+  pull_always: true
+  restart_policy: unless-stopped
+  auto_remove: true
+  mounts:
+  - type=bind,source=/src,target=/app
+  privileged: true
+  hostname: web
+  entrypoint: /bin/sh
+  user: 1000:1000
+  cpus: 1.5
+  memory: 512m
+  extra_args:
+  - --cap-add
+  - NET_ADMIN
+  dns:
+  - 1.1.1.1
+  command: sh -c 'echo ready'
+facts:
+  podman.PodmanPs doas=False, su=False, sudo=False: []
+commands:
+- podman container create --name 'web app' --network proxy -p 8080:80 -v data:/data --mount type=bind,source=/src,target=/app -e MODE=prod --env-file /etc/app.env --label tier=frontend --pull always --restart unless-stopped --rm --privileged --hostname web --entrypoint /bin/sh --user 1000:1000 --cpus 1.5 --memory 512m --cap-add NET_ADMIN --dns 1.1.1.1 nginx:alpine sh -c 'echo ready'
+- podman container start 'web app'
+reason: container web app absent, will create

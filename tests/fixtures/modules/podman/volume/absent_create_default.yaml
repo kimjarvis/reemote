@@ -1,0 +1,7 @@
+kwargs:
+  volume: data
+facts:
+  podman.PodmanVolumes doas=False, su=False, sudo=False: []
+commands:
+- podman volume create data
+reason: volume data absent, will create

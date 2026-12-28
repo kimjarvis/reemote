@@ -1,0 +1,6 @@
+kwargs:
+  path: /srv/app
+facts: {}
+commands:
+- podman build /srv/app
+reason: will build image from /srv/app

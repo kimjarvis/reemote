@@ -1,0 +1,4 @@
+arg: nginx:alpine
+command: podman image inspect nginx:alpine
+output: not json
+fact: null

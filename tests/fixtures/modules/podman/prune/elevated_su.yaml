@@ -1,0 +1,7 @@
+kwargs:
+  _su: true
+elevated: true
+facts: {}
+commands:
+- su -c 'podman system prune -f'
+reason: prune unused Podman resources

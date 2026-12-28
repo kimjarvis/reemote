@@ -1,0 +1,15 @@
+kwargs:
+  path: /srv/app
+  tags:
+  - app:1
+  _sudo: true
+elevated: true
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=True:
+  - Id: sha256:1111222233334444
+    Names:
+    - docker.io/library/app:1
+    RepoTags: []
+    RepoDigests: []
+commands: []
+reason: 'image tags already present: app:1'

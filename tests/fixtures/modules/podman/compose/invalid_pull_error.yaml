@@ -1,0 +1,7 @@
+kwargs:
+  project_directory: /srv/app
+  pull: sometimes
+facts: {}
+exception:
+  name: OperationError
+  message: podman.compose pull must be one of None, "always", "missing", "never"

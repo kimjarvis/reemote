@@ -1,0 +1,13 @@
+kwargs:
+  image: nginx:alpine
+  present: false
+facts:
+  podman.PodmanImages doas=False, su=False, sudo=False:
+  - Id: sha256:1111222233334444
+    Names: []
+    RepoTags:
+    - docker.io/library/nginx:alpine
+    RepoDigests: []
+commands:
+- podman image rm nginx:alpine
+reason: image nginx:alpine present, will remove

@@ -1,0 +1,12 @@
+kwargs:
+  container: app
+  command: 'true'
+  user: app user
+  workdir: /srv/my dir
+  env:
+  - - GREETING
+    - hello world
+facts: {}
+commands:
+- podman exec --user 'app user' --workdir '/srv/my dir' --env 'GREETING=hello world' app sh -c true
+reason: execute command in container app
