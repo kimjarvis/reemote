@@ -1,0 +1,31 @@
+description: go.env emits a sorted multi-key unset batch before setting the requested key.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/env/batches_unset_before_set.yaml
+timeout: 120
+kwargs:
+  settings:
+  - - GOPRIVATE
+    - null
+  - - GONOPROXY
+    - null
+  - - GOFLAGS
+    - -mod=mod
+expect:
+  changed: true
+  reason: unset GONOPROXY, GOPRIVATE; set GOFLAGS
+  shell:
+  - cmd: test -z "$(go env GOPRIVATE)" && test -z "$(go env GONOPROXY)" && test "$(go env GOFLAGS)" = '-mod=mod'
+setup:
+- shell: F=$(go env GOENV); if [ -f "$F" ]; then cp "$F" "${RUN_DIR}/goenv.orig"; else touch "${RUN_DIR}/goenv.absent"; fi
+  check: true
+  timeout: 60
+- shell: go env -w GOPRIVATE=old.example.invalid GONOPROXY=old.example.invalid
+  check: true
+  timeout: 60
+teardown:
+- shell: F=$(go env GOENV); if [ -f "${RUN_DIR}/goenv.absent" ]; then rm -f "$F"; elif [ -f "${RUN_DIR}/goenv.orig" ]; then
+    cp "${RUN_DIR}/goenv.orig" "$F"; fi
+  check: true
+  timeout: 60
+families:
+- Ubuntu

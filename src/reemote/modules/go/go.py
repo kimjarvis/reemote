@@ -212,9 +212,6 @@ class GoPackages:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/go/go_go_packages.py``.
     """
 
     # Mirrors pyinfra's ``go.GoPackages``: the same compound command resolves
@@ -335,9 +332,6 @@ class GoLatestVersion:
     CommandError
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/go/go_go_latest_version.py``.
     """
 
     @classmethod
@@ -412,9 +406,6 @@ class GoVersion:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/go/go_go_version.py``.
     """
 
     # Adapted from the proposed ``GoVersion`` design, which paired a
@@ -499,9 +490,6 @@ class GoEnv:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/go/go_go_env.py``.
     """
 
     # Adapted from the proposed ``GoEnv`` design: the same KEY='VALUE' reader
@@ -587,10 +575,6 @@ class GoInstalledSDKs:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/go/go_go_installed_sdks.py``.
     """
 
     # Adapted from the proposed ``GoInstalledSDKs`` design. The proposal's
@@ -714,9 +698,6 @@ class GoModuleInfo:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/go/go_go_module_info.py``.
     """
 
     # Adapted from the proposed ``GoModuleInfo`` design, which mixed an awk
@@ -843,10 +824,6 @@ class GoBinaryBuildInfo:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/go/go_go_binary_build_info.py``.
     """
 
     # Adapted from the proposed ``GoBinaryBuildInfo`` design: the same
@@ -1087,8 +1064,6 @@ async def packages(
             latest=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/go/go_packages.py``.
     """
 
     # pyinfra ``go.packages`` parity.
@@ -1287,9 +1262,6 @@ async def env(
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/go/go_env.py``.
     """
 
     # The design's ``go_env`` operation, ported (there is no upstream pyinfra
@@ -1388,9 +1360,6 @@ async def cache_clean(
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/go/go_cache_clean.py``.
     """
 
     # The design's ``go_cache_clean`` operation, ported *without* its
@@ -1507,9 +1476,6 @@ async def build(
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/go/go_build.py``.
     """
 
     # The design's ``go_build`` operation, ported with two deliberate

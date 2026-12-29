@@ -1,0 +1,26 @@
+description: go.env does not emit go env -u for a key whose current value is empty.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/env/skips_unset_of_absent_key.yaml
+timeout: 120
+kwargs:
+  settings:
+  - - GOFLAGS
+    - null
+expect:
+  changed: false
+  reason: settings already in place
+setup:
+- shell: F=$(go env GOENV); if [ -f "$F" ]; then cp "$F" "${RUN_DIR}/goenv.orig"; else touch "${RUN_DIR}/goenv.absent"; fi
+  check: true
+  timeout: 60
+- shell: go env -u GOFLAGS
+  check: true
+  timeout: 60
+teardown:
+- shell: F=$(go env GOENV); if [ -f "${RUN_DIR}/goenv.absent" ]; then rm -f "$F"; elif [ -f "${RUN_DIR}/goenv.orig" ]; then
+    cp "${RUN_DIR}/goenv.orig" "$F"; fi
+  check: true
+  timeout: 60
+expect_no_commands: true
+families:
+- Ubuntu

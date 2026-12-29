@@ -1,0 +1,20 @@
+description: go.build mkdirs a deep missing output parent directory before running go build.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/go/build/root_output_dir.yaml
+timeout: 180
+kwargs:
+  src_dir: ${RUN_DIR}/src
+  output_path: ${RUN_DIR}/deep/a/b/app
+expect:
+  changed: true
+  shell:
+  - cmd: test -x '${RUN_DIR}/deep/a/b/app'
+    exit_status: 0
+setup:
+- shell: mkdir -p '${RUN_DIR}/src' && printf '%s\n' 'module example.com/hello' '' 'go 1.23' > '${RUN_DIR}/src/go.mod' && printf
+    '%s\n' 'package main' 'import "fmt"' 'var version = "dev"' 'func main() { fmt.Println("hello", version) }' > '${RUN_DIR}/src/main.go'
+  check: true
+  timeout: 60
+families:
+- Ubuntu
+- Alpine

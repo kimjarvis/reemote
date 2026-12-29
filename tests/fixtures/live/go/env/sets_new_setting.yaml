@@ -1,0 +1,24 @@
+description: go.env persists a new setting via go env -w and converges on the second pass.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/env/sets_new_key.yaml
+timeout: 120
+kwargs:
+  settings:
+  - - GOPRIVATE
+    - example.invalid/private
+expect:
+  changed: true
+  reason: set GOPRIVATE
+  shell:
+  - cmd: test "$(go env GOPRIVATE)" = 'example.invalid/private'
+setup:
+- shell: F=$(go env GOENV); if [ -f "$F" ]; then cp "$F" "${RUN_DIR}/goenv.orig"; else touch "${RUN_DIR}/goenv.absent"; fi
+  check: true
+  timeout: 60
+teardown:
+- shell: F=$(go env GOENV); if [ -f "${RUN_DIR}/goenv.absent" ]; then rm -f "$F"; elif [ -f "${RUN_DIR}/goenv.orig" ]; then
+    cp "${RUN_DIR}/goenv.orig" "$F"; fi
+  check: true
+  timeout: 60
+families:
+- Ubuntu

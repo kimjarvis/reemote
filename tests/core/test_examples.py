@@ -349,18 +349,6 @@ SNAPSHOT_ARGS = {
         "examples/modules/pnpm/pnpm_packages_op.py",
         "make_deploy",
     ): lambda name: {name: "/usr/local/bin"},
-    # The go example maps each host to the two package tokens its toolchain
-    # builds; one modern pair stands in for the ``GoVersion`` read main()
-    # performs, so the drain builds the same eight requests the live run sends.
-    (
-        "examples/modules/go/go_packages.py",
-        "make_deploy",
-    ): lambda name: {
-        name: (
-            "honnef.co/go/tools/cmd/staticcheck=v0.6.1",
-            "mvdan.cc/gofumpt",
-        )
-    },
     # The quadlet generator-gated deploys and service cleanup act only on hosts
     # whose podman ships a Quadlet generator, the mapping
     # ``gather_generator_paths`` reads back without provisioning; one located

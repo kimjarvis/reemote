@@ -1,0 +1,15 @@
+description: go.cache_clean with default arguments clears the Go build cache via go clean -cache.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/cache_clean/default_cleans_build_cache.yaml
+timeout: 120
+expect:
+  changed: true
+  reason: clean build cache
+  shell:
+  - cmd: go version
+    exit_status: 0
+    stdout_contains: go version go
+idempotence: false
+notes: go.cache_clean is stateless and always runs go clean when a cache is selected.
+families:
+- Ubuntu

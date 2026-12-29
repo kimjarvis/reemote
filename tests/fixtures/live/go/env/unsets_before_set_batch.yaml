@@ -1,0 +1,29 @@
+description: go.env emits the unset batch before the set batch and reports sorted keys in reason.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/env/batches_unset_before_set.yaml
+timeout: 120
+kwargs:
+  settings:
+  - - GOPRIVATE
+    - null
+  - - GONOPROXY
+    - 'off'
+expect:
+  changed: true
+  reason: unset GOPRIVATE; set GONOPROXY
+  shell:
+  - cmd: test -z "$(go env GOPRIVATE)" && test "$(go env GONOPROXY)" = 'off'
+setup:
+- shell: F=$(go env GOENV); if [ -f "$F" ]; then cp "$F" "${RUN_DIR}/goenv.orig"; else touch "${RUN_DIR}/goenv.absent"; fi
+  check: true
+  timeout: 60
+- shell: go env -w GOPRIVATE=old.example.invalid
+  check: true
+  timeout: 60
+teardown:
+- shell: F=$(go env GOENV); if [ -f "${RUN_DIR}/goenv.absent" ]; then rm -f "$F"; elif [ -f "${RUN_DIR}/goenv.orig" ]; then
+    cp "${RUN_DIR}/goenv.orig" "$F"; fi
+  check: true
+  timeout: 60
+families:
+- Ubuntu

@@ -1,0 +1,25 @@
+description: On RedHat an already-built binary from the current toolchain still reports changed=True because go_version is
+  empty.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/go/build/unknown_existing_toolchain_rebuilds.yaml
+timeout: 180
+kwargs:
+  src_dir: ${RUN_DIR}/src
+  output_path: ${RUN_DIR}/out/prebuilt-rh
+expect:
+  changed: true
+  shell:
+  - cmd: test -x '${RUN_DIR}/out/prebuilt-rh'
+    exit_status: 0
+setup:
+- shell: mkdir -p '${RUN_DIR}/src' && printf '%s\n' 'module example.com/hello' '' 'go 1.23' > '${RUN_DIR}/src/go.mod' && printf
+    '%s\n' 'package main' 'import "fmt"' 'var version = "dev"' 'func main() { fmt.Println("hello", version) }' > '${RUN_DIR}/src/main.go'
+  check: true
+  timeout: 60
+- shell: mkdir -p '${RUN_DIR}/out' && (cd '${RUN_DIR}/src' && go build -o '${RUN_DIR}/out/prebuilt-rh' .)
+  check: true
+  timeout: 180
+idempotence: false
+notes: RedHat build-info header suffix leaves go_version empty, so non-force pass 2 also rebuilds by design of the gate.
+families:
+- RedHat

@@ -256,3 +256,9 @@ __marimo__/
 /scripts/state.json.*
 /scripts/escalation/
 
+# The unanchored ``build/`` and ``env/`` rules above would otherwise hide the
+# go live-fixture attribute directories; re-include only those two scoped
+# paths so their scenario YAMLs stay tracked.
+!tests/fixtures/live/go/build/
+!tests/fixtures/live/go/env/
+

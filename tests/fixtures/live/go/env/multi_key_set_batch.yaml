@@ -1,0 +1,26 @@
+description: go.env sets multiple new keys in sorted order in one go env -w batch and converges.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/env/renders_sorted_quoted_assignments.yaml
+timeout: 120
+kwargs:
+  settings:
+  - - GOPRIVATE
+    - example.invalid/private
+  - - GONOPROXY
+    - example.invalid/private
+expect:
+  changed: true
+  reason: set GONOPROXY, GOPRIVATE
+  shell:
+  - cmd: test "$(go env GOPRIVATE)" = 'example.invalid/private' && test "$(go env GONOPROXY)" = 'example.invalid/private'
+setup:
+- shell: F=$(go env GOENV); if [ -f "$F" ]; then cp "$F" "${RUN_DIR}/goenv.orig"; else touch "${RUN_DIR}/goenv.absent"; fi
+  check: true
+  timeout: 60
+teardown:
+- shell: F=$(go env GOENV); if [ -f "${RUN_DIR}/goenv.absent" ]; then rm -f "$F"; elif [ -f "${RUN_DIR}/goenv.orig" ]; then
+    cp "${RUN_DIR}/goenv.orig" "$F"; fi
+  check: true
+  timeout: 60
+families:
+- Ubuntu

@@ -235,22 +235,6 @@
 | [**git_repo_local_update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/git/git_repo_local_update.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**git_worktree.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/git/git_worktree.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
-### `examples/modules/go`
-
-| Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| [**go_build.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_build.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_cache_clean.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_cache_clean.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_env.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_env.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_go_binary_build_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_binary_build_info.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_go_env.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_env.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_go_installed_sdks.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_installed_sdks.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_go_latest_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_latest_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_go_module_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_module_info.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_go_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_go_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-
 ### `examples/modules/gpg`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |

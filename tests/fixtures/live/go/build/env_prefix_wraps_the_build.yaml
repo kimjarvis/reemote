@@ -1,0 +1,26 @@
+description: go.build honours scenario-level env so GOFLAGS reaches go build inside the sh -c wrapper.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/build/env_and_sudo_wrap_the_shell.yaml
+timeout: 180
+env:
+  GOFLAGS: -tags=customtag
+kwargs:
+  src_dir: ${RUN_DIR}/envsrc
+  output_path: ${RUN_DIR}/out/envtagged
+expect:
+  changed: true
+  shell:
+  - cmd: '''${RUN_DIR}/out/envtagged'''
+    exit_status: 0
+    stdout_contains: custom dev
+setup:
+- shell: mkdir -p '${RUN_DIR}/envsrc' && printf '%s\n' 'module example.com/envtagged' '' 'go 1.23' > '${RUN_DIR}/envsrc/go.mod'
+    && printf '%s\n' 'package main' 'import "fmt"' 'var version = "dev"' 'func main() { fmt.Println(labelName, version) }'
+    > '${RUN_DIR}/envsrc/main.go' && printf '%s\n' '//go:build !customtag' '' 'package main' '' 'const labelName = "default"'
+    > '${RUN_DIR}/envsrc/default.go' && printf '%s\n' '//go:build customtag' '' 'package main' '' 'const labelName = "custom"'
+    > '${RUN_DIR}/envsrc/custom.go'
+  check: true
+  timeout: 60
+families:
+- Ubuntu
+- Alpine

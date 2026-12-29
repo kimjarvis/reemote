@@ -1,0 +1,20 @@
+description: go.build with a bare output_path name writes the binary inside src_dir via go build -o.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/go/build/bare_output_builds_into_current_dir.yaml
+timeout: 180
+kwargs:
+  src_dir: ${RUN_DIR}/src
+  output_path: barebin
+expect:
+  changed: true
+  shell:
+  - cmd: test -x '${RUN_DIR}/src/barebin'
+    exit_status: 0
+setup:
+- shell: mkdir -p '${RUN_DIR}/src' && printf '%s\n' 'module example.com/hello' '' 'go 1.23' > '${RUN_DIR}/src/go.mod' && printf
+    '%s\n' 'package main' 'import "fmt"' 'var version = "dev"' 'func main() { fmt.Println("hello", version) }' > '${RUN_DIR}/src/main.go'
+  check: true
+  timeout: 60
+idempotence: false
+notes: Relative output_path resolves under src_dir for go build but under the SSH cwd for the GoBinaryBuildInfo gate, so pass
+  2 rebuilds.

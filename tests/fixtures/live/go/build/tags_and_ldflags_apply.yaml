@@ -1,0 +1,27 @@
+description: go.build passes -tags and -ldflags through to go build and converges on a second pass.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/go/build/tags_and_ldflags_render.yaml
+timeout: 180
+kwargs:
+  src_dir: ${RUN_DIR}/tagsrc
+  output_path: ${RUN_DIR}/out/tagged
+  tags:
+  - customtag
+  ldflags: -X main.version=2.3.4
+expect:
+  changed: true
+  shell:
+  - cmd: '''${RUN_DIR}/out/tagged'''
+    exit_status: 0
+    stdout_contains: custom 2.3.4
+setup:
+- shell: mkdir -p '${RUN_DIR}/tagsrc' && printf '%s\n' 'module example.com/tagged' '' 'go 1.23' > '${RUN_DIR}/tagsrc/go.mod'
+    && printf '%s\n' 'package main' 'import "fmt"' 'var version = "dev"' 'func main() { fmt.Println(labelName, version) }'
+    > '${RUN_DIR}/tagsrc/main.go' && printf '%s\n' '//go:build !customtag' '' 'package main' '' 'const labelName = "default"'
+    > '${RUN_DIR}/tagsrc/default.go' && printf '%s\n' '//go:build customtag' '' 'package main' '' 'const labelName = "custom"'
+    > '${RUN_DIR}/tagsrc/custom.go'
+  check: true
+  timeout: 60
+families:
+- Ubuntu
+- Alpine

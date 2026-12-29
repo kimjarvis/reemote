@@ -1,0 +1,12 @@
+description: go.packages with packages=None is a no-op that requests nothing.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/packages/none_packages_noop.yaml
+timeout: 120
+kwargs:
+  packages: null
+expect:
+  changed: false
+  reason: no packages requested
+expect_no_commands: true
+families:
+- Ubuntu

@@ -1,0 +1,23 @@
+description: go.packages installs one pinned and one unpinned binary in separate go install commands and converges.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/packages/splits_batch_of_different_modules.yaml
+timeout: 300
+kwargs:
+  packages:
+  - rsc.io/2fa=v1.0.0
+  - mvdan.cc/gofumpt
+expect:
+  changed: true
+  reason: 2 package(s) to install
+  shell:
+  - cmd: test -x "$(go env GOPATH)/bin/2fa" && test -x "$(go env GOPATH)/bin/gofumpt"
+setup: &id001
+- shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/gofumpt"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+teardown: *id001
+requires_egress: true
+families:
+- Ubuntu
+notes: Installs the pinned rsc.io/2fa=v1.0.0 and the unpinned mvdan.cc/gofumpt (=latest) that splits_batch_of_different_modules.yaml requests alongside a third package.

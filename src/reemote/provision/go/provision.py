@@ -3,11 +3,11 @@
 
 """Provision or deprovision the Go toolchain on supported Linux families.
 
-This is the wave form of ``examples/modules/go/provision_go.py``. The wave
-reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`GoProvisionVars` role variables and yields the family's single
-package request -- the same package manager, toolchain package and escalator
-as the module's provisioning helper. There are no fact or shell barriers.
+package request -- ``golang-go`` through ``apt`` on Ubuntu, ``golang``
+through ``dnf`` on RedHat and ``go`` through ``apk`` on Alpine, each with
+that family's escalator. There are no fact or shell barriers.
 
 Target families are ``Ubuntu``, ``RedHat`` and ``Alpine``. A host outside those
 families returns before its first yield and is never contacted.

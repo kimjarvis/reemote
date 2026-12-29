@@ -1,0 +1,23 @@
+description: go.build compiles a missing binary on pass 1 and converges to no-op on pass 2 with the same toolchain.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/go/build/missing_binary_builds.yaml
+timeout: 180
+kwargs:
+  src_dir: ${RUN_DIR}/src
+  output_path: ${RUN_DIR}/out/hello
+expect:
+  changed: true
+  shell:
+  - cmd: test -x '${RUN_DIR}/out/hello'
+    exit_status: 0
+  - cmd: '''${RUN_DIR}/out/hello'''
+    exit_status: 0
+    stdout_contains: hello dev
+setup:
+- shell: mkdir -p '${RUN_DIR}/src' && printf '%s\n' 'module example.com/hello' '' 'go 1.23' > '${RUN_DIR}/src/go.mod' && printf
+    '%s\n' 'package main' 'import "fmt"' 'var version = "dev"' 'func main() { fmt.Println("hello", version) }' > '${RUN_DIR}/src/main.go'
+  check: true
+  timeout: 60
+families:
+- Ubuntu
+- Alpine

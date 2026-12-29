@@ -1,0 +1,26 @@
+description: go.build builds a named subpackage with pkg and converges on a second pass.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/build/tags_and_ldflags_render.yaml
+timeout: 180
+kwargs:
+  src_dir: ${RUN_DIR}/pkgsrc
+  output_path: ${RUN_DIR}/out/hello-sub
+  pkg: ./cmd/hello
+expect:
+  changed: true
+  shell:
+  - cmd: test -x '${RUN_DIR}/out/hello-sub'
+    exit_status: 0
+  - cmd: '''${RUN_DIR}/out/hello-sub'''
+    exit_status: 0
+    stdout_contains: hello sub
+setup:
+- shell: mkdir -p '${RUN_DIR}/pkgsrc/cmd/hello' && printf '%s\n' 'module example.com/pkgsrc' '' 'go 1.23' > '${RUN_DIR}/pkgsrc/go.mod'
+    && printf '%s\n' 'package main' 'import "fmt"' 'func main() { fmt.Println("hello root") }' > '${RUN_DIR}/pkgsrc/main.go'
+    && printf '%s\n' 'package main' 'import "fmt"' 'func main() { fmt.Println("hello sub") }' > '${RUN_DIR}/pkgsrc/cmd/hello/main.go'
+  check: true
+  timeout: 60
+families:
+- Ubuntu
+- Alpine
+notes: Offline provenance tags_and_ldflags_render.yaml supplies pkg=./cmd/server; this scenario exercises only the pkg subpackage path without tags or ldflags.

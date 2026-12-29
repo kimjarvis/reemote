@@ -6,7 +6,7 @@ Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `buildx`, `caddy`, `crowdsec`, `docker_compose_v2`, `fail2ban`, `firewalld`,
-`flatpak`, `fluent_bit`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxc`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
+`flatpak`, `fluent_bit`, `gem`, `git`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxc`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `ruff`, `rustup`, `selinux`,
 `server`, `snap`, `step_ca`, `sysctl`, `sysctl_d`, `systemd`, `systemd_journald`, `systemd_networkd`, `tailscale`, `ufw`, `uv`, `wireguard` and `zfs`),
 `examples/core/actions/` holds [action](actions.md) demonstrations (bespoke shell,
@@ -33,7 +33,6 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/fluent_bit/` | [Module examples: fluent_bit](examples/modules/fluent_bit.md) |
 | `examples/modules/gem/` | [Module examples: gem](examples/modules/gem.md) |
 | `examples/modules/git/` | [Module examples: git](examples/modules/git.md) |
-| `examples/modules/go/` | [Module examples: go](examples/modules/go.md) |
 | `examples/modules/gpg/` | [Module examples: gpg](examples/modules/gpg.md) |
 | `examples/modules/hardware/` | [Module examples: hardware](examples/modules/hardware.md) |
 | `examples/modules/incus/` | [Module examples: incus](examples/modules/incus.md) |
@@ -397,18 +396,6 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `GemHome`), the rest of `GemRemoteVersions` and the rest of `gem.packages`
     are covered by `tests/fixtures/live/gem/`, so both scripts run on all three
     families),
-    the `go` examples carry no family guard at
-    all (their standalone `provision_go.py --inventory inventory.json --present
-    True` installs the family's own Go toolchain package — `golang-go` through
-    `apt.packages` on Ubuntu, `golang` through `dnf.packages` on RedHat, `go`
-    through `apk.packages` on Alpine — each with that family's escalator, `sudo`
-    on Ubuntu and RedHat and passwordless `doas` on Alpine, and `--present
-    False` reverses it by purging the deb, removing the RPM or deleting the apk;
-    the examples assume go is present, only import utility functions from the
-    helper, undo their own changes and leave the supporting toolchain installed
-    — the deploy scripts carry `--check` (the reversible ones a `finally` cleanup
-    deploy) while the gather scripts stay read-only, so the deploy and the gather
-    run on all three families),
     the `git` examples carry no family guard at all (their standalone
     `provision_git.py --inventory inventory.json --present True` installs the
     `git` package on every host — `apt.packages` under `sudo=True` on Ubuntu,
