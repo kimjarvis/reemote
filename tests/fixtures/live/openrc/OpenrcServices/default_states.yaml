@@ -1,0 +1,12 @@
+description: OpenrcServices(default) reports the raw started state of long-running default services.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcServices/services.yaml
+arg:
+- default
+expect:
+  contains:
+    sshd: started
+    crond: started
+    networking: started

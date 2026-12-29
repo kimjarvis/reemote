@@ -1,0 +1,53 @@
+description: Live scenario for lxd.instance_state from staged seed instance_state/restarted_stateless.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_state/restart_stateless_no_fact_read.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-state-rst
+  state: restarted
+  project: default
+timeout: 300
+idempotence: false
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstanceState
+    arg:
+      instance: rl66-state-rst
+    contains:
+      status: Running
+      status_code: 103
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-state-rst/state?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"] == "Running" and d["status_code"] == 103'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st6
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-rst
+    image: rl66-img-st6
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-rst
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st6
+    present: false
+    project: default
+  timeout: 120
+notes: 'restarted is stateless: lxd.instance_state state=restarted always yields `lxc restart` without reading facts, so pass 2 would repeat it.'

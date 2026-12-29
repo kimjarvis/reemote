@@ -1,0 +1,25 @@
+description: Live scenario for lxd.project from staged seed project/create_bare.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/project/create_no_config.yaml
+args: []
+kwargs:
+  project: rl66-proj-new
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdProjects
+    contains:
+    - name: rl66-proj-new
+  shell:
+  - cmd: 'lxc project list --format json | python3 -c ''import json,sys; d={p["name"]: p for p in json.load(sys.stdin)}; assert "rl66-proj-new" in d'''
+    exit_status: 0
+teardown:
+- op: lxd.project
+  kwargs:
+    project: rl66-proj-new
+    present: false
+  timeout: 120

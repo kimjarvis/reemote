@@ -1,0 +1,36 @@
+description: pip.packages threads pip, extra_install_args and requirements into every
+  yielded command.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/threads_pip_and_extra_args_into_every_command.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: Requirements is stateless and latest=True upgrades the unwrapped installed
+  six on every run, so pass 2 re-emits the requirement, install and upgrade commands.
+kwargs:
+  packages:
+  - six
+  - zope.event
+  latest: true
+  requirements: ${RUN_DIR}/pk-threads_pip_and_extra_args/req.txt
+  pip: ${RUN_DIR}/pk-threads_pip_and_extra_args/venv/bin/pip
+  extra_install_args: --no-cache-dir --disable-pip-version-check
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-threads_pip_and_extra_args' && python3 -m venv '${RUN_DIR}/pk-threads_pip_and_extra_args/venv'
+    && '${RUN_DIR}/pk-threads_pip_and_extra_args/venv/bin/pip' install --no-cache-dir
+    -q six==1.16.0 && printf '%s\n' six==1.16.0 > '${RUN_DIR}/pk-threads_pip_and_extra_args/req.txt'
+  timeout: 240
+expect:
+  changed: true
+  shell:
+  - cmd: '''${RUN_DIR}/pk-threads_pip_and_extra_args/venv/bin/python'' -c ''import
+      zope.event'''
+  - cmd: '''${RUN_DIR}/pk-threads_pip_and_extra_args/venv/bin/python'' -c "import
+      importlib.metadata as m; assert m.version(''six'') != ''1.16.0''"'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-threads_pip_and_extra_args'
+  timeout: 60

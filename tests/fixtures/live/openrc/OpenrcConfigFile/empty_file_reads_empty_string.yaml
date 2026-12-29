@@ -1,0 +1,14 @@
+description: OpenrcConfigFile returns the empty string for an existing empty file, distinct from None for an absent one.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcConfigFile/empty_file.yaml
+arg:
+- ${RUN_DIR}/openrc-cfg-empty.conf
+setup:
+- shell: ': > ''${RUN_DIR}/openrc-cfg-empty.conf'''
+expect:
+  fact: ''
+  shell:
+  - cmd: test -f '${RUN_DIR}/openrc-cfg-empty.conf' && test ! -s '${RUN_DIR}/openrc-cfg-empty.conf'
+    exit_status: 0

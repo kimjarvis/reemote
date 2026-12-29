@@ -1,0 +1,18 @@
+description: Live scenario for lxd.profile from staged seed profile/delete_missing_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/profile/delete_missing_noop.yaml
+args: []
+kwargs:
+  profile: rl66-prof-miss
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: false
+  shell:
+  - cmd: lxc profile list --format json --project default | python3 -c 'import json,sys; assert all(p["name"] != "rl66-prof-miss" for p in json.load(sys.stdin))'
+    exit_status: 0
+expect_no_commands: true

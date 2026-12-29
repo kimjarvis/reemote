@@ -1,0 +1,58 @@
+description: Live scenario for lxd.instance_state from staged seed instance_state/freeze_running.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_state/freeze_from_running.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-state-frz
+  state: frozen
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstanceState
+    arg:
+      instance: rl66-state-frz
+    contains:
+      status: Frozen
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-state-frz/state?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"] == "Frozen"'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st3
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-frz
+    image: rl66-img-st3
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance_state
+  kwargs:
+    instance: rl66-state-frz
+    state: stopped
+    force: true
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-frz
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st3
+    present: false
+    project: default
+  timeout: 120
+notes: Teardown force-stops the frozen instance before deletion (lxd.instance only stops instances whose status is Running).

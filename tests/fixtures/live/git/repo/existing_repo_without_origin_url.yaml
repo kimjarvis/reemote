@@ -1,0 +1,85 @@
+description: git.repo does not yield set-url when origin remote is absent
+tier: isolated
+timeout: 90
+kwargs:
+  src: ${RUN_DIR}/origin.git
+  dest: ${RUN_DIR}/out
+  pull: false
+setup:
+- shell: 'set -eu
+
+    export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.com GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.com
+    GIT_AUTHOR_DATE=2025-01-02T03:04:05+00:00 GIT_COMMITTER_DATE=2025-01-02T03:04:05+00:00
+
+    mkdir -p ''${RUN_DIR}/src''
+
+    cd ''${RUN_DIR}/src''
+
+    git init -q -b main .
+
+    B1=$(printf ''alpha\n'' | git hash-object -w --stdin)
+
+    B2=$(printf ''beta\n'' | git hash-object -w --stdin)
+
+    T1=$(printf ''100644 blob %s\ta.txt\n'' "$B1" | git mktree)
+
+    T2=$(printf ''100644 blob %s\ta.txt\n100644 blob %s\tb.txt\n'' "$B1" "$B2" | git mktree)
+
+    C1=$(git commit-tree "$T1" -m one)
+
+    C2=$(git commit-tree "$T2" -p "$C1" -m two)
+
+    C3=$(git commit-tree "$T2" -p "$C2" -m three)
+
+    test "$C1" = 499cca82bfda954dc42887c131284081061cebe3
+
+    test "$C2" = ea7f676752c95392e1ee963bbe34cc71c15cf83d
+
+    test "$C3" = 3fcfc213c344d4294c76056daa34fa997f67d3fc
+
+    git update-ref refs/heads/main "$C2"
+
+    git update-ref refs/heads/develop "$C3"
+
+    git tag v1.0.0 "$C1"
+
+    git tag v2.0.0 "$C1"
+
+    git symbolic-ref HEAD refs/heads/main
+
+    git reset -q --hard main
+
+    git config --local user.name Fixture
+
+    git config --local user.email fixture@example.com
+
+    test "$(git describe --all)" = heads/main
+
+    git clone -q --bare ''${RUN_DIR}/src'' ''${RUN_DIR}/origin.git''
+
+    git -C ''${RUN_DIR}/origin.git'' symbolic-ref HEAD refs/heads/main
+
+    git clone -q ''${RUN_DIR}/origin.git'' ''${RUN_DIR}/clone''
+
+    git -C ''${RUN_DIR}/clone'' config --local user.name Fixture
+
+    git -C ''${RUN_DIR}/clone'' config --local user.email fixture@example.com
+
+    test "$(git -C ''${RUN_DIR}/clone'' rev-parse HEAD)" = ea7f676752c95392e1ee963bbe34cc71c15cf83d
+
+    git clone -q ''${RUN_DIR}/origin.git'' ''${RUN_DIR}/out''
+
+    git -C ''${RUN_DIR}/out'' remote remove origin
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: false
+  facts:
+  - fact: git.GitRemoteUrl
+    arg:
+    - ${RUN_DIR}/out
+    equals: null
+expect_no_commands: true
+seeded_from: tests/fixtures/modules/git/repo/existing_repo_without_origin_url.yaml

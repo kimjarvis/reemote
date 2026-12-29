@@ -1,0 +1,41 @@
+description: Live scenario for lxd.image from staged seed image/already_cached_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/image/already_cached_by_alias.yaml
+requires_egress: true
+args: []
+kwargs:
+  image: rl66-img-cached
+  source: images:alpine/3.22
+  project: default
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdImages
+    contains:
+    - aliases:
+      - name: rl66-img-cached
+      properties:
+        os: Alpine
+        release: '3.22'
+  shell:
+  - cmd: 'lxc image list --format json --project default | python3 -c ''import json,sys; d={i["aliases"][0]["name"]: i for i in json.load(sys.stdin) if i.get("aliases")}; assert d["rl66-img-cached"]["properties"]["os"] == "Alpine"'''
+    exit_status: 0
+expect_no_commands: true
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-cached
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-cached
+    present: false
+    project: default
+  timeout: 120

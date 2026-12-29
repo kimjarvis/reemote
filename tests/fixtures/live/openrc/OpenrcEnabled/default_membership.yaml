@@ -1,0 +1,13 @@
+description: OpenrcEnabled(default) reports true for services assigned to default and false for services assigned nowhere.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcEnabled/services.yaml
+arg:
+- default
+expect:
+  contains:
+    sshd: true
+    crond: true
+    networking: true
+    local: false

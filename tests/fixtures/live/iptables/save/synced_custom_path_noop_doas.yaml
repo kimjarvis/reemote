@@ -1,0 +1,18 @@
+description: synced custom path noop doas
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/save/synced_default_noop.yaml
+doas: true
+kwargs:
+  path: ${RUN_DIR}/save-synced_doas.v4
+setup:
+- shell: iptables-save > '${RUN_DIR}/save-synced_doas.v4'
+  doas: true
+teardown:
+- shell: rm -f -- '${RUN_DIR}/save-synced_doas.v4'
+  doas: true
+  check: false
+expect:
+  changed: false
+expect_no_commands: true

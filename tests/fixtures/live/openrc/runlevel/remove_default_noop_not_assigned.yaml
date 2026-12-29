@@ -1,0 +1,35 @@
+description: openrc.runlevel is a no-op when the local service is not in default.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/runlevel/remove_noop.yaml
+doas: true
+setup:
+- op: openrc.runlevel
+  kwargs:
+    service: local
+    runlevel: default
+    enabled: false
+  doas: true
+args:
+- local
+kwargs:
+  enabled: false
+expect:
+  changed: false
+  reason: service local is not enabled in default
+  facts:
+  - fact: openrc.OpenrcEnabled
+    arg:
+    - default
+    contains:
+      local: false
+expect_no_commands: true
+notes: Manages the real /etc/init.d/local script in a standard runlevel; setup forces the baseline membership and teardown removes it again.
+teardown:
+- op: openrc.runlevel
+  kwargs:
+    service: local
+    runlevel: default
+    enabled: false
+  doas: true

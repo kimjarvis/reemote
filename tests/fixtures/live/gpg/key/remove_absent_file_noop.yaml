@@ -1,0 +1,23 @@
+kwargs:
+  present: false
+  dest: /tmp/reemote-fixture-live/key-remove-absent/ring.gpg
+setup:
+- shell: rm -rf /tmp/reemote-fixture-live/key-remove-absent
+  check: true
+- shell: mkdir -p /tmp/reemote-fixture-live/key-remove-absent
+  check: true
+expect:
+  changed: false
+expect_no_commands: true
+teardown:
+- shell: rm -rf /tmp/reemote-fixture-live/key-remove-absent /tmp/reemote-gpg-key-ff9f7eb4eb873e26
+  check: true
+- shell: rmdir /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+seeded_from: tests/fixtures/modules/gpg/key/empty_dest.yaml
+description: Live isolated gpg.key scenario (remove_absent_file_noop).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine

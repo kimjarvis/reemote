@@ -1,0 +1,35 @@
+description: Live scenario for lxd.image from staged seed image/delete_existing.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/image/delete_existing_alias.yaml
+requires_egress: true
+args: []
+kwargs:
+  image: rl66-img-del
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdImages
+    equals: []
+  shell:
+  - cmd: lxc image list --format json --project default | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-del
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-del
+    present: false
+    project: default
+  timeout: 120

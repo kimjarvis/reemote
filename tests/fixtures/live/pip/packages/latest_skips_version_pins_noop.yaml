@@ -1,0 +1,34 @@
+description: pip.packages latest=True leaves an installed exact-pinned package untouched.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/latest_skips_version_pins.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+expect_no_commands: true
+kwargs:
+  packages:
+  - six==1.16.0
+  latest: true
+  pip: ${RUN_DIR}/pk-latest_skips_version_pins_noop/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest_skips_version_pins_noop' && python3 -m venv
+    '${RUN_DIR}/pk-latest_skips_version_pins_noop/venv' && '${RUN_DIR}/pk-latest_skips_version_pins_noop/venv/bin/pip'
+    install --no-cache-dir -q six==1.16.0
+  timeout: 240
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-latest_skips_version_pins_noop/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest_skips_version_pins_noop'
+  timeout: 60

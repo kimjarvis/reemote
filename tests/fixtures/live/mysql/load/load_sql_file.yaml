@@ -1,0 +1,38 @@
+description: Load a SQL file into a database creating a table and row
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/load/load.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_load" || true
+  sudo: true
+- shell: mysql -Be "CREATE DATABASE reemote_op_load"
+  sudo: true
+- shell: printf "CREATE TABLE reemote_op_load.load_notes (id INT PRIMARY KEY, body VARCHAR(255)); INSERT INTO reemote_op_load.load_notes
+    VALUES (1, 'hello');" > "${RUN_DIR}/reemote_op_load.sql"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_load" || true
+  sudo: true
+- shell: rm -f "${RUN_DIR}/reemote_op_load.sql" || true
+  sudo: true
+args:
+- ${RUN_DIR}/reemote_op_load.sql
+kwargs:
+  database: reemote_op_load
+expect:
+  changed: true
+  facts:
+  - fact: mysql.MysqlTables
+    arg:
+    - reemote_op_load
+    contains:
+    - name: load_notes
+      engine: InnoDB
+  shell:
+  - cmd: mysql -NBe "SELECT body FROM reemote_op_load.load_notes WHERE id=1" | grep -qx hello
+idempotence: false
+notes: mysql.load is stateless and always executes the SQL file; the reason embeds the expanded run-dir path so it is not
+  asserted literally. Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via
+  sudo). Uses reemote_-prefixed object names and full setup/teardown so the host is restored after every scenario.

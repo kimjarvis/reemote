@@ -1,0 +1,14 @@
+description: Live scenario for lxd.LxdStoragePools from staged seed LxdStoragePools/default_pool.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdStoragePools/list_pools.yaml
+expect:
+  contains:
+  - name: default
+    driver: dir
+    status: Created
+  shell:
+  - cmd: 'lxc storage list --format json | python3 -c ''import json,sys; d={p["name"]: p for p in json.load(sys.stdin)}; p=d["default"]; assert p["driver"] == "dir" and p["status"] == "Created"'''
+    exit_status: 0

@@ -1,0 +1,29 @@
+description: delete user chain doas
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/chain/delete_chain.yaml
+doas: true
+kwargs:
+  chain: RMT_CH_DELETE
+  present: false
+setup:
+- shell: iptables -t filter -F RMT_CH_DELETE 2>/dev/null || true
+  doas: true
+  check: false
+- shell: iptables -t filter -X RMT_CH_DELETE 2>/dev/null || true
+  doas: true
+  check: false
+- shell: iptables -t filter -N RMT_CH_DELETE
+  doas: true
+teardown:
+- shell: iptables -t filter -F RMT_CH_DELETE 2>/dev/null || true
+  doas: true
+  check: false
+- shell: iptables -t filter -X RMT_CH_DELETE 2>/dev/null || true
+  doas: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: test -z "$(iptables -t filter -S RMT_CH_DELETE 2>/dev/null)"

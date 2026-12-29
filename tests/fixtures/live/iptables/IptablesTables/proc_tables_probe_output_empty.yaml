@@ -1,0 +1,12 @@
+description: proc tables probe output empty
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/IptablesTables/empty_output.yaml
+notes: nf_tables dev hosts do not expose legacy /proc/net/*_tables_names entries, so the fact parses empty output as [].
+expect:
+  fact: []
+  shell:
+  - cmd: cat /proc/net/ip_tables_names 2>/dev/null | wc -l | grep -q '^0$'

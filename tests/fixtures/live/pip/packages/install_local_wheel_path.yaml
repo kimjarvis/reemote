@@ -1,0 +1,32 @@
+description: pip.packages installs a local wheel path with spaces, quoting the token
+  and treating it as not installed.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/local_path_with_spaces_quoted.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: A local artifact path has no distribution identity, so is_installed is always
+  False and the operation reinstalls it on every pass.
+kwargs:
+  packages:
+  - ${RUN_DIR}/pk-install_local_wheel_path/wheel dir/six-1.16.0-py2.py3-none-any.whl
+  pip: ${RUN_DIR}/pk-install_local_wheel_path/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-install_local_wheel_path' && python3 -m venv '${RUN_DIR}/pk-install_local_wheel_path/venv'
+    && mkdir -p '${RUN_DIR}/pk-install_local_wheel_path/wheel dir' && '${RUN_DIR}/pk-install_local_wheel_path/venv/bin/pip'
+    download --no-cache-dir --no-deps -q -d '${RUN_DIR}/pk-install_local_wheel_path/wheel
+    dir' six==1.16.0
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  shell:
+  - cmd: '''${RUN_DIR}/pk-install_local_wheel_path/venv/bin/python'' -c ''import six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install_local_wheel_path'
+  timeout: 60

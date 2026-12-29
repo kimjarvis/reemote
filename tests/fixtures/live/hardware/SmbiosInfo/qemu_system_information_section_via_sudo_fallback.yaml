@@ -1,0 +1,12 @@
+description: hardware.SmbiosInfo decodes dmidecode sections through its embedded sudo -n fallback on Ubuntu
+  and RedHat.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/hardware/SmbiosInfo/dmidecode_dump.yaml
+expect:
+  contains:
+    System Information:
+      Manufacturer: QEMU
+      Product Name: Standard PC (i440FX + PIIX, 1996)

@@ -1,0 +1,8 @@
+description: Unfiltered GoEnv reads the go env mapping with GOOS and GOARCH entries.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoEnv/parses_quoted_rows.yaml
+timeout: 30
+expect:
+  contains:
+    GOOS: linux
+    GOARCH: amd64

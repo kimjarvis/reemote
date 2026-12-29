@@ -1,0 +1,34 @@
+description: rmtiptablesrules a tcp accept rule
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IptablesRules/rules.yaml
+arg:
+  table: filter
+setup:
+- shell: iptables -t filter -F RMTIptablesRules_a 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMTIptablesRules_a 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMTIptablesRules_a
+  sudo: true
+- shell: iptables -t filter -A RMTIptablesRules_a -p tcp --dport 18080 -j ACCEPT
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMTIptablesRules_a 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMTIptablesRules_a 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+  - chain: RMTIptablesRules_a
+    jump: ACCEPT
+    protocol: tcp
+  shell:
+  - cmd: iptables -t filter -C RMTIptablesRules_a -p tcp --dport 18080 -j ACCEPT
+    sudo: true

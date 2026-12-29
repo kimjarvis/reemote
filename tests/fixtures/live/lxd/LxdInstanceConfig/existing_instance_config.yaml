@@ -1,0 +1,54 @@
+description: Live scenario for lxd.LxdInstanceConfig from staged seed LxdInstanceConfig/existing_instance_config.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdInstanceConfig/config_document.yaml
+requires_egress: true
+arg:
+  instance: rl66-ct-ifc
+timeout: 300
+expect:
+  contains:
+    name: rl66-ct-ifc
+    profiles:
+    - default
+    config:
+      limits.cpu: '2'
+    expanded_devices:
+      root:
+        path: /
+        pool: default
+        type: disk
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-ct-ifc?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["name"] == "rl66-ct-ifc" and d["config"]["limits.cpu"] == "2" and d["profiles"] == ["default"]'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ifc
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-ct-ifc
+    image: rl66-img-ifc
+    project: default
+    config:
+    - limits.cpu=2
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-ct-ifc
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ifc
+    present: false
+    project: default
+  timeout: 120
+notes: Launches a temporary Alpine 3.22 container via the cached local image alias; teardown deletes the container and cached image.

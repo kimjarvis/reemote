@@ -281,6 +281,357 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "git.GitBranch": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitConfig": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitHeadDetached": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitIsRepo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitLocalCommit": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitRemoteBranchCommit": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitRemoteUrl": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitSshKeyConfigured": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitStatus": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitSubmodule": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitTag": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.GitTrackingBranch": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "go.GoBinaryBuildInfo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "go.GoEnv": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "go.GoInstalledSDKs": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "go.GoLatestVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "go.GoModuleInfo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "go.GoPackages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "go.GoVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gpg.GpgKey": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gpg.GpgKeyDetails": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "gpg.GpgKeyrings": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gpg.GpgKeys": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gpg.GpgSecretKeys": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "gpg.GpgTrust": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "gpg.GpgVerify": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "hardware.BlockDevices": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.CpuInfo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.Cpus": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.DefaultIpv4Address": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.DiskStats": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.DmiInfo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.Ipv4Addrs": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.Ipv6Addrs": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.LsBlk": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.Memory": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.NetworkDevices": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.SmbiosInfo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "hardware.SwapEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.Ip6tablesChains": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.Ip6tablesPersistence": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.Ip6tablesRules": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.Ip6tablesRulesOrdered": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.Ip6tablesTables": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.Ip6tablesVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.IpSets": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.IptablesChains": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.IptablesModules": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.IptablesPersistence": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.IptablesRules": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.IptablesRulesOrdered": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.IptablesTables": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.IptablesVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdContainers": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdImageAliases": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdImages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdInstanceConfig": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.LxdInstanceSnapshots": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.LxdInstanceState": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.LxdInstances": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdNetworks": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdOperations": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdProfiles": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdProjectConfig": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdProjects": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdServerInfo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdServerResources": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdStoragePools": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.LxdStorageVolumes": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "mysql.MysqlBinaryLogs": {
+      "status": "enabled"
+    },
+    "mysql.MysqlColumns": {
+      "status": "enabled"
+    },
+    "mysql.MysqlConnections": {
+      "status": "enabled"
+    },
+    "mysql.MysqlDatabases": {
+      "status": "enabled"
+    },
+    "mysql.MysqlEngines": {
+      "status": "enabled"
+    },
+    "mysql.MysqlIndexes": {
+      "status": "enabled"
+    },
+    "mysql.MysqlPlugins": {
+      "status": "enabled"
+    },
+    "mysql.MysqlReplication": {
+      "status": "enabled"
+    },
+    "mysql.MysqlStatus": {
+      "status": "enabled"
+    },
+    "mysql.MysqlTables": {
+      "status": "enabled"
+    },
+    "mysql.MysqlUserGrants": {
+      "status": "enabled"
+    },
+    "mysql.MysqlUsers": {
+      "status": "enabled"
+    },
+    "mysql.MysqlVariables": {
+      "status": "enabled"
+    },
+    "npm.NpmOutdated": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "npm.NpmPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "openrc.OpenrcConfigFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "openrc.OpenrcEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "openrc.OpenrcRunlevels": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "openrc.OpenrcServices": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "openrc.OpenrcStatus": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "openrc.OpenrcVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pip.PipPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "server.Arch": {
       "status": "enabled",
       "tier": "isolated"
@@ -641,6 +992,225 @@
       "tier": "system-wide"
     },
     "gem.packages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "git.repo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "git.worktree": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "go.build": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "go.cache_clean": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "go.env": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "go.packages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "gpg.dearmor": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gpg.delete_key": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "gpg.export_key": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gpg.gen_key": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "gpg.import_key": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gpg.key": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gpg.refresh_keys": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "gpg.trust": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "iptables.chain": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.flush": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.ipset": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.policy": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "iptables.restore": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "iptables.rule": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "iptables.save": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "iptables.zero": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxd.container": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.image": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.image_alias": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.instance": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.instance_config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.instance_copy": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.instance_snapshot": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.instance_state": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.network": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.operation": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.profile": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.project": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.storage_pool": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxd.storage_volume": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "mysql.database": {
+      "status": "enabled"
+    },
+    "mysql.dump": {
+      "status": "enabled"
+    },
+    "mysql.index": {
+      "status": "enabled"
+    },
+    "mysql.load": {
+      "status": "enabled"
+    },
+    "mysql.optimize": {
+      "status": "enabled"
+    },
+    "mysql.plugin": {
+      "status": "enabled"
+    },
+    "mysql.privileges": {
+      "status": "enabled"
+    },
+    "mysql.replica": {
+      "status": "enabled"
+    },
+    "mysql.role": {
+      "status": "enabled"
+    },
+    "mysql.sql": {
+      "status": "enabled"
+    },
+    "mysql.table": {
+      "status": "enabled"
+    },
+    "mysql.user": {
+      "status": "enabled"
+    },
+    "mysql.variable": {
+      "status": "enabled"
+    },
+    "npm.packages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "openrc.config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "openrc.custom_runlevel": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "openrc.runlevel": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "openrc.service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "pip.packages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pip.venv": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pip.virtualenv": {
       "status": "enabled",
       "tier": "isolated"
     },

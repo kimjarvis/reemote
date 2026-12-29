@@ -1,0 +1,28 @@
+description: Live scenario for lxd.storage_pool from staged seed storage_pool/create_dir_pool.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/storage_pool/create_default_driver.yaml
+args: []
+kwargs:
+  pool: rl66-pool-new
+  driver: dir
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdStoragePools
+    contains:
+    - name: rl66-pool-new
+      driver: dir
+      status: Created
+  shell:
+  - cmd: 'lxc storage list --format json | python3 -c ''import json,sys; d={p["name"]: p for p in json.load(sys.stdin)}; p=d["rl66-pool-new"]; assert p["driver"] == "dir" and p["status"] == "Created"'''
+    exit_status: 0
+teardown:
+- op: lxd.storage_pool
+  kwargs:
+    pool: rl66-pool-new
+    present: false
+  timeout: 120

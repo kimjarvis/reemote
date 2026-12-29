@@ -1,0 +1,31 @@
+description: pip.packages installs a compatible ~= release when absent.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/compatible_release_out_of_range_installs.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six~=1.15.0
+  pip: ${RUN_DIR}/pk-compatible_release_mismatch_installs/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-compatible_release_mismatch_installs' && python3
+    -m venv '${RUN_DIR}/pk-compatible_release_mismatch_installs/venv'
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-compatible_release_mismatch_installs/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.15.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-compatible_release_mismatch_installs'
+  timeout: 60

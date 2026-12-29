@@ -1,0 +1,9 @@
+description: GoEnv filtered to unknown keys returns an empty mapping.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoEnv/filter_all_missing_is_empty.yaml
+timeout: 30
+expect:
+  fact: {}
+arg:
+  keys:
+  - REEMOTE_FIXTURE_ABSENT_GO_KEY

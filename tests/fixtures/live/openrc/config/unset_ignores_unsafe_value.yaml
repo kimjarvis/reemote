@@ -1,0 +1,29 @@
+description: openrc.config ignores the value argument when present is false, even a value the set direction would reject.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/config/unset_ignores_unsafe_value.yaml
+doas: true
+setup:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true
+- shell: printf '%s\n' 'OPTS="A"' > '${RUN_DIR}/reemote-live-cfg.pre'
+- shell: install -m 0644 '${RUN_DIR}/reemote-live-cfg.pre' /etc/conf.d/reemote-live-cfg
+  doas: true
+kwargs:
+  key: OPTS
+  value: a"b
+  present: false
+  service: reemote-live-cfg
+expect:
+  changed: true
+  reason: OPTS will be unset in /etc/conf.d/reemote-live-cfg
+  facts:
+  - fact: openrc.OpenrcConfigFile
+    arg:
+    - /etc/conf.d/reemote-live-cfg
+    equals: ''
+notes: Edits the throwaway file /etc/conf.d/reemote-live-cfg; setup pre-creates the file content and teardown deletes it. The seed's rc_parallel key is substituted with OPTS and its YES value with -x where the set direction uses a value. The seed key "k" is substituted with OPTS; the unsafe value a"b is accepted only because present is false.
+teardown:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true

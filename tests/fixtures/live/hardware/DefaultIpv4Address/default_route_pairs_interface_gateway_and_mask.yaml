@@ -1,0 +1,16 @@
+description: hardware.DefaultIpv4Address pairs the eth0 default route gateway with the interface primary
+  IPv4 prefix.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/DefaultIpv4Address/route_json_pairs_with_inventory.yaml
+expect:
+  contains:
+    interface: eth0
+    gateway: 192.168.0.1
+    mask_bits: 24
+  shell:
+  - cmd: ip -4 -o addr show dev eth0 | grep -q 'inet '
+    exit_status: 0

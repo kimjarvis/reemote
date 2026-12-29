@@ -1,0 +1,39 @@
+description: Create a table with engine, charset, collation, and quoted comment
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/table/create_full_options.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_tbl" || true
+  sudo: true
+- shell: mysql -Be "CREATE DATABASE reemote_op_tbl"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_tbl" || true
+  sudo: true
+args:
+- reemote_op_tbl
+- items
+kwargs:
+  columns:
+  - id INT PRIMARY KEY
+  - name VARCHAR(64)
+  engine: InnoDB
+  charset: utf8mb4
+  collate: utf8mb4_bin
+  comment: it's a table
+expect:
+  changed: true
+  reason: mysql table reemote_op_tbl.items will be created
+  facts:
+  - fact: mysql.MysqlTables
+    arg:
+    - reemote_op_tbl
+    contains:
+    - name: items
+      engine: InnoDB
+      collation: utf8mb4_bin
+      comment: it's a table
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

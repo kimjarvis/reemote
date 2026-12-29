@@ -1,0 +1,21 @@
+description: destroy absent noop
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/ipset/destroy_absent_noop.yaml
+sudo: true
+kwargs:
+  set_name: rmt_ips_absent
+  present: false
+setup:
+- shell: ipset destroy rmt_ips_absent 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: ipset destroy rmt_ips_absent 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+expect_no_commands: true

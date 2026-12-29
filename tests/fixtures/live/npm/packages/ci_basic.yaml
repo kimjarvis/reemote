@@ -1,0 +1,48 @@
+# Live npm scenario: npm.packages (ci_basic)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: ci=True runs npm ci in the project directory to rebuild dependencies from package-lock.json.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/ci_basic.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-ci-basic/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-ci-basic/wrap/npm' && chmod +x '${RUN_DIR}/pk-ci-basic/wrap/npm'
+  timeout: 30
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-ci-basic/proj' && printf '%s\n'
+    '{"name":"pk-ci-basic","version":"1.0.0","dependencies":{"left-pad":"1.3.0"}}' > '${RUN_DIR}/pk-ci-basic/proj/package.json'
+  timeout: 30
+- shell: >-
+    cd '${RUN_DIR}/pk-ci-basic/proj' && '${RUN_DIR}/pk-ci-basic/wrap/npm'
+    install --package-lock-only
+  timeout: 180
+kwargs:
+  ci: true
+  global_: false
+  directory: ${RUN_DIR}/pk-ci-basic/proj
+  executable: ${RUN_DIR}/pk-ci-basic/wrap/npm
+expect:
+  changed: true
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      directory: ${RUN_DIR}/pk-ci-basic/proj
+      executable: ${RUN_DIR}/pk-ci-basic/wrap/npm
+    equals:
+    - name: left-pad
+      version: '1.3.0'
+  shell:
+  - cmd: test -d '${RUN_DIR}/pk-ci-basic/proj/node_modules/left-pad'
+idempotence: false
+notes: npm ci rebuilds node_modules from package-lock.json on every run and always reports changed, so it is non-idempotent;
+  setup generates the lockfile first. Offline fixture used /srv/app.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-ci-basic'
+  timeout: 60

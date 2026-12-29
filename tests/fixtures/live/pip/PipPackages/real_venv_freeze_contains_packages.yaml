@@ -1,0 +1,26 @@
+description: PipPackages reads a real virtualenv freeze listing installed packages.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/PipPackages/venv_pip_path.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 240
+arg:
+- ${RUN_DIR}/fact-venv-real/venv/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/fact-venv-real' && python3 -m venv '${RUN_DIR}/fact-venv-real/venv'
+    && '${RUN_DIR}/fact-venv-real/venv/bin/pip' install --no-cache-dir -q six==1.16.0
+    zope.event==5.0
+  timeout: 240
+expect:
+  contains:
+  - name: six
+    version: 1.16.0
+  - name: zope-event
+    version: '5.0'
+  - name: pip
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fact-venv-real'
+  timeout: 60

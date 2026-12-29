@@ -1,0 +1,32 @@
+# Live npm scenario: npm.NpmOutdated (global_current_is_empty)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: NpmOutdated returns an empty list when every installed global package is already at latest.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/NpmOutdated/empty_object.yaml
+requires_egress: true
+timeout: 120
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/po-current/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/po-current/wrap/npm' && chmod +x '${RUN_DIR}/po-current/wrap/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/po-current/store' '${RUN_DIR}/po-current/wrap/npm'
+    install -g left-pad@1.3.0
+  timeout: 180
+arg:
+- null
+- ${RUN_DIR}/po-current/store
+- ${RUN_DIR}/po-current/wrap/npm
+expect:
+  fact: []
+notes: The offline fixture stubbed an empty JSON object; the live pre-state installs left-pad@1.3.0, the latest version,
+  so npm outdated -g --json prints an empty object.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/po-current'
+  timeout: 60

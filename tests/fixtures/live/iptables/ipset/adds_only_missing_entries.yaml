@@ -1,0 +1,31 @@
+description: adds only missing entries
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/ipset/adds_only_missing_entries.yaml
+sudo: true
+kwargs:
+  set_name: rmt_ips_partial
+  entries: &id001
+  - 203.0.113.10
+  - 203.0.113.11
+setup:
+- shell: ipset destroy rmt_ips_partial 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ipset create rmt_ips_partial hash:ip
+  sudo: true
+- shell: ipset add rmt_ips_partial 203.0.113.10
+  sudo: true
+teardown:
+- shell: ipset destroy rmt_ips_partial 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  facts:
+  - fact: iptables.IpSets
+    contains:
+      rmt_ips_partial:
+        members: *id001

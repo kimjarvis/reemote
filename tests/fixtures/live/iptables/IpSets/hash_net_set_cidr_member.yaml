@@ -1,0 +1,24 @@
+description: hash net set cidr member
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IpSets/minimal_block.yaml
+setup:
+- shell: ipset destroy rmt_ips_net 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ipset create rmt_ips_net hash:net
+  sudo: true
+- shell: ipset add rmt_ips_net 203.0.113.0/24
+  sudo: true
+teardown:
+- shell: ipset destroy rmt_ips_net 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+    rmt_ips_net:
+      type: hash:net
+      members:
+      - 203.0.113.0/24

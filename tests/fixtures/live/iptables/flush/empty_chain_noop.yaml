@@ -1,0 +1,28 @@
+description: empty chain noop
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/flush/empty_chain_noop.yaml
+sudo: true
+kwargs:
+  chain: RMT_FL_EMPTY
+setup:
+- shell: iptables -t filter -F RMT_FL_EMPTY 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_EMPTY 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_FL_EMPTY
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_FL_EMPTY 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_EMPTY 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+expect_no_commands: true

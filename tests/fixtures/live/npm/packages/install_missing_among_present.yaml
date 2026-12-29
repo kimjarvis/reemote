@@ -1,0 +1,45 @@
+# Live npm scenario: npm.packages (install_missing_among_present)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages installs only the missing package when another requested package is already present.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/installs_missing_packages.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-install-mixed/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-install-mixed/wrap/npm' && chmod +x '${RUN_DIR}/pk-install-mixed/wrap/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/pk-install-mixed/store' '${RUN_DIR}/pk-install-mixed/wrap/npm'
+    install -g left-pad@1.3.0
+  timeout: 180
+kwargs:
+  packages:
+  - left-pad
+  - is-number=6.0.0
+  prefix: ${RUN_DIR}/pk-install-mixed/store
+  executable: ${RUN_DIR}/pk-install-mixed/wrap/npm
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-install-mixed/store
+      executable: ${RUN_DIR}/pk-install-mixed/wrap/npm
+    equals:
+    - name: is-number
+      version: '6.0.0'
+    - name: left-pad
+      version: '1.3.0'
+notes: Offline fixture simulated a pre-installed package; the live pre-state installs left-pad@1.3.0 so only is-number
+  is missing.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install-mixed'
+  timeout: 60

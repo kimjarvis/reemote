@@ -1,0 +1,28 @@
+description: Create a passwordless account using the auth_socket plugin
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/user/add_auth_plugin.yaml
+setup:
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_user'@'localhost'" || true
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_user'@'localhost'" || true
+  sudo: true
+args:
+- reemote_op_user
+kwargs:
+  auth_plugin: auth_socket
+expect:
+  changed: true
+  reason: mysql user reemote_op_user@localhost will be created
+  facts:
+  - fact: mysql.MysqlUsers
+    contains:
+      reemote_op_user@localhost:
+        plugin: auth_socket
+        ssl_type: null
+        account_locked: false
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

@@ -619,6 +619,11 @@ class IptablesChains:
     SEAM = "iptables_chains"
 
     @classmethod
+    def command(cls, table: str = "filter") -> str:
+        """Two-tier root-read shell string ``_read`` probes for ``table``."""
+        return _root_read_shell(f"{cls.BINARY} -t {shlex.quote(table)}")
+
+    @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, str]:
         """Parse ``iptables-save`` chain lines into chain -> policy. Pure."""
         chains: dict[str, str] = {}
@@ -824,6 +829,11 @@ class IptablesRules:
 
     #: The SimulatedHost state field this fact family reads.
     SEAM = "iptables_rules"
+
+    @classmethod
+    def command(cls, table: str = "filter") -> str:
+        """Two-tier root-read shell string ``_read`` probes for ``table``."""
+        return _root_read_shell(f"{cls.BINARY} -t {shlex.quote(table)}")
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[IptablesRule]:
@@ -1065,6 +1075,13 @@ class IptablesRulesOrdered:
                 }
             )
         return rules
+
+    @classmethod
+    def command(cls, table: str = "filter", chain: str | None = None) -> str:
+        """Two-tier root-read shell string ``_read`` probes for ``table``/``chain``."""
+        target = f" {shlex.quote(chain)}" if chain is not None else ""
+        cmd = f"{cls.BINARY} -t {shlex.quote(table)} -L{target} -n -v -x --line-numbers"
+        return _root_read_shell(cmd)
 
     @classmethod
     async def process(
@@ -1696,6 +1713,12 @@ class IptablesPersistence:
 
     #: The SimulatedHost state field this fact family reads.
     SEAM = "iptables_persistence"
+
+    @classmethod
+    def command(cls, path: str | None = None) -> str:
+        """Two-tier root-read shell string ``_read`` probes for ``path``."""
+        resolved = cls.DEFAULT_PATH if path is None else path
+        return _root_read_shell(_persistence_command(cls.BINARY, resolved))
 
     @classmethod
     async def process(cls, host: Host, path: str | None = None) -> bool:

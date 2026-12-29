@@ -1,0 +1,12 @@
+description: rmtmangle builtin policies
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IptablesChains/mangle.yaml
+arg:
+- mangle
+expect:
+  contains:
+    PREROUTING: ACCEPT
+    OUTPUT: ACCEPT

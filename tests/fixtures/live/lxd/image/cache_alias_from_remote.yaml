@@ -1,0 +1,34 @@
+description: Live scenario for lxd.image from staged seed image/cache_alias_from_remote.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/image/cache_absent_alias.yaml
+requires_egress: true
+args: []
+kwargs:
+  image: rl66-img-cache
+  source: images:alpine/3.22
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdImages
+    contains:
+    - aliases:
+      - name: rl66-img-cache
+      type: container
+      properties:
+        os: Alpine
+        release: '3.22'
+  shell:
+  - cmd: 'lxc image list --format json --project default | python3 -c ''import json,sys; d={i["aliases"][0]["name"]: i for i in json.load(sys.stdin) if i.get("aliases")}; i=d["rl66-img-cache"]; assert i["properties"]["os"] == "Alpine" and i["properties"]["release"] == "3.22" and i["type"] == "container"'''
+    exit_status: 0
+teardown:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-cache
+    present: false
+    project: default
+  timeout: 120

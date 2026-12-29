@@ -1,0 +1,17 @@
+description: Live scenario for lxd.project from staged seed project/delete_missing_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/project/delete_missing_noop.yaml
+args: []
+kwargs:
+  project: rl66-proj-miss
+  present: false
+timeout: 300
+expect:
+  changed: false
+  shell:
+  - cmd: lxc project list --format json | python3 -c 'import json,sys; assert all(p["name"] != "rl66-proj-miss" for p in json.load(sys.stdin))'
+    exit_status: 0
+expect_no_commands: true

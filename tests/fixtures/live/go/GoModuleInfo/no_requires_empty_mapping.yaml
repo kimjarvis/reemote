@@ -1,0 +1,15 @@
+description: GoModuleInfo returns require {} for a go.mod with no require directives.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoModuleInfo/missing_go_directive_defaults_empty.yaml
+timeout: 30
+expect:
+  fact:
+    module: example.com/noreq
+    go: '1.23'
+    require: {}
+arg:
+  path: ${RUN_DIR}/noreq
+setup:
+- shell: mkdir -p '${RUN_DIR}/noreq' && printf '%s\n' 'module example.com/noreq' '' 'go 1.23' > '${RUN_DIR}/noreq/go.mod'
+  check: true
+  timeout: 60

@@ -1,0 +1,20 @@
+description: Live scenario for lxd.operation from staged seed operation/wait_already_finished.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/operation/wait_default.yaml
+args: []
+kwargs:
+  operation_id: rl66-op-missing
+  wait: true
+  timeout: 5.0
+  interval: 1.0
+timeout: 300
+idempotence: false
+expect:
+  changed: true
+  shell:
+  - cmd: lxc operation list --format json | python3 -c 'import json,sys; assert all(e.get("id") != "rl66-op-missing" for e in json.load(sys.stdin))'
+    exit_status: 0
+notes: 'wait is stateless: lxd.operation wait=True always reports changed and polls LxdOperations; with an unregistered id it completes on the first poll. Pass 2 would repeat the wait.'

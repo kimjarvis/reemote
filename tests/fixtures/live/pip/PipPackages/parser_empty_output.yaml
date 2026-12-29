@@ -1,0 +1,21 @@
+description: PipPackages reads empty freeze output as an empty package list.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/PipPackages/empty_output.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/fact-parser_empty_output/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_empty_output' && mkdir -p '${RUN_DIR}/fact-parser_empty_output/bin'
+    && printf '%s\n' '#!/bin/sh' ":" > '${RUN_DIR}/fact-parser_empty_output/bin/pip'
+    && chmod +x '${RUN_DIR}/fact-parser_empty_output/bin/pip'
+  timeout: 60
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_empty_output'
+  timeout: 60

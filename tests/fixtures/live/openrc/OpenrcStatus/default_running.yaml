@@ -1,0 +1,13 @@
+description: OpenrcStatus(default) projects started services to true.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcStatus/services.yaml
+arg:
+- default
+expect:
+  contains:
+    sshd: true
+    crond: true
+    networking: true
+    tailscale: true

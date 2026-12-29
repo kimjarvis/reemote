@@ -1,0 +1,36 @@
+description: git.config multi_value=True is a no-op when value already present
+tier: system-wide
+families:
+- Ubuntu
+timeout: 60
+kwargs:
+  key: fixture.multi
+  value: two
+  multi_value: true
+  repo: ${RUN_DIR}/repo
+setup:
+- shell: 'set -eu
+
+    git init -q -b main ''${RUN_DIR}/repo''
+
+    git -C ''${RUN_DIR}/repo'' config --local fixture.multi one
+
+    git -C ''${RUN_DIR}/repo'' config --local --add fixture.multi two
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: false
+  reason: git config fixture.multi is set to two
+  facts:
+  - fact: git.GitConfig
+    arg:
+    - ${RUN_DIR}/repo
+    contains:
+    - key: fixture.multi
+      values:
+      - one
+      - two
+expect_no_commands: true
+seeded_from: tests/fixtures/modules/git/config/add_existing_multi_value.yaml

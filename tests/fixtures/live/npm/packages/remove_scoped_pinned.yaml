@@ -1,0 +1,41 @@
+# Live npm scenario: npm.packages (remove_scoped_pinned)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: present=False removes a satisfied pinned scoped package by its bare name.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/scoped_pinned_remove.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-remove-scoped/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-remove-scoped/wrap/npm' && chmod +x '${RUN_DIR}/pk-remove-scoped/wrap/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/pk-remove-scoped/store' '${RUN_DIR}/pk-remove-scoped/wrap/npm'
+    install -g '@ungap/structured-clone@1.4.1'
+  timeout: 180
+kwargs:
+  packages:
+  - '@ungap/structured-clone=1.4.1'
+  present: false
+  prefix: ${RUN_DIR}/pk-remove-scoped/store
+  executable: ${RUN_DIR}/pk-remove-scoped/wrap/npm
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-remove-scoped/store
+      executable: ${RUN_DIR}/pk-remove-scoped/wrap/npm
+    equals: []
+notes: The real zero-dependency scoped package @ungap/structured-clone@1.4.1 stands in for the simulated @scope/name
+  package.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-scoped'
+  timeout: 60

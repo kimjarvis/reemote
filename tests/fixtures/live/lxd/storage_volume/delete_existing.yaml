@@ -1,0 +1,40 @@
+description: Live scenario for lxd.storage_volume from staged seed storage_volume/delete_existing.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/storage_volume/delete_existing.yaml
+args: []
+kwargs:
+  pool: default
+  volume: rl66-vol-del
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdStorageVolumes
+    arg:
+      pool: default
+    equals: []
+  shell:
+  - cmd: lxc storage volume list default --format json --project default | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0
+setup:
+- op: lxd.storage_volume
+  kwargs:
+    pool: default
+    volume: rl66-vol-del
+    config:
+    - size=1GiB
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.storage_volume
+  kwargs:
+    pool: default
+    volume: rl66-vol-del
+    present: false
+    project: default
+  timeout: 120

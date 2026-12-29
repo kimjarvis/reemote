@@ -1,0 +1,55 @@
+description: Live scenario for lxd.profile from staged seed profile/existing_no_drift_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/profile/existing_no_drift_noop.yaml
+args: []
+kwargs:
+  profile: rl66-prof-noop
+  config:
+  - limits.cpu=2
+  devices:
+  - - data
+    - disk
+    - - path=/srv
+      - source=/srv
+  project: default
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdProfiles
+    contains:
+    - name: rl66-prof-noop
+      config:
+        limits.cpu: '2'
+      devices:
+        data:
+          path: /srv
+          source: /srv
+          type: disk
+  shell:
+  - cmd: 'lxc profile list --format json --project default | python3 -c ''import json,sys; d={p["name"]: p for p in json.load(sys.stdin)}; p=d["rl66-prof-noop"]; assert p["config"].get("limits.cpu") == "2" and p["devices"].get("data") == {"path": "/srv", "source": "/srv", "type": "disk"}'''
+    exit_status: 0
+expect_no_commands: true
+setup:
+- op: lxd.profile
+  kwargs:
+    profile: rl66-prof-noop
+    config:
+    - limits.cpu=2
+    devices:
+    - - data
+      - disk
+      - - path=/srv
+        - source=/srv
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.profile
+  kwargs:
+    profile: rl66-prof-noop
+    present: false
+    project: default
+  timeout: 120

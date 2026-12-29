@@ -1,0 +1,11 @@
+description: absent default path v6
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesPersistence/drifted_default.yaml
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test ! -e /etc/iptables/rules.v6

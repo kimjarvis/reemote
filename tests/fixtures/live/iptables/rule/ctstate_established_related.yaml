@@ -1,0 +1,33 @@
+description: ctstate established related
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/ctstate_value_order_adds_extra_state.yaml
+sudo: true
+kwargs:
+  chain: RMT_RU_CT
+  version: 4
+  jump: ACCEPT
+  ctstate:
+  - ESTABLISHED
+  - RELATED
+setup:
+- shell: iptables -t filter -F RMT_RU_CT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_CT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_RU_CT
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_RU_CT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_CT 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -S RMT_RU_CT | grep -q 'ctstate'

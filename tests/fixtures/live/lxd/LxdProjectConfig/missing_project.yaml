@@ -1,0 +1,15 @@
+description: Live scenario for lxd.LxdProjectConfig from staged seed LxdProjectConfig/missing_project.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdProjectConfig/empty_output_is_none.yaml
+arg:
+  project: rl66-proj-absent
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: lxc project list --format json | python3 -c 'import json,sys; assert all(p["name"] != "rl66-proj-absent" for p in json.load(sys.stdin))'
+    exit_status: 0
+notes: Absent project reads None; oracle confirms the project is not registered.

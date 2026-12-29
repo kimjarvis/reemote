@@ -1,0 +1,32 @@
+description: chain with rules flushes doas
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/flush/chain_scope_counts_only_chain.yaml
+doas: true
+kwargs:
+  chain: RMT_FL_RULES_doas
+setup:
+- shell: iptables -t filter -F RMT_FL_RULES_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_RULES_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: iptables -t filter -N RMT_FL_RULES_doas
+  doas: true
+- shell: iptables -t filter -A RMT_FL_RULES_doas -p tcp --dport 18201 -j ACCEPT
+  doas: true
+- shell: iptables -t filter -A RMT_FL_RULES_doas -p udp --dport 18202 -j DROP
+  doas: true
+teardown:
+- shell: iptables -t filter -F RMT_FL_RULES_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_RULES_doas 2>/dev/null || true
+  doas: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: test -z "$(iptables -t filter -S RMT_FL_RULES_doas 2>/dev/null | grep '^-A')"

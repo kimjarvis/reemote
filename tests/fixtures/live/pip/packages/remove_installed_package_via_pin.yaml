@@ -1,0 +1,30 @@
+description: pip.packages present=False removes an installed package named by an exact
+  pin.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/remove_packages.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.16.0
+  present: false
+  pip: ${RUN_DIR}/pk-remove_installed_package_via_pin/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_installed_package_via_pin' && python3 -m
+    venv '${RUN_DIR}/pk-remove_installed_package_via_pin/venv' && '${RUN_DIR}/pk-remove_installed_package_via_pin/venv/bin/pip'
+    install --no-cache-dir -q six==1.16.0
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  shell:
+  - cmd: '! ''${RUN_DIR}/pk-remove_installed_package_via_pin/venv/bin/python'' -c
+      ''import six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_installed_package_via_pin'
+  timeout: 60

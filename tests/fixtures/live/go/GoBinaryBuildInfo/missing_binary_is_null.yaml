@@ -1,0 +1,9 @@
+description: GoBinaryBuildInfo returns None for a missing binary path (stderr hidden by module command).
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoBinaryBuildInfo/header_only_leaves_fields_empty.yaml
+timeout: 30
+expect:
+  fact: null
+  allow_none: true
+arg:
+- ${RUN_DIR}/bin/absent-binary

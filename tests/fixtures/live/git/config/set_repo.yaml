@@ -1,0 +1,29 @@
+description: git.config sets repository-local config key
+tier: system-wide
+families:
+- Ubuntu
+timeout: 60
+kwargs:
+  key: core.autocrlf
+  value: input
+  repo: ${RUN_DIR}/repo
+setup:
+- shell: 'set -eu
+
+    git init -q -b main ''${RUN_DIR}/repo''
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: true
+  reason: git config core.autocrlf will be set to input
+  facts:
+  - fact: git.GitConfig
+    arg:
+    - ${RUN_DIR}/repo
+    contains:
+    - key: core.autocrlf
+      values:
+      - input
+seeded_from: tests/fixtures/modules/git/config/set_repo.yaml

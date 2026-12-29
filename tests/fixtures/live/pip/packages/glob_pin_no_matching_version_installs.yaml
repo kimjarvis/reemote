@@ -1,0 +1,33 @@
+description: pip.packages installs a version matching a wildcard pin when the installed
+  one is off-line.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/glob_pin_installs_when_no_version_matches.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.16.*
+  pip: ${RUN_DIR}/pk-glob_pin_no_matching_version_installs/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-glob_pin_no_matching_version_installs' && python3
+    -m venv '${RUN_DIR}/pk-glob_pin_no_matching_version_installs/venv' && '${RUN_DIR}/pk-glob_pin_no_matching_version_installs/venv/bin/pip'
+    install --no-cache-dir -q six==1.15.0
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-glob_pin_no_matching_version_installs/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-glob_pin_no_matching_version_installs'
+  timeout: 60

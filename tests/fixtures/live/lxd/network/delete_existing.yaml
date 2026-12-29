@@ -1,0 +1,34 @@
+description: Live scenario for lxd.network from staged seed network/delete_existing.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/network/delete_existing.yaml
+args: []
+kwargs:
+  network: rl66-net-del
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: true
+  shell:
+  - cmd: lxc network list --format json --project default | python3 -c 'import json,sys; assert all(n["name"] != "rl66-net-del" for n in json.load(sys.stdin))'
+    exit_status: 0
+setup:
+- op: lxd.network
+  kwargs:
+    network: rl66-net-del
+    network_type: bridge
+    config:
+    - ipv4.address=10.99.96.1/24
+    - ipv4.nat=false
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.network
+  kwargs:
+    network: rl66-net-del
+    present: false
+    project: default
+  timeout: 120

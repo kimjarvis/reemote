@@ -1,0 +1,36 @@
+description: pip.packages forcereinstall=True appends extra_install_args to the force-reinstall
+  command.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/forcereinstall_extra_args.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: forcereinstall is stateless and always reports changed; extra_install_args
+  appends raw flags between --force-reinstall and the package tokens.
+kwargs:
+  packages:
+  - six==1.16.0
+  forcereinstall: true
+  pip: ${RUN_DIR}/pk-forcereinstall_with_extra_args/venv/bin/pip
+  extra_install_args: --no-cache-dir --disable-pip-version-check
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-forcereinstall_with_extra_args' && python3 -m venv
+    '${RUN_DIR}/pk-forcereinstall_with_extra_args/venv'
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to force-reinstall
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-forcereinstall_with_extra_args/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-forcereinstall_with_extra_args'
+  timeout: 60

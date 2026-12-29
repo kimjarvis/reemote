@@ -1,0 +1,35 @@
+description: openrc.custom_runlevel is a no-op when the custom runlevel already exists.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/custom_runlevel/existing_noop.yaml
+doas: true
+setup:
+- op: openrc.custom_runlevel
+  kwargs:
+    runlevel: remotelive
+    present: false
+  doas: true
+- op: openrc.custom_runlevel
+  kwargs:
+    runlevel: remotelive
+    present: true
+  doas: true
+args:
+- remotelive
+kwargs: {}
+expect:
+  changed: false
+  reason: runlevel remotelive exists
+  facts:
+  - fact: openrc.OpenrcRunlevels
+    contains:
+      remotelive: []
+expect_no_commands: true
+notes: Uses the throwaway custom runlevel remotelive; setup removes any leftover and teardown unstack-and-removes it again. The seed's async runlevel name is substituted.
+teardown:
+- op: openrc.custom_runlevel
+  kwargs:
+    runlevel: remotelive
+    present: false
+  doas: true

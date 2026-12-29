@@ -1,0 +1,18 @@
+description: go.cache_clean with both flags folds -cache and -modcache into one go clean command.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/go/cache_clean/both_caches.yaml
+timeout: 120
+kwargs:
+  clear_build_cache: true
+  clear_mod_cache: true
+expect:
+  changed: true
+  reason: clean build cache, module cache
+  shell:
+  - cmd: go version
+    exit_status: 0
+    stdout_contains: go version go
+idempotence: false
+notes: go.cache_clean is stateless and always runs go clean when a cache is selected.
+families:
+- Ubuntu

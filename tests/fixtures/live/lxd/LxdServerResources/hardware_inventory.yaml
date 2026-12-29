@@ -1,0 +1,17 @@
+description: Live scenario for lxd.LxdServerResources from staged seed LxdServerResources/hardware_inventory.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdServerResources/resources_document.yaml
+expect:
+  contains:
+    cpu: {}
+    memory: {}
+    network: {}
+    storage:
+      disks: []
+    system: {}
+  shell:
+  - cmd: lxc query /1.0/resources | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["cpu"]["total"] > 0 and d["memory"]["total"] > 0 and len(d["storage"]["disks"]) > 0 and all("size" in disk for disk in d["storage"]["disks"])'
+    exit_status: 0

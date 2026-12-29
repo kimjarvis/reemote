@@ -1,0 +1,23 @@
+description: remove absent set entries noop
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/ipset/remove_absent_set_entries_noop.yaml
+sudo: true
+kwargs:
+  set_name: rmt_ips_rmn
+  entries:
+  - 192.0.2.99
+  present: false
+setup:
+- shell: ipset destroy rmt_ips_rmn 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: ipset destroy rmt_ips_rmn 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+expect_no_commands: true

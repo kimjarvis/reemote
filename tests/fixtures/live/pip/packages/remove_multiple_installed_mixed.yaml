@@ -1,0 +1,33 @@
+description: pip.packages present=False removes multiple installed packages as bare
+  names.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/removes_installed_packages_as_bare_names.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.16.0
+  - zope.event
+  present: false
+  pip: ${RUN_DIR}/pk-remove_multiple_installed_mixed/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_multiple_installed_mixed' && python3 -m venv
+    '${RUN_DIR}/pk-remove_multiple_installed_mixed/venv' && '${RUN_DIR}/pk-remove_multiple_installed_mixed/venv/bin/pip'
+    install --no-cache-dir -q six==1.16.0 zope.event==5.0
+  timeout: 240
+expect:
+  changed: true
+  reason: 2 package(s) to remove
+  shell:
+  - cmd: '! ''${RUN_DIR}/pk-remove_multiple_installed_mixed/venv/bin/python'' -c ''import
+      six'''
+  - cmd: '! ''${RUN_DIR}/pk-remove_multiple_installed_mixed/venv/bin/python'' -c ''import
+      zope.event'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_multiple_installed_mixed'
+  timeout: 60

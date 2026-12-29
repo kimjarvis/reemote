@@ -1,0 +1,34 @@
+description: v6 chain counters zeroed
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/zero/v6_chain.yaml
+sudo: true
+kwargs:
+  chain: RMT6_ZR_ONE
+  version: 6
+idempotence: false
+notes: zero resets packet/byte counters statelessly and always reports changed on every pass.
+setup:
+- shell: ip6tables -t filter -F RMT6_ZR_ONE 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_ZR_ONE 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMT6_ZR_ONE
+  sudo: true
+- shell: ip6tables -t filter -A RMT6_ZR_ONE -p tcp -j ACCEPT
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMT6_ZR_ONE 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_ZR_ONE 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: ip6tables -t filter -S RMT6_ZR_ONE | grep -q '^-A'

@@ -1,0 +1,24 @@
+description: GoBinaryBuildInfo extracts path, (devel) module version and build settings from a built binary.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoBinaryBuildInfo/parses_real_output.yaml
+timeout: 30
+expect:
+  contains:
+    path: example.com/hello
+    module_path: example.com/hello
+    module_version: (devel)
+    settings:
+      GOOS: linux
+      GOARCH: amd64
+      buildmode: exe
+arg:
+- ${RUN_DIR}/bin/hello
+setup:
+- shell: mkdir -p '${RUN_DIR}/src' && printf '%s\n' 'module example.com/hello' '' 'go 1.23' > '${RUN_DIR}/src/go.mod' && printf
+    '%s\n' 'package main' 'import "fmt"' 'var version = "dev"' 'func main() { fmt.Println("hello", version) }' > '${RUN_DIR}/src/main.go'
+  check: true
+  timeout: 60
+- shell: mkdir -p '${RUN_DIR}/bin' && (cd '${RUN_DIR}/src' && go build -o '${RUN_DIR}/bin/hello' .) && (cd '${RUN_DIR}/src'
+    && go build -o '${RUN_DIR}/bin/my tool' .) && printf 'plain text, not an elf binary\n' > '${RUN_DIR}/notes.txt'
+  check: true
+  timeout: 180

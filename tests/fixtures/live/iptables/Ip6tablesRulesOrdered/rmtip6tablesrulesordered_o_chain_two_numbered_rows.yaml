@@ -1,0 +1,42 @@
+description: rmtip6tablesrulesordered o chain two numbered rows
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesRulesOrdered/ipv6_rows.yaml
+arg:
+- filter
+- RMTIp6tablesRulesOrdered_o
+setup:
+- shell: ip6tables -t filter -F RMTIp6tablesRulesOrdered_o 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesRulesOrdered_o 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMTIp6tablesRulesOrdered_o
+  sudo: true
+- shell: ip6tables -t filter -A RMTIp6tablesRulesOrdered_o -p tcp --dport 18081 -j ACCEPT
+  sudo: true
+- shell: ip6tables -t filter -A RMTIp6tablesRulesOrdered_o -p tcp --dport 18082 -j DROP
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMTIp6tablesRulesOrdered_o 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesRulesOrdered_o 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+  - chain: RMTIp6tablesRulesOrdered_o
+    number: 1
+    target: ACCEPT
+    protocol: tcp
+  - chain: RMTIp6tablesRulesOrdered_o
+    number: 2
+    target: DROP
+    protocol: tcp
+  shell:
+  - cmd: ip6tables -t filter -L RMTIp6tablesRulesOrdered_o -n >/dev/null
+    sudo: true

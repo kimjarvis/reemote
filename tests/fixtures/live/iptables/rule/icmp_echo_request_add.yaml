@@ -1,0 +1,32 @@
+description: icmp echo request add
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/icmp_echo_request_add.yaml
+sudo: true
+kwargs:
+  chain: RMT_RU_ICMP
+  version: 4
+  jump: ACCEPT
+  protocol: icmp
+  icmp_type: echo-request
+setup:
+- shell: iptables -t filter -F RMT_RU_ICMP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_ICMP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_RU_ICMP
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_RU_ICMP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_ICMP 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -S RMT_RU_ICMP | grep -q 'icmp-type 8'

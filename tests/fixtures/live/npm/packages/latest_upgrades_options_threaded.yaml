@@ -1,0 +1,48 @@
+# Live npm scenario: npm.packages (latest_upgrades_options_threaded)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages latest=True threads prefix, unsafe_perm, executable, registry, ignore_scripts and production into
+  the upgrade command.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/latest_threads_options_into_fact_and_command.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-latest-options/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-latest-options/wrap/npm' && chmod +x '${RUN_DIR}/pk-latest-options/wrap/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/pk-latest-options/store' '${RUN_DIR}/pk-latest-options/wrap/npm'
+    install -g left-pad@1.2.0
+  timeout: 180
+kwargs:
+  packages:
+  - left-pad
+  latest: true
+  prefix: ${RUN_DIR}/pk-latest-options/store
+  unsafe_perm: true
+  executable: ${RUN_DIR}/pk-latest-options/wrap/npm
+  registry: https://registry.npmjs.org/
+  ignore_scripts: true
+  production: true
+expect:
+  changed: true
+  reason: '1 package(s) to upgrade (left-pad: 1.2.0 -> 1.3.0)'
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-latest-options/store
+      executable: ${RUN_DIR}/pk-latest-options/wrap/npm
+      registry: https://registry.npmjs.org/
+    equals:
+    - name: left-pad
+      version: '1.3.0'
+notes: The live pre-state installs left-pad@1.2.0 so the wanted version 1.3.0 differs from current 1.2.0.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest-options'
+  timeout: 60

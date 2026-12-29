@@ -1,0 +1,52 @@
+description: Live scenario for lxd.instance_state from staged seed instance_state/stop_running.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_state/stop_from_running_with_force_and_timeout.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-state-stop
+  state: stopped
+  force: true
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstanceState
+    arg:
+      instance: rl66-state-stop
+    contains:
+      status: Stopped
+      status_code: 102
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-state-stop/state?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"] == "Stopped" and d["status_code"] == 102'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st2
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-stop
+    image: rl66-img-st2
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-stop
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st2
+    present: false
+    project: default
+  timeout: 120

@@ -1,0 +1,11 @@
+description: Standalone server reports no replica channels
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlReplication/not_a_replica_empty.yaml
+expect:
+  fact: []
+notes: SHOW REPLICA STATUS returns an empty result on a non-replica server. Authored for the pre-approved Ubuntu verification
+  host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full setup/teardown so
+  the host is restored after every scenario.

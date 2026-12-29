@@ -1,0 +1,34 @@
+description: openrc.config replaces an existing assignment while preserving surrounding lines.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/config/set_replaces_existing.yaml
+doas: true
+setup:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true
+- shell: printf '%s\n' '# keep this' 'OTHER="1"' 'OPTS="OLD"' > '${RUN_DIR}/reemote-live-cfg.pre'
+- shell: install -m 0644 '${RUN_DIR}/reemote-live-cfg.pre' /etc/conf.d/reemote-live-cfg
+  doas: true
+kwargs:
+  key: OPTS
+  value: -x
+  service: reemote-live-cfg
+expect:
+  changed: true
+  reason: OPTS="-x" will be set in /etc/conf.d/reemote-live-cfg
+  facts:
+  - fact: openrc.OpenrcConfigFile
+    arg:
+    - /etc/conf.d/reemote-live-cfg
+    equals: '# keep this
+
+      OTHER="1"
+
+      OPTS="-x"
+
+      '
+notes: Edits the throwaway file /etc/conf.d/reemote-live-cfg; setup pre-creates the file content and teardown deletes it. The seed's rc_parallel key is substituted with OPTS and its YES value with -x where the set direction uses a value.
+teardown:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true

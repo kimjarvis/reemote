@@ -1,0 +1,18 @@
+description: Live scenario for lxd.network from staged seed network/delete_missing_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/network/delete_missing_noop.yaml
+args: []
+kwargs:
+  network: rl66-net-miss
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: false
+  shell:
+  - cmd: lxc network list --format json --project default | python3 -c 'import json,sys; assert all(n["name"] != "rl66-net-miss" for n in json.load(sys.stdin))'
+    exit_status: 0
+expect_no_commands: true

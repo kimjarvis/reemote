@@ -1,0 +1,9 @@
+description: OpenrcStatus returns an empty mapping for an existing runlevel with no services.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcStatus/header_only.yaml
+arg:
+- nonetwork
+expect:
+  fact: {}

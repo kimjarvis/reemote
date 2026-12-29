@@ -1,0 +1,14 @@
+description: nf tables backend live v6
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesVersion/ipv6_legacy.yaml
+notes: Live hosts report the nf_tables backend for ip6tables.
+expect:
+  contains:
+    backend: nf_tables
+  shell:
+  - cmd: ip6tables --version
+    stdout_contains: ip6tables v

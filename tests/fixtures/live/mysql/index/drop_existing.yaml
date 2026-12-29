@@ -1,0 +1,32 @@
+description: Drop an existing index from a table
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/index/drop_existing.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_idx" || true
+  sudo: true
+- shell: mysql -Be "CREATE DATABASE reemote_op_idx"
+  sudo: true
+- shell: mysql -Be "CREATE TABLE reemote_op_idx.t (id INT PRIMARY KEY, a INT, b INT, email VARCHAR(255), body TEXT)"
+  sudo: true
+- shell: mysql -Be "CREATE INDEX idx_drop ON reemote_op_idx.t (a)"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_idx" || true
+  sudo: true
+args:
+- reemote_op_idx
+- t
+- idx_drop
+kwargs:
+  present: false
+expect:
+  changed: true
+  reason: mysql index idx_drop will be dropped
+  shell:
+  - cmd: mysql -NBe "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA='reemote_op_idx' AND INDEX_NAME='idx_drop'"
+      | grep -qx 0
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

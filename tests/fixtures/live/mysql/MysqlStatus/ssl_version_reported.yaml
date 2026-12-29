@@ -1,0 +1,12 @@
+description: Read global status counter for the TLS library version
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlStatus/multiple.yaml
+expect:
+  contains:
+    Ssl_version: ''
+notes: Only the stable empty TLS version counter is asserted; runtime counters change between reads. Authored for the pre-approved
+  Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full
+  setup/teardown so the host is restored after every scenario.

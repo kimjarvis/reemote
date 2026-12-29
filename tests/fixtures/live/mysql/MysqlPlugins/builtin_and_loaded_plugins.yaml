@@ -1,0 +1,20 @@
+description: Read installed plugins including built-in InnoDB and loaded auth_socket
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlPlugins/multiple.yaml
+expect:
+  contains:
+  - name: InnoDB
+    status: ACTIVE
+    type: STORAGE ENGINE
+    library: null
+    license: GPL
+  - name: auth_socket
+    status: ACTIVE
+    type: AUTHENTICATION
+    library: auth_socket.so
+    license: GPL
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

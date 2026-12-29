@@ -1,0 +1,27 @@
+description: openrc.config sets an empty double-quoted value.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/config/set_empty_value.yaml
+doas: true
+setup:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true
+kwargs:
+  key: OPTS
+  value: ''
+  service: reemote-live-cfg
+expect:
+  changed: true
+  reason: OPTS="" will be set in /etc/conf.d/reemote-live-cfg
+  facts:
+  - fact: openrc.OpenrcConfigFile
+    arg:
+    - /etc/conf.d/reemote-live-cfg
+    equals: 'OPTS=""
+
+      '
+notes: Edits the throwaway file /etc/conf.d/reemote-live-cfg; setup pre-creates the file content and teardown deletes it. The seed's rc_parallel key is substituted with OPTS and its YES value with -x where the set direction uses a value.
+teardown:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true

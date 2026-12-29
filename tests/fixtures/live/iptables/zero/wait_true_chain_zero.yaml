@@ -1,0 +1,32 @@
+description: wait true chain zero
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/zero/wait_true.yaml
+sudo: true
+kwargs:
+  chain: RMT_ZR_WAIT
+  wait: true
+idempotence: false
+notes: zero resets counters statelessly and always reports changed; wait=True only adds the xtables lock flag.
+setup:
+- shell: iptables -t filter -F RMT_ZR_WAIT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_ZR_WAIT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_ZR_WAIT
+  sudo: true
+- shell: iptables -t filter -A RMT_ZR_WAIT -p tcp -j ACCEPT
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_ZR_WAIT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_ZR_WAIT 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true

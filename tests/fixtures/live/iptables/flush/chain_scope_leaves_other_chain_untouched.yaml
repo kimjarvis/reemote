@@ -1,0 +1,48 @@
+description: chain scope leaves other chain untouched
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/flush/nat_table_scoped.yaml
+sudo: true
+kwargs:
+  chain: RMT_FL_TGT
+setup:
+- shell: iptables -t filter -F RMT_FL_TGT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_TGT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_FL_TGT
+  sudo: true
+- shell: iptables -t filter -A RMT_FL_TGT -p tcp --dport 18301 -j ACCEPT
+  sudo: true
+- shell: iptables -t filter -F RMT_FL_KEEP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_KEEP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_FL_KEEP
+  sudo: true
+- shell: iptables -t filter -A RMT_FL_KEEP -p tcp --dport 18302 -j ACCEPT
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_FL_TGT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_TGT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -F RMT_FL_KEEP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_KEEP 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -C RMT_FL_KEEP -p tcp --dport 18302 -j ACCEPT
+  - cmd: test -z "$(iptables -t filter -S RMT_FL_TGT 2>/dev/null | grep '^-A')"

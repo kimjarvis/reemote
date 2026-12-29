@@ -1,0 +1,32 @@
+description: openrc.config is a no-op when unsetting a key that the file does not assign.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/config/unset_noop_key_absent.yaml
+doas: true
+setup:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true
+- shell: printf '%s\n' 'OTHER="1"' > '${RUN_DIR}/reemote-live-cfg.pre'
+- shell: install -m 0644 '${RUN_DIR}/reemote-live-cfg.pre' /etc/conf.d/reemote-live-cfg
+  doas: true
+kwargs:
+  key: OPTS
+  value: ''
+  present: false
+  service: reemote-live-cfg
+expect:
+  changed: false
+  reason: OPTS is not set in /etc/conf.d/reemote-live-cfg
+  facts:
+  - fact: openrc.OpenrcConfigFile
+    arg:
+    - /etc/conf.d/reemote-live-cfg
+    equals: 'OTHER="1"
+
+      '
+expect_no_commands: true
+notes: Edits the throwaway file /etc/conf.d/reemote-live-cfg; setup pre-creates the file content and teardown deletes it. The seed's rc_parallel key is substituted with OPTS and its YES value with -x where the set direction uses a value.
+teardown:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true

@@ -1,0 +1,32 @@
+description: rmtiptablesrules as source and drop rule
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IptablesRules/named_keys.yaml
+arg:
+  table: filter
+setup:
+- shell: iptables -t filter -F RMTIptablesRules_aS 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMTIptablesRules_aS 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMTIptablesRules_aS
+  sudo: true
+- shell: iptables -t filter -A RMTIptablesRules_aS -s 192.0.2.15 -p udp --dport 15123 -j DROP
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMTIptablesRules_aS 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMTIptablesRules_aS 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+  - chain: RMTIptablesRules_aS
+    jump: DROP
+    protocol: udp
+    source: 192.0.2.15/32

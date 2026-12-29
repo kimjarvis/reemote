@@ -1,0 +1,29 @@
+description: openrc.config preserves the file's missing trailing newline when unsetting a key.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/config/unset_keeps_missing_trailing_newline.yaml
+doas: true
+setup:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true
+- shell: printf '%s\n%s' 'OTHER="1"' 'OPTS="A"' > '${RUN_DIR}/reemote-live-cfg.pre'
+- shell: install -m 0644 '${RUN_DIR}/reemote-live-cfg.pre' /etc/conf.d/reemote-live-cfg
+  doas: true
+kwargs:
+  key: OPTS
+  value: ''
+  present: false
+  service: reemote-live-cfg
+expect:
+  changed: true
+  reason: OPTS will be unset in /etc/conf.d/reemote-live-cfg
+  facts:
+  - fact: openrc.OpenrcConfigFile
+    arg:
+    - /etc/conf.d/reemote-live-cfg
+    equals: OTHER="1"
+notes: Edits the throwaway file /etc/conf.d/reemote-live-cfg; setup pre-creates the file content and teardown deletes it. The seed's rc_parallel key is substituted with OPTS and its YES value with -x where the set direction uses a value.
+teardown:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true

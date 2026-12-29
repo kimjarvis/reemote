@@ -1,0 +1,31 @@
+description: pip.packages present=False uninstalls the packages named by a requirements
+  file.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/requirements_removal_direction.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: 'requirements removal is stateless: pip uninstall --yes -r is emitted on every
+  run regardless of installed state.'
+kwargs:
+  packages: null
+  present: false
+  requirements: ${RUN_DIR}/pk-requirements_remove_direction/req.txt
+  pip: ${RUN_DIR}/pk-requirements_remove_direction/venv/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-requirements_remove_direction' && python3 -m venv
+    '${RUN_DIR}/pk-requirements_remove_direction/venv' && '${RUN_DIR}/pk-requirements_remove_direction/venv/bin/pip'
+    install --no-cache-dir -q six==1.16.0 && printf '%s\n' six==1.16.0 > '${RUN_DIR}/pk-requirements_remove_direction/req.txt'
+  timeout: 240
+expect:
+  changed: true
+  shell:
+  - cmd: '! ''${RUN_DIR}/pk-requirements_remove_direction/venv/bin/python'' -c ''import
+      six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-requirements_remove_direction'
+  timeout: 60

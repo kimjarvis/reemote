@@ -1,0 +1,21 @@
+description: Live scenario for lxd.LxdProfiles from staged seed LxdProfiles/default_profile_shape.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdProfiles/list_profiles.yaml
+expect:
+  contains:
+  - name: default
+    devices:
+      eth0:
+        name: eth0
+        network: lxdbr0
+        type: nic
+      root:
+        path: /
+        pool: default
+        type: disk
+  shell:
+  - cmd: 'lxc profile list --format json --project default | python3 -c ''import json,sys; d={p["name"]: p for p in json.load(sys.stdin)}; p=d["default"]; assert p["devices"].get("root", {}).get("type") == "disk" and p["devices"].get("root", {}).get("pool") == "default" and p["devices"].get("eth0", {}).get("type") == "nic" and p["devices"].get("eth0", {}).get("network") == "lxdbr0"'''
+    exit_status: 0

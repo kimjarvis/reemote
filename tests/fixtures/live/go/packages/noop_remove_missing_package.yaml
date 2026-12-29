@@ -1,0 +1,20 @@
+description: go.packages present=False is a no-op for a package whose binary is not installed.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/packages/noop_remove_missing.yaml
+timeout: 120
+kwargs:
+  packages:
+  - rsc.io/2fa
+  present: false
+expect:
+  changed: false
+  reason: no packages to remove
+setup: &id001
+- shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/goyacc"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+teardown: *id001
+expect_no_commands: true
+families:
+- Ubuntu

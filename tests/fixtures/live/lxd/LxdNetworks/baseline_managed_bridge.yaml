@@ -1,0 +1,21 @@
+description: Live scenario for lxd.LxdNetworks from staged seed LxdNetworks/baseline_managed_bridge.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdNetworks/list_networks.yaml
+expect:
+  contains:
+  - name: lxdbr0
+    type: bridge
+    managed: true
+    status: Created
+    config:
+      ipv4.nat: 'true'
+      ipv6.nat: 'true'
+  - name: eth0
+    type: physical
+    managed: false
+  shell:
+  - cmd: 'lxc network list --format json --project default | python3 -c ''import json,sys; d={n["name"]: n for n in json.load(sys.stdin)}; b=d["lxdbr0"]; e=d["eth0"]; assert b["type"] == "bridge" and b["managed"] is True and b["status"] == "Created" and b["config"].get("ipv4.nat") == "true" and b["config"].get("ipv6.nat") == "true" and e["type"] == "physical" and e["managed"] is False'''
+    exit_status: 0

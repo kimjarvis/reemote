@@ -1,0 +1,21 @@
+description: openrc.config sets rc_parallel in the host's global /etc/rc.conf through the elevated spool-and-install path.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/config/set_elevated_doas.yaml
+doas: true
+setup:
+- shell: cp -- /etc/rc.conf '${RUN_DIR}/rc.conf.bak'
+kwargs:
+  key: rc_parallel
+  value: 'YES'
+expect:
+  changed: true
+  reason: rc_parallel="YES" will be set in /etc/rc.conf
+  shell:
+  - cmd: grep -qx 'rc_parallel="YES"' /etc/rc.conf && ! grep -q '^#rc_parallel=' /etc/rc.conf
+    exit_status: 0
+notes: Backs up /etc/rc.conf into ${RUN_DIR} before pass 1 and restores the byte-identical copy in teardown; the commented rc_parallel assignment is replaced by the active one.
+teardown:
+- shell: install -m 0644 '${RUN_DIR}/rc.conf.bak' /etc/rc.conf
+  doas: true

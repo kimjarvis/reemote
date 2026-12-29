@@ -1,0 +1,43 @@
+# Live npm scenario: npm.packages (install_options_environment_registry)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages forwards prefix, unsafe_perm, executable, registry, ignore_scripts and production when installing.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/install_options.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-install-options/my node' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-install-options/my node/npm' && chmod +x '${RUN_DIR}/pk-install-options/my node/npm'
+  timeout: 30
+kwargs:
+  packages:
+  - left-pad=1.3.0
+  prefix: ${RUN_DIR}/pk-install-options/store dir
+  unsafe_perm: true
+  executable: ${RUN_DIR}/pk-install-options/my node/npm
+  registry: https://registry.npmjs.org/
+  ignore_scripts: true
+  production: true
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-install-options/store dir
+      executable: ${RUN_DIR}/pk-install-options/my node/npm
+      registry: https://registry.npmjs.org/
+    equals:
+    - name: left-pad
+      version: '1.3.0'
+notes: Offline fixture simulated the package and hostile paths; the live scenario uses space-bearing paths and the
+  real npmjs registry, with zero-dependency left-pad.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install-options'
+  timeout: 60

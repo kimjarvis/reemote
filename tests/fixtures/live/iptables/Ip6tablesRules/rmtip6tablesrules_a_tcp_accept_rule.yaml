@@ -1,0 +1,34 @@
+description: rmtip6tablesrules a tcp accept rule
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesRules/rules.yaml
+arg:
+  table: filter
+setup:
+- shell: ip6tables -t filter -F RMTIp6tablesRules_a 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesRules_a 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMTIp6tablesRules_a
+  sudo: true
+- shell: ip6tables -t filter -A RMTIp6tablesRules_a -p tcp --dport 18080 -j ACCEPT
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMTIp6tablesRules_a 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesRules_a 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+  - chain: RMTIp6tablesRules_a
+    jump: ACCEPT
+    protocol: tcp
+  shell:
+  - cmd: ip6tables -t filter -C RMTIp6tablesRules_a -p tcp --dport 18080 -j ACCEPT
+    sudo: true

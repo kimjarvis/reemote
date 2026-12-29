@@ -1,0 +1,38 @@
+description: pip.packages with requirements and forcereinstall yields only the requirements
+  command.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/forcereinstall_does_not_touch_requirements.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: requirements is stateless and always yields its -r command; forcereinstall
+  does not alter the requirements direction and no packages were requested.
+kwargs:
+  forcereinstall: true
+  requirements: ${RUN_DIR}/pk-forcereinstall_with_requirements_ignores_flag/req.txt
+  pip: ${RUN_DIR}/pk-forcereinstall_with_requirements_ignores_flag/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-forcereinstall_with_requirements_ignores_flag' &&
+    python3 -m venv '${RUN_DIR}/pk-forcereinstall_with_requirements_ignores_flag/venv'
+    && printf '%s\n' six==1.16.0 > '${RUN_DIR}/pk-forcereinstall_with_requirements_ignores_flag/req.txt'
+  timeout: 240
+expect:
+  changed: true
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-forcereinstall_with_requirements_ignores_flag/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+  shell:
+  - cmd: '''${RUN_DIR}/pk-forcereinstall_with_requirements_ignores_flag/venv/bin/python''
+      -c ''import six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-forcereinstall_with_requirements_ignores_flag'
+  timeout: 60

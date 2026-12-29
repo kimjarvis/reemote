@@ -1,0 +1,35 @@
+description: pip.packages forcereinstall=True supersedes latest=True with a force-reinstall
+  command.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/forcereinstall_supersedes_latest.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: 'forcereinstall=True is stateless: it reads no fact and always yields a --force-reinstall
+  command, superseding latest=True.'
+kwargs:
+  packages:
+  - six
+  latest: true
+  forcereinstall: true
+  pip: ${RUN_DIR}/pk-latest_upgrade_superseded_by_forcereinstall/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest_upgrade_superseded_by_forcereinstall' &&
+    python3 -m venv '${RUN_DIR}/pk-latest_upgrade_superseded_by_forcereinstall/venv'
+    && '${RUN_DIR}/pk-latest_upgrade_superseded_by_forcereinstall/venv/bin/pip' install
+    --no-cache-dir -q six==1.15.0
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to force-reinstall
+  shell:
+  - cmd: '''${RUN_DIR}/pk-latest_upgrade_superseded_by_forcereinstall/venv/bin/python''
+      -c "import importlib.metadata as m; assert m.version(''six'') != ''1.15.0''"'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest_upgrade_superseded_by_forcereinstall'
+  timeout: 60

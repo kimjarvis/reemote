@@ -1,0 +1,11 @@
+description: GoLatestVersion resolves a published module version string from the Go module proxy.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoLatestVersion/parses_version.yaml
+timeout: 90
+expect:
+  shell:
+  - cmd: 'go list -m -json ''golang.org/x/mod@latest'' | grep -q ''"Version": *"v'''
+    exit_status: 0
+arg:
+- golang.org/x/mod
+requires_egress: true

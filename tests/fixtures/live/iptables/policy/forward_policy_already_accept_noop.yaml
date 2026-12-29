@@ -1,0 +1,26 @@
+description: forward policy already accept noop
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/policy/noop.yaml
+notes: FORWARD preset to ACCEPT after capturing the baseline; teardown restores the original policy.
+sudo: true
+kwargs:
+  chain: FORWARD
+  policy: ACCEPT
+  table: filter
+setup:
+- shell: 'iptables-save -t filter | awk -F''[: ]'' ''/^:FORWARD / {print $3}'' > ''${RUN_DIR}/fwd-v4.pol'''
+  sudo: true
+- shell: iptables -t filter -P FORWARD ACCEPT
+  sudo: true
+teardown:
+- shell: iptables -t filter -P FORWARD "$(cat '${RUN_DIR}/fwd-v4.pol')" 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rm -f -- '${RUN_DIR}/fwd-v4.pol'
+  sudo: true
+  check: false
+expect:
+  changed: false
+expect_no_commands: true

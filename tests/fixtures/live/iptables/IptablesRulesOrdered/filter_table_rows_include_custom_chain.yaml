@@ -1,0 +1,31 @@
+description: filter table rows include custom chain
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IptablesRulesOrdered/rows.yaml
+arg:
+  table: filter
+setup:
+- shell: iptables -t filter -F RMT_FRO_ALL 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FRO_ALL 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_FRO_ALL
+  sudo: true
+- shell: iptables -t filter -A RMT_FRO_ALL -p tcp --dport 18444 -j DROP
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_FRO_ALL 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FRO_ALL 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+  - chain: RMT_FRO_ALL
+    target: DROP
+    protocol: tcp

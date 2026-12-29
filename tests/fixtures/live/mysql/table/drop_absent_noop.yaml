@@ -1,0 +1,28 @@
+description: Dropping an absent table is a no-op
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/table/drop_absent.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_tbl" || true
+  sudo: true
+- shell: mysql -Be "CREATE DATABASE reemote_op_tbl"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_tbl" || true
+  sudo: true
+args:
+- reemote_op_tbl
+- ghost
+kwargs:
+  present: false
+expect:
+  changed: false
+  reason: mysql table reemote_op_tbl.ghost does not exist
+  shell:
+  - cmd: mysql -NBe "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='reemote_op_tbl' AND TABLE_NAME='ghost'"
+      | grep -qx 0
+expect_no_commands: true
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

@@ -4625,7 +4625,7 @@ request commit; `.qoder` untracked).
 `rustup` has no upstream pyinfra module and had zero manifest keys or leaf dirs.
 Added 7 native `enabled` leaf dirs (4 facts, 3 operations) with 80 hand-written
 `.yaml` cases (30 fact + 50 op), all pre-verified in memory via `_run_case` before
-writing files. Left uncommitted on shared dirty `main` per user scope.
+writing files. Subsequently committed on dedicated branch `rustup-fixture-triage` (`7bb8666c`, parent `1fa740ce`) and pushed to origin; local uncommitted copies also remain in primary `main` working tree.
 
 - Manifest keys (all `status: enabled`, concise `note`, no `family` override —
   default `Ubuntu`, cross-family surface): facts `rustup.RustupToolchains` (10),

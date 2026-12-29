@@ -1,0 +1,41 @@
+description: git.config --system writes /etc/gitconfig via sudo and restores it on teardown
+tier: system-wide
+families:
+- Ubuntu
+timeout: 60
+kwargs:
+  key: core.editor
+  value: vim
+  system: true
+setup:
+- shell: 'set -eu
+
+    set -eu
+
+    mkdir -p ''${RUN_DIR}/cfg-backup''
+
+    if [ -f "$HOME/.gitconfig" ]; then cp "$HOME/.gitconfig" ''${RUN_DIR}/cfg-backup/gitconfig''; else touch ''${RUN_DIR}/cfg-backup/no-gitconfig'';
+    fi
+
+
+    if [ -f /etc/gitconfig ]; then sudo -n cat /etc/gitconfig > ''${RUN_DIR}/cfg-backup/gitconfig-system''; else touch ''${RUN_DIR}/cfg-backup/no-gitconfig-system'';
+    fi
+
+    '
+teardown:
+- shell: if [ -f '${RUN_DIR}/cfg-backup/no-gitconfig-system' ]; then sudo -n rm -f /etc/gitconfig; else sudo -n cp '${RUN_DIR}/cfg-backup/gitconfig-system'
+    /etc/gitconfig; fi
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: true
+  facts:
+  - fact: git.GitConfig
+    arg:
+    - null
+    - true
+    contains:
+    - key: core.editor
+      values:
+      - vim
+sudo: true
+seeded_from: tests/fixtures/modules/git/config/set_system.yaml

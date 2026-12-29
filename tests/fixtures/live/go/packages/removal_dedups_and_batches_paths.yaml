@@ -1,0 +1,28 @@
+description: go.packages present=False dedups repeated paths and emits one batched removal.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/packages/removal_dedups_a_repeated_path.yaml
+timeout: 300
+kwargs:
+  packages:
+  - rsc.io/2fa
+  - rsc.io/2fa
+  - golang.org/x/tools/cmd/goyacc
+  present: false
+expect:
+  changed: true
+  reason: 2 package(s) to remove
+  shell:
+  - cmd: '! test -e "$(go env GOPATH)/bin/2fa" && ! test -e "$(go env GOPATH)/bin/goyacc"'
+setup:
+- &id001
+  shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/goyacc"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+- shell: go install 'golang.org/x/tools/cmd/goyacc@v0.38.0' && go install 'rsc.io/2fa@v1.0.0'
+  check: true
+  timeout: 180
+teardown:
+- *id001
+families:
+- Ubuntu

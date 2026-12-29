@@ -1,0 +1,24 @@
+description: git.config reports no change when repo-local value already matches
+tier: system-wide
+families:
+- Ubuntu
+timeout: 60
+kwargs:
+  key: core.autocrlf
+  value: input
+  repo: ${RUN_DIR}/repo
+setup:
+- shell: 'set -eu
+
+    git init -q -b main ''${RUN_DIR}/repo''
+
+    git -C ''${RUN_DIR}/repo'' config --local core.autocrlf input
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: false
+  reason: git config core.autocrlf is set to input
+expect_no_commands: true
+seeded_from: tests/fixtures/modules/git/config/set_repo.yaml

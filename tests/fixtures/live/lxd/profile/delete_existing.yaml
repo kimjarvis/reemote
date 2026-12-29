@@ -1,0 +1,30 @@
+description: Live scenario for lxd.profile from staged seed profile/delete_existing.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/profile/delete_existing.yaml
+args: []
+kwargs:
+  profile: rl66-prof-del
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: true
+  shell:
+  - cmd: lxc profile list --format json --project default | python3 -c 'import json,sys; assert all(p["name"] != "rl66-prof-del" for p in json.load(sys.stdin))'
+    exit_status: 0
+setup:
+- op: lxd.profile
+  kwargs:
+    profile: rl66-prof-del
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.profile
+  kwargs:
+    profile: rl66-prof-del
+    present: false
+    project: default
+  timeout: 120

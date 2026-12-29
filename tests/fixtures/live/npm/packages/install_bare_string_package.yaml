@@ -1,0 +1,36 @@
+# Live npm scenario: npm.packages (install_bare_string_package)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages accepts a bare string package name and installs it into the global prefix.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/bare_string_package.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-install-bare/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-install-bare/wrap/npm' && chmod +x '${RUN_DIR}/pk-install-bare/wrap/npm'
+  timeout: 30
+kwargs:
+  packages: left-pad
+  prefix: ${RUN_DIR}/pk-install-bare/store
+  executable: ${RUN_DIR}/pk-install-bare/wrap/npm
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-install-bare/store
+      executable: ${RUN_DIR}/pk-install-bare/wrap/npm
+    equals:
+    - name: left-pad
+      version: '1.3.0'
+notes: Offline fixture used a simulated package name; left-pad is the real zero-dependency substitute.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install-bare'
+  timeout: 60

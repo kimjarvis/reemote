@@ -1,0 +1,30 @@
+description: wait seconds chain flush
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/flush/wait_seconds.yaml
+sudo: true
+kwargs:
+  chain: RMT_FL_TGT
+  wait: 5
+setup:
+- shell: iptables -t filter -F RMT_FL_TGT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_TGT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_FL_TGT
+  sudo: true
+- shell: iptables -t filter -A RMT_FL_TGT -p tcp --dport 18301 -j ACCEPT
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_FL_TGT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_TGT 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true

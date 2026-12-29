@@ -1,0 +1,32 @@
+description: rmtip6tablesrulesordered op positional args
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesRulesOrdered/ipv6_rows.yaml
+arg:
+- filter
+- RMTIp6tablesRulesOrdered_oP
+setup:
+- shell: ip6tables -t filter -F RMTIp6tablesRulesOrdered_oP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesRulesOrdered_oP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMTIp6tablesRulesOrdered_oP
+  sudo: true
+- shell: ip6tables -t filter -A RMTIp6tablesRulesOrdered_oP -p udp --dport 15321 -j ACCEPT
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMTIp6tablesRulesOrdered_oP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesRulesOrdered_oP 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+  - chain: RMTIp6tablesRulesOrdered_oP
+    number: 1
+    target: ACCEPT

@@ -1,0 +1,39 @@
+description: Live scenario for lxd.profile from staged seed profile/update_config_drift.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/profile/update_existing_drift.yaml
+args: []
+kwargs:
+  profile: rl66-prof-drft
+  config:
+  - limits.cpu=2
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdProfiles
+    contains:
+    - name: rl66-prof-drft
+      config:
+        limits.cpu: '2'
+  shell:
+  - cmd: 'lxc profile list --format json --project default | python3 -c ''import json,sys; d={p["name"]: p for p in json.load(sys.stdin)}; p=d["rl66-prof-drft"]; assert p["config"].get("limits.cpu") == "2"'''
+    exit_status: 0
+setup:
+- op: lxd.profile
+  kwargs:
+    profile: rl66-prof-drft
+    config:
+    - limits.cpu=1
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.profile
+  kwargs:
+    profile: rl66-prof-drft
+    present: false
+    project: default
+  timeout: 120

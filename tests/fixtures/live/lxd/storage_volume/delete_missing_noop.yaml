@@ -1,0 +1,24 @@
+description: Live scenario for lxd.storage_volume from staged seed storage_volume/delete_missing_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/storage_volume/delete_missing_noop.yaml
+args: []
+kwargs:
+  pool: default
+  volume: rl66-vol-miss
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdStorageVolumes
+    arg:
+      pool: default
+    equals: []
+  shell:
+  - cmd: lxc storage volume list default --format json --project default | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0
+expect_no_commands: true

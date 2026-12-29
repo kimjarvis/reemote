@@ -1,0 +1,27 @@
+description: rmtiptableschains fltn nat custom chain
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IptablesChains/nat_table.yaml
+arg:
+- nat
+setup:
+- shell: iptables -t nat -F RMTIptablesChains_fltN 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t nat -X RMTIptablesChains_fltN 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t nat -N RMTIptablesChains_fltN
+  sudo: true
+teardown:
+- shell: iptables -t nat -F RMTIptablesChains_fltN 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t nat -X RMTIptablesChains_fltN 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+    RMTIptablesChains_fltN: '-'

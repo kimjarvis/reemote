@@ -1,0 +1,11 @@
+description: Live scenario for lxd.LxdImageAliases from staged seed LxdImageAliases/empty_list_baseline.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdImageAliases/empty_output_is_empty_list.yaml
+expect:
+  fact: []
+  shell:
+  - cmd: lxc image alias list --format json --project default | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0

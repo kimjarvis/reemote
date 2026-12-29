@@ -1,0 +1,35 @@
+description: insert at top
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/insert_at_top.yaml
+sudo: true
+kwargs:
+  chain: RMT_RU_TOP
+  version: 4
+  jump: ACCEPT
+  protocol: tcp
+  destination_port: 18482
+  append: false
+setup:
+- shell: iptables -t filter -F RMT_RU_TOP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_TOP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_RU_TOP
+  sudo: true
+- shell: iptables -t filter -A RMT_RU_TOP -p tcp --dport 18483 -j DROP
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_RU_TOP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_TOP 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -S RMT_RU_TOP | sed -n '2p' | grep -q 18482

@@ -1,0 +1,33 @@
+description: Reset a persisted max_connections override
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/variable/reset_persist_stateless.yaml
+setup:
+- shell: mysql -Be "RESET PERSIST IF EXISTS max_connections" || true
+  sudo: true
+- shell: mysql -Be "SET PERSIST max_connections = 200"
+  sudo: true
+teardown:
+- shell: mysql -Be "RESET PERSIST IF EXISTS max_connections" || true
+  sudo: true
+- shell: mysql -Be "SET GLOBAL max_connections = 151"
+  sudo: true
+- shell: sh -c 'test "$(mysql -NBe "SELECT COUNT(*) FROM performance_schema.persisted_variables")" = "0" && rm -f /var/lib/mysql/mysqld-auto.cnf
+    || true'
+  sudo: true
+args:
+- max_connections
+kwargs:
+  present: false
+expect:
+  changed: true
+  reason: mysql variable max_connections persisted override will be reset
+  shell:
+  - cmd: mysql -NBe "SELECT COUNT(*) FROM performance_schema.persisted_variables WHERE VARIABLE_NAME='max_connections'" |
+      grep -qx 0
+idempotence: false
+notes: present=False (RESET PERSIST) is stateless and always yields its command. Authored for the pre-approved Ubuntu verification
+  host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full setup/teardown so
+  the host is restored after every scenario.

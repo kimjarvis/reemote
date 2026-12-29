@@ -1,0 +1,32 @@
+description: add rule
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/add_rule.yaml
+sudo: true
+kwargs:
+  chain: RMT_RU_ADD
+  version: 4
+  jump: ACCEPT
+  protocol: tcp
+  destination_port: 18480
+setup:
+- shell: iptables -t filter -F RMT_RU_ADD 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_ADD 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_RU_ADD
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_RU_ADD 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_ADD 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -C RMT_RU_ADD -p tcp --dport 18480 -j ACCEPT

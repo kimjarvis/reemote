@@ -1,0 +1,42 @@
+description: pip.packages yields the requirements install before package install commands.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/requirements_yielded_before_package_commands.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: The requirements command is stateless and always yielded first; the package
+  install follows it in command order.
+kwargs:
+  packages:
+  - zope.event==5.0
+  requirements: ${RUN_DIR}/pk-requirements_yielded_before_packages_order/req.txt
+  pip: ${RUN_DIR}/pk-requirements_yielded_before_packages_order/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-requirements_yielded_before_packages_order' && python3
+    -m venv '${RUN_DIR}/pk-requirements_yielded_before_packages_order/venv' && printf
+    '%s\n' six==1.16.0 > '${RUN_DIR}/pk-requirements_yielded_before_packages_order/req.txt'
+  timeout: 240
+expect:
+  changed: true
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-requirements_yielded_before_packages_order/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+    - name: zope-event
+      version: '5.0'
+  shell:
+  - cmd: '''${RUN_DIR}/pk-requirements_yielded_before_packages_order/venv/bin/python''
+      -c ''import six'''
+  - cmd: '''${RUN_DIR}/pk-requirements_yielded_before_packages_order/venv/bin/python''
+      -c ''import zope.event'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-requirements_yielded_before_packages_order'
+  timeout: 60

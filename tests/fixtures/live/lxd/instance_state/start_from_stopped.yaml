@@ -1,0 +1,58 @@
+description: Live scenario for lxd.instance_state from staged seed instance_state/start_from_stopped.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_state/start_from_stopped.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-state-start
+  state: started
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstanceState
+    arg:
+      instance: rl66-state-start
+    contains:
+      status: Running
+      status_code: 103
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-state-start/state?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"] == "Running" and d["status_code"] == 103'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st1
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-start
+    image: rl66-img-st1
+    project: default
+  timeout: 180
+- op: lxd.instance_state
+  kwargs:
+    instance: rl66-state-start
+    state: stopped
+    force: true
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-start
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st1
+    present: false
+    project: default
+  timeout: 120

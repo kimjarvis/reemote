@@ -1,0 +1,30 @@
+description: git.config normalizes section and key case while matching stored key
+tier: system-wide
+families:
+- Ubuntu
+timeout: 60
+kwargs:
+  key: Core.AutoCRLF
+  value: input
+  repo: ${RUN_DIR}/repo
+setup:
+- shell: 'set -eu
+
+    git init -q -b main ''${RUN_DIR}/repo''
+
+    git -C ''${RUN_DIR}/repo'' config --local core.autocrlf false
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: true
+  facts:
+  - fact: git.GitConfig
+    arg:
+    - ${RUN_DIR}/repo
+    contains:
+    - key: core.autocrlf
+      values:
+      - input
+seeded_from: tests/fixtures/modules/git/config/set_existing_mixed_case_key.yaml

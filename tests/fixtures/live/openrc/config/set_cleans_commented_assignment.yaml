@@ -1,0 +1,32 @@
+description: openrc.config drops a commented-out assignment of the key before appending the new one.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/config/set_cleans_commented_assignment.yaml
+doas: true
+setup:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true
+- shell: printf '%s\n' '#OPTS="NO"' 'OTHER="1"' > '${RUN_DIR}/reemote-live-cfg.pre'
+- shell: install -m 0644 '${RUN_DIR}/reemote-live-cfg.pre' /etc/conf.d/reemote-live-cfg
+  doas: true
+kwargs:
+  key: OPTS
+  value: -x
+  service: reemote-live-cfg
+expect:
+  changed: true
+  reason: OPTS="-x" will be set in /etc/conf.d/reemote-live-cfg
+  facts:
+  - fact: openrc.OpenrcConfigFile
+    arg:
+    - /etc/conf.d/reemote-live-cfg
+    equals: 'OTHER="1"
+
+      OPTS="-x"
+
+      '
+notes: Edits the throwaway file /etc/conf.d/reemote-live-cfg; setup pre-creates the file content and teardown deletes it. The seed's rc_parallel key is substituted with OPTS and its YES value with -x where the set direction uses a value.
+teardown:
+- shell: rm -f -- /etc/conf.d/reemote-live-cfg
+  doas: true

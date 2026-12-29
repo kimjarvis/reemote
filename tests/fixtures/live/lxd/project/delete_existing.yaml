@@ -1,0 +1,27 @@
+description: Live scenario for lxd.project from staged seed project/delete_existing.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/project/delete_existing.yaml
+args: []
+kwargs:
+  project: rl66-proj-del
+  present: false
+timeout: 300
+expect:
+  changed: true
+  shell:
+  - cmd: lxc project list --format json | python3 -c 'import json,sys; assert all(p["name"] != "rl66-proj-del" for p in json.load(sys.stdin))'
+    exit_status: 0
+setup:
+- op: lxd.project
+  kwargs:
+    project: rl66-proj-del
+  timeout: 120
+teardown:
+- op: lxd.project
+  kwargs:
+    project: rl66-proj-del
+    present: false
+  timeout: 120

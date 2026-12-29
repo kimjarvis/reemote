@@ -1,0 +1,31 @@
+description: v6 chain flush doas
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/flush/wait_true_v6_table.yaml
+doas: true
+kwargs:
+  chain: RMT6_FL_RULES_doas
+  version: 6
+setup:
+- shell: ip6tables -t filter -F RMT6_FL_RULES_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_FL_RULES_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: ip6tables -t filter -N RMT6_FL_RULES_doas
+  doas: true
+- shell: ip6tables -t filter -A RMT6_FL_RULES_doas -p tcp --dport 18203 -j ACCEPT
+  doas: true
+teardown:
+- shell: ip6tables -t filter -F RMT6_FL_RULES_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_FL_RULES_doas 2>/dev/null || true
+  doas: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: test -z "$(ip6tables -t filter -S RMT6_FL_RULES_doas 2>/dev/null | grep '^-A')"

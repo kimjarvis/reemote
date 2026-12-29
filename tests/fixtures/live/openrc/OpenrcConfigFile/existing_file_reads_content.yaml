@@ -1,0 +1,15 @@
+description: OpenrcConfigFile returns the verbatim text of an existing ${RUN_DIR} file.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcConfigFile/existing_file.yaml
+arg:
+- ${RUN_DIR}/openrc-cfg-existing.conf
+setup:
+- shell: printf 'rc_parallel="NO"\n# comment\n' > '${RUN_DIR}/openrc-cfg-existing.conf'
+expect:
+  fact: 'rc_parallel="NO"
+
+    # comment
+
+    '

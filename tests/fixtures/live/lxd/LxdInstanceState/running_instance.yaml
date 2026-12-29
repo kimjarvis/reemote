@@ -1,0 +1,43 @@
+description: Live scenario for lxd.LxdInstanceState from staged seed LxdInstanceState/running_instance.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdInstanceState/state_document.yaml
+requires_egress: true
+arg:
+  instance: rl66-st-run
+timeout: 300
+expect:
+  contains:
+    status: Running
+    status_code: 103
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-st-run/state?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"] == "Running" and d["status_code"] == 103'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st-run
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-st-run
+    image: rl66-img-st-run
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-st-run
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st-run
+    present: false
+    project: default
+  timeout: 120

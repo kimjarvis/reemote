@@ -1,0 +1,24 @@
+description: pip.virtualenv converges an existing virtualenv with no requested python
+  and zero commands.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/virtualenv/already_present.yaml
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 180
+expect_no_commands: true
+kwargs:
+  path: ${RUN_DIR}/vv-existing/venv
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vv-existing' && mkdir -p '${RUN_DIR}/vv-existing' &&
+    python3 -m venv '${RUN_DIR}/vv-existing/venv'
+  timeout: 240
+expect:
+  changed: false
+  shell:
+  - cmd: test -x '${RUN_DIR}/vv-existing/venv/bin/python'
+  - cmd: test -f '${RUN_DIR}/vv-existing/venv/bin/activate'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vv-existing'
+  timeout: 60

@@ -1,0 +1,57 @@
+# Live npm scenario: npm.packages (ci_options_and_quoting)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: ci=True quotes a directory and executable containing spaces and forwards prefix, unsafe_perm, registry,
+  ignore_scripts and production.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/ci_options_and_quoting.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-ci-options/my node' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-ci-options/my node/npm' && chmod +x '${RUN_DIR}/pk-ci-options/my node/npm'
+  timeout: 30
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-ci-options/app dir' && printf '%s\n'
+    '{"name":"pk-ci-options","version":"1.0.0","dependencies":{"left-pad":"1.3.0"},"devDependencies":{"is-number":"7.0.0"}}' > '${RUN_DIR}/pk-ci-options/app dir/package.json'
+  timeout: 30
+- shell: >-
+    cd '${RUN_DIR}/pk-ci-options/app dir' && '${RUN_DIR}/pk-ci-options/my node/npm'
+    install --package-lock-only
+  timeout: 180
+kwargs:
+  ci: true
+  global_: false
+  directory: ${RUN_DIR}/pk-ci-options/app dir
+  prefix: ${RUN_DIR}/pk-ci-options/prefix
+  unsafe_perm: true
+  executable: ${RUN_DIR}/pk-ci-options/my node/npm
+  registry: https://registry.npmjs.org/
+  ignore_scripts: true
+  production: true
+expect:
+  changed: true
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      directory: ${RUN_DIR}/pk-ci-options/app dir
+      executable: ${RUN_DIR}/pk-ci-options/my node/npm
+      registry: https://registry.npmjs.org/
+    equals:
+    - name: left-pad
+      version: '1.3.0'
+  shell:
+  - cmd: test -d '${RUN_DIR}/pk-ci-options/app dir/node_modules/left-pad'
+  - cmd: test ! -d '${RUN_DIR}/pk-ci-options/app dir/node_modules/is-number'
+idempotence: false
+notes: npm ci rebuilds node_modules from package-lock.json on every run and always reports changed, so it is non-idempotent;
+  the lockfile is generated in setup. Hostile shell metacharacters from the offline fixture are replaced by space-bearing
+  paths.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-ci-options'
+  timeout: 60

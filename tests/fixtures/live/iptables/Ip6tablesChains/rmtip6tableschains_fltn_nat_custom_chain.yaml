@@ -1,0 +1,27 @@
+description: rmtip6tableschains fltn nat custom chain
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesChains/nat_table.yaml
+arg:
+- nat
+setup:
+- shell: ip6tables -t nat -F RMTIp6tablesChains_fltN 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t nat -X RMTIp6tablesChains_fltN 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t nat -N RMTIp6tablesChains_fltN
+  sudo: true
+teardown:
+- shell: ip6tables -t nat -F RMTIp6tablesChains_fltN 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t nat -X RMTIp6tablesChains_fltN 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+    RMTIp6tablesChains_fltN: '-'

@@ -1,0 +1,23 @@
+description: pip.packages with an empty package list reports nothing requested and
+  no commands.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/empty_list_is_a_noop.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 300
+expect_no_commands: true
+kwargs:
+  packages: []
+  pip: ${RUN_DIR}/pk-empty_list_noop/venv/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-empty_list_noop' && python3 -m venv '${RUN_DIR}/pk-empty_list_noop/venv'
+  timeout: 240
+expect:
+  changed: false
+  reason: no packages requested
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-empty_list_noop'
+  timeout: 60

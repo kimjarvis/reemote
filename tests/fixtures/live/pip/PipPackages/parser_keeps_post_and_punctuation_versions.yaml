@@ -1,0 +1,35 @@
+description: PipPackages keeps post-release, date, dash and underscore versions verbatim.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/PipPackages/keeps_post_local_and_punctuation_versions.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/fact-parser_keeps_post_and_punctuation_versions/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_keeps_post_and_punctuation_versions' &&
+    mkdir -p '${RUN_DIR}/fact-parser_keeps_post_and_punctuation_versions/bin' && printf
+    '%s\n' '#!/bin/sh' "printf 'foo==1.0.0.post1\nbar==2024.03.01\nbaz==1.2.3-2\nlib2to3==3.0\nzope_events==5.0\ntyping_extensions==4.9.0\n'"
+    > '${RUN_DIR}/fact-parser_keeps_post_and_punctuation_versions/bin/pip' && chmod
+    +x '${RUN_DIR}/fact-parser_keeps_post_and_punctuation_versions/bin/pip'
+  timeout: 60
+expect:
+  fact:
+  - name: bar
+    version: 2024.03.01
+  - name: baz
+    version: 1.2.3-2
+  - name: foo
+    version: 1.0.0.post1
+  - name: lib2to3
+    version: '3.0'
+  - name: typing-extensions
+    version: 4.9.0
+  - name: zope-events
+    version: '5.0'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_keeps_post_and_punctuation_versions'
+  timeout: 60

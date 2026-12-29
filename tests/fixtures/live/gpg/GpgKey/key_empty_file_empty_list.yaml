@@ -1,0 +1,14 @@
+setup:
+- shell: mkdir -p ${RUN_DIR}/gk && touch '${RUN_DIR}/gk/empty.gpg'
+  check: true
+arg:
+  src: ${RUN_DIR}/gk/empty.gpg
+expect:
+  fact: []
+description: Live isolated gpg.GpgKey scenario (key_empty_file_empty_list).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/gpg/GpgKey/key_empty_output.yaml

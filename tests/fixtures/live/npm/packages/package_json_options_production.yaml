@@ -1,0 +1,49 @@
+# Live npm scenario: npm.packages (package_json_options_production)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: package_json forwards prefix, unsafe_perm, executable, registry, ignore_scripts and production to npm install.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/package_json_environment_and_options.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-pkgjson-opts/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-pkgjson-opts/wrap/npm' && chmod +x '${RUN_DIR}/pk-pkgjson-opts/wrap/npm'
+  timeout: 30
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-pkgjson-opts/proj' && printf '%s\n'
+    '{"name":"pk-pkgjson-opts","version":"1.0.0","dependencies":{"left-pad":"1.3.0"},"devDependencies":{"is-number":"7.0.0"}}' > '${RUN_DIR}/pk-pkgjson-opts/proj/package.json'
+  timeout: 30
+kwargs:
+  package_json: ${RUN_DIR}/pk-pkgjson-opts/proj/package.json
+  prefix: ${RUN_DIR}/pk-pkgjson-opts/prefix
+  unsafe_perm: true
+  executable: ${RUN_DIR}/pk-pkgjson-opts/wrap/npm
+  registry: https://registry.npmjs.org/
+  ignore_scripts: true
+  production: true
+expect:
+  changed: true
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      directory: ${RUN_DIR}/pk-pkgjson-opts/proj
+      executable: ${RUN_DIR}/pk-pkgjson-opts/wrap/npm
+      registry: https://registry.npmjs.org/
+    equals:
+    - name: left-pad
+      version: '1.3.0'
+  shell:
+  - cmd: test -d '${RUN_DIR}/pk-pkgjson-opts/proj/node_modules/left-pad'
+  - cmd: test ! -d '${RUN_DIR}/pk-pkgjson-opts/proj/node_modules/is-number'
+idempotence: false
+notes: package_json is stateless and always reports changed with an install command, so a second pass would run again;
+  hence non-idempotent. The devDependency is-number is skipped under production=True.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-pkgjson-opts'
+  timeout: 60

@@ -1,0 +1,29 @@
+description: create with entries
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/ipset/adds_only_missing_entries.yaml
+sudo: true
+kwargs:
+  set_name: rmt_ips_addent
+  entries: &id001
+  - 203.0.113.7
+  - 198.51.100.23
+setup:
+- shell: ipset destroy rmt_ips_addent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ipset create rmt_ips_addent hash:ip
+  sudo: true
+teardown:
+- shell: ipset destroy rmt_ips_addent 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  facts:
+  - fact: iptables.IpSets
+    contains:
+      rmt_ips_addent:
+        members: *id001

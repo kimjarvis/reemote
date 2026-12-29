@@ -1,0 +1,12 @@
+description: GoVersion reports linux/amd64 target platform and a raw go version header on a Go host.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoVersion/parses_real_output.yaml
+timeout: 30
+expect:
+  contains:
+    goos: linux
+    goarch: amd64
+  shell:
+  - cmd: go version
+    exit_status: 0
+    stdout_contains: go version go

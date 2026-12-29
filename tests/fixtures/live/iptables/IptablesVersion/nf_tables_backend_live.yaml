@@ -1,0 +1,13 @@
+description: nf tables backend live
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/IptablesVersion/nf_tables.yaml
+expect:
+  contains:
+    backend: nf_tables
+  shell:
+  - cmd: iptables --version
+    stdout_contains: iptables v

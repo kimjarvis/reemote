@@ -1,0 +1,13 @@
+description: List the server binary-log files with encryption flag
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlBinaryLogs/multiple.yaml
+expect:
+  contains:
+  - name: binlog.000001
+    encrypted: false
+notes: Binary logging is enabled on the host; sizes change per write so only the name and encrypted flag are asserted. Authored
+  for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

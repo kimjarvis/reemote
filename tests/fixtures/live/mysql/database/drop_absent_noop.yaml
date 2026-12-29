@@ -1,0 +1,25 @@
+description: Dropping an absent database is a no-op
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/database/delete_noop.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_dbabsent" || true
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_dbabsent" || true
+  sudo: true
+args:
+- reemote_op_dbabsent
+kwargs:
+  present: false
+expect:
+  changed: false
+  reason: mysql database reemote_op_dbabsent does not exist
+  shell:
+  - cmd: mysql -NBe "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='reemote_op_dbabsent'" | grep -qx
+      0
+expect_no_commands: true
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

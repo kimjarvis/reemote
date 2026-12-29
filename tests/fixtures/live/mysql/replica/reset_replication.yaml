@@ -1,0 +1,19 @@
+description: Stop and reset all replication channel configuration
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/replica/reset_stateless.yaml
+kwargs:
+  reset: true
+expect:
+  changed: true
+  reason: mysql replication will be stopped and reset
+  facts:
+  - fact: mysql.MysqlReplication
+    equals: []
+idempotence: false
+notes: reset=True is stateless and always yields STOP REPLICA; RESET REPLICA ALL; the host is a standalone server so START/STOP
+  without a configured channel is not harvestable. Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL
+  8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full setup/teardown so the host is restored after
+  every scenario.

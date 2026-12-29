@@ -1,0 +1,38 @@
+description: Run OPTIMIZE TABLE maintenance on two tables
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/optimize/optimize.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_opt" || true
+  sudo: true
+- shell: mysql -Be "CREATE DATABASE reemote_op_opt"
+  sudo: true
+- shell: mysql -Be "CREATE TABLE reemote_op_opt.t1 (id INT PRIMARY KEY)"
+  sudo: true
+- shell: mysql -Be "CREATE TABLE reemote_op_opt.t2 (id INT PRIMARY KEY)"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_opt" || true
+  sudo: true
+args:
+- reemote_op_opt
+- - t1
+  - t2
+expect:
+  changed: true
+  reason: mysql optimize will run on 2 table(s) in reemote_op_opt
+  facts:
+  - fact: mysql.MysqlTables
+    arg:
+    - reemote_op_opt
+    contains:
+    - name: t1
+      engine: InnoDB
+    - name: t2
+      engine: InnoDB
+idempotence: false
+notes: mysql.optimize is stateless maintenance and always yields its command. Authored for the pre-approved Ubuntu verification
+  host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full setup/teardown so
+  the host is restored after every scenario.

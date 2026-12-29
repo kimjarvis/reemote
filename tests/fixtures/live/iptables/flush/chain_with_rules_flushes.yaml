@@ -1,0 +1,33 @@
+description: chain with rules flushes
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/flush/chain_scope_counts_only_chain.yaml
+sudo: true
+kwargs:
+  chain: RMT_FL_RULES
+setup:
+- shell: iptables -t filter -F RMT_FL_RULES 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_RULES 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_FL_RULES
+  sudo: true
+- shell: iptables -t filter -A RMT_FL_RULES -p tcp --dport 18201 -j ACCEPT
+  sudo: true
+- shell: iptables -t filter -A RMT_FL_RULES -p udp --dport 18202 -j DROP
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_FL_RULES 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_FL_RULES 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: test -z "$(iptables -t filter -S RMT_FL_RULES 2>/dev/null | grep '^-A')"

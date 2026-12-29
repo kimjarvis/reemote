@@ -1,0 +1,18 @@
+description: delete absent chain noop
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/chain/delete_chain_noop.yaml
+sudo: true
+kwargs:
+  chain: RMT_CH_ABSENT
+  present: false
+setup:
+- shell: iptables -t filter -X RMT_CH_ABSENT 2>/dev/null || true
+  sudo: true
+  check: false
+teardown: []
+expect:
+  changed: false
+expect_no_commands: true

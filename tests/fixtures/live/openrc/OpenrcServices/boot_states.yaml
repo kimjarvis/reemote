@@ -1,0 +1,12 @@
+description: OpenrcServices(boot) reports the raw started state of boot services.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcServices/boot_runlevel.yaml
+arg:
+- boot
+expect:
+  contains:
+    bootmisc: started
+    hostname: started
+    syslog: started

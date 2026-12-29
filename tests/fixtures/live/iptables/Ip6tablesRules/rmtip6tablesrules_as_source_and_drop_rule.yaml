@@ -1,0 +1,32 @@
+description: rmtip6tablesrules as source and drop rule
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesRules/rules.yaml
+arg:
+  table: filter
+setup:
+- shell: ip6tables -t filter -F RMTIp6tablesRules_aS 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesRules_aS 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMTIp6tablesRules_aS
+  sudo: true
+- shell: ip6tables -t filter -A RMTIp6tablesRules_aS -s 2001:db8::7 -p udp --dport 15123 -j DROP
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMTIp6tablesRules_aS 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesRules_aS 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+  - chain: RMTIp6tablesRules_aS
+    jump: DROP
+    protocol: udp
+    source: 2001:db8::7/128

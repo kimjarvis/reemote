@@ -1,0 +1,34 @@
+description: pip.packages compares PEP 503-normalized names so a spelled-variant pin
+  is already present.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/compares_at_pep503_normalized_names.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+expect_no_commands: true
+kwargs:
+  packages:
+  - Zope_Event==5.0
+  pip: ${RUN_DIR}/pk-noop_normalized_name_pin/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-noop_normalized_name_pin' && python3 -m venv '${RUN_DIR}/pk-noop_normalized_name_pin/venv'
+    && '${RUN_DIR}/pk-noop_normalized_name_pin/venv/bin/pip' install --no-cache-dir
+    -q zope.event==5.0
+  timeout: 240
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-noop_normalized_name_pin/venv/bin/pip
+    contains:
+    - name: zope-event
+      version: '5.0'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-noop_normalized_name_pin'
+  timeout: 60

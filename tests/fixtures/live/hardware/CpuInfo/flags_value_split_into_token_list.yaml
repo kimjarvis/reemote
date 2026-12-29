@@ -1,0 +1,18 @@
+description: hardware.CpuInfo splits the lscpu Flags value into a list of flag tokens (asserting list
+  membership fails on a raw string).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/CpuInfo/splits_flag_keys_into_lists.yaml
+expect:
+  contains:
+    Flags:
+    - fpu
+    - vme
+    - de
+    - pse
+  shell:
+  - cmd: LANG=C lscpu | grep -q '^Flags:'
+    exit_status: 0

@@ -1,0 +1,14 @@
+description: OpenrcEnabled(shutdown) reports true for shutdown-only services and false for services unrelated to shutdown.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcEnabled/multiple_runlevels_membership.yaml
+arg:
+- shutdown
+expect:
+  contains:
+    killprocs: true
+    savecache: true
+    mount-ro: true
+    sshd: false
+    networking: false

@@ -1,0 +1,80 @@
+description: Live scenario for lxd.instance_config from staged seed instance_config/assign_profiles_and_attach_device.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_config/update_config_device_and_profiles.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-icfg-prof
+  profiles:
+  - default
+  - rl66-prof-icfg
+  config:
+  - limits.cpu=2
+  devices:
+  - - data
+    - disk
+    - - path=/srv
+      - source=/srv
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstanceConfig
+    arg:
+      instance: rl66-icfg-prof
+    contains:
+      name: rl66-icfg-prof
+      profiles:
+      - default
+      - rl66-prof-icfg
+      config:
+        limits.cpu: '2'
+      devices:
+        data:
+          path: /srv
+          source: /srv
+          type: disk
+  shell:
+  - cmd: 'lxc query ''/1.0/instances/rl66-icfg-prof?project=default'' | python3 -c ''import json,sys; d=json.load(sys.stdin); assert d["profiles"] == ["default", "rl66-prof-icfg"] and d["config"].get("limits.cpu") == "2" and d["devices"].get("data") == {"path": "/srv", "source": "/srv", "type": "disk"}'''
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-icfg3
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-icfg-prof
+    image: rl66-img-icfg3
+    project: default
+  timeout: 180
+- op: lxd.profile
+  kwargs:
+    profile: rl66-prof-icfg
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-icfg-prof
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.profile
+  kwargs:
+    profile: rl66-prof-icfg
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-icfg3
+    present: false
+    project: default
+  timeout: 120

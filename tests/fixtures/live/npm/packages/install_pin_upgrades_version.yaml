@@ -1,0 +1,41 @@
+# Live npm scenario: npm.packages (install_pin_upgrades_version)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages installs a pinned version when a different version of the same package is installed.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/pin_installs_when_version_differs.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-install-pin/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-install-pin/wrap/npm' && chmod +x '${RUN_DIR}/pk-install-pin/wrap/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/pk-install-pin/store' '${RUN_DIR}/pk-install-pin/wrap/npm'
+    install -g left-pad@1.2.0
+  timeout: 180
+kwargs:
+  packages:
+  - left-pad=1.3.0
+  prefix: ${RUN_DIR}/pk-install-pin/store
+  executable: ${RUN_DIR}/pk-install-pin/wrap/npm
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-install-pin/store
+      executable: ${RUN_DIR}/pk-install-pin/wrap/npm
+    equals:
+    - name: left-pad
+      version: '1.3.0'
+notes: Offline fixture simulated an older version; the live pre-state installs left-pad@1.2.0 so the pin 1.3.0 is unmet.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install-pin'
+  timeout: 60

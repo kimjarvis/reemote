@@ -1,0 +1,40 @@
+description: Grant privileges on an existing database to an account
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/database/grant_privileges_existing_db.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_dbgrant" || true
+  sudo: true
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_dbgrant_u'@'localhost'" || true
+  sudo: true
+- shell: mysql -Be "CREATE DATABASE reemote_op_dbgrant"
+  sudo: true
+- shell: mysql -Be "CREATE USER 'reemote_op_dbgrant_u'@'localhost'"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_dbgrant_u'@'localhost'" || true
+  sudo: true
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_dbgrant" || true
+  sudo: true
+args:
+- reemote_op_dbgrant
+kwargs:
+  user: reemote_op_dbgrant_u
+  user_privileges:
+  - SELECT
+  - INSERT
+expect:
+  changed: true
+  reason: 'mysql database reemote_op_dbgrant already exists; privileges will be granted: INSERT, SELECT'
+  facts:
+  - fact: mysql.MysqlUserGrants
+    arg:
+    - reemote_op_dbgrant_u
+    contains:
+      '`reemote_op_dbgrant`.*':
+      - INSERT
+      - SELECT
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

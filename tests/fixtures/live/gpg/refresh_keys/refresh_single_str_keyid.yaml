@@ -1,0 +1,32 @@
+env:
+  GNUPGHOME: /tmp/reemote-fixture-live/refresh-refresh-single-str-keyid/gnupg
+requires_egress: true
+timeout: 120
+idempotence: false
+notes: refresh_keys is stateless and always refreshes from the keyserver; requires egress.
+kwargs:
+  keyids: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+setup:
+- shell: rm -rf /tmp/reemote-fixture-live/refresh-refresh-single-str-keyid && mkdir -p -m 700 /tmp/reemote-fixture-live/refresh-refresh-single-str-keyid/gnupg
+  check: true
+expect:
+  changed: true
+  reason: refresh GPG keys ['9DC858229FC7DD38854AE2D88D81803C0EBFCD88']
+  shell:
+  - cmd: test -d /tmp/reemote-fixture-live/refresh-refresh-single-str-keyid/gnupg
+teardown:
+- shell: GNUPGHOME=/tmp/reemote-fixture-live/refresh-refresh-single-str-keyid/gnupg gpgconf --kill gpg-agent >/dev/null 2>&1 || true
+  check: false
+- shell: GNUPGHOME=/tmp/reemote-fixture-live/refresh-refresh-single-str-keyid/gnupg gpgconf --kill dirmngr >/dev/null 2>&1 || true
+  check: false
+- shell: rm -rf /tmp/reemote-fixture-live/refresh-refresh-single-str-keyid/gnupg /tmp/reemote-fixture-live/refresh-refresh-single-str-keyid
+  check: true
+- shell: rmdir /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+description: Live isolated gpg.refresh_keys scenario (refresh_single_str_keyid).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/gpg/refresh_keys/refresh_all.yaml

@@ -1,0 +1,16 @@
+description: hardware.DmiInfo reads unprivileged /sys/class/dmi/id values into a field-name keyed dict.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/DmiInfo/sysfs_dump.yaml
+expect:
+  contains:
+    sys_vendor: QEMU
+    product_name: Standard PC (i440FX + PIIX, 1996)
+    bios_vendor: SeaBIOS
+    chassis_vendor: QEMU
+  shell:
+  - cmd: test -s /sys/class/dmi/id/sys_vendor
+    exit_status: 0

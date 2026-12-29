@@ -1,0 +1,27 @@
+# Live npm scenario: npm.NpmOutdated (empty_prefix_returns_empty)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: NpmOutdated parses an empty relocated global prefix (npm's ENOENT JSON error) as an empty list.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/NpmOutdated/empty_object.yaml
+timeout: 120
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/po-empty/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/po-empty/wrap/npm' && chmod +x '${RUN_DIR}/po-empty/wrap/npm'
+  timeout: 30
+arg:
+- null
+- ${RUN_DIR}/po-empty/store
+- ${RUN_DIR}/po-empty/wrap/npm
+expect:
+  fact: []
+notes: A relocated prefix with no lib directory makes npm outdated print an error JSON object; the parser skips it
+  and returns an empty list.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/po-empty'
+  timeout: 60

@@ -1,0 +1,28 @@
+description: git.config shlex-quotes values containing single quotes, spaces and equals
+tier: system-wide
+families:
+- Ubuntu
+timeout: 60
+kwargs:
+  key: fixture.message
+  value: it's a=b
+  repo: ${RUN_DIR}/repo
+setup:
+- shell: 'set -eu
+
+    git init -q -b main ''${RUN_DIR}/repo''
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: true
+  facts:
+  - fact: git.GitConfig
+    arg:
+    - ${RUN_DIR}/repo
+    contains:
+    - key: fixture.message
+      values:
+      - it's a=b
+seeded_from: tests/fixtures/modules/git/config/set_value_with_single_quote.yaml

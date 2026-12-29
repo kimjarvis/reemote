@@ -1,0 +1,42 @@
+# Live npm scenario: npm.packages (remove_pins_strip_to_bare_names)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: present=False strips satisfied pins and hands npm only the bare package names for removal.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/removes_by_bare_names.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-remove-pins/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-remove-pins/wrap/npm' && chmod +x '${RUN_DIR}/pk-remove-pins/wrap/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/pk-remove-pins/store' '${RUN_DIR}/pk-remove-pins/wrap/npm'
+    install -g left-pad@1.3.0 is-number@6.0.0
+  timeout: 180
+kwargs:
+  packages:
+  - left-pad=1.3.0
+  - is-number=6.0.0
+  present: false
+  prefix: ${RUN_DIR}/pk-remove-pins/store
+  executable: ${RUN_DIR}/pk-remove-pins/wrap/npm
+expect:
+  changed: true
+  reason: 2 package(s) to remove
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-remove-pins/store
+      executable: ${RUN_DIR}/pk-remove-pins/wrap/npm
+    equals: []
+notes: Both pins match the installed versions, so npm receives the bare names left-pad and is-number, which its uninstall
+  accepts.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-pins'
+  timeout: 60

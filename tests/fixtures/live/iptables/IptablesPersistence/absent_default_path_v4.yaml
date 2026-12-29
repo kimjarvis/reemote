@@ -1,0 +1,11 @@
+description: absent default path v4
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IptablesPersistence/drifted_default.yaml
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test ! -e /etc/iptables/rules.v4

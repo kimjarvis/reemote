@@ -1,0 +1,24 @@
+description: OpenrcRunlevels lists the standard runlevel directories and some of their assigned services.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcRunlevels/listing.yaml
+expect:
+  contains:
+    default:
+    - sshd
+    - crond
+    - networking
+    - tailscale
+    boot:
+    - bootmisc
+    - syslog
+    - hostname
+    sysinit:
+    - devfs
+    - mdev
+    shutdown:
+    - killprocs
+    - savecache
+    nonetwork: []
+notes: The empty nonetwork list matches any list under contains list-membership semantics.

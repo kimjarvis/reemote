@@ -1,0 +1,46 @@
+timeout: 300
+kwargs:
+  real_name: Different Holder
+  email: reemote-live-shared@live-gpg.test
+  length: 2048
+setup:
+- shell: 'for F in $(gpg --batch --list-secret-keys --with-colons reemote-live-shared@live-gpg.test 2>/dev/null | awk -F: ''$1=="fpr"{print $10}''); do gpg --batch --yes --delete-secret-and-public-keys "$F" >/dev/null 2>&1 || true; done'
+  check: true
+- shell: mkdir -p ${RUN_DIR}
+  check: true
+- op: files.put
+  kwargs:
+    src: 'io:%no-protection
+
+      Key-Type: rsa
+
+      Key-Length: 2048
+
+      Name-Real: Original Holder
+
+      Name-Email: reemote-live-shared@live-gpg.test
+
+      Expire-Date: never
+
+      %commit
+
+      '
+    dest: ${RUN_DIR}/gen_reemote-live-shared_live-gpg.test.batch
+- shell: gpg --batch --yes --gen-key '${RUN_DIR}/gen_reemote-live-shared_live-gpg.test.batch'
+  check: true
+teardown:
+- shell: 'for F in $(gpg --batch --list-secret-keys --with-colons reemote-live-shared@live-gpg.test 2>/dev/null | awk -F: ''$1=="fpr"{print $10}''); do gpg --batch --yes --delete-secret-and-public-keys "$F" >/dev/null 2>&1 || true; done'
+  check: true
+expect:
+  changed: true
+  facts:
+  - fact: gpg.GpgKeys
+    contains:
+    - uid: Different Holder <reemote-live-shared@live-gpg.test>
+  shell:
+  - cmd: test "$(gpg --batch --list-keys --with-colons -- reemote-live-shared@live-gpg.test 2>/dev/null | grep -c '^pub:')" = "2"
+description: Live system-wide gpg.gen_key scenario on Ubuntu (gen_same_email_different_name_generates).
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/gpg/gen_key/gen_custom_params.yaml

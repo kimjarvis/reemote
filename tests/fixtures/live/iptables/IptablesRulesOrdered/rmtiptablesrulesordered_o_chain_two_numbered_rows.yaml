@@ -1,0 +1,42 @@
+description: rmtiptablesrulesordered o chain two numbered rows
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IptablesRulesOrdered/chain_filter.yaml
+arg:
+- filter
+- RMTIptablesRulesOrdered_o
+setup:
+- shell: iptables -t filter -F RMTIptablesRulesOrdered_o 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMTIptablesRulesOrdered_o 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMTIptablesRulesOrdered_o
+  sudo: true
+- shell: iptables -t filter -A RMTIptablesRulesOrdered_o -p tcp --dport 18081 -j ACCEPT
+  sudo: true
+- shell: iptables -t filter -A RMTIptablesRulesOrdered_o -p tcp --dport 18082 -j DROP
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMTIptablesRulesOrdered_o 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMTIptablesRulesOrdered_o 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+  - chain: RMTIptablesRulesOrdered_o
+    number: 1
+    target: ACCEPT
+    protocol: tcp
+  - chain: RMTIptablesRulesOrdered_o
+    number: 2
+    target: DROP
+    protocol: tcp
+  shell:
+  - cmd: iptables -t filter -L RMTIptablesRulesOrdered_o -n >/dev/null
+    sudo: true

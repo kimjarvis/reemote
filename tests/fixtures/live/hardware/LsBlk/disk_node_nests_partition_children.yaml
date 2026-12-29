@@ -1,0 +1,13 @@
+description: hardware.LsBlk preserves nested partition nodes under the parent disk's children list.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/LsBlk/full_device_tree.yaml
+expect:
+  contains:
+  - name: sda
+    type: disk
+    children:
+    - type: part

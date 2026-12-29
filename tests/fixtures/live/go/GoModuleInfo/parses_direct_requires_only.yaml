@@ -1,0 +1,18 @@
+description: GoModuleInfo maps module, go directive and direct requires while dropping // indirect entries.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoModuleInfo/keyless_and_indirect_requires_ignored.yaml
+timeout: 30
+expect:
+  fact:
+    module: example.com/demo/app
+    go: '1.23'
+    require:
+      github.com/pkg/errors: v0.9.1
+      rsc.io/quote: v1.5.2
+arg:
+- ${RUN_DIR}/mod1
+setup:
+- shell: mkdir -p '${RUN_DIR}/mod1' && printf '%s\n' 'module example.com/demo/app' '' 'go 1.23' '' 'require github.com/pkg/errors
+    v0.9.1' '' 'require (' '    rsc.io/quote v1.5.2' '    golang.org/x/text v0.14.0 // indirect' ')' > '${RUN_DIR}/mod1/go.mod'
+  check: true
+  timeout: 60

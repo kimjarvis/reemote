@@ -1,0 +1,13 @@
+description: absent spaced path v6
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesPersistence/spaced_path.yaml
+arg:
+- ${RUN_DIR}/rmt absent v6.rules
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/rmt absent v6.rules'

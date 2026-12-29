@@ -1,0 +1,32 @@
+description: openrc.custom_runlevel creates the absent custom runlevel directory.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/custom_runlevel/creates_absent.yaml
+doas: true
+setup:
+- op: openrc.custom_runlevel
+  kwargs:
+    runlevel: remotelive
+    present: false
+  doas: true
+args:
+- remotelive
+kwargs: {}
+expect:
+  changed: true
+  reason: runlevel remotelive does not exist, will create
+  facts:
+  - fact: openrc.OpenrcRunlevels
+    contains:
+      remotelive: []
+  shell:
+  - cmd: test -d /etc/runlevels/remotelive
+    exit_status: 0
+notes: Uses the throwaway custom runlevel remotelive; setup removes any leftover and teardown unstack-and-removes it again. The seed's async runlevel name is substituted.
+teardown:
+- op: openrc.custom_runlevel
+  kwargs:
+    runlevel: remotelive
+    present: false
+  doas: true

@@ -1,0 +1,31 @@
+description: rmtiptableschains flt filter custom chain
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IptablesChains/chains.yaml
+arg:
+- filter
+setup:
+- shell: iptables -t filter -F RMTIptablesChains_flt 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMTIptablesChains_flt 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMTIptablesChains_flt
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMTIptablesChains_flt 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMTIptablesChains_flt 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+    RMTIptablesChains_flt: '-'
+  shell:
+  - cmd: iptables -t filter -n -L RMTIptablesChains_flt
+    sudo: true
+    stdout_contains: Chain RMTIptablesChains_flt

@@ -1,0 +1,25 @@
+seeded_from: tests/fixtures/modules/gpg/gen_key/gen_default.yaml
+timeout: 300
+kwargs:
+  real_name: Reemote Live Default
+  email: reemote-live-default@live-gpg.test
+setup:
+- shell: 'for F in $(gpg --batch --list-secret-keys --with-colons reemote-live-default@live-gpg.test 2>/dev/null | awk -F: ''$1=="fpr"{print $10}''); do gpg --batch --yes --delete-secret-and-public-keys "$F" >/dev/null 2>&1 || true; done'
+  check: true
+teardown:
+- shell: 'for F in $(gpg --batch --list-secret-keys --with-colons reemote-live-default@live-gpg.test 2>/dev/null | awk -F: ''$1=="fpr"{print $10}''); do gpg --batch --yes --delete-secret-and-public-keys "$F" >/dev/null 2>&1 || true; done'
+  check: true
+expect:
+  changed: true
+  reason: generate GPG key for Reemote Live Default <reemote-live-default@live-gpg.test>
+  facts:
+  - fact: gpg.GpgKeys
+    contains:
+    - uid: Reemote Live Default <reemote-live-default@live-gpg.test>
+      length: 4096
+  shell:
+  - cmd: gpg --batch --list-secret-keys --with-colons | grep -q '^sec:'
+description: Live system-wide gpg.gen_key scenario on Ubuntu (gen_default_rsa4096).
+tier: system-wide
+families:
+- Ubuntu

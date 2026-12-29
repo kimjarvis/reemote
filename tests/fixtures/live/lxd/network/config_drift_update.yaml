@@ -1,0 +1,42 @@
+description: Live scenario for lxd.network from staged seed network/config_drift_update.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/network/existing_config_drift.yaml
+args: []
+kwargs:
+  network: rl66-net-drft
+  network_type: bridge
+  config:
+  - ipv4.nat=true
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdNetworks
+    contains:
+    - name: rl66-net-drft
+      config:
+        ipv4.nat: 'true'
+  shell:
+  - cmd: 'lxc network list --format json --project default | python3 -c ''import json,sys; d={n["name"]: n for n in json.load(sys.stdin)}; n=d["rl66-net-drft"]; assert n["type"] == "bridge" and n["managed"] is True and n["status"] == "Created" and n["config"].get("ipv4.nat") == "true" and n["config"].get("ipv4.address") == "10.99.97.1/24"'''
+    exit_status: 0
+setup:
+- op: lxd.network
+  kwargs:
+    network: rl66-net-drft
+    network_type: bridge
+    config:
+    - ipv4.address=10.99.97.1/24
+    - ipv4.nat=false
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.network
+  kwargs:
+    network: rl66-net-drft
+    present: false
+    project: default
+  timeout: 120

@@ -1,0 +1,42 @@
+seeded_from: tests/fixtures/modules/gpg/gen_key/gen_existing_uid_noop.yaml
+kwargs:
+  real_name: Reemote Existing
+  email: reemote-live-exists@live-gpg.test
+  length: 2048
+setup:
+- shell: 'for F in $(gpg --batch --list-secret-keys --with-colons reemote-live-exists@live-gpg.test 2>/dev/null | awk -F: ''$1=="fpr"{print $10}''); do gpg --batch --yes --delete-secret-and-public-keys "$F" >/dev/null 2>&1 || true; done'
+  check: true
+- shell: mkdir -p ${RUN_DIR}
+  check: true
+- op: files.put
+  kwargs:
+    src: 'io:%no-protection
+
+      Key-Type: rsa
+
+      Key-Length: 2048
+
+      Name-Real: Reemote Existing
+
+      Name-Email: reemote-live-exists@live-gpg.test
+
+      Expire-Date: never
+
+      %commit
+
+      '
+    dest: ${RUN_DIR}/gen_reemote-live-exists_live-gpg.test.batch
+- shell: gpg --batch --yes --gen-key '${RUN_DIR}/gen_reemote-live-exists_live-gpg.test.batch'
+  check: true
+teardown:
+- shell: 'for F in $(gpg --batch --list-secret-keys --with-colons reemote-live-exists@live-gpg.test 2>/dev/null | awk -F: ''$1=="fpr"{print $10}''); do gpg --batch --yes --delete-secret-and-public-keys "$F" >/dev/null 2>&1 || true; done'
+  check: true
+expect:
+  changed: false
+  reason: GPG key for Reemote Existing <reemote-live-exists@live-gpg.test> already exists
+expect_no_commands: true
+description: Live system-wide gpg.gen_key scenario on Ubuntu (gen_existing_uid_noop).
+tier: system-wide
+families:
+- Ubuntu
+timeout: 120

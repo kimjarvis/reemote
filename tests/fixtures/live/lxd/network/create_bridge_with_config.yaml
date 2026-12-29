@@ -1,0 +1,37 @@
+description: Live scenario for lxd.network from staged seed network/create_bridge_with_config.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/network/create_missing_bridge_with_config.yaml
+args: []
+kwargs:
+  network: rl66-net-new
+  network_type: bridge
+  config:
+  - ipv4.address=10.99.99.1/24
+  - ipv4.nat=false
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdNetworks
+    contains:
+    - name: rl66-net-new
+      type: bridge
+      managed: true
+      status: Created
+      config:
+        ipv4.address: 10.99.99.1/24
+        ipv4.nat: 'false'
+  shell:
+  - cmd: 'lxc network list --format json --project default | python3 -c ''import json,sys; d={n["name"]: n for n in json.load(sys.stdin)}; n=d["rl66-net-new"]; assert n["type"] == "bridge" and n["managed"] is True and n["status"] == "Created" and n["config"].get("ipv4.nat") == "false" and n["config"].get("ipv4.address") == "10.99.99.1/24"'''
+    exit_status: 0
+teardown:
+- op: lxd.network
+  kwargs:
+    network: rl66-net-new
+    present: false
+    project: default
+  timeout: 120

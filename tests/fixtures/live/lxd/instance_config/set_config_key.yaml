@@ -1,0 +1,53 @@
+description: Live scenario for lxd.instance_config from staged seed instance_config/set_config_key.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_config/update_config_device_and_profiles.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-icfg-set
+  config:
+  - limits.cpu=2
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstanceConfig
+    arg:
+      instance: rl66-icfg-set
+    contains:
+      name: rl66-icfg-set
+      config:
+        limits.cpu: '2'
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-icfg-set?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["config"].get("limits.cpu") == "2"'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-icfg1
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-icfg-set
+    image: rl66-img-icfg1
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-icfg-set
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-icfg1
+    present: false
+    project: default
+  timeout: 120

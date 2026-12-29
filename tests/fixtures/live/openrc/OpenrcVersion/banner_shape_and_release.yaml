@@ -1,0 +1,10 @@
+description: OpenrcVersion reads the openrc --version banner and returns the release token; a shell oracle verifies the banner shape on an OpenRC host.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcVersion/banner.yaml
+expect:
+  shell:
+  - cmd: openrc --version | grep -Eq '^openrc \(OpenRC\) [0-9]+\.[0-9]+\.[0-9]+$'
+    exit_status: 0
+notes: The release token is not pinned in the scenario (0.64.3 on dev-alpine325); the recorded offline candidate captures the live value.

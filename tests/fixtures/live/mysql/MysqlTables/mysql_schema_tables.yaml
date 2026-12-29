@@ -1,0 +1,18 @@
+description: Read table metadata for the mysql system schema
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlTables/multiple.yaml
+arg:
+- mysql
+expect:
+  contains:
+  - name: db
+    engine: InnoDB
+    comment: Database privileges
+  - name: user
+    engine: InnoDB
+notes: Row counts and sizes are dynamic and omitted from the assertions. Authored for the pre-approved Ubuntu verification
+  host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full setup/teardown so
+  the host is restored after every scenario.

@@ -1,0 +1,32 @@
+description: pip.packages installs the requested pin when a different version is installed.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/version_pin_installs_when_version_differs.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.17.0
+  pip: ${RUN_DIR}/pk-version_pin_differs_installs/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-version_pin_differs_installs' && python3 -m venv
+    '${RUN_DIR}/pk-version_pin_differs_installs/venv' && '${RUN_DIR}/pk-version_pin_differs_installs/venv/bin/pip'
+    install --no-cache-dir -q six==1.16.0
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-version_pin_differs_installs/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.17.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-version_pin_differs_installs'
+  timeout: 60

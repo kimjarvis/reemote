@@ -1,0 +1,32 @@
+description: pip.packages latest=True installs a missing unpinned package instead
+  of upgrading it.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/latest_only_upgrades.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: latest=True installs the missing package; a second pass would then see it installed
+  unpinned and yield an upgrade, so the scenario is stateless on pass 2.
+kwargs:
+  packages:
+  - six
+  latest: true
+  pip: ${RUN_DIR}/pk-latest_missing_installs_not_upgrades/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest_missing_installs_not_upgrades' && python3
+    -m venv '${RUN_DIR}/pk-latest_missing_installs_not_upgrades/venv'
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  shell:
+  - cmd: '''${RUN_DIR}/pk-latest_missing_installs_not_upgrades/venv/bin/python'' -c
+      ''import six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-latest_missing_installs_not_upgrades'
+  timeout: 60

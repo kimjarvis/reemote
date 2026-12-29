@@ -1,0 +1,36 @@
+description: git.config --system no-op when value already present in /etc/gitconfig
+tier: system-wide
+families:
+- Ubuntu
+timeout: 60
+kwargs:
+  key: fixture.sysbase
+  value: baseval
+  system: true
+setup:
+- shell: 'set -eu
+
+    set -eu
+
+    mkdir -p ''${RUN_DIR}/cfg-backup''
+
+    if [ -f "$HOME/.gitconfig" ]; then cp "$HOME/.gitconfig" ''${RUN_DIR}/cfg-backup/gitconfig''; else touch ''${RUN_DIR}/cfg-backup/no-gitconfig'';
+    fi
+
+
+    if [ -f /etc/gitconfig ]; then sudo -n cat /etc/gitconfig > ''${RUN_DIR}/cfg-backup/gitconfig-system''; else touch ''${RUN_DIR}/cfg-backup/no-gitconfig-system'';
+    fi
+
+    sudo -n git config --system fixture.sysbase baseval
+
+    '
+teardown:
+- shell: if [ -f '${RUN_DIR}/cfg-backup/no-gitconfig-system' ]; then sudo -n rm -f /etc/gitconfig; else sudo -n cp '${RUN_DIR}/cfg-backup/gitconfig-system'
+    /etc/gitconfig; fi
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: false
+  reason: git config fixture.sysbase is set to baseval
+sudo: true
+expect_no_commands: true
+seeded_from: tests/fixtures/modules/git/config/set_existing_system.yaml

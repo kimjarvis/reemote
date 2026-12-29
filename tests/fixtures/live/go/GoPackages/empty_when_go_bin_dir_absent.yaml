@@ -1,0 +1,13 @@
+description: GoPackages returns [] when neither GOBIN nor GOPATH/bin holds go-installed binaries.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/GoPackages/empty_output.yaml
+timeout: 30
+expect:
+  fact: []
+setup:
+- shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/goyacc"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+families:
+- Ubuntu

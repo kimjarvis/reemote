@@ -1,0 +1,21 @@
+description: Live scenario for lxd.LxdServerInfo from staged seed LxdServerInfo/daemon_metadata.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdServerInfo/server_document.yaml
+expect:
+  contains:
+    api_version: '1.0'
+    api_status: stable
+    auth: trusted
+    public: false
+    environment:
+      server: lxd
+      server_clustered: false
+      instance_types:
+      - container
+      - virtual-machine
+  shell:
+  - cmd: lxc query /1.0 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "projects" in d.get("api_extensions", []) and d.get("environment", {}).get("server_version")'
+    exit_status: 0

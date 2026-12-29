@@ -1,0 +1,54 @@
+description: openrc.service enables a throwaway service in the boot runlevel without touching its runtime state.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/service/enable_runlevel.yaml
+doas: true
+setup:
+- shell: printf '%s\n' '#!/sbin/openrc-run' 'description="Reemote live fixture service"' 'command="/bin/sleep"' 'command_args="300"' 'pidfile="/run/reemote-live-svc.pid"' 'command_background=true' 'extra_started_commands="reload"' '' 'reload() {' '    touch /run/reemote-live-svc.reloaded' '}' > '${RUN_DIR}/reemote-live-svc'
+- shell: install -m 0755 '${RUN_DIR}/reemote-live-svc' /etc/init.d/reemote-live-svc
+  doas: true
+- shell: rc-service reemote-live-svc stop
+  doas: true
+  check: false
+- shell: rm -f /run/reemote-live-svc.pid /run/reemote-live-svc.reloaded
+  doas: true
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: boot
+    enabled: false
+  doas: true
+args:
+- reemote-live-svc
+kwargs:
+  runlevel: boot
+  running: null
+  enabled: true
+expect:
+  changed: true
+  reason: service reemote-live-svc is not enabled, will enable
+  facts:
+  - fact: openrc.OpenrcEnabled
+    arg:
+    - boot
+    contains:
+      reemote-live-svc: true
+  - fact: openrc.OpenrcServices
+    arg:
+    - boot
+    contains:
+      reemote-live-svc: stopped
+  shell:
+  - cmd: test -e /etc/runlevels/boot/reemote-live-svc
+    exit_status: 0
+notes: Uses a dedicated throwaway init script /etc/init.d/reemote-live-svc (command_background /bin/sleep 300) instead of a real service; the seed's service name is substituted. The seed's nftables service is substituted with the throwaway service.
+teardown:
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: boot
+    enabled: false
+  doas: true
+- shell: rm -f /etc/init.d/reemote-live-svc /run/reemote-live-svc.pid /run/reemote-live-svc.reloaded
+  doas: true

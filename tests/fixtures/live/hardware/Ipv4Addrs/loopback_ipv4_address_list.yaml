@@ -1,0 +1,15 @@
+description: hardware.Ipv4Addrs projects ip JSON address output to interface -> IPv4 address list with
+  loopback mapped to 127.0.0.1.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/Ipv4Addrs/json_projection_keeps_only_inet.yaml
+expect:
+  contains:
+    lo:
+    - 127.0.0.1
+  shell:
+  - cmd: ip -4 -o addr show lo | grep -q '127.0.0.1'
+    exit_status: 0

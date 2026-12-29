@@ -1,0 +1,17 @@
+description: GoModuleInfo shlex-quotes a module directory path containing spaces.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoModuleInfo/quotes_hostile_path.yaml
+timeout: 30
+expect:
+  fact:
+    module: example.com/spaced
+    go: '1.22'
+    require:
+      rsc.io/quote: v1.5.2
+arg:
+- ${RUN_DIR}/mod space
+setup:
+- shell: mkdir -p '${RUN_DIR}/mod space' && printf '%s\n' 'module example.com/spaced' '' 'go 1.22' 'require rsc.io/quote v1.5.2'
+    > '${RUN_DIR}/mod space/go.mod'
+  check: true
+  timeout: 60

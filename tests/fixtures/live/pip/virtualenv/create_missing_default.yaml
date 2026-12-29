@@ -1,0 +1,22 @@
+description: pip.virtualenv creates a missing virtualenv-tool environment with the
+  default python.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/virtualenv/add_virtualenv.yaml
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 180
+kwargs:
+  path: ${RUN_DIR}/vv-create/venv
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vv-create'
+  timeout: 240
+expect:
+  changed: true
+  shell:
+  - cmd: test -x '${RUN_DIR}/vv-create/venv/bin/python'
+  - cmd: test -f '${RUN_DIR}/vv-create/venv/bin/activate'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vv-create'
+  timeout: 60

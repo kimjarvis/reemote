@@ -1,0 +1,24 @@
+description: Read the first columns of the mysql.user system table
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlColumns/multiple.yaml
+arg:
+- mysql
+- user
+expect:
+  contains:
+  - name: Host
+    type: char(255)
+    nullable: false
+    key: PRI
+    position: 1
+  - name: User
+    type: char(32)
+    nullable: false
+    key: PRI
+    position: 2
+notes: MySQL 8.4 mysql.user column types verified on the host. Authored for the pre-approved Ubuntu verification host dev-ubuntu26
+  (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full setup/teardown so the host is restored
+  after every scenario.

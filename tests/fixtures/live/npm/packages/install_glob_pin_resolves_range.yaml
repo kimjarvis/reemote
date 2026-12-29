@@ -1,0 +1,38 @@
+# Live npm scenario: npm.packages (install_glob_pin_resolves_range)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages installs a glob pin when no installed version matches the wildcard range.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/glob_pin_installs_when_no_version_matches.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-install-glob/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-install-glob/wrap/npm' && chmod +x '${RUN_DIR}/pk-install-glob/wrap/npm'
+  timeout: 30
+kwargs:
+  packages:
+  - left-pad=1.1.*
+  prefix: ${RUN_DIR}/pk-install-glob/store
+  executable: ${RUN_DIR}/pk-install-glob/wrap/npm
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-install-glob/store
+      executable: ${RUN_DIR}/pk-install-glob/wrap/npm
+    equals:
+    - name: left-pad
+      version: '1.1.3'
+notes: Offline fixture simulated the glob pin and pre-state; left-pad@1.1.* resolves to the last 1.1.x release 1.1.3,
+  which the second pass matches by fnmatch.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install-glob'
+  timeout: 60

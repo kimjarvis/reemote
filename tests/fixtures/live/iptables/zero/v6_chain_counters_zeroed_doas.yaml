@@ -1,0 +1,33 @@
+description: v6 chain counters zeroed doas
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/zero/v6_chain.yaml
+doas: true
+kwargs:
+  chain: RMT6_ZR_ONE_doas
+  version: 6
+idempotence: false
+notes: zero resets packet/byte counters statelessly and always reports changed on every pass.
+setup:
+- shell: ip6tables -t filter -F RMT6_ZR_ONE_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_ZR_ONE_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: ip6tables -t filter -N RMT6_ZR_ONE_doas
+  doas: true
+- shell: ip6tables -t filter -A RMT6_ZR_ONE_doas -p tcp -j ACCEPT
+  doas: true
+teardown:
+- shell: ip6tables -t filter -F RMT6_ZR_ONE_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_ZR_ONE_doas 2>/dev/null || true
+  doas: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: ip6tables -t filter -S RMT6_ZR_ONE_doas | grep -q '^-A'

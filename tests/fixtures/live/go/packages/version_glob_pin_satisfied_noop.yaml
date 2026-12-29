@@ -1,0 +1,26 @@
+description: go.packages treats a satisfied glob version pin as present and sends no install command.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/packages/glob_pin_satisfied_noop.yaml
+timeout: 300
+kwargs:
+  packages:
+  - golang.org/x/tools/cmd/goyacc=v0.38.*
+expect:
+  changed: false
+  reason: all packages present
+setup:
+- &id001
+  shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/goyacc"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+- op: go.packages
+  kwargs:
+    packages:
+    - golang.org/x/tools/cmd/goyacc=v0.38.0
+  timeout: 180
+teardown:
+- *id001
+expect_no_commands: true
+families:
+- Ubuntu

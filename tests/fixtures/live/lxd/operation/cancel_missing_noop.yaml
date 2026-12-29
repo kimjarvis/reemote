@@ -1,0 +1,18 @@
+description: Live scenario for lxd.operation from staged seed operation/cancel_missing_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/operation/cancel_pruned_noop_wait_false.yaml
+args: []
+kwargs:
+  operation_id: rl66-op-missing
+  cancel: true
+  wait: false
+timeout: 300
+expect:
+  changed: false
+  shell:
+  - cmd: lxc operation list --format json | python3 -c 'import json,sys; assert all(e.get("id") != "rl66-op-missing" for e in json.load(sys.stdin))'
+    exit_status: 0
+expect_no_commands: true

@@ -1,0 +1,40 @@
+description: match set renders
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/match_set_renders.yaml
+sudo: true
+kwargs:
+  chain: RMT_RU_MSET
+  jump: DROP
+  match_set:
+  - rmt_ips_rule
+  - src
+setup:
+- shell: ipset destroy rmt_ips_rule 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ipset create rmt_ips_rule hash:ip
+  sudo: true
+- shell: iptables -t filter -F RMT_RU_MSET 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_MSET 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_RU_MSET
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_RU_MSET 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_MSET 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ipset destroy rmt_ips_rule 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -S RMT_RU_MSET | grep -q 'match-set'

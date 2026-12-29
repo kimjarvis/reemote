@@ -1,0 +1,38 @@
+description: Live scenario for lxd.project from staged seed project/existing_config_drift_reports_set.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/project/existing_config_drift.yaml
+args: []
+kwargs:
+  project: rl66-proj-drft
+  config:
+  - features.images=false
+timeout: 300
+idempotence: false
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdProjects
+    contains:
+    - name: rl66-proj-drft
+      config:
+        features.images: 'false'
+  shell:
+  - cmd: lxc query '/1.0/projects/rl66-proj-drft' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["config"].get("features.images") == "false"'
+    exit_status: 0
+setup:
+- op: lxd.project
+  kwargs:
+    project: rl66-proj-drft
+    config:
+    - features.images=true
+  timeout: 120
+teardown:
+- op: lxd.project
+  kwargs:
+    project: rl66-proj-drft
+    present: false
+  timeout: 120
+notes: LXD 6.10.3 has no `lxc project show --format json`, so lxd.project reads LxdProjectConfig as None on pass 2 and would re-issue project set.

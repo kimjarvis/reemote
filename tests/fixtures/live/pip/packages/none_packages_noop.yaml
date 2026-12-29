@@ -1,0 +1,22 @@
+description: pip.packages with no packages or requirements reports nothing requested
+  and no commands.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/none_is_a_noop.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 300
+expect_no_commands: true
+kwargs:
+  pip: ${RUN_DIR}/pk-none_packages_noop/venv/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-none_packages_noop' && python3 -m venv '${RUN_DIR}/pk-none_packages_noop/venv'
+  timeout: 240
+expect:
+  changed: false
+  reason: no packages requested
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-none_packages_noop'
+  timeout: 60

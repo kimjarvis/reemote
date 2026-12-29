@@ -1,0 +1,23 @@
+description: pip.virtualenv present=False shell-quotes a path with spaces and a semicolon
+  when removing it.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/virtualenv/delete_virtualenv.yaml
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 180
+kwargs:
+  path: ${RUN_DIR}/vv-remove-quotes/v rm;d
+  present: false
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vv-remove-quotes' && mkdir -p '${RUN_DIR}/vv-remove-quotes/v
+    rm;d/bin' && ln -s /usr/bin/python3 '${RUN_DIR}/vv-remove-quotes/v rm;d/bin/python'
+  timeout: 240
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/vv-remove-quotes/v rm;d'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vv-remove-quotes'
+  timeout: 60

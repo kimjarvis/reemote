@@ -1,0 +1,6 @@
+description: GoInstalledSDKs default /usr/local and /opt scan finds no tarball SDKs on these hosts.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoInstalledSDKs/empty_output_is_empty_mapping.yaml
+timeout: 30
+expect:
+  fact: {}

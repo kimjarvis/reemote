@@ -1,0 +1,38 @@
+# Live npm scenario: npm.packages (install_scoped_pinned)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages installs a pinned scoped package into the relocated global prefix.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/scoped_pinned_install.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-install-scoped/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-install-scoped/wrap/npm' && chmod +x '${RUN_DIR}/pk-install-scoped/wrap/npm'
+  timeout: 30
+kwargs:
+  packages:
+  - '@ungap/structured-clone=1.4.1'
+  prefix: ${RUN_DIR}/pk-install-scoped/store
+  executable: ${RUN_DIR}/pk-install-scoped/wrap/npm
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-install-scoped/store
+      executable: ${RUN_DIR}/pk-install-scoped/wrap/npm
+    equals:
+    - name: '@ungap/structured-clone'
+      version: '1.4.1'
+notes: Offline fixture used a simulated @scope/name package; @ungap/structured-clone@1.4.1 is a real zero-dependency
+  scoped package.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install-scoped'
+  timeout: 60

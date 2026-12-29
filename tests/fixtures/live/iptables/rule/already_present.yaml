@@ -1,0 +1,35 @@
+description: already present
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/already_present.yaml
+sudo: true
+kwargs:
+  chain: RMT_RU_PRES
+  version: 4
+  jump: ACCEPT
+  protocol: tcp
+  destination_port: 18480
+setup:
+- shell: iptables -t filter -F RMT_RU_PRES 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_PRES 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_RU_PRES
+  sudo: true
+- shell: iptables -t filter -A RMT_RU_PRES -p tcp --dport 18480 -j ACCEPT
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_RU_PRES 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_PRES 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+  shell:
+  - cmd: iptables -t filter -C RMT_RU_PRES -p tcp --dport 18480 -j ACCEPT
+expect_no_commands: true

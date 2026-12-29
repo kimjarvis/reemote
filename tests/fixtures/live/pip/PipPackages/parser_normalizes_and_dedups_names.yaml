@@ -1,0 +1,26 @@
+description: PipPackages PEP 503-normalizes names and keeps the last duplicate match.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/PipPackages/normalizes_and_dedups_names.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/fact-parser_normalizes_and_dedups_names/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_normalizes_and_dedups_names' && mkdir -p
+    '${RUN_DIR}/fact-parser_normalizes_and_dedups_names/bin' && printf '%s\n' '#!/bin/sh'
+    "printf 'Zope.Interface==6.1\nzope_interface==6.2\nZOPE-INTERFACE==6.3\nFlask-Login==0.6.3\nflask_login==0.6.3\n'"
+    > '${RUN_DIR}/fact-parser_normalizes_and_dedups_names/bin/pip' && chmod +x '${RUN_DIR}/fact-parser_normalizes_and_dedups_names/bin/pip'
+  timeout: 60
+expect:
+  fact:
+  - name: flask-login
+    version: 0.6.3
+  - name: zope-interface
+    version: '6.3'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_normalizes_and_dedups_names'
+  timeout: 60

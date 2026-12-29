@@ -1,0 +1,20 @@
+description: v6 synced custom path noop
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/save/synced_default_noop.yaml
+sudo: true
+kwargs:
+  path: ${RUN_DIR}/save-synced.v6
+  version: 6
+setup:
+- shell: ip6tables-save > '${RUN_DIR}/save-synced.v6'
+  sudo: true
+teardown:
+- shell: rm -f -- '${RUN_DIR}/save-synced.v6'
+  sudo: true
+  check: false
+expect:
+  changed: false
+expect_no_commands: true

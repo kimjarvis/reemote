@@ -1,0 +1,64 @@
+description: openrc.service stops a running throwaway service and removes its default membership in one call.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/service/combine_stop_disable.yaml
+doas: true
+setup:
+- shell: printf '%s\n' '#!/sbin/openrc-run' 'description="Reemote live fixture service"' 'command="/bin/sleep"' 'command_args="300"' 'pidfile="/run/reemote-live-svc.pid"' 'command_background=true' 'extra_started_commands="reload"' '' 'reload() {' '    touch /run/reemote-live-svc.reloaded' '}' > '${RUN_DIR}/reemote-live-svc'
+- shell: install -m 0755 '${RUN_DIR}/reemote-live-svc' /etc/init.d/reemote-live-svc
+  doas: true
+- shell: rc-service reemote-live-svc stop
+  doas: true
+  check: false
+- shell: rm -f /run/reemote-live-svc.pid /run/reemote-live-svc.reloaded
+  doas: true
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: default
+    enabled: true
+  doas: true
+- op: openrc.service
+  kwargs:
+    service: reemote-live-svc
+    running: true
+  doas: true
+args:
+- reemote-live-svc
+kwargs:
+  running: false
+  enabled: false
+expect:
+  changed: true
+  reason: service reemote-live-svc is running, will stop; service reemote-live-svc is enabled, will disable
+  facts:
+  - fact: openrc.OpenrcEnabled
+    arg:
+    - default
+    contains:
+      reemote-live-svc: false
+  shell:
+  - cmd: test ! -e /etc/runlevels/default/reemote-live-svc
+    exit_status: 0
+notes: Uses a dedicated throwaway init script /etc/init.d/reemote-live-svc (command_background /bin/sleep 300) instead of a real service; the seed's service name is substituted.
+teardown:
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: default
+    enabled: true
+  doas: true
+- op: openrc.service
+  kwargs:
+    service: reemote-live-svc
+    running: false
+  doas: true
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: default
+    enabled: false
+  doas: true
+- shell: rm -f /etc/init.d/reemote-live-svc /run/reemote-live-svc.pid /run/reemote-live-svc.reloaded
+  doas: true

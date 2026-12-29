@@ -1,0 +1,13 @@
+description: Live scenario for lxd.LxdInstanceSnapshots from staged seed LxdInstanceSnapshots/missing_instance.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdInstanceSnapshots/empty_output_is_empty_list.yaml
+arg:
+  instance: rl66-snap-missing
+expect:
+  fact: []
+  shell:
+  - cmd: lxc list --format json --project default | python3 -c 'import json,sys; assert all(i["name"] != "rl66-snap-missing" for i in json.load(sys.stdin))'
+    exit_status: 0

@@ -1,0 +1,23 @@
+description: pip.virtualenv present=False reports a missing virtualenv as a no-op
+  with zero commands.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/virtualenv/already_absent.yaml
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 180
+expect_no_commands: true
+kwargs:
+  path: ${RUN_DIR}/vv-remove-absent/venv
+  present: false
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vv-remove-absent'
+  timeout: 240
+expect:
+  changed: false
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/vv-remove-absent/venv'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vv-remove-absent'
+  timeout: 60

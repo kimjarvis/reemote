@@ -1,0 +1,26 @@
+description: go.packages is a no-op when the exact pinned version is already installed.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/packages/pinned_exact_version_present_noop.yaml
+timeout: 300
+kwargs:
+  packages:
+  - rsc.io/2fa=v1.0.0
+expect:
+  changed: false
+  reason: all packages present
+setup:
+- &id001
+  shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/goyacc"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+- op: go.packages
+  kwargs:
+    packages:
+    - rsc.io/2fa=v1.0.0
+  timeout: 180
+teardown:
+- *id001
+expect_no_commands: true
+families:
+- Ubuntu

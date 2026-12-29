@@ -1,0 +1,12 @@
+description: GoEnv with keys narrows the mapping to exactly the requested keys.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoEnv/filters_requested_keys.yaml
+timeout: 30
+expect:
+  fact:
+    GOOS: linux
+    GOARCH: amd64
+arg:
+  keys:
+  - GOOS
+  - GOARCH

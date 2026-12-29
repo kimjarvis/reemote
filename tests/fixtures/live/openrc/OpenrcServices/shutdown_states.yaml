@@ -1,0 +1,12 @@
+description: OpenrcServices(shutdown) reports stopped for the shutdown runlevel services before runlevel shutdown.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcServices/stopped_and_other_states.yaml
+arg:
+- shutdown
+expect:
+  contains:
+    savecache: stopped
+    killprocs: stopped
+    mount-ro: stopped

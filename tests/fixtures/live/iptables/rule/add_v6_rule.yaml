@@ -1,0 +1,32 @@
+description: add v6 rule
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/add_v6_rule.yaml
+sudo: true
+kwargs:
+  chain: RMT6_RU_ADD
+  version: 6
+  jump: ACCEPT
+  protocol: tcp
+  destination_port: 18486
+setup:
+- shell: ip6tables -t filter -F RMT6_RU_ADD 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_RU_ADD 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMT6_RU_ADD
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMT6_RU_ADD 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_RU_ADD 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: ip6tables -t filter -C RMT6_RU_ADD -p tcp --dport 18486 -j ACCEPT

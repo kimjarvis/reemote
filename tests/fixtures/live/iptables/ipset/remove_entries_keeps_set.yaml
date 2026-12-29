@@ -1,0 +1,34 @@
+description: remove entries keeps set
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/ipset/remove_entries_keeps_set.yaml
+sudo: true
+kwargs:
+  set_name: rmt_ips_rm1
+  entries:
+  - 198.51.100.5
+  present: false
+setup:
+- shell: ipset destroy rmt_ips_rm1 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ipset create rmt_ips_rm1 hash:ip
+  sudo: true
+- shell: ipset add rmt_ips_rm1 198.51.100.5
+  sudo: true
+- shell: ipset add rmt_ips_rm1 198.51.100.6
+  sudo: true
+teardown:
+- shell: ipset destroy rmt_ips_rm1 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  facts:
+  - fact: iptables.IpSets
+    contains:
+      rmt_ips_rm1:
+        members:
+        - 198.51.100.6

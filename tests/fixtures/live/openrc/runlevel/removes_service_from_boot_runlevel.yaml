@@ -1,0 +1,38 @@
+description: openrc.runlevel removes the local service from the boot runlevel.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/runlevel/boot_removes_assigned.yaml
+doas: true
+setup:
+- op: openrc.runlevel
+  kwargs:
+    service: local
+    runlevel: boot
+    enabled: true
+  doas: true
+args:
+- local
+kwargs:
+  runlevel: boot
+  enabled: false
+expect:
+  changed: true
+  reason: service local is enabled in boot, will remove
+  facts:
+  - fact: openrc.OpenrcEnabled
+    arg:
+    - boot
+    contains:
+      local: false
+  shell:
+  - cmd: test ! -e /etc/runlevels/boot/local
+    exit_status: 0
+notes: Manages the real /etc/init.d/local script in a standard runlevel; setup forces the baseline membership and teardown removes it again.
+teardown:
+- op: openrc.runlevel
+  kwargs:
+    service: local
+    runlevel: boot
+    enabled: false
+  doas: true

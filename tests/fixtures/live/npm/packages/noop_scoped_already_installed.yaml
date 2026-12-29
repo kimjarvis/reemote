@@ -1,0 +1,43 @@
+# Live npm scenario: npm.packages (noop_scoped_already_installed)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages is a no-op when a scoped package is already installed.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/scoped_already_installed.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-noop-scoped/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-noop-scoped/wrap/npm' && chmod +x '${RUN_DIR}/pk-noop-scoped/wrap/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/pk-noop-scoped/store' '${RUN_DIR}/pk-noop-scoped/wrap/npm'
+    install -g '@ungap/structured-clone@1.4.1'
+  timeout: 180
+kwargs:
+  packages:
+  - '@ungap/structured-clone'
+  prefix: ${RUN_DIR}/pk-noop-scoped/store
+  executable: ${RUN_DIR}/pk-noop-scoped/wrap/npm
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-noop-scoped/store
+      executable: ${RUN_DIR}/pk-noop-scoped/wrap/npm
+    equals:
+    - name: '@ungap/structured-clone'
+      version: '1.4.1'
+expect_no_commands: true
+notes: The real zero-dependency scoped package @ungap/structured-clone@1.4.1 stands in for the simulated @scope/name;
+  it is already installed so no command is yielded.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-noop-scoped'
+  timeout: 60

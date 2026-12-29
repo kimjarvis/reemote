@@ -1,0 +1,29 @@
+description: pip.packages present=False reports no packages to remove for an absent
+  package.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/remove_noop_when_absent.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 300
+expect_no_commands: true
+kwargs:
+  packages:
+  - six
+  present: false
+  pip: ${RUN_DIR}/pk-remove_absent_package_noop/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_absent_package_noop' && python3 -m venv '${RUN_DIR}/pk-remove_absent_package_noop/venv'
+  timeout: 240
+expect:
+  changed: false
+  reason: no packages to remove
+  shell:
+  - cmd: '! ''${RUN_DIR}/pk-remove_absent_package_noop/venv/bin/python'' -c ''import
+      six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_absent_package_noop'
+  timeout: 60

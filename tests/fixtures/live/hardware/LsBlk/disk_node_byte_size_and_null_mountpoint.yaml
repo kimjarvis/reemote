@@ -1,0 +1,17 @@
+description: hardware.LsBlk returns lsblk -J -b nodes with integer byte sizes and null mountpoint on the
+  unmounted sda disk.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/LsBlk/keeps_sizes_as_ints_and_unmounted_as_null.yaml
+expect:
+  contains:
+  - name: sda
+    type: disk
+    size: 34359738368
+    mountpoint: null
+  shell:
+  - cmd: lsblk -b -n -o NAME,TYPE | awk '$1 == "sda" && $2 == "disk" {ok=1} END {exit !ok}'
+    exit_status: 0

@@ -1,0 +1,24 @@
+description: GoPackages lists multiple installed binaries as sorted GoPackageInfo entries.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/GoPackages/sorts_dedups_and_keeps_every_version.yaml
+timeout: 30
+expect:
+  contains:
+  - path: rsc.io/2fa
+    version: v1.0.0
+  - path: golang.org/x/tools/cmd/goyacc
+    version: v0.38.0
+    module_path: golang.org/x/tools
+setup:
+- &id001
+  shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/goyacc"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+- shell: go install 'golang.org/x/tools/cmd/goyacc@v0.38.0' && go install 'rsc.io/2fa@v1.0.0'
+  check: true
+  timeout: 180
+teardown:
+- *id001
+families:
+- Ubuntu

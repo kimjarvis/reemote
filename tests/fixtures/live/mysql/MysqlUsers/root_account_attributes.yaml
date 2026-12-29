@@ -1,0 +1,18 @@
+description: Read account attributes for root and the locked mysql.sys account
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlUsers/multiple.yaml
+expect:
+  contains:
+    root@localhost:
+      plugin: auth_socket
+      account_locked: false
+      password_expired: false
+      ssl_type: null
+    mysql.sys@localhost:
+      plugin: caching_sha2_password
+      account_locked: true
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

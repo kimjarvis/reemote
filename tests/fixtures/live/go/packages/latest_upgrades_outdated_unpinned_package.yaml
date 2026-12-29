@@ -1,0 +1,32 @@
+description: go.packages latest=True queries the module path for unpinned installed binaries and upgrades stale ones.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/packages/latest_upgrades_each_module_separately.yaml
+timeout: 300
+kwargs:
+  packages:
+  - golang.org/x/tools/cmd/goyacc
+  latest: true
+expect:
+  changed: true
+  reason: 1 package(s) to upgrade
+  facts:
+  - fact: go.GoPackages
+    contains:
+    - path: golang.org/x/tools/cmd/goyacc
+      module_path: golang.org/x/tools
+setup:
+- &id001
+  shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/goyacc"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+- op: go.packages
+  kwargs:
+    packages:
+    - golang.org/x/tools/cmd/goyacc=v0.38.0
+  timeout: 180
+teardown:
+- *id001
+requires_egress: true
+families:
+- Ubuntu

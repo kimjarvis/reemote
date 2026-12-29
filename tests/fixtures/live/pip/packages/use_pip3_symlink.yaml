@@ -1,0 +1,32 @@
+description: pip.packages installs through a virtualenv bin/pip3 executable.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/use_pip3.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.16.0
+  pip: ${RUN_DIR}/pk-use_pip3_symlink/venv/bin/pip3
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-use_pip3_symlink' && python3 -m venv '${RUN_DIR}/pk-use_pip3_symlink/venv'
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-use_pip3_symlink/venv/bin/pip3
+    contains:
+    - name: six
+      version: 1.16.0
+  shell:
+  - cmd: '''${RUN_DIR}/pk-use_pip3_symlink/venv/bin/python'' -c ''import six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-use_pip3_symlink'
+  timeout: 60

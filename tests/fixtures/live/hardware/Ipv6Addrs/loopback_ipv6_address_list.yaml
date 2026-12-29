@@ -1,0 +1,15 @@
+description: hardware.Ipv6Addrs projects ip JSON address output to interface -> IPv6 address list with
+  loopback mapped to ::1.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/Ipv6Addrs/json_projection_keeps_only_inet6.yaml
+expect:
+  contains:
+    lo:
+    - ::1
+  shell:
+  - cmd: ip -6 -o addr show lo | grep -q '::1'
+    exit_status: 0

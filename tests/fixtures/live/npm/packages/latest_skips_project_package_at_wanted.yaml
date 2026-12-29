@@ -1,0 +1,49 @@
+# Live npm scenario: npm.packages (latest_skips_project_package_at_wanted)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: latest=True is a no-op for a project dependency pinned exactly to its installed version.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/latest_skips_project_package_already_at_wanted.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-project-wanted/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-project-wanted/wrap/npm' && chmod +x '${RUN_DIR}/pk-project-wanted/wrap/npm'
+  timeout: 30
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-project-wanted/proj' && printf '%s\n'
+    '{"name":"pk-project-wanted","version":"1.0.0","dependencies":{"left-pad":"1.2.0"}}' > '${RUN_DIR}/pk-project-wanted/proj/package.json'
+  timeout: 30
+- shell: >-
+    cd '${RUN_DIR}/pk-project-wanted/proj' && '${RUN_DIR}/pk-project-wanted/wrap/npm'
+    install
+  timeout: 180
+kwargs:
+  packages:
+  - left-pad
+  latest: true
+  global_: false
+  directory: ${RUN_DIR}/pk-project-wanted/proj
+  executable: ${RUN_DIR}/pk-project-wanted/wrap/npm
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      directory: ${RUN_DIR}/pk-project-wanted/proj
+      executable: ${RUN_DIR}/pk-project-wanted/wrap/npm
+    equals:
+    - name: left-pad
+      version: '1.2.0'
+expect_no_commands: true
+notes: The manifest pins left-pad to exact 1.2.0, so npm outdated reports wanted 1.2.0 equal to current and no update
+  command is yielded.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-project-wanted'
+  timeout: 60

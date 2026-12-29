@@ -1,0 +1,15 @@
+description: Live scenario for lxd.LxdProjectConfig from staged seed LxdProjectConfig/default_show_unavailable.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdProjectConfig/project_document.yaml
+arg:
+  project: default
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: lxc query '/1.0/projects/default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["name"] == "default" and d["config"]["features.images"] == "true"'
+    exit_status: 0
+notes: LXD 6.10.3 does not support `lxc project show --format json`, so the fact always reads None; the oracle verifies the project via the REST API instead.

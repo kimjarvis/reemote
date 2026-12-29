@@ -1,0 +1,17 @@
+description: Read server schemas with default character set and collation
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlDatabases/multiple.yaml
+expect:
+  contains:
+    mysql:
+      character_set: utf8mb4
+      collation_name: utf8mb4_0900_ai_ci
+    information_schema:
+      character_set: utf8mb3
+      collation_name: utf8mb3_general_ci
+notes: Assertions cover the two stable system schemas; other baseline schemas are not pinned. Authored for the pre-approved
+  Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full
+  setup/teardown so the host is restored after every scenario.

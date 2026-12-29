@@ -1,0 +1,56 @@
+description: Live scenario for lxd.instance_config from staged seed instance_config/already_up_to_date_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_config/already_up_to_date_noop.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-icfg-noop
+  config:
+  - limits.cpu=2
+  project: default
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdInstanceConfig
+    arg:
+      instance: rl66-icfg-noop
+    contains:
+      name: rl66-icfg-noop
+      config:
+        limits.cpu: '2'
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-icfg-noop?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["config"].get("limits.cpu") == "2"'
+    exit_status: 0
+expect_no_commands: true
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-icfg2
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-icfg-noop
+    image: rl66-img-icfg2
+    project: default
+    config:
+    - limits.cpu=2
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-icfg-noop
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-icfg2
+    present: false
+    project: default
+  timeout: 120

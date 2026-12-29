@@ -1,0 +1,40 @@
+description: openrc.custom_runlevel stacks an existing custom runlevel onto default.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/custom_runlevel/stacks_existing.yaml
+doas: true
+setup:
+- op: openrc.custom_runlevel
+  kwargs:
+    runlevel: remotelive
+    present: false
+  doas: true
+- op: openrc.custom_runlevel
+  kwargs:
+    runlevel: remotelive
+    present: true
+  doas: true
+args:
+- remotelive
+kwargs:
+  stacked_to: default
+expect:
+  changed: true
+  reason: runlevel remotelive exists; runlevel remotelive is not stacked onto default, will stack
+  facts:
+  - fact: openrc.OpenrcRunlevels
+    contains:
+      remotelive: []
+      default:
+      - remotelive
+  shell:
+  - cmd: test -L /etc/runlevels/default/remotelive
+    exit_status: 0
+notes: Uses the throwaway custom runlevel remotelive; setup removes any leftover and teardown unstack-and-removes it again. The seed's async runlevel name is substituted.
+teardown:
+- op: openrc.custom_runlevel
+  kwargs:
+    runlevel: remotelive
+    present: false
+  doas: true

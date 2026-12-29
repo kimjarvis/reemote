@@ -1,0 +1,31 @@
+description: pip.packages installs a wildcard == pin when the package is absent.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/glob_pin_installs_when_absent.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.16.*
+  pip: ${RUN_DIR}/pk-glob_pin_installs_when_absent/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-glob_pin_installs_when_absent' && python3 -m venv
+    '${RUN_DIR}/pk-glob_pin_installs_when_absent/venv'
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-glob_pin_installs_when_absent/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-glob_pin_installs_when_absent'
+  timeout: 60

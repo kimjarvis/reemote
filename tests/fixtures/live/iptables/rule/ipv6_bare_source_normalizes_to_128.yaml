@@ -1,0 +1,31 @@
+description: ipv6 bare source normalizes to 128
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/ipv6_bare_source_renders.yaml
+sudo: true
+kwargs:
+  chain: RMT6_RU_SRC
+  version: 6
+  jump: ACCEPT
+  source: 2001:db8::99
+setup:
+- shell: ip6tables -t filter -F RMT6_RU_SRC 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_RU_SRC 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMT6_RU_SRC
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMT6_RU_SRC 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_RU_SRC 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: ip6tables -t filter -S RMT6_RU_SRC | grep -q '2001:db8::99/128'

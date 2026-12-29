@@ -1,0 +1,25 @@
+description: forward policy change to accept
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/policy/change.yaml
+notes: FORWARD policy toggled on the pre-approved Ubuntu verification host and restored from a captured baseline in teardown.
+sudo: true
+kwargs:
+  chain: FORWARD
+  policy: ACCEPT
+  table: filter
+setup:
+- shell: 'iptables-save -t filter | awk -F''[: ]'' ''/^:FORWARD / {print $3}'' > ''${RUN_DIR}/fwd-v4.pol'''
+  sudo: true
+teardown:
+- shell: iptables -t filter -P FORWARD "$(cat '${RUN_DIR}/fwd-v4.pol')" 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rm -f -- '${RUN_DIR}/fwd-v4.pol'
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables-save -t filter | grep -q '^:FORWARD ACCEPT'

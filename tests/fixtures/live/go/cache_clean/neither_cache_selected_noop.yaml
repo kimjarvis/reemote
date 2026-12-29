@@ -1,0 +1,13 @@
+description: go.cache_clean selecting neither cache is a true no-op with zero commands.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/go/cache_clean/neither_cache_selected_noop.yaml
+timeout: 120
+kwargs:
+  clear_build_cache: false
+  clear_mod_cache: false
+expect:
+  changed: false
+  reason: no caches selected
+expect_no_commands: true
+families:
+- Ubuntu

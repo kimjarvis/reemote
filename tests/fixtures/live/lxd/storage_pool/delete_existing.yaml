@@ -1,0 +1,28 @@
+description: Live scenario for lxd.storage_pool from staged seed storage_pool/delete_existing.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/storage_pool/delete_existing.yaml
+args: []
+kwargs:
+  pool: rl66-pool-del
+  present: false
+timeout: 300
+expect:
+  changed: true
+  shell:
+  - cmd: lxc storage list --format json | python3 -c 'import json,sys; assert all(p["name"] != "rl66-pool-del" for p in json.load(sys.stdin))'
+    exit_status: 0
+setup:
+- op: lxd.storage_pool
+  kwargs:
+    pool: rl66-pool-del
+    driver: dir
+  timeout: 120
+teardown:
+- op: lxd.storage_pool
+  kwargs:
+    pool: rl66-pool-del
+    present: false
+  timeout: 120

@@ -1,0 +1,13 @@
+description: OpenrcConfigFile shell-quotes the path so a file name carrying a space reads back.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcConfigFile/quoted_path.yaml
+arg:
+- ${RUN_DIR}/my rc.conf
+setup:
+- shell: printf '%s\n' 'a="1"' > '${RUN_DIR}/my rc.conf'
+expect:
+  fact: 'a="1"
+
+    '

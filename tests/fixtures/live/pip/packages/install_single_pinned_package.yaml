@@ -1,0 +1,34 @@
+description: pip.packages installs a single exact-pinned package into a virtualenv.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/installs_missing_packages.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.16.0
+  pip: ${RUN_DIR}/pk-install_single_pinned_package/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-install_single_pinned_package' && python3 -m venv
+    '${RUN_DIR}/pk-install_single_pinned_package/venv'
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-install_single_pinned_package/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+  shell:
+  - cmd: '''${RUN_DIR}/pk-install_single_pinned_package/venv/bin/python'' -c ''import
+      six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install_single_pinned_package'
+  timeout: 60

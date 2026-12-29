@@ -1,0 +1,19 @@
+description: GoInstalledSDKs scans quoted custom dirs, finds executable bin/go shims and skips mode-644 ones.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoInstalledSDKs/custom_search_dirs_quoted.yaml
+timeout: 30
+expect:
+  fact:
+    1.22.0: ${RUN_DIR}/sdks/go1.22.0/bin/go
+    1.24.3: ${RUN_DIR}/extra sdk/custom/bin/go
+arg:
+- - ${RUN_DIR}/sdks
+  - ${RUN_DIR}/extra sdk
+setup:
+- shell: mkdir -p '${RUN_DIR}/sdks/go1.22.0/bin' '${RUN_DIR}/extra sdk/custom/bin' '${RUN_DIR}/sdks/go9.9.9/bin' && printf
+    '%s\n' '#!/bin/sh' 'echo "go version go1.22.0 linux/amd64"' > '${RUN_DIR}/sdks/go1.22.0/bin/go' && printf '%s\n' '#!/bin/sh'
+    'echo "go version go1.24.3 linux/amd64"' > '${RUN_DIR}/extra sdk/custom/bin/go' && printf '%s\n' '#!/bin/sh' 'echo "go
+    version go9.9.9 linux/amd64"' > '${RUN_DIR}/sdks/go9.9.9/bin/go' && chmod 755 '${RUN_DIR}/sdks/go1.22.0/bin/go' '${RUN_DIR}/extra
+    sdk/custom/bin/go' && chmod 644 '${RUN_DIR}/sdks/go9.9.9/bin/go'
+  check: true
+  timeout: 60

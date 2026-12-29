@@ -1,0 +1,47 @@
+description: Live scenario for lxd.container from staged seed container/existing_container_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/container/already_present.yaml
+requires_egress: true
+args: []
+kwargs:
+  id: rl66-ct-ct2
+  image: rl66-img-ct2
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdContainers
+    contains:
+    - name: rl66-ct-ct2
+      status: Running
+  shell:
+  - cmd: 'lxc list --format json --project default | python3 -c ''import json,sys; d={i["name"]: i for i in json.load(sys.stdin)}; c=d["rl66-ct-ct2"]; assert c["status"] == "Running" and c["type"] == "container"'''
+    exit_status: 0
+expect_no_commands: true
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ct2
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.container
+  kwargs:
+    id: rl66-ct-ct2
+    image: rl66-img-ct2
+  timeout: 120
+teardown:
+- op: lxd.container
+  kwargs:
+    id: rl66-ct-ct2
+    present: false
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ct2
+    present: false
+    project: default
+  timeout: 120

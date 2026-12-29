@@ -1,0 +1,37 @@
+# Live npm scenario: npm.packages (remove_absent_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: present=False is a no-op when the named package is not installed in the global prefix.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/removal_absent_package_noop.yaml
+timeout: 120
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-remove-absent/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-remove-absent/wrap/npm' && chmod +x '${RUN_DIR}/pk-remove-absent/wrap/npm'
+  timeout: 30
+kwargs:
+  packages:
+  - left-pad
+  present: false
+  prefix: ${RUN_DIR}/pk-remove-absent/store
+  executable: ${RUN_DIR}/pk-remove-absent/wrap/npm
+expect:
+  changed: false
+  reason: no packages to remove
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-remove-absent/store
+      executable: ${RUN_DIR}/pk-remove-absent/wrap/npm
+    equals: []
+expect_no_commands: true
+notes: The relocated prefix does not exist yet, so NpmPackages parses npm's ENOENT JSON as an empty list and no uninstall
+  command is yielded; no registry access is needed.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-absent'
+  timeout: 60

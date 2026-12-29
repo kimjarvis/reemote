@@ -1,0 +1,24 @@
+description: PipPackages shell-quotes an executable path carrying spaces and a semicolon.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/PipPackages/quotes_spaced_executable.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/fact-quotes_spaced_executable/space dir; x/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/fact-quotes_spaced_executable' && mkdir -p '${RUN_DIR}/fact-quotes_spaced_executable/space
+    dir; x/bin' && printf '%s\n' '#!/bin/sh' "printf 'pydash==3.48\n'" > '${RUN_DIR}/fact-quotes_spaced_executable/space
+    dir; x/bin/pip' && chmod +x '${RUN_DIR}/fact-quotes_spaced_executable/space dir;
+    x/bin/pip'
+  timeout: 60
+expect:
+  fact:
+  - name: pydash
+    version: '3.48'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fact-quotes_spaced_executable'
+  timeout: 60

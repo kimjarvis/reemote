@@ -1,0 +1,20 @@
+description: drifted custom path doas
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/save/drifted_custom_path.yaml
+doas: true
+kwargs:
+  path: ${RUN_DIR}/save-drifted_doas.v4
+setup:
+- shell: rm -f -- '${RUN_DIR}/save-drifted_doas.v4'
+  doas: true
+  check: false
+teardown:
+- shell: rm -f -- '${RUN_DIR}/save-drifted_doas.v4'
+  doas: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: test -s '${RUN_DIR}/save-drifted_doas.v4'

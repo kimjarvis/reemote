@@ -1,0 +1,13 @@
+description: Live scenario for lxd.LxdStorageVolumes from staged seed LxdStorageVolumes/empty_list_baseline.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdStorageVolumes/empty_output_is_empty_list.yaml
+arg:
+  pool: default
+expect:
+  fact: []
+  shell:
+  - cmd: lxc storage volume list default --format json --project default | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0

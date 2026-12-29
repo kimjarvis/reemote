@@ -1,0 +1,13 @@
+description: Grants for an absent account read as an empty mapping
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlUserGrants/absent_user_empty.yaml
+arg:
+- reemote_absent_user
+expect:
+  fact: {}
+notes: The fact command carries a || true guard for SHOW GRANTS errors on absent accounts. Authored for the pre-approved Ubuntu
+  verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full setup/teardown
+  so the host is restored after every scenario.

@@ -1,0 +1,9 @@
+description: GoModuleInfo returns None when the target directory or go.mod is absent.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoModuleInfo/empty_output_is_null.yaml
+timeout: 30
+expect:
+  fact: null
+  allow_none: true
+arg:
+- ${RUN_DIR}/does-not-exist

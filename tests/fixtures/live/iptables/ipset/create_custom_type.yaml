@@ -1,0 +1,22 @@
+description: create custom type
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/ipset/create_custom_type.yaml
+sudo: true
+kwargs:
+  set_name: rmt_ips_hnet
+  set_type: hash:net
+  entries:
+  - 203.0.113.0/24
+setup:
+- shell: ipset destroy rmt_ips_hnet 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: ipset destroy rmt_ips_hnet 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true

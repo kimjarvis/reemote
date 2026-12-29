@@ -1,0 +1,25 @@
+description: go.packages accepts a bare string package pin and installs its binary.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/packages/single_package_as_string.yaml
+timeout: 300
+kwargs:
+  packages: rsc.io/2fa=v1.0.0
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: go.GoPackages
+    contains:
+    - path: rsc.io/2fa
+      version: v1.0.0
+  shell:
+  - cmd: test -x "$(go env GOPATH)/bin/2fa"
+setup: &id001
+- shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/goyacc"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+teardown: *id001
+requires_egress: true
+families:
+- Ubuntu

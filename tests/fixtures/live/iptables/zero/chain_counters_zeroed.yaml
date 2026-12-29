@@ -1,0 +1,38 @@
+description: chain counters zeroed
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/zero/chain.yaml
+sudo: true
+kwargs:
+  chain: RMT_ZR_ONE
+idempotence: false
+notes: zero resets packet/byte counters statelessly and always reports changed on every pass.
+setup:
+- shell: iptables -t filter -F RMT_ZR_ONE 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_ZR_ONE 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_ZR_ONE
+  sudo: true
+- shell: iptables -t filter -A RMT_ZR_ONE -p tcp -j ACCEPT
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_ZR_ONE 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_ZR_ONE 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  facts:
+  - fact: iptables.IptablesRules
+    arg:
+      table: filter
+    contains:
+    - chain: RMT_ZR_ONE
+      jump: ACCEPT

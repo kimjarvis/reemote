@@ -1,0 +1,33 @@
+description: git.config writes global user.name and restores ~/.gitconfig on teardown
+tier: system-wide
+families:
+- Ubuntu
+timeout: 60
+kwargs:
+  key: user.name
+  value: Fixture User
+setup:
+- shell: 'set -eu
+
+    set -eu
+
+    mkdir -p ''${RUN_DIR}/cfg-backup''
+
+    if [ -f "$HOME/.gitconfig" ]; then cp "$HOME/.gitconfig" ''${RUN_DIR}/cfg-backup/gitconfig''; else touch ''${RUN_DIR}/cfg-backup/no-gitconfig'';
+    fi
+
+    '
+teardown:
+- shell: if [ -f '${RUN_DIR}/cfg-backup/no-gitconfig' ]; then rm -f "$HOME/.gitconfig"; else cp '${RUN_DIR}/cfg-backup/gitconfig'
+    "$HOME/.gitconfig"; fi
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: true
+  reason: git config user.name will be set to Fixture User
+  facts:
+  - fact: git.GitConfig
+    contains:
+    - key: user.name
+      values:
+      - Fixture User
+seeded_from: tests/fixtures/modules/git/config/set_global.yaml

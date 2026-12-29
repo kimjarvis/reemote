@@ -1,0 +1,66 @@
+description: Live scenario for lxd.instance_snapshot from staged seed instance_snapshot/restore_snapshot.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_snapshot/restore_stateless_no_fact_read.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-snap-restore
+  snapshot: snap1
+  restore: true
+  project: default
+timeout: 300
+idempotence: false
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstanceSnapshots
+    arg:
+      instance: rl66-snap-restore
+    contains:
+    - name: snap1
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-snap-restore?recursion=1&project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert "snap1" in [s["name"] for s in (d.get("snapshots") or [])]'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-snapr
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-snap-restore
+    image: rl66-img-snapr
+    project: default
+  timeout: 180
+- op: lxd.instance_snapshot
+  kwargs:
+    instance: rl66-snap-restore
+    snapshot: snap1
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.instance_snapshot
+  kwargs:
+    instance: rl66-snap-restore
+    snapshot: snap1
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-snap-restore
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-snapr
+    present: false
+    project: default
+  timeout: 120
+notes: 'restore is stateless: lxd.instance_snapshot restore=True always yields `lxc restore` without reading facts, so pass 2 would repeat the command.'

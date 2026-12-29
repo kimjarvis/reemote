@@ -1,0 +1,12 @@
+# Live npm scenario: npm.packages (noop_no_packages_requested)
+# Safety tier: isolated. No state is touched.
+description: packages with no packages, package_json, or ci yields no commands and reports no packages requested.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/no_packages_requested.yaml
+timeout: 60
+expect:
+  changed: false
+  reason: no packages requested
+expect_no_commands: true
+notes: No request shape touches a host path or registry, so no setup or teardown is needed.

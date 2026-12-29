@@ -1,0 +1,26 @@
+description: forward policy v6 change
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/policy/v6_reads_ipv6_chains.yaml
+notes: IPv6 FORWARD policy toggled briefly on dev-ubuntu26 and restored from the captured baseline in teardown.
+sudo: true
+kwargs:
+  chain: FORWARD
+  policy: DROP
+  table: filter
+  version: 6
+setup:
+- shell: 'ip6tables-save -t filter | awk -F''[: ]'' ''/^:FORWARD / {print $3}'' > ''${RUN_DIR}/fwd-v6.pol'''
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -P FORWARD "$(cat '${RUN_DIR}/fwd-v6.pol')" 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rm -f -- '${RUN_DIR}/fwd-v6.pol'
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: ip6tables-save -t filter | grep -q '^:FORWARD DROP'

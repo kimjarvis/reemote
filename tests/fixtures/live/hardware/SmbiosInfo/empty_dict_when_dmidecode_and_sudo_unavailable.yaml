@@ -1,0 +1,11 @@
+description: hardware.SmbiosInfo degrades to {} on Alpine where unprivileged dmidecode fails and sudo
+  is absent.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/SmbiosInfo/empty_output.yaml
+expect:
+  fact: {}
+  shell:
+  - cmd: dmidecode -q >/dev/null 2>&1; test $? -ne 0
+    exit_status: 0

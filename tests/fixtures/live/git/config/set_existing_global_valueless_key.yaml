@@ -1,0 +1,33 @@
+description: git.config global multi_value appends safe.directory without touching host baseline
+tier: system-wide
+families:
+- Ubuntu
+timeout: 60
+kwargs:
+  key: safe.directory
+  value: /srv/fixture-app
+  multi_value: true
+setup:
+- shell: 'set -eu
+
+    set -eu
+
+    mkdir -p ''${RUN_DIR}/cfg-backup''
+
+    if [ -f "$HOME/.gitconfig" ]; then cp "$HOME/.gitconfig" ''${RUN_DIR}/cfg-backup/gitconfig''; else touch ''${RUN_DIR}/cfg-backup/no-gitconfig'';
+    fi
+
+    '
+teardown:
+- shell: if [ -f '${RUN_DIR}/cfg-backup/no-gitconfig' ]; then rm -f "$HOME/.gitconfig"; else cp '${RUN_DIR}/cfg-backup/gitconfig'
+    "$HOME/.gitconfig"; fi
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: true
+  facts:
+  - fact: git.GitConfig
+    contains:
+    - key: safe.directory
+      values:
+      - /srv/fixture-app
+seeded_from: tests/fixtures/modules/git/config/set_global_elevated_su.yaml

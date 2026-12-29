@@ -1,0 +1,35 @@
+# Live npm scenario: npm.NpmPackages (options_prefix_executable_registry_quoted)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: NpmPackages quotes a prefix and executable path containing spaces and forwards the registry option.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/NpmPackages/command_quotes_options.yaml
+requires_egress: true
+timeout: 120
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pf opts/my node' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pf opts/my node/npm' && chmod +x '${RUN_DIR}/pf opts/my node/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/pf opts/store dir' '${RUN_DIR}/pf opts/my node/npm'
+    install -g left-pad@1.3.0
+  timeout: 180
+arg:
+- null
+- ${RUN_DIR}/pf opts/store dir
+- ${RUN_DIR}/pf opts/my node/npm
+- https://registry.npmjs.org/
+expect:
+  fact:
+  - name: left-pad
+    version: '1.3.0'
+notes: Hostile metacharacters from the offline fixture are replaced by space-bearing paths that must work on a live host;
+  the registry is the real npmjs registry so npm ls can be pointed at it.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pf opts'
+  timeout: 60

@@ -1,0 +1,20 @@
+description: Live scenario for lxd.container from staged seed container/delete_missing_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/container/already_absent.yaml
+args: []
+kwargs:
+  id: rl66-ct-miss
+  present: false
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdContainers
+    equals: []
+  shell:
+  - cmd: lxc list --format json --fast | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0
+expect_no_commands: true

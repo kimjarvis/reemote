@@ -1,0 +1,52 @@
+description: Live scenario for lxd.instance_state from staged seed instance_state/already_started_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_state/start_already_running_noop.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-state-run
+  state: started
+  project: default
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdInstanceState
+    arg:
+      instance: rl66-state-run
+    contains:
+      status: Running
+      status_code: 103
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-state-run/state?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"] == "Running" and d["status_code"] == 103'
+    exit_status: 0
+expect_no_commands: true
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st4
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-run
+    image: rl66-img-st4
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-run
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-st4
+    present: false
+    project: default
+  timeout: 120

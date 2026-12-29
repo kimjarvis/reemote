@@ -1,0 +1,24 @@
+description: create v6 chain doas
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/chain/create_v6.yaml
+doas: true
+kwargs:
+  chain: RMT6_CH_ADD
+  version: 6
+setup:
+- shell: ip6tables -t filter -X RMT6_CH_ADD 2>/dev/null || true
+  doas: true
+  check: false
+teardown:
+- shell: ip6tables -t filter -F RMT6_CH_ADD 2>/dev/null || true
+  doas: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_CH_ADD 2>/dev/null || true
+  doas: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: ip6tables -t filter -L RMT6_CH_ADD -n >/dev/null

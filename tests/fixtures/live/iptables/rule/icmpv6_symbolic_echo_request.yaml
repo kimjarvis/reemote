@@ -1,0 +1,32 @@
+description: icmpv6 symbolic echo request
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/icmpv6_symbolic_echo_request.yaml
+sudo: true
+kwargs:
+  chain: RMT6_RU_ICMP
+  version: 6
+  jump: ACCEPT
+  protocol: ipv6-icmp
+  icmpv6_type: echo-request
+setup:
+- shell: ip6tables -t filter -F RMT6_RU_ICMP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_RU_ICMP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMT6_RU_ICMP
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMT6_RU_ICMP 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_RU_ICMP 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: ip6tables -t filter -S RMT6_RU_ICMP | grep -q '128'

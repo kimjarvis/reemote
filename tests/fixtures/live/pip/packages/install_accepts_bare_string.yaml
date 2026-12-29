@@ -1,0 +1,32 @@
+description: pip.packages accepts a bare string package request and installs it.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/accepts_a_bare_string.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages: six
+  pip: ${RUN_DIR}/pk-install_accepts_bare_string/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-install_accepts_bare_string' && python3 -m venv
+    '${RUN_DIR}/pk-install_accepts_bare_string/venv'
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-install_accepts_bare_string/venv/bin/pip
+    contains:
+    - name: six
+  shell:
+  - cmd: '''${RUN_DIR}/pk-install_accepts_bare_string/venv/bin/python'' -c ''import
+      six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install_accepts_bare_string'
+  timeout: 60

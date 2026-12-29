@@ -1,0 +1,31 @@
+description: pip.packages installs a version inside an older requested range when
+  absent.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/range_too_old_installs.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six>=1.15,<1.16
+  pip: ${RUN_DIR}/pk-range_too_old_installs/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-range_too_old_installs' && python3 -m venv '${RUN_DIR}/pk-range_too_old_installs/venv'
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-range_too_old_installs/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.15.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-range_too_old_installs'
+  timeout: 60

@@ -1,0 +1,23 @@
+description: pip.virtualenv present=False removes an existing virtualenv tree and
+  converges on pass 2.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/virtualenv/delete_virtualenv.yaml
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 180
+kwargs:
+  path: ${RUN_DIR}/vv-remove/venv
+  present: false
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vv-remove' && mkdir -p '${RUN_DIR}/vv-remove' && python3
+    -m venv '${RUN_DIR}/vv-remove/venv'
+  timeout: 240
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/vv-remove/venv'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vv-remove'
+  timeout: 60

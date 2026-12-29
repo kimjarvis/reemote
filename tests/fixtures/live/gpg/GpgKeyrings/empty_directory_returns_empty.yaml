@@ -1,0 +1,14 @@
+seeded_from: tests/fixtures/modules/gpg/GpgKeyrings/empty_directory.yaml
+setup:
+- shell: mkdir -p ${RUN_DIR}/kr_empty
+  check: true
+arg:
+  directories: ${RUN_DIR}/kr_empty
+expect:
+  fact: []
+description: Live isolated gpg.GpgKeyrings scenario (empty_directory_returns_empty).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine

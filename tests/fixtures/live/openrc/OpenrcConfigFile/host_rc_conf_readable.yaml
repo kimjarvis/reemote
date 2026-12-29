@@ -1,0 +1,12 @@
+description: OpenrcConfigFile reads the host's /etc/rc.conf unprivileged.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcConfigFile/existing_file.yaml
+arg:
+- /etc/rc.conf
+expect:
+  shell:
+  - cmd: grep -qx '# Global OpenRC configuration settings' /etc/rc.conf
+    exit_status: 0
+notes: The host file content varies between builds, so only the standard first line is asserted with a shell oracle.

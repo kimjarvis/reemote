@@ -1,0 +1,12 @@
+description: hardware.Cpus returns the online CPU count from getconf as an int (2 on all three dev guests).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/Cpus/valid.yaml
+expect:
+  fact: 2
+  shell:
+  - cmd: test "$(getconf _NPROCESSORS_ONLN)" -eq 2
+    exit_status: 0

@@ -1,0 +1,38 @@
+description: Live scenario for lxd.image_alias from staged seed image_alias/delete_existing.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/image_alias/delete_existing.yaml
+requires_egress: true
+args: []
+kwargs:
+  alias: rl66-alias-del
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdImageAliases
+    equals: []
+  shell:
+  - cmd: lxc image alias list --format json --project default | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-alias-del
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.image_alias
+  kwargs:
+    alias: rl66-alias-del
+    present: false
+    project: default
+  timeout: 120
+- shell: lxc image list --format json --project default | python3 -c 'import json,sys,subprocess; [subprocess.run(["lxc","image","delete",i["fingerprint"],"--project","default"],check=True) for i in json.load(sys.stdin) if i.get("properties",{}).get("os") == "Alpine" and i.get("properties",{}).get("release") == "3.22"]'
+  timeout: 120
+notes: 'Only alias deletion/no-op are live-feasible: creating or repointing an alias requires a runtime image fingerprint that static scenario args cannot carry. Teardown sweeps the leftover aliasless Alpine 3.22 image.'

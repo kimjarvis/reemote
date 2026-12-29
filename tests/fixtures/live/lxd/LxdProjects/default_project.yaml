@@ -1,0 +1,15 @@
+description: Live scenario for lxd.LxdProjects from staged seed LxdProjects/default_project.yaml.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdProjects/list_projects.yaml
+expect:
+  contains:
+  - name: default
+    config:
+      features.images: 'true'
+      features.profiles: 'true'
+  shell:
+  - cmd: 'lxc project list --format json | python3 -c ''import json,sys; d={p["name"]: p for p in json.load(sys.stdin)}; p=d["default"]; assert p["config"].get("features.images") == "true" and p["config"].get("features.profiles") == "true"'''
+    exit_status: 0

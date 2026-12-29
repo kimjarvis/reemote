@@ -1,0 +1,41 @@
+# Live npm scenario: npm.packages (remove_dedups_repeated_name)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: present=False removes a package named twice only once.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/removal_dedups_repeated_name.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-remove-dedup/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-remove-dedup/wrap/npm' && chmod +x '${RUN_DIR}/pk-remove-dedup/wrap/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/pk-remove-dedup/store' '${RUN_DIR}/pk-remove-dedup/wrap/npm'
+    install -g left-pad@1.3.0
+  timeout: 180
+kwargs:
+  packages:
+  - left-pad
+  - left-pad=1.3.0
+  present: false
+  prefix: ${RUN_DIR}/pk-remove-dedup/store
+  executable: ${RUN_DIR}/pk-remove-dedup/wrap/npm
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-remove-dedup/store
+      executable: ${RUN_DIR}/pk-remove-dedup/wrap/npm
+    equals: []
+notes: Both spellings satisfy presence but deduplicate to one bare name, so the reason counts one package.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove-dedup'
+  timeout: 60

@@ -1,0 +1,15 @@
+description: hardware.CpuInfo maps LANG=C lscpu key/value rows to stripped string values.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/CpuInfo/documented_example.yaml
+expect:
+  contains:
+    Architecture: x86_64
+    Vendor ID: GenuineIntel
+    Byte Order: Little Endian
+  shell:
+  - cmd: LANG=C lscpu | grep -q '^Model name:'
+    exit_status: 0

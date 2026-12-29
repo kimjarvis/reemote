@@ -1,0 +1,30 @@
+description: pip.packages present=False removes an installed version satisfying a
+  wildcard pin.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/glob_pin_removal_matches.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.16.*
+  present: false
+  pip: ${RUN_DIR}/pk-remove_glob_pin_matches/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_glob_pin_matches' && python3 -m venv '${RUN_DIR}/pk-remove_glob_pin_matches/venv'
+    && '${RUN_DIR}/pk-remove_glob_pin_matches/venv/bin/pip' install --no-cache-dir
+    -q six==1.16.0
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  shell:
+  - cmd: '! ''${RUN_DIR}/pk-remove_glob_pin_matches/venv/bin/python'' -c ''import
+      six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_glob_pin_matches'
+  timeout: 60

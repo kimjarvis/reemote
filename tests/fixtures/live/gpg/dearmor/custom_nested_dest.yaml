@@ -1,0 +1,78 @@
+seeded_from: tests/fixtures/modules/gpg/dearmor/custom_dest.yaml
+idempotence: false
+notes: gpg.dearmor is deliberately stateless (always ctx.changed=True and yields); pass 2 reruns.
+setup:
+- shell: mkdir -p ${RUN_DIR}/de
+  check: true
+- op: files.put
+  kwargs:
+    src: 'io:-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+
+      mQENBGsyyy0BCADDfSqvoEyXL+7O+O9lByTMWH43g1flyUvT9o9XJV6YBJGuRTuw
+
+      a2PJjbzPUm41O1XUkRjwnW2MkMF0LuB1TUBl8VkIW7zqml+vAe7l/EQhMrAeY4lu
+
+      MX3p1Gm8dYZTvzbQPSHS26g1ZzatkzEWKT0ZXhvGXXThsVUTlaO6PvFBSPubQrUH
+
+      w5vTSi9a+Htf9UQlSkYQDSEsJUuPEmXmFWZ+suO7JBLQPwqWeuKXcejFqXG0VwLl
+
+      GhkrSzPTUmPsogSCkH842voLn1dEhwbQdD2AVBptYERMb8KebxtYDGbFD5PCdwp8
+
+      0hmK7OxCpwHLcIpt5ga5l7879kOpsFF/L+I5ABEBAAG0HkJldGEgUHJvYmUgPGJl
+
+      dGFAZXhhbXBsZS50ZXN0PokBVAQTAQoAPhYhBO3th23R3WlGSCgSzo+e0119jLOx
+
+      BQJrMsstAhsDBQkB4TOABQsJCAcCBhUKCQgLAgQWAgMBAh4BAheAAAoJEI+e0119
+
+      jLOxbc0H/1r6NwA+CESCpWaZED/mqBz2DiKSHdn95u7/N16MI00ohPZFK/A7rVL9
+
+      lKWeh9p0B8qoRlZnNKurUw/9vmSmcmEgCxGh6CYNgdg2t4D0Cya6rU9ZAVQobrGq
+
+      Wi/2L1EYDYtrOAi+sAL0NweEpeXJlzTl9XQ44ceNBBF6NHk08ImW5Obv0JCBf4JN
+
+      ZB3BDfyScdtuFo0CV/azoshh9DuaygmoDOvMpqVWK43UK3fkFAtS9O9sSjWU0r2J
+
+      dzr3F8UagYKi3G9cygBosXZyNO5jt5sdWheWxex3r0v0RgX9k7j9vMvP965TjReD
+
+      xyuZKUAYBrlgqZJ3PF2WV9LXg0MhpJG0IEJldGEgU2Vjb25kIDxiZXRhMkBleGFt
+
+      cGxlLnRlc3Q+iQFUBBMBCgA+FiEE7e2HbdHdaUZIKBLOj57TXX2Ms7EFAmsyyy4C
+
+      GwMFCQHhM4AFCwkIBwIGFQoJCAsCBBYCAwECHgECF4AACgkQj57TXX2Ms7FTRwf+
+
+      KByh0KQ/pgdckybRKUFy39sFKBlxRQWboCxteaWvoQqTzyHevuIP3RJ4KeWCXdsS
+
+      LqzwVYbzBsCYldRDj4uufR4kf/eTvjUL3dvtzSuVBgNJ5HfrpcO7r5N1TE/suMMT
+
+      gdZmT6lj/R2/E2LHK7fROi1+vHMgHpd0VBvnC4wi+QDVE1A3WT6gxEj2CePrtz1q
+
+      CX2vruaGiO7aeJoMLCJNchw6nJLFeaveA1dVUxz+3b9fZxI6sKX+WDHF6PD7YOEU
+
+      ewGyXtwdx/o+vCFlPo79Cz/ZymdpbYFgq/L/bxsg/42Jmdtbp6jKY+hc9RE4uEBh
+
+      u6vBVclQsRgy6epXKSp1tA==
+
+      =+q+h
+
+      -----END PGP PUBLIC KEY BLOCK-----
+
+      '
+    dest: ${RUN_DIR}/de/b_src.asc
+kwargs:
+  src: ${RUN_DIR}/de/b_src.asc
+  dest: ${RUN_DIR}/de/nested/sub/b.gpg
+expect:
+  changed: true
+  facts:
+  - fact: gpg.GpgKey
+    arg:
+    - ${RUN_DIR}/de/nested/sub/b.gpg
+    contains:
+    - id: 8F9ED35D7D8CB3B1
+description: Live isolated gpg.dearmor scenario (custom_nested_dest).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine

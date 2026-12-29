@@ -1,0 +1,38 @@
+description: pip.packages quotes a pip executable path carrying spaces and a semicolon
+  for fact and install.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/pip_executable_with_space_quoted.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.16.0
+  pip: ${RUN_DIR}/pk-pip_executable_with_space_quoted/pip q;x/pip wrapper
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-pip_executable_with_space_quoted' && python3 -m
+    venv '${RUN_DIR}/pk-pip_executable_with_space_quoted/venv' && mkdir -p '${RUN_DIR}/pk-pip_executable_with_space_quoted/pip
+    q;x' && printf '%s\n' '#!/bin/sh' 'exec "${RUN_DIR}/pk-pip_executable_with_space_quoted/venv/bin/pip"
+    "$@"' > '${RUN_DIR}/pk-pip_executable_with_space_quoted/pip q;x/pip wrapper' &&
+    chmod +x '${RUN_DIR}/pk-pip_executable_with_space_quoted/pip q;x/pip wrapper'
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-pip_executable_with_space_quoted/pip q;x/pip wrapper
+    contains:
+    - name: six
+      version: 1.16.0
+  shell:
+  - cmd: '''${RUN_DIR}/pk-pip_executable_with_space_quoted/venv/bin/python'' -c ''import
+      six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-pip_executable_with_space_quoted'
+  timeout: 60

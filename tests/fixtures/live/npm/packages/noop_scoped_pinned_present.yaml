@@ -1,0 +1,42 @@
+# Live npm scenario: npm.packages (noop_scoped_pinned_present)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages is a no-op when a pinned scoped package is already installed at that version.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/scoped_pinned_already_installed.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-noop-scoped-pin/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-noop-scoped-pin/wrap/npm' && chmod +x '${RUN_DIR}/pk-noop-scoped-pin/wrap/npm'
+  timeout: 30
+- shell: >-
+    NPM_CONFIG_PREFIX='${RUN_DIR}/pk-noop-scoped-pin/store' '${RUN_DIR}/pk-noop-scoped-pin/wrap/npm'
+    install -g '@ungap/structured-clone@1.4.1'
+  timeout: 180
+kwargs:
+  packages:
+  - '@ungap/structured-clone=1.4.1'
+  prefix: ${RUN_DIR}/pk-noop-scoped-pin/store
+  executable: ${RUN_DIR}/pk-noop-scoped-pin/wrap/npm
+expect:
+  changed: false
+  reason: all packages present
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-noop-scoped-pin/store
+      executable: ${RUN_DIR}/pk-noop-scoped-pin/wrap/npm
+    equals:
+    - name: '@ungap/structured-clone'
+      version: '1.4.1'
+expect_no_commands: true
+notes: The pinned scoped package matches the installed version, so the fact gate yields no command.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-noop-scoped-pin'
+  timeout: 60

@@ -1,0 +1,13 @@
+description: absent spaced path v4
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IptablesPersistence/spaced_path.yaml
+arg:
+- ${RUN_DIR}/rmt absent v4.rules
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/rmt absent v4.rules'

@@ -1,0 +1,23 @@
+description: PipPackages skips editable, direct-reference, malformed and uppercase-suffix
+  rows.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/PipPackages/skips_unparsable_rows.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/fact-parser_skips_unparsable_rows/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_skips_unparsable_rows' && mkdir -p '${RUN_DIR}/fact-parser_skips_unparsable_rows/bin'
+    && printf '%s\n' '#!/bin/sh' "printf '-e git+https://example.invalid/repo.git#egg=demo\nthing
+    @ file:///tmp/thing.whl\nbad;name==1.0\nPySide6==21.0-Omega\nnot a row at all\n'"
+    > '${RUN_DIR}/fact-parser_skips_unparsable_rows/bin/pip' && chmod +x '${RUN_DIR}/fact-parser_skips_unparsable_rows/bin/pip'
+  timeout: 60
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_skips_unparsable_rows'
+  timeout: 60

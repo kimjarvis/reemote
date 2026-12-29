@@ -1,0 +1,13 @@
+description: OpenrcConfigFile returns None for an absent path instead of an empty string.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcConfigFile/absent.yaml
+arg:
+- ${RUN_DIR}/openrc-cfg-absent.conf
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/openrc-cfg-absent.conf'
+    exit_status: 0

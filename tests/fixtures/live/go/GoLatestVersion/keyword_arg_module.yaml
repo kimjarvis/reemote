@@ -1,0 +1,11 @@
+description: GoLatestVersion keyword module argument resolves latest published version via proxy query.
+tier: isolated
+seeded_from: tests/fixtures/modules/go/GoLatestVersion/quotes_hostile_module.yaml
+timeout: 90
+expect:
+  shell:
+  - cmd: 'go list -m -json ''rsc.io/quote@latest'' | grep -q ''"Version": *"v'''
+    exit_status: 0
+arg:
+  module: rsc.io/quote
+requires_egress: true

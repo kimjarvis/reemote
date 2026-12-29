@@ -1,0 +1,25 @@
+description: create nat table chain
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/chain/create_in_nat_table.yaml
+sudo: true
+kwargs:
+  chain: RMT_CH_NAT
+  table: nat
+setup:
+- shell: iptables -t nat -F RMT_CH_NAT 2>/dev/null; iptables -t nat -X RMT_CH_NAT 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: iptables -t nat -F RMT_CH_NAT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t nat -X RMT_CH_NAT 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t nat -L RMT_CH_NAT -n >/dev/null

@@ -1,0 +1,20 @@
+description: Read the primary key of the mysql.user system table
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlIndexes/multiple.yaml
+arg:
+- mysql
+- user
+expect:
+  contains:
+  - name: PRIMARY
+    table: user
+    columns:
+    - Host
+    - User
+    unique: true
+    index_type: BTREE
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

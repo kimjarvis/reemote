@@ -1,0 +1,33 @@
+description: Live scenario for lxd.project from staged seed project/create_with_config.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/project/create_with_config.yaml
+args: []
+kwargs:
+  project: rl66-proj-cfg
+  config:
+  - features.images=true
+  - features.profiles=true
+timeout: 300
+idempotence: false
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdProjects
+    contains:
+    - name: rl66-proj-cfg
+      config:
+        features.images: 'true'
+        features.profiles: 'true'
+  shell:
+  - cmd: lxc query '/1.0/projects/rl66-proj-cfg' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["name"] == "rl66-proj-cfg" and d["config"].get("features.images") == "true" and d["config"].get("features.profiles") == "true"'
+    exit_status: 0
+teardown:
+- op: lxd.project
+  kwargs:
+    project: rl66-proj-cfg
+    present: false
+  timeout: 120
+notes: LXD 6.10.3 has no `lxc project show --format json`, so lxd.project reads LxdProjectConfig as None on pass 2 and would re-issue project set for any non-empty config.

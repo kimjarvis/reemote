@@ -1,0 +1,88 @@
+env:
+  GNUPGHOME: /tmp/reemote-fixture-live/gnupg-import-stream-repeat-merges-single-pub/gnupg
+idempotence: false
+notes: 'import_key without keyid is deliberately non-idempotent: it always runs gpg --import.'
+kwargs:
+  src: 'io:-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+
+    mQENBGsyyy0BCAC35zUKa3QDHM/7zKfrvKqm5WBOgLRb6PiekexSzfb6tAoBSlam
+
+    jR2oqIk7Yc6MP/3vk7/d79iDeElDhnnV+l4m3HumznzSu/6dcMcQJKg4mZNvGjsM
+
+    6TKvuisO1gbzQOW026qilE/eB4iDmytMoDgaJlmWb15tf4mIRbN3qTbKnCTFURHs
+
+    q+J+Tdk9bwZVT34ZTs8rItoh32BI5YpNVMkmvzrhq0a+zXVC17g5B0lII2ZV8ysT
+
+    gkjLXO/jsEjtLbvcSt74UvS1gJx31qyTkm84dXQv8VYrvHEx5Co/7d10P/W0k2lH
+
+    7SzKsNiEzas7FW4AP43kpEC1okvtxItVA02PABEBAAG0IEFscGhhIFByb2JlIDxh
+
+    bHBoYUBleGFtcGxlLnRlc3Q+iQFOBBMBCgA4FiEEKBM0zEPx3K1+FplkORoF6Ryc
+
+    8+UFAmsyyy0CGwMFCwkIBwIGFQoJCAsCBBYCAwECHgECF4AACgkQORoF6Ryc8+Vt
+
+    HQf/ev13Twr/OzoFzUdpOHhsJ7gX6REnbtlZA5/N4+7mQXEXyr/lgOIN+QA9UJHt
+
+    MkJsAyOMJ22/G/+zrUtKYNO/xhdkMSmUPoFKAEs8rb/Wi8K8+GyVeNCoPrJ5cOXf
+
+    GHlrbE4rj5merOCKwu848yX/OmodEjETYivb8MWMPySX9qTrhSvRtI437UdpA+bA
+
+    f0QHiZS+4G66w0JpHBF9Yc6TSoDqsRNAGom/XV1ra8M6gXXaFsp5CXoQd1N6/4wV
+
+    qzgNk2WoZGrkzH2rcvbfmt/ru7LIyXteYkqDFPYFLjCsgIq4ZjiucKrKGhtPHGJS
+
+    GCyajUl6ZikPCOfW8yyET+wm7rkBDQRrMsstAQgA67NuDR/KT9O7mJ6lvN9m+nM8
+
+    ymohnoBdYWNr4oZ9xAo6FIozGkqr9c6LBpQyQFSK7JDRZNGD1Cf8Y5jjQezxZjMV
+
+    NxPZoNfS6m9f8pD7TwrsJ8JhovvXCWag1zJoPocDJpdHWwdhyK4rnL0BWapoSU5a
+
+    4up5FqEPqr+miw8RjAlJnr/ABjUwUfnhVDg5MWES6m1/JdAe3kpq3EmAM7bWojFj
+
+    FD/EEVol8MbFtt0RqLPIUGpxWbGTOsQbgUn4aqwo9VCm8FNXF6SCwA5x2dJ5eExo
+
+    TQjlz8ECY3d/LGUs3toZWEB4zcRPaGlaOgePfWaZqHlA8ADdj1qwmND3VDyF+wAR
+
+    AQABiQE2BBgBCgAgFiEEKBM0zEPx3K1+FplkORoF6Ryc8+UFAmsyyy0CGwwACgkQ
+
+    ORoF6Ryc8+Wj8Qf/VSis9r92ZDq1r91V/p8r6I5BpZOAtBMJC8VjsrXWAEWCDE8W
+
+    993i5XrIviV0L3InZtI4YrRPsE+OguRlE/oW7tlkdF5sp6UtsrPqW1/wdO0PUPbw
+
+    k989/q2md2xq1RHOVvoW0WSkw3NKjf2306iPZFOPHdHcfIFy183/4GRMQgNVlenD
+
+    M7e2KYZT6787t9l54imO+K4+ZNAAnpVR7cbyHeKbwcf5WSV6XRjJFwv03ldXkWE8
+
+    i/BYaPsoyj4sVt2jSh8rIGtO0BMira5bxufMTVYv2Nl0ytkr/b2GvgKm/8a+V342
+
+    T06wz3Vb1z5Bh1wWG1534PaOR2L3xxSb/oRXAg==
+
+    =KISb
+
+    -----END PGP PUBLIC KEY BLOCK-----
+
+    '
+setup:
+- shell: rm -rf /tmp/reemote-fixture-live/gnupg-import-stream-repeat-merges-single-pub && mkdir -p -m 700 /tmp/reemote-fixture-live/gnupg-import-stream-repeat-merges-single-pub/gnupg
+  check: true
+expect:
+  changed: true
+  shell:
+  - cmd: test "$(GNUPGHOME=/tmp/reemote-fixture-live/gnupg-import-stream-repeat-merges-single-pub/gnupg gpg --batch --list-keys --with-colons 2>/dev/null | grep -c '^pub:')" = "1"
+teardown:
+- shell: GNUPGHOME=/tmp/reemote-fixture-live/gnupg-import-stream-repeat-merges-single-pub/gnupg gpgconf --kill gpg-agent >/dev/null 2>&1 || true
+  check: false
+- shell: GNUPGHOME=/tmp/reemote-fixture-live/gnupg-import-stream-repeat-merges-single-pub/gnupg gpgconf --kill dirmngr >/dev/null 2>&1 || true
+  check: false
+- shell: rm -rf /tmp/reemote-fixture-live/gnupg-import-stream-repeat-merges-single-pub/gnupg /tmp/reemote-fixture-live/gnupg-import-stream-repeat-merges-single-pub /tmp/reemote-gpg-import-d60a5e9f424bfe4c
+  check: true
+- shell: rmdir /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+description: Live isolated gpg.import_key scenario (import_stream_repeat_merges_single_pub).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/gpg/import_key/import_dest_ignores_default_keychain.yaml

@@ -1,0 +1,36 @@
+description: openrc.runlevel adds the unassigned local service to the default runlevel.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/runlevel/adds_unassigned.yaml
+doas: true
+setup:
+- op: openrc.runlevel
+  kwargs:
+    service: local
+    runlevel: default
+    enabled: false
+  doas: true
+args:
+- local
+kwargs: {}
+expect:
+  changed: true
+  reason: service local is not enabled in default, will add
+  facts:
+  - fact: openrc.OpenrcEnabled
+    arg:
+    - default
+    contains:
+      local: true
+  shell:
+  - cmd: test -e /etc/runlevels/default/local
+    exit_status: 0
+notes: Manages the real /etc/init.d/local script in a standard runlevel; setup forces the baseline membership and teardown removes it again.
+teardown:
+- op: openrc.runlevel
+  kwargs:
+    service: local
+    runlevel: default
+    enabled: false
+  doas: true

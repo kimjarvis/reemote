@@ -1,0 +1,31 @@
+description: rmtip6tableschains flt filter custom chain
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesChains/chains.yaml
+arg:
+- filter
+setup:
+- shell: ip6tables -t filter -F RMTIp6tablesChains_flt 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesChains_flt 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMTIp6tablesChains_flt
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMTIp6tablesChains_flt 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMTIp6tablesChains_flt 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+    RMTIp6tablesChains_flt: '-'
+  shell:
+  - cmd: ip6tables -t filter -n -L RMTIp6tablesChains_flt
+    sudo: true
+    stdout_contains: Chain RMTIp6tablesChains_flt

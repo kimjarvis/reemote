@@ -1,0 +1,14 @@
+description: hardware.SwapEnabled returns False when swapon --show prints no active swap rows (util-linux
+  swapon on all three guests).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/SwapEnabled/empty_output.yaml
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test -z "$(swapon --show)"
+    exit_status: 0

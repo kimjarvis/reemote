@@ -1,0 +1,16 @@
+description: Read root global grants including GRANT OPTION
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlUserGrants/multiple.yaml
+arg:
+- root
+expect:
+  contains:
+    '*.*':
+    - SELECT
+    - GRANT OPTION
+notes: Root has many global privileges; only a stable subset is asserted. Authored for the pre-approved Ubuntu verification
+  host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full setup/teardown so
+  the host is restored after every scenario.

@@ -1,0 +1,26 @@
+description: pip.virtualenv removes and recreates an existing environment whose major.minor
+  differs from the requested python.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/virtualenv/python_mismatch_recreate.yaml
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 180
+kwargs:
+  path: ${RUN_DIR}/vv-mismatch/venv
+  python: python3
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vv-mismatch' && mkdir -p '${RUN_DIR}/vv-mismatch/venv/bin'
+    && printf '%s\n' '#!/bin/sh' "printf '3.11.2\n'" > '${RUN_DIR}/vv-mismatch/venv/bin/python'
+    && chmod +x '${RUN_DIR}/vv-mismatch/venv/bin/python' && printf 'stale\n' > '${RUN_DIR}/vv-mismatch/venv/stale-marker'
+  timeout: 240
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/vv-mismatch/venv/stale-marker'
+  - cmd: test -x '${RUN_DIR}/vv-mismatch/venv/bin/python'
+  - cmd: test -f '${RUN_DIR}/vv-mismatch/venv/bin/activate'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vv-mismatch'
+  timeout: 60

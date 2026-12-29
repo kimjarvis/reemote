@@ -1,0 +1,25 @@
+description: wait true create
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/chain/wait_true_create.yaml
+sudo: true
+kwargs:
+  chain: RMT_CH_WAIT
+  wait: true
+setup:
+- shell: iptables -t filter -X RMT_CH_WAIT 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: iptables -t filter -F RMT_CH_WAIT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_CH_WAIT 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -L RMT_CH_WAIT -n >/dev/null

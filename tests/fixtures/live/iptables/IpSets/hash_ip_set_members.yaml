@@ -1,0 +1,27 @@
+description: hash ip set members
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/IpSets/two_sets.yaml
+setup:
+- shell: ipset destroy rmt_ips_fact 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ipset create rmt_ips_fact hash:ip
+  sudo: true
+- shell: ipset add rmt_ips_fact 198.51.100.7
+  sudo: true
+teardown:
+- shell: ipset destroy rmt_ips_fact 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+    rmt_ips_fact:
+      type: hash:ip
+      members:
+      - 198.51.100.7
+  shell:
+  - cmd: ipset test rmt_ips_fact 198.51.100.7
+    sudo: true

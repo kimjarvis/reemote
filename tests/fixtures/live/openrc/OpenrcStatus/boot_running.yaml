@@ -1,0 +1,12 @@
+description: OpenrcStatus(boot) projects started boot services to true.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcStatus/services_runlevel.yaml
+arg:
+- boot
+expect:
+  contains:
+    bootmisc: true
+    hostname: true
+    syslog: true

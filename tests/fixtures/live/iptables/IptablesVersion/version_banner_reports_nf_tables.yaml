@@ -1,0 +1,11 @@
+description: version banner reports nf tables
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/IptablesVersion/legacy.yaml
+notes: Offline legacy fixture seed adapted to the live nf_tables backend present on all dev hosts.
+expect:
+  shell:
+  - cmd: iptables --version | grep -q '(nf_tables)'

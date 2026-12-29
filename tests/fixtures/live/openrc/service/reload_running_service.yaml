@@ -1,0 +1,64 @@
+description: openrc.service runs the throwaway init script's reload function on a running service.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/service/reload_running.yaml
+doas: true
+setup:
+- shell: printf '%s\n' '#!/sbin/openrc-run' 'description="Reemote live fixture service"' 'command="/bin/sleep"' 'command_args="300"' 'pidfile="/run/reemote-live-svc.pid"' 'command_background=true' 'extra_started_commands="reload"' '' 'reload() {' '    touch /run/reemote-live-svc.reloaded' '}' > '${RUN_DIR}/reemote-live-svc'
+- shell: install -m 0755 '${RUN_DIR}/reemote-live-svc' /etc/init.d/reemote-live-svc
+  doas: true
+- shell: rc-service reemote-live-svc stop
+  doas: true
+  check: false
+- shell: rm -f /run/reemote-live-svc.pid /run/reemote-live-svc.reloaded
+  doas: true
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: default
+    enabled: true
+  doas: true
+- op: openrc.service
+  kwargs:
+    service: reemote-live-svc
+    running: true
+  doas: true
+args:
+- reemote-live-svc
+kwargs:
+  reloaded: true
+expect:
+  changed: true
+  reason: service reemote-live-svc is running; service reemote-live-svc will reload
+  facts:
+  - fact: openrc.OpenrcServices
+    arg:
+    - default
+    contains:
+      reemote-live-svc: started
+  shell:
+  - cmd: test -e /run/reemote-live-svc.reloaded
+    exit_status: 0
+idempotence: false
+notes: Uses a dedicated throwaway init script /etc/init.d/reemote-live-svc (command_background /bin/sleep 300) instead of a real service; the seed's service name is substituted. reloaded=true re-fires on every pass while the service is running by design, so pass 2 would report changed again; the reload marker proves reload() ran.
+teardown:
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: default
+    enabled: true
+  doas: true
+- op: openrc.service
+  kwargs:
+    service: reemote-live-svc
+    running: false
+  doas: true
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: default
+    enabled: false
+  doas: true
+- shell: rm -f /etc/init.d/reemote-live-svc /run/reemote-live-svc.pid /run/reemote-live-svc.reloaded
+  doas: true

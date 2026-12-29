@@ -1,0 +1,35 @@
+description: insert at position
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/insert_at_position.yaml
+sudo: true
+kwargs:
+  chain: RMT_RU_POS
+  version: 4
+  jump: ACCEPT
+  protocol: tcp
+  destination_port: 18484
+  position: 2
+setup:
+- shell: iptables -t filter -F RMT_RU_POS 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_POS 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_RU_POS
+  sudo: true
+- shell: iptables -t filter -A RMT_RU_POS -p tcp --dport 18483 -j DROP
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_RU_POS 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_POS 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -S RMT_RU_POS | sed -n '3p' | grep -q 18484

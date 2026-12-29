@@ -1,0 +1,22 @@
+description: v6 quoted path with space
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/save/quoted_path.yaml
+sudo: true
+kwargs:
+  path: ${RUN_DIR}/save spaced.v6
+  version: 6
+setup:
+- shell: rm -f -- '${RUN_DIR}/save spaced.v6'
+  sudo: true
+  check: false
+teardown:
+- shell: rm -f -- '${RUN_DIR}/save spaced.v6'
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: test -s '${RUN_DIR}/save spaced.v6'

@@ -1,0 +1,22 @@
+description: destroy
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/ipset/destroy.yaml
+sudo: true
+kwargs:
+  set_name: rmt_ips_delset
+  present: false
+setup:
+- shell: ipset destroy rmt_ips_delset 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ipset create rmt_ips_delset hash:ip
+  sudo: true
+teardown:
+- shell: ipset destroy rmt_ips_delset 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true

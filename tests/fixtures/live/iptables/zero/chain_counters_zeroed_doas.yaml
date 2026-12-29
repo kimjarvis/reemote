@@ -1,0 +1,37 @@
+description: chain counters zeroed doas
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/zero/chain.yaml
+doas: true
+kwargs:
+  chain: RMT_ZR_ONE_doas
+idempotence: false
+notes: zero resets packet/byte counters statelessly and always reports changed on every pass.
+setup:
+- shell: iptables -t filter -F RMT_ZR_ONE_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: iptables -t filter -X RMT_ZR_ONE_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: iptables -t filter -N RMT_ZR_ONE_doas
+  doas: true
+- shell: iptables -t filter -A RMT_ZR_ONE_doas -p tcp -j ACCEPT
+  doas: true
+teardown:
+- shell: iptables -t filter -F RMT_ZR_ONE_doas 2>/dev/null || true
+  doas: true
+  check: false
+- shell: iptables -t filter -X RMT_ZR_ONE_doas 2>/dev/null || true
+  doas: true
+  check: false
+expect:
+  changed: true
+  facts:
+  - fact: iptables.IptablesRules
+    arg:
+      table: filter
+    contains:
+    - chain: RMT_ZR_ONE_doas
+      jump: ACCEPT

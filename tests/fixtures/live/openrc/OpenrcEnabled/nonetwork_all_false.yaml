@@ -1,0 +1,12 @@
+description: OpenrcEnabled(nonetwork) reports false for services not assigned to the empty nonetwork runlevel.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcEnabled/empty_output.yaml
+arg:
+- nonetwork
+expect:
+  contains:
+    sshd: false
+    networking: false
+    local: false

@@ -1,0 +1,33 @@
+description: GitConfig skips valueless config rows and preserves first-appearance order
+tier: isolated
+timeout: 30
+arg:
+- ${RUN_DIR}/src
+setup:
+- shell: "set -eu\nexport GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.com GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.com\
+    \ GIT_AUTHOR_DATE=2025-01-02T03:04:05+00:00 GIT_COMMITTER_DATE=2025-01-02T03:04:05+00:00\nmkdir -p '${RUN_DIR}/src'\n\
+    cd '${RUN_DIR}/src'\ngit init -q -b main .\nB1=$(printf 'alpha\\n' | git hash-object -w --stdin)\nB2=$(printf 'beta\\\
+    n' | git hash-object -w --stdin)\nT1=$(printf '100644 blob %s\\ta.txt\\n' \"$B1\" | git mktree)\nT2=$(printf '100644 blob\
+    \ %s\\ta.txt\\n100644 blob %s\\tb.txt\\n' \"$B1\" \"$B2\" | git mktree)\nC1=$(git commit-tree \"$T1\" -m one)\nC2=$(git\
+    \ commit-tree \"$T2\" -p \"$C1\" -m two)\nC3=$(git commit-tree \"$T2\" -p \"$C2\" -m three)\ntest \"$C1\" = 499cca82bfda954dc42887c131284081061cebe3\n\
+    test \"$C2\" = ea7f676752c95392e1ee963bbe34cc71c15cf83d\ntest \"$C3\" = 3fcfc213c344d4294c76056daa34fa997f67d3fc\ngit\
+    \ update-ref refs/heads/main \"$C2\"\ngit update-ref refs/heads/develop \"$C3\"\ngit tag v1.0.0 \"$C1\"\ngit tag v2.0.0\
+    \ \"$C1\"\ngit symbolic-ref HEAD refs/heads/main\ngit reset -q --hard main\ngit config --local user.name Fixture\ngit\
+    \ config --local user.email fixture@example.com\ntest \"$(git describe --all)\" = heads/main\ngit clone -q --bare '${RUN_DIR}/src'\
+    \ '${RUN_DIR}/origin.git'\ngit -C '${RUN_DIR}/origin.git' symbolic-ref HEAD refs/heads/main\ngit clone -q '${RUN_DIR}/origin.git'\
+    \ '${RUN_DIR}/clone'\ngit -C '${RUN_DIR}/clone' config --local user.name Fixture\ngit -C '${RUN_DIR}/clone' config --local\
+    \ user.email fixture@example.com\ntest \"$(git -C '${RUN_DIR}/clone' rev-parse HEAD)\" = ea7f676752c95392e1ee963bbe34cc71c15cf83d\n\
+    \ncat > '${RUN_DIR}/src/.git/config' <<'EOF'\n[core]\n\trepositoryformatversion = 0\n[custom]\n\tbare\n\tmulti = first\n\
+    \tmulti = a=b\nEOF\n"
+teardown:
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  fact:
+  - key: core.repositoryformatversion
+    values:
+    - '0'
+  - key: custom.multi
+    values:
+    - first
+    - a=b
+seeded_from: tests/fixtures/modules/git/GitConfig/valueless_keys.yaml

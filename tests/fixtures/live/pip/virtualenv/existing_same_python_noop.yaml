@@ -1,0 +1,25 @@
+description: pip.virtualenv no-ops when the existing virtualenv already runs the requested
+  python major.minor.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/virtualenv/already_present_same_python.yaml
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 180
+expect_no_commands: true
+kwargs:
+  path: ${RUN_DIR}/vv-existing-python/venv
+  python: python3
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vv-existing-python' && mkdir -p '${RUN_DIR}/vv-existing-python'
+    && python3 -m venv '${RUN_DIR}/vv-existing-python/venv'
+  timeout: 240
+expect:
+  changed: false
+  shell:
+  - cmd: test -x '${RUN_DIR}/vv-existing-python/venv/bin/python'
+  - cmd: test -f '${RUN_DIR}/vv-existing-python/venv/bin/activate'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vv-existing-python'
+  timeout: 60

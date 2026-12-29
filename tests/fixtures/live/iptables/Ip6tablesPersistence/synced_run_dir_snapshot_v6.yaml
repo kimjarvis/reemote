@@ -1,0 +1,20 @@
+description: synced run dir snapshot v6
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesPersistence/synced_default.yaml
+arg:
+- ${RUN_DIR}/rmt-persist-synced-v6.rules
+setup:
+- shell: ip6tables-save > '${RUN_DIR}/rmt-persist-synced-v6.rules'
+  sudo: true
+teardown:
+- shell: rm -f -- '${RUN_DIR}/rmt-persist-synced-v6.rules'
+  sudo: true
+  check: false
+expect:
+  fact: true
+  shell:
+  - cmd: test -s '${RUN_DIR}/rmt-persist-synced-v6.rules'
+    sudo: true

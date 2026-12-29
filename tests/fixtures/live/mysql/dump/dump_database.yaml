@@ -1,0 +1,33 @@
+description: Dump a database with a table and row to a file in the run directory
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/dump/dump.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_dump" || true
+  sudo: true
+- shell: mysql -Be "CREATE DATABASE reemote_op_dump"
+  sudo: true
+- shell: mysql -Be "CREATE TABLE reemote_op_dump.items (id INT PRIMARY KEY, name VARCHAR(32))"
+  sudo: true
+- shell: mysql -Be "INSERT INTO reemote_op_dump.items VALUES (1, 'alpha')"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_dump" || true
+  sudo: true
+- shell: rm -f "${RUN_DIR}/reemote_op_dump.sql" || true
+  sudo: true
+args:
+- ${RUN_DIR}/reemote_op_dump.sql
+kwargs:
+  database: reemote_op_dump
+expect:
+  changed: true
+  shell:
+  - cmd: test -s "${RUN_DIR}/reemote_op_dump.sql" && grep -q 'CREATE TABLE' "${RUN_DIR}/reemote_op_dump.sql" && grep -q 'INSERT
+      INTO' "${RUN_DIR}/reemote_op_dump.sql"
+idempotence: false
+notes: mysql.dump is stateless and always writes the dump file; the reason embeds the expanded run-dir path so it is not asserted
+  literally. Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses
+  reemote_-prefixed object names and full setup/teardown so the host is restored after every scenario.

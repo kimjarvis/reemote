@@ -1,0 +1,39 @@
+description: pip.packages installs every missing package from a list in one command.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/add_packages.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - six==1.16.0
+  - zope.event==5.0
+  pip: ${RUN_DIR}/pk-install_missing_packages_list/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-install_missing_packages_list' && python3 -m venv
+    '${RUN_DIR}/pk-install_missing_packages_list/venv'
+  timeout: 240
+expect:
+  changed: true
+  reason: 2 package(s) to install
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-install_missing_packages_list/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+    - name: zope-event
+      version: '5.0'
+  shell:
+  - cmd: '''${RUN_DIR}/pk-install_missing_packages_list/venv/bin/python'' -c ''import
+      six'''
+  - cmd: '''${RUN_DIR}/pk-install_missing_packages_list/venv/bin/python'' -c ''import
+      zope.event'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-install_missing_packages_list'
+  timeout: 60

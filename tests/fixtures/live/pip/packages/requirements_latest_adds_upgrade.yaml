@@ -1,0 +1,39 @@
+description: pip.packages requirements with latest=True passes --upgrade to the -r
+  install.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/requirements_latest_adds_upgrade.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: requirements is stateless and latest=True adds --upgrade, so a second pass
+  re-emits the same --upgrade -r command.
+kwargs:
+  packages: null
+  latest: true
+  requirements: ${RUN_DIR}/pk-requirements_latest_adds_upgrade/req.txt
+  pip: ${RUN_DIR}/pk-requirements_latest_adds_upgrade/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-requirements_latest_adds_upgrade' && python3 -m
+    venv '${RUN_DIR}/pk-requirements_latest_adds_upgrade/venv' && printf '%s\n' six==1.16.0
+    > '${RUN_DIR}/pk-requirements_latest_adds_upgrade/req.txt'
+  timeout: 240
+expect:
+  changed: true
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-requirements_latest_adds_upgrade/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+  shell:
+  - cmd: '''${RUN_DIR}/pk-requirements_latest_adds_upgrade/venv/bin/python'' -c ''import
+      six'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-requirements_latest_adds_upgrade'
+  timeout: 60

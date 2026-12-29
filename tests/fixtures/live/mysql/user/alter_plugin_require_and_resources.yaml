@@ -1,0 +1,34 @@
+description: Alter an existing account's auth plugin, REQUIRE X509, and resource limits
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/user/update_all_diffs.yaml
+setup:
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_ualt'@'localhost'" || true
+  sudo: true
+- shell: mysql -Be "CREATE USER 'reemote_op_ualt'@'localhost'"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_ualt'@'localhost'" || true
+  sudo: true
+args:
+- reemote_op_ualt
+kwargs:
+  auth_plugin: auth_socket
+  require: X509
+  max_connections: 5
+  max_queries_per_hour: 7
+expect:
+  changed: true
+  reason: mysql user reemote_op_ualt@localhost will be altered
+  facts:
+  - fact: mysql.MysqlUsers
+    contains:
+      reemote_op_ualt@localhost:
+        plugin: auth_socket
+        ssl_type: X509
+        max_user_connections: 5
+        max_questions: 7
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

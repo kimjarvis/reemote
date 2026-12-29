@@ -1,0 +1,13 @@
+description: Processlist includes the root connection running the fact query
+tier: isolated
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/MysqlConnections/multiple.yaml
+expect:
+  contains:
+  - user: root
+    host: localhost
+notes: Dynamic thread ids and counters are not asserted; only the authenticating root account row. Authored for the pre-approved
+  Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full
+  setup/teardown so the host is restored after every scenario.

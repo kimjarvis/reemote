@@ -1,0 +1,34 @@
+description: nat dnat to destination custom chain
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/add_rule.yaml
+notes: DNAT rule placed in an unreferenced custom nat chain so no live traffic is intercepted.
+sudo: true
+kwargs:
+  chain: RMT_RU_DNAT
+  table: nat
+  jump: DNAT
+  protocol: tcp
+  destination_port: 18488
+  to_destination: 127.0.0.1:8080
+setup:
+- shell: iptables -t nat -F RMT_RU_DNAT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t nat -X RMT_RU_DNAT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t nat -N RMT_RU_DNAT
+  sudo: true
+teardown:
+- shell: iptables -t nat -F RMT_RU_DNAT 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t nat -X RMT_RU_DNAT 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t nat -S RMT_RU_DNAT | grep -q 'DNAT'

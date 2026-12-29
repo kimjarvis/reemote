@@ -1,0 +1,18 @@
+description: hardware.NetworkDevices reports the UP eth0 interface with its /24 IPv4 mask normalized to
+  255.255.255.0.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/NetworkDevices/linux_ip_json_multiple_ifaces.yaml
+expect:
+  contains:
+    eth0:
+      state: UP
+      ipv4:
+        mask_bits: 24
+        netmask: 255.255.255.0
+  shell:
+  - cmd: ip -o link show eth0 | grep -q 'UP'
+    exit_status: 0

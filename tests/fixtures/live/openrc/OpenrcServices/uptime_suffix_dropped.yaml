@@ -1,0 +1,12 @@
+description: OpenrcServices strips the uptime suffix from started rows and keeps the state word.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcServices/services.yaml
+arg:
+- default
+expect:
+  contains:
+    caddy: started
+    docker: started
+notes: caddy and docker are the default-runlevel services printing an uptime suffix on dev-alpine325.

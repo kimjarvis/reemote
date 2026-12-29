@@ -1,0 +1,27 @@
+description: PipPackages parses pip freeze rows into sorted name/version entries.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/PipPackages/freeze_block_parses_pinned_rows.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/fact-parser_parses_freeze_rows/bin/pip
+setup:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_parses_freeze_rows' && mkdir -p '${RUN_DIR}/fact-parser_parses_freeze_rows/bin'
+    && printf '%s\n' '#!/bin/sh' "printf 'Zope.Interface==6.1\nsix==1.16.0\npip==25.1.1\n\n'"
+    > '${RUN_DIR}/fact-parser_parses_freeze_rows/bin/pip' && chmod +x '${RUN_DIR}/fact-parser_parses_freeze_rows/bin/pip'
+  timeout: 60
+expect:
+  fact:
+  - name: pip
+    version: 25.1.1
+  - name: six
+    version: 1.16.0
+  - name: zope-interface
+    version: '6.1'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/fact-parser_parses_freeze_rows'
+  timeout: 60

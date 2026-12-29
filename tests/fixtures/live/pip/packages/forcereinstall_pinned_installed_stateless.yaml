@@ -1,0 +1,37 @@
+description: pip.packages forcereinstall=True reinstalls an already-installed exact
+  pin.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/forcereinstall_yields_even_when_installed.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+idempotence: false
+notes: 'forcereinstall is stateless like requirements: it reads no PipPackages fact
+  and always reports changed, so a second pass re-emits --force-reinstall.'
+kwargs:
+  packages:
+  - six==1.16.0
+  forcereinstall: true
+  pip: ${RUN_DIR}/pk-forcereinstall_pinned_installed_stateless/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-forcereinstall_pinned_installed_stateless' && python3
+    -m venv '${RUN_DIR}/pk-forcereinstall_pinned_installed_stateless/venv' && '${RUN_DIR}/pk-forcereinstall_pinned_installed_stateless/venv/bin/pip'
+    install --no-cache-dir -q six==1.16.0
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to force-reinstall
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-forcereinstall_pinned_installed_stateless/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.16.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-forcereinstall_pinned_installed_stateless'
+  timeout: 60

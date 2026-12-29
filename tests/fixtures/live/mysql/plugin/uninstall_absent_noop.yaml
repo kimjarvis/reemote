@@ -1,0 +1,24 @@
+description: Uninstalling an absent plugin is a no-op
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/plugin/uninstall_absent.yaml
+setup:
+- &id001
+  shell: mysql -Be "UNINSTALL PLUGIN validate_password" || true
+  sudo: true
+teardown:
+- *id001
+args:
+- validate_password
+kwargs:
+  present: false
+expect:
+  changed: false
+  reason: mysql plugin validate_password is not installed
+  shell:
+  - cmd: mysql -NBe "SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME='validate_password'" | grep -qx 0
+expect_no_commands: true
+notes: Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed
+  object names and full setup/teardown so the host is restored after every scenario.

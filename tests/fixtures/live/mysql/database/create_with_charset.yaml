@@ -1,0 +1,29 @@
+description: Create a database with explicit utf8mb4 character set and collation
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/database/add.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_dbcreate" || true
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_dbcreate" || true
+  sudo: true
+args:
+- reemote_op_dbcreate
+kwargs:
+  charset: utf8mb4
+  collate: utf8mb4_bin
+expect:
+  changed: true
+  reason: mysql database reemote_op_dbcreate will be created
+  facts:
+  - fact: mysql.MysqlDatabases
+    contains:
+      reemote_op_dbcreate:
+        character_set: utf8mb4
+        collation_name: utf8mb4_bin
+notes: Seed charset UTF-8/utf8_bin substituted with real MySQL charset names utf8mb4/utf8mb4_bin. Authored for the pre-approved
+  Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full
+  setup/teardown so the host is restored after every scenario.

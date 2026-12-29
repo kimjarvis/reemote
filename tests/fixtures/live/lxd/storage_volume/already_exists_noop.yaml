@@ -1,0 +1,47 @@
+description: Live scenario for lxd.storage_volume from staged seed storage_volume/already_exists_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/storage_volume/already_exists_noop.yaml
+args: []
+kwargs:
+  pool: default
+  volume: rl66-vol-noop
+  config:
+  - size=1GiB
+  project: default
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdStorageVolumes
+    arg:
+      pool: default
+    contains:
+    - name: rl66-vol-noop
+      type: custom
+      content_type: filesystem
+      config:
+        size: 1GiB
+  shell:
+  - cmd: 'lxc storage volume list default --format json --project default | python3 -c ''import json,sys; d={v["name"]: v for v in json.load(sys.stdin)}; v=d["rl66-vol-noop"]; assert v["type"] == "custom" and v["content_type"] == "filesystem" and v["config"].get("size") == "1GiB"'''
+    exit_status: 0
+expect_no_commands: true
+setup:
+- op: lxd.storage_volume
+  kwargs:
+    pool: default
+    volume: rl66-vol-noop
+    config:
+    - size=1GiB
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.storage_volume
+  kwargs:
+    pool: default
+    volume: rl66-vol-noop
+    present: false
+    project: default
+  timeout: 120

@@ -1,0 +1,32 @@
+description: add log rule
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/add_log_rule.yaml
+sudo: true
+kwargs:
+  chain: RMT_RU_LOG
+  version: 4
+  jump: LOG
+  log_prefix: 'rmt-live-log: '
+  log_level: 6
+setup:
+- shell: iptables -t filter -F RMT_RU_LOG 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_LOG 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_RU_LOG
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_RU_LOG 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_LOG 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -S RMT_RU_LOG | grep -q 'log-level 6'

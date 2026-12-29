@@ -1,0 +1,15 @@
+description: hardware.DiskStats reads /proc/diskstats with an sda row carrying numeric classic/discard
+  counters.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/DiskStats/classic_and_modern_rows.yaml
+expect:
+  shell:
+  - cmd: awk '$3 == "sda" { ok=1; for (i=4; i<=14; i++) if ($i !~ /^[0-9]+$/) bad=1 } END { exit !(ok
+      && !bad) }' /proc/diskstats
+    exit_status: 0
+notes: IO counters advance between reads, so assertions check the live source row rather than pinning
+  counter values.

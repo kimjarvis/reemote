@@ -1,0 +1,17 @@
+# Live npm scenario: npm.NpmPackages (directory_absent_returns_empty)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: NpmPackages returns an empty list for a project directory that does not exist.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/NpmPackages/directory_quotes.yaml
+timeout: 60
+arg:
+- ${RUN_DIR}/pf-absent/missing
+expect:
+  fact: []
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/pf-absent/missing'
+notes: The ! test -d guard short-circuits without invoking npm, so no wrapper or egress is needed.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pf-absent'
+  timeout: 30

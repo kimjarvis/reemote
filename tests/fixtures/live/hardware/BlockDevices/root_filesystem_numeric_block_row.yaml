@@ -1,0 +1,14 @@
+description: hardware.BlockDevices parses df into a non-empty dict containing the root mount backed by
+  a non-none device.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/BlockDevices/devices.yaml
+expect:
+  shell:
+  - cmd: df | awk 'NR>1 && $1 != "none" && $NF == "/" && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/
+      {ok=1} END {exit !ok}'
+    exit_status: 0
+notes: Root device name and block counts vary by host; oracle verifies the df row shape the parser consumes.

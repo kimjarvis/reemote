@@ -1,0 +1,18 @@
+description: hardware.NetworkDevices reports loopback state/ether and normalizes its /8 prefixlen to netmask
+  255.0.0.0 with null broadcast.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/NetworkDevices/linux_ip_json.yaml
+expect:
+  contains:
+    lo:
+      state: UNKNOWN
+      ether: 00:00:00:00:00:00
+      ipv4:
+        address: 127.0.0.1
+        mask_bits: 8
+        netmask: 255.0.0.0
+        broadcast: null

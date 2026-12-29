@@ -1,0 +1,56 @@
+description: openrc.service with running=null and no other options leaves the throwaway service alone.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/service/running_none_left_alone.yaml
+doas: true
+setup:
+- shell: printf '%s\n' '#!/sbin/openrc-run' 'description="Reemote live fixture service"' 'command="/bin/sleep"' 'command_args="300"' 'pidfile="/run/reemote-live-svc.pid"' 'command_background=true' 'extra_started_commands="reload"' '' 'reload() {' '    touch /run/reemote-live-svc.reloaded' '}' > '${RUN_DIR}/reemote-live-svc'
+- shell: install -m 0755 '${RUN_DIR}/reemote-live-svc' /etc/init.d/reemote-live-svc
+  doas: true
+- shell: rc-service reemote-live-svc stop
+  doas: true
+  check: false
+- shell: rm -f /run/reemote-live-svc.pid /run/reemote-live-svc.reloaded
+  doas: true
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: default
+    enabled: true
+  doas: true
+args:
+- reemote-live-svc
+kwargs:
+  running: null
+expect:
+  changed: false
+  reason: service reemote-live-svc left alone
+  facts:
+  - fact: openrc.OpenrcServices
+    arg:
+    - default
+    contains:
+      reemote-live-svc: stopped
+expect_no_commands: true
+notes: Uses a dedicated throwaway init script /etc/init.d/reemote-live-svc (command_background /bin/sleep 300) instead of a real service; the seed's service name is substituted. The service is assigned to default but stopped, so rc-status default lists it as stopped and running=null leaves both runtime and boot state alone.
+teardown:
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: default
+    enabled: true
+  doas: true
+- op: openrc.service
+  kwargs:
+    service: reemote-live-svc
+    running: false
+  doas: true
+- op: openrc.runlevel
+  kwargs:
+    service: reemote-live-svc
+    runlevel: default
+    enabled: false
+  doas: true
+- shell: rm -f /etc/init.d/reemote-live-svc /run/reemote-live-svc.pid /run/reemote-live-svc.reloaded
+  doas: true

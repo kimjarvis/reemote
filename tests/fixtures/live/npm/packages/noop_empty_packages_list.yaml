@@ -1,0 +1,14 @@
+# Live npm scenario: npm.packages (noop_empty_packages_list)
+# Safety tier: isolated. No state is touched.
+description: packages with an empty packages list yields no commands and reports no packages requested.
+tier: isolated
+families: [Ubuntu, RedHat]
+seeded_from: tests/fixtures/modules/npm/packages/empty_packages_list.yaml
+timeout: 60
+args:
+- []
+expect:
+  changed: false
+  reason: no packages requested
+expect_no_commands: true
+notes: An empty positional packages list is falsy, matching the no-request path without touching the host.

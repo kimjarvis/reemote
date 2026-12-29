@@ -1,0 +1,21 @@
+description: Live scenario for lxd.image from staged seed image/delete_missing_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/image/delete_missing_noop.yaml
+args: []
+kwargs:
+  image: rl66-img-missing
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdImages
+    equals: []
+  shell:
+  - cmd: lxc image list --format json --project default | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0
+expect_no_commands: true

@@ -1,0 +1,31 @@
+seeded_from: tests/fixtures/modules/gpg/gen_key/gen_custom_params.yaml
+timeout: 300
+kwargs:
+  real_name: Reemote Live Custom
+  email: reemote-live-custom@live-gpg.test
+  algo: rsa
+  length: 2048
+  expire: 1y
+setup:
+- shell: 'for F in $(gpg --batch --list-secret-keys --with-colons reemote-live-custom@live-gpg.test 2>/dev/null | awk -F: ''$1=="fpr"{print $10}''); do gpg --batch --yes --delete-secret-and-public-keys "$F" >/dev/null 2>&1 || true; done'
+  check: true
+teardown:
+- shell: 'for F in $(gpg --batch --list-secret-keys --with-colons reemote-live-custom@live-gpg.test 2>/dev/null | awk -F: ''$1=="fpr"{print $10}''); do gpg --batch --yes --delete-secret-and-public-keys "$F" >/dev/null 2>&1 || true; done'
+  check: true
+expect:
+  changed: true
+  facts:
+  - fact: gpg.GpgKeyDetails
+    arg:
+      keyid: reemote-live-custom@live-gpg.test
+    contains:
+      length: 2048
+      algo: '1'
+      uids:
+      - Reemote Live Custom <reemote-live-custom@live-gpg.test>
+  shell:
+  - cmd: 'gpg --batch --list-keys --with-colons -- reemote-live-custom@live-gpg.test 2>/dev/null | awk -F: ''$1=="pub" && $7!="" {found=1} END {exit !found}'''
+description: Live system-wide gpg.gen_key scenario on Ubuntu (gen_custom_params).
+tier: system-wide
+families:
+- Ubuntu

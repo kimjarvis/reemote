@@ -1,0 +1,17 @@
+seeded_from: tests/fixtures/modules/gpg/delete_key/delete_absent_noop.yaml
+kwargs:
+  keyid: 1C9CF3E5
+setup:
+- shell: gpg --batch --yes --delete-secret-and-public-keys 281334CC43F1DCAD7E169964391A05E91C9CF3E5 >/dev/null 2>&1 || true; gpg --batch --yes --delete-secret-and-public-keys EDED876DD1DD6946482812CE8F9ED35D7D8CB3B1 >/dev/null 2>&1 || true
+  check: true
+teardown:
+- shell: gpg --batch --yes --delete-secret-and-public-keys 281334CC43F1DCAD7E169964391A05E91C9CF3E5 >/dev/null 2>&1 || true; gpg --batch --yes --delete-secret-and-public-keys EDED876DD1DD6946482812CE8F9ED35D7D8CB3B1 >/dev/null 2>&1 || true
+  check: true
+expect:
+  changed: false
+expect_no_commands: true
+description: Live system-wide gpg.delete_key scenario on Ubuntu (delete_absent_noop).
+tier: system-wide
+families:
+- Ubuntu
+timeout: 120

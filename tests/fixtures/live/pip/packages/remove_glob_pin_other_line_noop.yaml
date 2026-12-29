@@ -1,0 +1,35 @@
+description: pip.packages present=False no-ops when an installed version misses the
+  wildcard pin.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/glob_pin_removal_other_line_is_noop.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+expect_no_commands: true
+kwargs:
+  packages:
+  - six==1.16.*
+  present: false
+  pip: ${RUN_DIR}/pk-remove_glob_pin_other_line_noop/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_glob_pin_other_line_noop' && python3 -m venv
+    '${RUN_DIR}/pk-remove_glob_pin_other_line_noop/venv' && '${RUN_DIR}/pk-remove_glob_pin_other_line_noop/venv/bin/pip'
+    install --no-cache-dir -q six==1.15.0
+  timeout: 240
+expect:
+  changed: false
+  reason: no packages to remove
+  facts:
+  - fact: pip.PipPackages
+    arg:
+      pip: ${RUN_DIR}/pk-remove_glob_pin_other_line_noop/venv/bin/pip
+    contains:
+    - name: six
+      version: 1.15.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_glob_pin_other_line_noop'
+  timeout: 60

@@ -1,0 +1,14 @@
+description: hardware.Memory finds a positive numeric K total memory row in LANG=C vmstat -s output.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/hardware/Memory/vmstat_linux.yaml
+expect:
+  shell:
+  - cmd: LANG=C vmstat -s | awk '$2 == "K" && $3 == "total" && $4 == "memory" && $1 ~ /^[0-9]+$/ { if
+      ($1 > 0) ok=1 } END { exit !ok }'
+    exit_status: 0
+notes: Reported MB rounding differs slightly across hosts; oracle checks the exact source row the fact
+  parses.

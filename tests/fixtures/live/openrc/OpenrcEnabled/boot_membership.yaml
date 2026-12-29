@@ -1,0 +1,14 @@
+description: OpenrcEnabled(boot) reports true for services assigned to boot and false for services assigned only to default.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcEnabled/boot_runlevel_multiple.yaml
+arg:
+- boot
+expect:
+  contains:
+    bootmisc: true
+    syslog: true
+    hostname: true
+    sshd: false
+    networking: false

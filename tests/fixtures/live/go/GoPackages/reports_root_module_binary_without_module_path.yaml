@@ -1,0 +1,23 @@
+description: GoPackages reports a root-module main binary with path/version and no module_path key.
+tier: system-wide
+seeded_from: tests/fixtures/modules/go/GoPackages/packages.yaml
+timeout: 30
+expect:
+  contains:
+  - path: rsc.io/2fa
+    version: v1.0.0
+  shell:
+  - cmd: go version -m "$(go env GOPATH)/bin/2fa" | grep -q 'rsc.io/2fa'
+setup:
+- &id001
+  shell: B=$(go env GOBIN); if [ -z "$B" ]; then B="$(go env GOPATH)"; B="${B%%:*}/bin"; fi; rm -f "$B/2fa" "$B/goyacc"; rmdir
+    "$B" 2>/dev/null || true
+  check: true
+  timeout: 30
+- shell: go install 'rsc.io/2fa@v1.0.0'
+  check: true
+  timeout: 180
+teardown:
+- *id001
+families:
+- Ubuntu

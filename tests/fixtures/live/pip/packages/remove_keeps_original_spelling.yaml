@@ -1,0 +1,30 @@
+description: pip.packages present=False feeds pip the original request spelling for
+  removal.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/packages/removal_keeps_original_name_spelling.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 300
+kwargs:
+  packages:
+  - Zope_Event==5.0
+  present: false
+  pip: ${RUN_DIR}/pk-remove_keeps_original_spelling/venv/bin/pip
+  extra_install_args: --no-cache-dir
+setup:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_keeps_original_spelling' && python3 -m venv
+    '${RUN_DIR}/pk-remove_keeps_original_spelling/venv' && '${RUN_DIR}/pk-remove_keeps_original_spelling/venv/bin/pip'
+    install --no-cache-dir -q zope.event==5.0
+  timeout: 240
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  shell:
+  - cmd: '! ''${RUN_DIR}/pk-remove_keeps_original_spelling/venv/bin/python'' -c ''import
+      zope.event'''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-remove_keeps_original_spelling'
+  timeout: 60

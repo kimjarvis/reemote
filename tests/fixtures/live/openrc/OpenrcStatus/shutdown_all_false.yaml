@@ -1,0 +1,12 @@
+description: OpenrcStatus(shutdown) projects stopped shutdown services to false.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/OpenrcStatus/other_states_read_false.yaml
+arg:
+- shutdown
+expect:
+  contains:
+    savecache: false
+    killprocs: false
+    mount-ro: false

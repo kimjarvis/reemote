@@ -1,0 +1,36 @@
+description: Grant ALL privileges with GRANT OPTION to an account
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/privileges/add_all_with_grant_option.yaml
+setup:
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_priv_all'@'localhost'" || true
+  sudo: true
+- shell: mysql -Be "CREATE USER 'reemote_op_priv_all'@'localhost'"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_priv_all'@'localhost'" || true
+  sudo: true
+args:
+- reemote_op_priv_all
+- - ALL
+kwargs:
+  with_grant_option: true
+expect:
+  changed: true
+  reason: 'privileges will be granted: ALL, GRANT OPTION'
+  facts:
+  - fact: mysql.MysqlUserGrants
+    arg:
+    - reemote_op_priv_all
+    contains:
+      '*.*':
+      - SELECT
+      - CREATE USER
+      - GRANT OPTION
+idempotence: false
+notes: MySQL expands ALL PRIVILEGES to its enumerated privilege list on SHOW GRANTS, so a second pass cannot compare equal
+  to ALL in the module's current read-back; idempotence is disabled to cover the real server grant execution. Authored for
+  the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object
+  names and full setup/teardown so the host is restored after every scenario.

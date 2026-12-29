@@ -1,0 +1,10 @@
+description: proc modules readable
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/IptablesModules/rows.yaml
+expect:
+  shell:
+  - cmd: test -r /proc/modules

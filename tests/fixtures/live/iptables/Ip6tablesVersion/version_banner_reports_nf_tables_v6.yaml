@@ -1,0 +1,11 @@
+description: version banner reports nf tables v6
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesVersion/ipv6_legacy.yaml
+notes: Live hosts report the nf_tables backend for ip6tables.
+expect:
+  shell:
+  - cmd: ip6tables --version | grep -q '(nf_tables)'
