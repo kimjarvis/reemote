@@ -5,7 +5,7 @@
 Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
-of a library module (currently `buildx`, `caddy`, `crowdsec`, `docker_compose_v2`, `fail2ban`, `firewalld`,
+of a library module (currently `buildx`, `caddy`, `docker_compose_v2`, `fail2ban`, `firewalld`,
 `flatpak`, `fluent_bit`, `gem`, `git`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxc`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `ruff`, `rustup`, `selinux`,
 `server`, `snap`, `step_ca`, `sysctl`, `sysctl_d`, `systemd`, `systemd_journald`, `systemd_networkd`, `tailscale`, `ufw`, `uv`, `wireguard` and `zfs`),
@@ -25,7 +25,6 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | --- | --- |
 | `examples/modules/buildx/` | [Module examples: buildx](examples/modules/buildx.md) |
 | `examples/modules/caddy/` | [Module examples: caddy](examples/modules/caddy.md) |
-| `examples/modules/crowdsec/` | [Module examples: crowdsec](examples/modules/crowdsec.md) |
 | `examples/modules/docker_compose_v2/` | [Module examples: docker_compose_v2](examples/modules/docker_compose_v2.md) |
 | `examples/modules/fail2ban/` | [Module examples: fail2ban](examples/modules/fail2ban.md) |
 | `examples/modules/firewalld/` | [Module examples: firewalld](examples/modules/firewalld.md) |
@@ -80,7 +79,6 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `inventory.json` parse it from the current working directory and validate it
     up front with `validate_inventory`; examples revised to the `--inventory`
     convention (such as the
-    [`crowdsec`](examples/modules/crowdsec.md),
     [`fail2ban`](examples/modules/fail2ban.md),
     [`git`](examples/modules/git.md),
     [`pip`](examples/modules/pip.md),
@@ -211,23 +209,6 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `hello-world` or `micro` is not preserved) and restore the snap options they
     changed from a pre-run `SnapOptions` snapshot, and both operation scripts
     take `--check`), the
-    [`crowdsec` examples](examples/modules/crowdsec.md) on `is_supported`
-    (Ubuntu and RedHat, from `SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")` in
-    their standalone `provision_crowdsec.py`: no demo distribution carries a
-    stable `crowdsec` package — Alpine has it only in `edge/testing`, whose
-    build needs newer `abseil`/`re2` sonames Alpine 3.22 cannot resolve — so
-    the `alpine` hosts are skipped and never contacted). The standalone
-    helper's `--inventory inventory.json --present True` adds the vendor's
-    packagecloud repository — the deb through `apt.sources_file`, whose URL
-    `signed_by` installs the armored key as the keyring the file references,
-    and the RPM through `dnf.repo`, whose `gpgkey` names the metadata key plus
-    both package keys and whose baseurl is the `rpm_any` tree because CrowdSec
-    publishes no EL10 directory — installs the engine, then enables and starts
-    the unit in a second deploy; `--present False` stops and disables it and
-    removes the packages, repository and keyring. The examples take
-    `--inventory`, the dry-then-apply scripts also take `--check`, and each
-    reversible example snapshots and restores its own host changes
-    (`hub_upgrade` is irreversible), the
     [`pip` examples](examples/modules/pip.md) on `is_ubuntu_or_redhat`
     (Ubuntu and RedHat, from `SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")` in
     their standalone `provision_pip.py`). The helper's `--inventory

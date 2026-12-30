@@ -1,0 +1,49 @@
+description: 'crowdsec.collections live: reconcile both an install and a removal in one call.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  names:
+  - crowdsecurity/apache2
+  - crowdsecurity/base-http-scenarios
+  - crowdsecurity/caddy
+  - crowdsecurity/http-cve
+  - crowdsecurity/linux
+  - crowdsecurity/nginx
+  - crowdsecurity/sshd
+  - crowdsecurity/whitelist-good-actors
+setup:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true; cscli collections remove
+    crowdsecurity/auditd >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 300
+- shell: sh -c 'cscli collections install crowdsecurity/auditd'
+  sudo: true
+  check: true
+  timeout: 300
+teardown:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true; cscli collections remove
+    crowdsecurity/auditd >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 300
+expect:
+  changed: true
+  reason: install crowdsecurity/apache2; remove crowdsecurity/auditd
+  facts:
+  - fact: crowdsec.CrowdSecCollections
+    arg:
+    - true
+    contains:
+      crowdsecurity/apache2: {}
+      crowdsecurity/sshd: {}
+  shell:
+  - cmd: sh -c '! sudo -n cscli collections list -o json | grep -q crowdsecurity/auditd'
+    exit_status: 0
+idempotence: true
+requires_egress: true
+notes: Setup removes apache2 and installs extra auditd collection; one collections call installs apache2 and removes
+  auditd while preserving baseline; teardown restores exact 7-collection baseline.

@@ -1,0 +1,28 @@
+description: 'CrowdSecAcquisConfigFile live: custom path with spaces quoted.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecAcquisConfigFile/custom_path_with_spaces_quoted.yaml
+expect:
+  fact: "files:\n  - /var/log/spaces.log\n"
+  shell:
+  - cmd: sudo -n cat -- '/tmp/crowdsec-live-acquis-fact-spaces/my acquis.yaml' >/dev/null
+    exit_status: 0
+notes: Setup writes literal-path file; teardown removes directory. Exact fact string preserves trailing newline.
+arg:
+- /tmp/crowdsec-live-acquis-fact-spaces/my acquis.yaml
+- true
+sudo: true
+setup:
+- shell: "sh -c 'mkdir -p /tmp/crowdsec-live-acquis-fact-spaces && printf %s '\"'\"'files:\n  - /var/log/spaces.log\n\
+    '\"'\"' > '\"'\"'/tmp/crowdsec-live-acquis-fact-spaces/my acquis.yaml'\"'\"''"
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-acquis-fact-spaces'
+  sudo: true
+  check: true
+  timeout: 120

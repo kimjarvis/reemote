@@ -1,0 +1,29 @@
+description: 'crowdsec.decision live: delete an existing captcha decision.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  ip: 192.0.2.14
+  decision_type: captcha
+  present: false
+setup:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.14 --type captcha >/dev/null 2>&1 || true; cscli decisions add
+    --ip 192.0.2.14 --duration 15m --type captcha --reason '"'"'reemote captcha delete setup'"'"''
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.14 --type captcha >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: delete decision for ip:192.0.2.14
+  shell:
+  - cmd: sh -c '! sudo -n cscli decisions list -o json | grep -q 192.0.2.14'
+    exit_status: 0
+idempotence: true
+notes: Covers present=False removal with non-default decision_type='captcha' through the operation.

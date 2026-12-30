@@ -3,12 +3,9 @@
 
 """Provision or deprovision CrowdSec through the ``crowdsec.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/crowdsec/provision_crowdsec.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.crowdsec.provision` through
-:func:`reemote.run_waves`::
+The CLI accepts ``--inventory`` and ``--present`` parameters, resolves the
+wave's ``present`` role variable and delegates the per-host work to
+:func:`reemote.provision.crowdsec.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/crowdsec/provision.py --inventory inventory.json --present True
 
@@ -59,7 +56,7 @@ def _boolean(value: str) -> bool:
 
 
 def inventory_parser() -> argparse.ArgumentParser:
-    """Build the parser shared by the crowdsec examples for their inventory path."""
+    """Build the parser for this provisioning example's inventory path."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-i",

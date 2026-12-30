@@ -1,0 +1,28 @@
+description: 'crowdsec.collection live: remove installed apache2.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  collection_name: crowdsecurity/apache2
+  present: false
+setup:
+- shell: sh -c 'cscli collections install crowdsecurity/apache2'
+  sudo: true
+  check: true
+  timeout: 300
+teardown:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: remove collection crowdsecurity/apache2
+  shell:
+  - cmd: sh -c '! sudo -n cscli collections list -o json | grep -q crowdsecurity/apache2'
+    exit_status: 0
+idempotence: true
+notes: Setup installs apache2 collection; op removes it leaving all unrelated baseline collections untouched.
+requires_egress: true

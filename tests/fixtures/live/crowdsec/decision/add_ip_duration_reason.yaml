@@ -1,0 +1,32 @@
+description: 'crowdsec.decision live: add ip duration reason.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  ip: 192.0.2.11
+  duration: 2h
+  reason: reemote live decision
+setup:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.11 --type ban >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.11 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: add decision for ip:192.0.2.11
+  facts:
+  - fact: crowdsec.CrowdSecDecisions
+    arg:
+    - true
+    contains:
+    - value: 192.0.2.11
+      type: ban
+idempotence: true
+notes: Covers explicit duration and reason flags on decision add.

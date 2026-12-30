@@ -1,0 +1,40 @@
+description: 'crowdsec.machine live: delete existing machine.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  machine_name: reemote-live-m3
+  present: false
+setup:
+- shell: sh -c 'cscli machines delete reemote-live-m3 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'mkdir -p /tmp/crowdsec-live-machine-m3'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'cscli machines add reemote-live-m3 --password '"'"'ReemoteLivePass789!'"'"' -f /tmp/crowdsec-live-machine-m3/creds.yaml
+    >/dev/null'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli machines delete reemote-live-m3 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-machine-m3 /tmp/reemote-crowdsec-machine-password-d66afbac3a764744'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: delete machine reemote-live-m3
+  shell:
+  - cmd: sh -c '! sudo -n cscli machines list -o json | grep -q reemote-live-m3'
+    exit_status: 0
+idempotence: true
+notes: Setup enrolls machine m3; op deletes it with present=False.

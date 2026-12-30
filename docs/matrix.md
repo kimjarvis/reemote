@@ -116,19 +116,6 @@
 | [**caddy_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**deploy_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/deploy_caddy.py) |  |  |  |  | ✅ | ✅ | ✅ |
 
-### `examples/modules/crowdsec`
-
-| Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| [**crowdsec_acquis_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_acquis_config.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**crowdsec_bouncer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_bouncer.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**crowdsec_collections.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_collections.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**crowdsec_decisions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_decisions.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**crowdsec_example_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_example_common.py) |  |  | 🚫 | 🚫 |  |  |  |
-| [**crowdsec_hub_upgrade.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_hub_upgrade.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**crowdsec_inventory.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_inventory.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-| [**crowdsec_machine.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_machine.py) | ✅ | ✅ | 🚫 | 🚫 | ✅ | ✅ | ✅ |
-
 ### `examples/modules/docker_compose_v2`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |

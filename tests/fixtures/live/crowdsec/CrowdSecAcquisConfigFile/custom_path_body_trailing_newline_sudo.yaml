@@ -1,0 +1,28 @@
+description: 'CrowdSecAcquisConfigFile live: custom path body trailing newline sudo.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecAcquisConfigFile/default_path_body_preserves_trailing_newline.yaml
+expect:
+  fact: "files:\n  - /var/log/custom.log\n"
+  shell:
+  - cmd: sudo -n cat -- /tmp/crowdsec-live-acquis-fact-body/custom.yaml >/dev/null
+    exit_status: 0
+notes: Setup writes literal-path file; teardown removes directory. Exact fact string preserves trailing newline.
+arg:
+- /tmp/crowdsec-live-acquis-fact-body/custom.yaml
+- true
+sudo: true
+setup:
+- shell: "sh -c 'mkdir -p /tmp/crowdsec-live-acquis-fact-body && printf %s '\"'\"'files:\n  - /var/log/custom.log\n\
+    '\"'\"' > /tmp/crowdsec-live-acquis-fact-body/custom.yaml'"
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-acquis-fact-body'
+  sudo: true
+  check: true
+  timeout: 120

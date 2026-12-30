@@ -1,0 +1,32 @@
+description: 'crowdsec.acquis_config live: noop matching content.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  content: "io:files:\n  - /var/log/nginx/access.log\nlabels:\n  type: nginx\n"
+  path: /tmp/crowdsec-live-acquis-op-noop/acquis.yaml
+  mode: '0644'
+  reload: false
+setup:
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-acquis-op-noop /tmp/reemote-crowdsec-acquis-config-05ea3a183d4f2fb0'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: "sh -c 'mkdir -p /tmp/crowdsec-live-acquis-op-noop && printf %s '\"'\"'files:\n  - /var/log/nginx/access.log\n\
+    labels:\n  type: nginx\n'\"'\"' > /tmp/crowdsec-live-acquis-op-noop/acquis.yaml'"
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-acquis-op-noop /tmp/reemote-crowdsec-acquis-config-05ea3a183d4f2fb0'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: false
+  reason: /tmp/crowdsec-live-acquis-op-noop/acquis.yaml already matches desired content
+idempotence: true
+notes: Pre-existing file content matches rendered stream -> zero-command no-op.
+expect_no_commands: true

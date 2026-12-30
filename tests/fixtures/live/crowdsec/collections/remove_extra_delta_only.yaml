@@ -1,0 +1,40 @@
+description: 'crowdsec.collections live: remove extra delta only.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  names:
+  - crowdsecurity/base-http-scenarios
+  - crowdsecurity/caddy
+  - crowdsecurity/http-cve
+  - crowdsecurity/linux
+  - crowdsecurity/nginx
+  - crowdsecurity/sshd
+  - crowdsecurity/whitelist-good-actors
+setup:
+- shell: sh -c 'cscli collections install crowdsecurity/apache2'
+  sudo: true
+  check: true
+  timeout: 300
+teardown:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: remove crowdsecurity/apache2
+  facts:
+  - fact: crowdsec.CrowdSecCollections
+    arg:
+    - true
+    contains:
+      crowdsecurity/sshd: {}
+  shell:
+  - cmd: sh -c '! sudo -n cscli collections list -o json | grep -q crowdsecurity/apache2'
+    exit_status: 0
+idempotence: true
+notes: Setup adds apache2 above baseline; plural collections reconciles exact set by removing only apache2.
+requires_egress: true

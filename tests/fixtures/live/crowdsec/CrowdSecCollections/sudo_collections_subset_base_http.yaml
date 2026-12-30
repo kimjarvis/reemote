@@ -1,0 +1,15 @@
+description: 'CrowdSecCollections live: sudo collections subset base http.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecCollections/bare_array_accepted.yaml
+expect:
+  contains:
+    crowdsecurity/base-http-scenarios:
+      name: crowdsecurity/base-http-scenarios
+notes: base-http-scenarios is installed on both target hosts; contains checks keyed-dict subset.
+arg:
+- true
+sudo: true

@@ -1,0 +1,37 @@
+description: 'crowdsec.bouncer live: noop present without api key.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  bouncer_name: reemote-live-b3
+setup:
+- shell: sh -c 'cscli bouncers delete reemote-live-b3 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/reemote-crowdsec-bouncer-key-5c1e580df411f357'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'cscli bouncers add reemote-live-b3 --key reemote-live-key-0123456789abcdef0123456789abcdef -o raw
+    >/dev/null'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli bouncers delete reemote-live-b3 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/reemote-crowdsec-bouncer-key-5c1e580df411f357'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: false
+  reason: bouncer reemote-live-b3 already present
+idempotence: true
+notes: Already-present bouncer accepts omitted api_key and emits zero commands.
+expect_no_commands: true

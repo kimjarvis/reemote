@@ -1,0 +1,39 @@
+description: 'crowdsec.machine live: noop present machine.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  machine_name: reemote-live-m5
+  password: ReemoteLivePass999!
+  credentials_path: /tmp/crowdsec-live-machine-m5/creds.yaml
+setup:
+- shell: sh -c 'cscli machines delete reemote-live-m5 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'mkdir -p /tmp/crowdsec-live-machine-m5'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'cscli machines add reemote-live-m5 --password '"'"'ReemoteLivePass999!'"'"' -f /tmp/crowdsec-live-machine-m5/creds.yaml
+    >/dev/null'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli machines delete reemote-live-m5 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-machine-m5 /tmp/reemote-crowdsec-machine-password-dfbeb34197a229cb'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: false
+  reason: machine reemote-live-m5 already present
+idempotence: true
+notes: Already-present machine converges with zero commands.
+expect_no_commands: true

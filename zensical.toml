@@ -249,7 +249,6 @@ nav = [
     { "Modules" = [
       { "buildx" = "examples/modules/buildx.md" },
       { "caddy" = "examples/modules/caddy.md" },
-      { "crowdsec" = "examples/modules/crowdsec.md" },
       { "docker_compose_v2" = "examples/modules/docker_compose_v2.md" },
       { "fail2ban" = "examples/modules/fail2ban.md" },
       { "firewalld" = "examples/modules/firewalld.md" },
@@ -335,7 +334,6 @@ paths = [
   # module docstrings (the explanation lives in the example itself).
   "examples/modules/buildx",
   "examples/modules/caddy",
-  "examples/modules/crowdsec",
   "examples/modules/docker_compose_v2",
   "examples/modules/fail2ban",
   "examples/modules/firewalld",

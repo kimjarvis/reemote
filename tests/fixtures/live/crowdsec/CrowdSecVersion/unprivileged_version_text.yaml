@@ -1,0 +1,12 @@
+description: 'CrowdSecVersion live: unprivileged version text.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecVersion/capitalized_version_label.yaml
+expect:
+  shell:
+  - cmd: cscli version
+    stdout_contains: 'version:'
+notes: cscli version is unprivileged plain text; assert via host-agnostic shell oracle.

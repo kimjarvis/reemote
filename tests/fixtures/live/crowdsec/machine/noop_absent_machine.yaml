@@ -1,0 +1,33 @@
+description: 'crowdsec.machine live: noop absent machine.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  machine_name: reemote-live-m4-absent
+  present: false
+setup:
+- shell: sh -c 'cscli machines delete reemote-live-m4-absent >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-machine-m4 /tmp/reemote-crowdsec-machine-password-6a446f3f6659e1cc'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli machines delete reemote-live-m4-absent >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-machine-m4 /tmp/reemote-crowdsec-machine-password-6a446f3f6659e1cc'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: false
+  reason: machine reemote-live-m4-absent already absent
+idempotence: true
+notes: Absent machine with present=False needs no password and sends zero commands.
+expect_no_commands: true

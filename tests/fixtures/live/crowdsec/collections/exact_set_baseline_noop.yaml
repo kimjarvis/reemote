@@ -1,0 +1,28 @@
+description: 'crowdsec.collections live: exact set baseline noop.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  names:
+  - crowdsecurity/base-http-scenarios
+  - crowdsecurity/caddy
+  - crowdsecurity/http-cve
+  - crowdsecurity/linux
+  - crowdsecurity/nginx
+  - crowdsecurity/sshd
+  - crowdsecurity/whitelist-good-actors
+setup: []
+teardown:
+- shell: sh -c true
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: false
+  reason: collection set already matches desired state
+idempotence: true
+notes: Desired names equal exact Ubuntu baseline set -> no hub update or changes.
+expect_no_commands: true
+requires_egress: true

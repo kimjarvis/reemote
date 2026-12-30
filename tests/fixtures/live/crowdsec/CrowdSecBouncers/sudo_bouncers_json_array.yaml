@@ -1,0 +1,15 @@
+description: 'CrowdSecBouncers live: sudo bouncers json array.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecBouncers/bare_array_accepted.yaml
+expect:
+  shell:
+  - cmd: sudo -n cscli bouncers list -o json
+    stdout_contains: '['
+notes: Read-only bouncer list under sudo; parser maps bare/empty JSON array to dict keyed by name.
+arg:
+- true
+sudo: true

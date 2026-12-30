@@ -1,0 +1,15 @@
+description: 'CrowdSecDecisions live: sudo decisions json array.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecDecisions/alert_decisions_wrong_shape_skipped.yaml
+expect:
+  shell:
+  - cmd: sudo -n cscli decisions list -o json
+    stdout_contains: '['
+notes: Read-only decisions list requires root to read /etc/crowdsec/config.yaml.
+arg:
+- true
+sudo: true

@@ -121,6 +121,34 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "crowdsec.CrowdSecAcquisConfigFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "crowdsec.CrowdSecBouncers": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "crowdsec.CrowdSecCollections": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "crowdsec.CrowdSecDecisions": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "crowdsec.CrowdSecHubStatus": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "crowdsec.CrowdSecMachines": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "crowdsec.CrowdSecVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "dnf.DnfAvailableGroups": {
       "status": "enabled",
       "tier": "isolated"
@@ -891,6 +919,34 @@
       "tier": "system-wide"
     },
     "crontab.crontab": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "crowdsec.acquis_config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "crowdsec.bouncer": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "crowdsec.collection": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "crowdsec.collections": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "crowdsec.decision": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "crowdsec.hub_upgrade": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "crowdsec.machine": {
       "status": "enabled",
       "tier": "system-wide"
     },

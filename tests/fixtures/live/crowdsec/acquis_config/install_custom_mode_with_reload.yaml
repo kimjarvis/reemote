@@ -1,0 +1,35 @@
+description: 'crowdsec.acquis_config live: install custom mode with reload.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  content: "io:files:\n  - /var/log/nginx/access.log\nlabels:\n  type: nginx\n"
+  path: /tmp/crowdsec-live-acquis-op-reload/acquis.yaml
+  mode: '0640'
+  reload: true
+setup:
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-acquis-op-reload /tmp/reemote-crowdsec-acquis-config-20530b8f3b544e82'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-acquis-op-reload /tmp/reemote-crowdsec-acquis-config-20530b8f3b544e82'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: install acquisition config at /tmp/crowdsec-live-acquis-op-reload/acquis.yaml
+  facts:
+  - fact: crowdsec.CrowdSecAcquisConfigFile
+    arg:
+    - /tmp/crowdsec-live-acquis-op-reload/acquis.yaml
+    - true
+    equals: "files:\n  - /var/log/nginx/access.log\nlabels:\n  type: nginx\n"
+  shell:
+  - cmd: test "$(sudo -n stat -c '%a' /tmp/crowdsec-live-acquis-op-reload/acquis.yaml)" = 640
+    exit_status: 0
+idempotence: true
+notes: Installs labels-bearing acquisition YAML to custom literal path with mode 0640 and systemctl reload crowdsec.

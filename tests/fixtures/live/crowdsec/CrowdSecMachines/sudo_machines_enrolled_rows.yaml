@@ -1,0 +1,15 @@
+description: 'CrowdSecMachines live: sudo machines enrolled rows.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecMachines/bare_array_accepted.yaml
+expect:
+  shell:
+  - cmd: sudo -n cscli machines list -o json
+    stdout_contains: machineId
+notes: Each target host has its own enrolled machine row with a machineId field.
+arg:
+- true
+sudo: true

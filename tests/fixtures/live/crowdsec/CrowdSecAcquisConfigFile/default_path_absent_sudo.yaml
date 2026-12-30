@@ -1,0 +1,25 @@
+description: 'CrowdSecAcquisConfigFile live: default path absent sudo.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecAcquisConfigFile/absent_file_exit_one_without_marker_returns_null.yaml
+expect:
+  fact: null
+  allow_none: true
+notes: Default acquis.yaml path is absent on CrowdSec 1.8 hosts (acquis.d layout); expects null with allow_none.
+arg:
+- /etc/crowdsec/acquis.yaml
+- true
+sudo: true
+setup:
+- shell: sh -c 'rm -f -- /etc/crowdsec/acquis.yaml'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -f -- /etc/crowdsec/acquis.yaml'
+  sudo: true
+  check: true
+  timeout: 120

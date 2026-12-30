@@ -1,0 +1,32 @@
+description: 'crowdsec.decision live: add range cidr.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  range: 198.51.100.0/24
+  duration: 2h
+  reason: reemote live range
+setup:
+- shell: sh -c 'cscli decisions delete --range 198.51.100.0/24 --type ban >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli decisions delete --range 198.51.100.0/24 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: add decision for range:198.51.100.0/24
+  facts:
+  - fact: crowdsec.CrowdSecDecisions
+    arg:
+    - true
+    contains:
+    - value: 198.51.100.0/24
+      type: ban
+idempotence: true
+notes: Covers CIDR range target (--range) branch.

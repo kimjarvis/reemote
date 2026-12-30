@@ -72,6 +72,11 @@ class _CrowdSecFact:
     COMMAND: str
 
     @classmethod
+    def command(cls) -> str:
+        """Return the unelevated base command string for fixture metadata."""
+        return cls.COMMAND
+
+    @classmethod
     def parse(cls, output: Iterable[str]) -> Any:
         raise NotImplementedError
 
@@ -121,9 +126,6 @@ class CrowdSecVersion(_CrowdSecFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_inventory.py``.
     """
 
     # Unlike the proposal, upstream ``cscli version`` prints ``version: <v>``
@@ -177,9 +179,6 @@ class CrowdSecDecisions(_CrowdSecFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_inventory.py``.
     """
 
     # Upstream JSON is an array of alerts, not a flat decision array. Each alert's
@@ -221,9 +220,6 @@ class CrowdSecCollections(_CrowdSecFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_inventory.py``.
     """
 
     SEAM = "crowdsec_collections"
@@ -254,9 +250,6 @@ class CrowdSecBouncers(_CrowdSecFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_inventory.py``.
     """
 
     SEAM = "crowdsec_bouncers"
@@ -287,9 +280,6 @@ class CrowdSecMachines(_CrowdSecFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_inventory.py``.
     """
 
     SEAM = "crowdsec_machines"
@@ -320,9 +310,6 @@ class CrowdSecHubStatus(_CrowdSecFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_inventory.py``.
     """
 
     SEAM = "crowdsec_hub_status"
@@ -356,9 +343,6 @@ class CrowdSecAcquisConfigFile(_CrowdSecFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_acquis_config.py``.
     """
 
     SEAM = "crowdsec_acquis_config_files"
@@ -615,8 +599,6 @@ async def decision(
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_decisions.py``.
     """
 
     # The proposal's flat decision parser is corrected to upstream's nested alert
@@ -671,8 +653,6 @@ async def bouncer(
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_bouncer.py``.
     """
 
     # ``name`` is deliberately spelled ``bouncer_name`` because op() reserves
@@ -729,8 +709,6 @@ async def machine(
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_machine.py``.
     """
 
     # The proposal's --password <secret> would put the secret in plan text and logs.
@@ -778,9 +756,6 @@ async def collections(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_collections.py``.
     """
 
     # An exact-set reconciliation extends the proposal's plural collections API.
@@ -832,9 +807,6 @@ async def collection(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_collections.py``.
     """
 
     # Singular companion to collections(); unlike exact-set reconciliation this
@@ -868,8 +840,6 @@ async def hub_upgrade(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_hub_upgrade.py``.
     """
 
     # The Hub index must be refreshed before upgrades can discover newly published
@@ -918,9 +888,6 @@ async def acquis_config(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/crowdsec/crowdsec_acquis_config.py``.
     """
 
     # files.template was removed from reemote: callers pre-render any Jinja/YAML

@@ -1,0 +1,33 @@
+description: 'crowdsec.decision live: add captcha type.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  ip: 192.0.2.12
+  duration: 1h
+  reason: reemote captcha
+  decision_type: captcha
+setup:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.12 --type captcha >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.12 --type captcha >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: add decision for ip:192.0.2.12
+  facts:
+  - fact: crowdsec.CrowdSecDecisions
+    arg:
+    - true
+    contains:
+    - value: 192.0.2.12
+      type: captcha
+idempotence: true
+notes: Covers non-default decision_type captcha add and captcha-scoped delete in teardown.

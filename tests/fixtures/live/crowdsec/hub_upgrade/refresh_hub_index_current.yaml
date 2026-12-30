@@ -1,0 +1,22 @@
+description: 'crowdsec.hub_upgrade live: refresh hub index current.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs: {}
+setup: []
+teardown:
+- shell: sh -c true
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  shell:
+  - cmd: sudo -n cscli hub list -o json >/dev/null
+    exit_status: 0
+idempotence: false
+notes: hub_upgrade always runs cscli hub update and sets changed=True even when all items are current, so pass 2
+  is not a no-op.
+requires_egress: true

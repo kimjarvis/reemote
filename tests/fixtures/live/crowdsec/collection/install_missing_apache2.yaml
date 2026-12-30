@@ -1,0 +1,34 @@
+description: 'crowdsec.collection live: install missing apache2.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  collection_name: crowdsecurity/apache2
+setup:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: install collection crowdsecurity/apache2
+  facts:
+  - fact: crowdsec.CrowdSecCollections
+    arg:
+    - true
+    contains:
+      crowdsecurity/apache2: {}
+  shell:
+  - cmd: sudo -n cscli collections list -o json | grep -q crowdsecurity/apache2
+    exit_status: 0
+idempotence: true
+notes: Installs crowdsecurity/apache2 (absent from Ubuntu baseline) after cscli hub update; teardown removes it
+  leaving baseline untouched.
+requires_egress: true

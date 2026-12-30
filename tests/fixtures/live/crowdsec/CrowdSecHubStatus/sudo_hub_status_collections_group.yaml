@@ -1,0 +1,15 @@
+description: 'CrowdSecHubStatus live: sudo hub status collections group.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecHubStatus/elevated_doas_hub_status_shell.yaml
+expect:
+  contains:
+    collections:
+    - name: crowdsecurity/base-http-scenarios
+notes: Hub status groups rows by item type; collections group contains base-http-scenarios on both hosts.
+arg:
+- true
+sudo: true

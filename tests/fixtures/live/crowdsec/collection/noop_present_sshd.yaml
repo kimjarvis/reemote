@@ -1,0 +1,21 @@
+description: 'crowdsec.collection live: noop present sshd.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  collection_name: crowdsecurity/sshd
+setup: []
+teardown:
+- shell: sh -c true
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: false
+  reason: collection crowdsecurity/sshd already present
+idempotence: true
+notes: Baseline collection already installed -> zero-command no-op (no hub update).
+expect_no_commands: true
+requires_egress: true

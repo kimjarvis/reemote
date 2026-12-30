@@ -1,0 +1,26 @@
+description: 'CrowdSecAcquisConfigFile live: custom path unprivileged read.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecAcquisConfigFile/default_path_body_preserves_trailing_newline.yaml
+expect:
+  fact: "files:\n  - /var/log/auth.log\nlabels:\n  type: syslog\n"
+  shell:
+  - cmd: cat -- /tmp/crowdsec-live-acquis-fact-unpriv/custom.yaml >/dev/null
+    exit_status: 0
+notes: Setup writes literal-path file; teardown removes directory. Exact fact string preserves trailing newline.
+arg:
+- /tmp/crowdsec-live-acquis-fact-unpriv/custom.yaml
+setup:
+- shell: "sh -c 'mkdir -p /tmp/crowdsec-live-acquis-fact-unpriv && printf %s '\"'\"'files:\n  - /var/log/auth.log\n\
+    labels:\n  type: syslog\n'\"'\"' > /tmp/crowdsec-live-acquis-fact-unpriv/custom.yaml'"
+  sudo: false
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-acquis-fact-unpriv'
+  sudo: false
+  check: true
+  timeout: 120

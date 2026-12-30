@@ -1,0 +1,39 @@
+description: 'crowdsec.collections live: install missing delta only.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  names:
+  - crowdsecurity/apache2
+  - crowdsecurity/base-http-scenarios
+  - crowdsecurity/caddy
+  - crowdsecurity/http-cve
+  - crowdsecurity/linux
+  - crowdsecurity/nginx
+  - crowdsecurity/sshd
+  - crowdsecurity/whitelist-good-actors
+setup:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: install crowdsecurity/apache2
+  facts:
+  - fact: crowdsec.CrowdSecCollections
+    arg:
+    - true
+    contains:
+      crowdsecurity/apache2: {}
+      crowdsecurity/sshd: {}
+idempotence: true
+notes: Desired = baseline + apache2 -> only installs apache2, never removes baseline items; teardown removes apache2.
+requires_egress: true

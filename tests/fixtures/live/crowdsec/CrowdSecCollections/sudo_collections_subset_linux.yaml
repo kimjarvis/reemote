@@ -1,0 +1,15 @@
+description: 'CrowdSecCollections live: sudo collections subset linux.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecCollections/bare_array_accepted.yaml
+expect:
+  contains:
+    crowdsecurity/linux:
+      name: crowdsecurity/linux
+notes: Second common baseline collection proves multiple keyed rows.
+arg:
+- true
+sudo: true

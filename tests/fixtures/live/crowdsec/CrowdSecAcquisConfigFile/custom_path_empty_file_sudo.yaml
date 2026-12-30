@@ -1,0 +1,27 @@
+description: 'CrowdSecAcquisConfigFile live: custom path empty file sudo.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecAcquisConfigFile/bare_marker_without_newline_means_empty_file.yaml
+expect:
+  fact: ''
+  shell:
+  - cmd: sudo -n cat -- /tmp/crowdsec-live-acquis-fact-empty/empty.yaml >/dev/null
+    exit_status: 0
+notes: Setup writes literal-path file; teardown removes directory. Exact fact string preserves trailing newline.
+arg:
+- /tmp/crowdsec-live-acquis-fact-empty/empty.yaml
+- true
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p /tmp/crowdsec-live-acquis-fact-empty && printf %s '"'"''"'"' > /tmp/crowdsec-live-acquis-fact-empty/empty.yaml'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-acquis-fact-empty'
+  sudo: true
+  check: true
+  timeout: 120

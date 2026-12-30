@@ -1,0 +1,25 @@
+description: 'CrowdSecAcquisConfigFile live: absent non-default path returns null.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecAcquisConfigFile/absent_file_exit_one_without_marker_returns_null.yaml
+arg:
+- /tmp/crowdsec-live-absent/custom-acquis.yaml
+- true
+setup:
+- shell: sh -c 'rm -f -- /tmp/crowdsec-live-absent/custom-acquis.yaml'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-absent'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  fact: null
+  allow_none: true
+notes: Non-default absent path yields None (allow_none) while sibling custom-path cases cover present files.

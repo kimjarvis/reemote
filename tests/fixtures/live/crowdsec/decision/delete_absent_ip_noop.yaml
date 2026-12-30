@@ -1,0 +1,25 @@
+description: 'crowdsec.decision live: delete absent ip noop.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  ip: 192.0.2.99
+  present: false
+setup:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.99 --type ban >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.99 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: false
+  reason: decision for ip:192.0.2.99 already absent
+idempotence: true
+notes: Absent decision with present=False is a zero-command no-op.
+expect_no_commands: true

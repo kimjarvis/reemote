@@ -3,7 +3,6 @@
 
 """Provision or deprovision CrowdSec on supported Linux families.
 
-This is the wave form of ``examples/modules/crowdsec/provision_crowdsec.py``.
 The wave reads its per-host ``present`` flag and ``lapi_listen`` address from
 the resolved :class:`CrowdSecProvisionVars` role variables, yields the
 family's repository and package requests, then converges the wave-owned LAPI

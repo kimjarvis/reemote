@@ -1,0 +1,15 @@
+description: 'CrowdSecVersion live: sudo version text.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 60
+seeded_from: tests/fixtures/modules/crowdsec/CrowdSecVersion/capitalized_version_label.yaml
+expect:
+  shell:
+  - cmd: sudo -n cscli version
+    stdout_contains: 'version:'
+notes: sudo flag passed positionally in arg so the harvested candidate replays elevated.
+arg:
+- true
+sudo: true

@@ -1,0 +1,31 @@
+description: 'crowdsec.decision live: add ip default duration.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  ip: 192.0.2.10
+setup:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.10 --type ban >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli decisions delete --ip 192.0.2.10 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: add decision for ip:192.0.2.10
+  facts:
+  - fact: crowdsec.CrowdSecDecisions
+    arg:
+    - true
+    contains:
+    - value: 192.0.2.10
+      scope: Ip
+      type: ban
+idempotence: true
+notes: Adds TEST-NET IP ban with default 4h duration and no --reason; pass 2 sees decision via sudo fact and no-ops.

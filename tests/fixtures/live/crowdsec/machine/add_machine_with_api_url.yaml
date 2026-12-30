@@ -1,0 +1,48 @@
+description: 'crowdsec.machine live: add machine with api url.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  machine_name: reemote-live-m1
+  password: ReemoteLivePass123!
+  credentials_path: /tmp/crowdsec-live-machine-m1/creds.yaml
+  api_url: http://127.0.0.1:8080
+setup:
+- shell: sh -c 'cscli machines delete reemote-live-m1 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-machine-m1 /tmp/reemote-crowdsec-machine-password-267bc8ffacc0a25f'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'mkdir -p /tmp/crowdsec-live-machine-m1'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli machines delete reemote-live-m1 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-machine-m1 /tmp/reemote-crowdsec-machine-password-267bc8ffacc0a25f'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: register machine reemote-live-m1
+  facts:
+  - fact: crowdsec.CrowdSecMachines
+    arg:
+    - true
+    contains:
+      reemote-live-m1:
+        machineId: reemote-live-m1
+  shell:
+  - cmd: sudo -n test -s /tmp/crowdsec-live-machine-m1/creds.yaml
+    exit_status: 0
+idempotence: true
+notes: Literal credentials_path keeps spool sha1 stable for offline replay; covers api_url (--url) branch.

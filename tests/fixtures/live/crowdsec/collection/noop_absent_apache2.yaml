@@ -1,0 +1,26 @@
+description: 'crowdsec.collection live: noop absent apache2.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  collection_name: crowdsecurity/apache2
+  present: false
+setup:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli collections remove crowdsecurity/apache2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: false
+  reason: collection crowdsecurity/apache2 already absent
+idempotence: true
+notes: Already-absent collection with present=False -> zero-command no-op.
+expect_no_commands: true
+requires_egress: true

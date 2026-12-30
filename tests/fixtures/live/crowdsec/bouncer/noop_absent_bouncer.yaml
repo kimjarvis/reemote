@@ -1,0 +1,33 @@
+description: 'crowdsec.bouncer live: noop absent bouncer.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  bouncer_name: reemote-live-b4-absent
+  present: false
+setup:
+- shell: sh -c 'cscli bouncers delete reemote-live-b4-absent >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/reemote-crowdsec-bouncer-key-8387fc54a750f3da'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli bouncers delete reemote-live-b4-absent >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/reemote-crowdsec-bouncer-key-8387fc54a750f3da'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: false
+  reason: bouncer reemote-live-b4-absent already absent
+idempotence: true
+notes: Absent bouncer with present=False is a zero-command no-op.
+expect_no_commands: true

@@ -1,0 +1,39 @@
+description: 'crowdsec.bouncer live: add bouncer with key.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  bouncer_name: reemote-live-b1
+  api_key: reemote-live-key-0123456789abcdef0123456789abcdef
+setup:
+- shell: sh -c 'cscli bouncers delete reemote-live-b1 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/reemote-crowdsec-bouncer-key-ba4297b43dbe45ee'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli bouncers delete reemote-live-b1 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/reemote-crowdsec-bouncer-key-ba4297b43dbe45ee'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: add bouncer reemote-live-b1
+  facts:
+  - fact: crowdsec.CrowdSecBouncers
+    arg:
+    - true
+    contains:
+      reemote-live-b1:
+        name: reemote-live-b1
+idempotence: true
+notes: Registers bouncer with explicit api_key via private spool; spool cleaned by command and teardown.

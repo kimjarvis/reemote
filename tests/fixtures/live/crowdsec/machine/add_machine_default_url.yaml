@@ -1,0 +1,44 @@
+description: 'crowdsec.machine live: add machine default url.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+kwargs:
+  machine_name: reemote-live-m2
+  password: ReemoteLivePass456!
+  credentials_path: /tmp/crowdsec-live-machine-m2/creds.yaml
+setup:
+- shell: sh -c 'cscli machines delete reemote-live-m2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-machine-m2 /tmp/reemote-crowdsec-machine-password-d4d095ead88f8192'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'mkdir -p /tmp/crowdsec-live-machine-m2'
+  sudo: true
+  check: true
+  timeout: 120
+teardown:
+- shell: sh -c 'cscli machines delete reemote-live-m2 >/dev/null 2>&1 || true'
+  sudo: true
+  check: true
+  timeout: 120
+- shell: sh -c 'rm -rf /tmp/crowdsec-live-machine-m2 /tmp/reemote-crowdsec-machine-password-d4d095ead88f8192'
+  sudo: true
+  check: true
+  timeout: 120
+expect:
+  changed: true
+  reason: register machine reemote-live-m2
+  facts:
+  - fact: crowdsec.CrowdSecMachines
+    arg:
+    - true
+    contains:
+      reemote-live-m2:
+        machineId: reemote-live-m2
+idempotence: true
+notes: Covers machine registration without api_url (default LAPI URL from config).
