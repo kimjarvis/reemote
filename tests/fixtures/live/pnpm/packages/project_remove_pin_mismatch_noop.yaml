@@ -1,0 +1,33 @@
+# Live pnpm scenario: pnpm.packages (project_remove_pin_mismatch_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.packages pkg-rm-mismatch.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/packages/noop_remove_other_version.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/pkg-rm-mismatch/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/pkg-rm-mismatch/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/pkg-rm-mismatch/store'' ''cacheDir: ${RUN_DIR}/pkg-rm-mismatch/cache'' > ''${RUN_DIR}/pkg-rm-mismatch/proj/pnpm-workspace.yaml'''
+  timeout: 30
+- shell: cd '${RUN_DIR}/pkg-rm-mismatch/proj' && pnpm install --ignore-scripts
+  timeout: 240
+kwargs:
+  packages:
+  - is-number=7.0.0
+  present: false
+  directory: ${RUN_DIR}/pkg-rm-mismatch/proj
+expect:
+  changed: false
+  reason: packages already in requested state
+  facts:
+  - fact: pnpm.PnpmPackages
+    arg:
+      directory: ${RUN_DIR}/pkg-rm-mismatch/proj
+    equals:
+    - name: is-number
+      version: 6.0.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkg-rm-mismatch'
+  timeout: 60
+expect_no_commands: true

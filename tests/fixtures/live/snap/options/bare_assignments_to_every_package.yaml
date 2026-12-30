@@ -1,0 +1,40 @@
+description: snap.options applies a bare key=value assignment to every requested package.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/bare_assignments_to_every_package.yaml
+sudo: true
+timeout: 120
+setup:
+- shell: snap unset lxd refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset system refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+kwargs:
+  packages:
+  - lxd
+  - system
+  options:
+  - refresh.retain=2
+expect:
+  changed: true
+  reason: 1 option(s) to set for lxd; 1 option(s) to set for system
+  facts:
+  - fact: snap.SnapOptions
+    arg: lxd
+    contains:
+      refresh.retain: '2'
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      refresh.retain: '2'
+teardown:
+- shell: snap unset lxd refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset system refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes refresh.retain=2 for the offline seed's core.https_proxy and the lxd/system namespaces for lxd/microk8s.

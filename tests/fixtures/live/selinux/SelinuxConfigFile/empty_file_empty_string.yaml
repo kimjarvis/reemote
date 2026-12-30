@@ -1,0 +1,12 @@
+description: selinux.SelinuxConfigFile returns the empty string for an existing empty file.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SelinuxConfigFile/empty_existing.yaml
+setup:
+- shell: ': > ''${RUN_DIR}/empty-selinux-config'''
+arg: ${RUN_DIR}/empty-selinux-config
+expect:
+  fact: ''
+teardown:
+- shell: rm -f '${RUN_DIR}/empty-selinux-config'

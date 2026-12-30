@@ -1,0 +1,46 @@
+description: remove rule matched by comment (sudo)
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/rule/absent_rule_appends_transactionally.yaml
+sudo: true
+kwargs:
+  chain: c1
+  table: rmt_nft_r_del
+  rule: tcp dport 65060 accept
+  comment: rmt-nft-del
+  present: false
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_r_del 2>/dev/null || true
+
+    nft add table inet rmt_nft_r_del
+
+    nft add chain inet rmt_nft_r_del c1
+
+    nft ''"''"''add rule inet rmt_nft_r_del c1 tcp dport 65060 accept comment "rmt-nft-del"''"''"''
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_r_del
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: 1 matching rule(s) present, will remove
+  facts:
+  - fact: nftables.NftablesRules
+    arg:
+      family: inet
+      table: rmt_nft_r_del
+      chain: c1
+    equals: []
+  shell:
+  - cmd: nft list chain inet rmt_nft_r_del c1
+    exit_status: 0
+    stdout_contains: chain c1
+    sudo: true

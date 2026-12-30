@@ -1,0 +1,16 @@
+description: Live server.locale coverage for a locale already enabled on Alpine.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/locale/noop_enabled.yaml
+doas: true
+kwargs:
+  locale: fr_FR
+expect:
+  changed: false
+  reason: locale fr_FR already enabled
+  shell:
+  - cmd: sh -c 'grep -q "^fr_FR UTF-8$" /etc/locale.gen'
+idempotence: true
+expect_no_commands: true
+timeout: 30

@@ -1,0 +1,25 @@
+description: podman.volume forwards driver, labels and options when creating a volume.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/volume/options_create.yaml
+kwargs:
+  volume: rmtpod-vol-opts
+  driver: local
+  labels:
+  - rmtpod.label=volume
+  options:
+  - o=uid=65534
+expect:
+  changed: true
+  shell:
+  - cmd: podman volume exists rmtpod-vol-opts
+    exit_status: 0
+  - cmd: podman volume inspect --format '{{index .Options "o"}}' rmtpod-vol-opts
+    stdout_contains: uid=65534
+teardown:
+- shell: podman volume rm rmtpod-vol-opts >/dev/null 2>&1 || true
+  sudo: true

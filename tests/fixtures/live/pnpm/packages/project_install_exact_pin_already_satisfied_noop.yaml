@@ -1,0 +1,32 @@
+# Live pnpm scenario: pnpm.packages (project_install_exact_pin_already_satisfied_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.packages pkg-noop-pin.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/packages/pinned_exact_version_noop.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/pkg-noop-pin/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/pkg-noop-pin/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/pkg-noop-pin/store'' ''cacheDir: ${RUN_DIR}/pkg-noop-pin/cache'' > ''${RUN_DIR}/pkg-noop-pin/proj/pnpm-workspace.yaml'''
+  timeout: 30
+- shell: cd '${RUN_DIR}/pkg-noop-pin/proj' && pnpm install --ignore-scripts
+  timeout: 240
+kwargs:
+  packages:
+  - is-number=6.0.0
+  directory: ${RUN_DIR}/pkg-noop-pin/proj
+expect:
+  changed: false
+  reason: packages already in requested state
+  facts:
+  - fact: pnpm.PnpmPackages
+    arg:
+      directory: ${RUN_DIR}/pkg-noop-pin/proj
+    equals:
+    - name: is-number
+      version: 6.0.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkg-noop-pin'
+  timeout: 60
+expect_no_commands: true

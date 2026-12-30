@@ -1,0 +1,28 @@
+description: pip.venv passes --system-site-packages and --copies for a new virtualenv.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/venv/create_with_options.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 180
+kwargs:
+  path: ${RUN_DIR}/vn-options/venv
+  python: python3
+  site_packages: true
+  always_copy: true
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vn-options'
+  timeout: 240
+expect:
+  changed: true
+  shell:
+  - cmd: test -f '${RUN_DIR}/vn-options/venv/pyvenv.cfg'
+  - cmd: grep -q 'include-system-site-packages = true' '${RUN_DIR}/vn-options/venv/pyvenv.cfg'
+  - cmd: test ! -L '${RUN_DIR}/vn-options/venv/bin/python'
+  - cmd: test -x '${RUN_DIR}/vn-options/venv/bin/python'
+  - cmd: test -f '${RUN_DIR}/vn-options/venv/bin/activate'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vn-options'
+  timeout: 60

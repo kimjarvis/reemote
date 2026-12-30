@@ -24,6 +24,7 @@ operations. It targets `apt`/`apt-get` only; compose [`dnf`](dnf.md) or
         - AptPackages
         - AptPolicy
         - AptPolicyVersion
+        - AptSimulationDict
         - AptSource
         - AptSources
         - AptSourcesFile
@@ -31,6 +32,7 @@ operations. It targets `apt`/`apt-get` only; compose [`dnf`](dnf.md) or
         - AptUpgradable
         - DebPackage
         - DebPackageInfo
+        - SimulateOperationWillChange
         - auto_remove
         - autoclean
         - build_dep

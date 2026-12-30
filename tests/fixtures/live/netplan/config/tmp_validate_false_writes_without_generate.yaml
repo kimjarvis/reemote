@@ -1,0 +1,26 @@
+description: validate=False writes verbatim content (no trailing newline) and omits netplan generate.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/config/absent_file_installs_and_validates_by_default.yaml
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'rm -rf /tmp/reemote-netplan-lv-vfalse'
+  sudo: true
+  check: true
+kwargs:
+  path: /tmp/reemote-netplan-lv-vfalse/60-test.yaml
+  content: "network:\n  version: 2"
+  validate: false
+expect:
+  changed: true
+  reason: netplan config /tmp/reemote-netplan-lv-vfalse/60-test.yaml is absent, will install
+  shell:
+  - cmd: 'grep -q ''version: 2'' /tmp/reemote-netplan-lv-vfalse/60-test.yaml'
+    sudo: true
+teardown:
+- shell: sh -c 'rm -rf /tmp/reemote-netplan-lv-vfalse'
+  sudo: true
+  check: false

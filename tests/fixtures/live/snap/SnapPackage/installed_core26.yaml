@@ -1,0 +1,17 @@
+description: snap.SnapPackage reports the identity and latest/stable channel of the installed core26 base snap.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: true
+arg: core26
+expect:
+  contains:
+    name: core26
+    publisher: Canonical**
+    snap_id: cUqM61hRuZAJYmIS898Ux66VY61gBbZf
+    channel: latest/stable
+  shell:
+  - cmd: snap info core26 2>/dev/null | grep -qE '^installed:[[:space:]]+[0-9]'
+    exit_status: 0
+notes: 'Authored live: core26 is part of the baseline snap fleet on both hosts.'

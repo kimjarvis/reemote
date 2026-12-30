@@ -1,0 +1,38 @@
+description: systemd.dropin is a no-op when the drop-in already matches the desired content.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-dropin-noop.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-dropin-noop.service' /etc/systemd/system/reemote-live-dropin-noop.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: printf '%s\n' '[Service]' Environment=REEMOTE_LIVE=0 > '${RUN_DIR}/override.conf'
+- shell: install -D -m 0644 '${RUN_DIR}/override.conf' /etc/systemd/system/reemote-live-dropin-noop.service.d/override.conf
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+kwargs:
+  unit: reemote-live-dropin-noop.service
+  filename: override
+  content: '[Service]
+
+    Environment=REEMOTE_LIVE=0
+
+    '
+expect:
+  changed: false
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- /etc/systemd/system/reemote-live-dropin-noop.service.d
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-dropin-noop.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

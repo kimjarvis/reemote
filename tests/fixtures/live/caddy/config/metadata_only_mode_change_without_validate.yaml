@@ -1,0 +1,36 @@
+# Live caddy scenario: caddy.config (metadata_only_mode_change_without_validate)
+# Safety tier: system-wide.
+description: caddy.config updates mode on identical content and can skip validation.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-cfg-meta'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/config/metadata_only_change_without_validate.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /tmp/reemote-caddy-live/caddy-cfg-meta && echo '"'"'OjE4MDgxIHsKCXJlc3BvbmQgIm9rLWEiCn0K'"'"'
+    | base64 -d > /tmp/reemote-caddy-live/caddy-cfg-meta/Caddyfile && chmod 0644 /tmp/reemote-caddy-live/caddy-cfg-meta/Caddyfile
+    && chown root:caddy /tmp/reemote-caddy-live/caddy-cfg-meta/Caddyfile'
+  sudo: true
+kwargs:
+  path: /tmp/reemote-caddy-live/caddy-cfg-meta/Caddyfile
+  content: ":18081 {\n\trespond \"ok-a\"\n}\n"
+  mode: '0640'
+  validate: false
+expect:
+  changed: true
+  shell:
+  - cmd: test "$(stat -c '%a' '/tmp/reemote-caddy-live/caddy-cfg-meta/Caddyfile')" = '640'
+  facts:
+  - fact: caddy.CaddyConfig
+    arg:
+    - /tmp/reemote-caddy-live/caddy-cfg-meta/Caddyfile
+    equals: ":18081 {\n\trespond \"ok-a\"\n}\n"

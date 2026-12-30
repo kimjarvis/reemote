@@ -1,0 +1,20 @@
+description: podman.image pulls an absent tagged image and converges on the next pass.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/image/tagged_absent_pulls.yaml
+kwargs:
+  image: mirror.gcr.io/library/busybox:1.36
+expect:
+  changed: true
+  shell:
+  - cmd: podman image exists mirror.gcr.io/library/busybox:1.36
+    exit_status: 0
+teardown:
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  sudo: true

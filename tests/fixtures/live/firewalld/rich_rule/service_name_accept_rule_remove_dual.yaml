@@ -1,0 +1,46 @@
+description: rich_rule(present=False) removes a source+service accept rule from both
+  scopes.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+kwargs:
+  zone: rmtfwz1
+  rule: rule family="ipv4" source address="192.0.2.0/24" service name="ssh" accept
+  present: false
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --add-rich-rule='rule family="ipv4"
+    source address="192.0.2.0/24" service name="ssh" accept'
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --add-rich-rule='rule family="ipv4" source address="192.0.2.0/24"
+    service name="ssh" accept'
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-rich-rule='rule family="ipv4" source
+      address="192.0.2.0/24" service name="ssh" accept'
+    exit_status: 1
+    sudo: true
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-rich-rule='rule family="ipv4"
+      source address="192.0.2.0/24" service name="ssh" accept'
+    exit_status: 1
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false
+notes: Covers present=False removal of the source+service rich_rule form from firewalld_rich_rule.restore_deploy.

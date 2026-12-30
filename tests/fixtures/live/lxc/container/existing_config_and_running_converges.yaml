@@ -1,0 +1,55 @@
+tier: system-wide
+sudo: true
+kwargs:
+  container_name: c-${CASE_SLUG}
+  template: download
+  template_args:
+  - -d
+  - debian
+  - -r
+  - bookworm
+  - -a
+  - amd64
+  config:
+  - lxc.environment=REEMOTE_DEMO=A
+  running: true
+setup:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null 2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+- shell: lxc-create -n c-${CASE_SLUG} -t download -- -d debian -r bookworm -a amd64
+  sudo: true
+  timeout: 120
+teardown:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null 2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+expect:
+  changed: true
+  facts:
+  - fact: lxc.LxcConfig
+    arg:
+    - c-${CASE_SLUG}
+    - true
+    contains:
+      lxc.environment: REEMOTE_DEMO=A
+  - fact: lxc.LxcContainerInfo
+    arg:
+    - c-${CASE_SLUG}
+    - true
+    contains:
+      state: RUNNING
+  shell:
+  - cmd: grep -q 'lxc.rootfs.path' /var/lib/lxc/c-${CASE_SLUG}/config
+    exit_status: 0
+  - cmd: lxc-info -n c-${CASE_SLUG}
+    exit_status: 0
+    stdout_contains: RUNNING
+notes: 'Stage 3 gap from lxc_container.py: combined config reconcile + running=True with explicit template_args on an existing container (create+config on a missing container is covered by create_config_missing_container_preserves_rootfs.yaml).'
+families:
+- Ubuntu
+description: existing container config and running true converge together
+timeout: 180
+seeded_from: examples/modules/lxc/lxc_container.py

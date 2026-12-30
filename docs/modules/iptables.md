@@ -85,8 +85,8 @@ needed). Every mutating operation needs root: flag the request `sudo=True`.
 Deliberately absent, with the resolution recorded: a `bulk_rule(rules=[...])`
 operation — `op()` arguments must be hashable, so a list of rule dicts
 cannot be a request; the atomic bulk surface is `restore` over a host-side
-snapshot file, uploaded with `files.put` when it lives on the controller
-(see `examples/modules/iptables/iptables_restore.py`). Connection-tracking
+snapshot file, uploaded with `files.put` when it lives on the controller.
+Connection-tracking
 *table* visibility (`conntrack -L`) — a different subsystem with its own
 tooling, out of scope for the iptables surface. High-level `nat`/`log`
 wrapper operations — `rule` already covers DNAT/SNAT/MASQUERADE/REDIRECT
@@ -276,45 +276,5 @@ rather than silently recreating it. Membership is additive;
 destroys the set (a referenced set fails at apply — the kernel rejects
 it). Pair it with `rule`'s `match_set` to replace thousands of per-address
 rules with one set match.
-
-## Example
-
-The read-only fact-gathering scripts under
-[`examples/modules/iptables/`](../examples/modules/iptables.md) gather one
-fact each over `gather_fact` on the inventory file named by `--inventory`
-(e.g. `inventory.json`), on its Ubuntu and
-RedHat hosts (iptables drives netfilter, which the Alpine demo host's kernel
-ships none of — the `is_iptables_host` guard filters the host list
-before the fan-out): `iptables_iptables_chains.py`,
-`iptables_ip6tables_chains.py`, `iptables_iptables_rules.py`,
-`iptables_ip6tables_rules.py`, `iptables_iptables_rules_ordered.py`,
-`iptables_ip6tables_rules_ordered.py`, `iptables_iptables_tables.py`,
-`iptables_ip6tables_tables.py`, `iptables_iptables_version.py`,
-`iptables_ip6tables_version.py`, `iptables_iptables_modules.py`,
-`iptables_ip_sets.py`, `iptables_iptables_persistence.py`,
-`iptables_ip6tables_persistence.py` and
-`iptables_iptables_rules_password_sudo.py`.
-
-The operation scripts beside them demonstrate `iptables.chain`
-(`iptables_chain.py`, the LOG_DROP user chain twice), `iptables.policy`
-(`iptables_policy.py`, FORWARD DROP — compile-checked, not executed on
-the shared hosts), `iptables.rule` (`iptables_rule.py`, the typed
-`limit` matcher twice, and `iptables_rule_icmp.py`, the typed
-ICMP/ICMPv6 matchers — IPv4 ping plus the IPv6 SLAAC types, each twice),
-`iptables.flush`
-(`iptables_flush.py`, a create → seed → flush → no-op composition on a
-demo chain), `iptables.zero` (`iptables_zero.py`, the stateless contract),
-`iptables.save` (`iptables_save.py`, the idempotent default-path save),
-`iptables.restore` (`iptables_restore.py`, the `files.put` + restore bulk
-recipe) and `iptables.ipset` (`iptables_ipset.py`, the blacklist set and
-its entries twice). All are rendered on the
-[iptables examples page](../examples/modules/iptables.md), and every one of
-them — fact script or operation request — stays off the Alpine host. Each
-script takes `--inventory`, assumes iptables and ipset are already provisioned
-with `provision_iptables.py --inventory inventory.json --present True`, and
-undoes its own host changes in a cleanup pass (`iptables_zero.py` excepted —
-zeroed counters cannot be restored; `iptables_restore.py` snapshots the live
-ruleset first and reloads it); the operation scripts also take `--check` for
-a dry-plan-only run.
 
 --->

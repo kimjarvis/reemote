@@ -1,0 +1,15 @@
+description: podman.volume with present=False is a no-op when the volume is absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/volume/remove_absent_noop.yaml
+kwargs:
+  volume: rmtpod-vol-absent
+  present: false
+expect:
+  changed: false
+  reason: volume rmtpod-vol-absent already absent
+expect_no_commands: true

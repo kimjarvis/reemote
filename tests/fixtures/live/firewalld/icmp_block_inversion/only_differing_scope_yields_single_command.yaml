@@ -1,0 +1,41 @@
+description: icmp_block_inversion updates only the runtime scope when permanent already has icmp-block-inversion
+  enabled.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/icmp_block_inversion/only_differing_scope_yields_command.yaml
+kwargs:
+  zone: rmtfwz1
+  enabled: true
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --add-icmp-block-inversion
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-icmp-block-inversion
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-icmp-block-inversion
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

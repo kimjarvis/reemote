@@ -1,0 +1,30 @@
+# Live caddy scenario: caddy.config (no_op_matching_skips_reload)
+# Safety tier: system-wide.
+description: caddy.config with reload=True emits no reload command when content and metadata already match.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-cfg-noreload'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/config/no_op_matching_skips_reload_too.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /tmp/reemote-caddy-live/caddy-cfg-noreload && echo '"'"'OjE4MDgxIHsKCXJlc3BvbmQgIm9rLWEiCn0K'"'"'
+    | base64 -d > /tmp/reemote-caddy-live/caddy-cfg-noreload/Caddyfile && chmod 0644 /tmp/reemote-caddy-live/caddy-cfg-noreload/Caddyfile
+    && chown root:caddy /tmp/reemote-caddy-live/caddy-cfg-noreload/Caddyfile'
+  sudo: true
+kwargs:
+  path: /tmp/reemote-caddy-live/caddy-cfg-noreload/Caddyfile
+  content: ":18081 {\n\trespond \"ok-a\"\n}\n"
+  mode: '0644'
+  reload: true
+expect:
+  changed: false
+expect_no_commands: true

@@ -1,0 +1,69 @@
+description: compose up combines build, pull=missing, force_recreate and three overlay files
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/
+setup:
+- shell: mkdir -p ${RUN_DIR}/s3_combo_up
+  check: true
+  timeout: 30
+- shell: echo RlJPTSBidXN5Ym94OjEuMzYKRU5WIFMzQlVJTFQ9MQo= | base64 -d > ${RUN_DIR}/s3_combo_up/Dockerfile
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYnVpbGRlcjoKICAgIGJ1aWxkOgogICAgICBjb250ZXh0OiAuCiAgICBpbWFnZTogcm10LWRjdjItaW1nLXMzY29tYm86bGF0ZXN0CiAgICBjb21tYW5kOiBbJ3NsZWVwJywgJzM2MDAnXQogICAgc3RvcF9ncmFjZV9wZXJpb2Q6IDFzCg==
+    | base64 -d > ${RUN_DIR}/s3_combo_up/compose.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYnVpbGRlcjoKICAgIGVudmlyb25tZW50OgogICAgICBTM0JVSUxEOiAnMScK | base64 -d
+    > ${RUN_DIR}/s3_combo_up/compose.prod.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYnVpbGRlcjoKICAgIGxhYmVsczoKICAgICAgczNidWlsZDogJ3llcycK | base64 -d > ${RUN_DIR}/s3_combo_up/compose.build.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/s3_combo_up
+  files: &id001
+  - compose.yaml
+  - compose.prod.yaml
+  - compose.build.yaml
+  project_name: rmt-dcv2-s3-combo
+  pull: missing
+  build: true
+  force_recreate: true
+  remove_orphans: true
+idempotence: false
+notes: compose present=True is stateless (always runs up -d with changed=True).
+expect:
+  changed: true
+  shell:
+  - cmd: docker image inspect rmt-dcv2-img-s3combo:latest
+    exit_status: 0
+  facts:
+  - fact: docker_compose_v2.ComposeProjectServices
+    arg:
+      project_directory: ${RUN_DIR}/s3_combo_up
+      files: *id001
+      project_name: rmt-dcv2-s3-combo
+      sudo: true
+    contains:
+    - Service: builder
+      State: running
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/s3_combo_up --project-name rmt-dcv2-s3-combo -f
+    ${RUN_DIR}/s3_combo_up/compose.yaml -f ${RUN_DIR}/s3_combo_up/compose.prod.yaml -f ${RUN_DIR}/s3_combo_up/compose.build.yaml
+    down --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+- shell: docker image rm -f rmt-dcv2-img-s3combo:latest
+  sudo: true
+  check: false
+  timeout: 60
+- shell: rm -rf ${RUN_DIR}/s3_combo_up
+  sudo: true
+  check: false
+  timeout: 60

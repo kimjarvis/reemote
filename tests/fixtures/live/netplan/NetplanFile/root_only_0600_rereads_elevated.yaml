@@ -1,0 +1,19 @@
+description: 0600 root:root file unreadable to login user is read through privileged tier.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/NetplanFile/deleted_between_tiers_elevated_empty_stdout_returns_none.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s bmV0d29yazoKICB2ZXJzaW9uOiAyCg== | base64 -d > '"'"'${RUN_DIR}/private.yaml'"'"' && chmod 600 '"'"'${RUN_DIR}/private.yaml'"'"' && chown root:root '"'"'${RUN_DIR}/private.yaml'"'"''
+  sudo: true
+  check: true
+arg:
+- ${RUN_DIR}/private.yaml
+expect:
+  fact: "network:\n  version: 2\n"
+teardown:
+- shell: sh -c 'rm -f '"'"'${RUN_DIR}/private.yaml'"'"''
+  sudo: true
+  check: false

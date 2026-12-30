@@ -1,0 +1,22 @@
+description: podman.volume is a no-op when the named volume already exists.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/volume/present_exists_noop.yaml
+setup:
+- op: podman.volume
+  kwargs:
+    volume: rmtpod-vol-noop
+  sudo: true
+kwargs:
+  volume: rmtpod-vol-noop
+expect:
+  changed: false
+  reason: volume rmtpod-vol-noop already present
+teardown:
+- shell: podman volume rm rmtpod-vol-noop >/dev/null 2>&1 || true
+  sudo: true
+expect_no_commands: true

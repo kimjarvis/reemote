@@ -1,0 +1,12 @@
+# Live fluent_bit scenario: fluent_bit.FluentBitConfigCheck (default_config_path_is_valid)
+# Safety tier: isolated.
+tier: isolated
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+seeded_from: tests/fixtures/modules/fluent_bit/FluentBitConfigCheck/default_config_valid_exit_zero.yaml
+expect:
+  fact:
+    valid: true
+    errors: []

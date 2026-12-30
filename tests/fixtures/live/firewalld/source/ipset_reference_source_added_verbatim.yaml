@@ -1,0 +1,48 @@
+description: source accepts an ipset:<name> reference once the referenced ipset exists.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/source/ipset_reference_passes_verbatim.yaml
+kwargs:
+  zone: rmtfwz1
+  source: ipset:rmtfwset1
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-ipset=rmtfwset1 --type=hash:ip --option=family=inet
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-source=ipset:rmtfwset1
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-source=ipset:rmtfwset1
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

@@ -1,0 +1,27 @@
+description: existing network type and stale keys ignored.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_network/existing_network_null_config_treated_as_empty.yaml
+kwargs:
+  network_name: rf-net-keep
+  network_type: macvlan
+  config:
+  - - ipv4.nat
+    - 'false'
+setup:
+- shell: incus network create rf-net-keep --type=bridge ipv4.address=10.249.14.1/24 ipv4.nat=false
+  timeout: 180
+  sudo: true
+expect:
+  changed: false
+  reason: incus network rf-net-keep already exists as configured
+expect_no_commands: true
+teardown:
+- shell: incus network delete rf-net-keep
+  check: false
+  timeout: 120
+  sudo: true

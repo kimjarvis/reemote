@@ -1,0 +1,50 @@
+description: lxd.instance_state stops a running instance gracefully (force omitted, daemon default timeout).
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-state-grace
+  state: stopped
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstanceState
+    arg:
+      instance: rl66-state-grace
+    contains:
+      status: Stopped
+      status_code: 102
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-state-grace/state?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"] == "Stopped" and d["status_code"] == 102'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-stgrace
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-grace
+    image: rl66-img-stgrace
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-state-grace
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-stgrace
+    present: false
+    project: default
+  timeout: 120

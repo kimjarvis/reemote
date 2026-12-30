@@ -1,0 +1,62 @@
+description: Live server.user coverage for appending a secondary group without dropping existing memberships.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user/edit_groups_append_adds.yaml
+sudo: true
+setup:
+- shell: sh -c 'deluser reomoteliveapp 2>/dev/null || userdel reomoteliveapp 2>/dev/null || true; rm -rf /home/reomoteliveapp; delgroup reomoteliveapp 2>/dev/null || groupdel reomoteliveapp 2>/dev/null || true'
+  check: false
+  sudo: true
+- shell: sh -c 'delgroup reomoteliveappg1 2>/dev/null || groupdel reomoteliveappg1 2>/dev/null || true'
+  check: false
+  sudo: true
+- shell: sh -c 'delgroup reomoteliveappg2 2>/dev/null || groupdel reomoteliveappg2 2>/dev/null || true'
+  check: false
+  sudo: true
+- op: server.group
+  kwargs:
+    group: reomoteliveappg1
+  sudo: true
+- op: server.group
+  kwargs:
+    group: reomoteliveappg2
+  sudo: true
+- op: server.user
+  kwargs:
+    user: reomoteliveapp
+    groups:
+    - reomoteliveappg1
+    busybox: false
+  sudo: true
+teardown:
+- shell: sh -c 'deluser reomoteliveapp 2>/dev/null || userdel reomoteliveapp 2>/dev/null || true; rm -rf /home/reomoteliveapp; delgroup reomoteliveapp 2>/dev/null || groupdel reomoteliveapp 2>/dev/null || true'
+  check: false
+  sudo: true
+- shell: sh -c 'delgroup reomoteliveappg1 2>/dev/null || groupdel reomoteliveappg1 2>/dev/null || true'
+  check: false
+  sudo: true
+- shell: sh -c 'delgroup reomoteliveappg2 2>/dev/null || groupdel reomoteliveappg2 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: reomoteliveapp
+  groups:
+  - reomoteliveappg2
+  append: true
+  busybox: false
+expect:
+  changed: true
+  reason: user reomoteliveapp differs, will update; directory /home/reomoteliveapp already exists
+  facts:
+  - fact: server.Users
+    contains:
+      reomoteliveapp:
+        groups:
+        - reomoteliveappg1
+        - reomoteliveappg2
+  shell:
+  - cmd: sh -c 'id -nG reomoteliveapp | grep -qw reomoteliveappg1 && id -nG reomoteliveapp | grep -qw reomoteliveappg2'
+idempotence: true
+timeout: 60

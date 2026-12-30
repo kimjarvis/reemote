@@ -1,0 +1,26 @@
+description: openrc.config unsets rc_parallel in the host's global /etc/rc.conf, dropping both the active and the distro's commented-out assignment.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/openrc/config/unset_drops_every_assignment.yaml
+doas: true
+setup:
+- shell: cp -- /etc/rc.conf '${RUN_DIR}/rc.conf.bak'
+- shell: cp -- /etc/rc.conf '${RUN_DIR}/rc.conf.new'
+- shell: printf '%s\n' 'rc_parallel="YES"' >> '${RUN_DIR}/rc.conf.new'
+- shell: install -m 0644 '${RUN_DIR}/rc.conf.new' /etc/rc.conf
+  doas: true
+kwargs:
+  key: rc_parallel
+  value: ''
+  present: false
+expect:
+  changed: true
+  reason: rc_parallel will be unset in /etc/rc.conf
+  shell:
+  - cmd: "awk '/^[[:space:]]*#?[[:space:]]*rc_parallel=/{found=1} END{exit found}' /etc/rc.conf"
+    exit_status: 0
+notes: Backs up /etc/rc.conf into ${RUN_DIR} before setup appends an active rc_parallel assignment (the distro ships a commented one) and restores the byte-identical copy in teardown; exercises the unset direction on the global /etc/rc.conf path rather than a service conf.d file, dropping every active and commented assignment.
+teardown:
+- shell: install -m 0644 '${RUN_DIR}/rc.conf.bak' /etc/rc.conf
+  doas: true

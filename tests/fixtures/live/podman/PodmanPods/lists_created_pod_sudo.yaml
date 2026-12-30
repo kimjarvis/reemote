@@ -1,0 +1,26 @@
+description: PodmanPods under sudo lists a created pod.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanPods/one.yaml
+setup:
+- shell: podman pod create --infra=false --name rmtpod-pod-fact
+  sudo: true
+arg:
+- true
+expect:
+  contains:
+  - Name: rmtpod-pod-fact
+  shell:
+  - cmd: podman pod exists rmtpod-pod-fact
+    exit_status: 0
+teardown:
+- shell: podman pod rm -f rmtpod-pod-fact >/dev/null 2>&1 || true
+  sudo: true
+notes: dev-ubuntu26 ships podman without the catatonit binary, so the pod is created
+  without an infra container; its Networks list is therefore empty. The escalated
+  flag is passed positionally to PodmanPods.process so the harvested candidate records
+  the wrapped primary shell command.

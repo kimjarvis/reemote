@@ -1,0 +1,44 @@
+description: systemd.dropin with daemon_reload=False writes the drop-in without reloading, leaving the unit reload-pending.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-dropin-nr.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-dropin-nr.service' /etc/systemd/system/reemote-live-dropin-nr.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl stop reemote-live-dropin-nr.service
+  sudo: true
+  check: false
+- shell: systemctl start reemote-live-dropin-nr.service
+  sudo: true
+kwargs:
+  unit: reemote-live-dropin-nr.service
+  filename: override
+  content: '[Service]
+
+    Environment=REEMOTE_LIVE_NR=1
+
+    '
+  daemon_reload: false
+expect:
+  changed: true
+  shell:
+  - cmd: test -f /etc/systemd/system/reemote-live-dropin-nr.service.d/override.conf
+  - cmd: systemctl show -p NeedDaemonReload --value reemote-live-dropin-nr.service | grep -q '^yes$'
+teardown:
+- shell: systemctl stop reemote-live-dropin-nr.service
+  sudo: true
+  check: false
+- shell: rm -rf -- /etc/systemd/system/reemote-live-dropin-nr.service.d
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-dropin-nr.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

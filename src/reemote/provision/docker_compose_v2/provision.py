@@ -3,9 +3,7 @@
 
 """Provision or deprovision Docker, Compose v2 and the demo Compose project.
 
-This is the wave form of
-``examples/modules/docker_compose_v2/provision_docker_compose_v2.py``. The
-wave reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`DockerComposeV2ProvisionVars` role variables, records the host's
 pre-provision storage and demo-project state with elevated shell hooks, then
 yields the family's package, repository, file and service requests and seeds

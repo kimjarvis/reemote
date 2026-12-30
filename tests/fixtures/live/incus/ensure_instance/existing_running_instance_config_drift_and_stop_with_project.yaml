@@ -1,0 +1,47 @@
+description: existing running instance config drift and stop with project.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_instance/existing_config_drift_and_stop_combined.yaml
+kwargs:
+  instance_name: rf-inst-stop
+  image: images:alpine/3.21
+  profiles:
+  - default
+  config:
+  - - limits.cpu
+    - '1'
+  running: false
+  project: default
+setup:
+- shell: incus launch images:alpine/3.21 rf-inst-stop --profile default --config limits.cpu=2
+  timeout: 300
+  sudo: true
+expect:
+  changed: true
+  reason: 'incus instance rf-inst-stop will be updated (config keys will be set: limits.cpu; instance will be stopped)'
+  facts:
+  - fact: incus.IncusInstances
+    arg:
+      project: default
+      sudo: true
+    contains:
+      rf-inst-stop:
+        status: Stopped
+  shell:
+  - cmd: incus config get rf-inst-stop limits.cpu --project default
+    exit_status: 0
+    stdout_contains: '1'
+teardown:
+- shell: incus delete -f rf-inst-stop
+  check: false
+  timeout: 120
+  sudo: true
+- shell: python3 -c 'import json,subprocess; imgs=json.loads(subprocess.check_output(["incus","image","list","--format","json"])); [subprocess.run(["incus","image","delete",i["fingerprint"]],stdout=subprocess.DEVNULL)
+    for i in imgs if "alpine/3.21" in json.dumps(i.get("update_source",{}))]'
+  check: false
+  timeout: 120
+  sudo: true

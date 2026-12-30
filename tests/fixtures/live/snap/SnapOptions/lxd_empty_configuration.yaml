@@ -1,0 +1,14 @@
+description: snap.SnapOptions reads lxd's empty configuration after the sudo retry and flattens it to an empty mapping.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/snap/SnapOptions/empty_output.yaml
+sudo: true
+arg: lxd
+expect:
+  fact: {}
+  shell:
+  - cmd: snap get -d lxd >/dev/null
+    exit_status: 0
+notes: Raw snap get -d lxd holds only empty nested objects, flattened to {}.

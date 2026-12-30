@@ -1,0 +1,16 @@
+description: zfs.snapshot is a no-op when the snapshot is already absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/snapshot/delete_noop.yaml
+args:
+- tank/rmt_snap_absent_parent@snap_absent
+kwargs:
+  present: false
+expect:
+  changed: false
+  reason: tank/rmt_snap_absent_parent@snap_absent is already absent
+expect_no_commands: true
+notes: Parent dataset does not exist, so the snapshot lookup misses.

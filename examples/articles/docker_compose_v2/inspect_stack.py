@@ -88,8 +88,7 @@ async def inspect_stack():
         for name, result in results.items():
             if result["exit_status"] != 0:
                 # Surface the host's complaint (which compose file failed to
-                # validate, or which project errored) instead of a bare status;
-                # docker_compose_v2_up_check.py prints its CommandError likewise.
+                # validate, or which project errored) instead of a bare status.
                 raise RuntimeError(
                     f"{name}: Compose validation or inspection failed: "
                     f"{result['stderr'].strip()}"

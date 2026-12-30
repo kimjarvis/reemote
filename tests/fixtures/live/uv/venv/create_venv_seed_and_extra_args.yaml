@@ -1,0 +1,28 @@
+# Live uv scenario: uv.venv (create_venv_seed_and_extra_args)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 120
+seeded_from: tests/fixtures/modules/uv/venv/create_not_existing_some_options.yaml
+description: uv.venv(seed=True, extra_args='--no-cache') creates a run-scoped venv
+  with pip seeded.
+requires_egress: true
+kwargs:
+  path: ${RUN_DIR}/venv-seed
+  seed: true
+  extra_args: --no-cache
+setup:
+- shell: rm -rf -- "${RUN_DIR}/venv-seed"
+expect:
+  changed: true
+  shell:
+  - cmd: test -f "${RUN_DIR}/venv-seed/bin/activate" && test -x "${RUN_DIR}/venv-seed/bin/pip"
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-seed
+    present: false
+  timeout: 60

@@ -1,0 +1,37 @@
+description: systemd.service with reloaded=True runs systemctl reload on a running unit with ExecReload.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live reload test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' ExecReload=/bin/true '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-svc-reload.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-svc-reload.service' /etc/systemd/system/reemote-live-svc-reload.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl stop reemote-live-svc-reload.service
+  sudo: true
+  check: false
+- shell: systemctl start reemote-live-svc-reload.service
+  sudo: true
+kwargs:
+  service: reemote-live-svc-reload.service
+  reloaded: true
+expect:
+  changed: true
+  shell:
+  - cmd: systemctl is-active reemote-live-svc-reload.service || true
+    stdout_contains: active
+idempotence: false
+notes: 'reloaded=True is stateless: it always yields systemctl reload while the unit is running.'
+teardown:
+- shell: systemctl stop reemote-live-svc-reload.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-svc-reload.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

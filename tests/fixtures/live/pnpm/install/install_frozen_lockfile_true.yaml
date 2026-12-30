@@ -1,0 +1,27 @@
+# Live pnpm scenario: pnpm.install (install_frozen_lockfile_true)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.install with frozen_lockfile true installs from an existing lockfile.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/install/install_frozen_lockfile.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/inst-frozen/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/inst-frozen/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/inst-frozen/store'' ''cacheDir: ${RUN_DIR}/inst-frozen/cache'' > ''${RUN_DIR}/inst-frozen/proj/pnpm-workspace.yaml'''
+  timeout: 30
+- shell: cd '${RUN_DIR}/inst-frozen/proj' && pnpm install --lockfile-only --ignore-scripts
+  timeout: 240
+kwargs:
+  directory: ${RUN_DIR}/inst-frozen/proj
+  frozen_lockfile: true
+expect:
+  changed: true
+  facts:
+  - fact: pnpm.PnpmModulesUpToDate
+    arg:
+      directory: ${RUN_DIR}/inst-frozen/proj
+    equals: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/inst-frozen'
+  timeout: 60

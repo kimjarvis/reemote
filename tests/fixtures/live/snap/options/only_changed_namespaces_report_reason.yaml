@@ -1,0 +1,47 @@
+description: snap.options reports only the namespace it changes and skips the namespace whose values already match.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/only_changed_namespaces_report_reason.yaml
+sudo: true
+timeout: 120
+setup:
+- shell: snap unset system refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- op: snap.options
+  sudo: true
+  timeout: 120
+  kwargs:
+    packages:
+    - lxd
+    options:
+    - daemon.user.group=lxd
+kwargs:
+  packages:
+  - lxd
+  - system
+  options:
+  - lxd:daemon.user.group=lxd
+  - system:refresh.retain=3
+expect:
+  changed: true
+  reason: 1 option(s) to set for system
+  facts:
+  - fact: snap.SnapOptions
+    arg: lxd
+    contains:
+      daemon.user.group: lxd
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      refresh.retain: '3'
+teardown:
+- shell: snap unset lxd daemon.user.group >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset system refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes lxd/system for the offline seed's lxd/microk8s. Setup converges lxd and clears system; teardown unsets
+  both.

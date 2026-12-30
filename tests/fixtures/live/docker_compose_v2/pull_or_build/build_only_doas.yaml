@@ -1,0 +1,35 @@
+description: pull_or_build build-only builds local Dockerfile under doas
+setup:
+- shell: mkdir -p ${RUN_DIR}/d_build
+  check: true
+  timeout: 30
+- shell: echo RlJPTSBidXN5Ym94OjEuMzYKRU5WIFJNVF9ET0FTPTEK | base64 -d > ${RUN_DIR}/d_build/Dockerfile
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgYnVpbGQ6CiAgICAgIGNvbnRleHQ6IC4KICAgIGltYWdlOiBybXQtZGN2Mi1kYnVpbGQ6bGF0ZXN0CiAgICBjb21tYW5kOiBbInNsZWVwIiwgIjM2MDAiXQogICAgc3RvcF9ncmFjZV9wZXJpb2Q6IDFzCg==
+    | base64 -d > ${RUN_DIR}/d_build/compose.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/d_build
+  pull: false
+  build: true
+idempotence: false
+notes: Operation is stateless and always yields commands with changed=True by design; pass-2 convergence
+  does not apply.
+expect:
+  changed: true
+  shell:
+  - cmd: docker image inspect rmt-dcv2-dbuild:latest
+    exit_status: 0
+teardown:
+- shell: docker image rm -f rmt-dcv2-dbuild:latest
+  doas: true
+  check: false
+  timeout: 60
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/pull_or_build/

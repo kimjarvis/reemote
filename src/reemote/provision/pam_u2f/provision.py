@@ -3,8 +3,8 @@
 
 """Provision or deprovision pam-u2f on supported Linux families.
 
-This is the wave form of ``examples/modules/pam_u2f/provision_pam_u2f.py``.
-The wave reads its per-host ``present`` flag from the resolved
+This wave provisions or deprovisions Yubico's pam-u2f module. It reads its
+per-host ``present`` flag from the resolved
 :class:`PamU2fProvisionVars` role variables, gathers the family's
 installed-packages or marker facts that gate the index refresh and the EPEL
 marker, then yields the family's package and marker requests. ``run_waves``
@@ -22,8 +22,7 @@ and records a host marker only when that repository was missing; teardown
 removes EPEL only where that marker exists, preserving an EPEL that pre-dated
 provisioning.
 
-Target families are ``Ubuntu`` and ``RedHat``. The pam_u2f examples guard
-themselves to those two families, so the ``Alpine`` family is deliberately
+Target families are just ``Ubuntu`` and ``RedHat``. ``Alpine`` is deliberately
 absent even though the library's ``install_pam_u2f`` operation retains its
 ``apk`` branch; a host outside the supported families returns before its first
 yield and is never contacted.

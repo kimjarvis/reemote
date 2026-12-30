@@ -1,0 +1,17 @@
+description: ipset(present=False) on an absent ipset is a no-op.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/ipset/delete_absent_definition_noop.yaml
+expect_no_commands: true
+kwargs:
+  ipset_name: rmtfwset1
+  present: false
+expect:
+  changed: false
+teardown:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false

@@ -1,0 +1,30 @@
+# Live pnpm scenario: pnpm.packages (project_install_dev_dependency)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.packages pkg-dev.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/packages/add_dev_packages.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/pkg-dev/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true}''
+    > ''${RUN_DIR}/pkg-dev/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/pkg-dev/store'' ''cacheDir: ${RUN_DIR}/pkg-dev/cache'' > ''${RUN_DIR}/pkg-dev/proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  packages:
+  - ms=2.1.3
+  directory: ${RUN_DIR}/pkg-dev/proj
+  dev: true
+expect:
+  changed: true
+  reason: install 1 package(s)
+  facts:
+  - fact: pnpm.PnpmPackages
+    arg:
+      directory: ${RUN_DIR}/pkg-dev/proj
+    contains:
+    - name: ms
+      version: 2.1.3
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkg-dev'
+  timeout: 60

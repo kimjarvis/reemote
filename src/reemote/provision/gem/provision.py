@@ -3,8 +3,7 @@
 
 """Provision or deprovision Ruby and RubyGems on supported Linux families.
 
-This is the wave form of ``examples/modules/gem/provision_gem.py``. The wave
-reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`GemProvisionVars` role variables and yields the family's package
 request. ``run_waves`` applies each request before pulling the next, so nothing
 after it plans against a host whose ``gem`` is not yet installed.

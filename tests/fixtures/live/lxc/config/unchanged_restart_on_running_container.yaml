@@ -1,0 +1,48 @@
+tier: system-wide
+sudo: true
+idempotence: false
+notes: config(restart=True) restarts a RUNNING container even when unchanged, so pass 2 also restarts
+  with changed=True.
+kwargs:
+  container_name: c-${CASE_SLUG}
+  options:
+  - lxc.environment=ALREADY=set
+  restart: true
+setup:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+- shell: lxc-create -n c-${CASE_SLUG} -t download -- -d debian -r bookworm -a amd64
+  sudo: true
+  timeout: 120
+- shell: lxc-start -n c-${CASE_SLUG}
+  sudo: true
+  timeout: 60
+- shell: sleep 2
+  timeout: 10
+- shell: sh -c 'printf "%s\n" "lxc.environment = ALREADY=set" >> /var/lib/lxc/c-${CASE_SLUG}/config'
+  sudo: true
+  timeout: 30
+teardown:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: lxc-info -n c-${CASE_SLUG}
+    exit_status: 0
+    stdout_contains: RUNNING
+families:
+- Ubuntu
+description: unchanged restart on running container
+timeout: 180
+seeded_from: tests/fixtures/modules/lxc/config/unchanged_restart_on_running_container.yaml

@@ -1,0 +1,42 @@
+description: snap.package installs only the absent snap in a mixed request and leaves the already-present snap untouched.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/package/excludes_installed_from_install.yaml
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- op: snap.package
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - hello-world
+    present: false
+kwargs:
+  packages:
+  - core26
+  - hello-world
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: snap.SnapPackage
+    arg: hello-world
+    contains:
+      name: hello-world
+      channel: latest/stable
+  shell:
+  - cmd: snap list 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx hello-world
+    sudo: false
+    exit_status: 0
+teardown:
+- shell: snap remove hello-world >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+- shell: snap remove core >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+notes: Substitutes baseline core26 plus absent hello-world for the offline seed's vlc/lxd pair; teardown removes hello-world
+  and its core base snap.

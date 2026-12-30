@@ -1,0 +1,38 @@
+description: systemd.preset is a no-op when the unit state already matches its enable preset.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-preset-noop.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-preset-noop.service' /etc/systemd/system/reemote-live-preset-noop.service
+  sudo: true
+- shell: printf '%s\n' 'enable reemote-live-preset-noop.service' > '${RUN_DIR}/90-reemote-live-preset-noop.preset'
+- shell: install -D -m 0644 '${RUN_DIR}/90-reemote-live-preset-noop.preset' /etc/systemd/system-preset/90-reemote-live-preset-noop.preset
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl preset reemote-live-preset-noop.service
+  sudo: true
+kwargs:
+  unit: reemote-live-preset-noop.service
+expect:
+  changed: false
+expect_no_commands: true
+teardown:
+- shell: systemctl disable reemote-live-preset-noop.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-preset-noop.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system-preset/90-reemote-live-preset-noop.preset
+  sudo: true
+  check: false
+- shell: rmdir /etc/systemd/system-preset 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

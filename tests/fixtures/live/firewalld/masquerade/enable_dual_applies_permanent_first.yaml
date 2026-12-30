@@ -1,0 +1,38 @@
+description: masquerade enables masquerading in both permanent and runtime scopes.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/masquerade/enable_dual_applies_permanent_first.yaml
+kwargs:
+  zone: rmtfwz1
+  enabled: true
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-masquerade
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-masquerade
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

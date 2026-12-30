@@ -1,0 +1,47 @@
+# Live npm scenario: npm.packages (latest_upgrade_global_sudo)
+# Safety tier: isolated. sudo writes only into the ${RUN_DIR} relocated prefix; teardown removes it with sudo.
+description: packages latest=True with ignore_scripts upgrades an outdated global package under sudo.
+tier: isolated
+families: [Ubuntu, RedHat]
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-sudo-latest/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache-$(id -u)"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-sudo-latest/wrap/npm' && chmod +x '${RUN_DIR}/pk-sudo-latest/wrap/npm'
+  timeout: 30
+- op: npm.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages: [left-pad=1.2.0]
+    prefix: ${RUN_DIR}/pk-sudo-latest/store
+    executable: ${RUN_DIR}/pk-sudo-latest/wrap/npm
+kwargs:
+  packages:
+  - left-pad
+  latest: true
+  prefix: ${RUN_DIR}/pk-sudo-latest/store
+  ignore_scripts: true
+  executable: ${RUN_DIR}/pk-sudo-latest/wrap/npm
+expect:
+  changed: true
+  reason: '1 package(s) to upgrade (left-pad: 1.2.0 -> 1.3.0)'
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-sudo-latest/store
+      executable: ${RUN_DIR}/pk-sudo-latest/wrap/npm
+    equals:
+    - name: left-pad
+      version: '1.3.0'
+notes: Covers the sudo=True latest upgrade with ignore_scripts; the wrapper gives root and the login user separate cache
+  directories so the unprivileged outdated read cannot trip over root-owned cache files.
+teardown:
+- shell: sudo rm -rf -- '${RUN_DIR}/pk-sudo-latest'
+  timeout: 60

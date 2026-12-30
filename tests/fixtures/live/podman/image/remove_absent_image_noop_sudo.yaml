@@ -1,0 +1,15 @@
+description: podman.image with present=False is a no-op when the image is absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/image/remove_absent_noop.yaml
+kwargs:
+  image: docker.io/library/busybox:9.99
+  present: false
+expect:
+  changed: false
+  reason: image docker.io/library/busybox:9.99 already absent
+expect_no_commands: true

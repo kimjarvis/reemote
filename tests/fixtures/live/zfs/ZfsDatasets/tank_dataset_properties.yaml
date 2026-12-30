@@ -1,0 +1,17 @@
+description: zfs.ZfsDatasets reports the tank dataset's filesystem properties.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/Datasets/datasets.yaml
+expect:
+  contains:
+    tank:
+      type: filesystem
+      mountpoint: /tank
+      compression: 'on'
+      encryption: 'off'
+      atime: 'on'
+      canmount: 'on'
+notes: 'Authored live: tank is the mounted root dataset on both dev hosts.'

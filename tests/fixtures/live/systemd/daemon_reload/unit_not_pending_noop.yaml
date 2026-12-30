@@ -1,0 +1,29 @@
+description: systemd.daemon_reload with a converged unit sends no commands.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-reload-clean.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-reload-clean.service' /etc/systemd/system/reemote-live-reload-clean.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl start reemote-live-reload-clean.service
+  sudo: true
+- shell: systemctl stop reemote-live-reload-clean.service
+  sudo: true
+  check: false
+kwargs:
+  unit: reemote-live-reload-clean.service
+expect:
+  changed: false
+expect_no_commands: true
+teardown:
+- shell: rm -f -- /etc/systemd/system/reemote-live-reload-clean.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

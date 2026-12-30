@@ -1,0 +1,50 @@
+description: compose remove_orphans=False omits --remove-orphans so orphan container survives
+setup:
+- shell: mkdir -p ${RUN_DIR}/up_orph_keep
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogIGV4dHJhOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/up_orph_keep/compose.yaml
+  check: true
+  timeout: 30
+- op: docker_compose_v2.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/up_orph_keep
+    project_name: rmt-dcv2-orph1
+    pull: never
+  sudo: true
+  timeout: 180
+- shell: mkdir -p ${RUN_DIR}/up_orph_keep
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/up_orph_keep/compose.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/up_orph_keep
+  project_name: rmt-dcv2-orph1
+  remove_orphans: false
+  pull: never
+idempotence: false
+notes: compose present=True is stateless by design (always yields up -d and sets changed=True), so pass
+  2 intentionally reports changed.
+expect:
+  changed: true
+  shell:
+  - cmd: docker inspect --format '{{.State.Status}}' rmt-dcv2-orph1-extra-1
+    exit_status: 0
+    stdout_contains: running
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/up_orph_keep --project-name rmt-dcv2-orph1 down
+    --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/compose/

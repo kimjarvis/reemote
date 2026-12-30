@@ -1,0 +1,21 @@
+description: selinux.kernel_enabled is a no-op when selinux=0 is already in every entry.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/kernel_enabled/noop_when_already_disabled.yaml
+setup:
+- shell: grubby --update-kernel=ALL --args selinux=0
+  sudo: true
+kwargs:
+  enabled: false
+expect:
+  changed: false
+  reason: SELinux is already disabled in every kernel boot entry
+  facts:
+  - fact: selinux.KernelEnabled
+    equals: false
+expect_no_commands: true
+teardown:
+- shell: grubby --update-kernel=ALL --remove-args selinux=0
+  sudo: true

@@ -3,20 +3,19 @@
 
 """No-op provisioning wave for the systemd module.
 
-This is the wave form of ``examples/modules/systemd/provision_systemd.py``. The
-``systemctl`` command and the systemd unit-file layouts the module drives are
-provided by the distribution: Ubuntu and RedHat ship systemd as their baseline
-init system, so there is no supporting package, runtime, tool or daemon to
-install and nothing this wave installed to remove. Both directions are explicit
-empty streams: a host in a supported family resolves its
+The ``systemctl`` command and the systemd unit-file layouts the module drives
+are provided by the distribution: Ubuntu and RedHat ship systemd as their
+baseline init system, so there is no supporting package, runtime, tool or
+daemon to install and nothing this wave installed to remove. Both directions
+are explicit empty streams: a host in a supported family resolves its
 :class:`SystemdProvisionVars` variables and the stream ends without yielding,
 while a host outside them returns before its first yield and is never
 contacted.
 
 The wave exists so systemd has the same uniform provisioning interface as every
 other module's wave and its examples can run the shared workflow. Target
-families are just ``Ubuntu`` and ``RedHat``, matching the module example's
-guard; Alpine runs OpenRC and has no systemd.
+families are just ``Ubuntu`` and ``RedHat``; Alpine runs OpenRC and has no
+systemd.
 """
 
 from collections.abc import Generator

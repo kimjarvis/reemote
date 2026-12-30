@@ -1,0 +1,24 @@
+description: selinux.login maps an unmapped login to user_u with range s0.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/login/adds_unmapped_user.yaml
+setup: &id001
+- shell: semanage login -d nobody
+  sudo: true
+  check: false
+kwargs:
+  user: nobody
+  seuser: user_u
+  mls_range: s0
+expect:
+  changed: true
+  reason: login 'nobody' unmapped, will map to 'user_u'
+  facts:
+  - fact: selinux.SELogin
+    contains:
+      nobody:
+        seuser: user_u
+        mls_range: s0
+teardown: *id001

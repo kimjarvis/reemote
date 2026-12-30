@@ -1,0 +1,24 @@
+description: selinux.mode switches SELinux from permissive back to enforcing.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/mode/switches_back_to_enforcing_default.yaml
+setup:
+- shell: setenforce 0
+  sudo: true
+kwargs:
+  mode: enforcing
+expect:
+  changed: true
+  reason: SELinux is permissive, will switch to enforcing
+  facts:
+  - fact: selinux.Mode
+    contains:
+      mode: enforcing
+  shell:
+  - cmd: getenforce
+    stdout_contains: Enforcing
+teardown:
+- shell: setenforce 1
+  sudo: true

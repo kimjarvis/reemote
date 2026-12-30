@@ -1,0 +1,19 @@
+# Live pnpm scenario: pnpm.PnpmPackages (project_packages_empty)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmPackages returns an empty list for a project with no dependencies.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmPackages/no_packages.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/pkgs-empty/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true}''
+    > ''${RUN_DIR}/pkgs-empty/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/pkgs-empty/store'' ''cacheDir: ${RUN_DIR}/pkgs-empty/cache'' > ''${RUN_DIR}/pkgs-empty/proj/pnpm-workspace.yaml'''
+  timeout: 30
+arg:
+- ${RUN_DIR}/pkgs-empty/proj
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkgs-empty'
+  timeout: 60

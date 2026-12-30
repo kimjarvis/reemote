@@ -1,0 +1,8 @@
+description: selinux.SEBoolean reads the disabled abrt_anon_write boolean as off.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEBoolean/get.yaml
+arg: abrt_anon_write
+expect:
+  fact: 'off'

@@ -3,8 +3,7 @@
 
 """Provision or deprovision the supporting software the server examples drive.
 
-This is the wave form of ``examples/modules/server/provision_server.py``. The
-wave reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`ServerProvisionVars` role variables and drives the whole prerequisite
 from one per-host generator: a preflight reads the family's installed-packages
 fact, any existing marker and the locale/mount paths; a marker deploy writes

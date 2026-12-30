@@ -1,0 +1,25 @@
+# Live caddy scenario: caddy.CaddyConfigValidation (custom_path_with_space_quotes_command)
+# Safety tier: isolated.
+description: CaddyConfigValidation shlex-quotes a path containing spaces.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy val space'
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/CaddyConfigValidation/custom_path_with_space_quoted.yaml
+setup:
+- shell: mkdir -p -- '/tmp/reemote-caddy-live/caddy val space' && echo 'OjE4MDgyIHsKCXJlc3BvbmQgIm9rLWIiCn0K' | base64 -d
+    > '/tmp/reemote-caddy-live/caddy val space/Caddyfile' && chmod 0644 '/tmp/reemote-caddy-live/caddy val space/Caddyfile'
+arg:
+- /tmp/reemote-caddy-live/caddy val space/Caddyfile
+expect:
+  contains:
+    valid: true
+    errors: []

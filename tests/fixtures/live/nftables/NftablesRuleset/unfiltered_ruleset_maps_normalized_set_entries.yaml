@@ -1,0 +1,45 @@
+description: NftablesRuleset maps sets category with normalized elements
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/NftablesRuleset/denied_unprivileged_probe_rereads_via_privileged_sudo.yaml
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_f_rs2 2>/dev/null || true
+
+    nft add table inet rmt_nft_f_rs2
+
+    nft ''"''"''add chain inet rmt_nft_f_rs2 c_base { type filter hook input priority 150; policy accept; }''"''"''
+
+    nft add chain inet rmt_nft_f_rs2 c_reg
+
+    nft ''"''"''add set inet rmt_nft_f_rs2 s4 { type ipv4_addr; }''"''"''
+
+    nft ''"''"''add set inet rmt_nft_f_rs2 s6 { type ipv6_addr; flags interval; }''"''"''
+
+    nft ''"''"''add element inet rmt_nft_f_rs2 s4 { 192.0.2.10, 192.0.2.11 }''"''"''
+
+    nft ''"''"''add rule inet rmt_nft_f_rs2 c_reg tcp dport 65010 accept comment "rmt-nft-mark"''"''"''
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_f_rs2
+  check: false
+  sudo: true
+expect:
+  contains:
+    sets:
+      '["inet", "rmt_nft_f_rs2", "s4"]':
+        set_type: ipv4_addr
+        elements:
+        - 192.0.2.10
+        - 192.0.2.11
+  shell:
+  - cmd: nft list set inet rmt_nft_f_rs2 s6
+    exit_status: 0
+    sudo: true
+    stdout_contains: interval

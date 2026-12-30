@@ -3,8 +3,7 @@
 
 """Provision or deprovision the uv package manager on supported Linux families.
 
-This is the wave form of ``examples/modules/uv/provision_uv.py``. The wave
-reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`UvProvisionVars` role variables and brings uv in through Astral's
 official standalone installer: it stages the script on the target with
 ``files.download`` (the target fetches it itself, with no elevation), runs it

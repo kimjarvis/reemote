@@ -1,0 +1,42 @@
+description: >-
+  FlatpakPackages lists the application ID of an application installed in the
+  system-wide flatpak installation.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakPackages/packages_app_system.yaml
+requires_egress: true
+timeout: 300
+setup:
+  - op: flatpak.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      remote: flathub
+      present: true
+arg:
+  method: system
+expect:
+  fact:
+    - app.curocalc.calculator
+  shell:
+    - cmd: test -d /var/lib/flatpak/app/app.curocalc.calculator
+      sudo: false
+      exit_status: 0
+teardown:
+  - op: flatpak.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      present: false
+  - shell: >-
+      flatpak uninstall --system --noninteractive --unused >/dev/null 2>&1 || true;
+      rmdir /var/lib/flatpak/app /var/lib/flatpak/runtime /var/lib/flatpak/exports
+      /var/lib/flatpak/.removed 2>/dev/null || true
+    sudo: true
+    timeout: 300
+notes: >-
+  Uses the small app.curocalc.calculator application as a stand-in for the
+  offline seed's org.videolan.VLC/table of four apps; the host has no other
+  system-wide applications, so the list is exactly the one installed in setup.

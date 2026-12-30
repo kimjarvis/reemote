@@ -1,0 +1,39 @@
+description: systemd.dropin replaces a drop-in whose content differs from the desired content.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-dropin-diff.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-dropin-diff.service' /etc/systemd/system/reemote-live-dropin-diff.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: printf '%s\n' '[Service]' Environment=REEMOTE_LIVE=0 > '${RUN_DIR}/override.conf'
+- shell: install -D -m 0644 '${RUN_DIR}/override.conf' /etc/systemd/system/reemote-live-dropin-diff.service.d/override.conf
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+kwargs:
+  unit: reemote-live-dropin-diff.service
+  filename: override
+  content: '[Service]
+
+    Environment=REEMOTE_LIVE=2
+
+    '
+expect:
+  changed: true
+  shell:
+  - cmd: grep -Fq 'REEMOTE_LIVE=2' /etc/systemd/system/reemote-live-dropin-diff.service.d/override.conf
+teardown:
+- shell: rm -rf -- /etc/systemd/system/reemote-live-dropin-diff.service.d
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-dropin-diff.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

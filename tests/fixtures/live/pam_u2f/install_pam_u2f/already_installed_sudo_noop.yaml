@@ -1,0 +1,13 @@
+description: Already-installed pam_u2f with sudo=True converges with no commands.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/pam_u2f/install_pam_u2f/elevated_sudo_already_installed_noop.yaml
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs: {}
+expect:
+  changed: false
+  reason: pam_u2f module is already installed
+expect_no_commands: true

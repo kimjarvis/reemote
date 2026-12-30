@@ -1,0 +1,29 @@
+description: systemd.service with global_scope=True, running=None and enabled=False disables an enabled all-users unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live user unit' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=default.target > '${RUN_DIR}/reemote-live-gsvc-disable.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-gsvc-disable.service' /etc/systemd/user/reemote-live-gsvc-disable.service
+  sudo: true
+- shell: systemctl --global enable reemote-live-gsvc-disable.service
+  sudo: true
+kwargs:
+  service: reemote-live-gsvc-disable.service
+  running: null
+  enabled: false
+  global_scope: true
+expect:
+  changed: true
+  shell:
+  - cmd: systemctl --global is-enabled reemote-live-gsvc-disable.service || true
+    stdout_contains: disabled
+teardown:
+- shell: systemctl --global disable reemote-live-gsvc-disable.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/user/reemote-live-gsvc-disable.service
+  sudo: true
+  check: false

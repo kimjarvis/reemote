@@ -326,9 +326,6 @@ class MysqlBinaryLogs(_MysqlFact):
     ```python
     CommandError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_binary_logs.py``.
     """
 
     # reemote-original: there is no other binary-log visibility fact. The
@@ -437,9 +434,6 @@ class MysqlColumns(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_columns.py``.
     """
 
     # reemote-original: there is no other column-level fact. Reads
@@ -575,9 +569,6 @@ class MysqlConnections(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_connections.py``.
     """
 
     # reemote-original: there is no other connection-visibility fact.
@@ -674,9 +665,6 @@ class MysqlDatabases(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_databases.py``.
     """
 
     # ``mysql.MysqlDatabases``: SELECT * over
@@ -780,9 +768,6 @@ class MysqlEngines(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_engines.py``.
     """
 
     # reemote-original: there is no other engine-visibility fact. Reads
@@ -880,9 +865,6 @@ class MysqlIndexes(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_indexes.py``.
     """
 
     # reemote-original: there is no other index-level fact. Reads
@@ -1023,9 +1005,6 @@ class MysqlPlugins(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_plugins.py``.
     """
 
     # reemote-original: there is no other plugin-visibility fact. Reads
@@ -1133,9 +1112,6 @@ class MysqlReplication(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_replication.py``.
     """
 
     # reemote-original: there is no other replication-visibility fact.
@@ -1221,9 +1197,6 @@ class MysqlStatus(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_status.py``.
     """
 
     # reemote-original: there is no other runtime-status fact. Values stay
@@ -1320,9 +1293,6 @@ class MysqlTables(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_tables.py``.
     """
 
     # reemote-original: there is no other table-level fact. Reads
@@ -1444,9 +1414,6 @@ class MysqlUserGrants(_MysqlFact):
     ```python
     CommandError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_user_grants.py``.
     """
 
     # ``mysql.MysqlUserGrants``: SHOW GRANTS FOR the
@@ -1626,9 +1593,6 @@ class MysqlUsers(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_users.py``.
     """
 
     # ``mysql.MysqlUsers``: SELECT * over mysql.user,
@@ -1726,9 +1690,6 @@ class MysqlVariables(_MysqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/mysql/mysql_mysql_variables.py``.
     """
 
     # reemote-original: there is no other configuration-visibility fact.
@@ -2046,8 +2007,6 @@ async def database(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_database.py``.
     """
 
     # ``mysql.database``, extended: the baseline applies
@@ -2213,8 +2172,6 @@ async def dump(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_dump.py``.
     """
 
     # ``mysql.dump``: non-idempotent, always yields
@@ -2366,8 +2323,6 @@ async def index(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_index.py``.
     """
 
     # reemote-original (there is no other index operation), the
@@ -2518,8 +2473,6 @@ async def kill(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_kill.py``.
     """
 
     # reemote-original (there is no other kill operation), the server.kill
@@ -2622,8 +2575,6 @@ async def load(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_load.py``.
     """
 
     # ``mysql.load``: non-idempotent, always yields
@@ -2732,8 +2683,6 @@ async def optimize(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_optimize.py``.
     """
 
     # reemote-original (there is no other maintenance operation).
@@ -2851,8 +2800,6 @@ async def plugin(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_plugin.py``.
     """
 
     # reemote-original (there is no other plugin operation). Idempotent
@@ -3027,8 +2974,6 @@ async def privileges(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_privileges.py``.
     """
 
     # ``mysql.privileges``: the desired set is diffed
@@ -3160,8 +3105,6 @@ async def replica(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_replica.py``.
     """
 
     # reemote-original (there is no other replication operation), scoped
@@ -3319,8 +3262,6 @@ async def role(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_role.py``.
     """
 
     # reemote-original (there is no other role operation). Existence is
@@ -3466,8 +3407,6 @@ async def sql(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_sql.py``.
     """
 
     # ``mysql.sql``: non-idempotent, always yields
@@ -3612,8 +3551,6 @@ async def table(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_table.py``.
     """
 
     # reemote-original (there is no other table operation). Idempotent
@@ -3848,8 +3785,6 @@ async def user(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_user.py``.
     """
 
     # ``mysql.user``, minus the credential: the baseline
@@ -4120,8 +4055,6 @@ async def variable(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/mysql/mysql_variable.py``.
     """
 
     # reemote-original (there is no other configuration operation), the

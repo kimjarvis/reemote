@@ -1,0 +1,26 @@
+description: validate runs logrotate -d on a user-owned config and is stateless.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/logrotate/validate/custom_path_with_space_quoted.yaml
+requires_egress: false
+timeout: 60
+idempotence: false
+notes: validate is stateless and always reports changed=True.
+setup:
+- shell: mkdir -p -- /tmp/reemote-lr-val-ur
+  check: true
+- shell: printf 'sample line\n%.0s' 1 2 3 > /tmp/reemote-lr-val-ur/app.log
+  check: true
+- shell: sh -c 'printf %s L3RtcC9yZWVtb3RlLWxyLXZhbC11ci9hcHAubG9nIHsKICAgIGRhaWx5CiAgICByb3RhdGUgMgogICAgbWlzc2luZ29rCn0K | base64 -d > /tmp/reemote-lr-val-ur/rule.conf'
+  check: true
+  timeout: 30
+kwargs:
+  config_file: /tmp/reemote-lr-val-ur/rule.conf
+expect:
+  changed: true
+  reason: validate /tmp/reemote-lr-val-ur/rule.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-lr-val-ur
+  check: true

@@ -1,0 +1,16 @@
+description: snap.options reports no packages requested and yields no command for an empty packages list.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/empty_packages_is_noop.yaml
+sudo: true
+timeout: 120
+kwargs:
+  packages: []
+  options:
+  - daemon.user.group=lxd
+expect:
+  changed: false
+  reason: no packages requested
+expect_no_commands: true
+notes: Empty packages list returns before touching any snap configuration.

@@ -1,0 +1,14 @@
+description: validate with config_file omitted validates /etc/logrotate.conf elevated via sudo and is stateless.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/logrotate/validate/custom_path_with_space_quoted.yaml
+requires_egress: false
+timeout: 60
+idempotence: false
+notes: validate is stateless and always reports changed=True; config_file default omitted.
+expect:
+  changed: true
+  reason: validate /etc/logrotate.conf

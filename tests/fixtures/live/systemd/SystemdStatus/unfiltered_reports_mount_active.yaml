@@ -1,0 +1,8 @@
+description: SystemdStatus without a services filter reports the root mount (-.mount) active.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+expect:
+  contains:
+    -.mount: true

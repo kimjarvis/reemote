@@ -1,0 +1,34 @@
+description: snap.package reports no packages to remove and yields no commands when the snap is already absent.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/package/remove_noop_when_absent.yaml
+sudo: true
+requires_egress: false
+timeout: 300
+setup:
+- op: snap.package
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - hello-world
+    present: false
+kwargs:
+  packages:
+  - hello-world
+  present: false
+expect:
+  changed: false
+  reason: no packages to remove
+idempotence: true
+expect_no_commands: true
+teardown:
+- shell: snap remove hello-world >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+- shell: snap remove core >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+notes: Substitutes hello-world for the offline seed's vlc; setup ensures it is absent and teardown clears any leftover base
+  snap.

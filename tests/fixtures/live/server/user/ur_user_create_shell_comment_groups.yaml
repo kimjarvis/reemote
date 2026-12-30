@@ -1,0 +1,48 @@
+description: Live server.user coverage for creating a user with a shell, a GECOS comment and secondary groups.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user/add_full_flags.yaml
+sudo: true
+setup:
+- shell: sh -c 'deluser reomoteliveacct 2>/dev/null || userdel reomoteliveacct 2>/dev/null || true; rm -rf /home/reomoteliveacct; delgroup reomoteliveacct 2>/dev/null || groupdel reomoteliveacct 2>/dev/null || true'
+  check: false
+  sudo: true
+- shell: sh -c 'delgroup reomoteliveacctgrp 2>/dev/null || groupdel reomoteliveacctgrp 2>/dev/null || true'
+  check: false
+  sudo: true
+- op: server.group
+  kwargs:
+    group: reomoteliveacctgrp
+  sudo: true
+teardown:
+- shell: sh -c 'deluser reomoteliveacct 2>/dev/null || userdel reomoteliveacct 2>/dev/null || true; rm -rf /home/reomoteliveacct; delgroup reomoteliveacct 2>/dev/null || groupdel reomoteliveacct 2>/dev/null || true'
+  check: false
+  sudo: true
+- shell: sh -c 'delgroup reomoteliveacctgrp 2>/dev/null || groupdel reomoteliveacctgrp 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: reomoteliveacct
+  shell: /bin/bash
+  comment: Deployment service account
+  groups:
+  - reomoteliveacctgrp
+  busybox: false
+expect:
+  changed: true
+  reason: user reomoteliveacct absent, will create; home /home/reomoteliveacct missing, will create
+  facts:
+  - fact: server.Users
+    contains:
+      reomoteliveacct:
+        home: /home/reomoteliveacct
+        shell: /bin/bash
+        comment: Deployment service account
+        groups:
+        - reomoteliveacctgrp
+  shell:
+  - cmd: sh -c 'id reomoteliveacct >/dev/null && test -d /home/reomoteliveacct && getent passwd reomoteliveacct | grep -q "Deployment service account" && getent passwd reomoteliveacct | grep -q ":/bin/bash$" && id -nG reomoteliveacct | grep -qw reomoteliveacctgrp'
+idempotence: true
+timeout: 60

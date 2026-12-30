@@ -1,0 +1,43 @@
+description: zfs.snapshot creates an absent snapshot with a user property.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/snapshot/create.yaml
+args:
+- tank/rmt_snap_parent@snap1
+kwargs:
+  present: true
+  properties:
+    com.example:tag: live
+setup:
+- shell: zfs destroy -r tank/rmt_snap_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create tank/rmt_snap_parent
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_snap_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_parent 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_snap_parent@snap1 is absent, will create snapshot
+  facts:
+  - fact: zfs.ZfsSnapshots
+    contains:
+      tank/rmt_snap_parent@snap1:
+        type: snapshot
+        com.example:tag: live
+  shell:
+  - cmd: zfs get -H -o property,value com.example:tag tank/rmt_snap_parent@snap1
+    sudo: true
+    stdout_contains: live
+notes: Setup creates the parent dataset; teardown destroys it recursively.

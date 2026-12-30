@@ -1,0 +1,12 @@
+tier: isolated
+expect:
+  fact: {}
+  shell:
+  - cmd: lxc-ls -f -F NAME,STATE,IPV4,AUTOSTART -1
+    exit_status: 0
+notes: Unprivileged lxc-config lxcpath is ~/.local/share/lxc (empty for supervisor), so unprivileged lxc-ls
+  returns {}.
+families:
+- Ubuntu
+description: unprivileged listing
+seeded_from: tests/fixtures/modules/lxc/LxcContainers/unprivileged_listing.yaml

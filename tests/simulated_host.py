@@ -642,6 +642,7 @@ from reemote.modules.lxc.lxc import (
     LxcConfigInstallCommand,
     LxcConfigUploadCommand,
     _parse_config,
+    _transform_config,
 )
 from reemote.modules.lxd.lxd import (
     LxdContainer,
@@ -4422,8 +4423,8 @@ class SimulatedHost(Host):
                 self.set_incus_instance_state(cmd, elevated)
             case LxcConfigUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
-            case LxcConfigInstallCommand(spool=spool, dest=dest):
-                self.install_lxc_config_file(spool, dest, elevated)
+            case LxcConfigInstallCommand(spool=spool, dest=dest, merge=merge):
+                self.install_lxc_config_file(spool, dest, elevated, merge=merge)
             case LxcCommand() as lxc_cmd:
                 self.manage_lxc_container(lxc_cmd, elevated)
             case LxdLaunchCommand():
@@ -5725,15 +5726,29 @@ class SimulatedHost(Host):
                 entries.append(parsed)
         return entries
 
-    def install_lxc_config_file(self, spool: str, dest: str, elevated: bool) -> None:
+    def install_lxc_config_file(
+        self, spool: str, dest: str, elevated: bool, *, merge: bool = False
+    ) -> None:
         """Install spooled LXC config text and refresh every related seam."""
-        data = self.remote_files.pop(spool, None)
+        data = self.remote_files.get(spool)
         if data is None:
             return
-        text = data.decode("utf-8")
         container_name = PurePosixPath(dest).parent.name
         prefix = "elevated_" if elevated else ""
         files = getattr(self, f"{prefix}lxc_config_files")
+        if merge:
+            current = files.get(container_name)
+            if current is None:
+                # Real merge install runs ``test -f dest && ...`` and fails.
+                command = LxcConfigInstallCommand(spool=spool, dest=dest, merge=True)
+                raise CommandError(
+                    self.name, command.shell(), 1, "simulated LXC container config missing"
+                )
+            requested = tuple(_parse_config(data.decode("utf-8")).items())
+            text = _transform_config(current, requested, True)
+        else:
+            text = data.decode("utf-8")
+        data = self.remote_files.pop(spool)
         configs = getattr(self, f"{prefix}lxc_configs")
         files[container_name] = text
         configs[container_name] = _parse_config(text)
@@ -5755,10 +5770,15 @@ class SimulatedHost(Host):
         snapshots = getattr(self, f"{prefix}lxc_snapshots")
         name = cmd.container_name
         if cmd.action == "create":
+            base = getattr(self, f"{prefix}lxc_config_path")
+            template_config = (
+                f"lxc.rootfs.path = dir:{base}/{name}/rootfs\n"
+                "lxc.include = /usr/share/lxc/config/common.conf\n"
+            )
             containers[name] = {"state": "STOPPED", "ipv4": "-", "autostart": "0"}
             infos[name] = {"name": name, "state": "STOPPED", "pid": "-1"}
-            configs[name] = {}
-            files[name] = ""
+            configs[name] = _parse_config(template_config)
+            files[name] = template_config
             snapshots[name] = []
         elif cmd.action in {"start", "stop"}:
             if name in containers:

@@ -1,0 +1,20 @@
+description: Fail2banJailStatus elevated via doas parses Alpine sshd status
+tier: isolated
+families:
+- Alpine
+doas: true
+notes: arg is positional [jail, sudo, su, doas] with only doas true for replay capture
+arg:
+- sshd
+- false
+- false
+- true
+expect:
+  shell:
+  - cmd: fail2ban-client status sshd
+    doas: true
+    stdout_contains: 'Currently banned:'
+  - cmd: fail2ban-client status sshd
+    doas: true
+    stdout_contains: 'File list:'
+seeded_from: tests/fixtures/modules/fail2ban/Fail2banJailStatus

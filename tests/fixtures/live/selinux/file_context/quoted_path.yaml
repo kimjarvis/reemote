@@ -1,0 +1,19 @@
+description: selinux.file_context quotes a path containing a space and single quotes.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/file_context/quotes_components_and_path.yaml
+setup:
+- shell: touch "${RUN_DIR}/ctx 'quote' file"
+kwargs:
+  path: ${RUN_DIR}/ctx 'quote' file
+  se_type: httpd_sys_content_t
+expect:
+  changed: true
+  facts:
+  - fact: selinux.FileContext
+    arg: ${RUN_DIR}/ctx 'quote' file
+    contains:
+      type: httpd_sys_content_t
+teardown:
+- shell: rm -f "${RUN_DIR}/ctx 'quote' file"

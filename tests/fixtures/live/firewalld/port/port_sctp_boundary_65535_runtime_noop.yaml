@@ -1,0 +1,38 @@
+description: port 65535/sctp at the upper boundary validates and is a no-op when already present at runtime.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/port/port_65535_sctp_boundary_valid_noop_runtime.yaml
+expect_no_commands: true
+kwargs:
+  zone: rmtfwz1
+  port: 65535/sctp
+  permanent: false
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --add-port=65535/sctp
+  sudo: true
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-port=65535/sctp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

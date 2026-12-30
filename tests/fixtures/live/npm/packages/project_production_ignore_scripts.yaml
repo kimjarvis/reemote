@@ -1,0 +1,46 @@
+# Live npm scenario: npm.packages (project_production_ignore_scripts)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: packages installs a pinned project dependency with production and ignore_scripts both set.
+tier: isolated
+families: [Ubuntu, RedHat]
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-project-opts/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-project-opts/wrap/npm' && chmod +x '${RUN_DIR}/pk-project-opts/wrap/npm'
+  timeout: 30
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-project-opts/proj' && printf '%s\n'
+    '{"name":"pk-project-opts","version":"1.0.0"}' > '${RUN_DIR}/pk-project-opts/proj/package.json'
+  timeout: 30
+kwargs:
+  packages:
+  - is-number=7.0.0
+  global_: false
+  directory: ${RUN_DIR}/pk-project-opts/proj
+  production: true
+  ignore_scripts: true
+  executable: ${RUN_DIR}/pk-project-opts/wrap/npm
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      directory: ${RUN_DIR}/pk-project-opts/proj
+      executable: ${RUN_DIR}/pk-project-opts/wrap/npm
+    equals:
+    - name: is-number
+      version: '7.0.0'
+  shell:
+  - cmd: test -d '${RUN_DIR}/pk-project-opts/proj/node_modules/is-number'
+notes: Covers the project-scope request shape with both production=True and ignore_scripts=True threaded into the install
+  command, the combination the examples used.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pk-project-opts'
+  timeout: 60

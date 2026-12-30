@@ -1,0 +1,41 @@
+description: snap.package installs an absent snap on the default latest/stable channel and converges with no further commands.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/package/install_package.yaml
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- op: snap.package
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - hello-world
+    present: false
+kwargs:
+  packages:
+  - hello-world
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: snap.SnapPackage
+    arg: hello-world
+    contains:
+      name: hello-world
+      channel: latest/stable
+  shell:
+  - cmd: snap list 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx hello-world
+    sudo: false
+    exit_status: 0
+teardown:
+- shell: snap remove hello-world >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+- shell: snap remove core >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+notes: Substitutes hello-world for the offline seed's vlc. Setup ensures the snap is absent; teardown removes hello-world
+  and its core base snap.

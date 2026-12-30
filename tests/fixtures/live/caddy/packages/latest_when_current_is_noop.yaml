@@ -1,0 +1,17 @@
+# Live caddy scenario: caddy.packages (latest_when_current_is_noop)
+# Safety tier: system-wide.
+description: caddy.packages latest=True is a no-op when caddy is at its candidate.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 300
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/packages/apt_latest_no_upgrades_noop.yaml
+sudo: true
+kwargs:
+  present: true
+  latest: true
+expect:
+  changed: false
+expect_no_commands: true

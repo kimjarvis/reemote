@@ -23,7 +23,7 @@ namespace (`sysctl.Sysctl`) — but **without** a backward-compatibility
 re-export: `server` no longer exports it, and the top-level `reemote.Sysctl`
 binding now points at `sysctl.Sysctl`. The `sysctl` namespace also owns the
 persistence facts (`SysctlFile`, `SysctlFiles`) and the `setting`/`conf`
-operations that supersede the `server_op_sysctl.py` recipe for everyday use.
+operations that supersede the baseline's `server.sysctl` recipe for everyday use.
 
 The `Path` fact has been **superseded by `Env`**: `Env` with the name
 `PATH` issues the same `echo $PATH` shell and returns the same raw
@@ -534,8 +534,7 @@ unprivileged `$ scp …` line followed by `$ sudo sh -c '…'` — transfers
 never elevate. This operation replaces the earlier two-run
 `files.edit` → `files.move` example recipe (developer decision): the fact
 read, transform and install now live in one operation, so a single deploy
-suffices (see the
-[etc_hosts example](../examples/modules/server.md#managing-etchosts-entries)).
+suffices.
 
 `server.fstab` is reemote's original fstab half of Ansible's `mount`
 module (the baseline has no equivalent): it adds, updates or removes one
@@ -570,8 +569,7 @@ The live half is not here: `server.mount` below keeps managing mounted
 filesystems (activating a swap file is `swapon`), and `/etc/fstab` is
 root-owned, so flag the request `sudo=True` — the earlier docs claim
 that persistence was a `files.edit` recipe could not hold, since a
-transfer never elevates (see the
-[fstab example](../examples/modules/server.md#persisting-an-fstab-mount-entry)).
+transfer never elevates.
 
 `server.group` mirrors the baseline's `server.group` for `group`, `present`,
 `system` and `gid`: it compares the name against the `Groups` fact and yields
@@ -633,10 +631,8 @@ kill shows as a change and a repeat request kills again. The signal flag
 and the PID are shell-quoted, so a signal string carrying metacharacters
 reaches `kill` literally. Discovering the PID is the caller's job: read the
 `Processes` fact via `gather_fact` before the run and close over the frozen
-snapshot in a deploy factory (see the
-[kill example](../examples/modules/server.md#killing-a-process-by-pid)) —
-the synchronous deploy generator cannot await a fact, and branching it on
-live process state would raise
+snapshot in a deploy factory — the synchronous deploy generator cannot await
+a fact, and branching it on live process state would raise
 [`DeterminismError`][reemote.drivers.DeterminismError]. Killing another
 user's process needs root, so flag the request `sudo=True`. A PID that
 exited between the snapshot and the apply makes `kill` exit non-zero, which
@@ -903,21 +899,15 @@ the in-place sed could never reach: a definition line already in the
 desired state skips only the spool pair, never the regeneration. The baseline's
 timestamped sed backup is gone with the sed (its timestamp is
 non-deterministic across phases). The operation replaces the earlier
-two-run `files.edit` -> `files.move`
-[locale recipe](../examples/modules/server.md#managing-locales-baseline-serverlocale-parity),
-which is now a thin single-deploy example of it.
+two-run `files.edit` -> `files.move` recipe.
 
 the baseline's `server.sysctl` is superseded by the native [`sysctl`](sysctl.md)
 namespace: `sysctl.setting` manages one parameter (runtime apply plus a
-keyed persistence edit) and `sysctl.conf` manages a whole drop-in file.
-The
-[sysctl recipe](../examples/modules/server.md#ensuring-a-sysctl-setting-baseline-serversysctl-parity)
-stays as the strict-parity demonstration: it snapshots `Sysctl` (now
-`sysctl.Sysctl`) and `FileContents`, applies the baseline's value
-normalization and `files.line` semantics controller-side, applies the live
-value with an elevated raw command, spools the desired config to a
-writable path and installs it with an elevated `files.move` in a second
-deploy — no bespoke operation and no new descriptor.
+keyed persistence edit) and `sysctl.conf` manages a whole drop-in file,
+replacing the earlier strict-parity recipe that snapshotted `Sysctl` and
+`FileContents`, applied the baseline's value normalization and
+`files.line` semantics controller-side and installed the config with an
+elevated `files.move`.
 
 the baseline's `server.security_limit` is ported as a **spool-and-install**
 operation for `domain`, `limit_type`, `item` and `value`: it ensures one
@@ -944,9 +934,7 @@ desired content always ends in one trailing newline, so a file missing its
 final newline is rewritten once even when the line itself is correct; and
 `value` accepts both an `int` and a symbolic string such as `"unlimited"`
 (the baseline types it `int` but its own fixture passes `"unlimited"`). The
-operation replaces the earlier `files.edit` + demo-side install
-[security-limit recipe](../examples/modules/server.md#ensuring-a-resource-limit-baseline-serversecurity_limit-parity),
-which is now a thin single-deploy example of it.
+operation replaces the earlier `files.edit` + demo-side install recipe.
 
 `server.ssh_keypair` is the Ansible `user` module's `generate_ssh_key` parity
 that the ansible-users migration flagged as a gap (issue #60): for `user`,
@@ -993,10 +981,7 @@ the key path, a symlink-race target the predictable name cannot avoid, for a
 payload far more sensitive than a config file. So `-N` always carries the empty
 string. The only fact the
 operation cannot see is an unreadable *private* half — the public fingerprint
-is the identity Ansible itself checks. The runnable
-[key pair example](../examples/modules/server.md#generating-an-ssh-key-pair)
-shows both halves: the `SshKeyPair` read on its own with `gather_fact`, and a
-deploy whose second step is a no-op against the pair the first one generated.
+is the identity Ansible itself checks.
 
 
 ## Waiting for a condition
@@ -1159,11 +1144,10 @@ already holds or the simulated wait raises `WaitTimeoutError` immediately.
 
 ## Example
 
-The systemd branch of the deploy from
-[`wait_for_httpd`](../examples/modules/server.md#waiting-for-a-provisioned-service)
-(the example derives the unit name from the static `host.family` and takes
-`openrc.service` plus its own `wait_openrc_service` on the OpenRC host, which
-has no `systemctl` to poll):
+The systemd branch of a start-then-wait deploy (a real deploy derives the unit
+name from the static `host.family` and takes `openrc.service` plus its own
+`WaitForFactCommand` over `OpenrcStatus` on the OpenRC host, which has no
+`systemctl` to poll):
 
 ```python
 def deploy(host: Host) -> Generator[OperationRequest]:

@@ -1,0 +1,25 @@
+description: selinux.file_context_mapping deletes an existing fcontext mapping.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/file_context_mapping/delete_existing.yaml
+setup:
+- shell: semanage fcontext -d '${RUN_DIR}/mapping-remove'
+  sudo: true
+  check: false
+- shell: semanage fcontext -a -t httpd_sys_content_t '${RUN_DIR}/mapping-remove'
+  sudo: true
+kwargs:
+  target: ${RUN_DIR}/mapping-remove
+  present: false
+expect:
+  changed: true
+  facts:
+  - fact: selinux.FileContextMapping
+    arg: ${RUN_DIR}/mapping-remove
+    equals: null
+teardown:
+- shell: semanage fcontext -d '${RUN_DIR}/mapping-remove'
+  sudo: true
+  check: false

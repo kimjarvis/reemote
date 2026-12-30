@@ -156,9 +156,6 @@ class PnpmPackages:
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pnpm/pnpm_packages.py``.
     """
 
     # Mirrors pyinfra's ``pnpm.PnpmPackages``: the same global/project commands,
@@ -290,9 +287,6 @@ class PnpmOutdated:
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pnpm/pnpm_outdated.py``.
     """
 
     # Mirrors the registry query used by Ansible's ``community.general.pnpm``
@@ -408,9 +402,6 @@ class PnpmModulesUpToDate:
     ```python
     HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pnpm/pnpm_modules_up_to_date.py``.
     """
 
     # Mirrors pyinfra's ``pnpm.PnpmModulesUpToDate``: pnpm records the lockfile
@@ -494,9 +485,6 @@ class PnpmVersion:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pnpm/pnpm_version.py``.
     """
 
     # Mirrors pyinfra's ``pnpm.PnpmVersion``, including its empty-string default
@@ -668,9 +656,6 @@ async def packages(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pnpm/pnpm_packages_op.py``.
     """
 
     # pyinfra ``pnpm.packages`` parity, with reemote's ``<pkg>=<version>`` input
@@ -776,9 +761,6 @@ async def install(
     ```python
     HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pnpm/pnpm_install.py``.
     """
 
     # pyinfra ``pnpm.install`` parity: skip only when the installed lockfile is
@@ -827,9 +809,6 @@ async def update(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pnpm/pnpm_update.py``.
     """
 
     # Ansible ``community.general.pnpm`` ``state=latest`` parity for the
@@ -882,9 +861,6 @@ async def run(
     ```python
     None
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pnpm/pnpm_run.py``.
     """
 
     # pyinfra ``pnpm.run`` parity: non-idempotent, so this always yields. pnpm

@@ -1,0 +1,21 @@
+description: selinux.permissive_domain is a no-op when the domain is already enforcing.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/permissive_domain/remove_noop.yaml
+setup: &id001
+- shell: semanage permissive -d crond_t
+  sudo: true
+  check: false
+kwargs:
+  domain: crond_t
+  present: false
+expect:
+  changed: false
+  reason: domain 'crond_t' is already enforcing
+  shell:
+  - cmd: sh -c '! semanage permissive -l | grep -qx crond_t'
+    sudo: true
+expect_no_commands: true
+teardown: *id001

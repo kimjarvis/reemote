@@ -1,0 +1,25 @@
+description: zfs.volume is a no-op when the volume is already absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/volume/delete.yaml
+args:
+- tank/rmt_vol_absent
+- 8M
+kwargs:
+  present: false
+setup:
+- shell: zfs destroy -r tank/rmt_vol_absent 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: zfs destroy -r tank/rmt_vol_absent 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+  reason: tank/rmt_vol_absent is already absent
+expect_no_commands: true
+notes: Setup ensures the volume is absent.

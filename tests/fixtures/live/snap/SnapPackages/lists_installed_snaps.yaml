@@ -1,0 +1,15 @@
+description: snap.SnapPackages lists the baseline installed snap names from snap list as a bare name list.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/snap/SnapPackages/packages.yaml
+expect:
+  contains:
+  - snapd
+  - lxd
+  - core26
+  shell:
+  - cmd: snap list 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx snapd
+    exit_status: 0
+notes: Baseline fleet is core26, lxd and snapd on both hosts.

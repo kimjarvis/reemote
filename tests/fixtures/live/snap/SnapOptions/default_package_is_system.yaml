@@ -1,0 +1,16 @@
+description: snap.SnapOptions defaults to the virtual system namespace when no package argument is supplied.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/snap/SnapOptions/nested_json_stringifies_scalars.yaml
+sudo: true
+expect:
+  contains:
+    system.timezone: UTC
+    system.motd: ''
+  shell:
+  - cmd: snap get -d system
+    stdout_contains: timezone
+    exit_status: 0
+notes: Authored live default-argument form over the system namespace.

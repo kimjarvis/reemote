@@ -1,0 +1,32 @@
+description: NftablesChains with family=ip on an inet table returns empty dict
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/NftablesChains/filter_by_family_and_table_keywords.yaml
+arg:
+  family: ip
+  table: rmt_nft_f_ch1
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_f_ch1 2>/dev/null || true
+
+    nft add table inet rmt_nft_f_ch1
+
+    nft add chain inet rmt_nft_f_ch1 c_reg
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_f_ch1
+  check: false
+  sudo: true
+expect:
+  fact: {}
+  shell:
+  - cmd: nft list chain inet rmt_nft_f_ch1 c_reg
+    exit_status: 0
+    sudo: true
+    stdout_contains: c_reg

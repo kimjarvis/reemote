@@ -1,0 +1,21 @@
+description: Live scenario for lxd.instance from staged seed instance/delete_missing_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance/delete_absent_noop.yaml
+args: []
+kwargs:
+  instance: rl66-ins-missing
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdInstances
+    equals: []
+  shell:
+  - cmd: lxc list --format json --project default | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0
+expect_no_commands: true

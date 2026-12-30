@@ -1,0 +1,15 @@
+description: snap.SnapPackage returns None for a snap absent from both host and store, swallowing snap info's non-zero exit.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/snap/SnapPackage/not_found.yaml
+requires_egress: true
+arg: no-such-snap-reemote
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test -z "$(snap info no-such-snap-reemote 2>/dev/null)"
+    exit_status: 0
+notes: Substitutes a distinct absent name for the offline seed's foo.

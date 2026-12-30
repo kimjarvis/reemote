@@ -3,12 +3,9 @@
 
 """Provision or deprovision snapd through the ``snap.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/snap/provision_snap.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.snap.provision` through
-:func:`reemote.run_waves`::
+It accepts ``--inventory`` and ``--present``, resolves the wave's ``present``
+role variable and delegates the per-host work to
+:func:`reemote.provision.snap.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/snap/provision.py --inventory inventory.json --present True
 
@@ -33,9 +30,9 @@ from reemote import (
 )
 from reemote.provision import snap
 
-# Families the snap examples cover; an inventory entry of any other family is
-# left alone entirely. Copied from provision_snap.py: Ubuntu ships snapd in
-# its base image, and Alpine is unsupported (OpenRC and musl, not systemd).
+# Families the snap provisioning wave covers; an inventory entry of any other
+# family is left alone entirely. Ubuntu ships snapd in its base image, and
+# Alpine is unsupported (OpenRC and musl, not systemd).
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
 # Only RedHat is provisioned by the wave: Ubuntu ships snapd in its base image

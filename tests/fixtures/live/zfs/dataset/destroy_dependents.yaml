@@ -1,0 +1,58 @@
+description: zfs.dataset renders -R when destroy_dependents=true.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/dataset/destroy_dependents.yaml
+args:
+- tank/rmt_ds_dep_origin@snap
+kwargs:
+  present: false
+  destroy_dependents: true
+setup:
+- shell: zfs destroy -r tank/rmt_ds_dep_clone 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_dep_clone 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs destroy -r tank/rmt_ds_dep_origin 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_dep_origin 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create tank/rmt_ds_dep_origin
+  sudo: true
+- shell: zfs snapshot tank/rmt_ds_dep_origin@snap
+  sudo: true
+- shell: zfs clone tank/rmt_ds_dep_origin@snap tank/rmt_ds_dep_clone
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_ds_dep_clone 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_dep_clone 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs destroy -r tank/rmt_ds_dep_origin 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_dep_origin 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_ds_dep_origin@snap is present, will destroy
+  shell:
+  - cmd: zfs list -H tank/rmt_ds_dep_origin@snap
+    sudo: true
+    exit_status: 1
+  - cmd: zfs list -H tank/rmt_ds_dep_clone
+    sudo: true
+    exit_status: 1
+  - cmd: zfs list -H tank/rmt_ds_dep_origin
+    sudo: true
+    stdout_contains: tank/rmt_ds_dep_origin
+notes: Setup clones the snapshot; -R destroys the snapshot and its dependent clone, leaving the origin dataset.

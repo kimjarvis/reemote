@@ -1,0 +1,57 @@
+description: >-
+  flatpak.latest installs an absent system-wide application from the flathub
+  remote and converges with no further commands.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/latest/install_missing_with_remote.yaml
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+  - op: flatpak.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      present: false
+  - shell: >-
+      flatpak uninstall --system --noninteractive --unused >/dev/null 2>&1 || true;
+      rmdir /var/lib/flatpak/app /var/lib/flatpak/runtime /var/lib/flatpak/exports
+      /var/lib/flatpak/.removed 2>/dev/null || true
+    sudo: true
+    timeout: 300
+kwargs:
+  packages:
+    - app.curocalc.calculator
+  remote: flathub
+expect:
+  changed: true
+  reason: "1 package(s) to install"
+  facts:
+    - fact: flatpak.FlatpakPackages
+      arg:
+        method: system
+      contains:
+        - app.curocalc.calculator
+  shell:
+    - cmd: test -d /var/lib/flatpak/app/app.curocalc.calculator
+      sudo: false
+      exit_status: 0
+idempotence: true
+teardown:
+  - op: flatpak.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      present: false
+  - shell: >-
+      flatpak uninstall --system --noninteractive --unused >/dev/null 2>&1 || true;
+      rmdir /var/lib/flatpak/app /var/lib/flatpak/runtime /var/lib/flatpak/exports
+      /var/lib/flatpak/.removed 2>/dev/null || true
+    sudo: true
+    timeout: 300
+notes: >-
+  Uses the small app.curocalc.calculator application as a stand-in for the
+  offline seed's org.videolan.VLC. Setup removes any leftover installation and
+  unused runtimes; teardown restores the clean state.

@@ -1,0 +1,30 @@
+# Live pnpm scenario: pnpm.packages (project_remove_installed_package)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.packages pkg-rm.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/packages/remove_directory_packages.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/pkg-rm/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/pkg-rm/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/pkg-rm/store'' ''cacheDir: ${RUN_DIR}/pkg-rm/cache'' > ''${RUN_DIR}/pkg-rm/proj/pnpm-workspace.yaml'''
+  timeout: 30
+- shell: cd '${RUN_DIR}/pkg-rm/proj' && pnpm install --ignore-scripts
+  timeout: 240
+kwargs:
+  packages:
+  - is-number
+  present: false
+  directory: ${RUN_DIR}/pkg-rm/proj
+expect:
+  changed: true
+  reason: remove 1 package(s)
+  facts:
+  - fact: pnpm.PnpmPackages
+    arg:
+      directory: ${RUN_DIR}/pkg-rm/proj
+    equals: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkg-rm'
+  timeout: 60

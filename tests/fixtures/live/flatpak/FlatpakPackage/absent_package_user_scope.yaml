@@ -1,7 +1,7 @@
 description: >-
   FlatpakPackage returns None for an application ID that is absent from the
   invoking user's flatpak installation.
-tier: isolated
+tier: system-wide
 families: [Ubuntu, RedHat]
 seeded_from: tests/fixtures/modules/flatpak/FlatpakPackage/user_scope.yaml
 arg:

@@ -1,0 +1,19 @@
+# Live pnpm scenario: pnpm.PnpmOutdated (empty_manifest_no_outdated)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmOutdated returns an empty list for a project with no declared dependencies.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmOutdated/empty_object.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/out-empty/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true}''
+    > ''${RUN_DIR}/out-empty/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/out-empty/store'' ''cacheDir: ${RUN_DIR}/out-empty/cache'' > ''${RUN_DIR}/out-empty/proj/pnpm-workspace.yaml'''
+  timeout: 30
+arg:
+  directory: ${RUN_DIR}/out-empty/proj
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/out-empty'
+  timeout: 60

@@ -1,0 +1,39 @@
+description: zfs.dataset destroys child datasets with recursive=true.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/dataset/delete_recursive.yaml
+args:
+- tank/rmt_ds_rec_del
+kwargs:
+  present: false
+  recursive: true
+setup:
+- shell: zfs destroy -r tank/rmt_ds_rec_del 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_rec_del/child /tank/rmt_ds_rec_del 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create -p tank/rmt_ds_rec_del/child
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_ds_rec_del 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_rec_del/child /tank/rmt_ds_rec_del 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_ds_rec_del is present, will destroy
+  shell:
+  - cmd: zfs list -H tank/rmt_ds_rec_del
+    sudo: true
+    exit_status: 1
+  - cmd: zfs list -H tank/rmt_ds_rec_del/child
+    sudo: true
+    exit_status: 1
+notes: Setup creates a parent/child tree; oracle confirms both are gone.

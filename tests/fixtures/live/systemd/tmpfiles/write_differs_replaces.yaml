@@ -1,0 +1,30 @@
+description: systemd.tmpfiles replaces a config whose content differs and applies the new declaration.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' 'd /run/reemote-live-tmpf-old 0755 root root -' > '${RUN_DIR}/reemote-live-tmpf-diff.conf'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-tmpf-diff.conf' /etc/tmpfiles.d/reemote-live-tmpf-diff.conf
+  sudo: true
+kwargs:
+  filename: reemote-live-tmpf-diff
+  content: 'd /run/reemote-live-tmpf-new 0755 root root -
+
+    '
+expect:
+  changed: true
+  shell:
+  - cmd: grep -Fq 'reemote-live-tmpf-new' /etc/tmpfiles.d/reemote-live-tmpf-diff.conf
+  - cmd: test -d /run/reemote-live-tmpf-new
+teardown:
+- shell: rm -f -- /etc/tmpfiles.d/reemote-live-tmpf-diff.conf
+  sudo: true
+  check: false
+- shell: rm -rf -- /run/reemote-live-tmpf-old
+  sudo: true
+  check: false
+- shell: rm -rf -- /run/reemote-live-tmpf-new
+  sudo: true
+  check: false

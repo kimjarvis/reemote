@@ -1,0 +1,33 @@
+description: Live server.user coverage for removing a user with remove_home and force.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user/delete_remove_home_force.yaml
+sudo: true
+setup:
+- shell: sh -c 'deluser reomotelivelegacy 2>/dev/null || userdel reomotelivelegacy 2>/dev/null || true; rm -rf /home/reomotelivelegacy; delgroup reomotelivelegacy 2>/dev/null || groupdel reomotelivelegacy 2>/dev/null || true'
+  check: false
+  sudo: true
+- op: server.user
+  kwargs:
+    user: reomotelivelegacy
+    busybox: false
+  sudo: true
+teardown:
+- shell: sh -c 'deluser reomotelivelegacy 2>/dev/null || userdel reomotelivelegacy 2>/dev/null || true; rm -rf /home/reomotelivelegacy; delgroup reomotelivelegacy 2>/dev/null || groupdel reomotelivelegacy 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: reomotelivelegacy
+  present: false
+  remove_home: true
+  force: true
+  busybox: false
+expect:
+  changed: true
+  reason: user reomotelivelegacy present, will remove
+  shell:
+  - cmd: sh -c '! grep -q "^reomotelivelegacy:" /etc/passwd && test ! -e /home/reomotelivelegacy'
+idempotence: true
+timeout: 60

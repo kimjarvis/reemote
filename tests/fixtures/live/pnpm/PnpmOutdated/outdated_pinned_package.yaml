@@ -1,0 +1,25 @@
+# Live pnpm scenario: pnpm.PnpmOutdated (outdated_pinned_package)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmOutdated reports a pinned older dependency with wanted and latest versions.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmOutdated/outdated_packages.yaml
+requires_egress: true
+timeout: 120
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/out-old/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/out-old/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/out-old/store'' ''cacheDir: ${RUN_DIR}/out-old/cache'' > ''${RUN_DIR}/out-old/proj/pnpm-workspace.yaml'''
+  timeout: 30
+arg:
+  directory: ${RUN_DIR}/out-old/proj
+expect:
+  fact:
+  - name: is-number
+    current: 6.0.0
+    wanted: 6.0.0
+    latest: 7.0.0
+    dependency_type: dependencies
+    is_deprecated: false
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/out-old'
+  timeout: 60

@@ -1,0 +1,28 @@
+description: rule present=False removes an existing drop-in and converges on pass 2.
+tier: isolated
+families:
+- Alpine
+doas: true
+seeded_from: tests/fixtures/modules/logrotate/rule/boolean_rotate_rejected.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-lr-al-rm
+  check: true
+- shell: sh -c 'printf %s L3RtcC9yZWVtb3RlLWxyL2FwcC5sb2cgewogICAgZGFpbHkKfQo= | base64 -d > /tmp/reemote-lr-al-rm/rule.conf'
+  check: true
+  timeout: 30
+kwargs:
+  paths:
+  - /tmp/reemote-lr-al-rm/app.log
+  config_file: /tmp/reemote-lr-al-rm/rule.conf
+  present: false
+expect:
+  changed: true
+  reason: remove /tmp/reemote-lr-al-rm/rule.conf
+  shell:
+  - cmd: test ! -e /tmp/reemote-lr-al-rm/rule.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-lr-al-rm
+  doas: true
+  check: true

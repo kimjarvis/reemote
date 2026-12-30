@@ -1,0 +1,12 @@
+description: selinux.FileContextMapping reads the persistent fcontext mapping of /var/tmp-inst.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/FileContextMapping/found.yaml
+arg: /var/tmp-inst
+expect:
+  contains:
+    user: system_u
+    role: object_r
+    type: tmp_t
+    level: s0

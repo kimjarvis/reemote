@@ -1,0 +1,9 @@
+description: SystemdServiceState reads an unknown unit as inactive.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+arg:
+  service: reemote-live-absent.service
+expect:
+  fact: inactive

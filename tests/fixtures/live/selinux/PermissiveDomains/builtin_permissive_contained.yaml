@@ -1,0 +1,8 @@
+description: selinux.PermissiveDomains includes a builtin permissive domain.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/PermissiveDomains/parses_sections.yaml
+expect:
+  contains:
+  - virtqemud_t

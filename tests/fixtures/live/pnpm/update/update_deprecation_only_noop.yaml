@@ -1,0 +1,31 @@
+# Live pnpm scenario: pnpm.update (update_deprecation_only_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.update ignores a deprecation-only outdated row whose current version equals latest.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/update/deprecation_only_noop.yaml
+requires_egress: true
+timeout: 120
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/upd-deprecated/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"request":"2.88.2"}}''
+    > ''${RUN_DIR}/upd-deprecated/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/upd-deprecated/store'' ''cacheDir: ${RUN_DIR}/upd-deprecated/cache'' > ''${RUN_DIR}/upd-deprecated/proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  directory: ${RUN_DIR}/upd-deprecated/proj
+expect:
+  changed: false
+  facts:
+  - fact: pnpm.PnpmOutdated
+    arg:
+      directory: ${RUN_DIR}/upd-deprecated/proj
+    equals:
+    - name: request
+      current: 2.88.2
+      wanted: 2.88.2
+      latest: 2.88.2
+      dependency_type: dependencies
+      is_deprecated: true
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/upd-deprecated'
+  timeout: 60

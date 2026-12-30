@@ -1,0 +1,27 @@
+# Live pnpm scenario: pnpm.install (install_up_to_date_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.install yields no command when node_modules already matches the lockfile.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/install/up_to_date.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/inst-noop/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/inst-noop/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/inst-noop/store'' ''cacheDir: ${RUN_DIR}/inst-noop/cache'' > ''${RUN_DIR}/inst-noop/proj/pnpm-workspace.yaml'''
+  timeout: 30
+- shell: cd '${RUN_DIR}/inst-noop/proj' && pnpm install --ignore-scripts
+  timeout: 240
+kwargs:
+  directory: ${RUN_DIR}/inst-noop/proj
+expect:
+  changed: false
+  facts:
+  - fact: pnpm.PnpmModulesUpToDate
+    arg:
+      directory: ${RUN_DIR}/inst-noop/proj
+    equals: true
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/inst-noop'
+  timeout: 60

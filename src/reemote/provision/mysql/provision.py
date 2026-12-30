@@ -3,7 +3,7 @@
 
 """Provision or deprovision the MySQL server on supported Linux families.
 
-This is the wave form of ``examples/modules/mysql/provision_mysql.py``. The
+The
 wave reads its per-host ``present`` flag from the resolved
 :class:`MysqlProvisionVars` role variables and yields the family's package,
 service, plugin and cleanup requests. Ubuntu installs the split
@@ -11,8 +11,8 @@ service, plugin and cleanup requests. Ubuntu installs the split
 RedHat gathers ``server.LinuxDistribution`` first because Enterprise Linux 10
 renamed the server RPM from ``mysql-server`` to ``mysql8.4-server`` while both
 establish the ``mysqld`` unit. After the server is up, the ``auth_socket``
-plugin is loaded because Enterprise Linux 10 ships it unregistered and the
-examples' accounts authenticate through it. That plugin request reads the
+plugin is loaded because Enterprise Linux 10 ships it unregistered and
+accounts that authenticate through it must have the plugin present. That plugin request reads the
 server through the freshly installed ``mysql`` client, so a ``FileExists``
 barrier on the client path splits it into the wave after the package and
 service requests: the plugin is planned only once the binary exists, and a
@@ -29,7 +29,7 @@ both majors' spellings plus the client RPM and deletes the leftover
 ``/var/lib/mysql`` data directory.
 
 Target families are ``Ubuntu`` and ``RedHat``. The ``Alpine`` family is
-deliberately absent, matching the mysql examples' own guard; a host outside
+deliberately absent; a host outside
 the supported families returns before its first yield and is never contacted.
 """
 

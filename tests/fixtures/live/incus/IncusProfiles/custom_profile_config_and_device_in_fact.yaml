@@ -1,0 +1,35 @@
+description: custom profile config and device in fact.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/incus/IncusProfiles/multiple_records_keyed_by_name_preserve_full_records.yaml
+setup:
+- shell: incus profile create rf-fact-prof
+  timeout: 180
+  sudo: true
+- shell: incus profile set rf-fact-prof limits.cpu 2
+  timeout: 180
+  sudo: true
+- shell: incus profile device add rf-fact-prof eth0 nic network=incusbr0
+  timeout: 180
+  sudo: true
+expect:
+  contains:
+    rf-fact-prof:
+      config:
+        limits.cpu: '2'
+      devices:
+        eth0:
+          type: nic
+          network: incusbr0
+  shell:
+  - cmd: incus profile show rf-fact-prof
+    exit_status: 0
+    stdout_contains: 'limits.cpu: "2"'
+teardown:
+- shell: incus profile delete rf-fact-prof
+  check: false
+  timeout: 120
+  sudo: true

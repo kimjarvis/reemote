@@ -3,11 +3,9 @@
 
 """Provision or deprovision pam-u2f through the ``pam_u2f.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/pam_u2f/provision_pam_u2f.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.pam_u2f.provision` through
+This standalone CLI accepts ``--inventory`` and ``--present`` parameters,
+resolves the wave's ``present`` role variable and delegates the per-host work
+to :func:`reemote.provision.pam_u2f.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/pam_u2f/provision.py --inventory inventory.json --present True
@@ -33,8 +31,8 @@ from reemote import (
 )
 from reemote.provision import pam_u2f
 
-# Families the pam_u2f examples cover; an inventory entry of any other family
-# is left alone entirely. See the module example for why Alpine is excluded.
+# Families this provisioning CLI covers; an inventory entry of any other family
+# is left alone entirely (Alpine is excluded by the underlying wave).
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
 #: Inventory ``roles`` key and resolve_vars role name for the wave's variables.
@@ -58,7 +56,7 @@ def _boolean(value: str) -> bool:
 
 
 def inventory_parser() -> argparse.ArgumentParser:
-    """Build the parser shared by the pam_u2f examples for their inventory path."""
+    """Build the argument parser for this CLI's inventory path."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-i",

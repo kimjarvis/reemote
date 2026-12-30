@@ -1,0 +1,32 @@
+description: Live server.group coverage for a system group with an explicit gid and the shadow backend pinned.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/group/add_system_gid.yaml
+sudo: true
+setup:
+- shell: sh -c 'delgroup reomotelivesysgrp 2>/dev/null || groupdel reomotelivesysgrp 2>/dev/null || true'
+  check: false
+  sudo: true
+teardown:
+- shell: sh -c 'delgroup reomotelivesysgrp 2>/dev/null || groupdel reomotelivesysgrp 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  group: reomotelivesysgrp
+  system: true
+  gid: 1500
+  busybox: false
+expect:
+  changed: true
+  reason: group reomotelivesysgrp absent, will create
+  facts:
+  - fact: server.GroupDetails
+    contains:
+      reomotelivesysgrp:
+        gid: 1500
+  shell:
+  - cmd: sh -c 'grep -q "^reomotelivesysgrp:x:1500:" /etc/group'
+idempotence: true
+timeout: 30

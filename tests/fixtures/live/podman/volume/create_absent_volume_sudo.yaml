@@ -1,0 +1,22 @@
+description: podman.volume creates an absent named volume with labels.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/volume/absent_create_default.yaml
+kwargs:
+  volume: rmtpod-vol-create
+  labels:
+  - rmtpod.label=volume
+expect:
+  changed: true
+  shell:
+  - cmd: podman volume exists rmtpod-vol-create
+    exit_status: 0
+  - cmd: podman volume inspect --format '{{index .Labels "rmtpod.label"}}' rmtpod-vol-create
+    stdout_contains: volume
+teardown:
+- shell: podman volume rm rmtpod-vol-create >/dev/null 2>&1 || true
+  sudo: true

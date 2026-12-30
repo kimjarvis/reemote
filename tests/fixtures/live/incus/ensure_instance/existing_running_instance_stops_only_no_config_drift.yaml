@@ -1,0 +1,43 @@
+description: existing running instance stops only no config drift.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_instance/existing_running_stops_when_running_false.yaml
+kwargs:
+  instance_name: rf-inst-stoponly
+  image: images:alpine/3.21
+  profiles:
+  - default
+  config:
+  - - limits.cpu
+    - '2'
+  running: false
+setup:
+- shell: incus launch images:alpine/3.21 rf-inst-stoponly --profile default --config limits.cpu=2
+  timeout: 300
+  sudo: true
+expect:
+  changed: true
+  reason: incus instance rf-inst-stoponly will be updated (instance will be stopped)
+  facts:
+  - fact: incus.IncusInstances
+    contains:
+      rf-inst-stoponly:
+        status: Stopped
+  shell:
+  - cmd: incus list rf-inst-stoponly --format json
+    exit_status: 0
+    stdout_contains: '"Stopped"'
+teardown:
+- shell: incus delete -f rf-inst-stoponly
+  check: false
+  timeout: 120
+  sudo: true
+- shell: python3 -c 'import json,subprocess; imgs=json.loads(subprocess.check_output(["incus","image","list","--format","json"])); [subprocess.run(["incus","image","delete",i["fingerprint"]],stdout=subprocess.DEVNULL)
+    for i in imgs if "alpine/3.21" in json.dumps(i.get("update_source",{}))]'
+  check: false
+  timeout: 120
+  sudo: true

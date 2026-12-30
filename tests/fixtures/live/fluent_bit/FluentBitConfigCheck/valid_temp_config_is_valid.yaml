@@ -1,0 +1,20 @@
+# Live fluent_bit scenario: fluent_bit.FluentBitConfigCheck (valid_temp_config_is_valid)
+# Safety tier: isolated.
+tier: isolated
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+setup:
+- shell: "printf '%s' '[SERVICE]\n    Flush 1\n    Log_Level info\n\n[INPUT]\n    Name cpu\n\n[OUTPUT]\n    Name null\n  \
+    \  Match *\n' > '${RUN_DIR}/valid.conf'"
+arg:
+- ${RUN_DIR}/valid.conf
+seeded_from: tests/fixtures/modules/fluent_bit/FluentBitConfigCheck/valid_exit_zero_ignores_stderr_warnings.yaml
+expect:
+  fact:
+    valid: true
+    errors: []
+teardown:
+- shell: rm -f -- '${RUN_DIR}/valid.conf'
+  check: false

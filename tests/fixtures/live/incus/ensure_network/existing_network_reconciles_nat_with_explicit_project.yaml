@@ -1,0 +1,42 @@
+description: existing network reconciles nat with explicit project.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_network/existing_network_drift_ignores_network_type_and_stale_keys.yaml
+kwargs:
+  network_name: rf-net-nat
+  network_type: bridge
+  config:
+  - - ipv4.address
+    - 10.249.12.1/24
+  - - ipv4.nat
+    - 'false'
+  project: default
+setup:
+- shell: incus network create rf-net-nat --type=bridge ipv4.address=10.249.12.1/24 ipv4.nat=true
+  timeout: 180
+  sudo: true
+expect:
+  changed: true
+  reason: 'incus network rf-net-nat config will be set: ipv4.nat'
+  facts:
+  - fact: incus.IncusNetworks
+    arg:
+      project: default
+      sudo: true
+    contains:
+      rf-net-nat:
+        config:
+          ipv4.nat: 'false'
+  shell:
+  - cmd: incus network show rf-net-nat --project default
+    exit_status: 0
+    stdout_contains: 'ipv4.nat: "false"'
+teardown:
+- shell: incus network delete rf-net-nat --project default
+  check: false
+  timeout: 120
+  sudo: true

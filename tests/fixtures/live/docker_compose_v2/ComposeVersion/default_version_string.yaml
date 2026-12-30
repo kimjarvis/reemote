@@ -1,0 +1,13 @@
+description: ComposeVersion parses the installed docker compose version
+expect:
+  shell:
+  - cmd: docker compose version
+    exit_status: 0
+    stdout_contains: Docker Compose version
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 60
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeVersion/

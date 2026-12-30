@@ -10,10 +10,8 @@ frozen value objects: an operation never executes anything, it only describes
 what would have to run. The raw `StringCommand` carries shell text verbatim —
 its `shell()` returns the command unchanged, so it runs (and takes the
 `doas`/`sudo`/`su` prefixes) exactly like a typed shell descriptor; it is the vehicle
-for a demo-side operation running a one-off command such as the `sysctl`
-step of the
-[sysctl recipe](examples/modules/server.md#ensuring-a-sysctl-setting-baseline-serversysctl-parity)
-without a library operation. The typed descriptors exist so the test framework's
+for a demo-side operation running a one-off command such as a raw
+`sysctl key=value` step without a library operation. The typed descriptors exist so the test framework's
 `SimulatedHost` (in `tests/simulated_host.py`) can dispatch on them in its
 `execute_command` and apply the equivalent mutation; the library's
 [`send_command`][reemote.drivers.send_command] forwards to that seam, and since

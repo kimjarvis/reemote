@@ -1,0 +1,25 @@
+description: 'server.wait polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached fact state.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/wait/port_host_remote_ip.yaml
+kwargs:
+  port: 22
+  host: 127.0.0.1
+  timeout: 15
+  interval: 1
+expect:
+  changed: true
+  reason: wait for tcp endpoint 127.0.0.1:22 to accept connections
+  facts:
+  - fact: server.TcpEndpoint
+    arg:
+    - 127.0.0.1
+    - 22
+    contains:
+      reachable: true
+idempotence: false
+notes: 'server.wait polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached fact state.'
+timeout: 30

@@ -1,0 +1,43 @@
+description: icmp_block is a no-op with expect_no_commands when 'echo-request' is already in both scopes.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/icmp_block/add_already_present_both_scopes_noop.yaml
+expect_no_commands: true
+kwargs:
+  zone: rmtfwz1
+  icmp_type: echo-request
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --zone=rmtfwz1 --add-icmp-block=echo-request
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --zone=rmtfwz1 --add-icmp-block=echo-request
+  sudo: true
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-icmp-block=echo-request
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-icmp-block=echo-request
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

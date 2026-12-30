@@ -1,0 +1,40 @@
+description: LogrotateConfig parses a managed drop-in with quoted paths, create, scripts and custom directives.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/logrotate/LogrotateConfig/quoted_escaped_paths_all_flags_create_and_both_scripts.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s L3Zhci9sb2cvcmVlbW90ZS1sci9hLmxvZyAiL3Zhci9sb2cvcmVlbW90ZS1sci9zcGFjZWQgYi5sb2ciIHsKICAgIHdlZWtseQogICAgcm90YXRlIDUKICAgIGNvbXByZXNzCiAgICBkZWxheWNvbXByZXNzCiAgICBtaXNzaW5nb2sKICAgIG5vdGlmZW1wdHkKICAgIGNyZWF0ZSAwNjQwIHJvb3Qgcm9vdAogICAgc2hhcmVkc2NyaXB0cwogICAgcHJlcm90YXRlCiAgICAgICAgL2Jpbi90cnVlCiAgICAgICAgZWNobyBwcmUtcm90YXRlCiAgICBlbmRzY3JpcHQKICAgIHBvc3Ryb3RhdGUKICAgICAgICAvYmluL3RydWUKICAgIGVuZHNjcmlwdAogICAgbWF4YWdlIDE0Cn0K | base64 -d > /etc/logrotate.d/reemote-lf-full'
+  check: true
+  timeout: 30
+  sudo: true
+expect:
+  contains:
+  - source: /etc/logrotate.d/reemote-lf-full
+    paths:
+    - /var/log/reemote-lr/a.log
+    - /var/log/reemote-lr/spaced b.log
+    frequency: weekly
+    rotate: 5
+    compress: true
+    delaycompress: true
+    missingok: true
+    notifempty: true
+    create:
+    - '0640'
+    - root
+    - root
+    sharedscripts: true
+    prerotate: '/bin/true
+
+      echo pre-rotate'
+    postrotate: /bin/true
+    directives:
+    - maxage 14
+teardown:
+- shell: rm -f -- /etc/logrotate.d/reemote-lf-full
+  check: true
+  timeout: 60
+  sudo: true

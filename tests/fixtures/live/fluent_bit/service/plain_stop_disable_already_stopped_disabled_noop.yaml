@@ -1,0 +1,39 @@
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 120
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/service/systemd_stop_already_inactive_noop.yaml
+notes: Covers plain running=False enabled=False without restarted kwarg on an already-stopped disabled unit (service='fluent-bit'
+  explicit) with expect_no_commands.
+setup:
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false
+kwargs:
+  service: fluent-bit
+  running: false
+  enabled: false
+expect_no_commands: true
+expect:
+  changed: false
+  facts:
+  - fact: systemd.SystemdServiceState
+    arg:
+      service: fluent-bit
+    equals: inactive
+  - fact: systemd.SystemdServiceEnabled
+    arg:
+      service: fluent-bit
+    equals: false
+teardown:
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false

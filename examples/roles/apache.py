@@ -71,9 +71,9 @@ already handed back -- reports no change. The one interruption no ``finally``
 can cover is a ``kill -9``; the process dies without unwinding, the port stays
 moved, and running this example again repairs it.
 
-Why bother: ``examples/modules/server/`` waits on precisely that port.
-``server_op_wait.py`` polls ``Port(80)``, ``server_wait_host.py`` polls
-``TcpEndpoint(<address>, 80)`` and ``server_wait_url.py`` polls
+Why bother: the ``server`` module's live wait fixtures poll precisely that port.
+``server.wait`` polls ``Port(80)``, its remote-host form polls
+``TcpEndpoint(<address>, 80)`` and ``server.wait_url`` polls
 ``http://localhost/``, and a host parked on ``8080`` makes all three run out of
 timeout. Only the *port* is handed back on the RedHat hosts; the Ubuntu entry
 keeps its ``8080`` configuration, because apache2 and nginx share that machine

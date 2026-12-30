@@ -1,0 +1,14 @@
+description: cross family default project read.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/incus/IncusInstances/empty_project_omits_project_flag.yaml
+expect:
+  shell:
+  - cmd: incus list --format json
+    exit_status: 0
+    stdout_contains: '['

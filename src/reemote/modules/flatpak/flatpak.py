@@ -106,9 +106,6 @@ class FlatpakPackage:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/flatpak/flatpak_flatpak_package.py``.
     """
 
     # ``flatpak info <package>``
@@ -234,9 +231,6 @@ class FlatpakPackages:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/flatpak/flatpak_flatpak_packages.py``.
     """
 
     # ``flatpak list --<method> --app
@@ -335,7 +329,6 @@ class FlatpakUpdates:
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/flatpak/flatpak_flatpak_updates.py``.
         Use ``flatpak.packages(..., latest=True)`` or ``flatpak.latest(...)``
         to update only the IDs returned by this fact.
     """
@@ -525,8 +518,6 @@ async def _packages(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/flatpak/flatpak_packages.py``.
     """
 
     # Install, update or remove Flatpak application packages, idempotently.
@@ -677,8 +668,6 @@ async def latest(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/flatpak/flatpak_latest.py``.
     """
     async for command in _packages(
         ctx,

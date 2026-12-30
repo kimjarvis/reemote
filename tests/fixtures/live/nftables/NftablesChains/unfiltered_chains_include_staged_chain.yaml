@@ -1,0 +1,30 @@
+description: NftablesChains unfiltered returns chains across tables
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/NftablesChains/filter_by_family_and_table_keywords.yaml
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_f_chu 2>/dev/null || true
+
+    nft add table inet rmt_nft_f_chu
+
+    nft add chain inet rmt_nft_f_chu cu
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_f_chu
+  check: false
+  sudo: true
+expect:
+  contains:
+    '["inet", "rmt_nft_f_chu", "cu"]':
+      name: cu
+  shell:
+  - cmd: nft list chain inet rmt_nft_f_chu cu
+    exit_status: 0
+    sudo: true

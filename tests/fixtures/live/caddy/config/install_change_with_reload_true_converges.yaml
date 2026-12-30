@@ -1,0 +1,35 @@
+# Live caddy scenario: caddy.config (install_change_with_reload_true_converges)
+# Safety tier: system-wide.
+description: caddy.config reload=True reloads caddy.service on a real change and converges on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-cfg-reload'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: systemctl is-active caddy.service
+  sudo: true
+seeded_from: tests/fixtures/modules/caddy/config/install_new_file_validate_and_reload.yaml
+sudo: true
+kwargs:
+  path: /tmp/reemote-caddy-live/caddy-cfg-reload/Caddyfile
+  content: ":18082 {\n\trespond \"ok-b\"\n}\n"
+  mode: '0644'
+  reload: true
+expect:
+  changed: true
+  facts:
+  - fact: caddy.CaddyConfig
+    arg:
+    - /tmp/reemote-caddy-live/caddy-cfg-reload/Caddyfile
+    equals: ":18082 {\n\trespond \"ok-b\"\n}\n"
+  - fact: caddy.CaddyServiceState
+    arg:
+    - caddy.service
+    equals: active

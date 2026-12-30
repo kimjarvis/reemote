@@ -1,0 +1,9 @@
+description: selinux.SEPorts filtered to a nonexistent type returns an empty map.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEPorts/filter_no_match.yaml
+arg:
+  se_type: reemote_nonexistent_port_type
+expect:
+  fact: {}

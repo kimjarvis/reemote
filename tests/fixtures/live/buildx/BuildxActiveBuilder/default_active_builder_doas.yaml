@@ -1,0 +1,39 @@
+# BuildxActiveBuilder returns default when the default builder is selected.
+description: BuildxActiveBuilder returns default when the default builder is selected.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 60
+seeded_from: tests/fixtures/modules/buildx/BuildxActiveBuilder/default_star_returns_builder_name.yaml
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}'"'"'; (docker image inspect moby/buildkit:buildx-stable-1 >/dev/null 2>&1
+    && echo yes || echo no) > '"'"'${RUN_DIR}/had_bk'"'"'; docker buildx ls --no-trunc | sed -n '"'"'2p'"'"' | sed
+    '"'"'s/[[:space:]].*//; s/\*$//'"'"' > '"'"'${RUN_DIR}/orig_builder'"'"''
+  timeout: 120
+  doas: true
+- shell: sh -c 'docker buildx rm -f rmtbx-act-none >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: docker buildx use default
+  timeout: 120
+  doas: true
+arg:
+- false
+- false
+- true
+expect:
+  fact: default
+teardown:
+- shell: sh -c 'docker buildx rm -f rmtbx-act-none >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'orig=$(cat '"'"'${RUN_DIR}/orig_builder'"'"' 2>/dev/null || echo default); docker buildx use "$orig"
+    >/dev/null 2>&1 || docker buildx use default >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'if [ -f '"'"'${RUN_DIR}/had_bk'"'"' ] && [ "$(cat '"'"'${RUN_DIR}/had_bk'"'"')" = "no" ] && ! docker
+    ps -a --format '"'"'{{.Names}}'"'"' | grep -q '"'"'^buildx_buildkit_'"'"'; then docker image rm -f moby/buildkit:buildx-stable-1
+    >/dev/null 2>&1 || true; fi'
+  timeout: 120
+  doas: true

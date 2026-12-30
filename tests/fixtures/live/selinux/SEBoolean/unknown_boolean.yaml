@@ -1,0 +1,8 @@
+description: selinux.SEBoolean returns the empty string for a boolean that does not exist.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEBoolean/empty_and_malformed.yaml
+arg: reemote_nonexistent_boolean
+expect:
+  fact: ''

@@ -1,0 +1,50 @@
+description: zone() updates short, description and target together on an existing
+  permanent zone.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+kwargs:
+  zone: rmtfwz1
+  target: DROP
+  short: Edge short
+  description: Edge description
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --set-target=ACCEPT
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --set-short='Initial short'
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --set-description='Initial description'
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --permanent --info-zone=rmtfwz1
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'target: DROP'
+  - cmd: cat /etc/firewalld/zones/rmtfwz1.xml
+    exit_status: 0
+    sudo: true
+    stdout_contains: <short>Edge short</short>
+  - cmd: cat /etc/firewalld/zones/rmtfwz1.xml
+    exit_status: 0
+    sudo: true
+    stdout_contains: <description>Edge description</description>
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false
+notes: Covers property restoration/update including short= on an existing zone (firewalld_zone.py
+  restore_deploy passes target, short, description).

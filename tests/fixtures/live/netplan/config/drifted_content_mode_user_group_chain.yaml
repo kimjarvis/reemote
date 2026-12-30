@@ -1,0 +1,31 @@
+description: Drifted content rewrites and applies chown user:group before chmod 640.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/config/absent_file_installs_and_validates_by_default.yaml
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p /tmp/reemote-netplan-lv-meta && printf %s bmV0d29yazoKICB2ZXJzaW9uOiAyCg== | base64 -d > /tmp/reemote-netplan-lv-meta/60-meta.yaml'
+  sudo: true
+  check: true
+kwargs:
+  path: /tmp/reemote-netplan-lv-meta/60-meta.yaml
+  content: "network:\n  version: 2\n  ethernets:\n    reemote-lv2:\n      dhcp4: true\n      optional: true\n"
+  mode: '0640'
+  user: root
+  group: root
+  validate: false
+expect:
+  changed: true
+  reason: netplan config /tmp/reemote-netplan-lv-meta/60-meta.yaml differs, will install
+  shell:
+  - cmd: stat -c %a /tmp/reemote-netplan-lv-meta/60-meta.yaml | grep -qx 640
+    sudo: true
+  - cmd: stat -c %U:%G /tmp/reemote-netplan-lv-meta/60-meta.yaml | grep -qx root:root
+    sudo: true
+teardown:
+- shell: sh -c 'rm -rf /tmp/reemote-netplan-lv-meta'
+  sudo: true
+  check: false

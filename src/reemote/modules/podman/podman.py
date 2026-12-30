@@ -49,6 +49,12 @@ class _PodmanJsonFact:
 
     SEAM: str
     EXPECTED: type[dict] | type[list]
+    COMMAND: str
+
+    @classmethod
+    def command(cls) -> str:
+        """Return the shell command for this fact."""
+        return cls.COMMAND
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> Any:
@@ -155,9 +161,6 @@ class PodmanSystemInfo(_PodmanJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_podman_system_info.py``.
     """
 
     # Mirrors pyinfra's ``podman.PodmanSystemInfo``. Its ``requires_command``
@@ -195,9 +198,6 @@ class PodmanPs(_PodmanJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_podman_ps.py``.
     """
 
     # Mirrors pyinfra's ``podman.PodmanPs``: the complete JSON array, including
@@ -235,9 +235,6 @@ class PodmanContainerInspect(_PodmanInspectFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_podman_container_inspect.py``.
     """
 
     # Podman prints a one-element JSON array for a successful container inspect.
@@ -287,9 +284,6 @@ class PodmanImages(_PodmanJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_podman_images.py``.
     """
 
     # Mirrors pyinfra's ``podman.PodmanImages``. The raw array is retained;
@@ -327,9 +321,6 @@ class PodmanImageInspect(_PodmanInspectFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_podman_image_inspect.py``.
     """
 
     # Podman prints a one-element JSON array for a successful image inspect. The
@@ -379,9 +370,6 @@ class PodmanVolumes(_PodmanJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_podman_volumes.py``.
     """
 
     # Mirrors pyinfra's ``podman.PodmanVolumes``. The raw array is retained;
@@ -419,9 +407,6 @@ class PodmanPods(_PodmanJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_podman_pods.py``.
     """
 
     # Mirrors pyinfra's ``podman.PodmanPods``. The raw array is retained;
@@ -459,9 +444,6 @@ class PodmanQuadlets(_PodmanJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_podman_quadlets.py``.
     """
 
     # Mirrors pyinfra's ``podman.PodmanQuadlets``. Podman 5.6.0 or newer is
@@ -500,9 +482,6 @@ class PodmanNetworks(_PodmanJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_podman_networks.py``.
     """
 
     # Mirrors pyinfra's ``podman.PodmanNetworks``. The raw array is retained;
@@ -912,10 +891,10 @@ class PodmanContainerExecCommand(Command):
         for key, value in self.env:
             parts.extend(("--env", shlex.quote(f"{key}={value}")))
         parts.append(shlex.quote(self.container))
-        if isinstance(self.command, tuple):
-            parts.extend(shlex.quote(arg) for arg in self.command)
-        else:
+        if isinstance(self.command, str):
             parts.extend(("sh", "-c", shlex.quote(self.command)))
+        else:
+            parts.extend(shlex.quote(arg) for arg in self.command)
         return " ".join(parts)
 
 
@@ -994,9 +973,6 @@ async def container(
     ```python
     CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_container.py``.
     """
 
     # pyinfra ``podman.container`` parity (proposed PR #2120). Pyinfra's
@@ -1101,9 +1077,6 @@ async def image(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_image.py``.
     """
 
     # pyinfra ``podman.image`` parity. Digest and non-latest tagged images are
@@ -1196,9 +1169,6 @@ async def build(
     ```python
     CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_build.py``.
     """
 
     # pyinfra ``podman.build`` parity. Tag-based idempotence reads PodmanImages;
@@ -1265,9 +1235,6 @@ async def volume(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_volume.py``.
     """
 
     # pyinfra ``podman.volume`` parity against PodmanVolumes. Existing volumes
@@ -1343,9 +1310,6 @@ async def network(
     ```python
     CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_network.py``.
     """
 
     # pyinfra ``podman.network`` parity against PodmanNetworks. Podman has no
@@ -1413,9 +1377,6 @@ async def prune(
     ```python
     None
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_prune.py``.
     """
 
     # pyinfra ``podman.prune`` parity: deliberately non-idempotent and always
@@ -1468,9 +1429,6 @@ async def compose(
     ```python
     OperationError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_compose.py``.
     """
 
     # pyinfra ``podman.compose`` parity. Compose is deliberately non-idempotent:
@@ -1537,9 +1495,6 @@ async def container_exec(
     ```python
     OperationError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/podman/podman_container_exec.py``.
     """
 
     # pyinfra ``podman.container_exec`` parity. String commands run through

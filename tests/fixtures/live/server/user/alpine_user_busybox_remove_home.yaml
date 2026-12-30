@@ -1,0 +1,31 @@
+description: Live server.user coverage for the BusyBox backend removing a user with its home directory.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user/delete_busybox_remove_home.yaml
+doas: true
+setup:
+- shell: sh -c 'deluser reomotelivebbdel 2>/dev/null || userdel reomotelivebbdel 2>/dev/null || true; rm -rf /home/reomotelivebbdel; delgroup reomotelivebbdel 2>/dev/null || groupdel reomotelivebbdel 2>/dev/null || true'
+  check: false
+  doas: true
+- op: server.user
+  kwargs:
+    user: reomotelivebbdel
+    busybox: true
+  doas: true
+teardown:
+- shell: sh -c 'deluser reomotelivebbdel 2>/dev/null || userdel reomotelivebbdel 2>/dev/null || true; rm -rf /home/reomotelivebbdel; delgroup reomotelivebbdel 2>/dev/null || groupdel reomotelivebbdel 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: reomotelivebbdel
+  present: false
+  remove_home: true
+  busybox: true
+expect:
+  changed: true
+  reason: user reomotelivebbdel present, will remove
+  shell:
+  - cmd: sh -c '! grep -q "^reomotelivebbdel:" /etc/passwd && test ! -e /home/reomotelivebbdel'
+idempotence: true
+timeout: 60

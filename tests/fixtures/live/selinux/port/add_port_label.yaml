@@ -1,0 +1,24 @@
+description: selinux.port adds a specific SELinux type label to tcp/18480.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/port/add_not_existing.yaml
+setup: &id001
+- shell: semanage port -d -p tcp 18480
+  sudo: true
+  check: false
+kwargs:
+  protocol: tcp
+  port_num: 18480
+  se_type: http_port_t
+expect:
+  changed: true
+  reason: setype for 'tcp/18480' unset, will add
+  facts:
+  - fact: selinux.SEPort
+    arg:
+    - tcp
+    - 18480
+    equals: http_port_t
+teardown: *id001

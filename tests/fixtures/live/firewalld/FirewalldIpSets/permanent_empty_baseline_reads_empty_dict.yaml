@@ -1,0 +1,15 @@
+description: FirewalldIpSets(permanent=True) returns an empty dict when no ipsets are configured.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/FirewalldIpSets/empty_output_reads_empty_dict.yaml
+arg:
+- true
+expect:
+  fact: {}
+  shell:
+  - cmd: firewall-cmd --state
+    exit_status: 0
+    sudo: true

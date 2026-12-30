@@ -1,0 +1,36 @@
+description: zfs.volume creates an absent volume with a size and properties.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/volume/create.yaml
+args:
+- tank/rmt_vol_create
+- 8M
+kwargs:
+  present: true
+  properties:
+    compression: lz4
+setup:
+- shell: zfs destroy -r tank/rmt_vol_create 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: zfs destroy -r tank/rmt_vol_create 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_vol_create is absent, will create
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_vol_create:
+        type: volume
+        compression: lz4
+  shell:
+  - cmd: zfs get -H -o value volsize tank/rmt_vol_create
+    sudo: true
+    stdout_contains: 8M
+notes: Uses 8M (instead of the offline 5G) so the 240M tank pool fits it.

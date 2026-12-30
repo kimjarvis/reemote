@@ -7,7 +7,10 @@
 # The five facts mirror pyinfra's ``zfs`` namespace. All property values stay
 # raw strings, the property source column is ignored, and mappings are sorted
 # by object name. Facts are phase-unaware and only read; operations compare
-# those facts and yield frozen command descriptors.
+# those facts and yield frozen command descriptors. Each property-table read
+# is two-tier: the login user first, then an elevated re-read through the
+# host's own escalation tool when OpenZFS refuses the unprivileged read
+# (``zpool get``/``zfs get`` require root on some hosts).
 
 import re
 import warnings
@@ -19,10 +22,62 @@ from typing import Any
 
 from ...commands import Command
 from ...core import OpContext
-from ...hosts import Host
+from ...hosts import (
+    CommandError,
+    CommandNotFoundError,
+    Host,
+    PrivilegeUnavailableError,
+)
 from ...trace import load_fact
 
 # --- Facts -------------------------------------------------------------------
+
+
+#: Diagnostic fragments OpenZFS prints when the login user may not read the
+#: pool/dataset property tables (e.g. Ubuntu's ``Permission denied the ZFS
+#: utilities must be run as root.``). Matched case-insensitively on combined
+#: stdout/stderr; an empty table is real state, never a denial.
+_ZFS_DENIAL_MARKERS = (
+    "permission denied",
+    "operation not permitted",
+    "must be run as root",
+    "must be root",
+    "need to be root",
+    "a password is required",
+    "not authorized",
+)
+
+
+async def _read_zfs_props(host: Host, command: str) -> str:
+    """Run one ZFS property-table command, re-reading elevated on a denial.
+
+    Two-tier read: the login user first through ``run_shell_result`` so stderr
+    and the exit status stay visible. Exit 127 stays ``CommandNotFoundError``
+    (a missing binary must never parse as empty state) and any other non-zero
+    exit that is not a denial raises ``CommandError`` instead of masquerading
+    as an empty table. A denial re-reads through ``run_shell_privileged_auto``
+    -- the host's own escalation tool from the inventory's privilege data, never
+    a literal sudo -- so a sudo-less target does not abort. A host with nothing
+    to elevate with is unobservable rather than refused: the login tier's own
+    output stands.
+    """
+    result = await host.run_shell_result(command, tolerated_exit=True)
+    if result.exit_status == 127:
+        raise CommandNotFoundError(
+            host.name, command, result.exit_status, result.stderr
+        )
+    stdout = result.stdout or ""
+    stderr = result.stderr or ""
+    if any(
+        marker in f"{stdout}\n{stderr}".lower() for marker in _ZFS_DENIAL_MARKERS
+    ):
+        try:
+            return await host.run_shell_privileged_auto(command)
+        except PrivilegeUnavailableError:
+            return stdout
+    if result.exit_status != 0:
+        raise CommandError(host.name, command, result.exit_status, stderr)
+    return stdout
 
 
 def _process_zfs_props_table(output: Iterable[str]) -> dict[str, dict[str, str]]:
@@ -66,17 +121,16 @@ class ZfsPools:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/zfs/zfs_zfs_pools.py``.
     """
 
     # Mirrors pyinfra's ``zfs.ZfsPools``: every pool/property row becomes one
     # string-valued property. pyinfra's ``requires_command = "zpool"`` gate is
     # deliberately dropped, so a missing binary exits 127 and raises
     # ``CommandNotFoundError``. Empty output reads as ``{}``, its ``default``.
+    # A root-only host (Ubuntu's zpool refuses non-root reads) re-reads the
+    # table elevated through the host's own escalation tool.
 
     #: Shell used to gather the value over SSH.
     COMMAND = "zpool get -H all"
@@ -93,7 +147,7 @@ class ZfsPools:
             # SimulatedHost seam: copy both mapping levels so callers cannot
             # mutate the in-memory pool state.
             return {name: dict(state[name]) for name in sorted(state)}
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await _read_zfs_props(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -115,11 +169,8 @@ class ZfsDatasets:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/zfs/zfs_zfs_datasets.py``.
     """
 
     # Mirrors pyinfra's ``zfs.ZfsDatasets`` and supplies the data for its three
@@ -127,7 +178,9 @@ class ZfsDatasets:
     # ``KernelModules`` precondition are deliberately dropped: the bare command
     # reports a missing binary through ``CommandNotFoundError``, while a present
     # binary with no loaded module reports its own failure rather than being
-    # hidden behind an extra fact read. Empty output reads as ``{}``.
+    # hidden behind an extra fact read. Empty output reads as ``{}``. A
+    # root-only host (Ubuntu's zfs refuses non-root reads) re-reads the table
+    # elevated through the host's own escalation tool.
 
     #: Shell used to gather the value over SSH.
     COMMAND = "zfs get -H all"
@@ -144,7 +197,7 @@ class ZfsDatasets:
             # SimulatedHost seam: the three type projections share this store,
             # so they cannot disagree with the unfiltered dataset fact.
             return {name: dict(state[name]) for name in sorted(state)}
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await _read_zfs_props(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -177,11 +230,8 @@ class ZfsFilesystems:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/zfs/zfs_zfs_filesystems.py``.
     """
 
     # pyinfra's ``ShortFactBase`` projection over ``ZfsDatasets``. In reemote a
@@ -211,11 +261,8 @@ class ZfsSnapshots:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/zfs/zfs_zfs_snapshots.py``.
     """
 
     # pyinfra's ``ShortFactBase`` projection over ``ZfsDatasets``. The shared
@@ -244,11 +291,8 @@ class ZfsVolumes:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/zfs/zfs_zfs_volumes.py``.
     """
 
     # pyinfra's ``ShortFactBase`` projection over ``ZfsDatasets``. The shared
@@ -572,9 +616,6 @@ async def dataset(
     ```python
     CommandNotFoundError, HostConnectionError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/zfs/zfs_dataset.py``.
     """
 
     # pyinfra ``zfs.dataset`` parity plus Ansible's clone and property policies.
@@ -637,9 +678,6 @@ async def snapshot(
     ```python
     CommandNotFoundError, HostConnectionError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/zfs/zfs_snapshot.py``.
     """
 
     # pyinfra ``zfs.snapshot`` parity: a missing snapshot uses ``zfs snap``;
@@ -705,9 +743,6 @@ async def volume(
     ```python
     CommandNotFoundError, HostConnectionError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/zfs/zfs_volume.py``.
     """
 
     # pyinfra ``zfs.volume`` parity: ``dataset`` with ``volume_size=size``. Size is
@@ -767,9 +802,6 @@ async def filesystem(
     ```python
     CommandNotFoundError, HostConnectionError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/zfs/zfs_filesystem.py``.
     """
 
     # pyinfra ``zfs.filesystem`` parity plus Ansible's clone and property policies:

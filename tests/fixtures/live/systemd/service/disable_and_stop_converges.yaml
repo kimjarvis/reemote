@@ -1,0 +1,50 @@
+description: systemd.service stops and disables a running enabled throwaway unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-svc-disable.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-svc-disable.service' /etc/systemd/system/reemote-live-svc-disable.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl enable reemote-live-svc-disable.service
+  sudo: true
+- shell: systemctl start reemote-live-svc-disable.service
+  sudo: true
+kwargs:
+  service: reemote-live-svc-disable.service
+  running: false
+  enabled: false
+expect:
+  changed: true
+  facts:
+  - fact: systemd.SystemdStatus
+    arg:
+      services: reemote-live-svc-disable.service
+    contains:
+      reemote-live-svc-disable.service: false
+  - fact: systemd.SystemdServiceEnabled
+    arg:
+      service: reemote-live-svc-disable.service
+    equals: false
+  shell:
+  - cmd: systemctl is-active reemote-live-svc-disable.service || true
+    stdout_contains: inactive
+  - cmd: systemctl is-enabled reemote-live-svc-disable.service || true
+    stdout_contains: disabled
+teardown:
+- shell: systemctl stop reemote-live-svc-disable.service
+  sudo: true
+  check: false
+- shell: systemctl disable reemote-live-svc-disable.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-svc-disable.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

@@ -1,0 +1,36 @@
+description: create missing pool with source config and project.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_storage_pool/create_missing_pool_with_config.yaml
+kwargs:
+  pool_name: rf-pool-cfg
+  driver: dir
+  config:
+  - - source
+    - /var/lib/incus/storage-pools/rf-pool-cfg
+  - - rsync.compression
+    - 'true'
+  project: default
+expect:
+  changed: true
+  reason: incus storage pool rf-pool-cfg will be created
+  facts:
+  - fact: incus.IncusStoragePools
+    contains:
+      rf-pool-cfg:
+        config:
+          source: /var/lib/incus/storage-pools/rf-pool-cfg
+          rsync.compression: 'true'
+  shell:
+  - cmd: incus storage show rf-pool-cfg
+    exit_status: 0
+    stdout_contains: 'rsync.compression: "true"'
+teardown:
+- shell: incus storage delete rf-pool-cfg
+  check: false
+  timeout: 120
+  sudo: true

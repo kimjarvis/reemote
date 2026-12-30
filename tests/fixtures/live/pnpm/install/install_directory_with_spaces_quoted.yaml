@@ -1,0 +1,25 @@
+# Live pnpm scenario: pnpm.install (install_directory_with_spaces_quoted)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.install quotes a project directory whose name contains a space.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/install/directory_spaces_quoted.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/inst-space/my proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/inst-space/my proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/inst-space/store'' ''cacheDir: ${RUN_DIR}/inst-space/cache'' > ''${RUN_DIR}/inst-space/my
+    proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  directory: ${RUN_DIR}/inst-space/my proj
+expect:
+  changed: true
+  facts:
+  - fact: pnpm.PnpmModulesUpToDate
+    arg:
+      directory: ${RUN_DIR}/inst-space/my proj
+    equals: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/inst-space'
+  timeout: 60

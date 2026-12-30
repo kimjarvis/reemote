@@ -1,0 +1,52 @@
+description: Live scenario for lxd.instance from staged seed instance/reconcile_config_drift.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance/exists_config_drift_sets_each_key.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-ins-drift
+  image: rl66-img-ins3
+  config:
+  - limits.cpu=2
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstances
+    contains:
+    - name: rl66-ins-drift
+      config:
+        limits.cpu: '2'
+  shell:
+  - cmd: lxc query '/1.0/instances/rl66-ins-drift?project=default' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["config"].get("limits.cpu") == "2"'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ins3
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-ins-drift
+    image: rl66-img-ins3
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-ins-drift
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ins3
+    present: false
+    project: default
+  timeout: 120

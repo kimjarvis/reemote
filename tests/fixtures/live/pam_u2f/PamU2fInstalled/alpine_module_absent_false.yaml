@@ -1,0 +1,10 @@
+description: Alpine host without pam-u2f installed reports PamU2fInstalled False.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fInstalled/missing_empty_output.yaml
+requires_egress: false
+timeout: 60
+expect:
+  fact: false
+  allow_false: true

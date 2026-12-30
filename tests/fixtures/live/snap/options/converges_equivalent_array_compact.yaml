@@ -1,0 +1,36 @@
+description: snap.options treats a spaced JSON array request as equivalent to the compact stored value and yields no command.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/converges_equivalent_array_compact.yaml
+sudo: true
+timeout: 120
+setup:
+- shell: snap set -s system 'proxy.no-proxy=["b","a"]'
+  sudo: true
+  timeout: 60
+kwargs:
+  packages:
+  - system
+  options:
+  - proxy.no-proxy=["b", "a"]
+expect:
+  changed: false
+  reason: snap options already configured
+  facts:
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      proxy.no-proxy: '["b","a"]'
+  shell:
+  - cmd: snap get -d system
+    stdout_contains: no-proxy
+    exit_status: 0
+idempotence: true
+expect_no_commands: true
+teardown:
+- shell: snap unset system proxy.no-proxy >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes system proxy.no-proxy for the offline seed's lxd items. Setup writes the exact canonical string; pass 1
+  and pass 2 converge on it.

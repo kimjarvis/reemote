@@ -1,0 +1,24 @@
+description: selinux.file_context_mapping adds a persistent fcontext mapping for a new target.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/file_context_mapping/add_none_existeing.yaml
+setup:
+- shell: semanage fcontext -d '${RUN_DIR}/mapping-add'
+  sudo: true
+  check: false
+kwargs:
+  target: ${RUN_DIR}/mapping-add
+  se_type: httpd_sys_content_t
+expect:
+  changed: true
+  facts:
+  - fact: selinux.FileContextMapping
+    arg: ${RUN_DIR}/mapping-add
+    contains:
+      type: httpd_sys_content_t
+teardown:
+- shell: semanage fcontext -d '${RUN_DIR}/mapping-add'
+  sudo: true
+  check: false

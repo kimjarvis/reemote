@@ -1,0 +1,29 @@
+# Live pnpm scenario: pnpm.packages (project_remove_missing_package_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.packages pkg-rm-missing.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/packages/noop_remove_missing.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/pkg-rm-missing/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true}''
+    > ''${RUN_DIR}/pkg-rm-missing/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/pkg-rm-missing/store'' ''cacheDir: ${RUN_DIR}/pkg-rm-missing/cache'' > ''${RUN_DIR}/pkg-rm-missing/proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  packages:
+  - is-number
+  present: false
+  directory: ${RUN_DIR}/pkg-rm-missing/proj
+expect:
+  changed: false
+  reason: packages already in requested state
+  facts:
+  - fact: pnpm.PnpmPackages
+    arg:
+      directory: ${RUN_DIR}/pkg-rm-missing/proj
+    equals: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkg-rm-missing'
+  timeout: 60
+expect_no_commands: true

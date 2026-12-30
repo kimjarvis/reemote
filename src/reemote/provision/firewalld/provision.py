@@ -3,7 +3,6 @@
 
 """Provision or deprovision firewalld on RedHat hosts.
 
-This is the wave form of ``examples/modules/firewalld/provision_firewalld.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`FirewalldProvisionVars` role variables and yields the RedHat package
 and systemd requests. ``run_waves`` applies each request before pulling the

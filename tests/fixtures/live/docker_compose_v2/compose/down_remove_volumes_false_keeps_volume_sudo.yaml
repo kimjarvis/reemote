@@ -1,0 +1,45 @@
+description: compose present=False with remove_volumes=False keeps named volume
+setup:
+- shell: mkdir -p ${RUN_DIR}/down_keepvol
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogICAgdm9sdW1lczoKICAgICAgLSBkYXRhOi9kYXRhCnZvbHVtZXM6CiAgZGF0YToge30K
+    | base64 -d > ${RUN_DIR}/down_keepvol/compose.yaml
+  check: true
+  timeout: 30
+- op: docker_compose_v2.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/down_keepvol
+    project_name: rmt-dcv2-keepvol
+    pull: never
+  sudo: true
+  timeout: 180
+kwargs:
+  project_directory: ${RUN_DIR}/down_keepvol
+  project_name: rmt-dcv2-keepvol
+  present: false
+  remove_volumes: false
+expect:
+  changed: true
+  shell:
+  - cmd: docker container inspect rmt-dcv2-keepvol-app-1
+    exit_status: 1
+  - cmd: docker volume inspect rmt-dcv2-keepvol_data
+    exit_status: 0
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/down_keepvol --project-name rmt-dcv2-keepvol down
+    --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+- shell: docker volume rm rmt-dcv2-keepvol_data
+  sudo: true
+  check: false
+  timeout: 60
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/compose/

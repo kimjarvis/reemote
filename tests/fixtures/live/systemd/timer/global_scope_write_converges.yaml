@@ -1,0 +1,24 @@
+description: systemd.timer with global_scope=True writes the all-users timer file without a manager reload.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: rm -f -- /etc/systemd/user/reemote-live-gtimer.timer
+  sudo: true
+  check: false
+kwargs:
+  unit: reemote-live-gtimer
+  on_calendar: '*-*-* 05:00:00'
+  description: Reemote live user timer
+  global_scope: true
+expect:
+  changed: true
+  shell:
+  - cmd: test -f /etc/systemd/user/reemote-live-gtimer.timer
+  - cmd: grep -Fq 'OnCalendar=*-*-* 05:00:00' /etc/systemd/user/reemote-live-gtimer.timer
+teardown:
+- shell: rm -f -- /etc/systemd/user/reemote-live-gtimer.timer
+  sudo: true
+  check: false

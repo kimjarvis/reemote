@@ -1,0 +1,28 @@
+# Live caddy scenario: caddy.config (validate_false_installs_unvalidated_content)
+# Safety tier: system-wide.
+description: caddy.config validate=False installs content without running caddy validate.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-cfg-unval'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/config/metadata_only_change_without_validate.yaml
+sudo: true
+kwargs:
+  path: /tmp/reemote-caddy-live/caddy-cfg-unval/Caddyfile
+  content: not valid caddy syntax {
+  validate: false
+expect:
+  changed: true
+  facts:
+  - fact: caddy.CaddyConfig
+    arg:
+    - /tmp/reemote-caddy-live/caddy-cfg-unval/Caddyfile
+    equals: not valid caddy syntax {

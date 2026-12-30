@@ -1,0 +1,32 @@
+description: Live server.user_authorized_keys coverage for the Home-derived default authorized_key_directory with multiple keys.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user_authorized_keys/append_missing_only.yaml
+setup:
+- shell: sh -c 'rm -f -- /home/alpine/.ssh/reomote_live_authorized_keys; chmod 700 /home/alpine/.ssh 2>/dev/null || true'
+  check: false
+teardown:
+- shell: sh -c 'rm -f -- /home/alpine/.ssh/reomote_live_authorized_keys; chmod 2700 /home/alpine/.ssh 2>/dev/null || true'
+  check: false
+kwargs:
+  user: alpine
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyBravo00000000000000000000000000 live-bravo
+  authorized_key_filename: reomote_live_authorized_keys
+expect:
+  changed: true
+  reason: directory /home/alpine/.ssh already exists; /home/alpine/.ssh/reomote_live_authorized_keys missing, will create; 2 key(s) missing, will append
+  facts:
+  - fact: server.AuthorizedKeys
+    arg:
+      user: alpine
+      path: /home/alpine/.ssh/reomote_live_authorized_keys
+    equals:
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyBravo00000000000000000000000000 live-bravo
+  shell:
+  - cmd: sh -c 'grep -q live-alpha /home/alpine/.ssh/reomote_live_authorized_keys && grep -q live-bravo /home/alpine/.ssh/reomote_live_authorized_keys && test "$(stat -c %a /home/alpine/.ssh/reomote_live_authorized_keys)" = 600 && test "$(stat -c %a /home/alpine/.ssh)" = 700'
+idempotence: true
+timeout: 60

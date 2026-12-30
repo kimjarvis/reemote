@@ -1,0 +1,10 @@
+description: SystemdNeedDaemonReload reports an unknown unit as not reload-pending.
+tier: isolated
+families:
+- Ubuntu
+arg:
+  unit: reemote-live-absent.service
+expect:
+  fact: false
+  allow_false: true
+notes: 'Scoped to Ubuntu: a host with a host-level pending daemon-reload reports NeedDaemonReload=yes even for an absent unit.'

@@ -1,0 +1,31 @@
+# Live caddy scenario: caddy.config (install_new_validated_caddyfile_with_metadata)
+# Safety tier: system-wide.
+description: caddy.config stages, validates, atomically installs content and metadata, and converges.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-cfg-install'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/config/install_new_file_validate_and_reload.yaml
+sudo: true
+kwargs:
+  path: /tmp/reemote-caddy-live/caddy-cfg-install/Caddyfile
+  content: ":18081 {\n\trespond \"ok-a\"\n}\n"
+  mode: '0644'
+expect:
+  changed: true
+  facts:
+  - fact: caddy.CaddyConfig
+    arg:
+    - /tmp/reemote-caddy-live/caddy-cfg-install/Caddyfile
+    equals: ":18081 {\n\trespond \"ok-a\"\n}\n"
+  shell:
+  - cmd: test "$(stat -c '%U:%G:%a' '/tmp/reemote-caddy-live/caddy-cfg-install/Caddyfile')" = 'root:caddy:644'
+  - cmd: caddy validate --config '/tmp/reemote-caddy-live/caddy-cfg-install/Caddyfile' --adapter caddyfile

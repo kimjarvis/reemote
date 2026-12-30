@@ -1,0 +1,25 @@
+description: selinux.port is a no-op when removing the label of an unlabelled port.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/port/remove_not_existing.yaml
+setup: &id001
+- shell: semanage port -d -p tcp 18480
+  sudo: true
+  check: false
+kwargs:
+  protocol: tcp
+  port_num: 18480
+  present: false
+expect:
+  changed: false
+  reason: setype for 'tcp/18480' is already unset
+  facts:
+  - fact: selinux.SEPort
+    arg:
+    - tcp
+    - 18480
+    equals: ''
+expect_no_commands: true
+teardown: *id001

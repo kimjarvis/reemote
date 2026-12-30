@@ -1,0 +1,26 @@
+# Live caddy scenario: caddy.CaddyConfig (root_only_0640_file_rereads_elevated)
+# Safety tier: isolated.
+description: CaddyConfig re-reads a root-only 0640 file through FileContents elevated fallback.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-cfg-0600'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/CaddyConfig/unreadable_file_rereads_elevated_sudo.yaml
+setup:
+- shell: sh -c 'mkdir -p -- /tmp/reemote-caddy-live/caddy-cfg-0600 && echo '"'"'OjE4MDgxIHsKCXJlc3BvbmQgIm9rLWEiCn0K'"'"'
+    | base64 -d > /tmp/reemote-caddy-live/caddy-cfg-0600/secret.Caddyfile && chmod 0640 /tmp/reemote-caddy-live/caddy-cfg-0600/secret.Caddyfile
+    && chown root:root /tmp/reemote-caddy-live/caddy-cfg-0600/secret.Caddyfile'
+  sudo: true
+arg:
+- /tmp/reemote-caddy-live/caddy-cfg-0600/secret.Caddyfile
+expect:
+  fact: ":18081 {\n\trespond \"ok-a\"\n}\n"

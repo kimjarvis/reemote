@@ -1,0 +1,42 @@
+description: snap.options writes only the changed keys of a mixed request for one snap.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/only_writes_changed_values.yaml
+sudo: true
+timeout: 120
+setup:
+- shell: snap unset lxd refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- op: snap.options
+  sudo: true
+  timeout: 120
+  kwargs:
+    packages:
+    - lxd
+    options:
+    - daemon.user.group=lxd
+kwargs:
+  packages: lxd
+  options:
+  - daemon.user.group=lxd
+  - refresh.retain=1
+expect:
+  changed: true
+  reason: 1 option(s) to set for lxd
+  facts:
+  - fact: snap.SnapOptions
+    arg: lxd
+    contains:
+      daemon.user.group: lxd
+      refresh.retain: '1'
+teardown:
+- shell: snap unset lxd daemon.user.group >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset lxd refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes daemon.user.group=lxd (unchanged) and refresh.retain=1 (changed) for the offline seed's a=same/b=new/c=added
+  keys.

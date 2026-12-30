@@ -1,0 +1,23 @@
+description: Root-owned 0600 file present is removed via elevated rm -f.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/absent/elevated_doas_removes_present_file.yaml
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'printf %s bmV0d29yazoKICB2ZXJzaW9uOiAyCg== | base64 -d > '"'"'${RUN_DIR}/absent-root.yaml'"'"' && chmod 600 '"'"'${RUN_DIR}/absent-root.yaml'"'"' && chown root:root '"'"'${RUN_DIR}/absent-root.yaml'"'"''
+  sudo: true
+  check: true
+kwargs:
+  path: ${RUN_DIR}/absent-root.yaml
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/absent-root.yaml'
+    sudo: true
+teardown:
+- shell: sh -c 'rm -f '"'"'${RUN_DIR}/absent-root.yaml'"'"''
+  sudo: true
+  check: false

@@ -1,0 +1,30 @@
+description: systemd.tmpfiles writes a missing config and applies it with systemd-tmpfiles --create.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: rm -f -- /etc/tmpfiles.d/reemote-live-tmpf.conf
+  sudo: true
+  check: false
+- shell: rm -rf -- /run/reemote-live-tmpdir
+  sudo: true
+  check: false
+kwargs:
+  filename: reemote-live-tmpf
+  content: 'd /run/reemote-live-tmpdir 0755 root root -
+
+    '
+expect:
+  changed: true
+  shell:
+  - cmd: test -f /etc/tmpfiles.d/reemote-live-tmpf.conf
+  - cmd: test -d /run/reemote-live-tmpdir
+teardown:
+- shell: rm -f -- /etc/tmpfiles.d/reemote-live-tmpf.conf
+  sudo: true
+  check: false
+- shell: rm -rf -- /run/reemote-live-tmpdir
+  sudo: true
+  check: false

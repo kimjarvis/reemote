@@ -1,0 +1,15 @@
+# Live pnpm scenario: pnpm.PnpmModulesUpToDate (missing_project_directory)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmModulesUpToDate for mut-missing-dir.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmModulesUpToDate/not_up_to_date.yaml
+requires_egress: false
+timeout: 30
+arg:
+  directory: ${RUN_DIR}/mut-missing-dir/absent
+expect:
+  fact: false
+  allow_false: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/mut-missing-dir'
+  timeout: 60

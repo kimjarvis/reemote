@@ -1,0 +1,27 @@
+description: PodmanPods under doas lists a created pod attached to the default network.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanPods/one.yaml
+setup:
+- shell: podman pod create --name rmtpod-pod-fact
+  doas: true
+arg:
+- false
+- false
+- true
+expect:
+  contains:
+  - Name: rmtpod-pod-fact
+    Networks:
+    - podman
+  shell:
+  - cmd: podman pod exists rmtpod-pod-fact
+    exit_status: 0
+teardown:
+- shell: podman pod rm -f rmtpod-pod-fact >/dev/null 2>&1 || true
+  doas: true
+notes: The escalated flag is passed positionally to PodmanPods.process so the harvested
+  candidate records the wrapped primary shell command.

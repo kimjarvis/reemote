@@ -1,0 +1,38 @@
+# Live caddy scenario: caddy.service (stopped_unit_skips_restart_and_reload_noop)
+# Safety tier: system-wide.
+description: caddy.service ignores restarted/reloaded flags for an already stopped unit with running=False.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+teardown:
+- op: caddy.service
+  kwargs:
+    service: caddy.service
+    running: true
+    enabled: true
+  sudo: true
+seeded_from: tests/fixtures/modules/caddy/service/stop_suppresses_restart_and_reload.yaml
+sudo: true
+setup:
+- op: caddy.service
+  kwargs:
+    service: caddy.service
+    running: false
+    enabled: false
+  sudo: true
+kwargs:
+  service: caddy.service
+  running: false
+  enabled: false
+  restarted: true
+  reloaded: true
+expect:
+  changed: false
+  facts:
+  - fact: caddy.CaddyServiceState
+    arg:
+    - caddy.service
+    equals: inactive
+expect_no_commands: true

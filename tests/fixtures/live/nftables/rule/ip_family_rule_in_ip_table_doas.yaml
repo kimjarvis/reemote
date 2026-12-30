@@ -1,0 +1,36 @@
+description: ip family rule in ip table (doas)
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/nftables/rule/absent_rule_appends_transactionally.yaml
+doas: true
+kwargs:
+  chain: cip
+  table: rmt_nft_r_ip
+  rule: tcp dport 65070 accept
+  comment: rmt-nft-ip
+  family: ip
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table ip rmt_nft_r_ip 2>/dev/null || true
+
+    nft add table ip rmt_nft_r_ip
+
+    nft add chain ip rmt_nft_r_ip cip
+
+    '''
+  check: true
+  doas: true
+teardown:
+- shell: nft delete table ip rmt_nft_r_ip
+  check: false
+  doas: true
+expect:
+  changed: true
+  reason: rule absent or changed, will reconcile
+  shell:
+  - cmd: nft list chain ip rmt_nft_r_ip cip
+    exit_status: 0
+    stdout_contains: '65070'
+    doas: true

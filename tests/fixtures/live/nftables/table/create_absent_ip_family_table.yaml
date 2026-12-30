@@ -1,0 +1,23 @@
+description: create absent ip family table (sudo)
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/table/absent_table_created_ip_family.yaml
+sudo: true
+kwargs:
+  table_name: rmt_nft_t_ip
+  family: ip
+setup: []
+teardown:
+- shell: nft delete table ip rmt_nft_t_ip
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: table ip rmt_nft_t_ip absent, will create
+  shell:
+  - cmd: nft list table ip rmt_nft_t_ip
+    exit_status: 0
+    stdout_contains: rmt_nft_t_ip
+    sudo: true

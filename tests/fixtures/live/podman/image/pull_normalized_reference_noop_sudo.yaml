@@ -1,0 +1,31 @@
+description: podman.image treats a short repository:tag reference as present when
+  the fully qualified image exists.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/image/normalized_listing_noop.yaml
+setup:
+- shell: podman image pull mirror.gcr.io/library/busybox:1.36
+  sudo: true
+- shell: podman image tag mirror.gcr.io/library/busybox:1.36 docker.io/library/busybox:1.36
+  sudo: true
+- shell: podman image rm mirror.gcr.io/library/busybox:1.36
+  sudo: true
+kwargs:
+  image: busybox:1.36
+expect:
+  changed: false
+  reason: image busybox:1.36 already present
+teardown:
+- shell: podman image rm -f docker.io/library/busybox:1.36 >/dev/null 2>&1 || true
+  sudo: true
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  sudo: true
+expect_no_commands: true
+notes: The docker.io tag is seeded from the mirror registry so short-reference canonicalization
+  is exercised without a Docker Hub pull.

@@ -1,0 +1,10 @@
+expect:
+  fact: []
+  shell:
+  - cmd: test -z "$(gpg --batch --list-keys --with-colons 2>/dev/null | grep '^pub:')"
+description: Live isolated gpg.GpgKeys scenario reading the default login keychain
+  (empty on the Ubuntu demo host), exercising the no-keyring command branch.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/gpg/GpgKeys/keys.yaml

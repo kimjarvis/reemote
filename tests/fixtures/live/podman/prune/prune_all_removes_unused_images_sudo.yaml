@@ -1,0 +1,28 @@
+description: podman.prune with all=True removes unused images.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 120
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/prune/all_only.yaml
+setup:
+- op: podman.image
+  kwargs:
+    image: mirror.gcr.io/library/busybox:1.36
+  sudo: true
+  timeout: 120
+kwargs:
+  all: true
+expect:
+  changed: true
+  shell:
+  - cmd: podman image exists mirror.gcr.io/library/busybox:1.36
+    exit_status: 1
+teardown:
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  sudo: true
+idempotence: false
+notes: podman.prune is stateless and always yields a prune command.

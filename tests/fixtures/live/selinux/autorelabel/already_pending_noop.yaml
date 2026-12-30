@@ -1,0 +1,21 @@
+description: selinux.autorelabel is a no-op when /.autorelabel already exists.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/autorelabel/noop_when_pending.yaml
+setup:
+- &id001
+  shell: rm -f /.autorelabel
+  sudo: true
+- shell: touch /.autorelabel
+  sudo: true
+expect:
+  changed: false
+  reason: a full relabel is already pending (/.autorelabel exists)
+  shell:
+  - cmd: test -e /.autorelabel
+    sudo: true
+expect_no_commands: true
+teardown:
+- *id001

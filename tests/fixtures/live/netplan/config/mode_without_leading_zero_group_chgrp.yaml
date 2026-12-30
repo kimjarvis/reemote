@@ -1,0 +1,27 @@
+description: mode '644' normalizes without leading zero and group alone emits chgrp.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/config/absent_file_installs_and_validates_by_default.yaml
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'rm -rf /tmp/reemote-netplan-lv-chgrp'
+  sudo: true
+  check: true
+kwargs:
+  path: /tmp/reemote-netplan-lv-chgrp/60-chgrp.yaml
+  content: "network:\n  version: 2\n"
+  mode: '644'
+  group: root
+  validate: false
+expect:
+  changed: true
+  shell:
+  - cmd: stat -c %a /tmp/reemote-netplan-lv-chgrp/60-chgrp.yaml | grep -qx 644
+    sudo: true
+teardown:
+- shell: sh -c 'rm -rf /tmp/reemote-netplan-lv-chgrp'
+  sudo: true
+  check: false

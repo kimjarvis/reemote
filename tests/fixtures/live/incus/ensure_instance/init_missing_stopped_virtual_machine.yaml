@@ -1,0 +1,36 @@
+description: init missing stopped virtual machine.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: true
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_instance/create_missing_stopped_init_vm.yaml
+kwargs:
+  instance_name: rf-inst-vm
+  image: images:alpine/3.21
+  vm: true
+  running: false
+expect:
+  changed: true
+  reason: incus instance rf-inst-vm will be created stopped
+  facts:
+  - fact: incus.IncusInstances
+    contains:
+      rf-inst-vm:
+        status: Stopped
+        type: virtual-machine
+  shell:
+  - cmd: incus list rf-inst-vm --format json
+    exit_status: 0
+    stdout_contains: '"virtual-machine"'
+teardown:
+- shell: incus delete -f rf-inst-vm
+  check: false
+  timeout: 120
+  sudo: true
+- shell: python3 -c 'import json,subprocess; imgs=json.loads(subprocess.check_output(["incus","image","list","--format","json"])); [subprocess.run(["incus","image","delete",i["fingerprint"]],stdout=subprocess.DEVNULL)
+    for i in imgs if "alpine/3.21" in json.dumps(i.get("update_source",{}))]'
+  check: false
+  timeout: 120
+  sudo: true

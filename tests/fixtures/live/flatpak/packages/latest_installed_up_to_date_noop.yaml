@@ -1,0 +1,52 @@
+description: >-
+  flatpak.packages with latest=True on an installed up-to-date system-wide
+  application reports all packages present and up to date with no commands.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/packages/latest_noop_up_to_date.yaml
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+  - op: flatpak.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      remote: flathub
+      present: true
+kwargs:
+  packages:
+    - app.curocalc.calculator
+  latest: true
+expect:
+  changed: false
+  reason: "all packages present and up to date"
+  facts:
+    - fact: flatpak.FlatpakUpdates
+      arg:
+        method: system
+      equals: []
+  shell:
+    - cmd: test -d /var/lib/flatpak/app/app.curocalc.calculator
+      sudo: false
+      exit_status: 0
+expect_no_commands: true
+idempotence: true
+teardown:
+  - op: flatpak.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      present: false
+  - shell: >-
+      flatpak uninstall --system --noninteractive --unused >/dev/null 2>&1 || true;
+      rmdir /var/lib/flatpak/app /var/lib/flatpak/runtime /var/lib/flatpak/exports
+      /var/lib/flatpak/.removed 2>/dev/null || true
+    sudo: true
+    timeout: 300
+notes: >-
+  Uses the small app.curocalc.calculator application as a stand-in for the
+  offline seed's org.videolan.VLC. Setup installs the latest flathub build so
+  FlatpakUpdates reports no pending update; teardown removes it again.

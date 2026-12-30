@@ -3,13 +3,11 @@
 
 """Provision or deprovision logrotate on supported Linux families.
 
-This is the wave form of ``examples/modules/logrotate/provision_logrotate.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`LogrotateProvisionVars` role variables and yields the family's package
 request, so ``run_waves`` applies that request before pulling the next item --
 the package carries not only the binary but the main ``/etc/logrotate.conf``
-the module's examples target, and on systemd families the ``logrotate.timer``
-unit they reconcile.
+configuration and, on systemd families, the ``logrotate.timer`` unit.
 
 The ``logrotate`` package name is identical on every family: Ubuntu's deb,
 Enterprise Linux's RPM and Alpine's community apk. Ubuntu and RedHat escalate

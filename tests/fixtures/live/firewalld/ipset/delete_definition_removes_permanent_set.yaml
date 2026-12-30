@@ -1,0 +1,31 @@
+description: ipset(present=False) with no entries deletes the permanent ipset definition.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/ipset/delete_definition_with_no_entries_ignores_runtime_copy.yaml
+kwargs:
+  ipset_name: rmtfwset1
+  present: false
+setup:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-ipset=rmtfwset1 --type=hash:ip --option=family=inet
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --permanent --info-ipset=rmtfwset1
+    exit_status: 135
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

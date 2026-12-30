@@ -1,0 +1,24 @@
+description: selinux.file_context_mapping is a no-op when removing an absent mapping.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/file_context_mapping/delete_none_existing.yaml
+setup:
+- shell: semanage fcontext -d '${RUN_DIR}/mapping-absent'
+  sudo: true
+  check: false
+kwargs:
+  target: ${RUN_DIR}/mapping-absent
+  present: false
+expect:
+  changed: false
+  facts:
+  - fact: selinux.FileContextMapping
+    arg: ${RUN_DIR}/mapping-absent
+    equals: null
+expect_no_commands: true
+teardown:
+- shell: semanage fcontext -d '${RUN_DIR}/mapping-absent'
+  sudo: true
+  check: false

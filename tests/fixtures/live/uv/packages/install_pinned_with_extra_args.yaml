@@ -1,0 +1,38 @@
+# Live uv scenario: uv.packages (install_pinned_with_extra_args)
+# Safety tier: isolated. State restored by teardown.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 180
+seeded_from: tests/fixtures/modules/uv/packages/extra_args_raw_fragment_unquoted.yaml
+description: uv.packages appends extra_args (--no-cache) to the install command and
+  installs six==1.16.0 into a run-scoped venv.
+requires_egress: true
+kwargs:
+  packages:
+  - six==1.16.0
+  venv: ${RUN_DIR}/venv-pkg-extra
+  extra_args: --no-cache
+setup:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-pkg-extra
+  timeout: 120
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: uv.Packages
+    arg:
+      venv: ${RUN_DIR}/venv-pkg-extra
+    contains:
+    - name: six
+      version: 1.16.0
+teardown:
+- op: uv.venv
+  kwargs:
+    path: ${RUN_DIR}/venv-pkg-extra
+    present: false
+  timeout: 60

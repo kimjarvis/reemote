@@ -41,14 +41,6 @@ fails it is returned in the blocked mapping and skipped with a visible reason
 instead of receiving a package set its daemon cannot use (Ubuntu carries no
 such gap, so it is never probed and never adds a connection).
 
-This helper shares only its name with the modules suite's sibling
-``examples/modules/docker_compose_v2/provision_docker_compose_v2.py`` -- that
-one installs the Ubuntu *archive* pair ``docker.io``/``docker-compose-v2`` and
-an example-owned ``reemote-docker-ce`` dnf channel, deliberately not the
-vendor's ``docker-ce.repo`` id, which is exactly the file *this* role run
-downloads; the two designs coexist on one host without declaring the channel
-twice.
-
 The module is importable
 (``from provision_docker_compose_v2 import provision_docker_compose_v2``, as
 :mod:`inspect_stack` does) and also runnable on its own::
@@ -70,9 +62,9 @@ if str(_HERE) not in sys.path:
 from compose_article_common import INVENTORY, SUPPORTED_FAMILIES, parse_args
 
 # The one question the EL10 kernel gap makes worth asking before an install --
-# the same bare-``modprobe`` probe the modules-suite provisioner and the
-# ``examples/roles/docker.py`` demo run: the exit status *is* the verdict,
-# nothing masks it and nothing is written but module state that resets itself.
+# the same bare-``modprobe`` probe the ``examples/roles/docker.py`` demo runs:
+# the exit status *is* the verdict, nothing masks it and nothing is written but
+# module state that resets itself.
 DOCKER_MODULE_PROBE = "modprobe xt_addrtype"
 
 # Stand-in reason for a blocked host that printed none: ``modprobe`` writes its

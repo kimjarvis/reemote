@@ -1,0 +1,41 @@
+description: snap.package installs an absent snap on the requested latest/edge channel and converges.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/package/install_package_with_channel.yaml
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- op: snap.package
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - hello-world
+    present: false
+kwargs:
+  packages:
+  - hello-world
+  channel: latest/edge
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: snap.SnapPackage
+    arg: hello-world
+    contains:
+      name: hello-world
+      channel: latest/edge
+  shell:
+  - cmd: snap list hello-world 2>/dev/null | awk 'NR==2 {print $4}' | grep -qx latest/edge
+    sudo: false
+    exit_status: 0
+teardown:
+- shell: snap remove hello-world >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+- shell: snap remove core >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+notes: Substitutes hello-world on latest/edge for the offline seed's lxd on 4.0/stable. Teardown removes hello-world and core.

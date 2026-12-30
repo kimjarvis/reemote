@@ -1,0 +1,18 @@
+description: snap.SnapPackage reports the identity and latest/stable channel of the installed snapd daemon snap.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/snap/SnapPackage/snapd.yaml
+requires_egress: true
+arg: snapd
+expect:
+  contains:
+    name: snapd
+    publisher: Canonical**
+    snap_id: PMrrV4ml8uWuEUDBT8dSGnKUYbevVhc4
+    channel: latest/stable
+  shell:
+  - cmd: snap info snapd 2>/dev/null | grep -qE '^installed:[[:space:]]+[0-9]'
+    exit_status: 0
+notes: Baseline snapd snap; the volatile installed version is deliberately not pinned.

@@ -1,0 +1,24 @@
+description: Multi-key users, extra colons, whitespace and malformed rows group per parse rules.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fMappings/colons_after_first_preserved_in_entries.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s IyBjZW50cmFsaXplZCBjcmVkZW50aWFsIG1hcAogIGFsaWNlOmtleTFhLGtleTFiLGtleTFjOmV4dHJhLWZpZWxkICAgCmFsaWNlOnNlY29uZGhhbmRsZSxzZWNvbmRwdWIsc2Vjb25kcmVnCmJvYjprMSxrMixrMyxrNDprNSxrNgo6bWlzc2luZ3VzZXIKbWlzc2luZ2NvbG9ucm93CmJvYjoK
+    | base64 -d > '"'"'${RUN_DIR}/u2f_mappings'"'"''
+  check: true
+arg:
+- ${RUN_DIR}/u2f_mappings
+expect:
+  fact:
+    alice:
+    - alice:key1a,key1b,key1c:extra-field
+    - alice:secondhandle,secondpub,secondreg
+    bob:
+    - bob:k1,k2,k3,k4:k5,k6
+teardown:
+- shell: rm -f -- '${RUN_DIR}/u2f_mappings'
+  check: false

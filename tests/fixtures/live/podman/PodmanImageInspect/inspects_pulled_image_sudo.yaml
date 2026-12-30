@@ -1,0 +1,31 @@
+description: PodmanImageInspect under sudo returns the tagged image metadata for a
+  pulled image.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/PodmanImageInspect/tagged_reference.yaml
+setup:
+- op: podman.image
+  kwargs:
+    image: mirror.gcr.io/library/busybox:1.36
+  sudo: true
+  timeout: 120
+arg:
+- mirror.gcr.io/library/busybox:1.36
+- true
+expect:
+  contains:
+    RepoTags:
+    - mirror.gcr.io/library/busybox:1.36
+    Architecture: amd64
+    Os: linux
+teardown:
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  sudo: true
+notes: The escalated flag is passed positionally to PodmanImageInspect.process so
+  the harvested candidate records the wrapped primary shell command.

@@ -1,0 +1,16 @@
+# Live caddy scenario: caddy.CaddyServiceEnabled (unknown_unit_is_not_enabled)
+# Safety tier: isolated.
+description: CaddyServiceEnabled is False when UnitFileState is empty.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/CaddyServiceEnabled/empty_stdout_false.yaml
+arg:
+- reemote-no-such-caddy.service
+expect:
+  fact: false
+  allow_false: true

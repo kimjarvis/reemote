@@ -1,0 +1,43 @@
+description: podman.container_exec supports detached and privileged execution flags.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 120
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/container_exec/elevated_sudo.yaml
+setup:
+- op: podman.image
+  kwargs:
+    image: mirror.gcr.io/library/busybox:1.36
+  sudo: true
+  timeout: 120
+- op: podman.container
+  kwargs:
+    container: rmtpod-ce-detach
+    image: mirror.gcr.io/library/busybox:1.36
+    command: sleep 300
+    start: true
+  sudo: true
+kwargs:
+  container: rmtpod-ce-detach
+  command:
+  - touch
+  - /tmp/rmtpod-detach-marker
+  detach: true
+  privileged: true
+expect:
+  changed: true
+  shell:
+  - cmd: podman exec rmtpod-ce-detach sh -c 'for i in 1 2 3 4 5; do test -f /tmp/rmtpod-detach-marker
+      && exit 0; sleep 1; done; exit 1'
+    exit_status: 0
+teardown:
+- shell: podman container rm -f rmtpod-ce-detach >/dev/null 2>&1 || true
+  sudo: true
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  sudo: true
+idempotence: false
+notes: podman.container_exec is stateless and always yields an exec command.

@@ -1,0 +1,56 @@
+description: podman.build with force and no_cache rebuilds a multi-tag context with
+  fresh arguments.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/podman/build/force_skips_fact_read.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/podman-${CASE_SLUG}/ctx' && printf '%s\n' 'hello'
+    > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/hello.txt' && printf '%s\n' 'FROM scratch'
+    'COPY hello.txt /hello.txt' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile'
+- op: podman.build
+  kwargs:
+    path: ${RUN_DIR}/podman-${CASE_SLUG}/ctx
+    tags:
+    - localhost/rmtpod-build-fnc:1.0
+    - localhost/rmtpod-build-fnc:latest
+    build_args:
+    - - VERSION
+      - '1.0'
+  sudo: true
+  timeout: 120
+kwargs:
+  path: ${RUN_DIR}/podman-${CASE_SLUG}/ctx
+  tags:
+  - localhost/rmtpod-build-fnc:1.0
+  - localhost/rmtpod-build-fnc:latest
+  dockerfile: ${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile
+  build_args:
+  - - VERSION
+    - '1.1'
+  labels:
+  - - purpose
+    - reemote-demo
+  no_cache: true
+  force: true
+expect:
+  changed: true
+  shell:
+  - cmd: podman image exists localhost/rmtpod-build-fnc:1.0
+    exit_status: 0
+  - cmd: podman image exists localhost/rmtpod-build-fnc:latest
+    exit_status: 0
+  - cmd: podman image inspect --format '{{index .Labels "purpose"}}' localhost/rmtpod-build-fnc:1.0
+    stdout_contains: reemote-demo
+teardown:
+- shell: podman image rm -f localhost/rmtpod-build-fnc:1.0 >/dev/null 2>&1 || true
+  sudo: true
+- shell: podman image rm -f localhost/rmtpod-build-fnc:latest >/dev/null 2>&1 || true
+  sudo: true
+- shell: rm -rf -- '${RUN_DIR}/podman-${CASE_SLUG}'
+idempotence: false
+notes: force=True deliberately rebuilds on every pass, so pass-2 idempotence is not
+  enforced.

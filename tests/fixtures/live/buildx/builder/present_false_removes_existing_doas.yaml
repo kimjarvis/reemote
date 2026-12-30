@@ -1,0 +1,42 @@
+# buildx.builder present false removes existing (doas).
+description: buildx.builder present false removes existing (doas).
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 240
+seeded_from: tests/fixtures/modules/buildx/builder/present_false_existing_removes_without_use.yaml
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}'"'"'; (docker image inspect moby/buildkit:buildx-stable-1 >/dev/null 2>&1
+    && echo yes || echo no) > '"'"'${RUN_DIR}/had_bk'"'"'; docker buildx ls --no-trunc | sed -n '"'"'2p'"'"' | sed
+    '"'"'s/[[:space:]].*//; s/\*$//'"'"' > '"'"'${RUN_DIR}/orig_builder'"'"''
+  timeout: 120
+  doas: true
+- shell: sh -c 'docker buildx rm -f rmtbx-b-rm-doas >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: docker buildx create --name rmtbx-b-rm-doas --driver docker-container
+  timeout: 60
+  doas: true
+kwargs:
+  builder: rmtbx-b-rm-doas
+  present: false
+expect:
+  changed: true
+  shell:
+  - cmd: sh -c '! docker buildx inspect rmtbx-b-rm-doas >/dev/null 2>&1'
+    exit_status: 0
+teardown:
+- shell: sh -c 'docker buildx rm -f rmtbx-b-rm-doas >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'orig=$(cat '"'"'${RUN_DIR}/orig_builder'"'"' 2>/dev/null || echo default); docker buildx use "$orig"
+    >/dev/null 2>&1 || docker buildx use default >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'if [ -f '"'"'${RUN_DIR}/had_bk'"'"' ] && [ "$(cat '"'"'${RUN_DIR}/had_bk'"'"')" = "no" ] && ! docker
+    ps -a --format '"'"'{{.Names}}'"'"' | grep -q '"'"'^buildx_buildkit_'"'"'; then docker image rm -f moby/buildkit:buildx-stable-1
+    >/dev/null 2>&1 || true; fi'
+  timeout: 120
+  doas: true
+notes: Pass 1 removes the existing builder; pass 2 sees it absent and no-ops.

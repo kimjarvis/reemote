@@ -1,0 +1,23 @@
+description: selinux.config sets SELINUX=permissive in /etc/selinux/config via spool and install.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/config/elevated_sudo.yaml
+setup:
+- shell: cp -- /etc/selinux/config '${RUN_DIR}/selinux-config.orig'
+kwargs:
+  SELINUX: permissive
+expect:
+  changed: true
+  reason: SELINUX=permissive will be set in /etc/selinux/config
+  facts:
+  - fact: selinux.Mode
+    contains:
+      config_mode: permissive
+  shell:
+  - cmd: grep -qx 'SELINUX=permissive' /etc/selinux/config
+    sudo: false
+teardown:
+- shell: install -m 0644 -o root -g root '${RUN_DIR}/selinux-config.orig' /etc/selinux/config
+  sudo: true

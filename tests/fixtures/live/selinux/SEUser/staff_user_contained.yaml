@@ -1,0 +1,11 @@
+description: selinux.SEUser includes the staff_u SELinux user definition.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEUser/parses_rows.yaml
+expect:
+  contains:
+    staff_u:
+      prefix: user
+      mls_level: s0
+      mls_range: s0-s0:c0.c1023

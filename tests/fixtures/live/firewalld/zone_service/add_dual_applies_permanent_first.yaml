@@ -1,0 +1,38 @@
+description: zone_service adds 'http' to both permanent and runtime scopes of zone rmtfwz1.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/zone_service/add_dual_applies_permanent_first.yaml
+kwargs:
+  zone: rmtfwz1
+  service: http
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-service=http
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-service=http
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

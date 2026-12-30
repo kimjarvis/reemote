@@ -1,0 +1,38 @@
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/install/debian_absent_with_version_pin_installs_pinned.yaml
+notes: Closes the version-pinned install-from-absent form (reinstall with version='5.2.2' captured on Ubuntu). Pin 5.2.2 matches
+  the vendor lane installed on dev-ubuntu26; teardown restores baseline service state.
+setup:
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: apt-get remove -y fluent-bit
+  sudo: true
+  timeout: 180
+- shell: sh -c '! dpkg -l fluent-bit 2>/dev/null | grep -q ^ii'
+  sudo: true
+kwargs:
+  present: true
+  version: 5.2.2
+expect:
+  changed: true
+  shell:
+  - cmd: dpkg -l fluent-bit 2>/dev/null | grep -q 5.2.2
+    sudo: true
+teardown:
+- shell: apt-get install -y fluent-bit
+  sudo: true
+  timeout: 180
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false
+- shell: dpkg -l fluent-bit 2>/dev/null | grep -q ^ii
+  sudo: true

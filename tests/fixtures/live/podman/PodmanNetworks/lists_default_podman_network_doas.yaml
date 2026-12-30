@@ -1,0 +1,20 @@
+description: PodmanNetworks under doas lists the built-in podman bridge network.
+tier: isolated
+families:
+- Alpine
+doas: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanNetworks/one_default_network.yaml
+arg:
+- false
+- false
+- true
+expect:
+  contains:
+  - name: podman
+    driver: bridge
+  shell:
+  - cmd: podman network exists podman
+    exit_status: 0
+notes: The escalated flag is passed positionally to PodmanNetworks.process so the
+  harvested candidate records the wrapped primary shell command.

@@ -1,0 +1,40 @@
+description: rmtip6tablesrulesordered default all chains
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/iptables/Ip6tablesRulesOrdered/ipv6_rows.yaml
+notes: Default gather (table filter, chain None) lists every chain and attributes numbered rows; setup stages a custom chain.
+setup:
+- shell: ip6tables -t filter -F RMT6_RO_ALL 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_RO_ALL 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -N RMT6_RO_ALL
+  sudo: true
+- shell: ip6tables -t filter -A RMT6_RO_ALL -p tcp --dport 18081 -j ACCEPT
+  sudo: true
+- shell: ip6tables -t filter -A RMT6_RO_ALL -p tcp --dport 18082 -j DROP
+  sudo: true
+teardown:
+- shell: ip6tables -t filter -F RMT6_RO_ALL 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: ip6tables -t filter -X RMT6_RO_ALL 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+  - chain: RMT6_RO_ALL
+    number: 1
+    target: ACCEPT
+    protocol: tcp
+  - chain: RMT6_RO_ALL
+    number: 2
+    target: DROP
+    protocol: tcp
+  shell:
+  - cmd: ip6tables -t filter -L RMT6_RO_ALL -n >/dev/null
+    sudo: true

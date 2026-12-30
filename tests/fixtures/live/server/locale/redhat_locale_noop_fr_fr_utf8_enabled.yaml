@@ -1,0 +1,16 @@
+description: Live server.locale coverage for a locale already enabled on RedHat.
+tier: system-wide
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/server/locale/noop_enabled.yaml
+sudo: true
+kwargs:
+  locale: fr_FR.UTF-8
+expect:
+  changed: false
+  reason: locale fr_FR.UTF-8 already enabled
+  shell:
+  - cmd: sh -c 'grep -q "^fr_FR.UTF-8 UTF-8$" /etc/locale.gen'
+idempotence: true
+expect_no_commands: true
+timeout: 30

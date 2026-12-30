@@ -1,0 +1,40 @@
+description: zfs.filesystem is a no-op when the filesystem already matches.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/filesystem/create_noop.yaml
+args:
+- tank/rmt_fs_noop
+kwargs:
+  present: true
+  properties:
+    compression: lz4
+setup:
+- shell: zfs destroy -r tank/rmt_fs_noop 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_noop 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create -o compression=lz4 tank/rmt_fs_noop
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_fs_noop 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_noop 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+  reason: tank/rmt_fs_noop is already present
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_fs_noop:
+        type: filesystem
+        compression: lz4
+expect_no_commands: true
+notes: Setup pre-creates the matching filesystem.

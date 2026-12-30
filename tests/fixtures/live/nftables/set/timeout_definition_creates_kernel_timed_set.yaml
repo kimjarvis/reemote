@@ -1,0 +1,35 @@
+description: timeout definition creates kernel timed set (sudo)
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/set/absent_set_default_type_creates_definition_block.yaml
+sudo: true
+kwargs:
+  set_name: st
+  table: rmt_nft_s_to
+  timeout: 10m
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_s_to 2>/dev/null || true
+
+    nft add table inet rmt_nft_s_to
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_s_to
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: set st absent, will create
+  shell:
+  - cmd: nft list set inet rmt_nft_s_to st
+    exit_status: 0
+    stdout_contains: timeout
+    sudo: true
+idempotence: false
+notes: nft normalizes a set timeout to integer seconds on JSON read-back, so the requested '10m' string never text-compares equal to 600 on pass 2; the set is torn down by deleting its dedicated table.

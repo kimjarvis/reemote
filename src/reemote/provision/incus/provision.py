@@ -3,8 +3,7 @@
 
 """Provision or deprovision Incus on supported Linux families.
 
-This is the wave form of ``examples/modules/incus/provision_incus.py``. Each
-host streams its own install/deprovision sequence, so ``run_waves`` applies the
+Each host streams its own install/deprovision sequence, so ``run_waves`` applies the
 family's package and repository requests before pulling the follow-up shell
 actions that initialize the daemon, complete the default profile, grant the
 admin socket group and add root's subordinate-ID range. The release-dependent

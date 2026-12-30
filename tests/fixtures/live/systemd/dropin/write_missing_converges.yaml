@@ -1,0 +1,39 @@
+description: systemd.dropin writes a missing drop-in, reloads the daemon, and converges.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-dropin.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-dropin.service' /etc/systemd/system/reemote-live-dropin.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: rm -rf -- /etc/systemd/system/reemote-live-dropin.service.d
+  sudo: true
+  check: false
+kwargs:
+  unit: reemote-live-dropin.service
+  filename: override
+  content: '[Service]
+
+    Environment=REEMOTE_LIVE=1
+
+    '
+expect:
+  changed: true
+  shell:
+  - cmd: grep -Fq 'REEMOTE_LIVE=1' /etc/systemd/system/reemote-live-dropin.service.d/override.conf
+  - cmd: systemctl show -p DropInPaths --value reemote-live-dropin.service
+    stdout_contains: override.conf
+teardown:
+- shell: rm -rf -- /etc/systemd/system/reemote-live-dropin.service.d
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-dropin.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

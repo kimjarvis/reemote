@@ -1,0 +1,44 @@
+description: Update a subscription's publication set
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 120
+setup:
+- shell: set -e; mkdir -p "${RUN_DIR}/pgsql/pub/sock" "${RUN_DIR}/pgsql/pub/data" "${RUN_DIR}/pgsql/sub/sock" "${RUN_DIR}/pgsql/sub/data"; if command -v initdb >/dev/null 2>&1; then BIN=$(dirname "$(command -v initdb)"); else BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1); fi; "$BIN/initdb" -D "${RUN_DIR}/pgsql/pub/data" -U postgres -A trust --encoding=UTF8 --locale=C > "${RUN_DIR}/pgsql/pub/initdb.log" 2>&1; "$BIN/initdb" -D "${RUN_DIR}/pgsql/sub/data" -U postgres -A trust --encoding=UTF8 --locale=C > "${RUN_DIR}/pgsql/sub/initdb.log" 2>&1; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/pub/data" -l "${RUN_DIR}/pgsql/pub/pg.log" -o "-k ${RUN_DIR}/pgsql/pub/sock -p 55433 -c listen_addresses= -c wal_level=logical" -w start > "${RUN_DIR}/pgsql/pub/pgctl.log" 2>&1; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/sub/data" -l "${RUN_DIR}/pgsql/sub/pg.log" -o "-k ${RUN_DIR}/pgsql/sub/sock -p 55434 -c listen_addresses= -c wal_level=logical" -w start > "${RUN_DIR}/pgsql/sub/pgctl.log" 2>&1
+  timeout: 150
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/pub/sock" -p 55433 -X -v ON_ERROR_STOP=1 -Ac 'CREATE TABLE pub_t (id int)'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/pub/sock" -p 55433 -X -v ON_ERROR_STOP=1 -Ac 'CREATE PUBLICATION pub_one FOR TABLE pub_t'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/pub/sock" -p 55433 -X -v ON_ERROR_STOP=1 -Ac 'CREATE PUBLICATION pub_two FOR TABLE pub_t'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sub/sock" -p 55434 -X -v ON_ERROR_STOP=1 -Ac 'CREATE TABLE pub_t (id int)'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sub/sock" -p 55434 -X -v ON_ERROR_STOP=1 -Ac 'CREATE SUBSCRIPTION sub_alt CONNECTION '"'"'host=${RUN_DIR}/pgsql/pub/sock port=55433 user=postgres dbname=postgres'"'"' PUBLICATION pub_one'
+teardown:
+- shell: if command -v initdb >/dev/null 2>&1; then BIN=$(dirname "$(command -v initdb)"); else BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1); fi; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/sub/data" -m immediate stop >/dev/null 2>&1 || true; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/pub/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf -- "${RUN_DIR}/pgsql"
+  timeout: 60
+kwargs:
+  psql_user: postgres
+  psql_host: ${RUN_DIR}/pgsql/sub/sock
+  psql_port: 55434
+  psql_database: postgres
+  subscription: sub_alt
+  connection: host=${RUN_DIR}/pgsql/pub/sock port=55433 user=postgres dbname=postgres
+  publications:
+  - pub_one
+  - pub_two
+expect:
+  changed: true
+  reason: postgresql subscription sub_alt will be altered (publications will be updated)
+  facts:
+  - fact: postgresql.PostgresqlSubscriptions
+    arg:
+    - postgres
+    - ${RUN_DIR}/pgsql/sub/sock
+    - 55434
+    - postgres
+    contains:
+    - name: sub_alt
+      enabled: true
+      publications:
+      - pub_one
+      - pub_two

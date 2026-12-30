@@ -1,0 +1,35 @@
+description: zfs.filesystem destroys an existing filesystem when present=false.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/filesystem/delete.yaml
+args:
+- tank/rmt_fs_delete
+kwargs:
+  present: false
+setup:
+- shell: zfs destroy -r tank/rmt_fs_delete 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_delete 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create tank/rmt_fs_delete
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_fs_delete 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_delete 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_fs_delete is present, will destroy
+  shell:
+  - cmd: zfs list -H tank/rmt_fs_delete
+    sudo: true
+    exit_status: 1
+notes: Oracle confirms the filesystem is gone after pass 1.

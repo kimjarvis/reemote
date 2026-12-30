@@ -1,0 +1,48 @@
+description: NftablesChains scoped by family and table returns base and regular chains
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/NftablesChains/filter_by_family_and_table_keywords.yaml
+arg:
+  family: inet
+  table: rmt_nft_f_ch1
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_f_ch1 2>/dev/null || true
+
+    nft add table inet rmt_nft_f_ch1
+
+    nft ''"''"''add chain inet rmt_nft_f_ch1 c_base { type filter hook input priority 150; policy accept; }''"''"''
+
+    nft add chain inet rmt_nft_f_ch1 c_reg
+
+    nft ''"''"''add set inet rmt_nft_f_ch1 s4 { type ipv4_addr; }''"''"''
+
+    nft ''"''"''add set inet rmt_nft_f_ch1 s6 { type ipv6_addr; flags interval; }''"''"''
+
+    nft ''"''"''add element inet rmt_nft_f_ch1 s4 { 192.0.2.10, 192.0.2.11 }''"''"''
+
+    nft ''"''"''add rule inet rmt_nft_f_ch1 c_reg tcp dport 65010 accept comment "rmt-nft-mark"''"''"''
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_f_ch1
+  check: false
+  sudo: true
+expect:
+  contains:
+    '["inet", "rmt_nft_f_ch1", "c_base"]':
+      hook: input
+      policy: accept
+      priority: 150
+    '["inet", "rmt_nft_f_ch1", "c_reg"]':
+      name: c_reg
+  shell:
+  - cmd: nft list chain inet rmt_nft_f_ch1 c_base
+    exit_status: 0
+    sudo: true
+    stdout_contains: policy accept

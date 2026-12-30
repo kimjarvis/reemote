@@ -1,0 +1,16 @@
+description: podman.container with present=False is a no-op when the container is
+  absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/container/absent_present_false_noop.yaml
+kwargs:
+  container: rmtpod-c-absent
+  present: false
+expect:
+  changed: false
+  reason: container rmtpod-c-absent already absent
+expect_no_commands: true

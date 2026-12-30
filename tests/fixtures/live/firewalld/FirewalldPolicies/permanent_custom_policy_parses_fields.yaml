@@ -1,0 +1,43 @@
+description: FirewalldPolicies(permanent=True) parses a custom policy's target, zones and rich rules.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/FirewalldPolicies/permanent_scope_uses_permanent_probe_shell.yaml
+arg:
+- true
+setup:
+- shell: firewall-cmd --permanent --delete-policy=rmtfwpol1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-policy=rmtfwpol1
+  sudo: true
+- shell: firewall-cmd --permanent --policy=rmtfwpol1 --add-ingress-zone=HOST
+  sudo: true
+- shell: firewall-cmd --permanent --policy=rmtfwpol1 --add-egress-zone=ANY
+  sudo: true
+- shell: firewall-cmd --permanent --policy=rmtfwpol1 --set-target=ACCEPT
+  sudo: true
+- shell: firewall-cmd --permanent --policy=rmtfwpol1 --add-rich-rule='rule family="ipv4" source address="192.0.2.0/24"
+    accept'
+  sudo: true
+expect:
+  contains:
+    rmtfwpol1:
+      target: ACCEPT
+      ingress_zones:
+      - HOST
+      egress_zones:
+      - ANY
+      rich_rules:
+      - rule family="ipv4" source address="192.0.2.0/24" accept
+  shell:
+  - cmd: firewall-cmd --permanent --info-policy=rmtfwpol1
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'target: ACCEPT'
+teardown:
+- shell: firewall-cmd --permanent --delete-policy=rmtfwpol1
+  sudo: true
+  check: false

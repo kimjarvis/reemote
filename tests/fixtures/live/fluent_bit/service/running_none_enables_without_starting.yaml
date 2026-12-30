@@ -1,0 +1,37 @@
+# Live fluent_bit scenario: fluent_bit.service (running_none_enables_without_starting)
+# Safety tier: system-wide.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 120
+requires_egress: false
+teardown:
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false
+setup:
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/fluent_bit/service/systemd_disable_enabled_without_touching_runtime.yaml
+kwargs:
+  running: null
+  enabled: true
+expect:
+  changed: true
+  facts:
+  - fact: systemd.SystemdServiceState
+    arg:
+      service: fluent-bit
+    equals: inactive
+  - fact: systemd.SystemdServiceEnabled
+    arg:
+      service: fluent-bit
+    equals: true

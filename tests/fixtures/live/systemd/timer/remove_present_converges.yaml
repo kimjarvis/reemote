@@ -1,0 +1,26 @@
+description: systemd.timer with present=False removes an existing timer unit file and reloads.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Timer]' OnCalendar=daily > '${RUN_DIR}/reemote-live-timer-rm.timer'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-timer-rm.timer' /etc/systemd/system/reemote-live-timer-rm.timer
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+kwargs:
+  unit: reemote-live-timer-rm
+  present: false
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e /etc/systemd/system/reemote-live-timer-rm.timer
+teardown:
+- shell: rm -f -- /etc/systemd/system/reemote-live-timer-rm.timer
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

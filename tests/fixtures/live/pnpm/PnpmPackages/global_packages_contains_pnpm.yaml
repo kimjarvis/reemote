@@ -1,0 +1,10 @@
+# Live pnpm scenario: pnpm.PnpmPackages (global_packages_contains_pnpm)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmPackages with no directory lists the global pnpm tree and reports pnpm itself.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmPackages/packages.yaml
+requires_egress: false
+timeout: 60
+expect:
+  contains:
+  - name: pnpm

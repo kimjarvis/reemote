@@ -3,7 +3,6 @@
 
 """Provision or deprovision the PostgreSQL server on supported Linux families.
 
-This is the wave form of ``examples/modules/postgresql/provision_postgresql.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`PostgresqlProvisionVars` role variables and yields the family's
 package, module, service and cleanup requests. Ubuntu installs the

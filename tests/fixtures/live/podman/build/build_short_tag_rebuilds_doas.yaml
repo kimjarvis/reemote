@@ -1,0 +1,28 @@
+description: podman.build with a bare tag rebuilds on the second pass under doas because
+  Podman lists the built image under localhost/.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 180
+seeded_from: tests/fixtures/modules/podman/build/normalized_listing_tag_noop.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/podman-${CASE_SLUG}/ctx' && printf '%s\n' 'hello'
+    > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/hello.txt' && printf '%s\n' 'FROM scratch'
+    'COPY hello.txt /hello.txt' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile'
+kwargs:
+  path: ${RUN_DIR}/podman-${CASE_SLUG}/ctx
+  tags: rmtpod-build-short:1.0
+expect:
+  changed: true
+  shell:
+  - cmd: podman image exists localhost/rmtpod-build-short:1.0
+    exit_status: 0
+teardown:
+- shell: podman image rm -f localhost/rmtpod-build-short:1.0 >/dev/null 2>&1 || true
+  doas: true
+- shell: rm -rf -- '${RUN_DIR}/podman-${CASE_SLUG}'
+idempotence: false
+notes: Podman names a locally built image localhost/<tag>; the module canonicalizes
+  a bare tag as docker.io/library/<tag>, so a bare tag never matches the listing and
+  pass 2 rebuilds. Localhost-qualified tags converge.

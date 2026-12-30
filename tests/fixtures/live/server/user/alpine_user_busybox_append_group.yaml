@@ -1,0 +1,41 @@
+description: Live server.user coverage for the BusyBox backend appending a secondary group.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user/edit_busybox_append_only.yaml
+doas: true
+setup:
+- shell: sh -c 'deluser reomotelivebbapp 2>/dev/null || userdel reomotelivebbapp 2>/dev/null || true; rm -rf /home/reomotelivebbapp; delgroup reomotelivebbapp 2>/dev/null || groupdel reomotelivebbapp 2>/dev/null || true'
+  check: false
+  doas: true
+- op: server.user
+  kwargs:
+    user: reomotelivebbapp
+    groups:
+    - docker
+    busybox: true
+  doas: true
+teardown:
+- shell: sh -c 'deluser reomotelivebbapp 2>/dev/null || userdel reomotelivebbapp 2>/dev/null || true; rm -rf /home/reomotelivebbapp; delgroup reomotelivebbapp 2>/dev/null || groupdel reomotelivebbapp 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: reomotelivebbapp
+  groups:
+  - wheel
+  append: true
+  busybox: true
+expect:
+  changed: true
+  reason: user reomotelivebbapp differs, will update; directory /home/reomotelivebbapp already exists
+  facts:
+  - fact: server.Users
+    contains:
+      reomotelivebbapp:
+        groups:
+        - docker
+        - wheel
+  shell:
+  - cmd: sh -c 'id -nG reomotelivebbapp | grep -qw docker && id -nG reomotelivebbapp | grep -qw wheel'
+idempotence: true
+timeout: 60

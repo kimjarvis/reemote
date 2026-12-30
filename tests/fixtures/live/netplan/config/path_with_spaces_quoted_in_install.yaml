@@ -1,0 +1,25 @@
+description: Destination path with spaces is shell-quoted through mkdir/cp/chmod chain.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/config/absent_file_installs_and_validates_by_default.yaml
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'rm -rf '"'"'/tmp/reemote-netplan-lv space'"'"''
+  sudo: true
+  check: true
+kwargs:
+  path: /tmp/reemote-netplan-lv space/60 my conf.yaml
+  content: "network:\n  version: 2\n"
+  validate: false
+expect:
+  changed: true
+  shell:
+  - cmd: 'grep -q ''version: 2'' ''/tmp/reemote-netplan-lv space/60 my conf.yaml'''
+    sudo: true
+teardown:
+- shell: sh -c 'rm -rf '"'"'/tmp/reemote-netplan-lv space'"'"''
+  sudo: true
+  check: false

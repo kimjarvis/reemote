@@ -1,0 +1,25 @@
+description: Ban an unbanned IPv4 address via positional jail/ip args
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 60
+args:
+- sshd
+- 192.0.2.211
+setup:
+- shell: fail2ban-client set sshd unbanip 192.0.2.211 || true
+  sudo: true
+  check: true
+teardown:
+- shell: fail2ban-client set sshd unbanip 192.0.2.211 || true
+  sudo: true
+  check: true
+expect:
+  changed: true
+  reason: 192.0.2.211 is not banned in jail sshd, will ban it
+  shell:
+  - cmd: fail2ban-client get sshd banip
+    sudo: true
+    stdout_contains: 192.0.2.211
+seeded_from: tests/fixtures/modules/fail2ban/ensure_ip_banned

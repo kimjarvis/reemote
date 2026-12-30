@@ -1,0 +1,20 @@
+description: selinux.permissive_domain adds crond_t to the permissive domain list.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/permissive_domain/adds_enforcing_domain.yaml
+setup: &id001
+- shell: semanage permissive -d crond_t
+  sudo: true
+  check: false
+kwargs:
+  domain: crond_t
+expect:
+  changed: true
+  reason: domain 'crond_t' enforcing, will make permissive
+  facts:
+  - fact: selinux.PermissiveDomains
+    contains:
+    - crond_t
+teardown: *id001

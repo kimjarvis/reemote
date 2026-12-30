@@ -1,0 +1,43 @@
+description: systemd.preset enables a throwaway unit whose disabled state differs from its enable preset.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-preset.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-preset.service' /etc/systemd/system/reemote-live-preset.service
+  sudo: true
+- shell: printf '%s\n' 'enable reemote-live-preset.service' > '${RUN_DIR}/90-reemote-live-preset.preset'
+- shell: install -D -m 0644 '${RUN_DIR}/90-reemote-live-preset.preset' /etc/systemd/system-preset/90-reemote-live-preset.preset
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl disable reemote-live-preset.service
+  sudo: true
+  check: false
+kwargs:
+  unit: reemote-live-preset.service
+expect:
+  changed: true
+  shell:
+  - cmd: systemctl is-enabled reemote-live-preset.service || true
+    stdout_contains: enabled
+  - cmd: systemctl show -p UnitFileState --value reemote-live-preset.service || true
+    stdout_contains: enabled
+teardown:
+- shell: systemctl disable reemote-live-preset.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-preset.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system-preset/90-reemote-live-preset.preset
+  sudo: true
+  check: false
+- shell: rmdir /etc/systemd/system-preset 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

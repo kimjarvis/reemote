@@ -1,0 +1,8 @@
+description: selinux.SEBoolean reads the enabled httpd_can_network_connect boolean as on.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEBoolean/get.yaml
+arg: httpd_can_network_connect
+expect:
+  fact: 'on'

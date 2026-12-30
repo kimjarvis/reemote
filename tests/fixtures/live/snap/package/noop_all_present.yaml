@@ -1,0 +1,20 @@
+description: snap.package reports all packages present and yields no commands when the requested snap is already installed
+  on the default channel.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/package/noop_all_present.yaml
+sudo: true
+requires_egress: false
+timeout: 300
+kwargs:
+  packages:
+  - core26
+  - snapd
+expect:
+  changed: false
+  reason: all packages present
+idempotence: true
+expect_no_commands: true
+notes: Uses the baseline core26 and snapd snaps instead of the offline seed's lxd; both track latest/stable on the Ubuntu
+  host.

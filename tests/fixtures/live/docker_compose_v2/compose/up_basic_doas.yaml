@@ -1,0 +1,38 @@
+description: compose present=True deploys stack under doas
+setup:
+- shell: mkdir -p ${RUN_DIR}/d_up
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/d_up/compose.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/d_up
+  project_name: rmt-dcv2-dup
+  pull: never
+idempotence: false
+notes: compose present=True is stateless by design (always yields up -d and sets changed=True), so pass
+  2 intentionally reports changed.
+expect:
+  changed: true
+  facts:
+  - fact: docker_compose_v2.ComposeProjectServices
+    arg:
+      project_directory: ${RUN_DIR}/d_up
+      doas: true
+      project_name: rmt-dcv2-dup
+    contains:
+    - State: running
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/d_up --project-name rmt-dcv2-dup down --remove-orphans
+    -v
+  doas: true
+  check: false
+  timeout: 90
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/compose/

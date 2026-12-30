@@ -1,0 +1,14 @@
+description: firewalld.FirewalldDefaultZone returns the configured default zone public.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/FirewalldDefaultZone/first_non_empty_line_stripped.yaml
+expect:
+  fact: public
+  shell:
+  - cmd: firewall-cmd --get-default-zone
+    exit_status: 0
+    sudo: true
+    stdout_contains: public

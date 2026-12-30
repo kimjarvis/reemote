@@ -1,0 +1,44 @@
+description: snap.options clears two system proxy options at once with empty assignments and converges.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 120
+setup:
+- op: snap.options
+  sudo: true
+  timeout: 120
+  kwargs:
+    packages:
+    - system
+    options:
+    - proxy.http=http://snap-proxy.invalid:3128/
+    - proxy.https=http://snap-proxy.invalid:3128/
+kwargs:
+  packages:
+  - system
+  options:
+  - proxy.http=
+  - proxy.https=
+expect:
+  changed: true
+  reason: 2 option(s) to set for system
+  facts:
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      proxy.http: ''
+      proxy.https: ''
+  shell:
+  - cmd: snap get -d system
+    stdout_contains: proxy
+    exit_status: 0
+teardown:
+- shell: snap unset system proxy.http >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset system proxy.https >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: 'Covers the cleanup restore shape: a multi-option system request whose keys are absent beforehand is written back as
+  empty strings, snapd''s unset form, and pass 2 converges with no command.'

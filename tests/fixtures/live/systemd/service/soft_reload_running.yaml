@@ -1,0 +1,38 @@
+description: systemd.service with reloaded=True and soft_reload=True uses reload-or-try-restart.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live reload test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' ExecReload=/bin/true '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-svc-soft.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-svc-soft.service' /etc/systemd/system/reemote-live-svc-soft.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl stop reemote-live-svc-soft.service
+  sudo: true
+  check: false
+- shell: systemctl start reemote-live-svc-soft.service
+  sudo: true
+kwargs:
+  service: reemote-live-svc-soft.service
+  reloaded: true
+  soft_reload: true
+expect:
+  changed: true
+  shell:
+  - cmd: systemctl is-active reemote-live-svc-soft.service || true
+    stdout_contains: active
+idempotence: false
+notes: 'reloaded=True with soft_reload=True is stateless: it always yields reload-or-try-restart.'
+teardown:
+- shell: systemctl stop reemote-live-svc-soft.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-svc-soft.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

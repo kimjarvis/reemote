@@ -511,9 +511,6 @@ class GemRemoteVersions:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/gem/gem_gem_remote_versions.py``.
     """
 
     @classmethod
@@ -1009,8 +1006,6 @@ async def packages(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/gem/gem_packages.py``.
     """
 
     # pyinfra ``gem.packages`` parity, extended to the surface the Ansible

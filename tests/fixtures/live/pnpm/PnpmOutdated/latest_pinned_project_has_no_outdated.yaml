@@ -1,0 +1,19 @@
+# Live pnpm scenario: pnpm.PnpmOutdated (latest_pinned_project_has_no_outdated)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmOutdated returns an empty list when every dependency is pinned to its latest version.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmOutdated/empty_object.yaml
+requires_egress: true
+timeout: 120
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/out-latest/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"7.0.0"}}''
+    > ''${RUN_DIR}/out-latest/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/out-latest/store'' ''cacheDir: ${RUN_DIR}/out-latest/cache'' > ''${RUN_DIR}/out-latest/proj/pnpm-workspace.yaml'''
+  timeout: 30
+arg:
+  directory: ${RUN_DIR}/out-latest/proj
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/out-latest'
+  timeout: 60

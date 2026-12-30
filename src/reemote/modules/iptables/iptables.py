@@ -579,10 +579,6 @@ class IptablesChains:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_iptables_chains.py``.
     """
 
     # The ``:NAME POLICY
@@ -696,10 +692,6 @@ class Ip6tablesChains(IptablesChains):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_ip6tables_chains.py``.
     """
 
     # The IPv6 sibling of ``IptablesChains``: the parse is inherited
@@ -791,10 +783,6 @@ class IptablesRules:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_iptables_rules.py``.
     """
 
     # Every ``-``-prefixed
@@ -903,10 +891,6 @@ class Ip6tablesRules(IptablesRules):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_ip6tables_rules.py``.
     """
 
     # The IPv6 sibling of ``IptablesRules``: the parse is inherited
@@ -985,10 +969,6 @@ class IptablesRulesOrdered:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_iptables_rules_ordered.py``.
     """
 
     # A reemote original answering the ordered-rules *and* rule-counters
@@ -1153,10 +1133,6 @@ class Ip6tablesRulesOrdered(IptablesRulesOrdered):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_ip6tables_rules_ordered.py``.
     """
 
     # The IPv6 sibling of ``IptablesRulesOrdered``: the columnar parse is
@@ -1197,10 +1173,6 @@ class IptablesTables:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_iptables_tables.py``.
     """
 
     # A reemote original: no other fact inventories the tables, yet
@@ -1265,10 +1237,6 @@ class Ip6tablesTables(IptablesTables):
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_ip6tables_tables.py``.
     """
 
     # The IPv6 sibling of ``IptablesTables``: the IPv6 tables register in
@@ -1325,10 +1293,6 @@ class IptablesVersion:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_iptables_version.py``.
     """
 
     # A reemote original: no other fact reports the version, yet the backend
@@ -1398,10 +1362,6 @@ class Ip6tablesVersion(IptablesVersion):
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_ip6tables_version.py``.
     """
 
     # The IPv6 sibling of ``IptablesVersion``: the banner regex already
@@ -1440,10 +1400,6 @@ class IptablesModules:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_iptables_modules.py``.
     """
 
     # A reemote original: which ``-m`` extensions are usable on a host
@@ -1535,9 +1491,6 @@ class IpSets:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/iptables/iptables_ip_sets.py``.
     """
 
     # A reemote original (there is no other ipset support): the
@@ -1673,10 +1626,6 @@ class IptablesPersistence:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_iptables_persistence.py``.
     """
 
     # A reemote original answering the persistence-status proposal:
@@ -1785,10 +1734,6 @@ class Ip6tablesPersistence(IptablesPersistence):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/iptables/iptables_ip6tables_persistence.py``.
     """
 
     # The IPv6 sibling of ``IptablesPersistence``: only the save binary,
@@ -1943,8 +1888,6 @@ async def chain(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/iptables/iptables_chain.py``.
     """
 
     # Idempotent on the Chains fact. present=False deletes an existing
@@ -2054,8 +1997,6 @@ async def policy(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/iptables/iptables_policy.py``.
     """
 
     # A reemote original (the standalone-policy proposal): ``chain``
@@ -2392,8 +2333,6 @@ async def rule(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/iptables/iptables_rule.py``.
     """
 
     # The rule definition (named matches + the sorted extras pair list)
@@ -2728,8 +2667,6 @@ async def flush(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/iptables/iptables_flush.py``.
     """
 
     # A reemote original (the flush proposal): idempotent on the Rules
@@ -2831,8 +2768,6 @@ async def zero(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/iptables/iptables_zero.py``.
     """
 
     # A reemote original (the zero_counters proposal), deliberately
@@ -2922,8 +2857,6 @@ async def save(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/iptables/iptables_save.py``.
     """
 
     # A reemote original (the save/persist proposal): idempotent on the
@@ -3043,8 +2976,6 @@ async def restore(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/iptables/iptables_restore.py``.
     """
 
     # A reemote original (the restore/bulk_rule proposal): the atomic
@@ -3196,8 +3127,6 @@ async def ipset(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/iptables/iptables_ipset.py``.
     """
 
     # A reemote original (the ipset proposal -- there is no other ipset

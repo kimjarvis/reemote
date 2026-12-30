@@ -1,0 +1,23 @@
+description: Already-matching content yields no commands and skips netplan generate.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/config/absent_file_installs_and_validates_by_default.yaml
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p /tmp/reemote-netplan-lv-noop && printf %s bmV0d29yazoKICB2ZXJzaW9uOiAyCg== | base64 -d > /tmp/reemote-netplan-lv-noop/60-same.yaml && chmod 600 /tmp/reemote-netplan-lv-noop/60-same.yaml'
+  sudo: true
+  check: true
+kwargs:
+  path: /tmp/reemote-netplan-lv-noop/60-same.yaml
+  content: "network:\n  version: 2\n"
+expect:
+  changed: false
+  reason: netplan config already up to date (/tmp/reemote-netplan-lv-noop/60-same.yaml)
+expect_no_commands: true
+teardown:
+- shell: sh -c 'rm -rf /tmp/reemote-netplan-lv-noop'
+  sudo: true
+  check: false

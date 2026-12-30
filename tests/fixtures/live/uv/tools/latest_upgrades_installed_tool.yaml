@@ -1,0 +1,46 @@
+# Live uv scenario: uv.tools (latest_upgrades_installed_tool)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+families:
+- Ubuntu
+timeout: 300
+seeded_from: tests/fixtures/modules/uv/tools/upgrade_one_existing_tool.yaml
+description: uv.tools(latest=True) upgrades an installed unpinned ruff tool with uv
+  tool install --upgrade on every pass.
+requires_egress: true
+idempotence: false
+notes: uv.tools(latest=True) always yields uv tool install --upgrade for an installed
+  unpinned tool without checking whether a newer release exists, so pass 2 reports
+  changed=True too.
+kwargs:
+  tools:
+  - ruff
+  latest: true
+setup:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+  timeout: 180
+expect:
+  changed: true
+  reason: tool ruff to upgrade
+  facts:
+  - fact: uv.Tools
+    contains:
+    - name: ruff
+  shell:
+  - cmd: test -x "$HOME/.local/bin/ruff"
+teardown:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120

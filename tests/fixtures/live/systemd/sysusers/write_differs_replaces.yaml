@@ -1,0 +1,40 @@
+description: systemd.sysusers replaces a differing config and applies the new declaration.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: userdel reemotelivesysuser 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: groupdel reemotelivesysuser 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: printf '%s\n' 'u reemotelivesysuser - "Old Sysuser" /nonexistent /sbin/nologin' > '${RUN_DIR}/reemote-live-sysusr-diff.conf'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-sysusr-diff.conf' /etc/sysusers.d/reemote-live-sysusr-diff.conf
+  sudo: true
+kwargs:
+  filename: reemote-live-sysusr-diff
+  content: 'u reemotelivesysuser - "New Sysuser" /nonexistent /sbin/nologin
+
+    '
+expect:
+  changed: true
+  shell:
+  - cmd: grep -Fq 'New Sysuser' /etc/sysusers.d/reemote-live-sysusr-diff.conf
+  - cmd: id reemotelivesysuser
+    stdout_contains: reemotelivesysuser
+teardown:
+- shell: rm -f -- /etc/sysusers.d/reemote-live-sysusr-diff.conf
+  sudo: true
+  check: false
+- shell: userdel reemotelivesysuser 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: groupdel reemotelivesysuser 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /etc/sysusers.d 2>/dev/null || true
+  sudo: true
+  check: false

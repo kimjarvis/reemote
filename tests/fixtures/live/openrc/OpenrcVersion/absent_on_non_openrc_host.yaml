@@ -1,0 +1,10 @@
+description: OpenrcVersion returns null on hosts without the openrc binary because the fact command's trailing || true swallows the missing executable.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/openrc/OpenrcVersion/absent.yaml
+expect:
+  fact: null
+  allow_none: true
+notes: Exercises the None-on-absent capability-probe branch on systemd hosts (dev-ubuntu26, dev-alma10) that ship no openrc binary; run without a when guard so the missing executable reads null instead of raising.

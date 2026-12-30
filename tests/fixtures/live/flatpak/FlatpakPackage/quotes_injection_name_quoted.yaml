@@ -1,7 +1,7 @@
 description: >-
   FlatpakPackage shell-quotes an application ID containing shell metacharacters
   and does not execute the injected touch command.
-tier: isolated
+tier: system-wide
 families: [Ubuntu, RedHat]
 seeded_from: tests/fixtures/modules/flatpak/FlatpakPackage/quotes_name.yaml
 arg: 'org.videolan.VLC;touch /tmp/reemote-live-flatpak-injected'

@@ -3,18 +3,16 @@
 
 """No-op provisioning wave for the openrc module.
 
-This is the wave form of ``examples/modules/openrc/provision_openrc.py``. The
-``rc-service``, ``rc-status``, ``rc-update`` and ``openrc`` commands the module
-drives ship with every Alpine system, so there is no supporting package,
-runtime, tool or daemon to install and nothing this wave installed to remove.
-Both directions are explicit empty streams: a host in a supported family
-resolves its :class:`OpenrcProvisionVars` variables and the stream ends
-without yielding, while a host outside the family returns before its first
-yield and is never contacted.
+The ``rc-service``, ``rc-status``, ``rc-update`` and ``openrc`` commands the
+module drives ship with every Alpine system, so there is no supporting
+package, runtime, tool or daemon to install and nothing this wave installed
+to remove. Both directions are explicit empty streams: a host in a supported
+family resolves its :class:`OpenrcProvisionVars` variables and the stream
+ends without yielding, while a host outside the family returns before its
+first yield and is never contacted.
 
-The wave exists so openrc has the same uniform provisioning interface as every
-other module's wave and its examples can run the shared workflow. Target
-families are just ``Alpine``, matching the module example's guard.
+The wave exists so openrc has the same uniform provisioning interface as
+every other module's wave. Target families are just ``Alpine``.
 """
 
 from collections.abc import Generator

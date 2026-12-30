@@ -1,0 +1,10 @@
+description: LogrotateVersion reads the installed logrotate version banner.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/logrotate/LogrotateVersion/standard_version_output.yaml
+requires_egress: false
+expect:
+  fact: 3.22.0
+  shell:
+  - cmd: logrotate --version >/dev/null 2>&1

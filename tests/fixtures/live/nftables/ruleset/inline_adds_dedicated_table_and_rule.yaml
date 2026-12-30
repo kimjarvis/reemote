@@ -1,0 +1,32 @@
+description: inline adds dedicated table and rule
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/nftables/ruleset/elevated_doas_src_wraps_nft_check_and_load.yaml
+sudo: true
+idempotence: false
+notes: nftables.ruleset is stateless (always sets changed=True and runs nft -f); loading is non-flushing and touches only its own dedicated test table, which teardown deletes.
+kwargs:
+  ruleset: 'add table inet rmt_nft_rs_1
+
+    add chain inet rmt_nft_rs_1 c1
+
+    add rule inet rmt_nft_rs_1 c1 tcp dport 65050 accept comment "rmt-rs-1"
+
+    '
+setup:
+- shell: nft delete table inet rmt_nft_rs_1 2>/dev/null || true
+  check: false
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_rs_1
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: will atomically load the requested ruleset
+  shell:
+  - cmd: nft list table inet rmt_nft_rs_1
+    exit_status: 0
+    sudo: true
+    stdout_contains: rmt-rs-1

@@ -1,0 +1,78 @@
+description: podman.container passes every create option to the podman command.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 120
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/container/all_options_create.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/podman-${CASE_SLUG}/ctx' && printf '%s\n' 'hello'
+    > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/hello.txt' && printf '%s\n' 'FROM scratch'
+    'COPY hello.txt /hello.txt' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile'
+    && printf '%s\n' 'FROM_FILE=present' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/envfile'
+- op: podman.image
+  kwargs:
+    image: mirror.gcr.io/library/busybox:1.36
+  sudo: true
+  timeout: 120
+- op: podman.volume
+  kwargs:
+    volume: rmtpod-c-vol
+  sudo: true
+kwargs:
+  container: rmtpod-c-opts
+  image: mirror.gcr.io/library/busybox:1.36
+  ports:
+  - 127.0.0.1:18991:80
+  networks:
+  - podman
+  volumes:
+  - rmtpod-c-vol:/data
+  env_vars:
+  - GREETING=hello world
+  env_files:
+  - ${RUN_DIR}/podman-${CASE_SLUG}/ctx/envfile
+  labels:
+  - rmtpod.label=value
+  pull_always: true
+  start: false
+  restart_policy: unless-stopped
+  mounts:
+  - type=tmpfs,destination=/tmp
+  privileged: true
+  hostname: rmtpod-host
+  entrypoint: /bin/sh
+  user: '65534'
+  cpus: 0.5
+  memory: 64m
+  extra_args:
+  - --annotation
+  - rmtpod.annotation=yes
+  dns:
+  - 1.1.1.1
+  command: -c 'echo ready'
+expect:
+  changed: true
+  shell:
+  - cmd: podman container exists rmtpod-c-opts
+    exit_status: 0
+  - cmd: podman container inspect --format '{{.Config.User}}' rmtpod-c-opts
+    stdout_contains: '65534'
+  - cmd: podman container inspect --format '{{.HostConfig.RestartPolicy.Name}}' rmtpod-c-opts
+    stdout_contains: unless-stopped
+  - cmd: podman container inspect --format '{{.Config.Hostname}}' rmtpod-c-opts
+    stdout_contains: rmtpod-host
+  - cmd: podman container inspect --format '{{index .Config.Labels "rmtpod.label"}}'
+      rmtpod-c-opts
+    stdout_contains: value
+teardown:
+- shell: podman container rm -f rmtpod-c-opts >/dev/null 2>&1 || true
+  sudo: true
+- shell: podman volume rm rmtpod-c-vol >/dev/null 2>&1 || true
+  sudo: true
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  sudo: true
+- shell: rm -rf -- '${RUN_DIR}/podman-${CASE_SLUG}'

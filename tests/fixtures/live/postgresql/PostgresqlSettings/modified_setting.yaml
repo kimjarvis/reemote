@@ -1,0 +1,34 @@
+description: Read a work_mem setting changed with ALTER SYSTEM and reloaded
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 120
+setup:
+- shell: set -e; mkdir -p "${RUN_DIR}/pgsql/sock" "${RUN_DIR}/pgsql/data"; if command -v initdb >/dev/null 2>&1; then BIN=$(dirname "$(command -v initdb)"); else BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1); fi; "$BIN/initdb" -D "${RUN_DIR}/pgsql/data" -U postgres -A trust --encoding=UTF8 --locale=C > "${RUN_DIR}/pgsql/initdb.log" 2>&1; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/data" -l "${RUN_DIR}/pgsql/pg.log" -o "-k ${RUN_DIR}/pgsql/sock -p 55432 -c listen_addresses= -c wal_level=logical" -w start > "${RUN_DIR}/pgsql/pgctl.log" 2>&1
+  timeout: 90
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'ALTER SYSTEM SET work_mem = '"'"'8192'"'"''
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'SELECT pg_reload_conf()'
+- shell: i=0; while [ $i -lt 20 ]; do psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -tAc 'SELECT setting FROM pg_catalog.pg_settings WHERE name = '"'"'work_mem'"'"'' | grep -qx 8192 && exit 0; sleep 0.5; i=$((i+1)); done; exit 1
+teardown:
+- shell: if command -v initdb >/dev/null 2>&1; then BIN=$(dirname "$(command -v initdb)"); else BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1); fi; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf -- "${RUN_DIR}/pgsql"
+  timeout: 60
+arg:
+- postgres
+- ${RUN_DIR}/pgsql/sock
+- 55432
+- postgres
+expect:
+  contains:
+  - name: work_mem
+    setting: '8192'
+    unit: kB
+    source: configuration file
+    pending_restart: false
+  - name: max_connections
+    setting: '100'
+    source: configuration file
+  - name: wal_level
+    setting: logical
+    source: command line

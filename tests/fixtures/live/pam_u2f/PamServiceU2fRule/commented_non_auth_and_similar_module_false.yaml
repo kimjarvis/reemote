@@ -1,0 +1,23 @@
+description: Commented, non-auth, sibling module name and short lines all return False.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamServiceU2fRule/similar_module_names_and_short_lines_false.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p '${RUN_DIR}/pam_neg'
+  check: true
+- shell: sh -c 'printf %s IyBhdXRoIHJlcXVpcmVkIHBhbV91MmYuc28KYWNjb3VudCByZXF1aXJlZCBwYW1fdTJmLnNvCnNlc3Npb24gc3VmZmljaWVudCBwYW1fdTJmLnNvCmF1dGggcmVxdWlyZWQgcGFtX3UyZi5zby5vdGhlcgphdXRoCmF1dGggcmVxdWlyZWQK
+    | base64 -d > '"'"'${RUN_DIR}/pam_neg/svcbad'"'"''
+  check: true
+arg:
+- svcbad
+- ${RUN_DIR}/pam_neg
+expect:
+  fact: false
+  allow_false: true
+teardown:
+- shell: rm -f -- '${RUN_DIR}/pam_neg/svcbad'
+  check: false

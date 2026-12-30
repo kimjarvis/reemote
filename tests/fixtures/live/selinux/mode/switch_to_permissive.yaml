@@ -1,0 +1,22 @@
+description: selinux.mode switches SELinux from enforcing to permissive at runtime.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/mode/switches_to_permissive.yaml
+setup: &id001
+- shell: setenforce 1
+  sudo: true
+kwargs:
+  mode: permissive
+expect:
+  changed: true
+  reason: SELinux is enforcing, will switch to permissive
+  facts:
+  - fact: selinux.Mode
+    contains:
+      mode: permissive
+  shell:
+  - cmd: getenforce
+    stdout_contains: Permissive
+teardown: *id001

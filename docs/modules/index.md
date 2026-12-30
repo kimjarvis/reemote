@@ -72,7 +72,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | [hardware](hardware.md) | CPU, DMI/SMBIOS, block devices, disk stats, network interfaces, IPv4/IPv6 addresses, memory, swap state |
 | [logrotate](logrotate.md) | Log rotation facts, validated drop-in rules, forced rotation and systemd timer management |
 | [netplan](netplan.md) | Ubuntu netplan — merged configuration text, renderer and drop-in listing, `0600` YAML drop-in writes with `netplan generate` validation, removal and (self-rolling-back) apply |
-| [selinux](selinux.md) | SELinux mode and kernel boot parameters, booleans, file contexts, logins, ports, users, modules, permissive domains |
+| [selinux](selinux.md) | RedHat SELinux — mode and kernel boot parameters, booleans, file contexts, logins, ports, users, modules, permissive domains |
 | [server](server.md) | Users, groups, hostname, mounts, fstab entries, timezone, kernel modules, locale, `/etc/hosts`, authorized_keys, processes, ports; shell/script/wait operations |
 | [sysctl](sysctl.md) | Kernel parameters — sysctl settings and drop-in `.conf` files |
 | [sysctl_d](sysctl_d.md) | Linux `sysctl.d` — drop-in listing and parsing, live kernel values, whole-file/keyed edits, reloads and allowlist pruning |

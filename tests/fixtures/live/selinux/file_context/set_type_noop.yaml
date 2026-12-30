@@ -1,0 +1,21 @@
+description: selinux.file_context is a no-op when the file already carries the requested type.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/file_context/no_change.yaml
+setup:
+- shell: touch '${RUN_DIR}/ctx-noop'
+- shell: chcon -t httpd_sys_content_t '${RUN_DIR}/ctx-noop'
+kwargs:
+  path: ${RUN_DIR}/ctx-noop
+  se_type: httpd_sys_content_t
+expect:
+  changed: false
+  facts:
+  - fact: selinux.FileContext
+    arg: ${RUN_DIR}/ctx-noop
+    contains:
+      type: httpd_sys_content_t
+expect_no_commands: true
+teardown:
+- shell: rm -f '${RUN_DIR}/ctx-noop'

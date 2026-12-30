@@ -89,6 +89,42 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "buildx.BuildxActiveBuilder": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "buildx.BuildxAvailable": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "buildx.BuildxBuilders": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "buildx.BuildxDiskUsage": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "caddy.CaddyConfig": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "caddy.CaddyConfigValidation": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "caddy.CaddyServiceEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "caddy.CaddyServiceState": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "caddy.CaddyVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "cargo.CargoAvailableVersion": {
       "status": "enabled",
       "tier": "isolated"
@@ -201,6 +237,30 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "docker_compose_v2.ComposeProjectServices": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "docker_compose_v2.ComposeRenderedConfig": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "docker_compose_v2.ComposeVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "fail2ban.Fail2banBannedIps": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "fail2ban.Fail2banJailStatus": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "fail2ban.Fail2banJails": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "files.Directory": {
       "status": "enabled",
       "tier": "isolated"
@@ -281,15 +341,47 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "firewalld.FirewalldDefaultZone": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.FirewalldIpSets": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.FirewalldPolicies": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.FirewalldZones": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "flatpak.FlatpakPackage": {
       "status": "enabled",
-      "tier": "isolated"
+      "tier": "system-wide"
     },
     "flatpak.FlatpakPackages": {
       "status": "enabled",
-      "tier": "isolated"
+      "tier": "system-wide"
     },
     "flatpak.FlatpakUpdates": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "fluent_bit.FluentBitBufferStats": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "fluent_bit.FluentBitConfigCheck": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "fluent_bit.FluentBitPlugins": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "fluent_bit.FluentBitVersion": {
       "status": "enabled",
       "tier": "isolated"
     },
@@ -465,6 +557,22 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "incus.IncusInstances": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "incus.IncusNetworks": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "incus.IncusProfiles": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "incus.IncusStoragePools": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "iptables.Ip6tablesChains": {
       "status": "enabled",
       "tier": "isolated"
@@ -518,6 +626,46 @@
       "tier": "isolated"
     },
     "iptables.IptablesVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "logrotate.LogrotateConfig": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "logrotate.LogrotateStatus": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "logrotate.LogrotateVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxc.LxcConfig": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxc.LxcConfigFile": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxc.LxcConfigPath": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxc.LxcContainerInfo": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxc.LxcContainers": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxc.LxcSnapshots": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxc.LxcTemplates": {
       "status": "enabled",
       "tier": "isolated"
     },
@@ -624,6 +772,42 @@
     "mysql.MysqlVariables": {
       "status": "enabled"
     },
+    "netplan.NetplanConfig": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "netplan.NetplanFile": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "netplan.NetplanFiles": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "netplan.NetplanRenderer": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "nftables.NftablesChains": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "nftables.NftablesRules": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "nftables.NftablesRuleset": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "nftables.NftablesSets": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "nftables.NftablesTables": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "npm.NpmOutdated": {
       "status": "enabled",
       "tier": "isolated"
@@ -656,7 +840,203 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "pam_u2f.PamServiceU2fRule": {
+      "status": "enabled",
+      "tier": "isolated",
+      "families": [
+        "Ubuntu",
+        "RedHat"
+      ]
+    },
+    "pam_u2f.PamU2fConfig": {
+      "status": "enabled",
+      "tier": "isolated",
+      "families": [
+        "Ubuntu",
+        "RedHat"
+      ]
+    },
+    "pam_u2f.PamU2fInstalled": {
+      "status": "enabled",
+      "tier": "isolated",
+      "families": [
+        "Ubuntu",
+        "RedHat"
+      ]
+    },
+    "pam_u2f.PamU2fMappings": {
+      "status": "enabled",
+      "tier": "isolated",
+      "families": [
+        "Ubuntu",
+        "RedHat"
+      ]
+    },
     "pip.PipPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pnpm.PnpmModulesUpToDate": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pnpm.PnpmOutdated": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pnpm.PnpmPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pnpm.PnpmVersion": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "podman.PodmanContainerInspect": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.PodmanImageInspect": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.PodmanImages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.PodmanNetworks": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "podman.PodmanPods": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.PodmanPs": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.PodmanQuadlets": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "podman.PodmanSystemInfo": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "podman.PodmanVolumes": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "postgresql.PostgresqlConnections": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlDatabases": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlDefaultPrivileges": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlExtensions": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlIndexes": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlPrivileges": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlPublications": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlReplication": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlRoleMemberships": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlRoles": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlSchemas": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlSettings": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlSubscriptions": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlTables": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.PostgresqlTablespaces": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.Booleans": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.FileContext": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.FileContextMapping": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.KernelEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.Mode": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.Modules": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.PermissiveDomains": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.SEBoolean": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.SELogin": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.SEPort": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.SEPorts": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.SEUser": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.SelinuxConfigFile": {
       "status": "enabled",
       "tier": "isolated"
     },
@@ -812,7 +1192,67 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "snap.SnapOptions": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "snap.SnapPackage": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "snap.SnapPackages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdDependencies": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
     "systemd.SystemdEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdFailedUnits": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdNeedDaemonReload": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdServiceEnabled": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdServiceState": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdStatus": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdSystemState": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdTimers": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdUnitFiles": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdUnitProperties": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdUnitStatus": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "systemd.SystemdVersion": {
       "status": "enabled",
       "tier": "isolated"
     },
@@ -833,6 +1273,26 @@
       "tier": "isolated"
     },
     "uv.Tools": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "zfs.ZfsDatasets": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "zfs.ZfsFilesystems": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "zfs.ZfsPools": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "zfs.ZfsSnapshots": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "zfs.ZfsVolumes": {
       "status": "enabled",
       "tier": "system-wide"
     }
@@ -905,6 +1365,38 @@
     "apt.update": {
       "status": "enabled",
       "tier": "system-wide"
+    },
+    "buildx.build": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "buildx.builder": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "buildx.prune": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "buildx.use": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "caddy.config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "caddy.packages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "caddy.service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "caddy.validate": {
+      "status": "enabled",
+      "tier": "isolated"
     },
     "cargo.cache_clean": {
       "status": "enabled",
@@ -983,6 +1475,34 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "docker_compose_v2.compose": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "docker_compose_v2.pull_or_build": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "docker_compose_v2.service_exec": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "docker_compose_v2.up_check": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "fail2ban.ensure_ip_banned": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "fail2ban.ensure_ip_unbanned": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "fail2ban.reload_config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "files.copy": {
       "status": "enabled",
       "tier": "isolated"
@@ -1039,11 +1559,99 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "firewalld.default_zone": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.forward": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.forward_port": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.icmp_block": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.icmp_block_inversion": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.interface": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.ipset": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.lockdown": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.masquerade": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.panic": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.port": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.protocol": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.reload": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.rich_rule": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.source": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.zone": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "firewalld.zone_service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "flatpak.latest": {
       "status": "enabled",
       "tier": "system-wide"
     },
     "flatpak.packages": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "fluent_bit.configure": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "fluent_bit.install": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "fluent_bit.pipeline_include": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "fluent_bit.service": {
       "status": "enabled",
       "tier": "system-wide"
     },
@@ -1111,6 +1719,22 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "incus.ensure_instance": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "incus.ensure_network": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "incus.ensure_profile": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "incus.ensure_storage_pool": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "iptables.chain": {
       "status": "enabled",
       "tier": "isolated"
@@ -1142,6 +1766,42 @@
     "iptables.zero": {
       "status": "enabled",
       "tier": "isolated"
+    },
+    "logrotate.rotate": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "logrotate.rule": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "logrotate.service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "logrotate.validate": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "lxc.attach": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxc.config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxc.container": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxc.snapshot": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "lxc.state": {
+      "status": "enabled",
+      "tier": "system-wide"
     },
     "lxd.container": {
       "status": "enabled",
@@ -1218,10 +1878,12 @@
       "status": "enabled"
     },
     "mysql.privileges": {
-      "status": "enabled"
+      "status": "enabled",
+      "tier": "system-wide"
     },
     "mysql.replica": {
-      "status": "enabled"
+      "status": "enabled",
+      "tier": "system-wide"
     },
     "mysql.role": {
       "status": "enabled"
@@ -1237,6 +1899,42 @@
     },
     "mysql.variable": {
       "status": "enabled"
+    },
+    "netplan.absent": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "netplan.apply": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "netplan.config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "nftables.chain": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "nftables.rule": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "nftables.ruleset": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "nftables.set": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "nftables.set_elements": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "nftables.table": {
+      "status": "enabled",
+      "tier": "isolated"
     },
     "npm.packages": {
       "status": "enabled",
@@ -1258,6 +1956,13 @@
       "status": "enabled",
       "tier": "system-wide"
     },
+    "pam_u2f.install_pam_u2f": {
+      "status": "enabled",
+      "tier": "system-wide",
+      "families": [
+        "Ubuntu"
+      ]
+    },
     "pip.packages": {
       "status": "enabled",
       "tier": "isolated"
@@ -1269,6 +1974,158 @@
     "pip.virtualenv": {
       "status": "enabled",
       "tier": "isolated"
+    },
+    "pnpm.install": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pnpm.packages": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pnpm.run": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "pnpm.update": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "podman.build": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.compose": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.container": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.container_exec": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.image": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.network": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.prune": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "podman.volume": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "postgresql.database": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.dump": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.extension": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.index": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.load": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.membership": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.privilege": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.publication": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.role": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.schema": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.setting": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.sql": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.subscription": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "postgresql.tablespace": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.autorelabel": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.boolean": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.config": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.file_context": {
+      "status": "enabled",
+      "tier": "isolated"
+    },
+    "selinux.file_context_mapping": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.kernel_enabled": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.login": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.mode": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.module": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.permissive_domain": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.port": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "selinux.restorecon": {
+      "status": "enabled",
+      "tier": "system-wide"
     },
     "server.etc_hosts": {
       "status": "enabled",
@@ -1334,7 +2191,47 @@
       "status": "enabled",
       "tier": "isolated"
     },
+    "snap.options": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "snap.package": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd.daemon_reload": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd.dropin": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd.mask": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd.preset": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd.reset_failed": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
     "systemd.service": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd.sysusers": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd.timer": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "systemd.tmpfiles": {
       "status": "enabled",
       "tier": "system-wide"
     },
@@ -1361,6 +2258,22 @@
     "uv.venv": {
       "status": "enabled",
       "tier": "isolated"
+    },
+    "zfs.dataset": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "zfs.filesystem": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "zfs.snapshot": {
+      "status": "enabled",
+      "tier": "system-wide"
+    },
+    "zfs.volume": {
+      "status": "enabled",
+      "tier": "system-wide"
     }
   }
 }

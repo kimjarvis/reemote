@@ -3,10 +3,8 @@
 
 """Provision or deprovision GnuPG through the ``gpg.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/gpg/provision_gpg.py``. It accepts the same ``--inventory``
-and ``--present`` parameters and prints the same user-facing messages, but
-resolves the wave's ``present`` role variable and delegates the per-host work
+It accepts ``--inventory`` and ``--present`` parameters, resolves the wave's
+``present`` role variable and delegates the per-host work
 to :func:`reemote.provision.gpg.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/gpg/provision.py --inventory inventory.json --present True
@@ -16,8 +14,7 @@ family's own GnuPG package -- ``gnupg`` on Ubuntu and Alpine, ``gnupg2`` on
 RedHat -- so every supported host has a working ``gpg`` client. ``--present
 False`` removes only Alpine's package: Ubuntu and RedHat base images ship
 GnuPG as part of their package-management toolchain and are left as found.
-The sibling gpg examples undo their own host changes; this script only moves
-the supporting software in and out.
+This script only moves the supporting software in and out.
 """
 
 import argparse

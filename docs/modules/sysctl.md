@@ -16,10 +16,8 @@ whose parse keeps the baseline's `server.Sysctl` semantics verbatim.
 
 the baseline ships no dedicated sysctl module — only `server.sysctl`, whose
 runtime half is a raw `sysctl key=value` shell and whose persist half is a
-`files.line` edit. This namespace supersedes that recipe (which stays as the
-strict-parity demonstration in
-[`server_op_sysctl.py`](../examples/modules/server.md#ensuring-a-sysctl-setting-baseline-serversysctl-parity))
-with three facts and two original operations:
+`files.line` edit. This namespace supersedes that recipe with three facts and
+two original operations:
 
 - `Sysctl` dumps the **running kernel's** values (`sysctl -a`), int-coercing
   simple values exactly like the baseline.

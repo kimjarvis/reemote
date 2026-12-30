@@ -1,0 +1,16 @@
+description: SystemdUnitProperties reads the curated properties of systemd-journald.service.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+arg:
+  unit: systemd-journald.service
+expect:
+  contains:
+    Id: systemd-journald.service
+    Description: Journal Service
+    LoadState: loaded
+    ActiveState: active
+    SubState: running
+    UnitFileState: static
+    FragmentPath: /usr/lib/systemd/system/systemd-journald.service

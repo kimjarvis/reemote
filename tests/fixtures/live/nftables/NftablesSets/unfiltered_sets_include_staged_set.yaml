@@ -1,0 +1,35 @@
+description: NftablesSets unfiltered returns sets across tables
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/NftablesSets/filter_sets_and_maps_by_family_and_table.yaml
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_f_stu 2>/dev/null || true
+
+    nft add table inet rmt_nft_f_stu
+
+    nft ''"''"''add set inet rmt_nft_f_stu su { type ipv4_addr; }''"''"''
+
+    nft add element inet rmt_nft_f_stu su ''"''"''{ 192.0.2.30 }''"''"''
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_f_stu
+  check: false
+  sudo: true
+expect:
+  contains:
+    '["inet", "rmt_nft_f_stu", "su"]':
+      set_type: ipv4_addr
+      elements:
+      - 192.0.2.30
+  shell:
+  - cmd: nft list set inet rmt_nft_f_stu su
+    exit_status: 0
+    sudo: true
+    stdout_contains: 192.0.2.30

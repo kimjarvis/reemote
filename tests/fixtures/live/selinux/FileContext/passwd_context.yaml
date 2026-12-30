@@ -1,0 +1,12 @@
+description: selinux.FileContext reads the four context components of /etc/passwd.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/FileContext/file_context.yaml
+arg: /etc/passwd
+expect:
+  contains:
+    user: system_u
+    role: object_r
+    type: passwd_file_t
+    level: s0

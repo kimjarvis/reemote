@@ -1,0 +1,10 @@
+description: SystemdServiceEnabled reports the disabled systemd-journald-audit.socket as not enabled.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+arg:
+  service: systemd-journald-audit.socket
+expect:
+  fact: false
+  allow_false: true

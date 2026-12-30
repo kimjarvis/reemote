@@ -1,0 +1,31 @@
+description: inline validate false loads without check
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/nftables/ruleset/elevated_doas_src_wraps_nft_check_and_load.yaml
+sudo: true
+idempotence: false
+notes: nftables.ruleset is stateless (always sets changed=True and runs nft -f); loading is non-flushing and touches only its own dedicated test table, which teardown deletes.
+kwargs:
+  ruleset: 'add table inet rmt_nft_rs_2
+
+    add chain inet rmt_nft_rs_2 c1
+
+    '
+  validate: false
+setup:
+- shell: nft delete table inet rmt_nft_rs_2 2>/dev/null || true
+  check: false
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_rs_2
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: will atomically load the requested ruleset
+  shell:
+  - cmd: nft list table inet rmt_nft_rs_2
+    exit_status: 0
+    sudo: true
+    stdout_contains: c1

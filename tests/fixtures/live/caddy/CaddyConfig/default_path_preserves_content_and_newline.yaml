@@ -1,0 +1,14 @@
+# Live caddy scenario: caddy.CaddyConfig (default_path_preserves_content_and_newline)
+# Safety tier: isolated.
+description: CaddyConfig reads the default Caddyfile with its trailing newline.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/CaddyConfig/default_path_content_preserves_trailing_newline.yaml
+expect:
+  fact: ":8085 {\n\trespond \"Caddy provisioned by reemote\"\n}\n"

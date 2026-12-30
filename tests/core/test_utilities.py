@@ -5,7 +5,8 @@
 
 import pytest
 
-from reemote.utilities import epel_repo_configured
+from reemote.hosts import Host
+from reemote.utilities import epel_repo_configured, is_ubuntu_or_redhat_or_alpine
 
 
 def _repo(repoid: str, enabled: str | None = None) -> dict:
@@ -60,3 +61,12 @@ def test_epel_repo_configured_accepts_almalinux_style_repo_without_epel_release(
         _repo("epel-source", "0"),
     ]
     assert epel_repo_configured(repos)
+
+
+@pytest.mark.parametrize("family", ["Ubuntu", "RedHat", "Alpine"])
+def test_is_ubuntu_or_redhat_or_alpine_accepts_the_three_families(family):
+    assert is_ubuntu_or_redhat_or_alpine(Host(name="web1", family=family))
+
+
+def test_is_ubuntu_or_redhat_or_alpine_rejects_unknown_family():
+    assert not is_ubuntu_or_redhat_or_alpine(Host(name="web1", family="Debian"))

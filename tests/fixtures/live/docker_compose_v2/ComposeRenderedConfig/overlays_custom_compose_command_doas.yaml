@@ -1,0 +1,36 @@
+description: ComposeRenderedConfig on Alpine renders two overlays with custom compose_command under doas
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/
+setup:
+- shell: mkdir -p ${RUN_DIR}/s3_d_cfg_ov2
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogICAgZW52aXJvbm1lbnQ6CiAgICAgIE1PREU6IGJhc2UK
+    | base64 -d > ${RUN_DIR}/s3_d_cfg_ov2/compose.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgY29tbWFuZDogWyJzbGVlcCIsICIxODAwIl0KICAgIGVudmlyb25tZW50OgogICAgICBNT0RFOiBwcm9kCg==
+    | base64 -d > ${RUN_DIR}/s3_d_cfg_ov2/compose.prod.yaml
+  check: true
+  timeout: 30
+arg:
+  project_directory: ${RUN_DIR}/s3_d_cfg_ov2
+  files:
+  - compose.yaml
+  - compose.prod.yaml
+  project_name: rmt-dcv2-s3-dcfg
+  compose_command: docker compose --ansi never
+  doas: true
+expect:
+  fact: "name: rmt-dcv2-s3-dcfg\nservices:\n  web:\n    command:\n      - sleep\n      - \"1800\"\n  \
+    \  environment:\n      MODE: prod\n    image: busybox:1.36\n    networks:\n      default: null\n \
+    \   stop_grace_period: 1s\nnetworks:\n  default:\n    name: rmt-dcv2-s3-dcfg_default"
+teardown:
+- shell: rm -rf ${RUN_DIR}/s3_d_cfg_ov2
+  doas: true
+  check: false
+  timeout: 60

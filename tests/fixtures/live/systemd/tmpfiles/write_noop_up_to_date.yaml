@@ -1,0 +1,25 @@
+description: systemd.tmpfiles is a no-op when the config already matches the desired content.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' 'd /run/reemote-live-tmpf-noopdir 0755 root root -' > '${RUN_DIR}/reemote-live-tmpf-noop.conf'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-tmpf-noop.conf' /etc/tmpfiles.d/reemote-live-tmpf-noop.conf
+  sudo: true
+kwargs:
+  filename: reemote-live-tmpf-noop
+  content: 'd /run/reemote-live-tmpf-noopdir 0755 root root -
+
+    '
+expect:
+  changed: false
+expect_no_commands: true
+teardown:
+- shell: rm -f -- /etc/tmpfiles.d/reemote-live-tmpf-noop.conf
+  sudo: true
+  check: false
+- shell: rm -rf -- /run/reemote-live-tmpf-noopdir
+  sudo: true
+  check: false

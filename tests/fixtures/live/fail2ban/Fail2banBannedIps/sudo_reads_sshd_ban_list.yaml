@@ -1,0 +1,17 @@
+description: Fail2banBannedIps elevated via sudo reads sshd banip output
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+notes: arg is positional [jail, sudo] so live capture falls back to the recorded privileged
+  shell
+arg:
+- sshd
+- true
+expect:
+  fact: []
+  shell:
+  - cmd: fail2ban-client get sshd banip
+    sudo: true
+seeded_from: tests/fixtures/modules/fail2ban/Fail2banBannedIps

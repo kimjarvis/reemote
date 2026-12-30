@@ -1,0 +1,58 @@
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 120
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/configure/parsers_only_change_still_triggers_restart.yaml
+notes: Covers parsers + plugins together with restart_on_change=True on a custom dest while the unit is already active (restart
+  branch, not start branch).
+setup:
+- shell: sh -c 'mkdir -p -- /tmp/reemote-fluent-bit-live/cfg-restart && echo W1NFUlZJQ0VdCiAgICBGbHVzaCAyCiAgICBMb2dfTGV2ZWwgaW5mbwoKW0lOUFVUXQogICAgTmFtZSBjcHUKCltPVVRQVVRdCiAgICBOYW1lIG51bGwKICAgIE1hdGNoICoK
+    | base64 -d > /tmp/reemote-fluent-bit-live/cfg-restart/fluent-bit.conf'
+  sudo: true
+- shell: systemctl start fluent-bit.service
+  sudo: true
+kwargs:
+  src: "io:[SERVICE]\n    Flush 1\n    Log_Level info\n\n[INPUT]\n    Name cpu\n\n[OUTPUT]\n    Name null\n    Match *\n"
+  parsers: "io:[PARSER]\n    Name fb_live_regex\n    Format regex\nRegex ^(?<msg>.*)$\n"
+  plugins: 'io:# live fixture external plugins placeholder
+
+    '
+  dest: /tmp/reemote-fluent-bit-live/cfg-restart/fluent-bit.conf
+  validate: true
+  restart_on_change: true
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fluent-bit-live/cfg-restart/fluent-bit.conf
+    equals: "[SERVICE]\n    Flush 1\n    Log_Level info\n\n[INPUT]\n    Name cpu\n\n[OUTPUT]\n    Name null\n    Match *\n"
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fluent-bit-live/cfg-restart/parsers.conf
+    equals: "[PARSER]\n    Name fb_live_regex\n    Format regex\nRegex ^(?<msg>.*)$\n"
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fluent-bit-live/cfg-restart/plugins.conf
+    equals: '# live fixture external plugins placeholder
+
+      '
+  - fact: systemd.SystemdServiceState
+    arg:
+      service: fluent-bit
+    equals: active
+teardown:
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false
+- shell: rm -rf -- /tmp/reemote-fluent-bit-live/cfg-restart
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-fluent-bit-live 2>/dev/null || true
+  sudo: true
+  check: false

@@ -1,0 +1,29 @@
+description: rule with validate=False, compress=False, delaycompress=False installs without running logrotate -d.
+tier: isolated
+families:
+- Alpine
+doas: true
+seeded_from: tests/fixtures/modules/logrotate/rule/boolean_rotate_rejected.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-lr-al-nove && chmod 0755 -- /tmp/reemote-lr-al-nove
+  check: true
+kwargs:
+  paths:
+  - /tmp/reemote-lr-al-nove/app.log
+  config_file: /tmp/reemote-lr-al-nove/rule.conf
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  sharedscripts: false
+  validate: false
+expect:
+  changed: true
+  shell:
+  - cmd: sh -c '! grep -Fq '"'"'    compress'"'"' /tmp/reemote-lr-al-nove/rule.conf && test "$(stat -c %a /tmp/reemote-lr-al-nove/rule.conf)" = 644'
+teardown:
+- shell: rm -rf -- /tmp/reemote-lr-al-nove
+  doas: true
+  check: true

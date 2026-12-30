@@ -1,0 +1,14 @@
+# Live pnpm scenario: pnpm.PnpmPackages (missing_directory_returns_empty)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmPackages returns an empty list when the requested project directory does not exist.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmPackages/no_packages.yaml
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/pkgs-missing/absent
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkgs-missing'
+  timeout: 60

@@ -1,0 +1,37 @@
+description: commented rule body change replaces rule (doas)
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/nftables/rule/absent_rule_appends_transactionally.yaml
+doas: true
+kwargs:
+  chain: c1
+  table: rmt_nft_r_upd
+  rule: tcp dport 65021 accept
+  comment: rmt-nft-own
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_r_upd 2>/dev/null || true
+
+    nft add table inet rmt_nft_r_upd
+
+    nft add chain inet rmt_nft_r_upd c1
+
+    nft ''"''"''add rule inet rmt_nft_r_upd c1 tcp dport 65020 accept comment "rmt-nft-own"''"''"''
+
+    '''
+  check: true
+  doas: true
+teardown:
+- shell: nft delete table inet rmt_nft_r_upd
+  check: false
+  doas: true
+expect:
+  changed: true
+  reason: rule absent or changed, will reconcile
+  shell:
+  - cmd: nft list chain inet rmt_nft_r_upd c1
+    exit_status: 0
+    stdout_contains: '65021'
+    doas: true

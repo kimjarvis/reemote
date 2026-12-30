@@ -1,0 +1,35 @@
+description: FirewalldIpSets(permanent=True) sees permanent ipset entries even before a reload.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/FirewalldIpSets/permanent_scope_uses_permanent_probe_shell.yaml
+arg:
+- true
+setup:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-ipset=rmtfwset1 --type=hash:ip --option=family=inet
+  sudo: true
+- shell: firewall-cmd --permanent --ipset=rmtfwset1 --add-entry=192.0.2.10
+  sudo: true
+- shell: firewall-cmd --permanent --ipset=rmtfwset1 --add-entry=192.0.2.11
+  sudo: true
+expect:
+  contains:
+    rmtfwset1:
+      type: hash:ip
+      entries:
+      - 192.0.2.10
+      - 192.0.2.11
+  shell:
+  - cmd: firewall-cmd --permanent --ipset=rmtfwset1 --query-entry=192.0.2.11
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false

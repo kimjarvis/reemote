@@ -1,0 +1,13 @@
+command: zpool get -H all
+output: []
+exit_status: 1
+stderr: 'Permission denied the ZFS utilities must be run as root.'
+shell_results:
+  sudo zpool get -H all:
+    stdout:
+    - "tank\tcompression\tlz4\t-"
+    - "tank\tashift\t12\tlocal"
+fact:
+  tank:
+    compression: lz4
+    ashift: '12'

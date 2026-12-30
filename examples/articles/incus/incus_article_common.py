@@ -6,8 +6,9 @@
 Incus packages every family, so ``load_inventory`` keeps the whole inventory
 (rejecting only non-SSH connectors) and ``FAMILIES`` lists Ubuntu/RedHat/Alpine
 with a ``BECOME_METHODS`` table and ``privilege_kwargs`` for the sudo-less
-Alpine host. ``ensure_incus`` awaits the shared ``provision_incus`` helper
-ahead of the dry run so the fact-gathering phase has a daemon to talk to, and
+Alpine host. ``ensure_incus`` awaits ``provision_incus`` (the library
+``incus.provision`` wave) ahead of the dry run so the fact-gathering phase has a
+daemon to talk to, and
 ``execute`` then previews/applies the deploy, mapping typed inventory, command,
 connection and privilege errors to a clean exit 1.
 """
@@ -27,22 +28,16 @@ from reemote import (
     PrivilegeError,
     format_log,
     format_plan,
+    resolve_vars,
     run,
+    run_waves,
     validate_inventory,
 )
+from reemote.provision import incus as incus_provision
 
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 
-# The provisioning helper lives with the tool, beside the module examples rather
-# than beside these scripts. Both directories go on ``sys.path`` so the imports
-# below resolve whether a script is run by path (what a reader does) or imported
-# by the offline example harness (what pytest does).
-_HERE = Path(__file__).resolve().parent
-_MODULES_DIR = _HERE.parents[1] / "modules" / "incus"
-for _directory in (_HERE, _MODULES_DIR):
-    if str(_directory) not in sys.path:
-        sys.path.insert(0, str(_directory))
-from provision_incus import provision_incus
+INCUS_PROVISION_ROLE = "incus.provision"
 
 Deploy = Callable[[Host], Generator[OperationRequest]]
 
@@ -91,11 +86,22 @@ def load_inventory(path):
     return inventory
 
 
+async def provision_incus(inventory, *, reboot_if_needed=False):
+    """Install, start and initialize Incus on every supported inventory host."""
+    resolved = resolve_vars(
+        incus_provision.IncusProvisionVars,
+        INCUS_PROVISION_ROLE,
+        inventory,
+        overrides={"present": True, "reboot_if_needed": reboot_if_needed},
+    )
+    await run_waves(inventory, incus_provision.provision(resolved))
+
+
 async def ensure_incus(inventory):
     """Converge the daemon itself with the shared provisioner, printing what it covers.
 
-    :func:`provision_incus` is the same helper the ``examples/modules/incus``
-    scripts await: it installs the family's Incus packages (the deb, the Copr
+    :func:`provision_incus` drives the library ``incus.provision`` wave: it
+    installs the family's Incus packages (the deb, the Copr
     RPM, the apk), starts the family's service, seeds a daemon the probe finds
     unseeded, grants the login user ``incus-admin`` access and gives ``root`` a
     subordinate-ID range. Every step is idempotent, so a converged host plans

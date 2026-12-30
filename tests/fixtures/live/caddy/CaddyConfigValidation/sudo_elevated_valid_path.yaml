@@ -1,0 +1,29 @@
+# Live caddy scenario: caddy.CaddyConfigValidation (sudo_elevated_valid_path)
+# Safety tier: isolated.
+description: CaddyConfigValidation runs caddy validate elevated via sudo.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-val-sudo'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/CaddyConfigValidation/elevated_sudo_valid.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /tmp/reemote-caddy-live/caddy-val-sudo && echo '"'"'OjE4MDgyIHsKCXJlc3BvbmQgIm9rLWIiCn0K'"'"'
+    | base64 -d > /tmp/reemote-caddy-live/caddy-val-sudo/Caddyfile && chmod 0644 /tmp/reemote-caddy-live/caddy-val-sudo/Caddyfile'
+  sudo: true
+arg:
+- /tmp/reemote-caddy-live/caddy-val-sudo/Caddyfile
+- true
+expect:
+  contains:
+    valid: true
+    errors: []

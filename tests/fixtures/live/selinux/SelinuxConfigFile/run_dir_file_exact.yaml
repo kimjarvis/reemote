@@ -1,0 +1,16 @@
+description: selinux.SelinuxConfigFile returns the exact content of an existing file.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SelinuxConfigFile/existing_content.yaml
+setup:
+- shell: printf 'SELINUX=enforcing\nSELINUXTYPE=targeted\n' > '${RUN_DIR}/selinux-config-test'
+arg: ${RUN_DIR}/selinux-config-test
+expect:
+  fact: 'SELINUX=enforcing
+
+    SELINUXTYPE=targeted
+
+    '
+teardown:
+- shell: rm -f '${RUN_DIR}/selinux-config-test'

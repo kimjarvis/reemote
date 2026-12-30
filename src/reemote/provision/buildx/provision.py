@@ -3,8 +3,7 @@
 
 """Provision or deprovision Docker and the Buildx plugin on supported families.
 
-This is the wave form of ``examples/modules/buildx/provision_buildx.py``. The
-wave reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`BuildxProvisionVars` role variables, records the host's pre-provision
 storage state with an elevated shell hook, then yields the family's package,
 repository, file and service requests. ``run_waves`` applies each request

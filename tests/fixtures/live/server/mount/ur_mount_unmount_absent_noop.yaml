@@ -1,0 +1,20 @@
+description: Live server.mount coverage for an unmount request on a path that is not mounted.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/mount/unmount_not_mounted_noop.yaml
+sudo: true
+setup:
+- shell: sh -c 'umount /tmp/reemote-fixture-live/server-mnt-ur-absent 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  path: /tmp/reemote-fixture-live/server-mnt-ur-absent
+  mounted: false
+expect:
+  changed: false
+  reason: filesystem /tmp/reemote-fixture-live/server-mnt-ur-absent is not mounted
+idempotence: true
+expect_no_commands: true
+timeout: 30

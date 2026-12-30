@@ -1,0 +1,45 @@
+description: remove rule matched by exact expression without comment (sudo)
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/rule/absent_rule_appends_transactionally.yaml
+sudo: true
+kwargs:
+  chain: c1
+  table: rmt_nft_r_exp
+  rule: tcp dport 65061 accept
+  present: false
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_r_exp 2>/dev/null || true
+
+    nft add table inet rmt_nft_r_exp
+
+    nft add chain inet rmt_nft_r_exp c1
+
+    nft add rule inet rmt_nft_r_exp c1 tcp dport 65061 accept
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_r_exp
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: 1 matching rule(s) present, will remove
+  facts:
+  - fact: nftables.NftablesRules
+    arg:
+      family: inet
+      table: rmt_nft_r_exp
+      chain: c1
+    equals: []
+  shell:
+  - cmd: nft list chain inet rmt_nft_r_exp c1
+    exit_status: 0
+    stdout_contains: chain c1
+    sudo: true

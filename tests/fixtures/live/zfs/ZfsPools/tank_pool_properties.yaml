@@ -1,0 +1,16 @@
+description: zfs.ZfsPools reports the property table of the tank pool.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/Pools/pools.yaml
+expect:
+  contains:
+    tank:
+      health: ONLINE
+      delegation: 'on'
+      failmode: wait
+      readonly: 'off'
+      autoreplace: 'off'
+notes: 'Authored live: both dev hosts carry a 240M loopback pool named tank.'

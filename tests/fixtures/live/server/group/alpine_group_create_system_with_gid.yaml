@@ -1,0 +1,31 @@
+description: Live server.group coverage for a BusyBox system group with an explicit gid.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/group/add_explicit_busybox_system_gid.yaml
+doas: true
+setup:
+- shell: sh -c 'delgroup reomotelivesysgrp 2>/dev/null || groupdel reomotelivesysgrp 2>/dev/null || true'
+  check: false
+  doas: true
+teardown:
+- shell: sh -c 'delgroup reomotelivesysgrp 2>/dev/null || groupdel reomotelivesysgrp 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  group: reomotelivesysgrp
+  system: true
+  gid: 1500
+  busybox: true
+expect:
+  changed: true
+  reason: group reomotelivesysgrp absent, will create
+  facts:
+  - fact: server.GroupDetails
+    contains:
+      reomotelivesysgrp:
+        gid: 1500
+  shell:
+  - cmd: sh -c 'grep -q "^reomotelivesysgrp:x:1500:" /etc/group'
+idempotence: true
+timeout: 30

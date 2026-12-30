@@ -1,0 +1,40 @@
+description: up_check polls ComposeProjectServices with doas identity
+setup:
+- shell: mkdir -p ${RUN_DIR}/d_uc1
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/d_uc1/compose.yaml
+  check: true
+  timeout: 30
+- op: docker_compose_v2.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/d_uc1
+    project_name: rmt-dcv2-duc1
+    pull: never
+  doas: true
+  timeout: 180
+kwargs:
+  project_directory: ${RUN_DIR}/d_uc1
+  project_name: rmt-dcv2-duc1
+  services:
+  - app
+  timeout: 30
+  interval: 1
+idempotence: false
+notes: up_check yields a WaitCommand and always sets changed=True by design; pass-2 convergence does not
+  apply.
+expect:
+  changed: true
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/d_uc1 --project-name rmt-dcv2-duc1 down --remove-orphans
+    -v
+  doas: true
+  check: false
+  timeout: 90
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/up_check/

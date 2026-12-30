@@ -1,0 +1,58 @@
+description: up_check waits for a two-service list to be healthy over two overlay files
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/
+setup:
+- shell: mkdir -p ${RUN_DIR}/s3_uc_2svc
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWydzbGVlcCcsICczNjAwJ10KICAgIGhlYWx0aGNoZWNrOgogICAgICB0ZXN0OiBbJ0NNRCcsICd0cnVlJ10KICAgICAgaW50ZXJ2YWw6IDJzCiAgICAgIHRpbWVvdXQ6IDJzCiAgICAgIHJldHJpZXM6IDUKICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogIHdvcmtlcjoKICAgIGltYWdlOiBidXN5Ym94OjEuMzYKICAgIGNvbW1hbmQ6IFsnc2xlZXAnLCAnMzYwMCddCiAgICBoZWFsdGhjaGVjazoKICAgICAgdGVzdDogWydDTUQnLCAndHJ1ZSddCiAgICAgIGludGVydmFsOiAycwogICAgICB0aW1lb3V0OiAycwogICAgICByZXRyaWVzOiA1CiAgICBzdG9wX2dyYWNlX3BlcmlvZDogMXMK
+    | base64 -d > ${RUN_DIR}/s3_uc_2svc/compose.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgZW52aXJvbm1lbnQ6CiAgICAgIE1PREU6IHByb2QK | base64 -d > ${RUN_DIR}/s3_uc_2svc/compose.prod.yaml
+  check: true
+  timeout: 30
+- op: docker_compose_v2.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/s3_uc_2svc
+    files: &id001
+    - compose.yaml
+    - compose.prod.yaml
+    project_name: rmt-dcv2-s3-uc2
+    pull: never
+  sudo: true
+  timeout: 180
+- shell: docker compose --project-directory ${RUN_DIR}/s3_uc_2svc --project-name rmt-dcv2-s3-uc2 -f ${RUN_DIR}/s3_uc_2svc/compose.yaml
+    -f ${RUN_DIR}/s3_uc_2svc/compose.prod.yaml up -d --wait
+  sudo: true
+  check: true
+  timeout: 120
+kwargs:
+  project_directory: ${RUN_DIR}/s3_uc_2svc
+  files: *id001
+  project_name: rmt-dcv2-s3-uc2
+  services:
+  - web
+  - worker
+  require_healthy: true
+  timeout: 60
+  interval: 2
+idempotence: false
+notes: up_check always yields a wait descriptor and reports changed=True.
+expect:
+  changed: true
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/s3_uc_2svc --project-name rmt-dcv2-s3-uc2 -f ${RUN_DIR}/s3_uc_2svc/compose.yaml
+    -f ${RUN_DIR}/s3_uc_2svc/compose.prod.yaml down --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+- shell: rm -rf ${RUN_DIR}/s3_uc_2svc
+  sudo: true
+  check: false
+  timeout: 60

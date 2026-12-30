@@ -1,0 +1,11 @@
+description: selinux.SEPorts filtered to the tcp protocol includes port 22 as ssh_port_t.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEPorts/filter_protocol.yaml
+arg:
+  protocol: tcp
+expect:
+  contains:
+    tcp:
+      22: ssh_port_t

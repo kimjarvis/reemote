@@ -1,0 +1,14 @@
+description: snap.package reports no packages requested and yields no commands when packages is omitted.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/package/noop_packages_omitted.yaml
+sudo: true
+requires_egress: false
+timeout: 300
+kwargs: {}
+expect:
+  changed: false
+  reason: no packages requested
+expect_no_commands: true
+notes: Empty kwargs exercise the omitted-packages early return.

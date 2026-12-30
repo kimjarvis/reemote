@@ -196,9 +196,6 @@ class LxdContainers:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_containers.py``.
     """
 
     # The raw JSON array of
@@ -278,9 +275,6 @@ class LxdImages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_images.py``.
     """
 
     # reemote-original: there is no other image-visibility fact. The raw
@@ -350,9 +344,6 @@ class LxdImageAliases:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_image_aliases.py``.
     """
 
     # reemote-original: there is no other alias-visibility fact. The raw
@@ -436,9 +427,6 @@ class LxdInstances:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_instances.py``.
     """
 
     # reemote-original superset of ``LxdContainers``:
@@ -497,9 +485,6 @@ class LxdInstanceConfig:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_instance_config.py``.
     """
 
     # reemote-original: there is no other per-instance configuration fact.
@@ -587,9 +572,6 @@ class LxdInstanceState:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_instance_state.py``.
     """
 
     # reemote-original: there is no other instance-state fact. ``lxc
@@ -665,10 +647,6 @@ class LxdInstanceSnapshots:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/lxd/lxd_lxd_instance_snapshots.py``.
     """
 
     # reemote-original: there is no other snapshot-visibility fact.
@@ -750,9 +728,6 @@ class LxdNetworks:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_networks.py``.
     """
 
     # reemote-original: there is no other network-visibility fact. The raw
@@ -827,9 +802,6 @@ class LxdOperations:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_operations.py``.
     """
 
     # reemote-original: there is no other operation-visibility fact. The
@@ -901,9 +873,6 @@ class LxdProfiles:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_profiles.py``.
     """
 
     # reemote-original: there is no other profile-visibility fact. The raw
@@ -970,9 +939,6 @@ class LxdProjects:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_projects.py``.
     """
 
     # reemote-original: there is no other project-visibility fact. The raw
@@ -1026,10 +992,6 @@ class LxdProjectConfig:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/lxd/lxd_lxd_project_config.py``.
     """
 
     # reemote-original: there is no other per-project configuration fact.
@@ -1115,9 +1077,6 @@ class LxdServerInfo:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_server_info.py``.
     """
 
     # reemote-original: there is no other daemon-visibility fact. ``lxc
@@ -1189,10 +1148,6 @@ class LxdServerResources:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/lxd/lxd_lxd_server_resources.py``.
     """
 
     # reemote-original: there is no other host-hardware fact for LXD.
@@ -1262,9 +1217,6 @@ class LxdStoragePools:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/lxd/lxd_lxd_storage_pools.py``.
     """
 
     # reemote-original: there is no other storage-visibility fact. The raw
@@ -1337,10 +1289,6 @@ class LxdStorageVolumes:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/lxd/lxd_lxd_storage_volumes.py``.
     """
 
     # reemote-original: there is no other volume-visibility fact. The raw
@@ -1520,8 +1468,6 @@ async def container(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_container.py``.
     """
 
     # Create or remove a container by image: the id/present/image
@@ -1651,8 +1597,6 @@ async def image(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_image.py``.
     """
 
     # reemote-original (there is no other image operation). Idempotent
@@ -1786,8 +1730,6 @@ async def image_alias(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_image_alias.py``.
     """
 
     # reemote-original (there is no other alias operation). Idempotent
@@ -2010,8 +1952,6 @@ async def instance(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_instance.py``.
     """
 
     # reemote-original successor to ``lxd.container`` (which
@@ -2236,8 +2176,6 @@ async def instance_config(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_instance_config.py``.
     """
 
     # reemote-original (there is no other configuration operation). The
@@ -2408,8 +2346,6 @@ async def instance_state(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_instance_state.py``.
     """
 
     # reemote-original (there is no other lifecycle operation). Idempotent
@@ -2556,8 +2492,6 @@ async def instance_copy(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_instance_copy.py``.
     """
 
     # reemote-original (there is no other copy operation). Idempotent on
@@ -2727,9 +2661,6 @@ async def instance_snapshot(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/lxd/lxd_instance_snapshot.py``.
     """
 
     # reemote-original (there is no other snapshot operation). Idempotent
@@ -2875,8 +2806,6 @@ async def network(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_network.py``.
     """
 
     # reemote-original (there is no other network operation). Idempotent
@@ -3071,8 +3000,6 @@ async def operation(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_operation.py``.
     """
 
     # reemote-original (there is no other operation primitive). The
@@ -3193,8 +3120,6 @@ async def profile(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_profile.py``.
     """
 
     # reemote-original (there is no other profile operation). Idempotent
@@ -3366,8 +3291,6 @@ async def project(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_project.py``.
     """
 
     # reemote-original (there is no other project operation). Idempotent
@@ -3503,8 +3426,6 @@ async def storage_pool(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/lxd/lxd_storage_pool.py``.
     """
 
     # reemote-original (there is no other storage operation). Idempotent
@@ -3651,9 +3572,6 @@ async def storage_volume(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/lxd/lxd_storage_volume.py``.
     """
 
     # reemote-original (there is no other volume operation). Idempotent

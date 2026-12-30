@@ -1,0 +1,26 @@
+description: podman.build honours a custom build_cmd prefix when building a tagged
+  context.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/podman/build/custom_build_cmd.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/podman-${CASE_SLUG}/ctx' && printf '%s\n' 'hello'
+    > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/hello.txt' && printf '%s\n' 'FROM scratch'
+    'COPY hello.txt /hello.txt' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile'
+kwargs:
+  path: ${RUN_DIR}/podman-${CASE_SLUG}/ctx
+  tags: localhost/rmtpod-build-custom:1.0
+  build_cmd: podman build --layers=false
+expect:
+  changed: true
+  shell:
+  - cmd: podman image exists localhost/rmtpod-build-custom:1.0
+    exit_status: 0
+teardown:
+- shell: podman image rm -f localhost/rmtpod-build-custom:1.0 >/dev/null 2>&1 || true
+  sudo: true
+- shell: rm -rf -- '${RUN_DIR}/podman-${CASE_SLUG}'

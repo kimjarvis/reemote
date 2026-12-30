@@ -1,0 +1,25 @@
+# Live fluent_bit scenario: fluent_bit.pipeline_include (default_fragment_installs_without_validation)
+# Safety tier: isolated.
+tier: isolated
+families:
+- Ubuntu
+timeout: 60
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/pipeline_include/default_fragment_installs_without_validation.yaml
+kwargs:
+  src: "io:[INPUT]\n    Name tail\n    Path /var/log/syslog\n    Tag livefrag\n"
+  dest: /tmp/reemote-fluent-bit-inc/frag-default/inputs.conf
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fluent-bit-inc/frag-default/inputs.conf
+    equals: "[INPUT]\n    Name tail\n    Path /var/log/syslog\n    Tag livefrag\n"
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fluent-bit-inc/frag-default'
+  check: false
+- shell: rmdir -- /tmp/reemote-fluent-bit-inc 2>/dev/null || true
+  check: false
+notes: Uses literal dest /tmp/reemote-fluent-bit-inc/frag-default/inputs.conf so sha1(dest) spool names are identical in live
+  capture and offline replay.

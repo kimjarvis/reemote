@@ -1,0 +1,55 @@
+description: zfs.dataset clones an absent dataset from a snapshot origin.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/dataset/clone_creates_from_origin.yaml
+args:
+- tank/rmt_ds_clone
+kwargs:
+  present: true
+  origin: tank/rmt_ds_clone_origin@snap
+  properties:
+    compression: lz4
+setup:
+- shell: zfs destroy -r tank/rmt_ds_clone 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_clone 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs destroy -r tank/rmt_ds_clone_origin 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_clone_origin 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create -o compression=lz4 tank/rmt_ds_clone_origin
+  sudo: true
+- shell: zfs snapshot tank/rmt_ds_clone_origin@snap
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_ds_clone 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_clone 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs destroy -r tank/rmt_ds_clone_origin 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_clone_origin 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_ds_clone is absent, will clone from tank/rmt_ds_clone_origin@snap
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_ds_clone:
+        type: filesystem
+        compression: lz4
+        origin: tank/rmt_ds_clone_origin@snap
+notes: Setup creates origin dataset and snapshot; teardown removes clone before origin.

@@ -1,19 +1,19 @@
 # pam-u2f module
 
-The `pam_u2f` module manages Yubico's pam-u2f PAM module. The module examples
-and standalone provisioner under `examples/modules/pam_u2f/` target the
-`Ubuntu` and `RedHat` families; Alpine is not covered by those examples, while
-the library's `install_pam_u2f` operation still retains its `apk` branch. Facts
-inspect the installed shared library, the global configuration, centralized
-credential mappings and active service rules. Operations install distro packages
-and reconcile protected files without running interactive enrollment.
+The `pam_u2f` module manages Yubico's pam-u2f PAM module. Facts inspect the
+installed shared library, the global configuration, centralized credential
+mappings and active service rules. Operations install distro packages and
+reconcile protected files without running interactive enrollment. Local waves
+in the `reemote-examples` repository (`examples/pam_u2f/`) demonstrate
+self-restoring uses of the operations on `Ubuntu` and `RedHat` hosts.
 
 ## Supported families and installation
 
-The example suite and standalone provisioner support the `Ubuntu` and `RedHat`
-families; the library's `install_pam_u2f` still dispatches to apt-get, dnf or
-apk. The supporting software is Yubico's `pam-u2f` project: the PAM module
-(`pam_u2f.so`) and the `pamu2fcfg` registration utility.
+The provisioning wave `reemote.provision.pam_u2f.provision` supports the
+`Ubuntu` and `RedHat` families; the library's `install_pam_u2f` operation still
+dispatches to apt-get, dnf or apk. The supporting software is Yubico's
+`pam-u2f` project: the PAM module (`pam_u2f.so`) and the `pamu2fcfg`
+registration utility.
 
 * **Ubuntu** -- install from the distribution repositories:
 

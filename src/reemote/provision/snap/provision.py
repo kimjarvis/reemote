@@ -3,8 +3,7 @@
 
 """Provision or deprovision snapd on supported Linux families.
 
-This is the wave form of ``examples/modules/snap/provision_snap.py``. The wave
-reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`SnapProvisionVars` role variables, gathers the installed DNF packages
 on RedHat where the package route depends on them, then yields the ownership
 markers, package requests and the elevated ``snap`` bring-up shell action.
@@ -38,7 +37,8 @@ from reemote.rolevars import VarsSet
 from reemote.stages import Deploy, StageItem, act, fact
 from reemote.utilities import epel_repo_configured
 
-#: Families the snap examples cover; any other family is left alone entirely.
+#: Families the snap provisioning wave covers; any other family is left alone
+#: entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
 #: Families this wave actually provisions. Ubuntu ships snapd in its base

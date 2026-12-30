@@ -1,0 +1,54 @@
+description: lxd.instance launches a container with explicit profiles and a multi-entry config tuple.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance/create_full_options.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-ins-prof
+  image: rl66-img-ins-prof
+  profiles:
+  - default
+  config:
+  - limits.cpu=2
+  - limits.memory=2GB
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstances
+    contains:
+    - name: rl66-ins-prof
+      status: Running
+      type: container
+      profiles:
+      - default
+      config:
+        limits.cpu: '2'
+        limits.memory: 2GB
+  shell:
+  - cmd: 'lxc query ''/1.0/instances/rl66-ins-prof?project=default'' | python3 -c ''import json,sys; d=json.load(sys.stdin); assert d["profiles"] == ["default"] and d["config"].get("limits.cpu") == "2" and d["config"].get("limits.memory") == "2GB"'''
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ins-prof
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-ins-prof
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ins-prof
+    present: false
+    project: default
+  timeout: 120

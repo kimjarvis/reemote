@@ -1,0 +1,55 @@
+description: podman.compose re-runs down on an already removed compose project.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/compose/down_volumes_and_orphans.yaml
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/podman-${CASE_SLUG}/compose'' && printf ''%s\n''
+    ''services:'' ''  web:'' ''    image: mirror.gcr.io/library/busybox:1.36'' ''    command:
+    ["sleep", "300"]'' ''    volumes:'' ''      - data:/data'' ''volumes:'' ''  data:
+    {}'' > ''${RUN_DIR}/podman-${CASE_SLUG}/compose/compose.yaml'''
+- op: podman.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/podman-${CASE_SLUG}/compose
+    project_name: rmtpod-compose-down2
+    pull: missing
+  sudo: true
+  timeout: 150
+- op: podman.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/podman-${CASE_SLUG}/compose
+    project_name: rmtpod-compose-down2
+    present: false
+    remove_volumes: true
+  sudo: true
+  timeout: 150
+kwargs:
+  project_directory: ${RUN_DIR}/podman-${CASE_SLUG}/compose
+  project_name: rmtpod-compose-down2
+  present: false
+  remove_volumes: true
+expect:
+  changed: true
+  shell:
+  - cmd: podman container exists rmtpod-compose-down2-web-1
+    exit_status: 1
+  - cmd: podman volume exists rmtpod-compose-down2_data
+    exit_status: 1
+teardown:
+- shell: podman container rm -f rmtpod-compose-down2-web-1 >/dev/null 2>&1 || true
+  sudo: true
+- shell: podman network rm rmtpod-compose-down2_default >/dev/null 2>&1 || true
+  sudo: true
+- shell: podman volume rm rmtpod-compose-down2_data >/dev/null 2>&1 || true
+  sudo: true
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  sudo: true
+- shell: rm -rf -- '${RUN_DIR}/podman-${CASE_SLUG}'
+idempotence: false
+notes: podman.compose is stateless and always yields the compose command, so a repeated
+  down still sends it.

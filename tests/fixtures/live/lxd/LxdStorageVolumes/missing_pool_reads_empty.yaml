@@ -1,0 +1,13 @@
+description: lxd.LxdStorageVolumes reads an absent storage pool as an empty list through its guarded command.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/LxdStorageVolumes/empty_output_is_empty_list.yaml
+arg:
+  pool: rl66-pool-absent
+expect:
+  fact: []
+  shell:
+  - cmd: lxc storage list --format json | python3 -c 'import json,sys; assert all(p["name"] != "rl66-pool-absent" for p in json.load(sys.stdin))'
+    exit_status: 0

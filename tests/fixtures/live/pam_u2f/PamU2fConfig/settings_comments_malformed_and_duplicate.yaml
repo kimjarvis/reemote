@@ -1,0 +1,21 @@
+description: Comments, malformed keys and duplicate settings resolve with last value winning.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fConfig/active_settings_ignore_comments_and_malformed.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s IyBnbG9iYWwgcGFtX3UyZiBvcHRpb25zCiAgY3VlID0geWVzICAKb3JpZ2luID0gaHR0cHM6Ly9leGFtcGxlLnRlc3QKYmFkLWtleSA9IGlnbm9yZWQKMWJhZCA9IGlnbm9yZWQKPSBtaXNzaW5na2V5Cm5vX2VxdWFsc19saW5lCmN1ZSA9IG5vCg==
+    | base64 -d > '"'"'${RUN_DIR}/custom.conf'"'"''
+  check: true
+arg:
+- ${RUN_DIR}/custom.conf
+expect:
+  fact:
+    cue: 'no'
+    origin: https://example.test
+teardown:
+- shell: rm -f -- '${RUN_DIR}/custom.conf'
+  check: false

@@ -1,0 +1,21 @@
+# Live caddy scenario: caddy.CaddyConfig (missing_file_returns_none)
+# Safety tier: isolated.
+description: CaddyConfig returns None for a path that does not exist.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-cfg-missing'
+  check: false
+seeded_from: tests/fixtures/modules/caddy/CaddyConfig/missing_file_visible_parent_returns_null.yaml
+arg:
+- /tmp/reemote-caddy-cfg-missing/absent.Caddyfile
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: '! test -e ''/tmp/reemote-caddy-cfg-missing/absent.Caddyfile'''

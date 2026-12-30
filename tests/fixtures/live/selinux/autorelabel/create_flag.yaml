@@ -1,0 +1,16 @@
+description: selinux.autorelabel creates the /.autorelabel boot flag.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/autorelabel/creates_boot_flag_elevated_sudo.yaml
+setup: &id001
+- shell: rm -f /.autorelabel
+  sudo: true
+expect:
+  changed: true
+  reason: will create /.autorelabel to relabel at next boot
+  shell:
+  - cmd: test -e /.autorelabel
+    sudo: true
+teardown: *id001

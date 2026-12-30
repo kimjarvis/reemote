@@ -1,0 +1,26 @@
+# Live pnpm scenario: pnpm.run (run-missing)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.run with if_present succeeds when the requested script does not exist.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/run/if_present_without_args.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/run-missing/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"scripts":{"build":"echo
+    reemote-pnpm-build","lint":"echo reemote-pnpm-lint"}}'' > ''${RUN_DIR}/run-missing/proj/package.json''
+    && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir: ${RUN_DIR}/run-missing/store'' ''cacheDir:
+    ${RUN_DIR}/run-missing/cache'' > ''${RUN_DIR}/run-missing/proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  script: missing-script
+  directory: ${RUN_DIR}/run-missing/proj
+  if_present: true
+expect:
+  changed: true
+  reason: run script missing-script
+idempotence: false
+notes: pnpm.run is stateless and always yields its command with changed=True; a second pass yields it
+  again by design, and teardown removes the project.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/run-missing'
+  timeout: 60

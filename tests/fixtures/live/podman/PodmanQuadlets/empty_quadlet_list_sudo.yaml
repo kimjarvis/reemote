@@ -1,0 +1,20 @@
+description: PodmanQuadlets under sudo returns an empty quadlet listing on systemd
+  hosts.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanQuadlets/empty.yaml
+arg:
+- true
+expect:
+  contains: []
+  shell:
+  - cmd: podman quadlet list --format=json
+    exit_status: 0
+    stdout_contains: '[]'
+notes: Both sudo hosts run systemd, so quadlet list exits 0; no quadlets are defined
+  on the clean demo hosts. The escalated flag is passed positionally to PodmanQuadlets.process
+  so the harvested candidate records the wrapped primary shell command.

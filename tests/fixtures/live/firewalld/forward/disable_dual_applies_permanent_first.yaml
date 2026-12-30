@@ -1,0 +1,40 @@
+description: forward(enabled=False) disables forwarding in both scopes.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/forward/disable_dual_applies_permanent_first.yaml
+kwargs:
+  zone: rmtfwz1
+  enabled: false
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --add-forward
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --add-forward
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-forward
+    exit_status: 1
+    sudo: true
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-forward
+    exit_status: 1
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

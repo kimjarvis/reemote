@@ -1,0 +1,35 @@
+description: systemd.daemon_reload with a reload-pending unit yields daemon-reload and then converges.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-reload-pending.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-reload-pending.service' /etc/systemd/system/reemote-live-reload-pending.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl start reemote-live-reload-pending.service
+  sudo: true
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test v2' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-reload-pending.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-reload-pending.service' /etc/systemd/system/reemote-live-reload-pending.service
+  sudo: true
+kwargs:
+  unit: reemote-live-reload-pending.service
+expect:
+  changed: true
+  shell:
+  - cmd: systemctl show -p NeedDaemonReload --value reemote-live-reload-pending.service | grep -q '^no$'
+  - cmd: systemctl is-active reemote-live-reload-pending.service || true
+    stdout_contains: active
+teardown:
+- shell: systemctl stop reemote-live-reload-pending.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-reload-pending.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

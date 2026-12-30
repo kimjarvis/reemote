@@ -1,0 +1,21 @@
+description: Absolute module path with optional control matches by basename.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamServiceU2fRule/absolute_module_path_and_optional_control_true.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p '${RUN_DIR}/pam_abs'
+  check: true
+- shell: sh -c 'printf %s YXV0aCBvcHRpb25hbCAvbGliNjQvc2VjdXJpdHkvcGFtX3UyZi5zbwo= | base64 -d > '"'"'${RUN_DIR}/pam_abs/u2fsvc'"'"''
+  check: true
+arg:
+- u2fsvc
+- ${RUN_DIR}/pam_abs
+expect:
+  fact: true
+teardown:
+- shell: rm -f -- '${RUN_DIR}/pam_abs/u2fsvc'
+  check: false

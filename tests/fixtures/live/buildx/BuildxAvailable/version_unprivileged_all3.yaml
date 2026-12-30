@@ -1,0 +1,14 @@
+# BuildxAvailable is True for an unprivileged docker buildx version probe.
+description: BuildxAvailable is True for an unprivileged docker buildx version probe.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 30
+seeded_from: tests/fixtures/modules/buildx/BuildxAvailable/version_output_returns_true.yaml
+expect:
+  fact: true
+  shell:
+  - cmd: docker buildx version
+    exit_status: 0

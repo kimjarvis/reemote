@@ -1,0 +1,44 @@
+description: forward_port with explicit empty to_addr='' adds port=80:proto=tcp:toport=8080:toaddr=
+  in both scopes.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+kwargs:
+  zone: rmtfwz1
+  port: '80'
+  protocol: tcp
+  to_port: '8080'
+  to_addr: ''
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-forward-port=port=80:proto=tcp:toport=8080:toaddr=
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-forward-port=port=80:proto=tcp:toport=8080:toaddr=
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false
+notes: Covers the local-only same-host forward form from firewalld_forward_port.py
+  that passes explicit to_addr='' so the built value ends in :toaddr= like firewalld's
+  canonical listing.

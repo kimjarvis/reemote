@@ -1,0 +1,47 @@
+description: ipset(present=False, entries=[...]) removes only the listed held entries
+  from the permanent set and keeps the definition.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+kwargs:
+  ipset_name: rmtfwset1
+  present: false
+  entries:
+  - 203.0.113.50
+setup:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-ipset=rmtfwset1 --type=hash:ip --option=family=inet
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --ipset=rmtfwset1 --add-entry=203.0.113.50
+  sudo: true
+- shell: firewall-cmd --permanent --ipset=rmtfwset1 --add-entry=198.51.100.25
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --permanent --ipset=rmtfwset1 --query-entry=203.0.113.50
+    exit_status: 1
+    sudo: true
+  - cmd: firewall-cmd --permanent --ipset=rmtfwset1 --query-entry=198.51.100.25
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --info-ipset=rmtfwset1
+    exit_status: 0
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false
+notes: Covers selective entry removal from firewalld_ipset.restore_deploy. Runtime
+  entry removal is not asserted because runtime FirewalldIpSets is hollow on this
+  polkit host (separate bucket-4 defect).

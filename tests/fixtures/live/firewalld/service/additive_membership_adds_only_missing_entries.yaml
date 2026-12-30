@@ -1,0 +1,35 @@
+description: 'service() is additive: only ports missing from the definition are added.'
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/service/additive_membership_adds_only_missing_entries.yaml
+kwargs:
+  service: rmtfws1
+  ports:
+  - 8080/tcp
+  - 9090/tcp
+setup:
+- shell: firewall-cmd --permanent --delete-service=rmtfws1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-service=rmtfws1
+  sudo: true
+- shell: firewall-cmd --permanent --service=rmtfws1 --add-port=8080/tcp
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --permanent --service=rmtfws1 --query-port=8080/tcp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --service=rmtfws1 --query-port=9090/tcp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-service=rmtfws1
+  sudo: true
+  check: false

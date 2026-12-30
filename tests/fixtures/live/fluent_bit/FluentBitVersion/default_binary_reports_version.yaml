@@ -1,0 +1,10 @@
+# Live fluent_bit scenario: fluent_bit.FluentBitVersion (default_binary_reports_version)
+# Safety tier: isolated.
+tier: isolated
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+seeded_from: tests/fixtures/modules/fluent_bit/FluentBitVersion/default_v_prefixed_version.yaml
+expect:
+  fact: 5.2.2

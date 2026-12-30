@@ -1,0 +1,40 @@
+description: systemd.sysusers writes a missing config and applies it with systemd-sysusers, creating the declared user.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: rm -f -- /etc/sysusers.d/reemote-live-sysusr.conf
+  sudo: true
+  check: false
+- shell: userdel reemotelivesysuser 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: groupdel reemotelivesysuser 2>/dev/null || true
+  sudo: true
+  check: false
+kwargs:
+  filename: reemote-live-sysusr
+  content: 'u reemotelivesysuser - "Reemote Live Sysuser" /nonexistent /sbin/nologin
+
+    '
+expect:
+  changed: true
+  shell:
+  - cmd: test -f /etc/sysusers.d/reemote-live-sysusr.conf
+  - cmd: id reemotelivesysuser
+    stdout_contains: reemotelivesysuser
+teardown:
+- shell: rm -f -- /etc/sysusers.d/reemote-live-sysusr.conf
+  sudo: true
+  check: false
+- shell: userdel reemotelivesysuser 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: groupdel reemotelivesysuser 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /etc/sysusers.d 2>/dev/null || true
+  sudo: true
+  check: false

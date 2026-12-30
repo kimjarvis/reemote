@@ -225,9 +225,6 @@ class IncusInstances(_IncusJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/incus/incus_incus_instances.py``.
     """
 
     # The proposal's FactBase-style ``requires_command`` gate is deliberately
@@ -262,10 +259,6 @@ class IncusStoragePools(_IncusJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/incus/incus_incus_storage_pools.py``.
     """
 
     # ``--project`` is inherited by ``incus storage list``; each complete pool
@@ -299,9 +292,6 @@ class IncusNetworks(_IncusJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/incus/incus_incus_networks.py``.
     """
 
     # Both managed and unmanaged network records survive under their names.
@@ -334,9 +324,6 @@ class IncusProfiles(_IncusJsonFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/incus/incus_incus_profiles.py``.
     """
 
     # The profile listing already includes each profile's config and devices,
@@ -565,9 +552,6 @@ async def ensure_storage_pool(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/incus/incus_ensure_storage_pool.py``.
     """
 
     # The proposal's dict/list arguments are represented as hashable tuples.
@@ -667,8 +651,6 @@ async def ensure_network(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/incus/incus_ensure_network.py``.
     """
 
     # Missing networks are created with their type and config; existing
@@ -757,8 +739,6 @@ async def ensure_profile(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/incus/incus_ensure_profile.py``.
     """
 
     # A missing profile is created before its config and devices are applied.
@@ -901,8 +881,6 @@ async def ensure_instance(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/incus/incus_ensure_instance.py``.
     """
 
     # Missing instances are created without starting when running=False;

@@ -1,0 +1,13 @@
+# Live caddy scenario: caddy.CaddyServiceEnabled (default_unit_is_enabled)
+# Safety tier: isolated.
+description: CaddyServiceEnabled is True for caddy.service on the provisioned hosts.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/CaddyServiceEnabled/enabled_true.yaml
+expect:
+  fact: true

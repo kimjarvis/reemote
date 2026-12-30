@@ -1,0 +1,10 @@
+# Live pnpm scenario: pnpm.PnpmVersion (version_reports_semver)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmVersion reports the active pnpm client version as a semver string.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmVersion/version.yaml
+requires_egress: false
+timeout: 30
+expect:
+  shell:
+  - cmd: pnpm --version | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'

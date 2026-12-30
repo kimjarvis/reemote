@@ -1,0 +1,20 @@
+description: forward_port on nonexistent zone rmtfwnosuch skips both scopes and changes nothing.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/forward_port/missing_zone_skips_both_scopes_with_reason.yaml
+expect_no_commands: true
+kwargs:
+  zone: rmtfwnosuch
+  port: '80'
+  protocol: tcp
+  to_port: '8080'
+  to_addr: 192.0.2.5
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --info-zone=rmtfwnosuch
+    exit_status: 112
+    sudo: true

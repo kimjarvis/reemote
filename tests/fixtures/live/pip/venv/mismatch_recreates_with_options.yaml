@@ -1,0 +1,31 @@
+description: pip.venv recreates a mismatched virtualenv applying site_packages and
+  always_copy options.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/venv/recreate_mismatch_with_options.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 180
+kwargs:
+  path: ${RUN_DIR}/vn-mismatch-opts/venv
+  python: python3
+  site_packages: true
+  always_copy: true
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vn-mismatch-opts' && mkdir -p '${RUN_DIR}/vn-mismatch-opts/venv/bin'
+    && printf '%s\n' '#!/bin/sh' "printf '3.11.2\n'" > '${RUN_DIR}/vn-mismatch-opts/venv/bin/python'
+    && chmod +x '${RUN_DIR}/vn-mismatch-opts/venv/bin/python' && printf 'stale\n'
+    > '${RUN_DIR}/vn-mismatch-opts/venv/stale-marker'
+  timeout: 240
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/vn-mismatch-opts/venv/stale-marker'
+  - cmd: test -f '${RUN_DIR}/vn-mismatch-opts/venv/pyvenv.cfg'
+  - cmd: grep -q 'include-system-site-packages = true' '${RUN_DIR}/vn-mismatch-opts/venv/pyvenv.cfg'
+  - cmd: test ! -L '${RUN_DIR}/vn-mismatch-opts/venv/bin/python'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vn-mismatch-opts'
+  timeout: 60

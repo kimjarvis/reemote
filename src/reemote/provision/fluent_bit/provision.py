@@ -3,7 +3,6 @@
 
 """Provision or deprovision Fluent Bit on supported Linux families.
 
-This is the wave form of ``examples/modules/fluent_bit/provision_fluent_bit.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`FluentBitProvisionVars` role variables and yields the family's
 repository, package and service requests.

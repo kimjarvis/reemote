@@ -1,0 +1,24 @@
+description: existing pool driver change ignored noop.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_storage_pool/create_missing_pool_positional_args.yaml
+kwargs:
+  pool_name: rf-pool-drv
+  driver: zfs
+setup:
+- shell: incus storage create rf-pool-drv dir
+  timeout: 180
+  sudo: true
+expect:
+  changed: false
+  reason: incus storage pool rf-pool-drv already exists as configured
+expect_no_commands: true
+teardown:
+- shell: incus storage delete rf-pool-drv
+  check: false
+  timeout: 120
+  sudo: true

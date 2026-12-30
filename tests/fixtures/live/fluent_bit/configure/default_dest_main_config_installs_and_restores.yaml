@@ -1,0 +1,44 @@
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 120
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/configure/default_validate_true_starts_with_restart_when_service_inactive.yaml
+notes: Omits dest so configure writes DEFAULT_CONFIG (/etc/fluent-bit/fluent-bit.conf) as fluent_bit_configure.py does; setup
+  backs up the file and teardown restores it byte-for-byte (verified by baseline sha256) and leaves unit inactive/disabled.
+setup:
+- shell: cp -a /etc/fluent-bit/fluent-bit.conf /tmp/reemote-fb-main-conf.bak
+  sudo: true
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+kwargs:
+  src: "io:[SERVICE]\n    Flush 1\n    Log_Level info\n\n[INPUT]\n    Name cpu\n\n[OUTPUT]\n    Name null\n    Match *\n"
+  validate: true
+  restart_on_change: false
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /etc/fluent-bit/fluent-bit.conf
+    equals: "[SERVICE]\n    Flush 1\n    Log_Level info\n\n[INPUT]\n    Name cpu\n\n[OUTPUT]\n    Name null\n    Match *\n"
+  - fact: fluent_bit.FluentBitConfigCheck
+    arg:
+    - /etc/fluent-bit/fluent-bit.conf
+    equals:
+      valid: true
+      errors: []
+teardown:
+- shell: sh -c 'cp -a /tmp/reemote-fb-main-conf.bak /etc/fluent-bit/fluent-bit.conf && rm -f /tmp/reemote-fb-main-conf.bak'
+  sudo: true
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false
+- shell: sh -c "echo '17b441832865cc021fbbc6d9a2be944a1f5b1267007bcf39ba19fbf58eb16bbb  /etc/fluent-bit/fluent-bit.conf' |
+    sha256sum -c -"
+  sudo: true

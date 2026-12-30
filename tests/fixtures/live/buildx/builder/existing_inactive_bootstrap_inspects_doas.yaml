@@ -1,0 +1,50 @@
+# buildx.builder existing inactive bootstrap inspects (doas).
+description: buildx.builder existing inactive bootstrap inspects (doas).
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 240
+seeded_from: tests/fixtures/modules/buildx/builder/existing_inactive_bootstrap_inspects.yaml
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}'"'"'; (docker image inspect moby/buildkit:buildx-stable-1 >/dev/null 2>&1
+    && echo yes || echo no) > '"'"'${RUN_DIR}/had_bk'"'"'; docker buildx ls --no-trunc | sed -n '"'"'2p'"'"' | sed
+    '"'"'s/[[:space:]].*//; s/\*$//'"'"' > '"'"'${RUN_DIR}/orig_builder'"'"''
+  timeout: 120
+  doas: true
+- shell: sh -c 'docker buildx rm -f rmtbx-b-inact-doas >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: docker buildx create --name rmtbx-b-inact-doas --driver docker-container
+  timeout: 60
+  doas: true
+kwargs:
+  builder: rmtbx-b-inact-doas
+  bootstrap: true
+  use: false
+expect:
+  changed: true
+  facts:
+  - fact: buildx.BuildxBuilders
+    arg:
+    - false
+    - false
+    - true
+    contains:
+      rmtbx-b-inact-doas:
+        status: running
+        is_default: false
+teardown:
+- shell: sh -c 'docker buildx rm -f rmtbx-b-inact-doas >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'orig=$(cat '"'"'${RUN_DIR}/orig_builder'"'"' 2>/dev/null || echo default); docker buildx use "$orig"
+    >/dev/null 2>&1 || docker buildx use default >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'if [ -f '"'"'${RUN_DIR}/had_bk'"'"' ] && [ "$(cat '"'"'${RUN_DIR}/had_bk'"'"')" = "no" ] && ! docker
+    ps -a --format '"'"'{{.Names}}'"'"' | grep -q '"'"'^buildx_buildkit_'"'"'; then docker image rm -f moby/buildkit:buildx-stable-1
+    >/dev/null 2>&1 || true; fi'
+  timeout: 120
+  doas: true
+notes: Pass 1 bootstraps the existing inactive builder via inspect; pass 2 sees running and no-ops.

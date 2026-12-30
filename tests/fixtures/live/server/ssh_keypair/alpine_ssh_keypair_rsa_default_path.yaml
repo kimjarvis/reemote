@@ -1,0 +1,26 @@
+description: Live server.ssh_keypair coverage for the rsa default key path with a custom size and comment, fixing the .ssh mode.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/ssh_keypair/generate_default_rsa.yaml
+doas: true
+setup:
+- shell: sh -c 'test ! -e /home/alpine/.ssh/id_rsa && test ! -e /home/alpine/.ssh/id_rsa.pub'
+  check: true
+  doas: true
+teardown:
+- shell: sh -c 'rm -f -- /home/alpine/.ssh/id_rsa /home/alpine/.ssh/id_rsa.pub; chmod 2700 /home/alpine/.ssh 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: alpine
+  type: rsa
+  size: 4096
+  comment: reomote-live-rsa
+expect:
+  changed: true
+  reason: mode 2700 differs, will chmod 700; /home/alpine/.ssh/id_rsa.pub missing, will generate
+  shell:
+  - cmd: sh -c 'test -f /home/alpine/.ssh/id_rsa && test -f /home/alpine/.ssh/id_rsa.pub && grep -q reomote-live-rsa /home/alpine/.ssh/id_rsa.pub && ssh-keygen -lf /home/alpine/.ssh/id_rsa.pub | grep -q "^4096 " && test "$(stat -c %a /home/alpine/.ssh)" = 700'
+idempotence: true
+timeout: 60

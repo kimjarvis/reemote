@@ -1,0 +1,38 @@
+description: existing profile converged noop.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_profile/existing_profile_converged_noop.yaml
+kwargs:
+  profile_name: rf-prof-noop
+  config:
+  - - limits.cpu
+    - '2'
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - network
+        - incusbr0
+setup:
+- shell: incus profile create rf-prof-noop
+  timeout: 180
+  sudo: true
+- shell: incus profile set rf-prof-noop limits.cpu 2
+  timeout: 180
+  sudo: true
+- shell: incus profile device add rf-prof-noop eth0 nic network=incusbr0
+  timeout: 180
+  sudo: true
+expect:
+  changed: false
+  reason: incus profile rf-prof-noop already exists as configured
+expect_no_commands: true
+teardown:
+- shell: incus profile delete rf-prof-noop
+  check: false
+  timeout: 120
+  sudo: true

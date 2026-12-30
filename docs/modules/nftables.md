@@ -82,18 +82,9 @@ impossible to call through the normal public request API.
 Every mutating operation needs root; flag its request `sudo=True`, `doas=True`
 or the inventory's selected privilege mechanism.
 
-## Examples
-
-The scripts under [`examples/modules/nftables/`](../examples/modules/nftables.md)
-cover all five facts and all six operations. They take the inventory file named
-by `--inventory` (e.g. `inventory.json`), validated up front with
-`validate_inventory`, assume the `nftables` package is already present (run the
-standalone `provision_nftables.py --inventory inventory.json --present True` /
-`--present False` first), and connect for real; they never run as part of the
-offline pytest suite. All three families are supported, so every inventory host
-is managed without a family guard. Each mutation selects `sudo` on Ubuntu and
-RedHat or passwordless `doas` on stock Alpine, the facts elevate internally, and
-the mutating examples take `--check` and undo their own changes in a cleanup
-pass.
+Live scenarios under `tests/fixtures/live/nftables/` cover the five facts and
+the operation forms exercised on real hosts. Additional demonstrations of the
+live-uncovered removal and drift forms live as local waves in the companion
+`reemote-examples` repository (`examples/nftables/`).
 
 -->

@@ -1,0 +1,42 @@
+description: ComposeProjectServices reports Service, running State and healthy Health
+setup:
+- shell: mkdir -p ${RUN_DIR}/svc_h
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogICAgaGVhbHRoY2hlY2s6CiAgICAgIHRlc3Q6IFsiQ01EIiwgInRydWUiXQogICAgICBpbnRlcnZhbDogMnMKICAgICAgdGltZW91dDogMnMKICAgICAgcmV0cmllczogNQo=
+    | base64 -d > ${RUN_DIR}/svc_h/compose.yaml
+  check: true
+  timeout: 30
+- op: docker_compose_v2.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/svc_h
+    project_name: rmt-dcv2-svc-h
+    pull: never
+  sudo: true
+  timeout: 180
+- shell: docker compose --project-directory ${RUN_DIR}/svc_h --project-name rmt-dcv2-svc-h up -d --wait
+  sudo: true
+  check: true
+  timeout: 120
+arg:
+  project_directory: ${RUN_DIR}/svc_h
+  project_name: rmt-dcv2-svc-h
+  sudo: true
+expect:
+  contains:
+  - Service: web
+    State: running
+    Health: healthy
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/svc_h --project-name rmt-dcv2-svc-h down --remove-orphans
+    -v
+  sudo: true
+  check: false
+  timeout: 90
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 120
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeProjectServices/

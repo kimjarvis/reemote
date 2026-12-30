@@ -1,0 +1,24 @@
+description: Live server.timezone coverage for a timezone already set via a /etc/localtime symlink on Alpine.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/timezone/noop.yaml
+doas: true
+setup:
+- shell: sh -c 'ln -sfn /usr/share/zoneinfo/Europe/Amsterdam /etc/localtime'
+  check: true
+  doas: true
+teardown:
+- shell: sh -c 'rm -f /etc/localtime'
+  check: false
+  doas: true
+kwargs:
+  timezone: Europe/Amsterdam
+expect:
+  changed: false
+  reason: timezone is set
+  shell:
+  - cmd: sh -c 'test "$(readlink -f /etc/localtime)" = /usr/share/zoneinfo/Europe/Amsterdam'
+idempotence: true
+expect_no_commands: true
+timeout: 30

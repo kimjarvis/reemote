@@ -1,0 +1,27 @@
+description: zone(permanent=False) on a missing zone still creates the permanent zone and skips properties.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/zone/permanent_false_missing_zone_still_creates_permanent_only.yaml
+kwargs:
+  zone: rmtfwz1
+  target: ACCEPT
+  permanent: false
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --permanent --info-zone=rmtfwz1
+    exit_status: 0
+    sudo: true
+  - cmd: firewall-cmd --info-zone=rmtfwz1
+    exit_status: 112
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

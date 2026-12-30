@@ -1,0 +1,19 @@
+description: PodmanNetworks under sudo lists the built-in podman bridge network.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanNetworks/one_default_network.yaml
+arg:
+- true
+expect:
+  contains:
+  - name: podman
+    driver: bridge
+  shell:
+  - cmd: podman network exists podman
+    exit_status: 0
+notes: The escalated flag is passed positionally to PodmanNetworks.process so the
+  harvested candidate records the wrapped primary shell command.

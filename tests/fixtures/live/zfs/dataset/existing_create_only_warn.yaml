@@ -1,0 +1,40 @@
+description: zfs.dataset warns and leaves a differing create-only property unchanged.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/dataset/create_only_warn_without_other_changes.yaml
+args:
+- tank/rmt_ds_warn
+kwargs:
+  present: true
+  properties:
+    casesensitivity: insensitive
+  create_only_mismatch: warn
+setup:
+- shell: zfs destroy -r tank/rmt_ds_warn 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_warn 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create tank/rmt_ds_warn
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_ds_warn 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_warn 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+  reason: 'tank/rmt_ds_warn is already present; create-only properties left unchanged: casesensitivity'
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_ds_warn:
+        casesensitivity: sensitive
+expect_no_commands: true
+notes: Emits a UserWarning but no command and leaves casesensitivity=sensitive.

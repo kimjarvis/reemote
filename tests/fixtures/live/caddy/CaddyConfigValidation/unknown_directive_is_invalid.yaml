@@ -1,0 +1,24 @@
+# Live caddy scenario: caddy.CaddyConfigValidation (unknown_directive_is_invalid)
+# Safety tier: isolated.
+description: CaddyConfigValidation reports valid=False for an unknown Caddyfile directive.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-val-invalid'
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/CaddyConfigValidation/exit_one_splits_warnings_and_errors.yaml
+setup:
+- shell: mkdir -p -- /tmp/reemote-caddy-live/caddy-val-invalid && echo 'OjE4MDgxIHsKCWJhZF9kaXJlY3RpdmVfeHl6Cn0K' | base64
+    -d > /tmp/reemote-caddy-live/caddy-val-invalid/bad.Caddyfile && chmod 0644 /tmp/reemote-caddy-live/caddy-val-invalid/bad.Caddyfile
+arg:
+- /tmp/reemote-caddy-live/caddy-val-invalid/bad.Caddyfile
+expect:
+  contains:
+    valid: false

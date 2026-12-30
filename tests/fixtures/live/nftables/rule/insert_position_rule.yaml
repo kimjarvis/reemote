@@ -1,0 +1,38 @@
+description: insert position rule (sudo)
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/rule/absent_rule_appends_transactionally.yaml
+sudo: true
+kwargs:
+  chain: c1
+  table: rmt_nft_r_ins
+  rule: tcp dport 65029 accept
+  position: insert
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_r_ins 2>/dev/null || true
+
+    nft add table inet rmt_nft_r_ins
+
+    nft add chain inet rmt_nft_r_ins c1
+
+    nft add rule inet rmt_nft_r_ins c1 tcp dport 65030 accept
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_r_ins
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: rule absent or changed, will reconcile
+  shell:
+  - cmd: nft list chain inet rmt_nft_r_ins c1
+    exit_status: 0
+    stdout_contains: '65029'
+    sudo: true

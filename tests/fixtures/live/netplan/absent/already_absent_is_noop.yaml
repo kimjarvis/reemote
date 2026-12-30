@@ -1,0 +1,12 @@
+description: Already absent file reports changed=False and yields no commands.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/absent/elevated_doas_removes_present_file.yaml
+requires_egress: false
+timeout: 60
+kwargs:
+  path: ${RUN_DIR}/never-created.yaml
+expect:
+  changed: false
+expect_no_commands: true

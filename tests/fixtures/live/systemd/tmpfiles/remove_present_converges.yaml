@@ -1,0 +1,22 @@
+description: systemd.tmpfiles with present=False removes an existing config file.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' 'd /run/reemote-live-tmpf-old 0755 root root -' > '${RUN_DIR}/reemote-live-tmpf-rm.conf'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-tmpf-rm.conf' /etc/tmpfiles.d/reemote-live-tmpf-rm.conf
+  sudo: true
+kwargs:
+  filename: reemote-live-tmpf-rm
+  content: ''
+  present: false
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e /etc/tmpfiles.d/reemote-live-tmpf-rm.conf
+teardown:
+- shell: rm -f -- /etc/tmpfiles.d/reemote-live-tmpf-rm.conf
+  sudo: true
+  check: false

@@ -1,0 +1,21 @@
+description: default profile root disk and config map.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/incus/IncusProfiles/multiple_records_keyed_by_name_preserve_full_records.yaml
+expect:
+  contains:
+    default:
+      name: default
+      devices:
+        root:
+          type: disk
+          pool: default
+  shell:
+  - cmd: incus profile list --format json
+    exit_status: 0
+    stdout_contains: '"default"'

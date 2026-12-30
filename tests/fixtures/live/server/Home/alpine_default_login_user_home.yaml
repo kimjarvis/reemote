@@ -1,0 +1,9 @@
+description: Live server.Home coverage for the no-argument login user form.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/Home/empty.yaml
+expect:
+  fact: /home/alpine
+  shell:
+  - cmd: test -d /home/alpine

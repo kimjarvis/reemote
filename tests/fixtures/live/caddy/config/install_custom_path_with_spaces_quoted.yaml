@@ -1,0 +1,30 @@
+# Live caddy scenario: caddy.config (install_custom_path_with_spaces_quoted)
+# Safety tier: system-wide.
+description: caddy.config shell commands quote destination paths containing spaces.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy cfg install space'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/config/install_custom_path_with_spaces_quoted_shells.yaml
+sudo: true
+kwargs:
+  path: /tmp/reemote-caddy-live/caddy cfg install space/Caddyfile
+  content: ":18081 {\n\trespond \"ok-a\"\n}\n"
+  mode: '644'
+expect:
+  changed: true
+  facts:
+  - fact: caddy.CaddyConfig
+    arg:
+    - /tmp/reemote-caddy-live/caddy cfg install space/Caddyfile
+    equals: ":18081 {\n\trespond \"ok-a\"\n}\n"
+  shell:
+  - cmd: test -f '/tmp/reemote-caddy-live/caddy cfg install space/Caddyfile'

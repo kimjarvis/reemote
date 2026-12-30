@@ -1,0 +1,38 @@
+description: systemd.service with restarted=True and sleep splits the restart into stop/sleep/start.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-svc-sleep.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-svc-sleep.service' /etc/systemd/system/reemote-live-svc-sleep.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl stop reemote-live-svc-sleep.service
+  sudo: true
+  check: false
+- shell: systemctl start reemote-live-svc-sleep.service
+  sudo: true
+kwargs:
+  service: reemote-live-svc-sleep.service
+  restarted: true
+  sleep: 1
+expect:
+  changed: true
+  shell:
+  - cmd: systemctl is-active reemote-live-svc-sleep.service || true
+    stdout_contains: active
+idempotence: false
+notes: restarted=True with sleep=1 yields stop, sleep 1, start on every run (stateless restart).
+teardown:
+- shell: systemctl stop reemote-live-svc-sleep.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-svc-sleep.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

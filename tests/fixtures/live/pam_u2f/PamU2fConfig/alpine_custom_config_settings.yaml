@@ -1,0 +1,19 @@
+description: Unprivileged custom config read on Alpine parses active settings.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fConfig/custom_path_arg.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s Y3VlID0geWVzCm9yaWdpbiA9IGh0dHBzOi8vYWxwaW5lLnRlc3QK | base64 -d > '"'"'${RUN_DIR}/alpine.conf'"'"''
+  check: true
+arg:
+- ${RUN_DIR}/alpine.conf
+expect:
+  fact:
+    cue: 'yes'
+    origin: https://alpine.test
+teardown:
+- shell: rm -f -- '${RUN_DIR}/alpine.conf'
+  check: false

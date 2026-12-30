@@ -1,0 +1,33 @@
+description: Live server.modprobe coverage for unloading a tuple of kernel modules.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/modprobe/remove_list_multiple.yaml
+sudo: true
+setup:
+- shell: sh -c 'modprobe -r dummy ifb 2>/dev/null || true'
+  check: false
+  sudo: true
+- op: server.modprobe
+  kwargs:
+    module:
+    - dummy
+    - ifb
+  sudo: true
+teardown:
+- shell: sh -c 'modprobe -r dummy ifb 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  module:
+  - dummy
+  - ifb
+  present: false
+expect:
+  changed: true
+  reason: modules dummy/ifb loaded, will remove
+  shell:
+  - cmd: sh -c '! grep -q "^dummy " /proc/modules && ! grep -q "^ifb " /proc/modules'
+idempotence: true
+timeout: 30

@@ -1,0 +1,11 @@
+description: selinux.Modules lists the container policy module instance with priority and format.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/Modules/parses_rows.yaml
+expect:
+  contains:
+  - name: container
+    priority: 200
+    format: pp
+    enabled: true

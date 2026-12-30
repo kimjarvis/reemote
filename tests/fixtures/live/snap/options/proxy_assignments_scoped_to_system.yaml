@@ -1,0 +1,42 @@
+description: snap.options routes system-prefixed proxy assignments while leaving a co-requested snap namespace untouched.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 120
+setup:
+- shell: snap unset system proxy.http >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset system proxy.https >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+kwargs:
+  packages:
+  - lxd
+  - system
+  options:
+  - system:proxy.http=http://snap-proxy.invalid:3128/
+  - system:proxy.https=http://snap-proxy.invalid:3128/
+expect:
+  changed: true
+  reason: 2 option(s) to set for system
+  facts:
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      proxy.http: http://snap-proxy.invalid:3128/
+      proxy.https: http://snap-proxy.invalid:3128/
+  shell:
+  - cmd: snap get -d system
+    stdout_contains: snap-proxy.invalid
+    exit_status: 0
+teardown:
+- shell: snap unset system proxy.http >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset system proxy.https >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: 'Matches the multi-package request shape that scopes every assignment to the system namespace with the snap: prefix;
+  lxd receives no assignment and reports no change, so only system is configured with both proxy keys.'

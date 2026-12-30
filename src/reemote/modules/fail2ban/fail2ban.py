@@ -102,9 +102,6 @@ class Fail2banJails(_Fail2banFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/fail2ban/fail2ban_jails.py``.
     """
 
     # Parses the proposal's ``Jail list:`` row while tolerating fail2ban's
@@ -158,9 +155,6 @@ class Fail2banBannedIps(_Fail2banFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/fail2ban/fail2ban_banned_ips.py``.
     """
 
     # The CLI prints a space-separated list. Split all output lines so wrapped
@@ -213,9 +207,6 @@ class Fail2banJailStatus(_Fail2banFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/fail2ban/fail2ban_jail_status.py``.
     """
 
     # Field labels are searched within each tree-prefixed row rather than by
@@ -330,9 +321,6 @@ async def ensure_ip_banned(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/fail2ban/ensure_ip_banned.py``.
     """
 
     # pyinfra ``fail2ban.ensure_ip_banned`` parity: compare the current banned
@@ -373,9 +361,6 @@ async def ensure_ip_unbanned(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/fail2ban/ensure_ip_unbanned.py``.
     """
 
     # pyinfra ``fail2ban.ensure_ip_unbanned`` parity: yield only when the fact
@@ -413,9 +398,6 @@ async def reload_config(
     ```python
     None
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/fail2ban/reload_config.py``.
     """
 
     # pyinfra ``fail2ban.reload_config`` parity: always yield because reload has

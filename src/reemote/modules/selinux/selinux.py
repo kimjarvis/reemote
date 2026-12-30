@@ -1,7 +1,12 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# The ``selinux`` module: facts and operations in one source.
+# The ``selinux`` module: facts and operations in one source. Library modules
+# never guard on ``host.family``: this module is family-neutral and does not
+# reject Ubuntu or Alpine hosts at runtime. Its documented support scope is
+# ``RedHat`` only, enforced by callers, roles and the ``selinux.provision``
+# wave (which check ``host.family`` themselves), not by these facts and
+# operations.
 #
 # Fact side: ``SEBoolean``, ``FileContext``, ``FileContextMapping``,
 # ``SEPorts`` and ``SEPort`` are ports of five established SELinux facts --
@@ -190,9 +195,6 @@ class SEBoolean:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_se_boolean.py``.
     """
 
     # ``selinux.SEBoolean``: ``getsebool <boolean>``
@@ -262,9 +264,6 @@ class Booleans:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_booleans.py``.
     """
 
     # A reemote original: the single-boolean ``SEBoolean`` alone leaves
@@ -354,9 +353,6 @@ class FileContext:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_file_context.py``.
     """
 
     # ``selinux.FileContext``: ``stat -c %C`` prints the
@@ -433,10 +429,6 @@ class FileContextMapping:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/selinux/selinux_file_context_mapping.py``.
     """
 
     # ``selinux.FileContextMapping``: the local-only
@@ -532,9 +524,6 @@ class SEPorts:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_se_ports.py``.
     """
 
     # ``selinux.SEPorts``: ``semanage port -ln`` prints
@@ -639,9 +628,6 @@ class SEPort:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_se_port.py``.
     """
 
     # ``selinux.SEPort``: ``sepolicy network -p <port>``
@@ -743,9 +729,6 @@ class Mode:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_mode.py``.
     """
 
     # A reemote original: the ``selinux`` namespace ships no mode
@@ -837,9 +820,6 @@ class KernelEnabled:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_op_kernel_enabled.py``.
     """
 
     COMMAND = "grubby --info=ALL"
@@ -945,9 +925,6 @@ class SelinuxConfigFile:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_config.py``.
     """
 
     # The raw-content fact of this namespace (the ``OpenrcConfigFile``/
@@ -1045,9 +1022,6 @@ class SELogin:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_se_login.py``.
     """
 
     # A reemote original: the ``selinux`` namespace ships no login
@@ -1144,9 +1118,6 @@ class SEUser:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_se_user.py``.
     """
 
     # A reemote original complementing ``SELogin``: the login mapping
@@ -1255,9 +1226,6 @@ class Modules:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/selinux/selinux_modules.py``.
     """
 
     # A reemote original: the ``selinux`` namespace ships no module
@@ -1340,10 +1308,6 @@ class PermissiveDomains:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/selinux/selinux_permissive_domains.py``.
     """
 
     # A reemote original: the ``selinux`` namespace ships no
@@ -1534,8 +1498,6 @@ async def boolean(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/selinux/selinux_boolean.py``.
     """
 
     # ``selinux.boolean``. Idempotent on ``SEBoolean``:
@@ -1656,9 +1618,6 @@ async def file_context(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/selinux/selinux_op_file_context.py``.
     """
 
     # ``selinux.file_context`` (``chcon -t`` on a type
@@ -1801,9 +1760,6 @@ async def file_context_mapping(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/selinux/selinux_op_file_context_mapping.py``.
     """
 
     # ``selinux.file_context_mapping``: the
@@ -1934,8 +1890,6 @@ async def port(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/selinux/selinux_port.py``.
     """
 
     # ``selinux.port`` including its fact dispatch: when
@@ -2040,8 +1994,6 @@ async def mode(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/selinux/selinux_op_mode.py``.
     """
 
     # A reemote original: there is no other mode operation. Idempotent on
@@ -2138,8 +2090,6 @@ async def kernel_enabled(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/selinux/selinux_op_kernel_enabled.py``.
     """
 
     # ``grubby --info=ALL`` reads every boot entry. A mixed result (None) is
@@ -2255,8 +2205,6 @@ async def login(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/selinux/selinux_login.py``.
     """
 
     # A reemote original: there is no other login operation, so confined
@@ -2430,8 +2378,6 @@ async def module(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/selinux/selinux_module.py``.
     """
 
     # A reemote original: there is no other module operation, so custom
@@ -2571,9 +2517,6 @@ async def permissive_domain(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/selinux/selinux_permissive_domain.py``.
     """
 
     # A reemote original: there is no other permissive-domain operation.
@@ -2680,9 +2623,6 @@ async def restorecon(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/selinux/selinux_restorecon.py``.
     """
 
     # A reemote original: there is no other restorecon operation, though
@@ -2750,9 +2690,6 @@ async def autorelabel(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/selinux/selinux_autorelabel.py``.
     """
 
     # A reemote original: there is no other autorelabel operation.
@@ -2790,8 +2727,8 @@ def _config_key_pattern(key: str) -> str:
 
     Matches an active assignment (``SELINUX=enforcing``) and a
     commented-out one (``# SELINUX=permissive``), with optional surrounding
-    whitespace and spaces around the ``=`` -- the pattern the former
-    ``selinux_config.py`` recipe's ``config_edit`` used. ``key`` is only
+    whitespace and spaces around the ``=`` -- the pattern the original
+    ``config_edit`` recipe used. ``key`` is only
     ever one of the two fixed setting names, so ``re.escape`` is
     belt-and-braces for the regex, not a security boundary.
     """
@@ -2970,15 +2907,13 @@ async def config(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/selinux/selinux_config.py``.
     """
 
     # A reemote original: the ``selinux`` namespace ships boolean/
     # file_context/port/mode/login/module/
     # restorecon/autorelabel but no config operation. This operation
     # supersedes the ``files.edit`` + ``files.move`` spool-and-install
-    # recipe the ``selinux_config.py`` example used to demonstrate, and is
+    # recipe that demonstrated the edit, and is
     # a member of the spool-and-install write family: the file's current
     # text is read with the in-namespace ``SelinuxConfigFile`` content fact
     # (never rebuilt from ``Mode``'s parsed config_mode, which would

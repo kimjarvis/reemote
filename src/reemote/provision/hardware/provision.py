@@ -3,7 +3,6 @@
 
 """Provision or deprovision the hardware-inspection tools on supported families.
 
-This is the wave form of ``examples/modules/hardware/provision_hardware.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`HardwareProvisionVars` role variables and yields the family's package
 request. ``run_waves`` applies each request before pulling the next, so nothing
@@ -22,8 +21,8 @@ database. Stock Alpine ships no ``sudo`` at all, so its request is flagged
 ``/etc/doas.conf`` allows.
 
 Deprovisioning is gated on the per-host ``remove_base_tools`` flag, which
-defaults to ``False`` to mirror the source script's ``REMOVE_BASE_TOOLS``
-exception: ``util-linux`` and ``procps`` are image-owned on every demo host
+defaults to ``False`` to record the base-image exception: ``util-linux`` and
+``procps`` are image-owned on every demo host
 (``util-linux`` carries ``mount``/``login``/``agetty`` and ``procps`` the
 ``ps``/``free`` the SSH stack leans on), so a converged host's honest teardown
 is a no-op. With the flag lifted the wave yields the family's mirror removal
@@ -77,7 +76,7 @@ class HardwareProvisionVars(BaseModel):
     present: bool = True
 
     #: Whether ``present=False`` actually removes the base-image tools. Left
-    #: ``False`` (the source script's default) the teardown is a no-op, because
+    #: ``False`` (the default) the teardown is a no-op, because
     #: ``util-linux`` and ``procps`` are image-owned and removing them drags the
     #: login/mount stack with them.
     remove_base_tools: bool = REMOVE_BASE_TOOLS

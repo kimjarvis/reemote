@@ -1,0 +1,32 @@
+description: PodmanImages under doas lists a pulled image with its normalized repository
+  name.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 60
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/PodmanImages/multiple.yaml
+setup:
+- op: podman.image
+  kwargs:
+    image: mirror.gcr.io/library/busybox:1.36
+  doas: true
+  timeout: 120
+arg:
+- false
+- false
+- true
+expect:
+  contains:
+  - Names:
+    - mirror.gcr.io/library/busybox:1.36
+  shell:
+  - cmd: podman image exists mirror.gcr.io/library/busybox:1.36
+    exit_status: 0
+teardown:
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  doas: true
+notes: The escalated flag is passed positionally to PodmanImages.process so the harvested
+  candidate records the wrapped primary shell command.

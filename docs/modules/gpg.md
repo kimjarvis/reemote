@@ -325,29 +325,4 @@ with `dest`, which writes the named keyring file instead of any
 keychain; its `GpgKeyrings` idempotence reads use the same temporary-home
 isolation as the import itself. Transfers stay unprivileged regardless.
 
-## Example
-
-The read-only fact-gathering scripts `gpg_gpg_key.py`,
-`gpg_gpg_key_details.py`, `gpg_gpg_keyrings.py`, `gpg_gpg_keys.py`,
-`gpg_gpg_secret_keys.py`, `gpg_gpg_trust.py` and `gpg_gpg_verify.py`
-under
-[`examples/modules/gpg/`](../examples/modules/gpg.md) gather
-`GpgKey`, `GpgKeyDetails`, `GpgKeyrings`, `GpgKeys`, `GpgSecretKeys`,
-`GpgTrust` and `GpgVerify` respectively
-across an inventory named by `--inventory` (for example
-`--inventory inventory.json`) with
-[`gather_fact`][reemote.drivers.gather_fact] and print each host's result
-as JSON. The operation scripts `gpg_key.py`, `gpg_dearmor.py`,
-`gpg_import_key.py`, `gpg_export_key.py`, `gpg_delete_key.py`,
-`gpg_gen_key.py`, `gpg_trust.py` and `gpg_refresh_keys.py` deploy
-`gpg.key`, `gpg.dearmor`, `gpg.import_key`, `gpg.export_key`,
-`gpg.delete_key`, `gpg.gen_key`, `gpg.trust` and `gpg.refresh_keys`
-with a dry run before the apply and a `--check` switch that stops after
-the plan. The scripts assume GnuPG is already provisioned: run the
-standalone `provision_gpg.py --inventory inventory.json --present True`
-first (and `--present False` afterwards to uninstall it), and each
-example removes its own artifacts in a `cleanup` deploy (except
-`gpg_refresh_keys.py`, which creates none). All of the examples run
-unguarded on every supported family's real servers.
-
 --->

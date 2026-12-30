@@ -1,0 +1,35 @@
+description: LogrotateConfig preserves non-special and unparseable directives on a minimal rule.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/logrotate/LogrotateConfig/rotate_zero_and_bare_empty_create_kept_out_of_create.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s L3Zhci9sb2cvcmVlbW90ZS1taW4ubG9nIHsKICAgIGRhaWx5CiAgICByb3RhdGUgMAogICAgY29tcHJlc3MKICAgIGJhcmVfY3JlYXRlX3dpdGhvdXRfYXJncwogICAgcm90YXRlIG5vdC1hLW51bWJlcgp9Cg== | base64 -d > /etc/logrotate.d/reemote-lf-min'
+  check: true
+  timeout: 30
+  sudo: true
+expect:
+  contains:
+  - source: /etc/logrotate.d/reemote-lf-min
+    paths:
+    - /var/log/reemote-min.log
+    frequency: daily
+    rotate: 0
+    compress: true
+    delaycompress: false
+    missingok: false
+    notifempty: false
+    create: null
+    sharedscripts: false
+    prerotate: null
+    postrotate: null
+    directives:
+    - bare_create_without_args
+    - rotate not-a-number
+teardown:
+- shell: rm -f -- /etc/logrotate.d/reemote-lf-min
+  check: true
+  timeout: 60
+  sudo: true

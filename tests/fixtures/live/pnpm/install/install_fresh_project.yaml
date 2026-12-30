@@ -1,0 +1,24 @@
+# Live pnpm scenario: pnpm.install (install_fresh_project)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.install installs a fresh project whose node_modules is not yet up to date.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/install/install.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/inst-fresh/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/inst-fresh/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/inst-fresh/store'' ''cacheDir: ${RUN_DIR}/inst-fresh/cache'' > ''${RUN_DIR}/inst-fresh/proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  directory: ${RUN_DIR}/inst-fresh/proj
+expect:
+  changed: true
+  facts:
+  - fact: pnpm.PnpmModulesUpToDate
+    arg:
+      directory: ${RUN_DIR}/inst-fresh/proj
+    equals: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/inst-fresh'
+  timeout: 60

@@ -1,0 +1,18 @@
+# BuildxAvailable under sudo reads a non-empty Buildx version.
+description: BuildxAvailable under sudo reads a non-empty Buildx version.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 30
+seeded_from: tests/fixtures/modules/buildx/BuildxAvailable/elevated_sudo_version_true.yaml
+arg:
+- true
+- false
+- false
+expect:
+  fact: true
+  shell:
+  - cmd: docker buildx version
+    exit_status: 0

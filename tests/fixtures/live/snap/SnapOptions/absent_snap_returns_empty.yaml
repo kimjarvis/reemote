@@ -1,0 +1,15 @@
+description: snap.SnapOptions reads an absent snap as an empty mapping rather than raising.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/snap/SnapOptions/no_snap_found_output.yaml
+sudo: true
+arg: no-such-snap-reemote
+expect:
+  fact: {}
+  shell:
+  - cmd: snap get -d no-such-snap-reemote 2>/dev/null
+    stdout_contains: '{}'
+    exit_status: 0
+notes: snap get -d <absent> prints {} and exits zero on the live hosts.

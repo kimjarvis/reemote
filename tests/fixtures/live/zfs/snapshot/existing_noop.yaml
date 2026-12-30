@@ -1,0 +1,39 @@
+description: zfs.snapshot is a no-op when the snapshot already exists.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/snapshot/existing_noop.yaml
+args:
+- tank/rmt_snap_noop_parent@snap_noop
+kwargs:
+  present: true
+setup:
+- shell: zfs destroy -r tank/rmt_snap_noop_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_noop_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create tank/rmt_snap_noop_parent
+  sudo: true
+- shell: zfs snapshot tank/rmt_snap_noop_parent@snap_noop
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_snap_noop_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_noop_parent 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+  reason: tank/rmt_snap_noop_parent@snap_noop is already present
+  facts:
+  - fact: zfs.ZfsSnapshots
+    contains:
+      tank/rmt_snap_noop_parent@snap_noop:
+        type: snapshot
+expect_no_commands: true
+notes: Setup creates parent dataset and snapshot.

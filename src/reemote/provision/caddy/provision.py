@@ -3,7 +3,7 @@
 
 """Provision or deprovision Caddy on supported Linux families.
 
-This is the wave form of ``examples/modules/caddy/provision_caddy.py``. The
+This is the library provisioning wave for Caddy. The
 wave reads its per-host ``present`` flag from the resolved
 :class:`CaddyProvisionVars` role variables, gathers the package-fact
 preflights that gate the index refresh and the EPEL marker, then yields the

@@ -1,0 +1,25 @@
+description: selinux.file_context sets user, role, type and level on a file.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/file_context/full_context_missing.yaml
+setup:
+- shell: touch '${RUN_DIR}/ctx-full'
+kwargs:
+  path: ${RUN_DIR}/ctx-full
+  se_user: system_u
+  se_role: object_r
+  se_type: var_t
+  se_level: s0
+expect:
+  changed: true
+  facts:
+  - fact: selinux.FileContext
+    arg: ${RUN_DIR}/ctx-full
+    contains:
+      user: system_u
+      role: object_r
+      type: var_t
+      level: s0
+teardown:
+- shell: rm -f '${RUN_DIR}/ctx-full'

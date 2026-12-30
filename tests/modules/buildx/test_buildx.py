@@ -211,6 +211,14 @@ async def test_elevated_facts_use_separate_stores_and_forward_all_flags():
     ]
 
 
+@pytest.mark.parametrize("fact_cls", [BuildxAvailable, BuildxBuilders, BuildxActiveBuilder, BuildxDiskUsage])
+def test_fact_command_renders_elevated_shell_variants(fact_cls):
+    assert fact_cls.command() == fact_cls.COMMAND
+    assert fact_cls.command(sudo=True) == f"sudo {fact_cls.COMMAND}"
+    assert fact_cls.command(doas=True) == f"doas -n {fact_cls.COMMAND}"
+    assert fact_cls.command(su=True) == f"su -c '{fact_cls.COMMAND}'"
+
+
 # --- SimulatedHost and end-to-end ---------------------------------------------
 
 

@@ -1,0 +1,26 @@
+description: create missing profile bare then converge.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_profile/create_missing_profile_bare.yaml
+kwargs:
+  profile_name: rf-prof-bare
+expect:
+  changed: true
+  reason: incus profile rf-prof-bare will be updated (profile will be created)
+  facts:
+  - fact: incus.IncusProfiles
+    contains:
+      rf-prof-bare:
+        name: rf-prof-bare
+  shell:
+  - cmd: incus profile show rf-prof-bare
+    exit_status: 0
+teardown:
+- shell: incus profile delete rf-prof-bare
+  check: false
+  timeout: 120
+  sudo: true

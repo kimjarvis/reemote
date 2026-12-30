@@ -600,9 +600,6 @@ class FirewalldStatus:
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_firewalld_status.py``.
     """
 
     # A reemote original (the DaemonStatus/status proposal): one shell
@@ -706,10 +703,6 @@ class FirewalldDefaultZone:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_firewalld_default_zone.py``.
     """
 
     # A reemote original (the DefaultZone proposal): the first
@@ -884,10 +877,6 @@ class FirewalldZones:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_firewalld_zones.py``.
     """
 
     # A reemote original (the Zones proposal): --list-all-zones prints
@@ -1095,9 +1084,6 @@ class FirewalldServices:
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_firewalld_services.py``.
     """
 
     # A reemote original (the Services proposal): one shell loop lists
@@ -1315,10 +1301,6 @@ class FirewalldIpSets:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_firewalld_ipsets.py``.
     """
 
     # A reemote original (the Ipsets proposal): the same marker-loop
@@ -1474,10 +1456,6 @@ class FirewalldPolicies:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_firewalld_policies.py``.
     """
 
     # A reemote original (the Policies proposal): the marker-loop shape
@@ -1860,8 +1838,6 @@ async def zone(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/firewalld/firewalld_zone.py``.
     """
 
     # A reemote original (the zone proposal): idempotent on the
@@ -2104,9 +2080,6 @@ async def zone_service(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_zone_service.py``.
     """
 
     # A reemote original (the Proposal's service-in-zone semantics;
@@ -2180,8 +2153,6 @@ async def port(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/firewalld/firewalld_port.py``.
     """
 
     # A reemote original (the port proposal): idempotent on the
@@ -2261,9 +2232,6 @@ async def interface(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_interface.py``.
     """
 
     # A reemote original (the interface proposal): idempotent on the
@@ -2340,8 +2308,6 @@ async def source(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/firewalld/firewalld_source.py``.
     """
 
     # A reemote original (the source proposal): idempotent on the
@@ -2417,9 +2383,6 @@ async def rich_rule(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_rich_rule.py``.
     """
 
     # A reemote original (the rich_rule proposal): idempotent on the
@@ -2494,9 +2457,6 @@ async def protocol(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_protocol.py``.
     """
 
     # A reemote original (the full-surface decision): idempotent on
@@ -2545,10 +2505,6 @@ async def icmp_block(
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_icmp_block.py``.
     """
 
     # A reemote original (the full-surface decision): idempotent on
@@ -2646,9 +2602,6 @@ async def icmp_block_inversion(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_icmp_block_inversion.py``.
     """
 
     # Idempotent on FirewalldZones.icmp_block_inversion per scope, with the
@@ -2751,9 +2704,6 @@ async def forward_port(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_forward_port.py``.
     """
 
     # A reemote original (the Proposal's port_forward): idempotent on
@@ -2862,9 +2812,6 @@ async def forward(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_forward.py``.
     """
 
     # Idempotent on FirewalldZones.forward per scope, permanent first. This
@@ -2963,9 +2910,6 @@ async def masquerade(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_masquerade.py``.
     """
 
     # A reemote original (the masquerade proposal): idempotent on the
@@ -3137,9 +3081,6 @@ async def service(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_service.py``.
     """
 
     # A reemote original (the Discussion's service semantics -- the
@@ -3360,8 +3301,6 @@ async def ipset(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/firewalld/firewalld_ipset.py``.
     """
 
     # A reemote original (the ipset proposal): idempotent on the
@@ -3535,9 +3474,6 @@ async def default_zone(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_default_zone.py``.
     """
 
     # A reemote original (the default_zone proposal, the standalone
@@ -3619,9 +3555,6 @@ async def lockdown(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_lockdown.py``.
     """
 
     # A reemote original (the lockdown half of the Proposal's config):
@@ -3695,8 +3628,6 @@ async def panic(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/firewalld/firewalld_panic.py``.
     """
 
     # A reemote original (the full-surface decision): idempotent on
@@ -3783,9 +3714,6 @@ async def reload(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/firewalld/firewalld_reload.py``.
     """
 
     # A reemote original (the reload proposal): deliberately STATELESS

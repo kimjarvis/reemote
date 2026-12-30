@@ -1,0 +1,13 @@
+# Live caddy scenario: caddy.CaddyServiceState (default_unit_is_active)
+# Safety tier: isolated.
+description: CaddyServiceState reports active for caddy.service on systemd hosts.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/CaddyServiceState/active.yaml
+expect:
+  fact: active

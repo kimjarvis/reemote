@@ -1,0 +1,40 @@
+description: rich_rule(present=False) is a no-op when 'rule family="ipv4" source address="192.0.2.0/24" accept'
+  is absent from zone rmtfwz1.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/rich_rule/remove_absent_noop_with_reason.yaml
+expect_no_commands: true
+kwargs:
+  zone: rmtfwz1
+  rule: rule family="ipv4" source address="192.0.2.0/24" accept
+  present: false
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-rich-rule='rule family="ipv4" source address="192.0.2.0/24" accept'
+    exit_status: 1
+    sudo: true
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-rich-rule='rule family="ipv4" source address="192.0.2.0/24"
+      accept'
+    exit_status: 1
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

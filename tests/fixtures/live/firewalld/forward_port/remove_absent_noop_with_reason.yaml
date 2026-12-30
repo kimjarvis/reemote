@@ -1,0 +1,42 @@
+description: forward_port(present=False) is a no-op when 'port=80:proto=tcp:toport=8080:toaddr=192.0.2.5' is absent
+  from zone rmtfwz1.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/forward_port/remove_absent_noop_with_reason.yaml
+expect_no_commands: true
+kwargs:
+  zone: rmtfwz1
+  port: '80'
+  protocol: tcp
+  to_port: '8080'
+  to_addr: 192.0.2.5
+  present: false
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-forward-port=port=80:proto=tcp:toport=8080:toaddr=192.0.2.5
+    exit_status: 1
+    sudo: true
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-forward-port=port=80:proto=tcp:toport=8080:toaddr=192.0.2.5
+    exit_status: 1
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

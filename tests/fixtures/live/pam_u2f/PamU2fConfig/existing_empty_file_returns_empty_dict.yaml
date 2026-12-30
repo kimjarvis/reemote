@@ -1,0 +1,18 @@
+description: Existing zero-byte config file yields an empty settings dict.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fConfig/existing_empty_file_returns_empty_dict.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: touch '${RUN_DIR}/empty.conf'
+  check: true
+arg:
+- ${RUN_DIR}/empty.conf
+expect:
+  fact: {}
+teardown:
+- shell: rm -f -- '${RUN_DIR}/empty.conf'
+  check: false

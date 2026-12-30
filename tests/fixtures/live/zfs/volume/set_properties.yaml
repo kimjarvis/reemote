@@ -1,0 +1,33 @@
+description: zfs.volume updates only differing properties on an existing volume.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/volume/set_properties_differ.yaml
+args:
+- tank/rmt_vol_props
+- 8M
+kwargs:
+  present: true
+  properties:
+    compression: zstd
+setup:
+- shell: zfs destroy -r tank/rmt_vol_props 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create -V 8M -o compression=lz4 tank/rmt_vol_props
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_vol_props 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_vol_props properties differ, will update
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_vol_props:
+        compression: zstd
+notes: atime does not apply to volumes, so setup uses compression=lz4 and the op changes it to zstd; pass 2 converges.

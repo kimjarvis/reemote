@@ -3,7 +3,6 @@
 
 """Provision or deprovision Ubuntu's netplan generator on supported hosts.
 
-This is the wave form of ``examples/modules/netplan/provision_netplan.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`NetplanProvisionVars` role variables and yields the one idempotent
 ``apt.packages`` request that ensures the ``netplan.io`` deb, or -- with the
@@ -15,7 +14,7 @@ base-image package on every Ubuntu host, so the install step is a fact-gated
 no-op on a stock host and only installs the deb on a minimal image that lacks
 it. The reemote ``netplan`` module drives the ``netplan`` command line and
 manages ``/etc/netplan``; it deliberately does not install the tool, so this
-wave is the shared prerequisite for that module's examples.
+wave provides that prerequisite for deploys driving the module.
 
 Removing ``netplan.io`` would strip a core distribution package that the
 running network depends on rather than restore the pre-sweep state, so
@@ -67,7 +66,7 @@ class NetplanProvisionVars(BaseModel):
     present: bool = True
 
     #: Whether ``present=False`` actually purges the base-image deb. Left
-    #: ``False`` (the source script's default) the teardown is a no-op, because
+    #: ``False`` (the default) the teardown is a no-op, because
     #: ``netplan.io`` is image-owned and removing it strips the running
     #: network's generator.
     remove_base_package: bool = REMOVE_BASE_PACKAGE

@@ -1,0 +1,39 @@
+description: Live server.mount coverage for a fresh tmpfs mount carrying options.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/mount/mount_device_fstype_options.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p /tmp/reemote-fixture-live/server-mnt-ur-opts'
+  check: true
+  sudo: true
+teardown:
+- shell: sh -c 'umount /tmp/reemote-fixture-live/server-mnt-ur-opts 2>/dev/null || true; rm -rf /tmp/reemote-fixture-live/server-mnt-ur-opts; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  path: /tmp/reemote-fixture-live/server-mnt-ur-opts
+  mounted: true
+  device: reomote-live-tmpfs-opts
+  fs_type: tmpfs
+  options:
+  - rw
+  - noatime
+expect:
+  changed: true
+  reason: filesystem /tmp/reemote-fixture-live/server-mnt-ur-opts is not mounted, will mount
+  facts:
+  - fact: server.Mounts
+    contains:
+      /tmp/reemote-fixture-live/server-mnt-ur-opts:
+        type: tmpfs
+        device: reomote-live-tmpfs-opts
+        options:
+        - rw
+        - noatime
+  shell:
+  - cmd: grep -q ' /tmp/reemote-fixture-live/server-mnt-ur-opts ' /proc/self/mountinfo
+idempotence: true
+timeout: 30

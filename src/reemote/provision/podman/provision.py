@@ -3,10 +3,9 @@
 
 """Provision or deprovision Podman, a Compose provider and the demo contexts.
 
-This is the wave form of
-``examples/modules/podman/provision_podman_runtime.py``. The wave reads its
-per-host ``present`` flag from the resolved :class:`PodmanProvisionVars` role
-variables, yields the family's package, repository, file and service requests,
+The wave reads its per-host ``present`` flag from the resolved
+:class:`PodmanProvisionVars` role variables, yields the family's package,
+repository, file and service requests,
 then runs the elevated storage-setup and demo-context seeding shells. ``run_waves``
 applies each request before pulling the next, so the package steps land before
 the storage and seeding shells.
@@ -70,7 +69,7 @@ ALPINE_FIREWALL_CONFIG_PATH = (
     "/etc/containers/containers.conf.d/reemote-podman-nftables.conf"
 )
 
-#: The two target-side trees the operation examples reference: podman.build
+#: The two target-side trees the operations use: podman.build
 #: builds from /srv/reemote-build with a VERSION build arg, and podman.compose
 #: brings /srv/reemote-compose up detached. Both files are written only when
 #: absent, so the step is idempotent and never clobbers an operator's own tree.

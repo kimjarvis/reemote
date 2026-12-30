@@ -1,0 +1,33 @@
+description: NftablesTables filtered by family inet finds the staged table
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/NftablesTables/denied_probe_privileged_reread_returns_filtered_tables.yaml
+arg:
+  family: inet
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_f_tb1 2>/dev/null || true
+
+    nft add table inet rmt_nft_f_tb1
+
+    nft add chain inet rmt_nft_f_tb1 c1
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_f_tb1
+  check: false
+  sudo: true
+expect:
+  contains:
+    '["inet", "rmt_nft_f_tb1"]':
+      name: rmt_nft_f_tb1
+      family: inet
+  shell:
+  - cmd: nft list table inet rmt_nft_f_tb1
+    exit_status: 0
+    sudo: true

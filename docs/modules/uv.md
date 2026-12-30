@@ -172,13 +172,9 @@ ambient environment it resolves, so a typo would retarget a deploy instead of
 failing it. An `op()` `env` prefix (`VIRTUAL_ENV`, `UV_PYTHON`) still works for
 callers who prefer it, but a named target needs no PATH trick and no
 `extra_args` fragment. Naming one also needs it to exist: `uv pip list --python
-<missing>` exits 2, so the venv is created by an earlier request —
-`examples/modules/uv/uv_packages_op.py` bootstraps one with a short `uv.venv`
-deploy before its two-phase run, stages its requirements file with
-`files.install`, and removes both again afterwards, and
-`examples/modules/uv/uv_packages_venv.py` runs that whole sequence for real on
-the inventory hosts, driving `run_waves` so each step lands before the next is
-planned and removing the venv again in a `finally`.
+<missing>` exits 2, so the venv is created by an earlier request — compose
+`uv.venv` ahead of the package operation and drive the pair with `run_waves` so
+each step lands before the next is planned.
 
 `uv.pythons` installs or removes uv-managed interpreter versions and reads
 `Pythons`, one `uv python install`/`uv python uninstall` descriptor per version

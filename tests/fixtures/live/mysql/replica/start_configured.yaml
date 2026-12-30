@@ -1,0 +1,28 @@
+description: Start replica threads on a configured stopped default replication channel
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/replica/start_stopped_default.yaml
+setup:
+- shell: mysql -Be "STOP REPLICA; RESET REPLICA ALL" || true
+  sudo: true
+- shell: mysql -Be "CHANGE REPLICATION SOURCE TO SOURCE_HOST='192.0.2.10', SOURCE_PORT=3306, SOURCE_USER='reemote_op_repl', SOURCE_LOG_FILE='mysql-bin.000001', SOURCE_LOG_POS=4"
+  sudo: true
+teardown:
+- shell: mysql -Be "STOP REPLICA; RESET REPLICA ALL" || true
+  sudo: true
+kwargs:
+  running: true
+expect:
+  changed: true
+  reason: mysql replica threads will be started
+  facts:
+  - fact: mysql.MysqlReplication
+    contains:
+    - channel: ''
+      source_host: 192.0.2.10
+      source_port: 3306
+      source_user: reemote_op_repl
+idempotence: false
+notes: 'Cover the running=True START REPLICA path: setup configures an unreachable lab source (192.0.2.10) on the default channel so the server is a configured, stopped replica; teardown runs STOP REPLICA; RESET REPLICA ALL, restoring the standalone server. Pass 2 is not a no-op: after START REPLICA the IO thread reports Connecting (neither Yes nor No), so the module plans START REPLICA again, hence idempotence is disabled. Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo).'

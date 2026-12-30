@@ -1,0 +1,19 @@
+description: Fail2banJails elevated via doas on Alpine lists packaged jails
+tier: isolated
+families:
+- Alpine
+doas: true
+notes: arg is positional [sudo, su, doas] = [false, false, true] for doas replay capture
+arg:
+- false
+- false
+- true
+expect:
+  contains:
+  - sshd
+  - sshd-ddos
+  shell:
+  - cmd: fail2ban-client status
+    doas: true
+    stdout_contains: 'Jail list:'
+seeded_from: tests/fixtures/modules/fail2ban/Fail2banJails

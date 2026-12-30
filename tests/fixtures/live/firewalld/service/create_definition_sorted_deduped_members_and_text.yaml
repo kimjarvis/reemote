@@ -1,0 +1,52 @@
+description: service() creates a custom service definition with sorted deduped ports, protocols, modules and text.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/service/create_definition_sorted_deduped_members_and_text.yaml
+kwargs:
+  service: rmtfws1
+  ports:
+  - 9090/tcp
+  - 8443/tcp
+  - 8443/tcp
+  source_ports:
+  - 5000/udp
+  protocols:
+  - gre
+  modules:
+  - nf_conntrack_ftp
+  short: RMT & Svc
+  description: Edge listeners
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --permanent --service=rmtfws1 --query-port=8443/tcp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --service=rmtfws1 --query-port=9090/tcp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --service=rmtfws1 --query-source-port=5000/udp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --service=rmtfws1 --query-protocol=gre
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --service=rmtfws1 --query-module=nf_conntrack_ftp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: cat /etc/firewalld/services/rmtfws1.xml
+    exit_status: 0
+    sudo: true
+    stdout_contains: RMT &amp; Svc
+teardown:
+- shell: firewall-cmd --permanent --delete-service=rmtfws1
+  sudo: true
+  check: false

@@ -1,0 +1,15 @@
+# Live caddy scenario: caddy.CaddyServiceState (unknown_unit_reports_inactive)
+# Safety tier: isolated.
+description: CaddyServiceState reports raw inactive for an unknown unit.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/CaddyServiceState/inactive.yaml
+arg:
+- reemote-no-such-caddy.service
+expect:
+  fact: inactive

@@ -144,7 +144,7 @@ uv sync --group dev
 
 The complete scripts are in [`examples/articles/incus/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/incus/). Mutating scripts preview first and change hosts only with `--apply`. The inspection script is read-only. The sibling `incus_article_common.py` supplies inventory loading, per-family escalation, the shared Incus provisioner, CLI options and the runner.
 
-Every example that reads or writes daemon state awaits one helper before it previews: `provision_incus` from [`examples/modules/incus/`](https://github.com/kimjarvis/reemote/tree/main/examples/modules/incus/), the same prerequisite the module examples use. It installs the family's Incus packages, starts the family's service, seeds a daemon the probe finds unseeded, appends the login user to `incus-admin` so the unprivileged fact reads can open the admin socket, and gives `root` a subordinate-ID range if the host has none. Each step is idempotent, so a converged host plans and sends nothing. The helper runs ahead of the preview rather than only on the `--apply` path, because a plan is gathered from live facts: on a host with no daemon it is the read-only phase that fails first, with a missing-command error rather than a plan.
+Every example that reads or writes daemon state awaits one helper before it previews: `provision_incus` in `incus_article_common.py`, a thin wrapper around the library [`incus.provision` wave](https://reemote.org/modules/incus/) through `run_waves`. It installs the family's Incus packages, starts the family's service, seeds a daemon the probe finds unseeded, appends the login user to `incus-admin` so the unprivileged fact reads can open the admin socket, and gives `root` a subordinate-ID range if the host has none. Each step is idempotent, so a converged host plans and sends nothing. The helper runs ahead of the preview rather than only on the `--apply` path, because a plan is gathered from live facts: on a host with no daemon it is the read-only phase that fails first, with a missing-command error rather than a plan.
 
 | Example | What it demonstrates |
 | --- | --- |
@@ -312,7 +312,7 @@ The offline suite executes the canonical snippet, every indexed example and thes
 uv run pytest tests/articles/test_incus_article_examples.py
 ```
 
-Simulation does not run a real Incus daemon or prove image availability. The indexed scripts are the real-host counterparts, and the Ubuntu path was verified live against an Ubuntu 24.04 host running Incus 6.0 LTS: each example's preview, apply and convergent second pass produced the commands described above. The RedHat and Alpine halves reuse those families' own provisioning route from [`examples/modules/incus/`](https://github.com/kimjarvis/reemote/tree/main/examples/modules/incus/), whose scripts run against the corresponding demo hosts.
+Simulation does not run a real Incus daemon or prove image availability. The indexed scripts are the real-host counterparts, and the Ubuntu path was verified live against an Ubuntu 24.04 host running Incus 6.0 LTS: each example's preview, apply and convergent second pass produced the commands described above. The RedHat and Alpine halves reuse those families' own provisioning routes in the library's `incus.provision` wave, which targets Ubuntu, RedHat and Alpine alike.
 
 ## Further information
 

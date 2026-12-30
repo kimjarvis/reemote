@@ -1,0 +1,15 @@
+# Live fluent_bit scenario: fluent_bit.FluentBitPlugins (default_binary_lists_qualified_plugins)
+# Safety tier: isolated.
+tier: isolated
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+seeded_from: tests/fixtures/modules/fluent_bit/FluentBitPlugins/plain_sections_sorted_unique_and_qualified.yaml
+expect:
+  contains:
+  - input:cpu
+  - input:disk
+  - filter:grep
+  - filter:lua
+  - processor:sql

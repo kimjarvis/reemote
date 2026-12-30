@@ -1,0 +1,18 @@
+description: snap.SnapOptions reads the system namespace, retrying the login-user denial with sudo and flattening nested configuration
+  to dotted string keys.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/snap/SnapOptions/denied_read_retries_with_sudo.yaml
+sudo: true
+arg: system
+expect:
+  contains:
+    system.timezone: UTC
+    system.motd: ''
+  shell:
+  - cmd: snap get -d system
+    stdout_contains: timezone
+    exit_status: 0
+notes: Only keys shared by both Ubuntu and RedHat hosts are asserted.

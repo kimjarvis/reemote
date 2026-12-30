@@ -1,0 +1,9 @@
+description: selinux.Booleans lists the host booleans and reports known boolean states.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/Booleans/parses_rows.yaml
+expect:
+  contains:
+    abrt_handle_event: true
+    abrt_anon_write: false

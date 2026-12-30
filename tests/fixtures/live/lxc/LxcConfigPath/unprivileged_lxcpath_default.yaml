@@ -1,0 +1,10 @@
+tier: isolated
+expect:
+  shell:
+  - cmd: lxc-config lxc.lxcpath
+    exit_status: 0
+    stdout_contains: /.local/share/lxc
+families:
+- Ubuntu
+description: unprivileged lxcpath default
+seeded_from: tests/fixtures/modules/lxc/LxcConfigPath/unprivileged_lxcpath_default.yaml

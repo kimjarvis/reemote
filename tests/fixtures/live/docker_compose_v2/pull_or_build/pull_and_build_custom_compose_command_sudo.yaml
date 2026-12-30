@@ -1,0 +1,52 @@
+description: pull_or_build runs pull and build with a custom compose_command over two files
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/
+setup:
+- shell: mkdir -p ${RUN_DIR}/s3_pb_ccmd
+  check: true
+  timeout: 30
+- shell: echo RlJPTSBidXN5Ym94OjEuMzYKRU5WIFMzUEI9MQo= | base64 -d > ${RUN_DIR}/s3_pb_ccmd/Dockerfile
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWydzbGVlcCcsICczNjAwJ10KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogIGJ1aWxkZXI6CiAgICBidWlsZDoKICAgICAgY29udGV4dDogLgogICAgY29tbWFuZDogWydzbGVlcCcsICczNjAwJ10KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/s3_pb_ccmd/compose.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYnVpbGRlcjoKICAgIGVudmlyb25tZW50OgogICAgICBTM1BCOiAnMScK | base64 -d > ${RUN_DIR}/s3_pb_ccmd/compose.prod.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/s3_pb_ccmd
+  files:
+  - compose.yaml
+  - compose.prod.yaml
+  project_name: rmt-dcv2-s3-pbcc
+  pull: true
+  build: true
+  compose_command: docker compose --ansi never
+idempotence: false
+notes: 'pull_or_build is stateless: pull and build run with the custom prefix.'
+expect:
+  changed: true
+  shell:
+  - cmd: docker image inspect rmt-dcv2-s3-pbcc-builder
+    exit_status: 0
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/s3_pb_ccmd --project-name rmt-dcv2-s3-pbcc -f ${RUN_DIR}/s3_pb_ccmd/compose.yaml
+    -f ${RUN_DIR}/s3_pb_ccmd/compose.prod.yaml down --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+- shell: docker image rm -f rmt-dcv2-s3-pbcc-builder
+  sudo: true
+  check: false
+  timeout: 60
+- shell: rm -rf ${RUN_DIR}/s3_pb_ccmd
+  sudo: true
+  check: false
+  timeout: 60

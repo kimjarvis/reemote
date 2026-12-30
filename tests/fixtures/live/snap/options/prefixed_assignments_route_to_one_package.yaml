@@ -1,0 +1,41 @@
+description: snap.options routes snap-prefixed assignments to each named package and reports one change per namespace.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/prefixed_assignments_route_to_one_package.yaml
+sudo: true
+timeout: 120
+setup:
+- shell: snap unset lxd daemon.user.group >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset system refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+kwargs:
+  packages:
+  - lxd
+  - system
+  options:
+  - lxd:daemon.user.group=lxd
+  - system:refresh.retain=3
+expect:
+  changed: true
+  reason: 1 option(s) to set for lxd; 1 option(s) to set for system
+  facts:
+  - fact: snap.SnapOptions
+    arg: lxd
+    contains:
+      daemon.user.group: lxd
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      refresh.retain: '3'
+teardown:
+- shell: snap unset lxd daemon.user.group >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset system refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes lxd and system for the offline seed's lxd/microk8s pair; setup and teardown unset both keys.

@@ -1,0 +1,35 @@
+# Live pnpm scenario: pnpm.packages (project_update_latest_flag)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.packages pkg-update.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/packages/upgrade_directory_packages.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/pkg-update/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/pkg-update/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/pkg-update/store'' ''cacheDir: ${RUN_DIR}/pkg-update/cache'' > ''${RUN_DIR}/pkg-update/proj/pnpm-workspace.yaml'''
+  timeout: 30
+- shell: cd '${RUN_DIR}/pkg-update/proj' && pnpm install --ignore-scripts
+  timeout: 240
+kwargs:
+  packages:
+  - is-number
+  directory: ${RUN_DIR}/pkg-update/proj
+  latest: true
+expect:
+  changed: true
+  reason: update 1 package(s)
+  facts:
+  - fact: pnpm.PnpmPackages
+    arg:
+      directory: ${RUN_DIR}/pkg-update/proj
+    contains:
+    - name: is-number
+      version: 7.0.0
+idempotence: false
+notes: latest=True updates an already installed unpinned package every run, so a second pass yields the
+  update command again; teardown removes the project.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkg-update'
+  timeout: 60

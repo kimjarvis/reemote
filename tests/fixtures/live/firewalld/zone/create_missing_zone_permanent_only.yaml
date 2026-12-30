@@ -1,0 +1,25 @@
+description: zone() creates a missing zone in the permanent scope only; runtime gains it after reload.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/zone/create_missing_zone_permanent_only.yaml
+kwargs:
+  zone: rmtfwz1
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --permanent --info-zone=rmtfwz1
+    exit_status: 0
+    sudo: true
+  - cmd: firewall-cmd --info-zone=rmtfwz1
+    exit_status: 112
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

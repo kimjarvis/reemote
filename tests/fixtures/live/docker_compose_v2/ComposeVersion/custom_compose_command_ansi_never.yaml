@@ -1,0 +1,15 @@
+description: ComposeVersion honors a custom compose_command prefix
+arg:
+- docker compose --ansi never
+expect:
+  shell:
+  - cmd: docker compose --ansi never version
+    exit_status: 0
+    stdout_contains: Docker Compose version
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 60
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeVersion/

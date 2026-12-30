@@ -1,0 +1,8 @@
+description: SystemdVersion output starts with a systemd release banner (version differs across hosts).
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+expect:
+  shell:
+  - cmd: systemctl --version | head -n 1 | grep -Eq '^systemd [0-9]+'

@@ -156,7 +156,7 @@ channels:
 async def test_snap_package_installs_a_store_only_snap():
     """Regression: over the real-transport parse path a store-only snap is
     planned as an install, not a refresh of a snap that is not installed (the
-    bug that made examples/modules/snap/snap_package.py fail on vlc)."""
+    bug that mis-planned a store-only snap such as vlc as a refresh)."""
     host = CannedShellHost(VLC_STORE_ONLY_OUTPUT)
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in snap.package(ctx, packages=("vlc",))]

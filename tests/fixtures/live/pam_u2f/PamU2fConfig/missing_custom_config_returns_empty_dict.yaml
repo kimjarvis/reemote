@@ -1,0 +1,12 @@
+description: Absent custom config path parses to an empty settings dict.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fConfig/missing_file_returns_empty_dict.yaml
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/absent.conf
+expect:
+  fact: {}

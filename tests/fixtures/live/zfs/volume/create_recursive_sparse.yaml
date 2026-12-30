@@ -1,0 +1,46 @@
+description: zfs.volume creates missing parents when recursive=true and a sparse volume with properties.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/volume/create_sparse.yaml
+args:
+- tank/rmt_vol_rec/child
+- 8M
+kwargs:
+  present: true
+  sparse: true
+  recursive: true
+  properties:
+    compression: lz4
+setup:
+- shell: zfs destroy -r tank/rmt_vol_rec 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_vol_rec/child /tank/rmt_vol_rec 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: zfs destroy -r tank/rmt_vol_rec 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_vol_rec/child /tank/rmt_vol_rec 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_vol_rec/child is absent, will create
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_vol_rec:
+        type: filesystem
+      tank/rmt_vol_rec/child:
+        type: volume
+        compression: lz4
+  shell:
+  - cmd: zfs get -H -o value volsize tank/rmt_vol_rec/child
+    sudo: true
+    stdout_contains: 8M
+notes: zfs create -p -s -V creates the parent filesystem and child sparse volume; teardown rmdirs the parent mountpoint.

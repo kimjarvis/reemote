@@ -1,0 +1,18 @@
+# BuildxDiskUsage under doas parses Buildx du summary rows.
+description: BuildxDiskUsage under doas parses Buildx du summary rows.
+tier: isolated
+families:
+- Alpine
+doas: true
+timeout: 30
+seeded_from: tests/fixtures/modules/buildx/BuildxDiskUsage/full_summary_rows.yaml
+arg:
+- false
+- false
+- true
+expect:
+  shell:
+  - cmd: docker buildx du
+    exit_status: 0
+    stdout_contains: Total
+notes: Disk usage unit strings are host-cache dependent, so a shell oracle asserts the Buildx summary contract.

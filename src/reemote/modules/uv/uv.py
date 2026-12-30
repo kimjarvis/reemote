@@ -96,9 +96,6 @@ class Packages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_packages.py``.
     """
 
     # The reemote shape of pyinfra's ``uv.UvPipPackages`` fact. The command
@@ -261,9 +258,6 @@ class Info:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_info.py``.
     """
 
     # The design's consolidation of pyinfra's scattered uv scalars --
@@ -409,9 +403,6 @@ class Tools:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_tools.py``.
     """
 
     # Mirrors pyinfra's ``uv.UvTools``: uv prints one two-token header per tool
@@ -544,9 +535,6 @@ class Pythons:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_pythons.py``.
     """
 
     # The reemote shape of pyinfra's ``uv.UvInstalledPythonsByImplementation``
@@ -717,9 +705,6 @@ class AvailablePythons:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_available_pythons.py``.
     """
 
     # The companion to ``Pythons``: the JSON listing filtered to downloadable
@@ -1076,9 +1061,6 @@ async def packages(
     ```python
     CommandNotFoundError, HostConnectionError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_packages_op.py``.
     """
 
     # pyinfra ``uv.packages`` parity.
@@ -1310,9 +1292,6 @@ async def pythons(
     ```python
     CommandNotFoundError, HostConnectionError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_pythons_op.py``.
     """
 
     # pyinfra ``uv.pythons`` parity.
@@ -1518,9 +1497,6 @@ async def tools(
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_tools_op.py``.
     """
 
     # pyinfra ``uv.tools`` parity.
@@ -1661,9 +1637,6 @@ async def tools_upgrade_all(
     ```python
     None
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_tools_upgrade_all.py``.
     """
 
     # pyinfra ``uv.tools_upgrade_all`` parity: a non-idempotent, fact-free
@@ -1788,9 +1761,6 @@ async def tools_update_shell(
     ```python
     CommandNotFoundError, HostConnectionError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_tools_update_shell.py``.
     """
 
     # pyinfra ``uv.tools_update_shell`` parity: it compares its ``UvToolDir``
@@ -2006,9 +1976,6 @@ async def venv(
     ```python
     HostConnectionError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/uv/uv_venv.py``.
     """
 
     # pyinfra ``uv.venv`` parity.

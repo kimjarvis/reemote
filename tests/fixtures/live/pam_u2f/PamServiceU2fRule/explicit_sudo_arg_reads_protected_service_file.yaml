@@ -1,0 +1,29 @@
+description: Explicit sudo=True arg reads a 0640 root:root service file and matches the rule.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamServiceU2fRule/elevated_sudo_arg_reads_privileged_shell.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p '${RUN_DIR}/pam_priv'
+  check: true
+- shell: sh -c 'printf %s YXV0aCBzdWZmaWNpZW50IHBhbV91MmYuc28K | base64 -d > '"'"'${RUN_DIR}/pam_priv/sudo_priv'"'"''
+  check: true
+- shell: chown root:root '${RUN_DIR}/pam_priv/sudo_priv'
+  check: true
+  sudo: true
+- shell: chmod 0640 '${RUN_DIR}/pam_priv/sudo_priv'
+  check: true
+  sudo: true
+arg:
+- sudo_priv
+- ${RUN_DIR}/pam_priv
+- true
+expect:
+  fact: true
+teardown:
+- shell: rm -f -- '${RUN_DIR}/pam_priv/sudo_priv'
+  check: false
+  sudo: true

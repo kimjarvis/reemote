@@ -1,0 +1,7 @@
+description: SystemdFailedUnits reports an empty list on a clean host.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+expect:
+  fact: []

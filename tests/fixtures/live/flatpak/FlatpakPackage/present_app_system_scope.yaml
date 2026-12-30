@@ -1,0 +1,42 @@
+description: >-
+  FlatpakPackage reports the id and ref of an application installed in the
+  system-wide flatpak installation.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakPackage/vlc.yaml
+requires_egress: true
+timeout: 300
+setup:
+  - op: flatpak.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      remote: flathub
+      present: true
+arg: app.curocalc.calculator
+expect:
+  contains:
+    id: app.curocalc.calculator
+    ref: app/app.curocalc.calculator/x86_64/stable
+  shell:
+    - cmd: test -d /var/lib/flatpak/app/app.curocalc.calculator
+      sudo: false
+      exit_status: 0
+teardown:
+  - op: flatpak.packages
+    sudo: true
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      present: false
+  - shell: >-
+      flatpak uninstall --system --noninteractive --unused >/dev/null 2>&1 || true;
+      rmdir /var/lib/flatpak/app /var/lib/flatpak/runtime /var/lib/flatpak/exports
+      /var/lib/flatpak/.removed 2>/dev/null || true
+    sudo: true
+    timeout: 300
+notes: >-
+  Uses the small app.curocalc.calculator application as a stand-in for the
+  offline seed's org.videolan.VLC (which pulls a large org.kde.Platform
+  runtime). Setup installs it from flathub and teardown removes it again.

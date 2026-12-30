@@ -1,0 +1,34 @@
+description: snap.options canonicalizes a JSON array assignment to compact ordered JSON before writing it.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/array_canonicalization_writes_canonical_value.yaml
+sudo: true
+timeout: 120
+setup:
+- shell: snap unset system proxy.no-proxy >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+kwargs:
+  packages:
+  - system
+  options:
+  - proxy.no-proxy=["b", "a"]
+expect:
+  changed: true
+  reason: 1 option(s) to set for system
+  facts:
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      proxy.no-proxy: '["b","a"]'
+  shell:
+  - cmd: snap get -d system
+    stdout_contains: no-proxy
+    exit_status: 0
+teardown:
+- shell: snap unset system proxy.no-proxy >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes system proxy.no-proxy for the offline seed's lxd items array so the write needs no installed snap changes;
+  teardown unsets it.

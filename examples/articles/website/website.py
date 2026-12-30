@@ -114,7 +114,7 @@ RENEWAL_HOOK_PATH = "/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh"
 # repositories of each (apt on Debian/Ubuntu, AppStream on Enterprise Linux), as
 # is ``python3``. Certbot is the exception: it lives in EPEL on Enterprise Linux,
 # so that install is led by the repository-release package, the same lead
-# ``examples/modules/caddy/provision_caddy.py`` and the Caddy article use, because
+# ``reemote.provision.caddy.provision`` and the Caddy article use, because
 # one dnf transaction cannot see the repofile it installs.
 NGINX_PACKAGES = ("nginx",)
 CERTBOT_PACKAGES = ("certbot",)

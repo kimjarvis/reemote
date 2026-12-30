@@ -1,0 +1,9 @@
+description: selinux.FileContext returns null for a path that does not exist.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/FileContext/missing_path.yaml
+arg: ${RUN_DIR}/does-not-exist
+expect:
+  fact: null
+  allow_none: true

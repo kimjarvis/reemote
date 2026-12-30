@@ -1,0 +1,22 @@
+description: podman.network is a no-op when the network already exists.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/network/present_exists_noop.yaml
+setup:
+- op: podman.network
+  kwargs:
+    network: rmtpod-net-noop
+  sudo: true
+kwargs:
+  network: rmtpod-net-noop
+expect:
+  changed: false
+  reason: network rmtpod-net-noop already present
+teardown:
+- shell: podman network rm rmtpod-net-noop >/dev/null 2>&1 || true
+  sudo: true
+expect_no_commands: true

@@ -1,0 +1,13 @@
+command: zfs get -H all
+output: []
+exit_status: 1
+stderr: 'Permission denied the ZFS utilities must be run as root.'
+shell_results:
+  sudo zfs get -H all:
+    stdout:
+    - "tank\ttype\tfilesystem\t-"
+    - "tank\tsize\t2.71T\t-"
+fact:
+  tank:
+    type: filesystem
+    size: 2.71T

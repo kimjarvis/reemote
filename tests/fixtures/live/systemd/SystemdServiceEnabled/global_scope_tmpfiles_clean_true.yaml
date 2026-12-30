@@ -1,0 +1,10 @@
+description: SystemdServiceEnabled in global_scope reads systemd-tmpfiles-clean.service as static/enabled.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+arg:
+  service: systemd-tmpfiles-clean.service
+  global_scope: true
+expect:
+  fact: true

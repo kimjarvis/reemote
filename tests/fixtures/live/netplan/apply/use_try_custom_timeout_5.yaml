@@ -1,0 +1,25 @@
+description: apply(use_try=True, timeout=5) runs netplan try --timeout 5; teardown restores networkd units and DNS.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/apply/default_plain_apply_always_yields.yaml
+requires_egress: false
+timeout: 90
+sudo: true
+idempotence: false
+notes: netplan try always runs and rolls back unconfirmed settings; stateless changed=True.
+kwargs:
+  use_try: true
+  timeout: 5
+expect:
+  changed: true
+  reason: netplan try (rollback after 5s)
+  shell:
+  - cmd: systemctl is-active --quiet systemd-networkd
+    sudo: true
+teardown:
+- shell: sh -c 'netplan generate && networkctl reload && sleep 2'
+  sudo: true
+  check: true
+- shell: getent hosts pypi.org
+  check: true

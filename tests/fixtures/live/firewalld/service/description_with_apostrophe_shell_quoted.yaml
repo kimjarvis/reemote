@@ -1,0 +1,25 @@
+description: service() shell-quotes apostrophe-bearing description text safely.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/service/service_name_and_text_shell_quoted.yaml
+kwargs:
+  service: rmtfws1
+  short: My App v2
+  description: Bob's app
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --permanent --info-service=rmtfws1
+    exit_status: 0
+    sudo: true
+  - cmd: cat /etc/firewalld/services/rmtfws1.xml
+    exit_status: 0
+    sudo: true
+    stdout_contains: Bob's app
+teardown:
+- shell: firewall-cmd --permanent --delete-service=rmtfws1
+  sudo: true
+  check: false

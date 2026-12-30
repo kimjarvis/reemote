@@ -23,8 +23,7 @@
 # and removes the spool. A scoped ``sysctl -p <file>`` reload follows a
 # changed write, or repairs runtime drift when the managed file is already
 # current and ``reload`` is set. These operations are reemote
-# originals superseding the example-only ``server_op_sysctl.py`` recipe
-# (which stays as the ``server.sysctl`` demonstration).
+# originals superseding the baseline's ``server.sysctl`` recipe.
 #
 # Like every namespace this one imports nothing from its siblings: the
 # content facts read the same ``remote_files`` SimulatedHost seam
@@ -107,8 +106,8 @@ def _edit_conf(content: str | None, key: str, string_value: str | None) -> str |
     same key are dropped (duplicates collapse), and the line is appended
     when no active assignment exists. ``string_value`` None: every active
     ``key = ...`` line is removed. Commented lines are never touched --
-    unlike the append-only ``files.line`` approach in the
-    ``server_op_sysctl.py`` recipe, this is Ansible-style keyed editing,
+    unlike the baseline's append-only ``files.line`` approach, this is
+    Ansible-style keyed editing,
     which is what makes ``present=False`` expressible. The result always
     ends in one trailing newline (a file missing it is rewritten once)
     and the edit is a fixpoint. An absent file (None) with nothing to remove stays None; an
@@ -684,8 +683,7 @@ async def setting(
     """
 
     # A reemote original. It supersedes the runtime + ``files.line``
-    # halves of the example-only ``server.sysctl`` approach -- see the
-    # ``server_op_sysctl.py`` recipe for that demonstration.
+    # halves of the baseline's ``server.sysctl`` approach.
     # Two independent idempotent halves, each gated by its own fact:
     # the runtime half normalizes the desired value (join ->
     # split-if-multi-word -> try_int) and compares the one

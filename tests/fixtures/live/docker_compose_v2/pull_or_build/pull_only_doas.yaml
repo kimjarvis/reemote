@@ -1,0 +1,28 @@
+description: pull_or_build pull-only runs under doas
+setup:
+- shell: mkdir -p ${RUN_DIR}/d_pull
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/d_pull/compose.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/d_pull
+  pull: true
+  build: false
+requires_egress: true
+idempotence: false
+notes: Operation is stateless and always yields commands with changed=True by design; pass-2 convergence
+  does not apply.
+expect:
+  changed: true
+  shell:
+  - cmd: docker image inspect busybox:1.36
+    exit_status: 0
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/pull_or_build/

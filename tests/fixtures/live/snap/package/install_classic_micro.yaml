@@ -1,0 +1,41 @@
+description: snap.package installs the classic-confined micro snap with the classic flag.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/package/install_package_classic.yaml
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- op: snap.package
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - micro
+    present: false
+kwargs:
+  packages:
+  - micro
+  classic: true
+expect:
+  changed: true
+  reason: 1 package(s) to install
+  facts:
+  - fact: snap.SnapPackage
+    arg: micro
+    contains:
+      name: micro
+      channel: latest/stable
+  shell:
+  - cmd: snap list 2>/dev/null | awk 'NR>1 {print $1}' | grep -qx micro
+    sudo: false
+    exit_status: 0
+teardown:
+- shell: snap remove micro >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+- shell: snap remove core20 >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+notes: Substitutes classic snap micro for the offline seed's nvim. Teardown removes micro and its core20 base snap.

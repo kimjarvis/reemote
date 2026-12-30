@@ -1,0 +1,19 @@
+# Live caddy scenario: caddy.CaddyConfigValidation (doas_elevated_default_path_valid)
+# Safety tier: isolated.
+description: CaddyConfigValidation runs caddy validate elevated via doas on Alpine.
+tier: isolated
+families:
+- Alpine
+doas: true
+requires_egress: false
+timeout: 60
+arg:
+- /etc/caddy/Caddyfile
+- false
+- false
+- true
+expect:
+  contains:
+    valid: true
+    errors: []
+teardown: []

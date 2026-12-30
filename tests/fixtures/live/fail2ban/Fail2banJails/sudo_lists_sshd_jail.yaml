@@ -1,0 +1,18 @@
+description: Fail2banJails elevated via sudo lists the sshd jail
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+notes: arg is positional [sudo] so live capture falls back to the recorded privileged
+  shell
+arg:
+- true
+expect:
+  contains:
+  - sshd
+  shell:
+  - cmd: fail2ban-client status
+    sudo: true
+    stdout_contains: 'Jail list:'
+seeded_from: tests/fixtures/modules/fail2ban/Fail2banJails

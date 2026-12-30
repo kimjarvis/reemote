@@ -4,7 +4,7 @@
 """Example: gather the ``sysctl.Sysctl`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/server/server_locales.py``, it reads a single **fact**
+``examples/modules/sysctl/sysctl_sysctl_file.py``, it reads a single **fact**
 directly over the *real SSH transport* (asyncssh) instead of driving the
 two-phase execution model:
 

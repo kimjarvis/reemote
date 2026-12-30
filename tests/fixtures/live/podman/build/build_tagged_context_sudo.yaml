@@ -1,0 +1,25 @@
+description: podman.build builds a tagged image from a scratch context and skips rebuilds
+  once the tag exists.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/podman/build/tags_present_noop.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/podman-${CASE_SLUG}/ctx' && printf '%s\n' 'hello'
+    > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/hello.txt' && printf '%s\n' 'FROM scratch'
+    'COPY hello.txt /hello.txt' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile'
+kwargs:
+  path: ${RUN_DIR}/podman-${CASE_SLUG}/ctx
+  tags: localhost/rmtpod-build:1.0
+expect:
+  changed: true
+  shell:
+  - cmd: podman image exists localhost/rmtpod-build:1.0
+    exit_status: 0
+teardown:
+- shell: podman image rm -f localhost/rmtpod-build:1.0 >/dev/null 2>&1 || true
+  sudo: true
+- shell: rm -rf -- '${RUN_DIR}/podman-${CASE_SLUG}'

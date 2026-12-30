@@ -1,0 +1,39 @@
+description: Unban one IPv4 while leaving another banned IP in place
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 60
+kwargs:
+  jail: sshd
+  ip: 192.0.2.218
+setup:
+- shell: fail2ban-client set sshd unbanip 192.0.2.218 || true
+  sudo: true
+  check: true
+- shell: fail2ban-client set sshd unbanip 192.0.2.219 || true
+  sudo: true
+  check: true
+- shell: fail2ban-client set sshd banip 192.0.2.218
+  sudo: true
+  check: true
+- shell: fail2ban-client set sshd banip 192.0.2.219
+  sudo: true
+  check: true
+teardown:
+- shell: fail2ban-client set sshd unbanip 192.0.2.218 || true
+  sudo: true
+  check: true
+- shell: fail2ban-client set sshd unbanip 192.0.2.219 || true
+  sudo: true
+  check: true
+expect:
+  changed: true
+  shell:
+  - cmd: fail2ban-client get sshd banip | grep -q 192.0.2.218
+    sudo: true
+    exit_status: 1
+  - cmd: fail2ban-client get sshd banip
+    sudo: true
+    stdout_contains: 192.0.2.219
+seeded_from: tests/fixtures/modules/fail2ban/ensure_ip_unbanned

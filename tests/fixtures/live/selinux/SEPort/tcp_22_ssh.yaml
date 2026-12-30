@@ -1,0 +1,10 @@
+description: selinux.SEPort returns the specific type label of tcp/22.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEPort/generic_and_specific.yaml
+arg:
+- tcp
+- 22
+expect:
+  fact: ssh_port_t

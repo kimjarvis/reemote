@@ -1,0 +1,30 @@
+description: rule with validate=False, compress=False, delaycompress=False installs without running logrotate -d.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/logrotate/rule/boolean_rotate_rejected.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-lr-ur-nove && chmod 0755 -- /tmp/reemote-lr-ur-nove
+  check: true
+kwargs:
+  paths:
+  - /tmp/reemote-lr-ur-nove/app.log
+  config_file: /tmp/reemote-lr-ur-nove/rule.conf
+  compress: false
+  delaycompress: false
+  missingok: false
+  notifempty: false
+  sharedscripts: false
+  validate: false
+expect:
+  changed: true
+  shell:
+  - cmd: sh -c '! grep -Fq '"'"'    compress'"'"' /tmp/reemote-lr-ur-nove/rule.conf && test "$(stat -c %a /tmp/reemote-lr-ur-nove/rule.conf)" = 644'
+teardown:
+- shell: rm -rf -- /tmp/reemote-lr-ur-nove
+  sudo: true
+  check: true

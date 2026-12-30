@@ -1,0 +1,13 @@
+# Live fluent_bit scenario: fluent_bit.FluentBitConfigCheck (missing_config_path_is_invalid)
+# Safety tier: isolated.
+tier: isolated
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/absent.conf
+seeded_from: tests/fixtures/modules/fluent_bit/FluentBitConfigCheck/missing_binary_exit_127_reports_diagnostics_without_raising.yaml
+expect:
+  contains:
+    valid: false

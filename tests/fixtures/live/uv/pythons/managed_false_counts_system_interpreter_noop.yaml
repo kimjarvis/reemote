@@ -1,0 +1,17 @@
+# Live uv scenario: uv.pythons (managed_false_counts_system_interpreter_noop)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+families:
+- Ubuntu
+timeout: 120
+seeded_from: tests/fixtures/modules/uv/pythons/managed_false_counts_system_interpreter.yaml
+description: uv.pythons(managed=False) counts the Ubuntu system CPython 3.14 interpreter
+  as satisfying the request and yields no commands.
+kwargs:
+  versions:
+  - '3.14'
+  managed: false
+expect_no_commands: true
+expect:
+  changed: false
+  reason: python 3.14 already installed

@@ -3,8 +3,8 @@
 
 """Provision or deprovision classic LXC on supported Linux families.
 
-This is the wave form of ``examples/modules/lxc/provision_lxc.py``. The wave
-reads its per-host ``present`` flag from the resolved
+This wave provisions classic LXC and its demo container, and reverses them on
+request. It reads its per-host ``present`` flag from the resolved
 :class:`LxcProvisionVars` role variables, then yields the family's package
 requests, the ``lxc-net`` bridge service and bridge bring-up step, and the
 shared ``web-01`` fixture container. ``run_waves`` applies each request before

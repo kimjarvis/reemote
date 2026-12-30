@@ -1,0 +1,28 @@
+description: existing pool already configured noop.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_storage_pool/existing_pool_already_configured_noop.yaml
+kwargs:
+  pool_name: rf-pool-noop
+  driver: dir
+  config:
+  - - rsync.compression
+    - 'true'
+  project: default
+setup:
+- shell: incus storage create rf-pool-noop dir rsync.compression=true
+  timeout: 180
+  sudo: true
+expect:
+  changed: false
+  reason: incus storage pool rf-pool-noop already exists as configured
+expect_no_commands: true
+teardown:
+- shell: incus storage delete rf-pool-noop
+  check: false
+  timeout: 120
+  sudo: true

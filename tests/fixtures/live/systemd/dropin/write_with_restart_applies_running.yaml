@@ -1,0 +1,46 @@
+description: systemd.dropin with restart=True reloads and restarts the running unit so the override applies.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-dropin-restart.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-dropin-restart.service' /etc/systemd/system/reemote-live-dropin-restart.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl stop reemote-live-dropin-restart.service
+  sudo: true
+  check: false
+- shell: systemctl start reemote-live-dropin-restart.service
+  sudo: true
+kwargs:
+  unit: reemote-live-dropin-restart.service
+  filename: override
+  content: '[Service]
+
+    Environment=REEMOTE_LIVE_RESTART=1
+
+    '
+  restart: true
+expect:
+  changed: true
+  shell:
+  - cmd: systemctl is-active reemote-live-dropin-restart.service || true
+    stdout_contains: active
+  - cmd: systemctl show -p Environment --value reemote-live-dropin-restart.service || true
+    stdout_contains: REEMOTE_LIVE_RESTART=1
+teardown:
+- shell: systemctl stop reemote-live-dropin-restart.service
+  sudo: true
+  check: false
+- shell: rm -rf -- /etc/systemd/system/reemote-live-dropin-restart.service.d
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-dropin-restart.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

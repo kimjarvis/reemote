@@ -269,10 +269,9 @@ same role with its two default values — `listen_port: 80` and no vhosts — ov
 inventory view filtered on `entry.get("family") == "RedHat"`, so `httpd.conf`
 goes back to `Listen 80`, the rendered `conf.d/vhosts.conf` keeps only its
 global settings line, and the handler restart picks the config up. The port is
-what other examples need: `examples/modules/server/server_op_wait.py` polls
-`Port(80)`, `server_wait_host.py` polls `TcpEndpoint(<address>, 80)` and
-`server_wait_url.py` polls `http://localhost/`, and a host parked on `8080` makes
-all three time out. The Ubuntu entry is left on `8080` on purpose — see the
+what other examples need: the `server` module's live wait fixtures poll
+`Port(80)`, `TcpEndpoint(<address>, 80)` and `http://localhost/`, and a host
+parked on `8080` makes all three time out. The Ubuntu entry is left on `8080` on purpose — see the
 shared-host note below.
 
 The teardown runs from a `finally` rather than as the last statement of `main`, so

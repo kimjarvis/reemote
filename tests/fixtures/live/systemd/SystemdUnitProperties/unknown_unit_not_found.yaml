@@ -1,0 +1,16 @@
+description: SystemdUnitProperties reads an unknown unit as not-found/inactive/dead with raw empty strings.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+arg:
+  unit: reemote-live-absent.service
+expect:
+  contains:
+    Id: reemote-live-absent.service
+    LoadState: not-found
+    ActiveState: inactive
+    SubState: dead
+    FragmentPath: ''
+    UnitFileState: ''
+    MainPID: '0'

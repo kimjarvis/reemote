@@ -1,0 +1,24 @@
+description: podman.network with present=False removes an existing network.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/network/remove_present.yaml
+setup:
+- op: podman.network
+  kwargs:
+    network: rmtpod-net-rm
+  sudo: true
+kwargs:
+  network: rmtpod-net-rm
+  present: false
+expect:
+  changed: true
+  shell:
+  - cmd: podman network exists rmtpod-net-rm
+    exit_status: 1
+teardown:
+- shell: podman network rm rmtpod-net-rm >/dev/null 2>&1 || true
+  sudo: true

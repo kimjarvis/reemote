@@ -1,0 +1,19 @@
+# Live caddy scenario: caddy.validate (default_path_stateless_runs)
+# Safety tier: isolated.
+description: caddy.validate validates the default Caddyfile without modifying it.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/validate/default_path_stateless_always_runs.yaml
+kwargs: {}
+expect:
+  changed: true
+  reason: validating /etc/caddy/Caddyfile
+idempotence: false
+notes: caddy.validate is stateless and always yields the validator command with changed=True; pass-2 convergence is intentionally
+  not asserted.

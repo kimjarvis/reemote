@@ -1,0 +1,25 @@
+description: systemd.sysusers with present=False removes an existing config file (account untouched).
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' 'u reemotelivesysuser - "Reemote Live Sysuser" /nonexistent /sbin/nologin' > '${RUN_DIR}/reemote-live-sysusr-rm.conf'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-sysusr-rm.conf' /etc/sysusers.d/reemote-live-sysusr-rm.conf
+  sudo: true
+kwargs:
+  filename: reemote-live-sysusr-rm
+  content: ''
+  present: false
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e /etc/sysusers.d/reemote-live-sysusr-rm.conf
+teardown:
+- shell: rm -f -- /etc/sysusers.d/reemote-live-sysusr-rm.conf
+  sudo: true
+  check: false
+- shell: rmdir /etc/sysusers.d 2>/dev/null || true
+  sudo: true
+  check: false

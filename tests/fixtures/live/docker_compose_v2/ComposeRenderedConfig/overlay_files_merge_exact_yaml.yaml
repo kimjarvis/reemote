@@ -1,0 +1,30 @@
+description: ComposeRenderedConfig merges base and overlay files in order
+setup:
+- shell: mkdir -p ${RUN_DIR}/cfg_overlay
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogICAgZW52aXJvbm1lbnQ6CiAgICAgIE1PREU6IGJhc2UK
+    | base64 -d > ${RUN_DIR}/cfg_overlay/compose.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgY29tbWFuZDogWyJzbGVlcCIsICIxODAwIl0KICAgIGVudmlyb25tZW50OgogICAgICBNT0RFOiBwcm9kCg==
+    | base64 -d > ${RUN_DIR}/cfg_overlay/compose.prod.yaml
+  check: true
+  timeout: 30
+arg:
+  project_directory: ${RUN_DIR}/cfg_overlay
+  project_name: rmt-dcv2-cfg
+  files:
+  - compose.yaml
+  - compose.prod.yaml
+expect:
+  fact: "name: rmt-dcv2-cfg\nservices:\n  web:\n    command:\n      - sleep\n      - \"1800\"\n    environment:\n\
+    \      MODE: prod\n    image: busybox:1.36\n    networks:\n      default: null\n    stop_grace_period:\
+    \ 1s\nnetworks:\n  default:\n    name: rmt-dcv2-cfg_default"
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 60
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeRenderedConfig/

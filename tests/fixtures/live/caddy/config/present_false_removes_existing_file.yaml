@@ -1,0 +1,35 @@
+# Live caddy scenario: caddy.config (present_false_removes_existing_file)
+# Safety tier: system-wide.
+description: caddy.config present=False removes an existing Caddyfile and converges.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-cfg-remove'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/config/remove_existing_present_false_skips_reload_and_file_fact.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /tmp/reemote-caddy-live/caddy-cfg-remove && echo '"'"'OjE4MDgxIHsKCXJlc3BvbmQgIm9rLWEiCn0K'"'"'
+    | base64 -d > /tmp/reemote-caddy-live/caddy-cfg-remove/Caddyfile && chmod 0644 /tmp/reemote-caddy-live/caddy-cfg-remove/Caddyfile
+    && chown root:caddy /tmp/reemote-caddy-live/caddy-cfg-remove/Caddyfile'
+  sudo: true
+kwargs:
+  path: /tmp/reemote-caddy-live/caddy-cfg-remove/Caddyfile
+  present: false
+  reload: true
+expect:
+  changed: true
+  facts:
+  - fact: caddy.CaddyConfig
+    arg:
+    - /tmp/reemote-caddy-live/caddy-cfg-remove/Caddyfile
+    equals: null
+  shell:
+  - cmd: test ! -e '/tmp/reemote-caddy-live/caddy-cfg-remove/Caddyfile'

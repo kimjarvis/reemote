@@ -1,0 +1,12 @@
+description: selinux.SEPorts accepts the protocol and se_type filters positionally.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEPorts/filter_type.yaml
+arg:
+- tcp
+- ssh_port_t
+expect:
+  contains:
+    tcp:
+      22: ssh_port_t

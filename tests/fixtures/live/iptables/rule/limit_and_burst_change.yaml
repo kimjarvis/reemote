@@ -1,0 +1,35 @@
+description: limit and burst matcher add rule
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/iptables/rule/limit_and_burst_render.yaml
+notes: Covers the rate-limit matcher (limit plus non-default limit_burst) on a custom filter chain; the offline seed uses burst 5, which nf_tables canonicalizes away as the default.
+sudo: true
+kwargs:
+  chain: RMT_RU_LIM
+  version: 4
+  jump: ACCEPT
+  protocol: tcp
+  destination_port: 18487
+  limit: 5/min
+  limit_burst: 10
+setup:
+- shell: iptables -t filter -F RMT_RU_LIM 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_LIM 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -N RMT_RU_LIM
+  sudo: true
+teardown:
+- shell: iptables -t filter -F RMT_RU_LIM 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: iptables -t filter -X RMT_RU_LIM 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  shell:
+  - cmd: iptables -t filter -S RMT_RU_LIM | grep -q 'limit'

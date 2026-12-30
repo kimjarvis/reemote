@@ -1,0 +1,51 @@
+description: FirewalldZones runtime scope (default arg) includes a test zone's services, ports, sources and rich
+  rules.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/FirewalldZones/runtime_blocks_rich_rules_forward_ports_and_xml_text.yaml
+arg:
+- false
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --add-service=http
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --add-port=8080/tcp
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --add-source=192.0.2.0/24
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --add-rich-rule='rule family="ipv4" source address="192.0.2.0/24" accept'
+  sudo: true
+expect:
+  contains:
+    rmtfwz1:
+      ports:
+      - 8080/tcp
+      services:
+      - http
+      sources:
+      - 192.0.2.0/24
+      rich_rules:
+      - rule family="ipv4" source address="192.0.2.0/24" accept
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-port=8080/tcp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

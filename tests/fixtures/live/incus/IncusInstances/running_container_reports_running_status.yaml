@@ -1,0 +1,31 @@
+description: running container reports running status.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/incus/IncusInstances/empty_array_returns_empty_mapping.yaml
+setup:
+- shell: incus launch images:alpine/3.21 rf-fact-run --profile default
+  timeout: 180
+  sudo: true
+expect:
+  contains:
+    rf-fact-run:
+      name: rf-fact-run
+      status: Running
+      type: container
+  shell:
+  - cmd: incus list rf-fact-run --format json
+    exit_status: 0
+    stdout_contains: '"Running"'
+teardown:
+- shell: incus delete -f rf-fact-run
+  check: false
+  timeout: 120
+  sudo: true
+- shell: python3 -c 'import json,subprocess; imgs=json.loads(subprocess.check_output(["incus","image","list","--format","json"])); [subprocess.run(["incus","image","delete",i["fingerprint"]],stdout=subprocess.DEVNULL)
+    for i in imgs if "alpine/3.21" in json.dumps(i.get("update_source",{}))]'
+  check: false
+  timeout: 120
+  sudo: true

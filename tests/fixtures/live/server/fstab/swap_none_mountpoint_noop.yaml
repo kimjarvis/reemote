@@ -1,0 +1,25 @@
+description: Live server.fstab coverage for a swap entry with the none mountpoint already present.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/fstab/already_present_none_key_noop.yaml
+setup:
+- shell: mkdir -p -- /tmp/reemote-fixture-live/server-fstab-swap-noop && printf '# fstab\n/dev/sda1 / ext4 defaults 0 1\n/swapfile none swap sw 0 0\n' > /tmp/reemote-fixture-live/server-fstab-swap-noop/fstab
+teardown:
+- shell: rm -rf -- /tmp/reemote-fixture-live/server-fstab-swap-noop; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  device: /swapfile
+  mountpoint: none
+  fs_type: swap
+  path: /tmp/reemote-fixture-live/server-fstab-swap-noop/fstab
+expect:
+  changed: false
+  reason: /swapfile entry already present in /tmp/reemote-fixture-live/server-fstab-swap-noop/fstab
+  shell:
+  - cmd: grep -q '^/swapfile none swap sw 0 0$' /tmp/reemote-fixture-live/server-fstab-swap-noop/fstab
+idempotence: true
+expect_no_commands: true
+notes: options/dump/passno are omitted so the noop keeps the parsed entry's columns; the JSON-normalized Fstab replay matches this branch exactly.

@@ -1,0 +1,26 @@
+# Live npm scenario: npm.NpmPackages (default_global_empty)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: NpmPackages with no directory or prefix reports the default global tree, which is empty on the verification hosts.
+tier: isolated
+families: [Ubuntu, RedHat]
+timeout: 120
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pf-default/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pf-default/wrap/npm' && chmod +x '${RUN_DIR}/pf-default/wrap/npm'
+  timeout: 30
+arg:
+- null
+- null
+- ${RUN_DIR}/pf-default/wrap/npm
+expect:
+  fact: []
+notes: The wrapper keeps npm's cache under ${RUN_DIR}; no directory, prefix or registry is given, so the fact reads
+  npm's default global tree, which both verification hosts keep empty (no /usr/local/lib/node_modules).
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pf-default'
+  timeout: 60

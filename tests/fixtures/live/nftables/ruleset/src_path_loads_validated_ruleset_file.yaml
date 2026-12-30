@@ -1,0 +1,26 @@
+description: src path loads validated ruleset file
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/nftables/ruleset/elevated_doas_src_wraps_nft_check_and_load.yaml
+sudo: true
+idempotence: false
+notes: nftables.ruleset is stateless (always sets changed=True and runs nft -f); loading is non-flushing and touches only its own dedicated test table, which teardown deletes.
+kwargs:
+  src: ${RUN_DIR}/rmt_rs_3.nft
+setup:
+- shell: sh -c 'printf %s YWRkIHRhYmxlIGluZXQgcm10X25mdF9yc18zCmFkZCBjaGFpbiBpbmV0IHJtdF9uZnRfcnNfMyBjMQphZGQgcnVsZSBpbmV0IHJtdF9uZnRfcnNfMyBjMSB0Y3AgZHBvcnQgNjUwNTEgYWNjZXB0IGNvbW1lbnQgInJtdC1ycy0zIgo= | base64 -d > ${RUN_DIR}/rmt_rs_3.nft'
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_rs_3
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: will atomically load the requested ruleset
+  shell:
+  - cmd: nft list table inet rmt_nft_rs_3
+    exit_status: 0
+    sudo: true
+    stdout_contains: rmt-rs-3

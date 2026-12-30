@@ -283,9 +283,6 @@ class NpmPackages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/npm/npm_packages.py``.
     """
 
     # The reemote shape of pyinfra's ``npm.NpmPackages`` fact, with a
@@ -442,9 +439,6 @@ class NpmOutdated:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/npm/npm_outdated.py``.
     """
 
     @classmethod
@@ -822,8 +816,6 @@ async def packages(
             ignore_scripts=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/npm/npm_packages.py``.
     """
 
     # pyinfra ``npm.packages`` parity, extended to the surface the Ansible

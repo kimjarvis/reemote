@@ -1,0 +1,21 @@
+description: PodmanContainerInspect under doas returns None for an absent container
+  reference.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanContainerInspect/empty_array.yaml
+arg:
+- rmtpod-inspect-absent
+- false
+- false
+- true
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: podman container exists rmtpod-inspect-absent
+    exit_status: 1
+notes: The escalated flag is passed positionally to PodmanContainerInspect.process
+  so the harvested candidate records the wrapped primary shell command.

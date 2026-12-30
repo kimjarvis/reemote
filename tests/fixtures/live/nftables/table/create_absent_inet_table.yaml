@@ -1,0 +1,22 @@
+description: create absent inet table (sudo)
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/table/absent_table_created_default_inet.yaml
+sudo: true
+kwargs:
+  table_name: rmt_nft_t_new
+setup: []
+teardown:
+- shell: nft delete table inet rmt_nft_t_new
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: table inet rmt_nft_t_new absent, will create
+  shell:
+  - cmd: nft list table inet rmt_nft_t_new
+    exit_status: 0
+    stdout_contains: rmt_nft_t_new
+    sudo: true

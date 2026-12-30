@@ -1,0 +1,25 @@
+# Live pnpm scenario: pnpm.update (update_up_to_date_noop)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.update yields no command when every dependency is already at its latest version.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/update/up_to_date_empty.yaml
+requires_egress: true
+timeout: 120
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/upd-noop/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"7.0.0"}}''
+    > ''${RUN_DIR}/upd-noop/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/upd-noop/store'' ''cacheDir: ${RUN_DIR}/upd-noop/cache'' > ''${RUN_DIR}/upd-noop/proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  directory: ${RUN_DIR}/upd-noop/proj
+expect:
+  changed: false
+  facts:
+  - fact: pnpm.PnpmOutdated
+    arg:
+      directory: ${RUN_DIR}/upd-noop/proj
+    equals: []
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/upd-noop'
+  timeout: 60

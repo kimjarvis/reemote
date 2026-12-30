@@ -1,0 +1,37 @@
+description: default_zone() switches the firewall default zone to a custom zone and restores public on teardown.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/default_zone/set_new_default_zone.yaml
+kwargs:
+  zone: rmtfwz1
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: true
+  reason: default zone will be set to rmtfwz1
+  shell:
+  - cmd: firewall-cmd --get-default-zone
+    exit_status: 0
+    sudo: true
+    stdout_contains: rmtfwz1
+teardown:
+- shell: firewall-cmd --set-default-zone=public
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

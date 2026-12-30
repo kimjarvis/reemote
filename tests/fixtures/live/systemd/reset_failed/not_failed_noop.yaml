@@ -1,0 +1,11 @@
+description: systemd.reset_failed is a no-op for an unknown unit whose state is inactive.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+kwargs:
+  unit: reemote-live-reset-absent.service
+expect:
+  changed: false
+expect_no_commands: true

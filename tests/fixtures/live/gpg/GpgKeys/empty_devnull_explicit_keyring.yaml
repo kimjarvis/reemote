@@ -1,0 +1,13 @@
+arg:
+- /dev/null
+expect:
+  fact: []
+  shell:
+  - cmd: test -z "$(gpg --batch --list-keys --with-colons --keyring /dev/null --no-default-keyring
+      2>/dev/null | grep '^pub:')"
+description: Live isolated gpg.GpgKeys scenario reading an explicit empty keyring
+  path (/dev/null), exercising the explicit-keyring command branch.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/gpg/GpgKeys/keys_keyring.yaml

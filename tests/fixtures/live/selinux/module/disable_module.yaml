@@ -1,0 +1,34 @@
+description: selinux.module disables an installed enabled policy module.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/module/disables_enabled.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/module' && printf '%s\n' 'module reemote_selinux_test 1.0;' 'require {' '  type tmp_t;' '}' 'type reemote_selinux_test_t;' > '${RUN_DIR}/module/reemote_selinux_test.te' && checkmodule -M -m -o '${RUN_DIR}/module/reemote_selinux_test.mod' '${RUN_DIR}/module/reemote_selinux_test.te' && semodule_package -o '${RUN_DIR}/module/reemote_selinux_test.pp' -m '${RUN_DIR}/module/reemote_selinux_test.mod'
+- shell: semodule -X 400 -r reemote_selinux_test
+  sudo: true
+  check: false
+- op: selinux.module
+  kwargs:
+    module_name: reemote_selinux_test
+    state: present
+    source: ${RUN_DIR}/module/reemote_selinux_test.pp
+    priority: 400
+  sudo: true
+kwargs:
+  module_name: reemote_selinux_test
+  state: disabled
+expect:
+  changed: true
+  reason: module 'reemote_selinux_test' will be disabled
+  facts:
+  - fact: selinux.Modules
+    contains:
+    - name: reemote_selinux_test
+      enabled: false
+teardown:
+- shell: semodule -X 400 -r reemote_selinux_test
+  sudo: true
+  check: false
+- shell: rm -rf '${RUN_DIR}/module'

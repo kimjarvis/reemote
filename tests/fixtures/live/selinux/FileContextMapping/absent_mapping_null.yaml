@@ -1,0 +1,9 @@
+description: selinux.FileContextMapping returns null for a target with no persistent mapping.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/FileContextMapping/not_found.yaml
+arg: /reemote-selinux-nonexistent-path
+expect:
+  fact: null
+  allow_none: true

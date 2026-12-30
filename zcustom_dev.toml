@@ -1,0 +1,106 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+# Developer documentation for the apk, apt and buildx modules:
+#
+#     zensical build -f zcustom_dev.toml --strict
+#     zensical serve -f zcustom_dev.toml -a localhost:8001
+#
+# This build exposes the implementation for maintainers: underscore-prefixed
+# helpers, internal plumbing (``parse``/``process``/``command``/``shell``/
+# ``transfer``), every exported command descriptor, ``Implementation details``
+# docstring notes, and the annotated source of each rendered symbol. The
+# public-only build is the separate ``zcustom.toml``.
+
+[project]
+site_name = "reemote apk, apt and buildx developer documentation"
+site_url = "https://reemote.org/"
+site_description = "Developer documentation for the apk, apt and buildx modules: internals, private helpers, command descriptors and annotated source."
+docs_dir = "zcustom_dev_docs"
+# Keep outside site/ so a full main-site build (site_dir = "site") cleaning its
+# output root does not wipe this standalone site.
+site_dir = "site_zcustom_dev"
+dev_addr = "localhost:8001"
+watch = [
+  "src/reemote/modules/apk/apk.py",
+  "src/reemote/modules/apt/apt.py",
+  "src/reemote/modules/buildx/buildx.py",
+  "scripts/hide_data_fields.py",
+]
+
+nav = [
+  { "Overview" = "index.md" },
+  { "apk" = [
+    { "apk facts" = "apk/facts.md" },
+    { "apk operations" = "apk/operations.md" },
+    { "apk internals" = "apk/internals.md" },
+  ]},
+  { "apt" = [
+    { "apt facts" = "apt/facts.md" },
+    { "apt operations" = "apt/operations.md" },
+    { "apt internals" = "apt/internals.md" },
+  ]},
+  { "buildx" = [
+    { "buildx facts" = "buildx/facts.md" },
+    { "buildx operations" = "buildx/operations.md" },
+    { "buildx internals" = "buildx/internals.md" },
+  ]},
+]
+
+[project.theme]
+name = "material"
+features = [
+  "navigation.top",
+  "content.code.copy",
+  "content.code.annotate",
+  "search.highlight",
+]
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight = {}
+pymdownx.superfences = {}
+
+[project.plugins.search]
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["src"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+show_root_heading = false
+show_root_toc_entry = false
+heading_level = 2
+  # Developer documentation shows every implementation written in source, so
+  # docstring implementation notes and code are also visible in "Source code".
+  # ``scripts/hide_implementation_details.py`` is deliberately NOT registered
+  # here, so the ``Note: Implementation details`` admonitions render inline.
+show_source = true
+  # Internal methods such as ``process`` often carry no docstring; still list
+  # them so the full implementation surface is navigable.
+show_if_no_docstring = true
+  # Keep class source visible: the template only renders a class's source
+  # through its ``__init__`` when merge_init_into_class is true, and the apt
+  # fact classes and descriptors define no explicit ``__init__``.
+merge_init_into_class = false
+separate_signature = true
+show_signature_annotations = true
+signature_crossrefs = false
+show_bases = true
+show_symbol_type_heading = true
+  # TypedDict fields and command-descriptor fields are documented once in the
+  # class docstring's Attributes table or signature; drop their duplicate
+  # member entries as the public site does.
+extensions = [
+  "scripts/hide_data_fields.py",
+]
+  # Keep private helpers and day-to-day implementation plumbing visible, while
+  # excluding Python's dunder protocol members.
+filters = [
+  "!^__",
+]

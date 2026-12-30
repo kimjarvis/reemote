@@ -58,8 +58,13 @@ raw text is transformed on the controller, uploaded unprivileged to a
 destination-derived sha1 directory under `/tmp`, then installed by an elevated
 `sh -c` that also removes the spool. This avoids in-place `sed`/`echo` edits and
 keeps both deployment phases deterministic. Unmanaged lines are preserved;
-managed duplicate keys are collapsed to the requested value. `restart=True` on
-`lxc.config` deliberately restarts a running container even when the text is
+managed duplicate keys are collapsed to the requested value. When
+`lxc.container` creates a missing container with `config`, `lxc-create` runs
+first and an elevated `sh -c` `awk` merge then writes the requested keys into
+the template-generated config file on the host, so template settings such as
+`lxc.rootfs.path` and `lxc.include` are preserved (an existing container's
+config is transformed on the controller and installed directly). `restart=True`
+on `lxc.config` deliberately restarts a running container even when the text is
 unchanged, because restart is an action rather than a desired-state comparison.
 
 `lxc.attach` and snapshot creation are stateless and always yield. Snapshot
@@ -72,28 +77,5 @@ The proposal's `name` argument is `container_name` because reemote reserves
 requests remain hashable. The unsupported `lxc-ls --line-break` spelling is
 replaced with the verified `-1` flag. `as_user` is a numeric UID inside the
 container, not the host-side reemote privilege meta-parameter.
-
-## Examples
-
-The scripts under [`examples/modules/lxc/`](../examples/modules/lxc.md) gather
-every fact and exercise every operation through the public API. They read the
-inventory file named by `--inventory` (for example `inventory.json`), validate
-it up front, and assume the supporting software is present; operation scripts
-print a dry-run plan before applying and take `--check` to stop after the plan.
-Classic LXC is not installed out of the box, so run the standalone
-`provision_lxc.py --inventory inventory.json --present True` first: it installs
-the liblxc tools, brings up `lxc-net` and the `lxcbr0` bridge the default
-container config names, and creates and starts the shared `web-01` fixture the
-scripts operate on, on the `"Ubuntu"` and `"RedHat"` families
-(`SUPPORTED_FAMILIES`); `--present False` reverses all of it. Hosts in the
-`"Alpine"` family are skipped by each script's `is_lxc_host` guard, because that
-demo kernel ships no `bridge` module for a container to start into. The helper
-also asks the booted kernel before it installs anything — a read-only
-`modprobe iptable_nat && modprobe xt_MASQUERADE`, the modules `lxc-net` programs
-the bridge through — so an Enterprise Linux host whose kernel cannot carry
-`lxcbr0` (the EL10 altarch `_v2` build ships no `xt_*` module) is set aside by
-`blocked_hosts`/`drop_blocked` and reported as skipped instead of failing every
-step that follows the install. The examples only import utility functions and
-constants from the helper and undo their own host changes in a cleanup pass.
 
 --->

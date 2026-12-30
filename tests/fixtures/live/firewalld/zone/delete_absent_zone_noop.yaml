@@ -1,0 +1,25 @@
+description: zone(present=False) on an absent zone is a no-op with reason.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/zone/delete_absent_zone_noop.yaml
+expect_no_commands: true
+kwargs:
+  zone: rmtfwz1
+  present: false
+expect:
+  changed: false
+  reason: zone rmtfwz1 does not exist (permanent)
+  shell:
+  - cmd: firewall-cmd --permanent --info-zone=rmtfwz1
+    exit_status: 112
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

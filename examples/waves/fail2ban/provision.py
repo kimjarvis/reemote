@@ -3,10 +3,8 @@
 
 """Provision or deprovision fail2ban through the ``fail2ban.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/fail2ban/provision_fail2ban.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
+It accepts ``--inventory`` and ``--present`` and prints user-facing status
+messages, resolving the wave's ``present`` role variable and delegating the
 per-host work to :func:`reemote.provision.fail2ban.provision` through
 :func:`reemote.run_waves`::
 

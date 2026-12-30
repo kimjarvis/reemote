@@ -3,8 +3,7 @@
 
 """Provision or deprovision flatpak and the flathub remote on supported hosts.
 
-This is the wave form of ``examples/modules/flatpak/provision_flatpak.py``. The
-wave reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`FlatpakProvisionVars` role variables and yields the family's package
 request followed by the elevated ``flatpak remote-add`` shell action (or, when
 deprovisioning, the elevated ``flatpak remote-delete`` action followed by the
@@ -17,9 +16,9 @@ install carries ``allowerasing=True``, because the Enterprise Linux closure
 pulls both ``pulseaudio-daemon`` and ``pipewire-pulseaudio``, which declare
 each other conflicting, so dnf aborts unless it may replace one with the other.
 
-Target families are ``Ubuntu`` and ``RedHat``. The flatpak examples guard
-themselves to those two families and the Alpine hosts need no flatpak; a host
-outside them returns before its first yield and is never contacted.
+Target families are ``Ubuntu`` and ``RedHat``. The Alpine hosts need no
+flatpak; a host outside the two families returns before its first yield and is
+never contacted.
 """
 
 from collections.abc import Generator

@@ -3,8 +3,7 @@
 
 """Provision or deprovision GnuPG on supported Linux families.
 
-This is the wave form of ``examples/modules/gpg/provision_gpg.py``. The wave
-reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`GpgProvisionVars` role variables and yields the family's package
 request, so ``run_waves`` applies that request before pulling the next item.
 

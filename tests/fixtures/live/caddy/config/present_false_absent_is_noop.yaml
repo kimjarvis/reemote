@@ -1,0 +1,24 @@
+# Live caddy scenario: caddy.config (present_false_absent_is_noop)
+# Safety tier: system-wide.
+description: caddy.config present=False is a no-op when the target is already absent.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-cfg-remove-absent'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/config/remove_absent_noop_skips_file_fact.yaml
+sudo: true
+kwargs:
+  path: /tmp/reemote-caddy-live/caddy-cfg-remove-absent/Caddyfile
+  present: false
+expect:
+  changed: false
+  reason: /tmp/reemote-caddy-live/caddy-cfg-remove-absent/Caddyfile already absent
+expect_no_commands: true

@@ -1,0 +1,20 @@
+description: empty project string omits flag pool.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/incus/IncusStoragePools/empty_project_omits_project_flag.yaml
+arg:
+- ''
+expect:
+  contains:
+    default:
+      name: default
+      driver: dir
+  shell:
+  - cmd: incus storage list --format json
+    exit_status: 0
+    stdout_contains: '"default"'

@@ -1,0 +1,17 @@
+# BuildxAvailable under doas reads a non-empty Buildx version.
+description: BuildxAvailable under doas reads a non-empty Buildx version.
+tier: isolated
+families:
+- Alpine
+doas: true
+timeout: 30
+seeded_from: tests/fixtures/modules/buildx/BuildxAvailable/elevated_doas_version_true.yaml
+arg:
+- false
+- false
+- true
+expect:
+  fact: true
+  shell:
+  - cmd: docker buildx version
+    exit_status: 0

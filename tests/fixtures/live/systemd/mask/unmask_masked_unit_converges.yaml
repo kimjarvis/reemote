@@ -1,0 +1,29 @@
+description: systemd.mask with masked=False unmasks a masked throwaway unit and converges.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl unmask reemote-live-unmask.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-unmask.service
+  sudo: true
+  check: false
+- shell: systemctl mask reemote-live-unmask.service
+  sudo: true
+kwargs:
+  unit: reemote-live-unmask.service
+  masked: false
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e /etc/systemd/system/reemote-live-unmask.service
+teardown:
+- shell: systemctl unmask reemote-live-unmask.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-unmask.service
+  sudo: true
+  check: false

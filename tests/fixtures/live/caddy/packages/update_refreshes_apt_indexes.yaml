@@ -1,0 +1,21 @@
+# Live caddy scenario: caddy.packages (update_refreshes_apt_indexes)
+# Safety tier: system-wide.
+description: caddy.packages update=True refreshes apt indexes while leaving an installed package untouched.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: true
+timeout: 300
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/packages/apt_update_on_installed_still_refreshes_indexes.yaml
+sudo: true
+kwargs:
+  present: true
+  update: true
+expect:
+  changed: true
+  shell:
+  - cmd: caddy version >/dev/null 2>&1
+idempotence: false
+notes: update=True always refreshes apt package indexes and reports changed=True; caddy itself stays installed so package
+  presence converges.

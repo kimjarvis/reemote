@@ -1,0 +1,41 @@
+description: zfs.snapshot sets differing user properties on an existing snapshot.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/snapshot/existing_set_properties.yaml
+args:
+- tank/rmt_snap_props_parent@snap_props
+kwargs:
+  present: true
+  properties:
+    com.example:tag: live
+setup:
+- shell: zfs destroy -r tank/rmt_snap_props_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_props_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create tank/rmt_snap_props_parent
+  sudo: true
+- shell: zfs snapshot tank/rmt_snap_props_parent@snap_props
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_snap_props_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_props_parent 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_snap_props_parent@snap_props properties differ, will update
+  facts:
+  - fact: zfs.ZfsSnapshots
+    contains:
+      tank/rmt_snap_props_parent@snap_props:
+        type: snapshot
+        com.example:tag: live
+notes: Snapshot user properties are writable via zfs set; pass 2 converges.

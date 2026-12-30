@@ -1,0 +1,41 @@
+description: zfs.dataset creates missing parent datasets when recursive=true and no properties are given.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/dataset/create_recursive.yaml
+args:
+- tank/rmt_ds_plain/child
+kwargs:
+  present: true
+  recursive: true
+setup:
+- shell: zfs destroy -r tank/rmt_ds_plain 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_plain/child /tank/rmt_ds_plain 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: zfs destroy -r tank/rmt_ds_plain 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_plain/child /tank/rmt_ds_plain 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_ds_plain/child is absent, will create
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_ds_plain:
+        type: filesystem
+      tank/rmt_ds_plain/child:
+        type: filesystem
+  shell:
+  - cmd: zfs list -H -o name tank/rmt_ds_plain/child
+    sudo: true
+    stdout_contains: tank/rmt_ds_plain/child
+notes: Covers recursive dataset creation without properties; teardown destroys and rmdirs both mountpoints.

@@ -1,0 +1,39 @@
+# Live uv scenario: uv.pythons (install_latest_python_3_13)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+families:
+- Ubuntu
+timeout: 300
+seeded_from: tests/fixtures/modules/uv/pythons/latest_installs_newest_numeric_patch_ignoring_pypy_and_extra_args.yaml
+description: uv.pythons(latest=True) resolves the newest downloadable CPython 3.13
+  from AvailablePythons and installs it with --no-bin; teardown removes the managed
+  interpreter.
+requires_egress: true
+kwargs:
+  versions:
+  - '3.13'
+  latest: true
+  extra_args: --no-bin
+setup:
+- op: uv.pythons
+  kwargs:
+    versions:
+    - '3.13'
+    present: false
+  timeout: 180
+expect:
+  changed: true
+  facts:
+  - fact: uv.Pythons
+    contains:
+    - managed: true
+      implementation: cpython
+  shell:
+  - cmd: test -n "$(uv python find 3.13 2>/dev/null)"
+teardown:
+- op: uv.pythons
+  kwargs:
+    versions:
+    - '3.13'
+    present: false
+  timeout: 180

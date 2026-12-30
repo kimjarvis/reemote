@@ -1,0 +1,19 @@
+description: selinux.file_context relabels a file's type with chcon unprivileged.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/file_context/change.yaml
+setup:
+- shell: touch '${RUN_DIR}/ctx-file'
+kwargs:
+  path: ${RUN_DIR}/ctx-file
+  se_type: httpd_sys_content_t
+expect:
+  changed: true
+  facts:
+  - fact: selinux.FileContext
+    arg: ${RUN_DIR}/ctx-file
+    contains:
+      type: httpd_sys_content_t
+teardown:
+- shell: rm -f '${RUN_DIR}/ctx-file'

@@ -1,0 +1,30 @@
+description: zfs.volume destroys an existing volume when present=false.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/volume/delete.yaml
+args:
+- tank/rmt_vol_delete
+- 8M
+kwargs:
+  present: false
+setup:
+- shell: zfs destroy -r tank/rmt_vol_delete 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create -V 8M tank/rmt_vol_delete
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_vol_delete 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_vol_delete is present, will destroy
+  shell:
+  - cmd: zfs list -H tank/rmt_vol_delete
+    sudo: true
+    exit_status: 1
+notes: Oracle confirms the volume is gone after pass 1.

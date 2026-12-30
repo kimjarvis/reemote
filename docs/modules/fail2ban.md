@@ -50,29 +50,17 @@ Jail names and addresses are shell-quoted as single arguments. Bans are runtime
 state and can expire or be lost on service restart; persistent firewall policy
 belongs in configuration managed by `files`.
 
-## Examples
-
-The scripts under [`examples/modules/fail2ban/`](../examples/modules/fail2ban.md)
-cover all three facts and three operations. They parse and validate the
-inventory file named by `--inventory` (e.g. `inventory.json`), connect for real,
-and assume fail2ban is already provisioned: run the standalone
-`provision_fail2ban.py --inventory inventory.json --present True` first. That
-helper installs fail2ban with the family's package manager (the `fail2ban` deb
-through `apt.packages` on Ubuntu, the `fail2ban` and `fail2ban-firewalld` RPMs
-through `dnf.packages` after enabling `epel-release` on RedHat, and the
-`fail2ban` apk through `apk.packages` on Alpine), writes a `jail.d` fragment
-enabling the `sshd` jail with `files.install`, and starts and enables the
-service through `systemd.service` on Ubuntu and RedHat or `openrc.service` on
-Alpine -- exactly the package, `files` and service operations this module leaves
-to the user. Every request elevates with the family's own tool (`sudo` on
-Ubuntu and RedHat, passwordless `doas` on Alpine). `--present False` removes
-the service state, the jail fragment and the fail2ban packages (including the
-Enterprise Linux subpackages; the shared `epel-release` repository package
-stays). The examples only import utility functions (`inventory_parser`,
-`privilege_kwargs`) from the helper; they never call its provisioning action,
-and each operation example undoes its own runtime changes (the reload example
-is stateless and needs no undo). All three families (`Ubuntu`, `RedHat` and
-`Alpine`) are driven; `--check` stops after the dry plan. The offline pytest
-suite never connects to those hosts.
+The fail2ban facts and all three operations are covered by live fixtures under
+`tests/fixtures/live/fail2ban/`, which exercise them on real hosts (elevated
+with `sudo` on Ubuntu and RedHat and `doas` on Alpine). Provisioning fail2ban
+on Ubuntu, RedHat and Alpine hosts is available as the
+`reemote.provision.fail2ban` wave, with the standalone
+`examples/waves/fail2ban/provision.py` CLI as its drop-in driver:
+`--present True` installs the family's fail2ban packages (enabling EPEL first
+on RedHat), writes the `sshd` jail fragment, starts and enables the service
+and reloads hosts whose fragment changed; `--present False` stops and disables
+the service, removes the jail fragment and removes the fail2ban packages (the
+shared `epel-release` repository package stays). Hosts outside those three
+families are skipped and never contacted.
 
 -->

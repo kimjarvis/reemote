@@ -218,9 +218,6 @@ class Arch:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_arch.py``.
     """
 
     # Mirrors the baseline's ``server.Arch``: the first line of ``uname -m`` output
@@ -445,9 +442,6 @@ class AuthorizedKeys:
     ```python
     HostConnectionError, PrivilegeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_authorized_keys.py``.
     """
 
     # Mirrors the baseline's ``server.AuthorizedKeys``: the full key strings are
@@ -617,10 +611,6 @@ class AuthorizedKeysFile:
     ```python
     HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/server/server_user_authorized_keys.py``.
     """
 
     # The path-generic raw-content fact of this namespace (the
@@ -771,9 +761,6 @@ class Date:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_date.py``.
     """
 
     # Mirrors the baseline's ``server.Date``: ``date +'%Y-%m-%dT%H:%M:%S%z'`` prints
@@ -850,9 +837,6 @@ class Env:
     ```python
     HostConnectionError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_env.py``.
     """
 
     # Original reemote fact replacing the migrated ``server.Path``: it
@@ -926,9 +910,6 @@ class EtcHosts:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_etc_hosts.py``.
     """
 
     # Mirrors the baseline's ``server.EtcHosts``: the hosts file at ``path``
@@ -1019,9 +1000,6 @@ class FipsEnabled:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_fips_enabled.py``.
     """
 
     # Ansible's ``ansible_facts.fips`` parity: the kernel exposes its FIPS
@@ -1086,9 +1064,6 @@ class Fqdn:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_fqdn.py``.
     """
 
     # Ansible's ``ansible_fqdn`` counterpart: the name the host's own
@@ -1179,9 +1154,6 @@ class Fstab:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_fstab.py``.
     """
 
     # Original reemote fact giving Ansible's ``mount`` module its persistent
@@ -1311,9 +1283,6 @@ class GroupDetails:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_group_details.py``.
     """
 
     # An original reemote fact giving Ansible's ``group`` module its
@@ -1409,9 +1378,6 @@ class Groups:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_groups.py``.
     """
 
     # Mirrors the baseline's ``server.Groups``: ``cat /etc/group`` is parsed by
@@ -1483,9 +1449,6 @@ class HasGui:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_has_gui.py``.
     """
 
     # Mirrors the baseline's ``server.HasGui``: ``ls /usr/bin/*session || true``
@@ -1547,9 +1510,6 @@ class Home:
     ```python
     HostConnectionError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_home.py``.
     """
 
     # Mirrors the baseline's ``server.Home``: ``echo ~user`` lets the shell resolve
@@ -1622,9 +1582,6 @@ class Hostname:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_hostname.py``.
     """
 
     # Mirrors the baseline's ``server.Hostname``: the first line of ``uname -n``
@@ -1679,9 +1636,6 @@ class InitSystem:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_init_system.py``.
     """
 
     # Original reemote fact giving Ansible's ``ansible_facts.service_mgr``
@@ -1808,9 +1762,6 @@ class Kernel:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_kernel.py``.
     """
 
     # Mirrors the baseline's ``server.Kernel``: the first line of ``uname -s``
@@ -1868,9 +1819,6 @@ class KernelModules:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_kernel_modules.py``.
     """
 
     # Mirrors the baseline's ``server.KernelModules`` on Linux: ``/proc/modules``
@@ -1959,9 +1907,6 @@ class KernelVersion:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_kernel_version.py``.
     """
 
     # Mirrors the baseline's ``server.KernelVersion`` -- the renamed
@@ -2018,9 +1963,6 @@ class Last:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_last.py``.
     """
 
     # Mirrors the baseline's ``server.Last``: each record holds ``user``, ``tty``,
@@ -2164,9 +2106,6 @@ class LinuxDistribution:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_linux_distribution.py``.
     """
 
     # Mirrors the baseline's ``server.LinuxDistribution``: the shell cats every
@@ -2437,9 +2376,6 @@ class LinuxGui:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_linux_gui.py``.
     """
 
     # Mirrors the baseline's ``server.LinuxGui``: ``ls /usr/bin/*session || true``
@@ -2507,9 +2443,6 @@ class LinuxName:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_linux_name.py``.
     """
 
     # Mirrors the baseline's ``server.LinuxName``: a shortcut for the ``name`` key
@@ -2552,9 +2485,6 @@ class Locales:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_locales.py``.
     """
 
     # Mirrors the baseline's ``server.Locales``: every output line is a locale
@@ -2612,9 +2542,6 @@ class LsbRelease:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_lsb_release.py``.
     """
 
     # Mirrors the baseline's ``server.LsbRelease``: ``lsb_release -ca`` prints
@@ -2705,9 +2632,6 @@ class Mounts:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_mounts.py``.
     """
 
     # Mirrors the baseline's ``server.Mounts`` on Linux: ``/proc/self/mountinfo``
@@ -2848,9 +2772,6 @@ class Port:
     ```python
     CommandNotFoundError, HostConnectionError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_port.py``.
     """
 
     # Mirrors the baseline's ``server.Port`` on Linux: the tool prefers ``ss``
@@ -3031,9 +2952,6 @@ class HttpEndpoint:
     ```python
     CommandNotFoundError, HostConnectionError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_wait_url.py``.
     """
 
     # The host-local half of the Ansible ``uri`` + ``until`` readiness slice
@@ -3161,9 +3079,6 @@ class TcpEndpoint:
     ```python
     CommandNotFoundError, HostConnectionError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_wait_host.py``.
     """
 
     # The target-side half of the Ansible ``wait_for`` ``host``/``port`` parity
@@ -3304,9 +3219,6 @@ class Processes:
     ```python
     CommandNotFoundError, HostConnectionError, TypeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_processes.py``.
     """
 
     # Mirrors the baseline's ``server.Processes`` on Linux: the shell is chosen
@@ -3518,9 +3430,6 @@ class PythonVersion:
     ```python
     CommandNotFoundError, HostConnectionError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_python_version.py``.
     """
 
     # Closes the missing ``ansible_facts['python']['version']`` parity (the
@@ -3647,10 +3556,6 @@ class SshKeyPair:
     ```python
     HostConnectionError, PrivilegeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/server/server_ssh_keypair.py``.
     """
 
     # Closes the missing idempotence half of the Ansible ``user`` module's
@@ -3833,9 +3738,6 @@ class Timezone:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_timezone.py``.
     """
 
     # Mirrors the baseline's ``server.Timezone``: ``readlink -f /etc/localtime``
@@ -3896,9 +3798,6 @@ class Uptime:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_uptime.py``.
     """
 
     # Mirrors the baseline's ``server.Uptime`` on Linux: the integer part is
@@ -3957,9 +3856,6 @@ class User:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_user.py``.
     """
 
     # Mirrors the baseline's ``server.User``: ``echo $USER`` prints the login
@@ -4020,9 +3916,6 @@ class Users:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_users.py``.
     """
 
     # Mirrors the baseline's ``server.Users``: a shell loop joins each
@@ -4174,9 +4067,6 @@ class Which:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_which.py``.
     """
 
     # Mirrors the baseline's ``server.Which``: ``command -v <command> || true``
@@ -4476,8 +4366,6 @@ async def group(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_group.py``.
     """
 
     # Mirrors the baseline's ``server.group``, extended with Ansible's
@@ -5069,8 +4957,6 @@ async def user(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_op_user.py``.
     """
 
     # Mirrors the baseline's ``server.user``. Idempotent: the requested state is
@@ -5744,9 +5630,6 @@ async def user_authorized_keys(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/server/server_user_authorized_keys.py``.
     """
 
     # Mirrors the baseline's ``server.user_authorized_keys`` for ``user``,
@@ -6061,9 +5944,6 @@ async def ssh_keypair(
             sudo=True,
         )
         ```
-
-        Examples can be found in
-        ``examples/modules/server/server_ssh_keypair.py``.
     """
 
     # The Ansible ``user`` module's ``generate_ssh_key`` parity: the pair is
@@ -6241,8 +6121,6 @@ async def hostname(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_op_hostname.py``.
     """
 
     # Mirrors the baseline's ``server.hostname``. Idempotent: the requested name is
@@ -6475,8 +6353,6 @@ async def etc_hosts(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_etc_hosts.py``.
     """
 
     # Mirrors the baseline's ``server.etc_hosts`` for ``ip``, ``hostnames``,
@@ -6615,8 +6491,6 @@ async def kill(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_kill.py``.
     """
 
     # Mirrors the baseline's ``server.kill``. Stateless and non-idempotent, exactly
@@ -6624,13 +6498,12 @@ async def kill(
     # the plan always shows a change and a repeat request kills again.
     # Discovering the PID is the caller's job -- read the ``Processes`` fact
     # via ``gather_fact`` BEFORE the run and close over the frozen snapshot in
-    # a deploy factory (see ``examples/modules/server/server_kill.py``);
-    # branching the deploy generator itself on live process state would break
-    # the determinism guard. Killing another user's process needs root: flag
-    # the request ``sudo=True``. A PID that exited between the snapshot and the
-    # apply makes ``kill`` exit non-zero, which fails the run with
-    # ``CommandError`` (the baseline behaves the same). ``**kwargs`` absorbs
-    # any further global arguments (``op()`` already strips
+    # a deploy factory; branching the deploy generator itself on live process
+    # state would break the determinism guard. Killing another user's process
+    # needs root: flag the request ``sudo=True``. A PID that exited between the
+    # snapshot and the apply makes ``kill`` exit non-zero, which fails the run
+    # with ``CommandError`` (the baseline behaves the same). ``**kwargs``
+    # absorbs any further global arguments (``op()`` already strips
     # ``name``/``sudo``/``su``).
     ctx.changed = True
     ctx.reason = f"kill process {pid} with signal {signal}"
@@ -6849,8 +6722,6 @@ async def locale(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_op_locale.py``.
     """
 
     # Mirrors the baseline's ``server.locale`` for ``locale`` and ``present``.
@@ -7121,8 +6992,6 @@ async def security_limit(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_security_limit.py``.
     """
 
     # Mirrors the baseline's ``server.security_limit`` for ``domain``,
@@ -7260,8 +7129,6 @@ async def modprobe(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_modprobe.py``.
     """
 
     # Mirrors the baseline's ``server.modprobe``. Idempotent: the names are compared
@@ -7397,8 +7264,6 @@ async def mount(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_mount.py``.
     """
 
     # Mirrors the baseline's ``server.mount``. Idempotent: the ``Mounts`` fact is
@@ -7691,8 +7556,6 @@ async def fstab(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_fstab.py``.
     """
 
     # Original reemote operation giving Ansible's ``mount`` module its
@@ -7895,8 +7758,6 @@ async def timezone(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_op_timezone.py``.
     """
 
     # Mirrors the baseline's ``server.timezone``, systemd only. Idempotent: the
@@ -8176,8 +8037,6 @@ async def wait(
             timeout=300,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_op_wait.py``.
     """
 
     # Mirrors the baseline's ``server.wait`` for ``port``, the only option upstream
@@ -8304,8 +8163,6 @@ async def wait_service(
             interval=2.0,
         )
         ```
-
-        Examples can be found in ``examples/modules/server/wait_for_httpd.py``.
     """
 
     # Reads no facts and always yields: like the baseline's ``server.wait``, a wait
@@ -8406,8 +8263,6 @@ async def wait_url(
             absent="Please wait while",
         )
         ```
-
-        Examples can be found in ``examples/modules/server/server_wait_url.py``.
     """
 
 

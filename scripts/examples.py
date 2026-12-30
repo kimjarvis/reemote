@@ -15,7 +15,7 @@ module from its provisioning step (clearing its status when it starts)::
     uv run python scripts/examples.py --module all
     uv run python scripts/examples.py --module apt
     uv run python scripts/examples.py --module crowdsec
-    uv run python scripts/examples.py --module buildx --inventory my_inventory.json
+    uv run python scripts/examples.py --module ufw --inventory my_inventory.json
     uv run python scripts/examples.py --status all
     uv run python scripts/examples.py --status apt
     uv run python scripts/examples.py --reset all
@@ -56,8 +56,6 @@ EXCLUDED = {
     "actions": {"provision_actions.py"},
     "apk": {"provision_apk.py"},
     "apt": {"provision_apt.py"},
-    "buildx": {"provision_buildx.py"},
-    "caddy": {"provision_caddy.py"},
     "composition": {"provision_composition.py"},
     "crontab": {"provision_crontab.py"},
     "crowdsec": {
@@ -72,17 +70,13 @@ EXCLUDED = {
         "fail2ban_example_common.py",
     },
     "files": {"provision_files.py"},
-    "firewalld": {"provision_firewalld.py"},
-    "flatpak": {"provision_flatpak.py"},
     "fluent_bit": {"provision_fluent_bit.py"},
     "gem": {"provision_gem.py"},
     "git": {"provision_git.py"},
     "go": {"provision_go.py"},
     "gpg": {"provision_gpg.py"},
-    "hardware": {"provision_hardware.py"},
     "incus": {"provision_incus.py"},
     "iptables": {"provision_iptables.py"},
-    "logrotate": {"provision_logrotate.py"},
     "lxc": {"provision_lxc.py"},
     "lxd": {"provision_lxd.py"},
     "mysql": {"provision_mysql.py"},
@@ -98,9 +92,6 @@ EXCLUDED = {
         "pam_u2f_example_common.py",
     },
     "pip": {"provision_pip.py"},
-    "pnpm": {"provision_pnpm.py"},
-    "podman": {"provision_podman_runtime.py"},
-    "postgresql": {"provision_postgresql.py"},
     "privilege": {"provision_privilege.py"},
     "quadlet": {"provision_quadlet.py"},
     "ruff": {"provision_ruff.py"},
@@ -116,7 +107,6 @@ EXCLUDED = {
     "systemd_networkd": {"provision_systemd_networkd.py"},
     "tailscale": {"provision_tailscale.py"},
     "ufw": {"provision_ufw.py"},
-    "uv": {"provision_uv.py"},
     "waves": {"provision_waves.py"},
     "wireguard": {"provision_wireguard.py"},
     "zfs": {"provision_zfs.py"},
@@ -195,16 +185,6 @@ def apt_steps(inventory: str) -> tuple[Step, ...]:
     return _suite_steps("apt", inventory)
 
 
-def buildx_steps(inventory: str) -> tuple[Step, ...]:
-    """The buildx suite: provision, its module examples, deprovision."""
-    return _suite_steps("buildx", inventory)
-
-
-def caddy_steps(inventory: str) -> tuple[Step, ...]:
-    """The caddy suite: provision, its module examples, deprovision."""
-    return _suite_steps("caddy", inventory)
-
-
 def composition_steps(inventory: str) -> tuple[Step, ...]:
     """The composition suite: provision, examples, deprovision."""
     return _core_steps("composition", inventory)
@@ -245,16 +225,6 @@ def files_steps(inventory: str) -> tuple[Step, ...]:
     return _suite_steps("files", inventory)
 
 
-def firewalld_steps(inventory: str) -> tuple[Step, ...]:
-    """The firewalld suite: provision, examples, deprovision."""
-    return _suite_steps("firewalld", inventory)
-
-
-def flatpak_steps(inventory: str) -> tuple[Step, ...]:
-    """The flatpak suite: provision, examples, deprovision."""
-    return _suite_steps("flatpak", inventory)
-
-
 def fluent_bit_steps(inventory: str) -> tuple[Step, ...]:
     """The fluent_bit suite: provision, examples, deprovision."""
     return _suite_steps("fluent_bit", inventory)
@@ -280,11 +250,6 @@ def gpg_steps(inventory: str) -> tuple[Step, ...]:
     return _suite_steps("gpg", inventory)
 
 
-def hardware_steps(inventory: str) -> tuple[Step, ...]:
-    """The hardware suite: provision, examples, deprovision."""
-    return _suite_steps("hardware", inventory)
-
-
 def incus_steps(inventory: str) -> tuple[Step, ...]:
     """The incus suite: provision, examples, deprovision."""
     return _suite_steps("incus", inventory)
@@ -293,11 +258,6 @@ def incus_steps(inventory: str) -> tuple[Step, ...]:
 def iptables_steps(inventory: str) -> tuple[Step, ...]:
     """The iptables suite: provision, examples, deprovision."""
     return _suite_steps("iptables", inventory)
-
-
-def logrotate_steps(inventory: str) -> tuple[Step, ...]:
-    """The logrotate suite: provision, examples, deprovision."""
-    return _suite_steps("logrotate", inventory)
 
 
 def lxc_steps(inventory: str) -> tuple[Step, ...]:
@@ -343,21 +303,6 @@ def pam_u2f_steps(inventory: str) -> tuple[Step, ...]:
 def pip_steps(inventory: str) -> tuple[Step, ...]:
     """The pip suite: provision, examples, deprovision."""
     return _suite_steps("pip", inventory)
-
-
-def pnpm_steps(inventory: str) -> tuple[Step, ...]:
-    """The pnpm suite: provision, examples, deprovision."""
-    return _suite_steps("pnpm", inventory)
-
-
-def podman_steps(inventory: str) -> tuple[Step, ...]:
-    """The podman suite: provision, examples, deprovision."""
-    return _suite_steps("podman", inventory)
-
-
-def postgresql_steps(inventory: str) -> tuple[Step, ...]:
-    """The postgresql suite: provision, examples, deprovision."""
-    return _suite_steps("postgresql", inventory)
 
 
 def privilege_steps(inventory: str) -> tuple[Step, ...]:
@@ -435,11 +380,6 @@ def ufw_steps(inventory: str) -> tuple[Step, ...]:
     return _suite_steps("ufw", inventory)
 
 
-def uv_steps(inventory: str) -> tuple[Step, ...]:
-    """The uv suite: provision, examples, deprovision."""
-    return _suite_steps("uv", inventory)
-
-
 def waves_steps(inventory: str) -> tuple[Step, ...]:
     """The waves suite: provision, examples, deprovision."""
     return _core_steps("waves", inventory)
@@ -461,8 +401,6 @@ MODULES = {
     "actions": actions_steps,
     "apk": apk_steps,
     "apt": apt_steps,
-    "buildx": buildx_steps,
-    "caddy": caddy_steps,
     "composition": composition_steps,
     "crontab": crontab_steps,
     "crowdsec": crowdsec_steps,
@@ -471,17 +409,13 @@ MODULES = {
     "environment": environment_steps,
     "fail2ban": fail2ban_steps,
     "files": files_steps,
-    "firewalld": firewalld_steps,
-    "flatpak": flatpak_steps,
     "fluent_bit": fluent_bit_steps,
     "gem": gem_steps,
     "git": git_steps,
     "go": go_steps,
     "gpg": gpg_steps,
-    "hardware": hardware_steps,
     "incus": incus_steps,
     "iptables": iptables_steps,
-    "logrotate": logrotate_steps,
     "lxc": lxc_steps,
     "lxd": lxd_steps,
     "mysql": mysql_steps,
@@ -491,9 +425,6 @@ MODULES = {
     "openrc": openrc_steps,
     "pam_u2f": pam_u2f_steps,
     "pip": pip_steps,
-    "pnpm": pnpm_steps,
-    "podman": podman_steps,
-    "postgresql": postgresql_steps,
     "privilege": privilege_steps,
     "quadlet": quadlet_steps,
     "ruff": ruff_steps,
@@ -509,7 +440,6 @@ MODULES = {
     "systemd_networkd": systemd_networkd_steps,
     "tailscale": tailscale_steps,
     "ufw": ufw_steps,
-    "uv": uv_steps,
     "waves": waves_steps,
     "wireguard": wireguard_steps,
     "zfs": zfs_steps,

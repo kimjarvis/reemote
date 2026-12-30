@@ -101,8 +101,9 @@ kernel module" -- the daemon exits and ``systemctl start docker`` never returns
 the operator cannot act on, ``main`` probes every supported host for the module
 up front with one elevated ``modprobe xt_addrtype`` action and, when no host's
 kernel can supply it, prints a skip and exits 0 without deploying or undoing
-anything -- the same control-side capability gate the ``iptables_rule_icmp``
-example uses on EL10. A kernel that has the module (loadable
+anything -- a control-side capability gate, since whether a kernel module is
+present is a property of the running kernel rather than the distribution name.
+A kernel that has the module (loadable
 or built in, as Ubuntu and a normal EL kernel do) makes ``modprobe`` exit 0 and the
 demo runs unchanged.
 

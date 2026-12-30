@@ -1,0 +1,33 @@
+description: 'server.wait_url polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached state.'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/wait_url/status_contains_absent.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/http-b-404' && (nohup python3 -m http.server 38474 --bind 127.0.0.1 --directory '${RUN_DIR}/http-b-404' >/dev/null 2>&1 </dev/null & echo $! > '${RUN_DIR}/http-38474.pid') && sleep 1
+teardown:
+- shell: if test -f '${RUN_DIR}/http-38474.pid'; then kill "$(cat '${RUN_DIR}/http-38474.pid')" 2>/dev/null || true; fi; rm -rf '${RUN_DIR}/http-b-404' '${RUN_DIR}/http-38474.pid'
+  check: false
+kwargs:
+  url: http://127.0.0.1:38474/missing
+  status:
+  - 200
+  - 403
+  - 404
+  contains: '404'
+  timeout: 15
+  interval: 1
+expect:
+  changed: true
+  reason: wait for http://127.0.0.1:38474/missing to be ready
+  facts:
+  - fact: server.HttpEndpoint
+    arg:
+    - http://127.0.0.1:38474/missing
+    contains:
+      status: 404
+idempotence: false
+notes: 'server.wait_url polls via WaitForFactCommand and is stateless: every call reports changed=True, so idempotence=false is required and the postcheck asserts the reached state.'
+timeout: 30

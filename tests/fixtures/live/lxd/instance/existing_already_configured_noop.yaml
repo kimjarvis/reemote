@@ -1,0 +1,56 @@
+description: Live scenario for lxd.instance from staged seed instance/existing_already_configured_noop.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance/exists_already_configured.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-ins-existing
+  image: rl66-img-ins2
+  config:
+  - limits.cpu=2
+  project: default
+timeout: 300
+expect:
+  changed: false
+  facts:
+  - fact: lxd.LxdInstances
+    contains:
+    - name: rl66-ins-existing
+      status: Running
+      config:
+        limits.cpu: '2'
+  shell:
+  - cmd: 'lxc list --format json --project default | python3 -c ''import json,sys; d={i["name"]: i for i in json.load(sys.stdin)}; assert d["rl66-ins-existing"]["config"].get("limits.cpu") == "2"'''
+    exit_status: 0
+expect_no_commands: true
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ins2
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-ins-existing
+    image: rl66-img-ins2
+    project: default
+    config:
+    - limits.cpu=2
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-ins-existing
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ins2
+    present: false
+    project: default
+  timeout: 120

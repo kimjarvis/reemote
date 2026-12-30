@@ -1,0 +1,28 @@
+description: selinux.login changes the SELinux user of an existing login mapping.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/login/modifies_differing_seuser.yaml
+setup:
+- &id001
+  shell: semanage login -d nobody
+  sudo: true
+  check: false
+- shell: semanage login -a -s guest_u -r s0 nobody
+  sudo: true
+kwargs:
+  user: nobody
+  seuser: user_u
+  mls_range: s0
+expect:
+  changed: true
+  reason: login 'nobody' will map to 'user_u' with range 's0'
+  facts:
+  - fact: selinux.SELogin
+    contains:
+      nobody:
+        seuser: user_u
+        mls_range: s0
+teardown:
+- *id001

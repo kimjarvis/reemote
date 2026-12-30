@@ -1,0 +1,15 @@
+description: podman.network with present=False is a no-op when the network is absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/network/remove_absent_noop.yaml
+kwargs:
+  network: rmtpod-net-absent
+  present: false
+expect:
+  changed: false
+  reason: network rmtpod-net-absent already absent
+expect_no_commands: true

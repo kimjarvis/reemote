@@ -1,0 +1,16 @@
+description: snap.SnapPackage returns None for hello-world, which the store publishes but is not installed on the host.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/snap/SnapPackage/store_only_snap.yaml
+requires_egress: true
+arg: hello-world
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: snap info hello-world 2>/dev/null | grep -q '^name:.*hello-world'
+    exit_status: 0
+notes: 'Substitutes hello-world for the offline seed''s vlc: snap info prints store metadata with no installed row, so the
+  fact reads as None.'

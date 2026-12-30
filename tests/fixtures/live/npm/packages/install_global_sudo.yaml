@@ -1,0 +1,42 @@
+# Live npm scenario: npm.packages (install_global_sudo)
+# Safety tier: isolated. sudo writes only into the ${RUN_DIR} relocated prefix; teardown removes it with sudo.
+description: packages elevated with sudo installs two pinned global packages into a relocated prefix and converges.
+tier: isolated
+families: [Ubuntu, RedHat]
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-sudo-install/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache-$(id -u)"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-sudo-install/wrap/npm' && chmod +x '${RUN_DIR}/pk-sudo-install/wrap/npm'
+  timeout: 30
+kwargs:
+  packages:
+  - left-pad=1.3.0
+  - is-number=7.0.0
+  prefix: ${RUN_DIR}/pk-sudo-install/store
+  executable: ${RUN_DIR}/pk-sudo-install/wrap/npm
+expect:
+  changed: true
+  reason: 2 package(s) to install
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-sudo-install/store
+      executable: ${RUN_DIR}/pk-sudo-install/wrap/npm
+    equals:
+    - name: is-number
+      version: '7.0.0'
+    - name: left-pad
+      version: '1.3.0'
+notes: Exercises the elevated sudo=True request form on real hosts while keeping all state under ${RUN_DIR}; the wrapper
+  gives root and the login user separate cache directories so the unprivileged fact read cannot trip over root-owned
+  cache files.
+teardown:
+- shell: sudo rm -rf -- '${RUN_DIR}/pk-sudo-install'
+  timeout: 60

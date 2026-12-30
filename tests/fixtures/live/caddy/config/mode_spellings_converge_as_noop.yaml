@@ -1,0 +1,32 @@
+# Live caddy scenario: caddy.config (mode_spellings_converge_as_noop)
+# Safety tier: system-wide.
+description: caddy.config treats 0o644 spelling as equal to existing 0644 metadata.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+teardown:
+- shell: rm -rf -- '/tmp/reemote-caddy-live/caddy-cfg-converge'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-caddy-live 2>/dev/null || true
+  sudo: true
+  check: false
+seeded_from: tests/fixtures/modules/caddy/config/mode_0o644_prefix_converge.yaml
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /tmp/reemote-caddy-live/caddy-cfg-converge && echo '"'"'OjE4MDgyIHsKCXJlc3BvbmQgIm9rLWIiCn0K'"'"'
+    | base64 -d > /tmp/reemote-caddy-live/caddy-cfg-converge/Caddyfile && chmod 0644 /tmp/reemote-caddy-live/caddy-cfg-converge/Caddyfile
+    && chown root:caddy /tmp/reemote-caddy-live/caddy-cfg-converge/Caddyfile'
+  sudo: true
+kwargs:
+  path: /tmp/reemote-caddy-live/caddy-cfg-converge/Caddyfile
+  content: ":18082 {\n\trespond \"ok-b\"\n}\n"
+  mode: 0o644
+  user: root
+  group: caddy
+expect:
+  changed: false
+  reason: /tmp/reemote-caddy-live/caddy-cfg-converge/Caddyfile already matches the requested content and metadata
+expect_no_commands: true

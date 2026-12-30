@@ -1,0 +1,57 @@
+description: existing profile config drift and device name update with project.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_profile/existing_profile_combined_config_added_and_updated_devices.yaml
+kwargs:
+  profile_name: rf-prof-drift
+  config:
+  - - limits.cpu
+    - '1'
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - network
+        - incusbr0
+      - - name
+        - eth1
+  project: default
+setup:
+- shell: incus profile create rf-prof-drift
+  timeout: 180
+  sudo: true
+- shell: incus profile set rf-prof-drift limits.cpu 2
+  timeout: 180
+  sudo: true
+- shell: incus profile device add rf-prof-drift eth0 nic network=incusbr0
+  timeout: 180
+  sudo: true
+expect:
+  changed: true
+  reason: 'incus profile rf-prof-drift will be updated (config keys will be set: limits.cpu; devices will be updated: eth0)'
+  facts:
+  - fact: incus.IncusProfiles
+    arg:
+      project: default
+      sudo: true
+    contains:
+      rf-prof-drift:
+        config:
+          limits.cpu: '1'
+        devices:
+          eth0:
+            network: incusbr0
+            name: eth1
+  shell:
+  - cmd: incus profile show rf-prof-drift --project default
+    exit_status: 0
+    stdout_contains: 'name: eth1'
+teardown:
+- shell: incus profile delete rf-prof-drift --project default
+  check: false
+  timeout: 120
+  sudo: true

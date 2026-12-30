@@ -1,0 +1,27 @@
+description: Stages a fictional optional drop-in under /etc/netplan with default mode 0600 and netplan generate.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/config/absent_file_installs_and_validates_by_default.yaml
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'rm -f /etc/netplan/99-reemote-lv-cfg1.yaml'
+  sudo: true
+  check: true
+kwargs:
+  path: /etc/netplan/99-reemote-lv-cfg1.yaml
+  content: "network:\n  version: 2\n  ethernets:\n    reemote-lv1:\n      dhcp4: true\n      optional: true\n"
+expect:
+  changed: true
+  reason: netplan config /etc/netplan/99-reemote-lv-cfg1.yaml is absent, will install, will validate with netplan generate
+  shell:
+  - cmd: stat -c %a /etc/netplan/99-reemote-lv-cfg1.yaml | grep -qx 600
+    sudo: true
+  - cmd: grep -q reemote-lv1 /etc/netplan/99-reemote-lv-cfg1.yaml
+    sudo: true
+teardown:
+- shell: sh -c 'rm -f /etc/netplan/99-reemote-lv-cfg1.yaml && netplan generate'
+  sudo: true
+  check: false

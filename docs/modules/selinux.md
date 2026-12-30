@@ -3,9 +3,11 @@
 The `selinux` module reads SELinux policy state — booleans, file contexts and
 their persistent mappings, port labels, runtime and config mode, loaded policy
 and modules — and reconciles booleans, contexts, ports, mode, modules and boot
-parameters through `getsebool`/`semanage`/`setenforce`/`grubby`. It does not install
-the tooling or reboot the host; compose package-manager operations for
-`policycoreutils` and an explicit reboot when a boot change must take effect.
+parameters through `getsebool`/`semanage`/`setenforce`/`grubby`. The module is
+supported on the `"RedHat"` host OS family only; Ubuntu and Alpine hosts are
+outside the supported set. It does not install the tooling or reboot the host;
+compose package-manager operations for `policycoreutils` and an explicit reboot
+when a boot change must take effect.
 
 ::: reemote.modules.selinux.selinux
     options:
@@ -199,7 +201,7 @@ reboot. `selinux.config` (original) ensures the boot-time settings in
 `SELINUXTYPE` (any installed policy's name), each optional — `None` leaves
 that key untouched, both `None` raises `ValueError`. A member of the
 spool-and-install write family, it supersedes the `files.edit` +
-`files.move` recipe the example used to demonstrate: the file's text is
+`files.move` recipe: the file's text is
 read with `SelinuxConfigFile`, every existing assignment of each requested
 key is dropped (commented ones included — replacement semantics, so no
 contradictory commented line survives) and `KEY=value` is appended
@@ -235,45 +237,5 @@ next boot, idempotent on the marker's existence — the heavy remedy for a
 disabled-to-enabled transition or severely corrupted contexts, with a
 clear warning: the relabel can take many minutes and needs a reboot this
 operation does not trigger.
-
-## Example
-
-The read-only fact-gathering scripts under
-[`examples/modules/selinux/`](../examples/modules/selinux.md) read the
-inventory file named by `--inventory` (validated up front with
-`validate_inventory`) and gather one fact each over `gather_fact` on its
-RedHat hosts — the `is_redhat` guard filters the host list before the
-fan-out, and skipped hosts are named and never connected:
-`selinux_se_boolean.py`, `selinux_booleans.py`,
-`selinux_file_context.py`, `selinux_file_context_mapping.py`,
-`selinux_se_ports.py` (full table plus a protocol/type-filtered gather),
-`selinux_se_port.py`, `selinux_mode.py`, `selinux_kernel_enabled.py`,
-`selinux_config_file.py`, `selinux_se_login.py`, `selinux_se_user.py`,
-`selinux_modules.py` and `selinux_permissive_domains.py`.
-
-A standalone `provision_selinux.py --inventory inventory.json --present
-True` installs the supporting SELinux tooling (`checkpolicy`, `grub2-tools`,
-`libselinux-utils`, `policycoreutils`, `policycoreutils-devel`,
-`policycoreutils-python-utils`) on the RedHat hosts, and `--present False`
-removes only what it installed; the examples assume it is present and only
-import its `inventory_parser()` utility. The operation scripts beside them
-demonstrate `selinux.boolean` (`selinux_boolean.py`), `selinux.file_context`
-(`selinux_op_file_context.py`, temporary type → httpd type → full context,
-with repeats), `selinux.file_context_mapping`
-(`selinux_op_file_context_mapping.py`, add → modify → relabel → delete, with
-repeats, composed with `restorecon`), `selinux.port` (`selinux_port.py`,
-add → modify → delete with repeats), `selinux.mode` (`selinux_op_mode.py`,
-both directions with repeats), `selinux.kernel_enabled`
-(`selinux_op_kernel_enabled.py`, both directions with repeats, ending in the
-original state), `selinux.login` (`selinux_login.py`, add → modify → delete
-with repeats), `selinux.module` (`selinux_module.py`, install plus a second
-deploy that disables and re-enables), `selinux.permissive_domain`
-(`selinux_permissive_domain.py`, add → remove with repeats),
-`selinux.restorecon` (`selinux_restorecon.py`, recurse repeats plus
-`force=True`), `selinux.autorelabel` (`selinux_autorelabel.py`) and
-`selinux.config` (`selinux_config.py`, single-key then both keys, with
-repeats). Each dry-then-apply script takes `--check` to stop after the plan
-and restores its own host changes in a `finally`. All are rendered on the
-[selinux examples page](../examples/modules/selinux.md).
 
 --->

@@ -1,0 +1,30 @@
+description: ComposeRenderedConfig accepts files as a single string
+setup:
+- shell: mkdir -p ${RUN_DIR}/cfg_overlay
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogICAgZW52aXJvbm1lbnQ6CiAgICAgIE1PREU6IGJhc2UK
+    | base64 -d > ${RUN_DIR}/cfg_overlay/compose.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgY29tbWFuZDogWyJzbGVlcCIsICIxODAwIl0KICAgIGVudmlyb25tZW50OgogICAgICBNT0RFOiBwcm9kCg==
+    | base64 -d > ${RUN_DIR}/cfg_overlay/compose.prod.yaml
+  check: true
+  timeout: 30
+arg:
+  project_directory: ${RUN_DIR}/cfg_overlay
+  project_name: rmt-dcv2-cfg
+  files: compose.yaml
+expect:
+  shell:
+  - cmd: docker compose --project-directory ${RUN_DIR}/cfg_overlay --project-name rmt-dcv2-cfg -f ${RUN_DIR}/cfg_overlay/compose.yaml
+      config
+    exit_status: 0
+    stdout_contains: 'MODE: base'
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 60
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeRenderedConfig/

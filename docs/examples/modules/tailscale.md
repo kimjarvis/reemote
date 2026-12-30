@@ -21,8 +21,7 @@ helper.
 When provisioning, Tailscale supports all three demo families. On Ubuntu and
 RedHat the helper follows Tailscale's official Linux install procedure — `curl
 -fsSL https://tailscale.com/install.sh | sh` — split across reemote's two
-halves the way `provision_uv.py` stages Astral's installer: a `files.download`
-request stages the official script on the target at
+halves: a `files.download` request stages the official script on the target at
 `/tmp/reemote-tailscale-install.sh` (the target fetches it itself with `curl` or
 `wget`, idempotently on the `File` fact, with no control-side fetch and no
 elevation), then an elevated `Shell` action runs it under `sh` only where the

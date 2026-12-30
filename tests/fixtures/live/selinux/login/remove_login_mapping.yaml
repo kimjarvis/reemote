@@ -1,0 +1,24 @@
+description: selinux.login removes an existing login mapping.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/login/removes_mapping.yaml
+setup:
+- &id001
+  shell: semanage login -d nobody
+  sudo: true
+  check: false
+- shell: semanage login -a -s user_u -r s0 nobody
+  sudo: true
+kwargs:
+  user: nobody
+  present: false
+expect:
+  changed: true
+  reason: login 'nobody' mapped, will remove
+  shell:
+  - cmd: sh -c "! semanage login -ln | grep -q '^nobody '"
+    sudo: true
+teardown:
+- *id001

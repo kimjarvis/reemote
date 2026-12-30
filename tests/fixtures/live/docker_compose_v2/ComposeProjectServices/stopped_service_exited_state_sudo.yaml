@@ -1,0 +1,41 @@
+description: ComposeProjectServices --all reports exited containers for stopped services
+setup:
+- shell: mkdir -p ${RUN_DIR}/svc_stop
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/svc_stop/compose.yaml
+  check: true
+  timeout: 30
+- op: docker_compose_v2.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/svc_stop
+    project_name: rmt-dcv2-svc-stop
+    pull: never
+  sudo: true
+  timeout: 180
+- shell: docker compose --project-directory ${RUN_DIR}/svc_stop --project-name rmt-dcv2-svc-stop stop
+  sudo: true
+  check: true
+  timeout: 90
+arg:
+  project_directory: ${RUN_DIR}/svc_stop
+  project_name: rmt-dcv2-svc-stop
+  sudo: true
+expect:
+  contains:
+  - Service: app
+    State: exited
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/svc_stop --project-name rmt-dcv2-svc-stop down
+    --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 120
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeProjectServices/

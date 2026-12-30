@@ -1,0 +1,16 @@
+# Live caddy scenario: caddy.CaddyConfigValidation (default_caddyfile_is_valid)
+# Safety tier: isolated.
+description: CaddyConfigValidation reports the provisioned default Caddyfile valid.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/CaddyConfigValidation/default_path_valid_exit_zero.yaml
+expect:
+  contains:
+    valid: true
+    errors: []

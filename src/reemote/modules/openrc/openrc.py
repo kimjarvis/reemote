@@ -49,7 +49,7 @@
 # cannot be honestly emulated; disable the service in every runlevel
 # instead. A combined install-and-enable ``openrc.ensure`` is likewise not
 # an operation: ``apk.packages`` followed by ``openrc.service`` composes in
-# a deploy (``examples/modules/openrc/openrc_ensure.py``).
+# a deploy.
 # Operations are async generators that receive an ``OpContext``, await
 # facts, set ``ctx.changed``/``ctx.reason``, and yield command descriptors;
 # they never touch the host directly.
@@ -110,9 +110,6 @@ class OpenrcConfigFile:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/openrc/openrc_openrc_config_file.py``.
     """
 
     # The raw-content fact of this namespace (the ``ApkRepositoriesFile``/
@@ -187,9 +184,6 @@ class OpenrcEnabled:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/openrc/openrc_openrc_enabled.py``.
     """
 
     # ``rc-update show -v``
@@ -273,9 +267,6 @@ class OpenrcRunlevels:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/openrc/openrc_openrc_runlevels.py``.
     """
 
     # A reemote original: neither ``OpenrcStatus`` nor ``OpenrcEnabled``
@@ -380,9 +371,6 @@ class OpenrcServices:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/openrc/openrc_openrc_services.py``.
     """
 
     # A reemote original and the lossless sibling of ``OpenrcStatus``:
@@ -472,9 +460,6 @@ class OpenrcStatus:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/openrc/openrc_openrc_status.py``.
     """
 
     # ``rc-status <runlevel>``
@@ -556,9 +541,6 @@ class OpenrcVersion:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/openrc/openrc_openrc_version.py``.
     """
 
     # A reemote original: without a version fact an operation cannot adapt
@@ -740,8 +722,6 @@ async def service(
             doas=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/openrc/openrc_service.py``.
     """
 
     # Manage an OpenRC service's runtime and boot state (the
@@ -916,8 +896,6 @@ async def runlevel(
             doas=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/openrc/openrc_runlevel.py``.
     """
 
     # A reemote original: ``openrc.service`` folds the
@@ -1020,8 +998,6 @@ async def custom_runlevel(
             doas=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/openrc/openrc_custom_runlevel.py``.
     """
 
     # A reemote original: the proposal's
@@ -1106,9 +1082,8 @@ def _config_key_pattern(key: str) -> str:
 
     Matches an active assignment (``rc_parallel="YES"``) and a
     commented-out one (``#rc_parallel=YES``), with optional surrounding
-    whitespace and spaces around the ``=`` -- the same pattern the
-    ``openrc_config.py`` recipe's ``rc_conf_edit`` used. Shared by both
-    content transforms below, so the set never leaves a stale assignment
+    whitespace and spaces around the ``=``. Shared by both content
+    transforms below, so the set never leaves a stale assignment
     the unset would have dropped, and vice versa. ``key`` is validated as
     a shell identifier by the operation, so ``re.escape`` is belt-and-
     braces for the regex, not a security boundary.
@@ -1141,8 +1116,8 @@ def _set_config_value(content: str | None, key: str, value: str) -> str:
 
     ``openrc.config(present=True)``'s edit of the managed file's current
     text: every line assigning ``key`` is dropped -- commented-out ones
-    included, the recipe's replacement semantics, because leaving
-    contradictory commented assignments around invites confusion -- then
+    included, because leaving contradictory commented assignments around
+    invites confusion -- then
     ``key="value"`` is appended (the file is sourced by the shell, so the
     value is double-quoted; the operation has already rejected values
     carrying shell-active characters). An absent file (``None``) becomes
@@ -1320,15 +1295,11 @@ async def config(
             doas=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/openrc/openrc_config.py``.
     """
 
     # A reemote original: the ``openrc`` namespace otherwise ships only
-    # ``service``. This operation supersedes the
-    # ``files.edit`` + ``files.move`` spool-and-install recipe the
-    # ``openrc_config.py`` example used to demonstrate, and is a member of
-    # the spool-and-install write family: the managed file's current text is
+    # ``service``. This operation is a member of the spool-and-install write
+    # family: the managed file's current text is
     # read with the in-namespace ``OpenrcConfigFile`` content fact (the
     # ``ApkRepositoriesFile``/``AptSourcesFile`` pattern -- never rebuilt
     # from parsed key/value pairs, which would destroy the comments and
@@ -1348,9 +1319,9 @@ async def config(
     # phases and the rc.conf request never shares a spool with a conf.d one.
     #
     # Idempotence is the transform's fixpoint: ``_set_config_value`` drops
-    # every assignment of ``key`` (commented-out ones included -- the
-    # recipe's replacement semantics, so no contradictory commented line
-    # survives) and appends ``key="value"``; ``_unset_config_value`` drops
+    # every assignment of ``key`` (commented-out ones included, so no
+    # contradictory commented line survives) and appends ``key="value"``;
+    # ``_unset_config_value`` drops
     # the same lines and keeps everything else. When the result equals the
     # file's current text the operation is a no-op -- a set whose value is
     # already the file's only assignment of the key, or an unset of a key

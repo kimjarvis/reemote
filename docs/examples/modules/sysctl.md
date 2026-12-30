@@ -11,8 +11,7 @@ for three named keys, `sysctl_sysctl_file.py` reading `SysctlFile` for
 the standard persistence paths, all over `gather_fact`) are not rendered
 here — they read a single fact, and the facts themselves are documented on
 the [`sysctl` module page](../../modules/sysctl.md). The runtime fact's
-example relocated here from `examples/modules/server/server_sysctl.py` when
-the `Sysctl` fact moved to this namespace.
+example is `sysctl_sysctl.py`, which moved here with the `Sysctl` fact.
 
 Both operation examples read the shared project-root `inventory.json` and
 carry no `when` guard: `sysctl` is a universal Linux interface (`procps`/`procps-ng`

@@ -1,0 +1,39 @@
+# Live caddy scenario: caddy.service (start_and_enable_inactive_disabled)
+# Safety tier: system-wide.
+description: caddy.service starts and enables an inactive disabled caddy.service and converges.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+teardown:
+- op: caddy.service
+  kwargs:
+    service: caddy.service
+    running: true
+    enabled: true
+  sudo: true
+seeded_from: tests/fixtures/modules/caddy/service/start_and_enable_inactive_disabled.yaml
+sudo: true
+setup:
+- op: caddy.service
+  kwargs:
+    service: caddy.service
+    running: false
+    enabled: false
+  sudo: true
+kwargs:
+  service: caddy.service
+  running: true
+  enabled: true
+expect:
+  changed: true
+  facts:
+  - fact: caddy.CaddyServiceState
+    arg:
+    - caddy.service
+    equals: active
+  - fact: caddy.CaddyServiceEnabled
+    arg:
+    - caddy.service
+    equals: true

@@ -1,0 +1,10 @@
+description: Alpine without /etc/pam.d/sudo yields no active U2F rule (False).
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/pam_u2f/PamServiceU2fRule/missing_service_file_false.yaml
+requires_egress: false
+timeout: 60
+expect:
+  fact: false
+  allow_false: true

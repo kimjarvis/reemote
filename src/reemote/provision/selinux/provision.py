@@ -3,7 +3,6 @@
 
 """Provision or deprovision SELinux tooling on RedHat hosts.
 
-This is the wave form of ``examples/modules/selinux/provision_selinux.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`SelinuxProvisionVars` role variables, gathers the host's installed
 ``dnf`` packages to find which tooling packages it is adding, and yields
@@ -16,17 +15,18 @@ Provisioning installs the distribution's SELinux administration set with
 ``policycoreutils-python-utils``, ``policycoreutils-devel``, ``checkpolicy``
 and ``grub2-tools``. The marker file records only the packages that were
 missing before the run, so teardown can remove exactly that delta and preserve
-a package the demo image already carried. The module does not enable, disable
-or relabel SELinux itself; the examples read and restore the host's mode and
-configuration themselves.
+a package the demo image already carried. The selinux module does not enable,
+disable or relabel SELinux itself, and this wave never changes the host's mode
+or configuration.
 
 Deprovisioning reads the marker text first, removes only the recorded packages
 with ``dnf.packages(present=False)``, and then deletes the marker. A host with
 no marker (or an empty one) is left untouched.
 
-Target family is ``RedHat`` only: Ubuntu and Alpine images ship SELinux disabled
-and without the policy tooling. A host outside that family returns before its
-first yield and is never contacted.
+Target family is ``RedHat`` only: reemote supports the selinux module and this
+wave on RedHat hosts only, so Ubuntu and Alpine hosts are outside the supported
+set. A host outside that family returns before its first yield and is never
+contacted.
 """
 
 from collections.abc import Generator
@@ -43,7 +43,7 @@ from reemote.stages import Deploy, StageItem, fact
 #: Families the wave covers; any other family is left alone entirely.
 SUPPORTED_FAMILIES = ("RedHat",)
 
-#: The packages providing every SELinux command the examples drive. A
+#: The packages providing every SELinux command the module drives. A
 #: module-level tuple, so the request kwargs stay hashable and identical in the
 #: two deploy phases.
 SELINUX_PACKAGES = (

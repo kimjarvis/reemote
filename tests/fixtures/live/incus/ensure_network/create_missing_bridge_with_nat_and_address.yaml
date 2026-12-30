@@ -1,0 +1,36 @@
+description: create missing bridge with nat and address.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_network/create_missing_default_bridge_with_config.yaml
+kwargs:
+  network_name: rf-net-new
+  network_type: bridge
+  config:
+  - - ipv4.address
+    - 10.249.11.1/24
+  - - ipv4.nat
+    - 'true'
+expect:
+  changed: true
+  reason: incus network rf-net-new will be created
+  facts:
+  - fact: incus.IncusNetworks
+    contains:
+      rf-net-new:
+        type: bridge
+        managed: true
+        config:
+          ipv4.address: 10.249.11.1/24
+          ipv4.nat: 'true'
+  shell:
+  - cmd: ip link show rf-net-new
+    exit_status: 0
+teardown:
+- shell: incus network delete rf-net-new
+  check: false
+  timeout: 120
+  sudo: true

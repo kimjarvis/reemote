@@ -1,0 +1,25 @@
+description: rule installs a drop-in with default flags via validated spool and converges.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/logrotate/rule/boolean_rotate_rejected.yaml
+requires_egress: false
+timeout: 90
+setup:
+- shell: mkdir -p -- /tmp/reemote-lr-ur-default && chmod 0755 -- /tmp/reemote-lr-ur-default
+  check: true
+kwargs:
+  paths:
+  - /tmp/reemote-lr-ur-default/app.log
+  config_file: /tmp/reemote-lr-ur-default/rule.conf
+expect:
+  changed: true
+  reason: install logrotate rule at /tmp/reemote-lr-ur-default/rule.conf
+  shell:
+  - cmd: sh -c 'test "$(stat -c %a /tmp/reemote-lr-ur-default/rule.conf)" = 644 && grep -Fxq '"'"'    daily'"'"' /tmp/reemote-lr-ur-default/rule.conf && grep -Fxq '"'"'    rotate 7'"'"' /tmp/reemote-lr-ur-default/rule.conf'
+teardown:
+- shell: rm -rf -- /tmp/reemote-lr-ur-default
+  sudo: true
+  check: true

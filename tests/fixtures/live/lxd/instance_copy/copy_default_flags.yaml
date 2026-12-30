@@ -1,0 +1,56 @@
+description: lxd.instance_copy copies a running instance with default flags (no instance_only or stateless).
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance_copy/copy_same_daemon_absent.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-copy-src-def
+  dest_instance: rl66-copy-dst-def
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstances
+    contains:
+    - name: rl66-copy-dst-def
+      type: container
+      status: Stopped
+  shell:
+  - cmd: 'lxc list --format json --project default | python3 -c ''import json,sys; d={i["name"]: i for i in json.load(sys.stdin)}; assert d["rl66-copy-src-def"]["status"] == "Running" and d["rl66-copy-dst-def"]["status"] == "Stopped" and d["rl66-copy-dst-def"]["type"] == "container"'''
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-cpdef
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-copy-src-def
+    image: rl66-img-cpdef
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-copy-dst-def
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-copy-src-def
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-cpdef
+    present: false
+    project: default
+  timeout: 120

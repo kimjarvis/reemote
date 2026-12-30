@@ -1,0 +1,27 @@
+# Live pnpm scenario: pnpm.install (install_unfrozen_ignore_scripts_hardlink)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.install forwards frozen_lockfile false together with ignore_scripts and package_import_method hardlink.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/install/install_ignore_scripts.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/inst-combined/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/inst-combined/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/inst-combined/store'' ''cacheDir: ${RUN_DIR}/inst-combined/cache'' > ''${RUN_DIR}/inst-combined/proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  directory: ${RUN_DIR}/inst-combined/proj
+  frozen_lockfile: false
+  ignore_scripts: true
+  package_import_method: hardlink
+expect:
+  changed: true
+  facts:
+  - fact: pnpm.PnpmModulesUpToDate
+    arg:
+      directory: ${RUN_DIR}/inst-combined/proj
+    equals: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/inst-combined'
+  timeout: 60

@@ -1,0 +1,19 @@
+description: managed bridge and host networks listed.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/incus/IncusNetworks/multiple_records_keyed_by_name_preserve_full_records.yaml
+expect:
+  contains:
+    incusbr0:
+      name: incusbr0
+      type: bridge
+      managed: true
+  shell:
+  - cmd: incus network list --format json
+    exit_status: 0
+    stdout_contains: '"incusbr0"'

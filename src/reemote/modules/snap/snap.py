@@ -104,8 +104,6 @@ class SnapPackage:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/snap/snap_snap_package.py``.
     """
 
     # ``snap info <package>`` prints a block of labelled rows; the five
@@ -240,8 +238,6 @@ class SnapPackages:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/snap/snap_snap_packages.py``.
     """
 
     # ``snap list`` prints a table
@@ -349,8 +345,6 @@ class SnapOptions:
     TypeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/snap/snap_snap_options.py``.
     """
 
     @classmethod
@@ -576,8 +570,6 @@ async def package(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/snap/snap_package.py``.
     """
 
     # Install, remove or re-channel snap packages, idempotently.
@@ -760,8 +752,6 @@ async def options(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/snap/snap_options.py``.
     """
 
     # The caller is responsible for installing ordinary snaps first; ``system``

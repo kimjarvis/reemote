@@ -1,0 +1,56 @@
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 120
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/configure/custom_dest_owner_group_mode_and_quoted_binary.yaml
+notes: Covers custom dest + restart_on_change=False with explicit mode='0640' user='root' group='root' and proves via ActiveEnterTimestampMonotonic
+  that the active service was not restarted.
+setup:
+- shell: sh -c 'mkdir -p -- /tmp/reemote-fluent-bit-live/cfg-meta && echo c2V0dXAK | base64 -d > /tmp/reemote-fluent-bit-live/cfg-meta/.keep'
+  sudo: true
+- shell: systemctl start fluent-bit.service
+  sudo: true
+- shell: sh -c "systemctl show fluent-bit.service -p ActiveEnterTimestampMonotonic --value > /tmp/reemote-fluent-bit-live/cfg-meta/.ts"
+  sudo: true
+kwargs:
+  src: "io:[SERVICE]\n    Flush 5\n\n[INPUT]\n    Name dummy\n    Tag reemote-example\n\n[OUTPUT]\n    Name stdout\n    Match\
+    \ reemote-example\n"
+  dest: /tmp/reemote-fluent-bit-live/cfg-meta/reemote-example.conf
+  validate: true
+  restart_on_change: false
+  mode: '0640'
+  user: root
+  group: root
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fluent-bit-live/cfg-meta/reemote-example.conf
+    equals: "[SERVICE]\n    Flush 5\n\n[INPUT]\n    Name dummy\n    Tag reemote-example\n\n[OUTPUT]\n    Name stdout\n   \
+      \ Match reemote-example\n"
+  - fact: systemd.SystemdServiceState
+    arg:
+      service: fluent-bit
+    equals: active
+  shell:
+  - cmd: test "$(stat -c '%a %U %G' '/tmp/reemote-fluent-bit-live/cfg-meta/reemote-example.conf')" = '640 root root'
+    sudo: true
+  - cmd: test "$(cat /tmp/reemote-fluent-bit-live/cfg-meta/.ts)" = "$(systemctl show fluent-bit.service -p ActiveEnterTimestampMonotonic
+      --value)"
+    sudo: true
+teardown:
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false
+- shell: rm -rf -- /tmp/reemote-fluent-bit-live/cfg-meta
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-fluent-bit-live 2>/dev/null || true
+  sudo: true
+  check: false

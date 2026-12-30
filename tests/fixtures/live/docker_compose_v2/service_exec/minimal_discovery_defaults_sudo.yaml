@@ -1,0 +1,44 @@
+description: service_exec minimal request using Compose discovery and default project name
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/
+setup:
+- shell: mkdir -p ${RUN_DIR}/s3_exec_min
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWydzbGVlcCcsICczNjAwJ10KICAgIHZvbHVtZXM6CiAgICAgIC0gLi9kYXRhOi9kYXRhCiAgICBzdG9wX2dyYWNlX3BlcmlvZDogMXMK
+    | base64 -d > ${RUN_DIR}/s3_exec_min/compose.yaml
+  check: true
+  timeout: 30
+- shell: mkdir -p ${RUN_DIR}/s3_exec_min/data
+  check: true
+  timeout: 30
+- shell: chmod 777 ${RUN_DIR}/s3_exec_min/data
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/s3_exec_min
+  service: app
+  command:
+  - touch
+  - /data/min.txt
+idempotence: false
+notes: service_exec is stateless and uses Compose-derived project name when project_name is omitted.
+expect:
+  changed: true
+  shell:
+  - cmd: test -f ${RUN_DIR}/s3_exec_min/data/min.txt
+    exit_status: 0
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/s3_exec_min down --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+- shell: rm -rf ${RUN_DIR}/s3_exec_min
+  sudo: true
+  check: false
+  timeout: 60

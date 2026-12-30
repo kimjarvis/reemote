@@ -1,0 +1,50 @@
+description: Live server.user coverage for reconciling explicit empty groups and comment states.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user/edit_groups_empty_clears.yaml
+sudo: true
+setup:
+- shell: sh -c 'deluser reomotelivenorm 2>/dev/null || userdel reomotelivenorm 2>/dev/null || true; rm -rf /home/reomotelivenorm; delgroup reomotelivenorm 2>/dev/null || groupdel reomotelivenorm 2>/dev/null || true'
+  check: false
+  sudo: true
+- shell: sh -c 'delgroup reomotelivenormg1 2>/dev/null || groupdel reomotelivenormg1 2>/dev/null || true'
+  check: false
+  sudo: true
+- op: server.group
+  kwargs:
+    group: reomotelivenormg1
+  sudo: true
+- op: server.user
+  kwargs:
+    user: reomotelivenorm
+    groups:
+    - reomotelivenormg1
+    comment: Stale comment
+    busybox: false
+  sudo: true
+teardown:
+- shell: sh -c 'deluser reomotelivenorm 2>/dev/null || userdel reomotelivenorm 2>/dev/null || true; rm -rf /home/reomotelivenorm; delgroup reomotelivenorm 2>/dev/null || groupdel reomotelivenorm 2>/dev/null || true'
+  check: false
+  sudo: true
+- shell: sh -c 'delgroup reomotelivenormg1 2>/dev/null || groupdel reomotelivenormg1 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  user: reomotelivenorm
+  groups: []
+  comment: ''
+  busybox: false
+expect:
+  changed: true
+  reason: user reomotelivenorm differs, will update; directory /home/reomotelivenorm already exists
+  facts:
+  - fact: server.Users
+    contains:
+      reomotelivenorm:
+        comment: null
+  shell:
+  - cmd: 'sh -c ''test "$(id -nG reomotelivenorm)" = reomotelivenorm && test -z "$(getent passwd reomotelivenorm | cut -d: -f5)"'''
+idempotence: true
+timeout: 60

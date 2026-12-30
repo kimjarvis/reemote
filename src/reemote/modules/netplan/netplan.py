@@ -191,9 +191,6 @@ class NetplanConfig:
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/netplan/netplan_netplan_config.py``.
     """
 
     # The proposal's ``netplan get --json`` does not exist upstream -- only
@@ -291,9 +288,6 @@ class NetplanRenderer:
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/netplan/netplan_netplan_renderer.py``.
     """
 
     # The proposal's third fact, kept because it is the one scalar worth asking
@@ -359,9 +353,6 @@ class NetplanFiles:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/netplan/netplan_netplan_files.py``.
     """
 
     # The proposal's file listing, kept verbatim in shape. Two things are worth
@@ -432,9 +423,6 @@ class NetplanFile:
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/netplan/netplan_netplan_file.py``.
     """
 
     # The ``files.FileContents`` / ``SysctlFile`` marker-then-cat pattern
@@ -770,8 +758,6 @@ async def config(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/netplan/netplan_config.py``.
     """
 
     # The proposal's single write operation, in the spool-and-install family
@@ -861,8 +847,6 @@ async def absent(ctx: OpContext, path: str, **kwargs: Any) -> AsyncGenerator[Com
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/netplan/netplan_absent.py``.
     """
 
     # The proposal's removal half, gated by ``NetplanFile`` like ``sysctl.conf``'s
@@ -930,8 +914,6 @@ async def apply(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/netplan/netplan_apply.py``.
     """
 
     # **Non-idempotent** by design, like ``dnf.makecache``: it reads no fact,

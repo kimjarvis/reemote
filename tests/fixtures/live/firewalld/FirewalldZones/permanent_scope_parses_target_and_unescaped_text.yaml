@@ -1,0 +1,39 @@
+description: FirewalldZones(permanent=True) reads permanent target and unescapes XML short/description text.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/FirewalldZones/permanent_scope_uses_permanent_probe_shell.yaml
+arg:
+- true
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --set-target=DROP
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --set-short='RMT & Zone'
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --set-description='A & B <tag>'
+  sudo: true
+expect:
+  contains:
+    rmtfwz1:
+      target: DROP
+      short: RMT & Zone
+      description: A & B <tag>
+  shell:
+  - cmd: firewall-cmd --permanent --info-zone=rmtfwz1
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'target: DROP'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

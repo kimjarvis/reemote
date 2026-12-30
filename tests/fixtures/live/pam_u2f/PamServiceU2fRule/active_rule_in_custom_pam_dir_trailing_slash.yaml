@@ -1,0 +1,21 @@
+description: Trailing-slash custom pam_dir finds active pam_u2f.so rule in named service.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamServiceU2fRule/custom_service_and_trailing_slash_pam_dir.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p '${RUN_DIR}/pam.d'
+  check: true
+- shell: sh -c 'printf %s IyBzZXJ2aWNlIGZpbGUKYXV0aCByZXF1aXJlZCBwYW1fdTJmLnNvIGN1ZQo= | base64 -d > '"'"'${RUN_DIR}/pam.d/sudo_test'"'"''
+  check: true
+arg:
+- sudo_test
+- ${RUN_DIR}/pam.d/
+expect:
+  fact: true
+teardown:
+- shell: rm -f -- '${RUN_DIR}/pam.d/sudo_test'
+  check: false

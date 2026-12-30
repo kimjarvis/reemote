@@ -1,0 +1,37 @@
+description: zfs.filesystem creates an absent filesystem with properties.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/filesystem/create.yaml
+args:
+- tank/rmt_fs_create
+kwargs:
+  present: true
+  properties:
+    compression: lz4
+setup:
+- shell: zfs destroy -r tank/rmt_fs_create 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_create 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: zfs destroy -r tank/rmt_fs_create 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_create 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_fs_create is absent, will create
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_fs_create:
+        type: filesystem
+        compression: lz4
+notes: Teardown destroys the filesystem and removes its mountpoint directory.

@@ -1,0 +1,28 @@
+description: Explicit sudo=True positional arg reads a root-only 0600 config via sudo.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fConfig/elevated_sudo_arg_reads_privileged_shell.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s YXV0aGZpbGUgPSAvZXRjL3UyZl9tYXBwaW5ncwpjdWUgPSB5ZXMK | base64 -d > '"'"'${RUN_DIR}/root-only.conf'"'"''
+  check: true
+- shell: chown root:root '${RUN_DIR}/root-only.conf'
+  check: true
+  sudo: true
+- shell: chmod 0600 '${RUN_DIR}/root-only.conf'
+  check: true
+  sudo: true
+arg:
+- ${RUN_DIR}/root-only.conf
+- true
+expect:
+  fact:
+    authfile: /etc/u2f_mappings
+    cue: 'yes'
+teardown:
+- shell: rm -f -- '${RUN_DIR}/root-only.conf'
+  check: false
+  sudo: true

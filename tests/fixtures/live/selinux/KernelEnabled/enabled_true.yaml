@@ -1,0 +1,7 @@
+description: selinux.KernelEnabled reports SELinux enabled in every kernel boot entry.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/KernelEnabled/all_enabled.yaml
+expect:
+  fact: true

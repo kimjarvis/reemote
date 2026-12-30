@@ -1,0 +1,39 @@
+description: reload(mode=runtime_to_permanent) persists a runtime-only port into permanent config; /etc/firewalld
+  tar-restored on teardown.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/reload/mode_runtime_to_permanent_always_changes.yaml
+notes: reload is deliberately stateless and always yields its command; pass-2 idempotence does not apply.
+idempotence: false
+kwargs:
+  mode: runtime_to_permanent
+setup:
+- shell: tar -cf ${RUN_DIR}/etc-firewalld.tar -C / etc/firewalld
+  sudo: true
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --add-port=45678/tcp
+  sudo: true
+expect:
+  changed: true
+  reason: firewalld runtime_to_permanent will run
+  shell:
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-port=45678/tcp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: tar -xf ${RUN_DIR}/etc-firewalld.tar -C /
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

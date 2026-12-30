@@ -1,0 +1,14 @@
+description: Nonexistent service file in custom pam_dir returns False.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamServiceU2fRule/missing_service_file_false.yaml
+requires_egress: false
+timeout: 60
+arg:
+- absent_service
+- ${RUN_DIR}/pam_nonexistent
+expect:
+  fact: false
+  allow_false: true

@@ -1,0 +1,20 @@
+description: Paths with spaces are shlex-quoted in rm -f.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/absent/elevated_doas_removes_present_file.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p '${RUN_DIR}/space dir' && printf %s bmV0d29yazoKICB2ZXJzaW9uOiAyCg== | base64 -d > '${RUN_DIR}/space dir/my file.yaml'
+  check: true
+kwargs:
+  path: ${RUN_DIR}/space dir/my file.yaml
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/space dir/my file.yaml'
+    sudo: false
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/space dir'
+  check: false

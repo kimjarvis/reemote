@@ -1,0 +1,39 @@
+description: NftablesTables unfiltered returns tables from every family
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/NftablesTables/denied_probe_privileged_reread_returns_filtered_tables.yaml
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_f_tbu 2>/dev/null || true
+
+    nft delete table ip rmt_nft_f_tbui 2>/dev/null || true
+
+    nft add table inet rmt_nft_f_tbu
+
+    nft add table ip rmt_nft_f_tbui
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_f_tbu
+  check: false
+  sudo: true
+- shell: nft delete table ip rmt_nft_f_tbui
+  check: false
+  sudo: true
+expect:
+  contains:
+    '["inet", "rmt_nft_f_tbu"]':
+      name: rmt_nft_f_tbu
+      family: inet
+    '["ip", "rmt_nft_f_tbui"]':
+      name: rmt_nft_f_tbui
+      family: ip
+  shell:
+  - cmd: nft list table ip rmt_nft_f_tbui
+    exit_status: 0
+    sudo: true

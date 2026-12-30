@@ -1,0 +1,44 @@
+# Live npm scenario: npm.packages (remove_global_sudo)
+# Safety tier: isolated. sudo writes only into the ${RUN_DIR} relocated prefix; teardown removes it with sudo.
+description: packages present=False under sudo removes an installed global package from a relocated prefix.
+tier: isolated
+families: [Ubuntu, RedHat]
+sudo: true
+requires_egress: true
+timeout: 300
+setup:
+- shell: >-
+    mkdir -p -- '${RUN_DIR}/pk-sudo-remove/wrap' && printf '%s\n' '#!/bin/sh'
+    'export npm_config_cache="$(dirname "$0")/cache-$(id -u)"'
+    'export npm_config_update_notifier=false'
+    'export npm_config_audit=false'
+    'export npm_config_fund=false'
+    'exec /usr/bin/npm "$@"' > '${RUN_DIR}/pk-sudo-remove/wrap/npm' && chmod +x '${RUN_DIR}/pk-sudo-remove/wrap/npm'
+  timeout: 30
+- op: npm.packages
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages: [left-pad=1.3.0]
+    prefix: ${RUN_DIR}/pk-sudo-remove/store
+    executable: ${RUN_DIR}/pk-sudo-remove/wrap/npm
+kwargs:
+  packages:
+  - left-pad
+  present: false
+  prefix: ${RUN_DIR}/pk-sudo-remove/store
+  executable: ${RUN_DIR}/pk-sudo-remove/wrap/npm
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  facts:
+  - fact: npm.NpmPackages
+    arg:
+      prefix: ${RUN_DIR}/pk-sudo-remove/store
+      executable: ${RUN_DIR}/pk-sudo-remove/wrap/npm
+    equals: []
+notes: Covers the elevated sudo=True removal request form; the wrapper gives root and the login user separate cache
+  directories so the unprivileged fact read cannot trip over root-owned cache files.
+teardown:
+- shell: sudo rm -rf -- '${RUN_DIR}/pk-sudo-remove'
+  timeout: 60

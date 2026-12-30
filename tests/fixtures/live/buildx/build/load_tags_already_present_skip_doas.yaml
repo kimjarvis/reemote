@@ -1,0 +1,57 @@
+# buildx.build load tags already present skip (doas).
+description: buildx.build load tags already present skip (doas).
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 300
+seeded_from: tests/fixtures/modules/buildx/build/load_all_tags_present_skips.yaml
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}'"'"'; (docker image inspect moby/buildkit:buildx-stable-1 >/dev/null 2>&1
+    && echo yes || echo no) > '"'"'${RUN_DIR}/had_bk'"'"'; docker buildx ls --no-trunc | sed -n '"'"'2p'"'"' | sed
+    '"'"'s/[[:space:]].*//; s/\*$//'"'"' > '"'"'${RUN_DIR}/orig_builder'"'"''
+  timeout: 120
+  doas: true
+- shell: sh -c 'docker buildx rm -f rmtbx-bb-skip-doas >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/ctx'"'"'; printf '"'"'%s'"'"' '"'"'RlJPTSBzY3JhdGNoIEFTIGJ1aWxkCkFSRyBWRVJTSU9OPWRldgpDT1BZIGV4dHJhLnR4dCAvZXh0cmEudHh0CkZST00gc2NyYXRjaCBBUyBmaW5hbApBUkcgVkVSU0lPTj1kZXYKTEFCRUwgb3JnLnJtdGJ4LnZlcnNpb249JFZFUlNJT04KQ09QWSAtLWZyb209YnVpbGQgL2V4dHJhLnR4dCAvZXh0cmEudHh0Cg=='"'"'
+    | base64 -d > '"'"'${RUN_DIR}/ctx/Dockerfile'"'"'; cp '"'"'${RUN_DIR}/ctx/Dockerfile'"'"' '"'"'${RUN_DIR}/ctx/Dockerfile.demo'"'"';
+    printf '"'"'rmtbx payload\n'"'"' > '"'"'${RUN_DIR}/ctx/extra.txt'"'"'; printf '"'"'s3cret-token\n'"'"' > '"'"'${RUN_DIR}/secret.txt'"'"''
+  timeout: 120
+  doas: true
+- shell: sh -c 'docker image rm -f rmtbx-skip-doas:v1 >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: docker buildx create --name rmtbx-bb-skip-doas --driver docker-container --bootstrap
+  timeout: 180
+  doas: true
+- shell: docker buildx build --builder rmtbx-bb-skip-doas -t rmtbx-skip-doas:v1 --load '${RUN_DIR}/ctx'
+  timeout: 180
+  doas: true
+kwargs:
+  path: ${RUN_DIR}/ctx
+  tags:
+  - rmtbx-skip-doas:v1
+  load: true
+expect:
+  changed: false
+  reason: 'image tags already present: rmtbx-skip-doas:v1'
+teardown:
+- shell: sh -c 'docker image rm -f rmtbx-skip-doas:v1 >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'docker buildx rm -f rmtbx-bb-skip-doas >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'orig=$(cat '"'"'${RUN_DIR}/orig_builder'"'"' 2>/dev/null || echo default); docker buildx use "$orig"
+    >/dev/null 2>&1 || docker buildx use default >/dev/null 2>&1 || true'
+  timeout: 120
+  doas: true
+- shell: sh -c 'if [ -f '"'"'${RUN_DIR}/had_bk'"'"' ] && [ "$(cat '"'"'${RUN_DIR}/had_bk'"'"')" = "no" ] && ! docker
+    ps -a --format '"'"'{{.Names}}'"'"' | grep -q '"'"'^buildx_buildkit_'"'"'; then docker image rm -f moby/buildkit:buildx-stable-1
+    >/dev/null 2>&1 || true; fi'
+  timeout: 120
+  doas: true
+notes: Local tag pre-exists in setup, so pass 1 skips without commands via _DockerImageTags.
+expect_no_commands: true

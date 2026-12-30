@@ -267,9 +267,6 @@ class PipPackages:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pip/pip_pip_packages.py``.
     """
 
     # The reemote shape of pyinfra's ``pip.PipPackages`` fact. The ``pip``
@@ -664,8 +661,6 @@ async def packages(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/pip/pip_packages.py``.
     """
 
     # Named PEP 508 requirements are parsed with ``packaging``. A pinned or
@@ -1028,8 +1023,6 @@ async def virtualenv(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/pip/pip_virtualenv.py``.
     """
 
     # pyinfra ``pip.virtualenv`` parity.
@@ -1126,8 +1119,6 @@ async def venv(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/pip/pip_venv.py``.
     """
 
     # pyinfra ``pip.venv`` parity: pyinfra's thin wrapper over its shared

@@ -1,0 +1,19 @@
+description: selinux.config rewrites SELINUXTYPE alone and drops the stock commented assignment.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/config/cleans_commented_assignments.yaml
+setup:
+- shell: cp -- /etc/selinux/config '${RUN_DIR}/selinux-config.orig'
+kwargs:
+  SELINUXTYPE: targeted
+expect:
+  changed: true
+  reason: SELINUXTYPE=targeted will be set in /etc/selinux/config
+  shell:
+  - cmd: sh -c "grep -qx 'SELINUXTYPE=targeted' /etc/selinux/config && grep -qx 'SELINUX=enforcing' /etc/selinux/config"
+    sudo: false
+teardown:
+- shell: install -m 0644 -o root -g root '${RUN_DIR}/selinux-config.orig' /etc/selinux/config
+  sudo: true

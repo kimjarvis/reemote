@@ -1,0 +1,23 @@
+description: selinux.config is a no-op when the config already holds exactly the wanted settings.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/config/noop_when_fixpoint.yaml
+setup:
+- shell: cp -- /etc/selinux/config '${RUN_DIR}/selinux-config.orig'
+- shell: sh -c "printf '%s\n' 'SELINUX=enforcing' 'SELINUXTYPE=targeted' > /etc/selinux/config"
+  sudo: true
+kwargs:
+  SELINUX: enforcing
+  SELINUXTYPE: targeted
+expect:
+  changed: false
+  reason: /etc/selinux/config already sets SELINUX=enforcing, SELINUXTYPE=targeted
+  shell:
+  - cmd: sh -c "grep -qx 'SELINUX=enforcing' /etc/selinux/config && grep -qx 'SELINUXTYPE=targeted' /etc/selinux/config"
+    sudo: false
+expect_no_commands: true
+teardown:
+- shell: install -m 0644 -o root -g root '${RUN_DIR}/selinux-config.orig' /etc/selinux/config
+  sudo: true

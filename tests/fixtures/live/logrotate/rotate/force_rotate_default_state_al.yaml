@@ -1,0 +1,44 @@
+description: rotate with state omitted uses the default state file on a disposable log and converges its state entry.
+tier: isolated
+families:
+- Alpine
+doas: true
+seeded_from: tests/fixtures/modules/logrotate/rotate/custom_config_and_state_paths_quoted_in_command_and_reason.yaml
+requires_egress: false
+timeout: 60
+idempotence: false
+notes: rotate forces an immediate rotation with -f on every run; state omitted so default state path is used and backed up/restored.
+setup:
+- shell: sh -c 'mkdir -p -- /tmp/reemote-lr-rotdef-al && chmod 0755 -- /tmp/reemote-lr-rotdef-al'
+  doas: true
+  check: true
+  timeout: 60
+- shell: sh -c 'printf '"'"'logrotate default state payload\n%.0s'"'"' $(seq 1 30) > /tmp/reemote-lr-rotdef-al/app.log'
+  doas: true
+  check: true
+  timeout: 60
+- shell: sh -c 'printf %s L3RtcC9yZWVtb3RlLWxyLXJvdGRlZi1hbC9hcHAubG9nIHsKICAgIGRhaWx5CiAgICByb3RhdGUgMwogICAgbWlzc2luZ29rCiAgICBub3RpZmVtcHR5Cn0K | base64 -d > /tmp/reemote-lr-rotdef-al/rule.conf'
+  doas: true
+  check: true
+  timeout: 60
+- shell: sh -c 'if [ -f /var/lib/logrotate.status ]; then cp -a /var/lib/logrotate.status /var/lib/logrotate.status.reemote-lr-rotdef-bak; else rm -f /var/lib/logrotate.status.reemote-lr-rotdef-bak; fi'
+  doas: true
+  check: true
+  timeout: 60
+kwargs:
+  config_file: /tmp/reemote-lr-rotdef-al/rule.conf
+expect:
+  changed: true
+  reason: force rotation using /tmp/reemote-lr-rotdef-al/rule.conf
+  shell:
+  - cmd: test -f /tmp/reemote-lr-rotdef-al/app.log.1
+  - cmd: sh -c 'grep -F /tmp/reemote-lr-rotdef-al/app.log /var/lib/logrotate.status'
+teardown:
+- shell: sh -c 'if [ -f /var/lib/logrotate.status.reemote-lr-rotdef-bak ]; then mv -f /var/lib/logrotate.status.reemote-lr-rotdef-bak /var/lib/logrotate.status; else rm -f /var/lib/logrotate.status; fi'
+  doas: true
+  check: true
+  timeout: 60
+- shell: rm -rf -- /tmp/reemote-lr-rotdef-al
+  doas: true
+  check: true
+  timeout: 60

@@ -1,0 +1,39 @@
+description: zfs.snapshot creates snapshots recursively when recursive=true.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/snapshot/create_recursive.yaml
+args:
+- tank/rmt_snap_rec@snap_rec
+kwargs:
+  present: true
+  recursive: true
+setup:
+- shell: zfs destroy -r tank/rmt_snap_rec 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_rec/child /tank/rmt_snap_rec 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create -p tank/rmt_snap_rec/child
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_snap_rec 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_rec/child /tank/rmt_snap_rec 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_snap_rec@snap_rec is absent, will create snapshot
+  facts:
+  - fact: zfs.ZfsSnapshots
+    contains:
+      tank/rmt_snap_rec@snap_rec:
+        type: snapshot
+      tank/rmt_snap_rec/child@snap_rec:
+        type: snapshot
+notes: Setup creates a parent/child tree; zfs snap -r snapshots both.

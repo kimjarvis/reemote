@@ -1,0 +1,22 @@
+# BuildxBuilders returns the running default docker builder.
+description: BuildxBuilders returns the running default docker builder.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 30
+seeded_from: tests/fixtures/modules/buildx/BuildxBuilders/multi_node_default_running_and_inactive.yaml
+setup:
+- shell: docker buildx use default
+  timeout: 120
+  doas: true
+arg:
+- false
+- false
+- true
+expect:
+  contains:
+    default:
+      driver: docker
+      is_default: true
+      status: running

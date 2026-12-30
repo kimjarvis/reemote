@@ -1,0 +1,21 @@
+description: selinux.boolean sets abrt_anon_write on persistently.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/boolean/change_persistent.yaml
+setup: &id001
+- shell: setsebool -P abrt_anon_write off
+  sudo: true
+kwargs:
+  bool_name: abrt_anon_write
+  value: 'on'
+  persistent: true
+expect:
+  changed: true
+  reason: boolean 'abrt_anon_write' will be set to 'on'
+  facts:
+  - fact: selinux.SEBoolean
+    arg: abrt_anon_write
+    equals: 'on'
+teardown: *id001

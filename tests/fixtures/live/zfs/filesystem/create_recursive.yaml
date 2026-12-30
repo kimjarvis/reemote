@@ -1,0 +1,42 @@
+description: zfs.filesystem creates missing parents with recursive=true.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/filesystem/create.yaml
+args:
+- tank/rmt_fs_rec/child
+kwargs:
+  present: true
+  recursive: true
+  properties:
+    compression: lz4
+setup:
+- shell: zfs destroy -r tank/rmt_fs_rec 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_rec/child /tank/rmt_fs_rec 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: zfs destroy -r tank/rmt_fs_rec 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_rec/child /tank/rmt_fs_rec 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_fs_rec/child is absent, will create
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_fs_rec/child:
+        type: filesystem
+        compression: lz4
+  shell:
+  - cmd: zfs list -H -o name tank/rmt_fs_rec tank/rmt_fs_rec/child
+    sudo: true
+    stdout_contains: tank/rmt_fs_rec/child
+notes: Teardown destroys the whole created tree.

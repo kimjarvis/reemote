@@ -1,0 +1,45 @@
+description: zfs.filesystem creates a filesystem with an explicit mountpoint.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/filesystem/create.yaml
+args:
+- tank/rmt_fs_mount
+kwargs:
+  present: true
+  properties:
+    mountpoint: /tank/rmt_fs_mnt
+    compression: lz4
+setup:
+- shell: zfs destroy -r tank/rmt_fs_mount 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_mount 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_mnt 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: zfs destroy -r tank/rmt_fs_mount 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_mount 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_mnt 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_fs_mount is absent, will create
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_fs_mount:
+        type: filesystem
+        mountpoint: /tank/rmt_fs_mnt
+        compression: lz4
+notes: Custom mountpoint /tank/rmt_fs_mnt is removed in teardown.

@@ -18,8 +18,10 @@ and ``format_log``, and public exports.
 """
 
 import shlex
+import subprocess
 from collections.abc import Generator
 from dataclasses import FrozenInstanceError
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -463,11 +465,111 @@ async def test_simulated_lifecycle_config_and_snapshot_mutations():
     assert host.elevated_lxc_snapshots == {}
 
 
+def test_merge_install_command_preserves_template_lines_in_real_shell(tmp_path: Path):
+    # Exercises the real ``sh -c`` + ``awk`` command (paths contain spaces) so
+    # quoting and merge semantics are proven against /bin/sh, not just a seam.
+    root = tmp_path / "lx c root"
+    spool_dir = root / "spool dir"
+    spool_dir.mkdir(parents=True)
+    config_dir = root / "web dir"
+    config_dir.mkdir()
+    dest = config_dir / "config"
+    spool = spool_dir / "config"
+    template_text = (
+        "# template header\n"
+        "lxc.include = /usr/share/lxc/config/common.conf\n"
+        "lxc.rootfs.path = dir:/var/lib/lxc/web/rootfs\n"
+        "lxc.environment = OLD=1\n"
+        "lxc.environment = OLD=2\n"
+        "\n"
+    )
+    dest.write_text(template_text)
+    pairs = (
+        ("lxc.environment", "REEMOTE_DEMO=A=B"),
+        ("lxc.uts.name", "web"),
+    )
+    upload_text = _transform_config(None, pairs, True)
+    spool.write_text(upload_text)
+    cmd = LxcConfigInstallCommand(str(spool), str(dest), merge=True)
+    expected = _transform_config(template_text, pairs, True)
+
+    subprocess.run(["sh", "-c", cmd.shell()], check=True, capture_output=True, text=True)
+    assert dest.read_text() == expected
+    assert "lxc.rootfs.path" in dest.read_text()
+    assert "lxc.include" in dest.read_text()
+    assert not spool_dir.exists()
+    assert not Path(f"{dest}.reemote-tmp").exists()
+
+    # Re-running the merge against the merged file reaches the same fixpoint.
+    spool_dir.mkdir()
+    spool.write_text(upload_text)
+    subprocess.run(["sh", "-c", cmd.shell()], check=True, capture_output=True, text=True)
+    assert dest.read_text() == expected
+    assert not spool_dir.exists()
+
+
+def test_merge_install_command_refuses_missing_dest(tmp_path: Path):
+    spool_dir = tmp_path / "spool"
+    spool_dir.mkdir()
+    spool = spool_dir / "config"
+    spool.write_text("lxc.uts.name = web\n")
+    dest = tmp_path / "missing" / "config"
+    cmd = LxcConfigInstallCommand(str(spool), str(dest), merge=True)
+    result = subprocess.run(
+        ["sh", "-c", cmd.shell()], capture_output=True, text=True, check=False
+    )
+    assert result.returncode != 0
+    assert not dest.exists()
+    assert not Path(f"{dest}.reemote-tmp").exists()
+
+
+def test_merge_install_command_empty_spool_preserves_template(tmp_path: Path):
+    # Only the first file (the spool) is keyed by FILENAME == ARGV[1]; an empty
+    # spool must leave the template untouched instead of consuming it.
+    spool_dir = tmp_path / "spool"
+    spool_dir.mkdir()
+    spool = spool_dir / "config"
+    spool.write_text("")
+    dest = tmp_path / "config"
+    template_text = (
+        "# template header\n"
+        "lxc.rootfs.path = dir:/var/lib/lxc/web/rootfs\n"
+        "plain line without equals\n"
+    )
+    dest.write_text(template_text)
+    cmd = LxcConfigInstallCommand(str(spool), str(dest), merge=True)
+    subprocess.run(["sh", "-c", cmd.shell()], check=True, capture_output=True, text=True)
+    assert dest.read_text() == template_text
+    assert not spool_dir.exists()
+
+
+async def test_simulated_merge_install_fails_when_config_missing():
+    host = SimulatedHost(name="node")
+    dest = "/var/lib/lxc/web/config"
+    spool = _config_spool_path(dest)
+    await send_command(
+        host, LxcConfigUploadCommand("lxc.uts.name = web\n", spool),
+        sudo=True, su=False, doas=False,
+    )
+    with pytest.raises(CommandError, match="simulated LXC container config missing"):
+        await send_command(
+            host, LxcConfigInstallCommand(spool, dest, merge=True),
+            sudo=True, su=False, doas=False,
+        )
+    # The failed test -f leaves both the container config absent and the spool.
+    assert "web" not in host.elevated_lxc_config_files
+    assert dest not in host.remote_files
+    assert host.remote_files[spool] == b"lxc.uts.name = web\n"
+
+
 async def test_end_to_end_create_configure_then_repeat_is_noop():
     host = SimulatedHost(name="node")
 
     def deploy(_host: Host) -> Generator[OperationRequest]:
-        yield op(lxc.container, name="Create web", container_name="web", config=("lxc.env=A=B",), sudo=True)
+        yield op(
+            lxc.container, name="Create web", container_name="web",
+            config=("lxc.environment=A=B",), sudo=True,
+        )
 
     inventory = [{"host": "node", "family": "Ubuntu", "connection": {}}]
     plans, report, _ = await run(inventory, deploy, host_factory=lambda entry: host, dry=True)
@@ -477,7 +579,12 @@ async def test_end_to_end_create_configure_then_repeat_is_noop():
     plans, report, _ = await run(inventory, deploy, host_factory=lambda entry: host)
     assert report is not None
     assert host.elevated_lxc_containers["web"]["state"] == "RUNNING"
-    assert host.elevated_lxc_configs["web"] == {"lxc.env": "A=B"}
+    # Template-written rootfs/include lines survive create-time config merge.
+    assert host.elevated_lxc_configs["web"] == {
+        "lxc.rootfs.path": "dir:/var/lib/lxc/web/rootfs",
+        "lxc.include": "/usr/share/lxc/config/common.conf",
+        "lxc.environment": "A=B",
+    }
     assert "$ sudo lxc-start -n web" in format_log(report, show_commands=True)
     assert "scp LXC config ->" in format_log(report, show_commands=True)
     plans, report, _ = await run(inventory, deploy, host_factory=lambda entry: host)

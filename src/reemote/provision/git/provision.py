@@ -3,11 +3,10 @@
 
 """Provision or deprovision git on supported Linux families.
 
-This is the wave form of ``examples/modules/git/provision_git.py``. The wave
-reads its per-host ``present`` flag from the resolved :class:`GitProvisionVars`
-role variables and yields the family's package request. ``run_waves`` applies
-each request before pulling the next, so nothing after it plans against a host
-whose ``git`` is not yet installed.
+The wave reads its per-host ``present`` flag from the resolved
+:class:`GitProvisionVars` role variables and yields the family's package
+request. ``run_waves`` applies each request before pulling the next, so nothing
+after it plans against a host whose ``git`` is not yet installed.
 
 Every distribution ships the ``git`` command under the same package name, so
 one ``*.packages`` request per family covers the binary the module's commands
@@ -22,7 +21,7 @@ Deprovisioning reverses exactly that installation: the same ``git`` package
 with ``present=False`` (and ``purge=True`` on Ubuntu), fact-gated on the same
 installed-packages fact the installer rode, so a host that never gained the
 package plans no change. Repositories, checkouts, worktrees and local config
-the examples created under ``/tmp`` are the examples' responsibility.
+are the caller's responsibility.
 
 Target families are ``Ubuntu``, ``RedHat`` and ``Alpine``. A host outside those
 families returns before its first yield and is never contacted.

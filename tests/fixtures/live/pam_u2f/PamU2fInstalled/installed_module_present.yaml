@@ -1,0 +1,10 @@
+description: pam_u2f.so found in standard library paths on an installed UR host.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fInstalled/found_multiple_lib_dirs.yaml
+requires_egress: false
+timeout: 60
+expect:
+  fact: true

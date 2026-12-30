@@ -1,0 +1,39 @@
+description: ipset(present=False) removing entries none of which are held reports no change.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/ipset/remove_entries_none_held_in_scope_reasons.yaml
+expect_no_commands: true
+kwargs:
+  ipset_name: rmtfwset1
+  present: false
+  entries:
+  - 203.0.113.50
+setup:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-ipset=rmtfwset1 --type=hash:ip --option=family=inet
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --ipset=rmtfwset1 --add-entry=198.51.100.25
+  sudo: true
+- shell: firewall-cmd --ipset=rmtfwset1 --add-entry=198.51.100.25
+  sudo: true
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --ipset=rmtfwset1 --query-entry=198.51.100.25
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

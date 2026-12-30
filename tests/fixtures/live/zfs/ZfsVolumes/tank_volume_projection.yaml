@@ -1,0 +1,22 @@
+description: zfs.ZfsVolumes projects volume-typed datasets.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/Volumes/volumes.yaml
+setup:
+- shell: zfs destroy -r tank/rmt_live_vol_projection 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create -s -V 8M tank/rmt_live_vol_projection
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_live_vol_projection 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+    tank/rmt_live_vol_projection:
+      type: volume
+notes: Setup creates and teardown removes an 8M sparse volume under tank.

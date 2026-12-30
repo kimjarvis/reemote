@@ -1,111 +1,28 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# """The ``apt`` module: facts and operations in one source.
+# The ``apt`` module: facts and operations for Debian/Ubuntu APT and dpkg.
 #
-# Fact side: ``AptAutoremovable``, the no-longer-needed packages an
-# autoremove would clean up, parsed from the ``Remv`` rows of an
-# ``apt-get --just-print autoremove`` simulation, ``AptAutocleanPending``,
-# whether ``apt-get --simulate autoclean`` proposes deleting cached archives,
-# parsed from its ``Del`` rows, ``AptHeldPackages``, the
-# package names marked as held via ``apt-mark hold``, parsed from
-# ``apt-mark showhold``, and ``AptPackages``, the installed packages with
-# their versions, parsed from ``apt list --installed`` -- all three into
-# plain ``AptPackageInfo`` TypedDict-shaped dicts (name and versions),
-# ``AptKeys``, the
-# GPG keys available to APT, gathered from the modern keyring directories
-# with ``gpg --with-colons`` instead of the deprecated ``apt-key`` command
-# into plain ``AptKey`` TypedDict-shaped dicts,
-# ``AptPolicy``, the install candidate and
-# repository origins of one package, parsed from ``apt-cache policy``,
-# ``AptSources``, the configured repositories, parsed from the legacy
-# ``.list`` files and the modern deb822 ``.sources`` files into plain
-# ``AptSource`` TypedDict-shaped dicts, ``AptSourcesFile``, the raw content
-# of a single ``.sources`` file (read by ``apt.sources_file``),
-# ``AptUpdateStamp``, the mtime of apt's ``update-success-stamp`` file
-# (the freshness gate ``apt.packages(update=True, cache_valid_time=N)``
-# and ``apt.update(cache_valid_time=N)`` read), and
-# ``AptUpgradable``, the packages
-# ``apt upgrade`` would move with both ends of each version jump, parsed
-# from ``apt list --upgradable`` into plain ``AptPackageUpgrade``
-# TypedDict-shaped dicts, ``DebPackage``, the name/version of a
-# ``.deb`` file or an installed dpkg package that ``apt.deb`` reads to
-# decide idempotence (a plain ``DebPackageInfo`` TypedDict-shaped dict),
-# and ``SimulateOperationWillChange``, the proposed
-# change counts of a simulated ``apt-get`` operation, parsed from the
-# ``N upgraded, ...`` summary line of a ``--dry-run`` into a plain
-# ``AptSimulationDict`` TypedDict-shaped dict. Like every fact
-# they are phase-unaware: their ``process`` coroutines just gather the raw
-# value.
+# Facts read host state without mutating it and return plain TypedDict-shaped
+# dicts, lists, booleans or datetimes:
+# - Installed, broken, held, autoremovable and upgradable packages:
+#   ``AptPackages``, ``AptBrokenPackages``, ``AptHeldPackages``,
+#   ``AptAutoremovable``, ``AptUpgradable`` (and dependency-graph health via
+#   ``AptBrokenDependencies``).
+# - Repository policy, configuration and refresh age: ``AptPolicy``,
+#   ``AptSources`` (legacy ``.list`` and deb822 ``.sources``), ``AptSourcesFile``
+#   (raw single-file text) and ``AptUpdateStamp``.
+# - GPG keys, ``.deb`` metadata and dry-run simulations: ``AptKeys``,
+#   ``DebPackage`` and ``SimulateOperationWillChange``.
 #
-# Operation side: ``apt.deb`` plus the typed command descriptors it yields
-# (``DebInstallCommand``/``AptInstallFixCommand``/``AptRemoveCommand``),
-# ``apt.dist_upgrade`` (``AptDistUpgradeCommand``), ``apt.auto_remove``
-# (``AptAutoRemoveCommand``), ``apt.clean`` / ``apt.autoclean``
-# (``AptCleanCommand``), ``apt.key``
-# (``AptKeyUploadCommand``/``AptKeyInstallCommand``), ``apt.mark``
-# (``AptMarkHoldCommand``/``AptMarkUnholdCommand``), ``apt.packages``
-# (``AptUpdateCommand``/``AptUpgradeCommand``/``AptInstallCommand`` plus the
-# shared ``AptRemoveCommand``), ``apt.ppa`` (``AptPpaCommand``),
-# ``apt.repo`` (``AptRepoUploadCommand``/``AptRepoInstallCommand``) and
-# ``apt.sources_file``
-# (``AptSourcesFileUploadCommand``/``AptSourcesFileInstallCommand``/``AptSourcesFileRemoveCommand``).
-# ``apt.deb`` mirrors the baseline's ``apt.deb`` (``src``, ``present``,
-# ``wait_for_lock``) for a ``.deb`` file already on the target host;
-# The baseline's URL source -- which downloads the file mid-deploy -- is dropped,
-# since ``apt.deb`` installs a *binary* package file that must already be on the
-# host, so a URL ``src`` raises ``ValueError`` (stage a URL ``.deb`` with
-# ``files.download_url``, which installs a binary body intact since #23), and the
-# baseline's ``force`` option (the
-# deprecated ``--force-yes`` apt flag) is deliberately dropped. ``apt.dist_upgrade``
-# mirrors the baseline's ``apt.dist_upgrade`` (simulate ``dist-upgrade``, skip
-# when nothing would change), with the baseline's ``auto_remove`` parameter
-# split out into the standalone ``apt.auto_remove`` operation -- a reemote
-# original that cleans up orphaned dependencies without an upgrade,
-# idempotent on ``AptAutoremovable``. ``apt.clean`` / ``apt.autoclean`` expose
-# Ansible's standalone cache-cleaning steps, removing every retrieved package
-# file or only those no longer downloadable; ``apt.autoclean`` is idempotent on
-# ``AptAutocleanPending``. ``apt.key`` mirrors the install half
-# of the baseline's ``apt.key``: a GPG key stream is spooled over scp and
-# installed as a keyring file for ``signed-by=`` references, dearmored on
-# the target when the content is ASCII-armored; the install is idempotent
-# when ``keyid`` names the key (gated on ``AptKeys``, the ``dnf.key``
-# (issue #25) and ``gpg.import_key`` (issue #11) precedent, issue #53) and
-# stays stateless without one -- the stream's key id is unknown
-# controller-side. The baseline's ``keyserver`` fetch (a target-side
-# ``gpg --recv-keys``) and its ``present=False`` removal are dropped.
-# ``apt.mark`` is a reemote original -- the baseline ships no operation managing
-# package hold states -- holding packages back from upgrades (or releasing
-# held ones) with ``apt-mark hold``/``unhold``, idempotent on
-# ``AptHeldPackages``. ``apt.packages`` mirrors the baseline's ``apt.packages`` (install/remove/update
-# packages with version pins, ``latest`` upgrades and ``update``/``upgrade``
-# prefixes), reading ``AptPackages`` rather than the baseline's ``DebPackages``
-# (the same substitution ``apt.deb`` made); the baseline's ``cache_time``
-# stamp-file caching is exposed under Ansible's ``cache_valid_time`` name
-# (reversing the earlier "dropped" decision) via the in-namespace
-# ``AptUpdateStamp`` fact, and ``force`` (the deprecated ``--force-yes`` flag)
-# is deliberately dropped. ``apt.ppa`` mirrors the baseline's ``apt.ppa`` (add/remove
-# an Ubuntu PPA with ``apt-add-repository``), idempotent on ``AptSources`` --
-# it resolves the ``ppa:user/repo`` name to its Launchpad archive and reports a
-# change only when the entry is actually added or removed, unlike the baseline,
-# which reads no fact and always re-runs the command. ``apt.repo`` mirrors the baseline's ``apt.repo`` (add/remove one source
-# line in ``/etc/apt/sources.list`` or a ``sources.list.d`` file), idempotent
-# on ``AptSources`` and on the managed file's own text; the baseline's delegation
-# to ``files.line`` is replaced by a pure content transform installed through
-# the spool-and-install pair -- reemote has no line operation and
-# namespaces never reuse each other's operations.
-# ``apt.sources_file`` mirrors the baseline's ``apt.sources_file`` (manage a
-# deb822 ``.sources`` file under ``sources.list.d``), idempotent on
-# ``AptSources`` for the write direction: the generated content is spooled
-# over scp and installed with an elevated shell (the ``apt.key`` pattern
-# replacing the baseline's ``files.put`` delegation, since transfers are
-# unprivileged); the ``present=False`` removal is idempotent on the
-# in-namespace ``AptSourcesFile`` content fact (the ``DnfRepoFile``
-# pattern), so an absent file is a no-op. Operations are async
-# generators that receive an ``OpContext``, await facts, set
-# ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never
-# touch the host directly.
-# """
+# Operations are async generators that receive an ``OpContext``, await facts,
+# set ``ctx.changed`` and ``ctx.reason``, and yield typed command descriptors;
+# they never run transport commands directly:
+# - Package state and cache: ``packages``, ``deb``, ``dist_upgrade``,
+#   ``upgrade``, ``update``, ``auto_remove``, ``clean``, ``autoclean``,
+#   ``fix_broken`` and ``build_dep``.
+# - Holds, keys and repositories: ``mark``, ``key``, ``ppa``, ``repo`` and
+#   ``sources_file``.
 
 import asyncio
 import hashlib
@@ -129,25 +46,29 @@ from ...hosts import CommandError, CommandNotFoundError, Host
 
 
 def _apt_lock_timeout(wait_for_lock: bool | int) -> str:
-    """The ``DPkg::Lock::Timeout`` apt option for a ``wait_for_lock`` value.
+    """Render the ``DPkg::Lock::Timeout`` option for ``wait_for_lock``.
 
-    ``True`` maps to a 60-second default, an int sets the timeout in seconds
-    (the baseline's ``apt_lock_timeout``).
+    ``True`` maps to a 60-second timeout, an integer sets the timeout in
+    seconds, and ``False`` renders ``-o DPkg::Lock::Timeout=0`` (callers skip
+    this helper when ``wait_for_lock`` is falsy).
     """
     timeout = 60 if wait_for_lock is True else int(wait_for_lock)
     return f"-o DPkg::Lock::Timeout={timeout}"
 
 
 def _noninteractive_apt(command: str, wait_for_lock: bool | int = False) -> str:
-    """The non-interactive ``apt-get`` prefix plus ``command``.
+    """Prefix ``command`` with non-interactive ``apt-get`` options.
 
-    Mirrors the baseline's ``noninteractive_apt``: ``DEBIAN_FRONTEND=noninteractive
-    apt-get -y``, an optional lock timeout, the two ``--force-confdef`` /
-    ``--force-confold`` dpkg options (keep existing config files on upgrade),
-    then the subcommand. Shared by ``SimulateOperationWillChange``'s dry-run
-    command and the operation descriptors below. The baseline's ``force``
-    (``--force-yes``) is deliberately dropped -- the flag is deprecated in
-    modern apt.
+    Produces ``DEBIAN_FRONTEND=noninteractive apt-get -y``, an optional
+    ``DPkg::Lock::Timeout`` option when ``wait_for_lock`` is truthy, the
+    ``--force-confdef`` and ``--force-confold`` dpkg options (keep existing
+    config files on upgrade), then ``command`` verbatim.
+
+    Note: Implementation details
+        The deprecated ``--force-yes`` flag is deliberately not offered; the
+        confdef/confold options answer package-configuration prompts without
+        bypassing package-manager safety checks. Shared by operation command
+        descriptors and ``SimulateOperationWillChange``'s dry-run command.
     """
     args = ["DEBIAN_FRONTEND=noninteractive apt-get -y"]
     if wait_for_lock:
@@ -166,41 +87,41 @@ def _noninteractive_apt(command: str, wait_for_lock: bool | int = False) -> str:
 
 
 class AptPackageInfo(TypedDict):
-    """
+    """One package name with its versions, returned by ``AptPackages``, ``AptAutoremovable`` and ``AptHeldPackages``.
+
     Attributes:
-        name: The package name, architecture suffixes (``libc6:i386``)
+        name (str): The package name, architecture suffixes (``libc6:i386``)
             intact, exactly as the underlying apt command prints it.
-        versions: The package's versions, de-duplicated and sorted,
+        versions (list[str]): The package's versions, de-duplicated and sorted,
             epoch prefixes (``5:24.0.7-1~ubuntu.22.04~jammy``) intact:
             every installed version for ``AptPackages``, the single
             bracketed ``Remv`` version for ``AptAutoremovable``, and
             ``[]`` for ``AptHeldPackages`` (``apt-mark showhold`` prints
             no version).
-    """
 
-    # The shared package entry of ``AptPackages``, ``AptAutoremovable``
-    # and ``AptHeldPackages`` -- one shape for every apt package-list
-    # question.
-    #
-    # A TypedDict rather than a class instance, like ``AptSource``: entries
-    # are ordinary dicts, so equality against a literal dict works and
-    # ``json.dumps`` serializes them directly. Groups every version under
-    # one name, where apk's ``ApkPackageVersion`` entries carry one
-    # name-and-version pair each. The ``Info`` suffix follows the
-    # ``ApkPackageInfo`` / ``DebPackageInfo`` precedent.
+    Note: Implementation details
+        Plain ``TypedDict`` dicts, so entries compare by value and serialize
+        with ``json.dumps`` directly. Grouping versions under one name differs
+        from one-entry-per-pair shapes; the ``versions`` list stays present
+        (even when empty) so callers always find the key.
+    """
 
     name: str
     versions: list[str]
 
 
 class AptBrokenPackage(TypedDict):
-    """One package in an incomplete or inconsistent dpkg state.
+    """One package in an incomplete or inconsistent dpkg state, returned by ``AptBrokenPackages``.
 
-    **Attributes:**
-        name: The binary package name, architecture suffix intact.
-        version: The version recorded in the dpkg database.
-        status: The full dpkg status triplet, such as
+    Attributes:
+        name (str): The binary package name, architecture suffix intact.
+        version (str): The version recorded in the dpkg database.
+        status (str): The full dpkg status triplet, such as
             ``install ok half-configured`` or ``install reinstreq half-installed``.
+
+    Note: Implementation details
+        Plain ``TypedDict`` dicts built from ``dpkg-query`` rows whose state
+        token or error flag marks an unfinished install or configuration.
     """
 
     name: str
@@ -218,13 +139,29 @@ class AptBrokenPackages:
     excluded. The result is sorted by package name; a healthy database
     returns ``[]``.
 
+    **Commands:**
+
+    ```bash
+    dpkg-query -W -f='${binary:Package}\\t${Version}\\t${Status}\\n' 2>/dev/null
+    ```
+
     **Returns:**
 
-        list[AptBrokenPackage]: Name, version and status for each broken package.
+    [`list[AptBrokenPackage]`][reemote.modules.apt.apt.AptBrokenPackage]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``dpkg-query`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-        CommandNotFoundError, HostConnectionError
+    Note: Implementation details
+        ``parse`` splits each row on tab characters into at most three fields (name,
+        version, status), strips whitespace and skips rows whose status is not
+        a three-token dpkg triplet or whose last two tokens are ``ok`` plus a
+        member of ``HEALTHY_STATES`` (so ``deinstall ok config-files`` is also
+        excluded). Entries are collected in a name-keyed dict (last row per
+        name wins) and returned in sorted-name order. On ``SimulatedHost``,
+        ``process`` returns shallow copies of the seeded ``apt_broken_packages``
+        entries in their seeded order without re-sorting.
     """
 
     COMMAND = (
@@ -265,13 +202,31 @@ class AptBrokenDependencies:
     A missing ``apt-get`` still raises ``CommandNotFoundError``. The check
     needs no root and never repairs anything.
 
+    **Commands:**
+
+    ```bash
+    LC_ALL=C apt-get -s check 2>&1; printf '\\n__REEMOTE_APT_CHECK_RC__:%s\\n' "$?"
+    ```
+
     **Returns:**
 
-        bool: True when the check fails or apt prints an ``E:`` diagnostic.
+    ``bool``: ``True`` when the check exits non-zero or apt prints an ``E:`` diagnostic, otherwise ``False``.
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-        CommandNotFoundError, HostConnectionError
+    Note: Implementation details
+        Appending a ``printf`` of ``__REEMOTE_APT_CHECK_RC__:$?`` after a
+        newline makes the shell's overall exit status 0 so ``Host.run_shell``
+        never raises ``CommandError`` for a broken dependency graph;
+        ``process`` inspects the trailing ``__REEMOTE_APT_CHECK_RC__:N``
+        marker itself and raises ``CommandNotFoundError`` explicitly when
+        that captured code is 127. ``parse`` returns ``True`` if the last
+        marker records a non-zero code or any output line starts with ``E:``;
+        without a marker (raw check output in unit tests) it checks for ``E:``
+        lines alone. On ``SimulatedHost``, ``process`` reads the
+        ``apt_broken_dependencies`` boolean seam when set.
     """
 
     COMMAND = (
@@ -304,7 +259,12 @@ class AptBrokenDependencies:
 
 
 class AptAutoremovable:
-    """Packages ``apt autoremove`` would remove, as ``AptPackageInfo`` dicts.
+    """Packages ``apt autoremove`` would remove, as a list of ``AptPackageInfo`` dicts.
+
+    Read-only simulation via ``apt-get --just-print autoremove``; the fact
+    never removes anything. Unlike ``AptPackages`` (all installed packages),
+    this lists only orphaned dependencies nothing still requires. To remove
+    them, yield ``apt.auto_remove`` explicitly.
 
     **Commands:**
 
@@ -314,57 +274,34 @@ class AptAutoremovable:
 
     **Returns:**
 
-    ```python
-    list[AptPackageInfo]
-    ```
+    [`list[AptPackageInfo]`][reemote.modules.apt.apt.AptPackageInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``apt-get --just-print autoremove`` prints one
+        ``Remv <name> [<version>]`` row per package that would be removed; ``REMV_REGEX``
+        matches only those rows, ignoring progress lines, the indented
+        ``The following packages will be REMOVED:`` block and the summary
+        count line. ``2>/dev/null`` suppresses unprivileged lock warnings.
+        ``apt-mark showauto`` is deliberately not used because it also lists
+        auto-installed packages that something still requires. ``parse``
+        stores matches in a name-keyed dict (last row per name wins, with
+        ``versions=[version]``) and returns them sorted by name:
+
+        ```python
+        [
+            {"name": "libllvm17t64", "versions": ["1:17.0.6-9ubuntu1"]},
+            {"name": "linux-headers-6.8.0-45", "versions": ["6.8.0-45.45"]},
+        ]
+        ```
+
+        On ``SimulatedHost``, ``process`` copies the ``apt_autoremovable``
+        entries (and their ``versions`` lists) in seeded order.
     """
 
-    # A reemote original: the baseline ships no ``apt.AptAutoremovable``
-    # counterpart (its ``apt.SimulateOperationWillChange`` only counts a
-    # simulation's changes, never names them).
-    # ``apt-get --just-print autoremove`` simulates the autoremove --
-    # nothing is ever removed -- and prints one machine-readable
-    # ``Remv <name> [<version>]`` row per package that would go, parsed
-    # into ``AptPackageInfo`` entries de-duplicated by name and
-    # sorted, for example::
-    #
-    #     [
-    #         {"name": "libllvm17t64", "versions": ["1:17.0.6-9ubuntu1"]},
-    #         {"name": "linux-headers-6.8.0-45", "versions": ["6.8.0-45.45"]},
-    #     ]
-    #
-    # Only the ``Remv`` rows are read: the progress lines, the indented
-    # names under ``The following packages will be REMOVED:`` and the
-    # ``0 upgraded, ...`` count line are never mistaken for package names,
-    # and each row's bracketed version is kept as the entry's
-    # single-element ``versions`` list (the shared ``AptPackageInfo``
-    # shape ``AptPackages`` and ``AptHeldPackages`` also return).
-    # ``apt-mark showauto`` is
-    # deliberately not used: it lists every auto-installed package,
-    # including ones something still requires, while the simulation
-    # reports exactly the no-longer-needed set. Architecture-suffixed
-    # names like ``libc6:i386`` keep their suffix, exactly as apt prints
-    # them. Nothing autoremovable (or no output at all) reads as ``[]``.
-    # This fact fills a coverage gap of ``AptPackages``: the ``apt list
-    # --installed`` rows that fact parses cannot tell a legacy dependency
-    # from one still in use, so a deploy cleaning up after itself reads
-    # the removable names here -- and only collects the list; removal
-    # stays an explicit operator decision, never a fact side effect -- the
-    # ``apt.auto_remove`` operation performs that cleanup. The
-    # simulation needs no root, and a missing ``apt-get`` exits 127, which
-    # ``run_shell`` reports as ``CommandNotFoundError``.
-
-    #: Shell simulating the autoremove over SSH, one ``Remv`` row per
-    #: removable package. ``--just-print`` never removes anything (the
-    #: fact only collects the list), and ``2>/dev/null`` suppresses the
-    #: lock/permission warnings an unprivileged simulation writes to
-    #: stderr (like ``AptPackages``' redirect).
     COMMAND = "apt-get --just-print autoremove 2>/dev/null"
 
     #: A simulation removal row: the ``Remv`` token followed by the
@@ -412,6 +349,10 @@ class AptAutoremovable:
 class AptAutocleanPending:
     """Whether ``apt-get autoclean`` would remove cached package files.
 
+    Read-only simulation. If an unprivileged run exits non-zero with a
+    permission-denied message (the archive ``partial`` directory is root-only),
+    ``process`` retries once with privilege escalation.
+
     **Commands:**
 
     ```bash
@@ -420,25 +361,26 @@ class AptAutocleanPending:
 
     **Returns:**
 
-    ```python
-    bool
-    ```
+    ``bool``: ``True`` when the simulation prints at least one ``Del`` row, otherwise ``False``.
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        CommandError: When the simulation fails for a reason other than a permission denial or missing command.
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, CommandError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``process`` uses ``run_shell_result`` so it can branch on exit status:
+        127 raises ``CommandNotFoundError``; 0 parses stdout for ``Del`` rows;
+        a non-zero exit whose combined stdout and stderr contains
+        ``permission denied``, ``root privileges`` or ``needs root``
+        (case-insensitive) triggers one elevated read-only re-run via
+        ``host.run_shell_privileged_auto`` (which uses the host's configured
+        sudo/su/doas privilege data and raises ``CommandNotFoundError`` or
+        ``PrivilegeError`` on escalation failure); any other non-zero exit
+        raises ``CommandError``. ``LC_ALL=C`` keeps the ``Del`` token stable
+        across locales. On ``SimulatedHost``, ``process`` returns the
+        ``apt_autoclean_pending`` boolean seam directly.
     """
-
-    # Ansible decides ``autoclean: yes`` changed status from the simulation's
-    # ``Del <name> <version> [<size>]`` rows. The same read gates reemote's
-    # operation: an empty simulation is a no-op, while one proposed deletion
-    # yields the real command. ``LC_ALL=C`` keeps the ``Del`` token stable.
-    # Unprivileged apt can print those rows yet exit 100 because the archive's
-    # ``partial`` directory is root-only; that denial gets one elevated,
-    # read-only re-run rather than a false no-op. A missing ``apt-get`` still
-    # exits 127 and is reported as ``CommandNotFoundError``.
 
     #: Read-only autoclean simulation over SSH.
     COMMAND = "LC_ALL=C apt-get --simulate autoclean"
@@ -480,7 +422,10 @@ class AptAutocleanPending:
 
 
 class AptHeldPackages:
-    """Packages marked as held, as a sorted list of ``AptPackageInfo`` dicts.
+    """Packages marked as held with ``apt-mark hold``, as a sorted list of ``AptPackageInfo`` dicts.
+
+    Read-only; only hold marks are reported (not ``apt-mark auto``/``manual``
+    marks). To set or clear holds, yield ``apt.mark`` explicitly.
 
     **Commands:**
 
@@ -490,45 +435,27 @@ class AptHeldPackages:
 
     **Returns:**
 
-    ```python
-    list[AptPackageInfo]
-    ```
+    [`list[AptPackageInfo]`][reemote.modules.apt.apt.AptPackageInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``apt-mark`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``apt-mark showhold`` prints one package name per line without a
+        version, so every entry has ``versions: []``. ``parse`` strips each
+        line, skips blanks, deduplicates via a set and sorts by name, e.g.:
+
+        ```python
+        [
+            {"name": "docker-ce", "versions": []},
+            {"name": "libc6:i386", "versions": []},
+        ]
+        ```
+
+        On ``SimulatedHost``, ``process`` copies the ``apt_held_packages``
+        entries (and their ``versions`` lists) in seeded order.
     """
-
-    # A reemote original: the baseline ships no ``apt.AptHeldPackages``
-    # counterpart. ``apt-mark showhold`` prints one held package name per
-    # line (the names marked with ``apt-mark hold``, which keeps them out
-    # of upgrades); blank lines are skipped and the names are
-    # de-duplicated and sorted so reads stay deterministic and
-    # JSON-printable, for example::
-    #
-    #     [
-    #         {"name": "docker-ce", "versions": []},
-    #         {"name": "libc6:i386", "versions": []},
-    #         {"name": "linux-image-generic", "versions": []},
-    #     ]
-    #
-    # Every entry carries an empty ``versions`` list: ``apt-mark
-    # showhold`` prints no version, so the shared ``AptPackageInfo``
-    # shape's version information is simply absent here (unlike
-    # ``ApkHeldPackages``, whose entries keep the world constraint as
-    # the version -- the constraint IS the hold state).
-    # Architecture-suffixed names like ``libc6:i386`` keep their suffix,
-    # exactly as ``apt-mark`` prints them. No held packages (or no output
-    # at all) read as ``[]``. This fact fills a coverage gap of
-    # ``AptPackages``: the ``apt list --installed`` rows that fact parses
-    # report versions but never the hold state, so a deploy that must not
-    # upgrade critical packages reads the held names here -- and only
-    # collects the list; marking stays an explicit operator decision, never
-    # a fact side effect -- the ``apt.mark`` operation sets or clears those
-    # marks. A missing ``apt-mark`` exits 127, which ``run_shell`` reports as
-    # ``CommandNotFoundError``.
 
     #: Shell listing the held package names over SSH, one name per line.
     COMMAND = "apt-mark showhold"
@@ -566,32 +493,31 @@ class AptHeldPackages:
 
 
 class AptKey(TypedDict):
-    """
+    """One GPG key entry, returned by ``AptKeys``.
+
     Attributes:
-        id: The key id (the last 16 hex digits of the fingerprint), the
+        id (str): The key id (the last 16 hex digits of the fingerprint), the
             identity a keyring file lists the key under.
-        validity: GPG's validity letter for the key (``-`` unknown,
+        validity (str): GPG's validity letter for the key (``-`` unknown,
             ``f`` fully trusted, ...), exactly as the colon record
             prints it.
-        length: The key length in bits (e.g. 4096).
-        fingerprint: The full fingerprint, when a ``fpr`` record
+        length (int): The key length in bits (e.g. 4096).
+        fingerprint (str): The full fingerprint, when a ``fpr`` record
             attached one.
-        uid_hash: The hash of the user id, when a ``uid`` record
+        uid_hash (str): The hash of the user id, when a ``uid`` record
             attached one.
-        uid: The user id string (name, comment and email), when a
+        uid (str): The user id string (name, comment and email), when a
             ``uid`` record attached one.
-        subkeys: The key's subkeys as further ``AptKey`` entries (only
-            the last ``sub`` record before the next ``pub`` is kept);
-            present on primary keys, absent on subkey entries.
-    """
+        subkeys (list[AptKey]): Subkey entries as further ``AptKey`` dicts (at most one per
+            primary key, the last ``sub`` record seen); present on primary
+            keys (possibly ``[]``), absent on subkey entries.
 
-    # One GPG key (``AptKeys``' entry), as a plain dict.
-    #
-    # A TypedDict rather than a class instance, like ``AptSource``: entries
-    # are ordinary dicts, so equality against a literal dict works and
-    # ``json.dumps`` serializes them directly. The optional fields are
-    # NotRequired because a colon record stream may carry no ``fpr``/``uid``
-    # line for a key, and subkey entries never carry ``subkeys``.
+    Note: Implementation details
+        Plain ``TypedDict`` dicts. ``fingerprint``, ``uid_hash`` and ``uid``
+        are ``NotRequired`` because a colon stream may omit ``fpr`` or ``uid``
+        records; ``subkeys`` is ``NotRequired`` so subkey entries do not
+        carry a nested key.
+    """
 
     id: str
     validity: str
@@ -603,20 +529,24 @@ class AptKey(TypedDict):
 
 
 def _parse_key_records(output: Iterable[str]) -> list[AptKey]:
-    """Parse one keyring's ``gpg --with-colons`` records into key entries.
+    """Parse one keyring's ``gpg --with-colons`` records into ``AptKey`` dicts.
 
-    The colon-record parser behind the baseline's ``GpgFactBase.process`` (see
-    GnuPG's doc/DETAILS for the field values): a ``pub`` record starts a new
-    key (``validity``, ``length`` as an int, ``id``), a ``sub`` record starts
-    its subkey, and ``fpr``/``uid`` records attach the ``fingerprint``,
-    ``uid_hash`` and ``uid`` to whichever of the two is current. Only the
-    last ``sub`` record before the next ``pub`` is kept, exactly like
-    the baseline. Blank lines and other record types (``tru``, ...) are skipped,
-    and records before the first ``pub`` are ignored. A record that stops
-    short of the field positions read below -- a listing whose output was
-    cut mid-line -- is skipped as well, so a truncated stream still reports
-    every key it carried in full instead of raising. Each key keeps its
-    ``id`` and its subkeys stay a list of their own ``AptKey`` entries.
+    Pure helper (see GnuPG's ``doc/DETAILS`` for colon field positions).
+
+    Note: Implementation details
+        A ``pub`` record flushes any pending subkey and previous primary key
+        and starts a new ``AptKey`` (``validity=bits[1]``, ``length=int(bits[2])``,
+        ``id=bits[4]``, ``subkeys=[]``). A ``sub`` record overwrites
+        ``current_subkey`` with a fresh dict, so at most one subkey (the last
+        ``sub`` seen for that primary key) survives and is appended to
+        ``subkeys`` on the next ``pub`` or at end of input. ``fpr`` and ``uid``
+        records attach ``fingerprint=bits[9]`` or ``uid_hash=bits[7]`` and
+        ``uid=bits[9]`` to ``current_subkey`` when set, otherwise to
+        ``current_key`` — so ``fpr``/``uid`` lines appearing after a later
+        ``sub`` attach to that latest subkey. Records with fewer than 5
+        colon fields, a non-integer ``bits[2]``, or (for ``fpr``/``uid``)
+        fewer than 10 fields are skipped, as are blank lines, non-key record
+        types (``tru``, etc.) and records before the first valid ``pub``.
     """
     keys: list[AptKey] = []
     current_key: AptKey | None = None
@@ -688,66 +618,62 @@ class AptKeys:
     find "/etc/apt/trusted.gpg.d" "/etc/apt/keyrings" "/usr/share/keyrings" -type f \( -name '*.gpg' -o -name '*.kbx' \) 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --list-keys --with-colons --keyring "$1" --no-default-keyring 2>/dev/null || true' _ {} \; ; find "/etc/apt/trusted.gpg.d" "/etc/apt/keyrings" "/usr/share/keyrings" -type f -name '*.asc' 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --with-colons "$1" 2>/dev/null || true' _ {} \;
     ```
 
+    Pass an optional ``directories`` argument to ``process`` (a path string or
+    list of paths, defaulting to ``DIRECTORIES``: ``/etc/apt/trusted.gpg.d``,
+    ``/etc/apt/keyrings`` and ``/usr/share/keyrings``), e.g.
+    ``ctx.facts.get(AptKeys)``. Uses ``gpg`` directly rather than the
+    deprecated ``apt-key`` tool. A missing ``gpg`` or unreadable keyring file
+    contributes no keys (masked by ``|| true``), while a missing ``find``
+    raises ``CommandNotFoundError``.
+
     **Returns:**
 
-    ```python
-    list[AptKey]
-    ```
+    [`list[AptKey]`][reemote.modules.apt.apt.AptKey]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``find`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        Two ``find`` sweeps collect binary keyrings (``.gpg``/``.kbx``, read
+        with ``gpg --list-keys --keyring ... --no-default-keyring``) then
+        armored keyrings (``.asc``, read with ``gpg --with-colons``). Each
+        file's output is prefixed by a ``KEYRING:<path>`` marker line.
+        ``parse`` splits output into groups on ``KEYRING:`` lines, parses each
+        group with ``_parse_key_records`` and merges them into a ``dict`` keyed
+        by ``id`` via ``dict.update``: when the same key id appears in several
+        keyrings the last one wins, while result order follows each id's first
+        appearance. Per-keyring file paths and formats are not kept in the
+        result; use ``gpg.GpgKeyrings`` when those per-keyring details are
+        needed. Example entry:
+
+        ```python
+        [
+            {
+                "id": "3B4FE6ACC0B21F32",
+                "validity": "-",
+                "length": 4096,
+                "subkeys": [],
+                "fingerprint": "790BC7277767219C42C86F933B4FE6ACC0B21F32",
+                "uid_hash": "B7A02867A0C1D32B594B36C00E20C8C57E397748",
+                "uid": "Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>",
+            },
+        ]
+        ```
+
+        On ``SimulatedHost``, ``process`` deep-copies the flattened
+        ``apt_keys`` entries (and their ``subkeys`` dicts) without filtering
+        by ``directories``.
     """
 
-    # Mirrors the baseline's ``apt.AptKeys``: two ``find`` sweeps list every
-    # ``.gpg``/``.kbx`` binary keyring and every ``.asc`` armored keyring under
-    # ``directories`` (defaulting to ``/etc/apt/trusted.gpg.d``,
-    # ``/etc/apt/keyrings`` and ``/usr/share/keyrings``), each is read with
-    # ``gpg --with-colons`` behind a ``KEYRING:`` marker line, and the parsed
-    # keys are flattened into one list of ``AptKey`` entries, for example::
-    #
-    #     [
-    #         {
-    #             "id": "3B4FE6ACC0B21F32",
-    #             "validity": "-",
-    #             "length": 4096,
-    #             "subkeys": [],
-    #             "fingerprint": "790BC7277767219C42C86F933B4FE6ACC0B21F32",
-    #             "uid_hash": "B7A02867A0C1D32B594B36C00E20C8C57E397748",
-    #             "uid": "Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>",
-    #         },
-    #     ]
-    #
-    # ``directories`` is a list of paths, a single path string or None (the
-    # defaults). If the same key id appears in several keyring files, the last
-    # one wins -- the baseline's flattening order -- and entries keep the order
-    # their ids first appeared in. The baseline keys its answer by key id (with
-    # subkeys re-keyed by their own ids); reemote returns the list of typed
-    # entries instead, each carrying its ``id`` and its subkeys as a list.
-    # The baseline builds this fact on its
-    # ``gpg.GpgKeyrings`` infrastructure; reemote collapses that stack into
-    # this one class, so the per-keyring paths and formats the parent reports
-    # are deliberately dropped (``AptKeys`` discards them anyway) and only the
-    # flattened keys remain. reemote's own ``gpg.GpgKeyrings`` in the gpg
-    # namespace is the general-purpose keyring inspection fact that keeps
-    # those per-keyring paths and formats. The baseline's ``requires_command``
-    # gating on ``gpg`` is deliberately dropped too: a missing ``gpg`` is
-    # swallowed by the command's ``|| true`` and reads as ``[]``, while a
-    # missing ``find`` exits 127, which ``run_shell`` reports as
-    # ``CommandNotFoundError``.
-
-    #: APT's modern keyring directories, searched when ``directories`` is
-    #: None (the baseline's ``AptKeys.command`` defaults).
+    #: APT's modern keyring directories, searched when ``directories`` is None.
     DIRECTORIES = (
         "/etc/apt/trusted.gpg.d",
         "/etc/apt/keyrings",
         "/usr/share/keyrings",
     )
 
-    #: Marker prefixing each keyring's ``gpg`` output, naming the keyring
-    #: file (the baseline's ``GpgKeyrings`` ``KEYRING:`` echo).
+    #: Marker prefixing each keyring's ``gpg`` output, naming the keyring file.
     KEYRING_MARKER = "KEYRING:"
 
     @classmethod
@@ -837,7 +763,14 @@ class AptKeys:
 
 
 class AptPackages:
-    """Installed apt packages, as a list of ``AptPackageInfo`` dicts.
+    """Installed apt packages, as a sorted list of ``AptPackageInfo`` dicts.
+
+    Lists installed packages by exact package name (architecture suffixes
+    such as ``libc6:i386`` intact). Virtual ``Provides:`` capabilities are not
+    listed. Related facts report what this one does not: ``AptHeldPackages``
+    (hold marks), ``AptPolicy`` (candidate version and repository origins),
+    ``AptUpgradable`` (pending version jumps) and ``AptAutoremovable``
+    (orphaned dependencies).
 
     **Commands:**
 
@@ -847,58 +780,40 @@ class AptPackages:
 
     **Returns:**
 
-    ```python
-    list[AptPackageInfo]
-    ```
+    [`list[AptPackageInfo]`][reemote.modules.apt.apt.AptPackageInfo]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``apt`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``apt list --installed`` rows have the form
+        ``name/source-info version arch [installed,...]``; ``PACKAGE_REGEX``
+        matches that shape including the ``[installed`` tail so the stderr
+        ``Listing...`` header (already redirected via ``2>/dev/null``) and
+        non-installed rows never match.
+        ``parse`` collects each matched version into a set per package name,
+        sorts both names and versions for deterministic, JSON-printable output:
+
+        ```python
+        [
+            {"name": "adduser", "versions": ["3.118ubuntu5"]},
+            {"name": "docker-ce", "versions": ["5:24.0.7-1~ubuntu.22.04~jammy"]},
+            {"name": "libc6:i386", "versions": ["2.35-0ubuntu3.4"]},
+        ]
+        ```
+
+        On ``SimulatedHost``, ``process`` projects the ``apt_packages`` mapping
+        (``name -> versions``) into name-sorted entries with copied version
+        lists (version lists are not re-sorted).
     """
 
-    # Mirrors the baseline's ``apt.AptPackages``: ``apt list --installed`` rows
-    # (``name/source-info version arch [installed,...]``) are matched with
-    # The baseline's package regex, so architecture-suffixed names like
-    # ``libc6:i386`` keep their suffix and the ``Listing...`` header and any
-    # other noise lines are ignored, for example::
-    #
-    #     [
-    #         {"name": "adduser", "versions": ["3.118ubuntu5"]},
-    #         {"name": "docker-ce", "versions": ["5:24.0.7-1~ubuntu.22.04~jammy"]},
-    #         {"name": "libc6:i386", "versions": ["2.35-0ubuntu3.4"]},
-    #     ]
-    #
-    # Entries are sorted by name with de-duplicated, sorted version lists:
-    # The baseline's ``parse_packages`` collects versions into a set per name
-    # and keys its answer by name, while reemote returns the typed entry
-    # list (the same deliberate divergence ``ApkInstalledPackages`` made)
-    # so reads stay deterministic and JSON-printable; the main reason to
-    # reach for ``AptPackages`` is packages whose presence is
-    # more reliably visible from ``apt`` than from ``dpkg`` (for example
-    # architecture-suffixed names). The baseline's
-    # ``requires_command`` gating on ``apt`` is deliberately dropped: a
-    # missing ``apt`` exits 127, which ``run_shell`` reports as
-    # ``CommandNotFoundError``. Hold state is not visible in these rows:
-    # ``AptHeldPackages`` reports the names marked with ``apt-mark hold``.
-    # Candidate versions and repository origins are not visible either:
-    # ``AptPolicy`` reports which version ``apt install`` would pick and
-    # which repositories offer it. Which packages an upgrade would move
-    # is not visible either: ``AptUpgradable`` reports every pending
-    # version jump, and ``AptAutoremovable`` the no-longer-needed packages
-    # an autoremove would clean up.
-
-    #: Shell listing installed packages over SSH. The ``2>/dev/null``
-    #: suppresses the "Listing..." progress notice modern apt writes to
-    #: stderr (the baseline's ``AptPackages.command``).
+    #: Shell listing installed packages over SSH. ``2>/dev/null`` suppresses
+    #: the ``Listing...`` progress notice modern apt writes to stderr.
     COMMAND = "apt list --installed 2>/dev/null"
 
-    #: The baseline's package-line regex: ``name/source-info version arch
-    #: [installed...`` -- the leading anchor and the ``[installed`` tail
-    #: filter out the optional "Listing..." header and any other noise.
-    #: The name keeps an optional ``:arch`` suffix; the version allows
-    #: epoch colons, tildes, dots, dashes and plus signs.
+    #: Package-line regex: ``name/source-info version arch [installed...``.
+    #: The leading anchor and ``[installed`` tail filter out headers and noise.
     PACKAGE_REGEX = (
         r"^([a-zA-Z0-9\+\-\.]+(?::[a-zA-Z0-9]+)?)/\S+\s+"
         r"([a-zA-Z0-9:~\.\-\+]+)\s+\S+\s+\[installed"
@@ -908,11 +823,9 @@ class AptPackages:
     def parse(cls, output: Iterable[str]) -> list[AptPackageInfo]:
         """Parse ``apt list --installed`` rows into sorted package entries.
 
-        Each matching line contributes its version to the name's set
-        (the baseline's ``parse_packages`` de-dup); non-matching lines -- the
-        ``Listing...`` header, blank lines, rows not marked ``[installed``
-        -- are skipped. The entries are sorted by name with sorted version
-        lists. Pure and testable.
+        Each matching line contributes its version to the name's version set;
+        non-matching lines (the ``Listing...`` header, blank lines and rows
+        not marked ``[installed``) are skipped. Pure and unit-testable.
         """
         packages: dict[str, set[str]] = {}
         for line in output:
@@ -941,6 +854,8 @@ class AptPackages:
 
 
 class _AptProvide(TypedDict):
+    """One provided virtual capability row from ``_AptProvides`` (private)."""
+
     capability: str
     name: str
     version: str
@@ -949,19 +864,38 @@ class _AptProvide(TypedDict):
 class _AptProvides:
     """Virtual capabilities provided by installed (``ii``) Debian packages.
 
+    Internal companion to ``AptPackages`` for ``apt.packages``:
+    ``apt list --installed`` lists real package names only, so a capability an
+    installed package declares in ``Provides:`` (such as Ubuntu's
+    ``postgresql`` providing ``postgresql-contrib``) is otherwise invisible to
+    ``apt.packages`` and re-installed on every run.
+
     **Commands:**
 
     ```bash
-    printf '#reemote-provides\n'; dpkg-query -W -f='${db:Status-Abbrev}\t${Package}\t${Provides}\n'
+    printf '#reemote-provides\\n'; dpkg-query -W -f='${db:Status-Abbrev}\\t${Package}\\t${Provides}\\n'
     ```
 
-    Returns ``_AptProvide`` rows (``capability``, provider ``name`` and the
-    ``=``-pinned provide ``version`` or ``""`` for unversioned/non-``=``
-    clauses). Internal companion to ``AptPackages`` for ``apt.packages``:
-    ``apt list --installed`` lists real package names only, so a capability an
-    installed package declares in ``Provides:`` (such as Ubuntu 26.04's
-    ``postgresql`` providing ``postgresql-contrib``) is otherwise invisible to
-    ``apt.packages`` and re-installs on every run.
+    **Returns:**
+
+    ``list[_AptProvide]``: Rows of ``capability``, provider ``name`` and ``=``-pinned ``version`` (or ``""``).
+
+    Raises:
+        CommandNotFoundError: When ``dpkg-query`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+
+    Note: Implementation details
+        The leading ``#reemote-provides`` marker line guards against a canned
+        or misrouted shell output being mistaken for provides: ``parse``
+        returns ``[]`` if the first line is not the marker. Only ``ii``
+        (installed) rows are read; each comma-separated ``Provides:`` item
+        matching ``ITEM_REGEX`` (``cap`` optionally followed by
+        ``(op ver)``) records ``version`` only when ``op`` is ``=`` (version
+        ranges ``>=``/``<=``/``>>``/``<<`` map to ``""`` because callers check
+        exact pin satisfaction). Rows are deduplicated per
+        ``(capability, name, version)`` and sorted by that tuple. On
+        ``SimulatedHost``, ``process`` normalizes missing ``version`` keys to
+        ``""`` and returns sorted copies of the ``apt_provides`` seam.
     """
 
     MARKER = "#reemote-provides"
@@ -1025,20 +959,23 @@ class _AptProvides:
 
 
 class AptPolicyVersion(TypedDict):
-    """
+    """One version-table row of an ``AptPolicy`` result.
+
     Attributes:
-        version: The version string, epoch prefixes (``5:24.0.7-1``)
+        version (str): The version string, epoch prefixes (``5:24.0.7-1``)
             intact, exactly as ``apt-cache policy`` prints it.
-        priority: The pin priority apt assigns the version (500 for a
+        priority (int): The pin priority apt assigns the version (500 for a
             normal repository, 100 for the installed ``dpkg`` status
             entry; negative for ``Pin-Priority: -1`` blocks).
-        origins: The origin lines listed under the version, each with
+        origins (list[str]): The origin lines listed under the version, each with
             its leading priority stripped: a repository line like
             ``"http://archive.ubuntu.com/ubuntu noble/main amd64 Packages"``
             or the local ``"/var/lib/dpkg/status"`` for the installed copy.
-    """
 
-    # One version-table row of ``AptPolicy``'s answer, as a plain dict.
+    Note: Implementation details
+        Plain ``TypedDict`` dicts built from ``apt-cache policy`` rows.
+        ``priority`` is parsed with ``int()`` and may be negative.
+    """
 
     version: str
     priority: int
@@ -1046,22 +983,21 @@ class AptPolicyVersion(TypedDict):
 
 
 class AptPackagePolicy(TypedDict):
-    """
+    """One package's ``apt-cache policy`` answer, returned by ``AptPolicy``.
+
     Attributes:
-        installed: The installed version, or None when apt prints
+        installed (str | None): The installed version, or None when apt prints
             ``(none)`` (the package is known but not installed).
-        candidate: The version ``apt install <package>`` would pick right
+        candidate (str | None): The version ``apt install <package>`` would pick right
             now, or None when apt prints ``(none)`` (no installable
             version, e.g. every offering pinned below zero).
-        versions: The version table as ``AptPolicyVersion`` dicts, in the
+        versions (list[AptPolicyVersion]): The version table as ``AptPolicyVersion`` dicts, in the
             order apt prints them (highest-priority offering first).
-    """
 
-    # One package's ``apt-cache policy`` answer (``AptPolicy``'s result).
-    #
-    # A TypedDict rather than a class instance, like ``AptSource``: entries
-    # are ordinary dicts, so equality against a literal dict works and
-    # ``json.dumps`` serializes them directly.
+    Note: Implementation details
+        Plain ``TypedDict`` dicts, so results compare by value and serialize
+        with ``json.dumps`` directly.
+    """
 
     installed: str | None
     candidate: str | None
@@ -1069,7 +1005,14 @@ class AptPackagePolicy(TypedDict):
 
 
 class AptPolicy:
-    """One package's install candidate and origins, as an ``AptPackagePolicy``.
+    """One package's install candidate and repository origins, as an ``AptPackagePolicy`` dict or ``None``.
+
+    Pass the package name to ``process`` (``ctx.facts.get(AptPolicy, "curl")``).
+    Unlike ``AptPackages`` (installed versions only), this also reports which
+    version ``apt install`` would select and which repositories offer it.
+    Returns ``None`` for an unknown package (``apt-cache`` writes "Unable to
+    locate package" to stderr, leaving stdout empty); a known but uninstalled
+    package returns ``installed=None``.
 
     **Commands:**
 
@@ -1079,59 +1022,41 @@ class AptPolicy:
 
     **Returns:**
 
-    ```python
-    AptPackagePolicy | None
-    ```
+    [`AptPackagePolicy`][reemote.modules.apt.apt.AptPackagePolicy] or ``None``.
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``apt-cache`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``command`` ``shlex.quote``s the package name and prefixes ``LC_ALL=C``
+        so ``Installed:``/``Candidate:`` labels stay untranslated. ``parse``
+        maps ``(none)`` to ``None``, strips the ``***`` installed-row marker
+        via ``VERSION_REGEX``, keeps versions in printed order and collects
+        origin lines with ``ORIGIN_REGEX`` (group 2, dropping the leading
+        origin priority). It returns ``None`` unless at least one of
+        ``Installed:`` or ``Candidate:`` appeared before ``Version table:``.
+
+        ```python
+        {
+            "installed": "1.24.0-2ubuntu7.1",
+            "candidate": "1.24.0-2ubuntu7.3",
+            "versions": [
+                {
+                    "version": "1.24.0-2ubuntu7.3",
+                    "priority": 500,
+                    "origins": [
+                        "http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages",
+                    ],
+                },
+            ],
+        }
+        ```
+
+        On ``SimulatedHost``, ``process`` looks up ``package`` in the
+        ``apt_policy`` dict (absent maps to ``None``) and deep-copies the
+        version entries and their ``origins`` lists.
     """
-
-    # A reemote original: the baseline ships no ``apt.AptPolicy`` counterpart.
-    # ``apt-cache policy <package>`` prints the installed version, the
-    # candidate ``apt install`` would pick, and a version table listing
-    # every offering with its pin priority and repository origins, parsed
-    # into a plain dict, for example::
-    #
-    #     {
-    #         "installed": "1.24.0-2ubuntu7.1",
-    #         "candidate": "1.24.0-2ubuntu7.3",
-    #         "versions": [
-    #             {
-    #                 "version": "1.24.0-2ubuntu7.3",
-    #                 "priority": 500,
-    #                 "origins": [
-    #                     "http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages",
-    #                 ],
-    #             },
-    #             {
-    #                 "version": "1.24.0-2ubuntu7.1",
-    #                 "priority": 500,
-    #                 "origins": [
-    #                     "http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages",
-    #                     "/var/lib/dpkg/status",
-    #                 ],
-    #             },
-    #         ],
-    #     }
-    #
-    # This fact fills a coverage gap of ``AptPackages``: the ``apt list
-    # --installed`` rows that fact parses report only installed versions,
-    # never which version an install would pick or which repository offers
-    # it, so a deploy validating that a specific version is available
-    # before rolling it out reads the candidate and origins here. A
-    # ``(none)`` installed or candidate reads as None; the ``***`` marker
-    # on the installed version-table row is ignored (``installed`` already
-    # conveys it) and rows keep apt's printed order. An unknown package
-    # prints nothing on stdout (apt's "Unable to locate package" notice
-    # goes to stderr), which reads as None. The command is prefixed with
-    # ``LC_ALL=C`` (like ``SimulateOperationWillChange``) so the ``Installed:`` /
-    # ``Candidate:`` labels stay untranslated on localized hosts. A missing
-    # ``apt-cache`` exits 127, which ``run_shell`` reports as
-    # ``CommandNotFoundError``.
 
     #: A version-table row: an optional ``***`` installed marker, the
     #: version, then its pin priority (which apt pinning can make
@@ -1228,38 +1153,35 @@ class AptPolicy:
 
 
 class AptSource(TypedDict):
-    """
+    """One configured apt repository entry, returned by ``AptSources``.
+
     Attributes:
-        type: ``"deb"`` (binary packages) or ``"deb-src"`` (source packages).
-        url: The repository URL, e.g. ``"http://archive.ubuntu.com/ubuntu"``.
-        distribution: The suite/distribution, e.g. ``"noble"`` or
+        type (str): ``"deb"`` (binary packages) or ``"deb-src"`` (source packages).
+        url (str): The repository URL, e.g. ``"http://archive.ubuntu.com/ubuntu"``.
+        distribution (str): The suite/distribution, e.g. ``"noble"`` or
             ``"jammy/mongodb-org/7.0"``; ``"/"`` for a flat repository.
-        components: The components, e.g. ``["main", "restricted"]``; empty
+        components (list[str]): The components, e.g. ``["main", "restricted"]``; empty
             for a flat repository.
-        options: The bracketed ``[key=value]`` options (``arch``,
-            ``signed-by``, ``trusted``, ...). Every value is a list of
-            strings, even a single-valued one -- the baseline collapses single
-            values to a bare string, forcing callers to type-check; here
-            ``options["arch"]`` is always e.g. ``["amd64"]``. An inline
-            armored ``Signed-By`` PGP block stays one entry holding the
-            whole key text.
-        filename: The sources file the entry was read from (the absolute
+        options (dict[str, list[str]]): The bracketed ``[key=value]`` options (``arch``,
+            ``signed-by``, ``trusted``, ...). Every value is always a list
+            of strings, even for a single value: ``options["arch"]`` is
+            ``["amd64"]``, never ``"amd64"``. An inline armored ``Signed-By``
+            PGP block stays one entry holding the whole key text.
+        filename (str): The sources file the entry was read from (the absolute
             path named by the ``#reemote-aptsource`` marker, e.g.
             ``"/etc/apt/sources.list.d/datadog.list"``); absent when no
-            filename marker preceded it. Provenance, not identity: it
-            records *where* a repository is configured, so ``apt.repo``
-            can remove a line wherever it lives, while presence comparisons
-            ignore it (the ``DnfRepository.filename`` precedent).
-    """
+            filename marker preceded it. Records *where* a repository is
+            configured (used by ``apt.repo`` to target removal); presence
+            comparisons ignore it.
 
-    # One configured apt repository, as a plain dict (``AptSources``' entry).
-    #
-    # A TypedDict rather than a class instance: entries are ordinary dicts,
-    # so there is exactly one access style (``source["url"]``), equality
-    # against a literal dict works, and ``json.dumps`` serializes them
-    # directly. The baseline's ``AptRepo`` frozen-dataclass/dict hybrid -- built
-    # for backward compatibility with its old dict results -- is deliberately
-    # dropped in favor of this shape.
+    Note: Implementation details
+        Plain ``TypedDict`` dicts rather than a dataclass/dict hybrid, so
+        entries compare by value and serialize with ``json.dumps`` directly.
+        ``filename`` is ``NotRequired`` because synthetic entries need not
+        come from a file; identity checks (``_same_repository``) compare only
+        the five semantic keys ``type``, ``url``, ``distribution``,
+        ``components`` and ``options``.
+    """
 
     type: str
     url: str
@@ -1278,63 +1200,47 @@ class AptSources:
     for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do [ -e "$f" ] || continue; printf "#reemote-aptsource %s\\n" "$f"; cat "$f"; echo; done
     ```
 
+    Read-only; never modifies source files. Entries keep file order and
+    carry ``filename`` recording which file each repository came from.
+
     **Returns:**
 
-    ```python
-    list[AptSource]
-    ```
+    [`list[AptSource]`][reemote.modules.apt.apt.AptSource]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``cat`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The shell loop uses only shell builtins, ``printf`` and ``cat`` — it
+        never invokes ``apt`` — printing ``FILE_MARKER`` and the file path on
+        a marker line before each existing file plus a trailing ``echo`` to
+        terminate an unterminated last line. ``parse`` flushes a file's buffer
+        at each new marker and chooses deb822 parsing only for filenames
+        ending in ``.sources``; legacy ``.list`` files skip blank and ``#``
+        lines and parse each line with ``_parse_list_line``. Entries are not
+        sorted or deduplicated. Example entry:
+
+        ```python
+        [
+            {
+                "type": "deb",
+                "url": "http://archive.ubuntu.com/ubuntu",
+                "distribution": "noble",
+                "components": ["main"],
+                "options": {},
+                "filename": "/etc/apt/sources.list",
+            },
+        ]
+        ```
+
+        On ``SimulatedHost``, ``process`` deep-copies the ``apt_sources``
+        entries (copying ``components``, each ``options`` value list and
+        preserving ``filename``).
     """
 
-    # Mirrors the baseline's ``apt.AptSources``: the shell cats
-    # ``/etc/apt/sources.list``, every ``/etc/apt/sources.list.d/*.list``
-    # (legacy one-line format) and every ``/etc/apt/sources.list.d/*.sources``
-    # (modern deb822 format), each behind a marker line naming the file so
-    # the parser can pick the format by extension, for example::
-    #
-    #     [
-    #         {
-    #             "type": "deb",
-    #             "url": "http://archive.ubuntu.com/ubuntu",
-    #             "distribution": "trusty",
-    #             "components": ["restricted"],
-    #             "options": {},
-    #             "filename": "/etc/apt/sources.list",
-    #         },
-    #     ]
-    #
-    # Legacy lines parse with the baseline's regex (options in brackets, flat
-    # ``/``-suite repositories with no components included); deb822 stanzas
-    # are split on blank lines, continuation lines fold into their field
-    # (a bare ``.`` encodes an empty line, inline PGP blocks stay whole),
-    # stanzas missing ``Types``/``URIs``/``Suites`` or carrying ``Enabled:
-    # no`` are skipped, and multi-valued ``Types``/``URIs``/``Suites`` expand
-    # into one entry per combination -- the baseline's expansion order. Entries
-    # keep file order (no dedup, no sorting); no sources files at all read
-    # as ``[]`` (the baseline's ``default = list``).
-    #
-    # Deliberate usability deviations from the baseline: entries are the plain
-    # ``AptSource`` TypedDict-shaped dicts instead of its ``AptRepo``
-    # dataclass/dict hybrid, and every ``options`` value is a list of strings
-    # instead of the baseline's single-value-collapses-to-str mix. Each entry
-    # also keeps its ``filename`` provenance -- the marker is already parsed
-    # to pick the format, so the file each entry came from is attached rather
-    # than discarded (the ``DnfRepository.filename`` precedent), which is what
-    # lets ``apt.repo(present=False, filename=None)`` remove a line wherever it
-    # is configured. The file marker is reemote's own (``#reemote-aptsource``,
-    # like ``DnfRepositories``' filename marker) instead of ``##UPSTREAM_FILE``.
-    # The baseline's ``requires_command`` gating on ``apt`` is deliberately
-    # dropped: the command is pure shell and ``cat`` and never runs ``apt``,
-    # so a host without apt simply reports its files (usually ``[]``).
-
     #: Marker prefixing each cat'd file in ``COMMAND``'s output, naming the
-    #: source file so ``parse`` can pick the format by extension
-    #: (the baseline's ``##UPSTREAM_FILE`` marker, renamed).
+    #: source file so ``parse`` can pick the format by extension.
     FILE_MARKER = "#reemote-aptsource"
 
     #: Cat the legacy sources file and every ``.list``/``.sources`` file,
@@ -1348,10 +1254,10 @@ class AptSources:
         "done"
     )
 
-    #: The baseline's legacy source-line regex: ``deb [options] url suite
-    #: components``. The components group is optional -- flat repositories
-    #: use a suite ending in ``/`` and supply none -- and the bracketed
-    #: options group is optional too.
+    #: Legacy source-line regex: ``deb [options] url suite components``.
+    #: Both the bracketed options group and the components group are
+    #: optional (flat repositories use a suite ending in ``/`` and supply
+    #: no components).
     LINE_REGEX = re.compile(
         r"^(deb(?:-src)?)(?:\s+\[([^\]]+)\])?\s+([^\s]+)\s+([^\s]+)"
         r"(?:\s+([a-z-\s\d]+))?\s*$"
@@ -1362,9 +1268,10 @@ class AptSources:
         """Parse one legacy ``deb ...`` line, or None when it does not match.
 
         Each bracketed ``key=value`` option becomes a list: a comma-separated
-        value splits into several entries, a single value stays a one-entry
-        list (the usability deviation from the baseline's str-or-list mix).
-        ``filename`` is the source file's provenance, attached when known.
+        value splits into several entries, and a single value becomes a
+        one-element list. ``filename`` is attached when given. Options are
+        whitespace-separated, so an option token without ``=`` raises
+        ``ValueError``. Pure and unit-testable.
         """
         matches = cls.LINE_REGEX.match(line)
         if matches is None:
@@ -1399,9 +1306,11 @@ class AptSources:
         disabled with ``Enabled: no`` contribute nothing. ``Architectures``,
         ``Signed-By`` and ``Trusted`` become the list-valued ``arch``,
         ``signed-by`` and ``trusted`` options; an inline armored PGP block
-        stays a single ``signed-by`` entry. Multi-valued ``Types``, ``URIs``
-        and ``Suites`` expand into one entry per combination, in the baseline's
-        type-then-uri-then-suite order.
+        stays one ``signed-by`` entry, other ``Signed-By`` values split on
+        whitespace, and ``Trusted`` is lowercased. Multi-valued ``Types``,
+        ``URIs`` and ``Suites`` expand into one entry per combination in
+        type-then-URI-then-suite loop order, each entry receiving its own
+        copies of ``components`` and ``options``. Pure and unit-testable.
         """
         data: dict[str, str] = {}
         current_key: str | None = None
@@ -1475,8 +1384,8 @@ class AptSources:
         group parses as deb822 stanzas, anything else as legacy lines
         (blank lines and ``#`` comments skipped, non-matching lines
         ignored). Lines before the first marker are ignored. Every entry
-        carries its ``filename`` provenance (the marker's path). Pure and
-        testable.
+        carries ``filename`` set to the source file's path (the marker's
+        path). Pure and testable.
         """
         repos: list[AptSource] = []
         current_file: str | None = None
@@ -1514,7 +1423,7 @@ class AptSources:
             # SimulatedHost seam: read the in-memory entries directly. Copy
             # each dict, its components list and every option list so
             # callers never mutate the simulated state. ``**source`` carries
-            # the optional ``filename`` provenance through unchanged.
+            # the optional ``filename`` source path through unchanged.
             return [
                 {
                     **source,
@@ -1529,7 +1438,14 @@ class AptSources:
 
 
 class AptSourcesFile:
-    """The current content of one apt sources file, or None when it is absent.
+    """The raw text of one apt sources file, or ``None`` when the file is absent.
+
+    Pass the file path to ``process`` (``ctx.facts.get(AptSourcesFile, path)``).
+    Reports the unparsed content of a single ``.list`` or ``.sources`` file,
+    whereas ``AptSources`` parses all repositories into ``AptSource`` dicts.
+    An existing but empty file returns ``""`` (distinct from ``None`` for a
+    missing file), which lets ``apt.sources_file(present=False)`` remove an
+    empty leftover and ``apt.repo`` compute file edits.
 
     **Commands:**
 
@@ -1539,28 +1455,22 @@ class AptSourcesFile:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str | None``: Raw file content (possibly ``""``) or ``None`` if absent.
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``cat`` is not found on an existing file's host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``command`` quotes ``path`` with ``shlex.quote`` and runs ``test -e``
+        before printing the ``#reemote-sourcesfile`` marker and ``cat --``ing
+        the file, so a missing path prints nothing. ``process`` returns
+        ``None`` unless stdout starts with ``MARKER + "\\n"``, otherwise
+        returning the exact text after that prefix (no trailing-newline
+        stripping). On ``SimulatedHost``, ``process`` reads ``remote_files``
+        (the byte store shared with ``files`` operations), decoding UTF-8 or
+        returning ``None`` when the path is absent.
     """
-
-    # The path-generic raw-content fact of this namespace (the
-    # ``DnfRepoFile`` pattern): ``apt.sources_file(present=False)`` reads it
-    # to make its removal idempotent and ``apt.repo`` reads it to compute the
-    # content it spools back, for a ``.sources`` or a ``.list`` file alike --
-    # the fact never interprets the text. Where
-    # ``AptSources`` parses *every* configured repository into ``AptSource``
-    # dicts, this reports the raw text of a *single* file so the operation
-    # can tell an existing file from a missing one. Absence is reported as
-    # ``None`` -- never the empty string -- so a file that exists but is
-    # empty stays distinguishable from one that is missing, which is what
-    # lets the removal delete an empty leftover.
 
     #: Marker printed before the ``cat``'d content, only when ``test -e``
     #: passes, so ``process`` can tell an existing (possibly empty) file from
@@ -1572,8 +1482,9 @@ class AptSourcesFile:
         """Shell printing ``MARKER`` then the file's content, only if it exists.
 
         The ``test -e`` guard means a missing file produces no output at all
-        (not even the marker), while an existing one -- empty or not -- always
-        leads with the marker line (``DnfRepoFile.command``'s form).
+        (not even the marker), while an existing one (empty or not) always
+        leads with the marker line. ``test -e`` is a shell builtin, so its
+        non-zero exit on a missing path is tolerated by ``run_shell``.
         """
         quoted = shlex.quote(path)
         return f"test -e {quoted} && {{ printf '{cls.MARKER}\\n'; cat -- {quoted}; }}"
@@ -1598,7 +1509,11 @@ class AptSourcesFile:
 
 
 class AptUpdateStamp:
-    """The mtime of apt's ``update-success-stamp`` file, or None when missing.
+    """The mtime of apt's ``update-success-stamp`` file, or ``None`` when missing.
+
+    Read-only; gates cache freshness in ``apt.update`` and ``apt.packages``
+    when ``cache_valid_time`` is set. A missing or unreadable stamp returns
+    ``None``, so callers treat the cache as stale and refresh it.
 
     **Commands:**
 
@@ -1608,45 +1523,26 @@ class AptUpdateStamp:
 
     **Returns:**
 
-    ```python
-    datetime | None
-    ```
+    ``datetime | None``: Naive UTC mtime (e.g. ``datetime(2026, 11, 13, 19, 20, 0)``), or ``None``.
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``2>/dev/null || true`` masks both a missing stamp file and a missing
+        ``stat`` binary (exit 127 becomes 0 with empty stdout), so neither
+        raises ``CommandNotFoundError`` or ``CommandError``. ``parse`` reads
+        only the first non-blank line, parses it as epoch seconds and returns
+        ``datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None)`` (naive
+        UTC, comparable to ``datetime.now(UTC).replace(tzinfo=None)`` without
+        tzinfo mismatch); ``ValueError``, ``OSError`` and ``OverflowError``
+        map to ``None`` so a corrupt stamp forces an update rather than
+        aborting. ``apt-get update`` touches this file itself on success, so
+        no separate ``touch`` command is needed. On ``SimulatedHost``,
+        ``process`` checks ``hasattr(host, "apt_update_stamp")`` (not
+        ``is not None``) so a seeded ``None`` value still reads as ``None``
+        on the simulated host instead of querying a fake shell.
     """
-
-    # The stamp ``apt-get update`` touches on success and the freshness gate
-    # ``apt.packages(update=True, cache_valid_time=N)`` and
-    # ``apt.update(cache_valid_time=N)`` read: ``stat -c %Y`` prints the
-    # file's mtime as an epoch-seconds int (e.g. ``1731523200``), which
-    # parses into a *naive UTC* ``datetime`` -- the ``files.File``
-    # convention, kept here so the answer compares cleanly against
-    # ``datetime.now(UTC).replace(tzinfo=None)`` on the control side
-    # without a tzinfo mismatch, for example::
-    #
-    #     datetime(2026, 11, 13, 19, 20, 0)
-    #
-    # A missing stamp (a machine that has never run ``apt-get update``, or
-    # one where ``apt-daily`` has not fired yet) reads as ``None``: the
-    # ``2>/dev/null || true`` chain swallows ``stat``'s non-zero exit and
-    # empty output, so the caller sees an absent stamp rather than a
-    # ``CommandError``. Any other line -- noise from a broken shell -- is
-    # likewise treated as absent rather than raising, matching the
-    # tolerant read the freshness gate needs (a corrupt stamp should force
-    # an update, not abort the deploy). Only the first non-blank line is
-    # consulted; anything after it is ignored.
-    #
-    # This is a reemote original: the baseline's ``apt.update``/
-    # ``apt.packages`` reach for a generic ``files.File``/
-    # ``server.Date`` pair to read the same stamp, which reemote's apt
-    # namespace cannot do -- namespaces never reuse each other's facts --
-    # so the read lives here as a dedicated single-path fact. The
-    # ``apt-get update`` command touches this file itself on success; the
-    # operation never yields a separate ``touch``.
 
     #: Absolute path of the stamp ``apt-get update`` writes on success.
     PATH = "/var/lib/apt/periodic/update-success-stamp"
@@ -1661,11 +1557,9 @@ class AptUpdateStamp:
         """Parse ``stat -c %Y`` output into a naive UTC datetime, or None.
 
         The first non-blank line is parsed as an epoch-seconds int and
-        converted to a *naive UTC* ``datetime`` (the ``files.File``
-        convention). Empty output, a non-integer line or a value
-        ``datetime.fromtimestamp`` rejects (out of range) all read as
-        ``None`` so a corrupt stamp forces an update instead of raising.
-        Pure and testable.
+        converted to a naive UTC ``datetime``. Empty output, a non-integer
+        line or an out-of-range timestamp all return ``None`` so a corrupt
+        stamp forces an update instead of raising. Pure and unit-testable.
         """
         for line in output:
             stripped = line.strip()
@@ -1696,24 +1590,21 @@ class AptUpdateStamp:
 
 
 class AptPackageUpgrade(TypedDict):
-    """
+    """One pending package upgrade, returned by ``AptUpgradable``.
+
     Attributes:
-        name: The package name, architecture suffixes (``libc6:i386``)
+        name (str): The package name, architecture suffixes (``libc6:i386``)
             intact, exactly as ``apt list --upgradable`` prints it.
-        installed: The currently installed version (the row's
+        installed (str): The currently installed version (the row's
             ``[upgradable from: ...]`` value), epoch prefixes
             (``2:9.1.0016-1ubuntu7.4``) intact, exactly as apt prints it.
-        candidate: The version ``apt upgrade`` would move the package
+        candidate (str): The version ``apt upgrade`` would move the package
             to, epoch prefixes intact.
-    """
 
-    # One package's pending upgrade (``AptUpgradable``'s entry).
-    #
-    # A TypedDict rather than a class instance, like ``AptPackagePolicy``:
-    # entries are ordinary dicts, so equality against a literal dict works
-    # and ``json.dumps`` serializes them directly. The ``installed`` /
-    # ``candidate`` keys match ``AptPackagePolicy``'s, so the two facts'
-    # answers line up per package.
+    Note: Implementation details
+        Plain ``TypedDict`` dicts. The ``installed`` and ``candidate`` key
+        names match ``AptPackagePolicy`` so the two facts' answers line up.
+    """
 
     name: str
     installed: str
@@ -1721,7 +1612,12 @@ class AptPackageUpgrade(TypedDict):
 
 
 class AptUpgradable:
-    """Packages with a pending upgrade, as a list of ``AptPackageUpgrade`` dicts.
+    """Packages with a pending upgrade, as a sorted list of ``AptPackageUpgrade`` dicts.
+
+    Lists every package ``apt upgrade`` would move, with both ends of each
+    version jump. Unlike ``AptPackages`` (installed only) or ``AptPolicy``
+    (one package at a time), this audits pending version changes in one pass;
+    ``apt.packages(latest=True)`` reads it to gate per-package upgrades.
 
     **Commands:**
 
@@ -1731,66 +1627,44 @@ class AptUpgradable:
 
     **Returns:**
 
-    ```python
-    list[AptPackageUpgrade]
-    ```
+    [`list[AptPackageUpgrade]`][reemote.modules.apt.apt.AptPackageUpgrade]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``apt`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``PACKAGE_REGEX`` matches ``apt list --upgradable`` rows of the form
+        ``name/source-info version arch [upgradable from: old-version]``
+        (modeled on ``AptPackages.PACKAGE_REGEX`` with an ``[upgradable from:``
+        tail), keeping ``:arch`` suffixes and epoch prefixes while skipping
+        the ``Listing...`` header and noise lines. The row's source-info and
+        architecture columns are dropped (``AptPolicy`` reports offering
+        repositories). ``parse`` maps group 2 to ``candidate`` and group 3 to
+        ``installed`` in a name-keyed dict (last row per name wins) and sorts
+        by name:
+
+        ```python
+        [
+            {
+                "name": "libc6:i386",
+                "installed": "2.39-0ubuntu8.3",
+                "candidate": "2.39-0ubuntu8.4",
+            },
+        ]
+        ```
+
+        On ``SimulatedHost``, ``process`` shallow-copies the ``apt_upgradable``
+        entries in their seeded order.
     """
 
-    # A reemote original: the baseline ships no ``apt.AptUpgradable``
-    # counterpart. ``apt list --upgradable`` rows
-    # (``name/source-info version arch [upgradable from: old-version]``)
-    # are matched with a package regex modeled on ``AptPackages``', so
-    # architecture-suffixed names like ``libc6:i386`` keep their suffix,
-    # epoch-prefixed versions stay intact and the ``Listing...`` header
-    # and any other noise lines are ignored, for example::
-    #
-    #     [
-    #         {
-    #             "name": "libc6:i386",
-    #             "installed": "2.39-0ubuntu8.3",
-    #             "candidate": "2.39-0ubuntu8.4",
-    #         },
-    #         {
-    #             "name": "vim",
-    #             "installed": "2:9.1.0016-1ubuntu7.4",
-    #             "candidate": "2:9.1.0016-1ubuntu7.6",
-    #         },
-    #     ]
-    #
-    # Each entry is an ``AptPackageUpgrade`` dict naming both ends of the
-    # version jump ``apt upgrade`` would perform. This fact fills a
-    # coverage gap of ``AptPackages`` and ``AptPolicy``: the installed
-    # rows report only what is on the machine and a policy query answers
-    # one package at a time, while this listing names every package an
-    # upgrade would move and both versions of each jump -- the
-    # change-management and auditing view to read before executing
-    # ``apt upgrade``. ``apt.packages(latest=True)`` reads it in-operation
-    # to gate its upgrade set on a real pending upgrade (issue #13). The
-    # row's source-info (offering suite) and architecture columns are
-    # deliberately dropped, like ``AptPackages`` drops them; ``AptPolicy``
-    # reports the offering repositories when they matter. If a name appears
-    # twice the last row wins (apt prints
-    # one row per package) and the entries are sorted by name. No pending
-    # upgrades (or no output at all) read as ``[]``. A missing ``apt``
-    # exits 127, which ``run_shell`` reports as ``CommandNotFoundError``.
-
-    #: Shell listing the upgradable packages over SSH. The ``2>/dev/null``
-    #: suppresses the "Listing..." progress notice modern apt writes to
-    #: stderr (like ``AptPackages``' command).
+    #: Shell listing the upgradable packages over SSH. ``2>/dev/null``
+    #: suppresses the ``Listing...`` progress notice on stderr.
     COMMAND = "apt list --upgradable 2>/dev/null"
 
-    #: The upgradable-row regex, modeled on ``AptPackages``' package
-    #: regex: ``name/source-info version arch [upgradable from:
-    #: old-version]`` -- the leading anchor and the ``[upgradable from:``
-    #: tail filter out the optional "Listing..." header and any other
-    #: noise. The name keeps an optional ``:arch`` suffix; both versions
-    #: allow epoch colons, tildes, dots, dashes and plus signs.
+    #: Upgradable-row regex: ``name/source-info version arch [upgradable from:
+    #: old-version]``. The leading anchor and ``[upgradable from:`` tail
+    #: filter out headers and noise.
     PACKAGE_REGEX = (
         r"^([a-zA-Z0-9\+\-\.]+(?::[a-zA-Z0-9]+)?)/\S+\s+"
         r"([a-zA-Z0-9:~\.\-\+]+)\s+\S+\s+\[upgradable from: ([a-zA-Z0-9:~\.\-\+]+)\]"
@@ -1801,11 +1675,11 @@ class AptUpgradable:
         """Parse ``apt list --upgradable`` rows into sorted upgrade entries.
 
         Each matching line contributes its candidate version (the row's
-        main version column) and installed version (the ``[upgradable
-        from: ...]`` value); non-matching lines -- the ``Listing...``
-        header, blank lines, rows without the ``[upgradable from:`` tail
-        -- are skipped, a repeated name keeps its last row and the entries
-        are sorted by name. Pure and testable.
+        main version column) and installed version (the value inside the
+        ``[upgradable from: ...]`` bracket); non-matching lines (the
+        ``Listing...`` header, blank lines, rows without the upgradable
+        tail) are skipped, a repeated name keeps its last row and the
+        entries are sorted by name. Pure and unit-testable.
         """
         upgrades: dict[str, AptPackageUpgrade] = {}
         for line in output:
@@ -1831,28 +1705,31 @@ class AptUpgradable:
 
 
 class DebPackageInfo(TypedDict):
-    """
-    Attributes:
-        name: The package name from the ``Package:`` control field.
-        version: The package version from the ``Version:`` control
-            field, epoch prefixes intact.
-    """
+    """The name and version of a ``.deb`` file or installed package, returned by ``DebPackage``.
 
-    # One ``.deb`` file's or installed package's identity (``DebPackage``'s
-    # result). The bare singular ``DebPackage`` slot is taken by the fact
-    # class, so the entry carries the ``Info`` suffix (the ``ApkPackageInfo``
-    # convention).
-    #
-    # A TypedDict rather than a class instance, like ``AptPackagePolicy``:
-    # the answer is an ordinary dict, so equality against a literal dict
-    # works and ``json.dumps`` serializes it directly.
+    Attributes:
+        name (str): The package name from the ``Package:`` control field.
+        version (str): The package version from the ``Version:`` control
+            field, epoch prefixes intact.
+
+    Note: Implementation details
+        Plain ``TypedDict`` dicts. The ``Info`` suffix is used because the
+        bare ``DebPackage`` name is the fact class.
+    """
 
     name: str
     version: str
 
 
 class DebPackage:
-    """The name and version of a ``.deb`` file or an installed dpkg package.
+    """The name and version of a ``.deb`` file or an installed package, or ``None``.
+
+    Pass a target-host ``.deb`` path or package name to ``process``
+    (``ctx.facts.get(DebPackage, "/tmp/pkg.deb")``). If ``package`` is an
+    existing file ending in ``.deb``, its archive metadata is read; otherwise
+    the installed package database is queried. Returns ``None`` when neither
+    answers (or when ``dpkg`` is missing, which ``|| true`` masks).
+    ``apt.deb`` reads this for file metadata and compares against ``AptPackages``.
 
     **Commands:**
 
@@ -1862,42 +1739,30 @@ class DebPackage:
 
     **Returns:**
 
-    ```python
-    DebPackageInfo | None
-    ```
+    [`DebPackageInfo`][reemote.modules.apt.apt.DebPackageInfo] or ``None``.
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        The shell checks ``test -f`` and a ``*.deb`` suffix first so a file
+        on disk wins over a same-named installed package; non-matching paths
+        fall through ``esac ||`` to a second ``dpkg -s`` call. All ``dpkg``
+        non-zero exits and exit 127 are masked by ``|| true``, producing
+        empty stdout rather than ``CommandError`` or ``CommandNotFoundError``.
+        ``parse`` strips each line (so ``dpkg -I``'s indented fields match)
+        and keeps the last ``Package:`` and ``Version:`` matches; both are
+        required for a non-``None`` result. On ``SimulatedHost``, ``process``
+        checks the ``deb_files`` dict first, then falls back to
+        ``host.apt_packages`` using its first listed version
+        (``versions[0]``).
     """
 
-    # Mirrors the baseline's ``deb.DebPackage``: given a ``.deb`` file *path* or a
-    # package *name*, returns a ``DebPackageInfo`` dict (``{"name": ...,
-    # "version": ...}``), or None when neither an existing ``.deb`` file nor
-    # an installed package answers.
-    # ``apt.deb`` reads it for the ``.deb`` file's metadata, then compares the
-    # file's version against the installed versions ``AptPackages`` reports for
-    # that name to decide whether the file's package is already installed at
-    # that version.
-    #
-    # The shell queries the *file* first when the path exists and ends in
-    # ``.deb`` (``dpkg -I``), and otherwise falls back to the *installed*
-    # package database (``dpkg -s``) -- the baseline's ``test -f ... && case ...``
-    # form. A name that is neither an existing ``.deb`` file nor installed
-    # produces no ``Package:``/``Version:`` line, so ``process`` reports None.
-    # The baseline returns an empty dict in that case; reemote reports None,
-    # mirroring ``RpmPackage``'s None-on-absent convention so the operation can
-    # test ``info is not None``. The baseline's ``requires_command`` gating on
-    # ``dpkg`` is deliberately dropped: a missing ``dpkg`` is swallowed by the
-    # command's ``|| true`` and reads as None.
-
-    #: Matches the ``Package: <name>`` control field (the baseline's name regex).
+    #: Matches the ``Package: <name>`` control field.
     NAME_REGEX = re.compile(r"^Package:\s+([a-zA-Z0-9\+\-\.]+)$")
 
-    #: Matches the ``Version: <version>`` control field (the baseline's version
-    #: regex); the version allows epoch colons, tildes, dots, dashes and plus.
+    #: Matches the ``Version: <version>`` control field; allows epoch colons,
+    #: tildes, dots, dashes and plus signs.
     VERSION_REGEX = re.compile(r"^Version:\s+([a-zA-Z0-9:~\.\-\+]+)$")
 
     @classmethod
@@ -1963,21 +1828,19 @@ class DebPackage:
 
 
 class AptSimulationDict(TypedDict):
-    """
-    Attributes:
-        upgraded: Packages the simulated operation would upgrade.
-        newly_installed: Packages the simulated operation would install
-            anew (dependency pulls and dist-upgrade additions).
-        removed: Packages the simulated operation would remove.
-        not_upgraded: Packages the simulated operation would hold back.
-    """
+    """Proposed change counts from a dry-run ``apt-get``, returned by ``SimulateOperationWillChange``.
 
-    # One simulation's proposed change counts (``SimulateOperationWillChange``).
-    #
-    # A TypedDict rather than a class instance, like ``AptPackageUpgrade``:
-    # entries are ordinary dicts, so equality against a literal dict works
-    # and ``json.dumps`` serializes them directly. Mirrors the baseline's
-    # ``AptSimulationDict`` field for field.
+    Attributes:
+        upgraded (int): Packages the simulated operation would upgrade.
+        newly_installed (int): Packages the simulated operation would install
+            anew (dependency pulls and dist-upgrade additions).
+        removed (int): Packages the simulated operation would remove.
+        not_upgraded (int): Packages the simulated operation would hold back.
+
+    Note: Implementation details
+        Plain ``TypedDict`` dicts with integer counts parsed from the
+        summary line.
+    """
 
     upgraded: int
     newly_installed: int
@@ -1986,7 +1849,17 @@ class AptSimulationDict(TypedDict):
 
 
 class SimulateOperationWillChange:
-    """Proposed change counts of a simulated ``apt-get`` operation.
+    """Proposed change counts of a simulated ``apt-get`` operation, or ``None``.
+
+    Pass an ``apt-get`` subcommand phrase such as ``"dist-upgrade"`` to
+    ``process`` (``ctx.facts.get(SimulateOperationWillChange, "dist-upgrade")``).
+    Runs the phrase with ``--dry-run``; nothing is changed and no root is
+    required. Returns ``None`` when no summary line appears (including when
+    the dry-run fails with a non-127 exit status, whose non-zero exit
+    ``run_shell`` tolerates by default).
+
+    ``command`` is interpolated **verbatim** as a shell phrase (subcommand
+    plus any flags), not as a single shell-quoted argument.
 
     **Commands:**
 
@@ -1996,52 +1869,42 @@ class SimulateOperationWillChange:
 
     **Returns:**
 
-    ```python
-    AptSimulationDict | None
-    ```
+    [`AptSimulationDict`][reemote.modules.apt.apt.AptSimulationDict] or ``None``.
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``command`` appends ``--dry-run`` to ``command`` and runs it under
+        ``LC_ALL=C`` plus ``_noninteractive_apt`` (the same prefix real
+        operation commands use, so dependency resolution matches apply).
+        ``CHANGES_REGEX`` matches
+        ``N upgraded, N newly installed, N to remove and N not upgraded.``
+        (note ``CHANGES_REGEX`` ends ``upgraded.$`` where ``.`` is an
+        unescaped regex wildcard); ``parse`` returns the first match as ints
+        and skips banners, progress and ``Inst``/``Conf``/``Remv`` rows.
+        Returning ``None`` on a missing summary line lets callers branch on
+        a value instead of exception control flow (e.g. running the real
+        command anyway). ``apt.dist_upgrade`` uses these counts to catch
+        newly-installed and removed packages too, which ``AptUpgradable``
+        cannot see.
+
+        ```python
+        {
+            "upgraded": 15,
+            "newly_installed": 0,
+            "removed": 0,
+            "not_upgraded": 0,
+        }
+        ```
+
+        On ``SimulatedHost``, ``process`` looks up ``command`` in the
+        ``apt_simulations`` dict (keyed by the raw subcommand phrase without
+        ``--dry-run``) and returns a shallow copy or ``None``.
     """
 
-    # Mirrors the baseline's ``apt.SimulateOperationWillChange``: given an
-    # ``apt-get`` subcommand phrase (e.g. ``"dist-upgrade"``), runs it with
-    # ``--dry-run`` behind the non-interactive prefix and ``LC_ALL=C`` (so
-    # the summary line stays English on localized hosts) and parses the
-    # ``N upgraded, N newly installed, N to remove and N not upgraded.``
-    # line into an ``AptSimulationDict``, for example::
-    #
-    #     {
-    #         "upgraded": 15,
-    #         "newly_installed": 0,
-    #         "removed": 0,
-    #         "not_upgraded": 0,
-    #     }
-    #
-    # The simulation never changes anything and needs no root; every other
-    # line -- the ``NOTE: This is only a simulation!`` banner, the progress
-    # rows, the indented package lists, the ``Inst``/``Conf``/``Remv`` detail
-    # rows -- is skipped. ``apt.dist_upgrade`` reads it to decide whether the
-    # real ``dist-upgrade`` would do anything, counting newly-installed and
-    # removed packages too -- which ``AptUpgradable`` (a plain ``upgrade``
-    # listing) cannot see. ``command`` is interpolated verbatim (the baseline
-    # parity): it is an ``apt-get`` subcommand phrase, possibly with flags,
-    # not a single quoted argument.
-    #
-    # Deliberate deviation from the baseline: when no summary line appears,
-    # upstream raises an exception (which its caller swallows into "run the
-    # real command anyway"); reemote reports None instead, so the caller
-    # branches on a value rather than on exception control flow. A non-zero
-    # exit of the simulation itself still raises ``CommandError`` through
-    # ``run_shell`` -- reemote's fail-fast convention. The baseline's
-    # ``requires_command`` gating on ``apt-get`` is deliberately dropped: a
-    # missing ``apt-get`` exits 127, which ``run_shell`` reports as
-    # ``CommandNotFoundError``.
-
-    #: The baseline's ``APT_CHANGES_RE``: the simulation's summary count line.
+    #: Regex matching the dry-run summary count line.
     CHANGES_REGEX = re.compile(
         r"^(\d+) upgraded, (\d+) newly installed, (\d+) to remove and (\d+) not upgraded.$"
     )
@@ -2050,10 +1913,9 @@ class SimulateOperationWillChange:
     def command(cls, command: str) -> str:
         """Shell simulating ``command`` over SSH without changing anything.
 
-        ``LC_ALL=C`` keeps apt's summary line in English (the baseline's
-        ``SimulateOperationWillChange.command``); the non-interactive
-        prefix matches the real operation's so the simulation and the
-        apply resolve dependencies identically.
+        ``LC_ALL=C`` keeps apt's summary line in English; the
+        ``_noninteractive_apt`` prefix matches real operation commands so the
+        simulation and the apply resolve dependencies identically.
         """
         return "LC_ALL=C " + _noninteractive_apt(f"{command} --dry-run")
 
@@ -2062,9 +1924,9 @@ class SimulateOperationWillChange:
         """Parse the simulation's summary line into change counts.
 
         The first line matching ``CHANGES_REGEX`` wins; every other line
-        is skipped. Returns None when no summary line appears -- the
-        simulation failed to propose changes (the None-on-failure
-        deviation from the baseline's exception). Pure and testable.
+        (banners, progress output and ``Inst``/``Conf``/``Remv`` detail rows)
+        is skipped. Returns ``None`` when no summary line appears.
+        Pure and unit-testable.
         """
         for line in output:
             matches = cls.CHANGES_REGEX.match(line)
@@ -2100,13 +1962,21 @@ class DebInstallCommand(Command):
     """``dpkg --force-confdef --force-confold -i <src>``: install a ``.deb``.
 
     ``src`` is shell-quoted. ``ignore_deps_errors`` appends
-    ``2> /dev/null || true`` for the *first* pass of ``apt.deb``'s install
+    ``2> /dev/null || true`` for the first pass of ``apt.deb``'s install
     sequence, which tolerates unmet dependencies so the following
     ``AptInstallFixCommand`` can resolve them; the final pass leaves it off so
-    a still-broken package fails fast (``CommandError``). The ``|| true``
-    fallback is privilege-safe -- ``true`` needs no root, so a ``sudo`` prefix
-    on the whole line still elevates the ``dpkg`` arm (unlike dnf.rpm's
-    rejected ``|| rpm -i`` chain, whose fallback did real work unprivileged).
+    a still-broken package fails fast (``CommandError``). Requires root
+    elevation (``sudo=True``). Yielded by ``apt.deb``.
+
+    Note: Implementation details
+        Frozen dataclass subclassing ``Command``; only ``shell()`` is
+        defined, so apply execution runs through ``Host.run_shell`` with
+        ``check=True`` (and host privilege escalation). With
+        ``ignore_deps_errors=True`` the trailing ``|| true`` swallows both
+        ``dpkg``'s failure exit and exit 127, so a missing ``dpkg`` in pass 1
+        is caught by pass 3. The fallback runs ``true`` (a shell builtin),
+        not a package manager, so wrapping the whole line in ``sudo`` never
+        runs a fallback package install unprivileged.
     """
 
     src: str
@@ -2123,10 +1993,15 @@ class DebInstallCommand(Command):
 class AptInstallFixCommand(Command):
     """``apt-get ... install -f``: resolve a ``.deb``'s unmet dependencies.
 
-    The middle pass of ``apt.deb``'s install sequence, between the tolerant
-    and the final ``dpkg -i``. ``wait_for_lock`` adds the
-    ``DPkg::Lock::Timeout`` option (``True`` -> 60s, an int -> that many
-    seconds) so apt waits for its lock instead of failing instantly.
+    The middle pass of ``apt.deb``'s install sequence (also yielded standalone
+    by ``apt.fix_broken``), between the tolerant and the final ``dpkg -i``.
+    ``wait_for_lock`` adds the ``DPkg::Lock::Timeout`` option (``True`` -> 60s,
+    an int -> that many seconds). Requires root elevation.
+
+    Note: Implementation details
+        Frozen dataclass rendered via ``_noninteractive_apt(\"install -f\", self.wait_for_lock)``,
+        giving ``DEBIAN_FRONTEND=noninteractive apt-get -y`` plus confdef/confold
+        options and the optional lock timeout.
     """
 
     wait_for_lock: bool | int = False
@@ -2143,8 +2018,9 @@ class AptRemoveCommand(Command):
     ``packages`` are shell-quoted; ``wait_for_lock`` adds the
     ``DPkg::Lock::Timeout`` option. ``purge`` switches the verb to
     ``apt-get purge`` (``apt.packages(purge=True)``), removing configuration
-    files alongside the package, and ``extra_args`` appends additional
-    uninstall arguments verbatim before the names.
+    files alongside the package, and ``extra_args`` inserts additional
+    uninstall arguments verbatim before the shell-quoted names. Requires
+    root elevation.
     """
 
     packages: tuple[str, ...]
@@ -2172,7 +2048,17 @@ async def deb(
     cache_valid_time: int = 0,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Add/remove a ``.deb`` file package.
+    """Install or remove a ``.deb`` file package already on the target host.
+
+    ``src`` must be a path on the target host (upload or stage a remote URL
+    first with ``files.put`` or ``files.download_url``); a ``src`` with a URL
+    scheme raises ``ValueError``. The install runs a three-pass sequence
+    (tolerant ``dpkg -i``, ``apt-get install -f`` to resolve dependencies,
+    then a strict ``dpkg -i``) and needs root (``sudo=True``). ``present=False``
+    removes the package only when the file's exact version is installed.
+    If the staged file is absent and ``package`` is omitted, the operation
+    is a no-op with a reason in ``ctx.reason`` rather than failing on a
+    missing file.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -2195,27 +2081,40 @@ async def deb(
             ``package`` satisfies the request; with it only that version does.
             Requires ``package``. Defaults to None.
         update_cache (bool, optional): Refresh the package index with
-            ``apt-get update`` after the package is installed or removed --
-            Ansible's ``apt`` ``deb=``/``update_cache: true`` pairing (issue
-            #54). The ``AptUpdateCommand`` is yielded only on a real change
+            ``apt-get update`` after the package is installed or removed.
+            The ``AptUpdateCommand`` is yielded only on a real change
             and *after* the three-pass install sequence or the removal, so a
             converged host yields nothing at all. Defaults to False.
-        cache_valid_time (int, optional): Accepted for Ansible spelling
-            parity but inert here: a package change always forces the
-            refresh, because a fresh ``AptUpdateStamp`` predates the change
-            and gating on it would skip the refresh exactly when it is
-            needed. The stamp is never consulted (unlike ``apt.update`` and
-            ``apt.packages``). Defaults to 0.
+        cache_valid_time (int, optional): Accepted for compatibility but inert
+            here: a package change always forces the refresh, because a fresh
+            ``AptUpdateStamp`` predates the change and gating on it would skip
+            the refresh exactly when it is needed. The stamp is never
+            consulted (unlike ``apt.update`` and ``apt.packages``). Defaults to 0.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated apt deb package commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    dpkg --force-confdef --force-confold -i <src> 2> /dev/null || true
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... install -f
+    dpkg --force-confdef --force-confold -i <src>
+    # or on removal: apt-get ... remove <name>
+    # optionally last when update_cache=True: apt-get update
     ```
+
+    On an install when the file is readable and not yet installed at the
+    file's version, yields ``DebInstallCommand`` (``ignore_deps_errors=True``),
+    ``AptInstallFixCommand`` and ``DebInstallCommand`` (strict), plus
+    ``AptUpdateCommand`` when ``update_cache=True``. On removal of an
+    installed matching package, yields ``AptRemoveCommand`` (then
+    ``AptUpdateCommand`` if ``update_cache=True``). When the file is absent
+    and ``package`` is given, presence is checked against ``AptPackages``
+    with ``version`` (if set) matched via ``_pin_satisfied_by_any``.
+
+    Raises:
+        ValueError: When ``src`` has a URL scheme, or ``version`` is given without ``package``.
+        CommandNotFoundError: When a command run on the host is not found (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2261,60 +2160,29 @@ async def deb(
             sudo=True,
         )
         ```
-    """
 
-    # baseline ``apt.deb`` parity.
-    #
-    # ``src`` names a ``.deb`` that already exists on the target host (upload
-    # one from the controller with ``files.put`` first). The ``DebPackage`` fact
-    # reads the file's ``name``/``version``; the package counts as present only
-    # when ``AptPackages`` lists that exact version for the file's name.
-    # ``present=True`` installs when it does not, with the baseline's three-pass
-    # sequence -- a tolerant ``dpkg -i`` (ignoring unmet dependencies), an
-    # ``apt-get install -f`` to resolve them, then a final ``dpkg -i`` that
-    # configures the package and fails if dependencies are still missing -- and
-    # is otherwise a no-op. ``present=False`` removes the file's package by name
-    # with ``apt-get remove`` only when that exact version is installed.
-    # Installing or removing needs root, so flag the request ``sudo=True`` (or
-    # ``su=True``).
-    #
-    # The baseline's URL ``src`` -- downloading a remote ``.deb`` mid-deploy --
-    # is deliberately dropped: ``apt.deb`` installs a *binary* package file that
-    # must already be on the host, so a ``src`` with a URL scheme raises
-    # ``ValueError`` (mirroring ``dnf.rpm``). Stage a URL ``.deb`` with
-    # ``files.download_url`` first -- it fetches control-side and installs a
-    # binary body intact (#23) -- then install from the staged path.
-    #
-    # What the ``package``/``version`` hint adds is Ansible's convergence
-    # property across that staging boundary (issue #55). Ansible's presence test
-    # runs against the *installed package database*, so ``apt: deb=<url>``
-    # converges and deletes its temporary artifact afterwards; reemote reads the
-    # staged file, so without a hint an artifact cleaned out of ``/tmp``
-    # (tmpreaper, an image-slimming step, a hand) left the operation unable to
-    # name the package: ``present=True`` planned a ``dpkg -i`` on a path that is
-    # gone -- ``changed=True`` and a ``CommandError`` on a host already in the
-    # desired state -- and ``present=False`` silently no-opped a package that is
-    # installed. With the hint the file's silence is answered by ``AptPackages``
-    # instead, the install direction reports the missing artifact honestly rather
-    # than planning a command that cannot run, and the removal direction works.
-    # The file stays authoritative whenever it answers, so ``package`` is a
-    # fallback, never an override: an upgrade against a new file still fires.
-    # The baseline's ``force`` option (``--force-yes``) is deliberately dropped:
-    # the flag is deprecated in modern apt.
-    # ``**kwargs`` absorbs any further global arguments (``op()`` already strips
-    # ``name``/``sudo``/``su``).
-    #
-    # ``update_cache=True`` appends one ``AptUpdateCommand`` after the install
-    # sequence or the removal, on the real-change path only (issue #54,
-    # Ansible's ``apt`` pairing a ``deb=`` file with ``update_cache: true`` --
-    # the file is usually a repository-configuration package whose whole point
-    # is to make new indexes available); a no-op, and the missing-artifact
-    # report, yield nothing, so a converged host never refreshes.
-    # ``cache_valid_time`` is accepted for parity but never read: the change
-    # gate already forces the refresh, and a fresh ``AptUpdateStamp`` predates
-    # the change, so gating on it would skip the refresh exactly when needed --
-    # the same trap and the same rule as the four repository operations
-    # (issue #14).
+    Note: Implementation details
+        Both validation checks run inside the generator body on first
+        iteration, not at ``op()`` call time. The generator reads
+        ``DebPackage(src)`` and ``AptPackages`` before branching: when the
+        file answers it is authoritative (``installed_name`` is set only if
+        the file's exact version is in the installed ``versions`` list); only
+        when ``info is None`` does it fall back to ``package`` (and optional
+        ``version`` glob check via ``_pin_satisfied_by_any``). Without that
+        fallback an artifact cleaned out of ``/tmp`` between phases would
+        make ``present=True`` plan a ``dpkg -i`` on a missing file (which
+        apply would fail on) and ``present=False`` miss an installed package.
+        When ``info is None`` and no ``package`` hint is given, ``process``
+        re-reads ``DebPackage`` at apply phase anyway because facts are
+        cached per phase and re-fetched when the operation re-runs after
+        staging, but the plan phase reports the honest no-op immediately.
+        ``AptInstallFixCommand`` and ``AptRemoveCommand`` receive ``deb``'s
+        ``wait_for_lock``; ``DebInstallCommand`` and ``AptUpdateCommand`` take
+        no lock-timeout option and are constructed with their defaults.
+        ``cache_valid_time`` is intentionally never read: the change gate
+        already forces the refresh, whereas a fresh stamp would predate the
+        change and wrongly skip it.
+    """
     if urlparse(src).scheme:
         raise ValueError(
             "apt.deb does not support a URL src (it installs a binary .deb "
@@ -2333,8 +2201,7 @@ async def deb(
 
     # ``staged_absent`` marks the fallback path, where the identity came from
     # the hint and the reasons have to say so; ``installed_name`` is set only
-    # when the wanted state already holds, so it doubles as the baseline's
-    # ``exists`` flag and carries the name the removal needs.
+    # when the package is already installed and carries the name removal uses.
     if info is not None:
         staged_absent = False
         name: str = info["name"]
@@ -2353,8 +2220,8 @@ async def deb(
         installed_name = package if satisfied else None
     else:
         # Neither the file nor a hint names the package, so nothing can be
-        # resolved: report the honest no-op instead of planning a ``dpkg -i``
-        # whose final pass would fail on the absent path (issue #55). A file
+        # resolved: report the no-op instead of planning a ``dpkg -i``
+        # whose final pass would fail on the absent path. A file
         # staged later in the same deploy is still installed by the apply
         # phase, which re-reads ``DebPackage`` against the file that exists by
         # then.
@@ -2371,7 +2238,7 @@ async def deb(
         elif staged_absent:
             # The hint says the package is wanted and the database says it is
             # not there, but the artifact to install is gone: name it rather
-            # than run ``dpkg -i`` on a missing path (issue #55).
+            # than run ``dpkg -i`` on a missing path.
             ctx.reason = (
                 f"deb {name} not installed and staged file {src} absent, "
                 "cannot install"
@@ -2409,10 +2276,17 @@ async def deb(
 class AptDistUpgradeCommand(Command):
     """``apt-get ... dist-upgrade``: upgrade every package, resolving deps.
 
-    The mutation ``apt.dist_upgrade`` yields when the simulation proposes
-    changes. ``wait_for_lock`` adds the ``DPkg::Lock::Timeout`` option
-    (``True`` -> 60s, an int -> that many seconds) so apt waits for its
-    lock instead of failing instantly.
+    Yielded by ``apt.dist_upgrade`` (and its ``shell()`` is elevated by the
+    driver's ``sudo``/``su`` handling). Uses ``_noninteractive_apt``, which sets
+    ``DEBIAN_FRONTEND=noninteractive`` and passes ``-y`` with the
+    ``--force-confdef`` and ``--force-confold`` dpkg options plus
+    ``wait_for_lock``'s ``DPkg::Lock::Timeout`` option (``True`` -> 60s, an int
+    -> that many seconds).
+
+    Note: Implementation details
+        Rendered by ``_noninteractive_apt("dist-upgrade", self.wait_for_lock)``.
+        ``dist-upgrade`` may install new dependencies and remove conflicting
+        packages, unlike plain ``upgrade``.
     """
 
     wait_for_lock: bool | int = False
@@ -2426,23 +2300,37 @@ async def dist_upgrade(
     wait_for_lock: bool | int = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Update all apt packages, employing dist-upgrade.
+    """Upgrade all apt packages with ``dist-upgrade``, resolving dependencies.
+
+    Simulates ``dist-upgrade`` first and skips when the simulation reports all
+    zero counts. Unlike ``apt.upgrade``, ``dist-upgrade`` may install new
+    dependencies and remove conflicting packages. This operation never passes
+    ``--autoremove``; use ``apt.auto_remove`` to remove orphaned dependencies.
+    Pass ``sudo=True`` (or ``su=True``) because upgrading writes the root-owned
+    dpkg database.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         wait_for_lock (bool | int, optional): Wait for the apt lock instead of
             failing instantly; ``True`` waits up to 60 seconds, an int sets
             the timeout in seconds. Defaults to False.
-        **kwargs: Additional keyword arguments.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: Generated apt dist-upgrade commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... dist-upgrade
     ```
+
+    One ``AptDistUpgradeCommand`` when ``SimulateOperationWillChange`` for
+    ``"dist-upgrade"`` reports non-zero counts or returns ``None`` (failed
+    simulation runs the real command anyway). Skips with no change when every
+    simulation count -- including ``not_upgraded`` -- is zero.
+
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        CommandError: When ``dist-upgrade`` exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2455,27 +2343,16 @@ async def dist_upgrade(
             sudo=True,
         )
         ```
-    """
 
-    # baseline ``apt.dist_upgrade`` parity.
-    #
-    # The ``SimulateOperationWillChange`` fact simulates ``dist-upgrade``
-    # first: when every proposed count is zero the operation is a no-op,
-    # otherwise it yields the ``dist-upgrade`` -- which, unlike a plain
-    # ``upgrade``, may also install new dependencies and remove conflicting
-    # packages, all of which the simulation counts. A failed simulation
-    # (None, no summary line) runs the real command anyway, the baseline's
-    # fallback: if the dry-run cannot propose changes the operation will
-    # probably fail too, and failing on the real command reports the true
-    # error. Upgrading needs root, so flag the request ``sudo=True`` (or
-    # ``su=True``).
-    #
-    # The baseline's ``auto_remove`` parameter (appending ``--autoremove`` to the
-    # same command) is deliberately split out into the standalone
-    # ``apt.auto_remove`` operation, so orphaned dependencies can be cleaned
-    # up without also performing an upgrade; this operation never passes
-    # ``--autoremove``. ``**kwargs`` absorbs any further global arguments
-    # (``op()`` already strips ``name``/``sudo``/``su``).
+    Note: Implementation details
+        Reads ``SimulateOperationWillChange`` with key ``"dist-upgrade"`` and
+        tests ``changes is not None and not any(changes.values())`` for the
+        no-op gate, so a non-zero ``not_upgraded`` count alone triggers the
+        command. ``None`` (no summary line matched) yields the command with
+        reason ``"dist-upgrade simulation failed, will run anyway"`` so the
+        real command reports the underlying apt error. ``**kwargs`` absorbs
+        extra global arguments.
+    """
     changes = await ctx.facts.get(SimulateOperationWillChange, "dist-upgrade")
     if changes is not None and not any(changes.values()):
         ctx.reason = "dist-upgrade skipped, no changes would be performed"
@@ -2497,10 +2374,10 @@ async def dist_upgrade(
 class AptAutoRemoveCommand(Command):
     """``apt-get ... autoremove``: remove no-longer-needed dependencies.
 
-    The mutation ``apt.auto_remove`` yields when ``AptAutoremovable``
-    names removable packages. ``wait_for_lock`` adds the
-    ``DPkg::Lock::Timeout`` option (``True`` -> 60s, an int -> that many
-    seconds).
+    Yielded by ``apt.auto_remove`` when ``AptAutoremovable`` is non-empty.
+    Rendered via ``_noninteractive_apt`` with noninteractive frontend, ``-y``,
+    ``confdef``/``confold`` options and the optional ``DPkg::Lock::Timeout``
+    from ``wait_for_lock`` (``True`` -> 60s, int -> seconds).
     """
 
     wait_for_lock: bool | int = False
@@ -2516,21 +2393,31 @@ async def auto_remove(
 ) -> AsyncGenerator[Command]:
     """Remove transitive dependencies that are no longer needed.
 
+    Reads ``AptAutoremovable`` and runs ``apt-get autoremove`` only when
+    orphaned dependencies exist, so a converged host reports no change.
+    Standalone cleanup that does not upgrade packages. Pass ``sudo=True`` (or
+    ``su=True``) because removing packages needs root.
+
     Args:
         ctx (OpContext): Execution context for the operation.
         wait_for_lock (bool | int, optional): Wait for the apt lock instead of
             failing instantly; ``True`` waits up to 60 seconds, an int sets
             the timeout in seconds. Defaults to False.
-        **kwargs: Additional keyword arguments.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: Generated apt autoremove commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... autoremove
     ```
+
+    One ``AptAutoRemoveCommand`` when ``AptAutoremovable`` returns a non-empty
+    list; nothing otherwise.
+
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        CommandError: When ``autoremove`` exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2543,19 +2430,14 @@ async def auto_remove(
             sudo=True,
         )
         ```
-    """
 
-    # A reemote original: the baseline only offers autoremove as the
-    # ``auto_remove`` parameter of ``apt.dist_upgrade``/``apt.upgrade``,
-    # never as a standalone operation, so orphaned dependencies cannot be
-    # cleaned up without also performing an upgrade. The
-    # ``AptAutoremovable`` fact simulates the autoremove and names exactly
-    # the no-longer-needed packages: a non-empty list yields the
-    # ``autoremove`` (the names are already sorted, so the reason reads
-    # identically in both phases), an empty list is a no-op. Removing
-    # packages needs root, so flag the request ``sudo=True`` (or
-    # ``su=True``). ``**kwargs`` absorbs any further global arguments
-    # (``op()`` already strips ``name``/``sudo``/``su``).
+    Note: Implementation details
+        ``AptAutoremovable`` simulates ``apt-get --just-print autoremove`` and
+        returns sorted ``AptPackageInfo`` entries; a non-empty list yields
+        ``AptAutoRemoveCommand(wait_for_lock=wait_for_lock)`` with the sorted
+        package names joined into ``ctx.reason`` (deterministic across phases),
+        and an empty list sets ``ctx.reason = "no autoremovable packages"``.
+    """
     removable = await ctx.facts.get(AptAutoremovable)
     if removable:
         ctx.changed = True
@@ -2575,7 +2457,11 @@ class AptCleanCommand(Command):
 
     ``autoclean=False`` (the default) removes every retrieved package file;
     ``autoclean=True`` keeps files that are still downloadable from a
-    configured repository. Neither form changes installed packages.
+    configured repository. Neither form changes installed packages, and
+    ``shell()`` renders the bare ``apt-get clean``/``apt-get autoclean`` (no
+    ``-y``, noninteractive env or lock-timeout wrapper) -- flag the yielding
+    request ``sudo=True`` to clear root-owned archives. Yielded by ``apt.clean``
+    and ``apt.autoclean``.
     """
 
     autoclean: bool = False
@@ -2591,22 +2477,29 @@ class AptCleanCommand(Command):
 async def clean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
     """Remove all cached apt package files with ``apt-get clean``.
 
-    This is Ansible's standalone ``clean: yes`` step. It removes retrieved
-    package files from apt's archives, including the ``partial`` directory,
-    without uninstalling packages. The operation is stateless: like
-    ``apt.update`` and ``dnf.clean``, it always reports a change and runs the
-    command when requested.
+    Removes retrieved ``.deb`` files from apt's archives (including the
+    ``partial`` directory) without uninstalling packages. The operation is
+    stateless: it always reports ``ctx.changed = True`` and yields the command.
+    Use ``apt.autoclean`` to remove only obsolete archives, or skip this
+    operation when nothing needs cleaning. Pass ``sudo=True`` to clear
+    root-owned archives.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        **kwargs: Additional keyword arguments.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: The ``apt-get clean`` command.
+    **Commands yielded:**
 
-    **Raises:**
+    ```bash
+    apt-get clean
+    ```
 
-        CommandNotFoundError, HostConnectionError
+    Always yields one ``AptCleanCommand`` (``autoclean=False``).
+
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        CommandError: When ``apt-get clean`` exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2615,6 +2508,10 @@ async def clean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         # Remove every cached .deb file
         yield op(apt.clean, name="Clear apt package cache", sudo=True)
         ```
+
+    Note: Implementation details
+        Reads no facts: ``ctx.changed`` and ``ctx.reason = "apt clean"`` are set
+        unconditionally before yielding ``AptCleanCommand()``.
     """
 
     ctx.changed = True
@@ -2625,23 +2522,29 @@ async def clean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
 async def autoclean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
     """Remove cached apt package files that are no longer downloadable.
 
-    This is Ansible's standalone ``autoclean: yes`` step. Unlike ``apt.clean``,
-    it keeps cached package files still available from a configured
-    repository. ``AptAutocleanPending`` simulates the cleanup first: an empty
-    result is a no-op, while proposed deletions run ``apt-get autoclean`` and
-    report a change. This matches Ansible's changed reporting and converges on
-    an already-clean host.
+    Unlike ``apt.clean``, keeps cached files still downloadable from a
+    configured repository. ``AptAutocleanPending`` simulates the cleanup first:
+    a clean cache is a no-op, while proposed deletions run ``apt-get autoclean``
+    and report a change. Pass ``sudo=True`` for the real cleanup; the read-only
+    simulation retries elevated on its own only if apt denies archive access.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        **kwargs: Additional keyword arguments.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: The ``apt-get autoclean`` command when obsolete archives exist.
+    **Commands yielded:**
 
-    **Raises:**
+    ```bash
+    apt-get autoclean
+    ```
 
-        CommandNotFoundError, CommandError, HostConnectionError
+    One ``AptCleanCommand(autoclean=True)`` when ``AptAutocleanPending`` is
+    ``True``; nothing otherwise.
+
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        CommandError: When the fact's simulation or the apply command fails.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2650,14 +2553,13 @@ async def autoclean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         # Remove only obsolete cached .deb files
         yield op(apt.autoclean, name="Clear obsolete apt package cache", sudo=True)
         ```
-    """
 
-    # Like Ansible, gate autoclean on the simulation's ``Del`` rows rather
-    # than treating the request itself as a change. The real command needs
-    # root, so flag the request ``sudo=True`` (or ``su=True``); the fact's
-    # read-only simulation retries elevated only when apt denies access to
-    # the root-owned archive directories. ``**kwargs`` absorbs global op()
-    # arguments.
+    Note: Implementation details
+        ``AptAutocleanPending`` parses ``LC_ALL=C apt-get --simulate autoclean``
+        for ``Del`` rows (escalating once via ``run_shell_privileged_auto`` on a
+        permission-denied non-zero exit). ``False`` sets ``ctx.reason`` to
+        ``"no obsolete cached apt packages"`` without yielding.
+    """
     pending = await ctx.facts.get(AptAutocleanPending)
     if not pending:
         ctx.reason = "no obsolete cached apt packages"
@@ -2676,21 +2578,29 @@ async def fix_broken(
 
     Reads ``AptBrokenPackages`` and ``AptBrokenDependencies`` and runs
     ``apt-get install -f`` only when either reports a problem. A healthy host
-    is a no-op, so repeating the operation converges.
+    is a no-op, so repeating the operation converges. Pass ``sudo=True``
+    because dependency repair changes installed packages.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         wait_for_lock (bool | int, optional): Wait for the apt lock instead of
             failing instantly; ``True`` waits up to 60 seconds, an int sets
             the timeout in seconds. Defaults to False.
-        **kwargs: Additional keyword arguments.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: One non-interactive apt dependency-repair command when needed.
+    **Commands yielded:**
 
-    **Raises:**
+    ```bash
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... install -f
+    ```
 
-        CommandNotFoundError, HostConnectionError
+    One ``AptInstallFixCommand`` when either broken-packages or
+    broken-dependencies check is positive; nothing when both are clean.
+
+    Raises:
+        CommandNotFoundError: When ``apt-get`` or ``dpkg-query`` is not found (exit status 127).
+        CommandError: When a fact's probe or the repair command fails during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2703,6 +2613,12 @@ async def fix_broken(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads both facts on every run; ``ctx.reason`` names broken package names
+        (from ``AptBrokenPackages``) and/or ``"broken dependencies"`` joined by
+        ``"; "`` inside ``"apt repair needed (...)"``. ``AptInstallFixCommand``
+        is shared with ``apt.deb``'s three-step install sequence.
     """
 
     broken = await ctx.facts.get(AptBrokenPackages)
@@ -2725,9 +2641,11 @@ async def fix_broken(
 class AptBuildDepCommand(Command):
     """``apt-get ... build-dep <package>``: install a source package's build deps.
 
-    ``package`` is shell-quoted. ``wait_for_lock`` adds the
-    ``DPkg::Lock::Timeout`` option (``True`` -> 60s, an int -> that many
-    seconds) so apt waits for its lock instead of failing instantly.
+    ``package`` is shell-quoted (a single source package name or spec).
+    ``command_phrase`` returns ``build-dep <quoted-package>``, used both for
+    ``shell()`` via ``_noninteractive_apt`` (noninteractive frontend, ``-y``,
+    ``confdef``/``confold`` options and ``wait_for_lock``'s lock timeout) and as
+    the ``SimulateOperationWillChange`` lookup key in ``apt.build_dep``.
     """
 
     package: str
@@ -2754,28 +2672,42 @@ async def build_dep(
 
     Runs ``apt-get build-dep`` only when its dry run proposes package changes,
     unless an index refresh is required first. The target must have source
-    repositories (``deb-src``) enabled; reemote does not add them automatically.
+    repositories (``deb-src``) enabled; this operation does not add them (see
+    ``apt.sources_file`` with ``types="deb-src"``). Pass ``sudo=True`` because
+    build-dep installs packages.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        package (str): Source package whose build dependencies should be present.
+        package (str): Source package whose build dependencies should be
+            present; must be non-blank.
         update_cache (bool, optional): Refresh package indexes before resolving
-            build dependencies. When a refresh is required, the real command
-            runs without first simulating against stale indexes. Defaults to False.
+            build dependencies. When a refresh is required, the build-dep
+            command runs unconditionally after ``AptUpdateCommand`` without
+            simulating against stale indexes (and ``ctx.changed`` is set even
+            if build dependencies were already satisfied). Defaults to False.
         cache_valid_time (int, optional): With ``update_cache=True``, skip the
             refresh when apt's update stamp is younger than this many seconds.
             Defaults to 0 (always refresh).
         wait_for_lock (bool | int, optional): Wait for the apt lock instead of
             failing instantly; ``True`` waits up to 60 seconds, an int sets
             the timeout in seconds. Defaults to False.
-        **kwargs: Additional keyword arguments.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: An optional index refresh followed by the build-dependency install.
+    **Commands yielded:**
 
-    **Raises:**
+    ```bash
+    # when update_cache=True and stamp stale/missing:
+    apt-get ... update
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... build-dep <package>
+    # otherwise, only when the dry run proposes changes (or fails):
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... build-dep <package>
+    ```
 
-        CommandNotFoundError, HostConnectionError
+    Raises:
+        ValueError: When ``package`` is empty or whitespace-only (raised when the generator is first iterated).
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        CommandError: When a command run on the host exits non-zero.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2789,13 +2721,25 @@ async def build_dep(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        With ``update_cache=True`` and ``cache_valid_time > 0``, ``AptUpdateStamp``
+        is compared against the controller's naive UTC clock (strictly less than
+        ``cache_valid_time`` seconds). A stale/missing stamp yields
+        ``AptUpdateCommand`` and ``AptBuildDepCommand`` immediately and returns,
+        skipping ``SimulateOperationWillChange`` because ``materialize`` collects
+        all commands before running any, so the simulation would read pre-refresh
+        indexes. Otherwise ``SimulateOperationWillChange`` is queried with
+        ``command.command_phrase`` and gated only on ``upgraded``,
+        ``newly_installed`` and ``removed`` (ignoring ``not_upgraded`` so unrelated
+        held-back packages do not cause perpetual changes). ``changes is None``
+        runs the command anyway.
     """
 
     if not package.strip():
         raise ValueError("package must not be empty")
 
-    # Build-dependency resolution reads source-package metadata, so the optional
-    # refresh precedes the simulation just as apt.packages(update=True) does.
+    # Refresh source-package metadata before resolving build dependencies.
     if update_cache:
         fresh = False
         if cache_valid_time > 0:
@@ -2865,26 +2809,24 @@ def _key_spool_path(dest: str) -> str:
 
 
 def _clean_keyid(keyid: str) -> str:
-    """Strip a ``0x``/``0X`` prefix and surrounding whitespace, uppercase a key id.
+    """Normalize a GPG key id by removing ``0x``/``0X`` and uppercasing.
 
-    The ``gpg._clean_keyid`` spelling: Ansible roles pass either a bare hex id
-    or the ``0x``-prefixed form, and GPG prints both ids and fingerprints in
-    uppercase, so the comparison is normalized once here.
+    Strips surrounding whitespace and every ``0x``/``0X`` occurrence, then
+    uppercases hex digits so callers may pass short ids, long ids or full
+    fingerprints with or without the prefix.
     """
     return keyid.strip().replace("0x", "").replace("0X", "").upper()
 
 
 def _matches_keyid(entry: AptKey, clean_key: str) -> bool:
-    """Whether one ``AptKeys`` entry is the key ``keyid`` names.
+    """Whether one ``AptKeys`` entry is the key ``clean_key`` names.
 
-    The ``gpg._matches_keyid`` rule, widened across the entry's own ids: GPG
-    reports a key's 16-hex long id (``AptKey["id"]``) and, when it prints one,
-    the full fingerprint (``AptKey["fingerprint"]``), while a caller pins
-    whichever form it knows -- an 8-hex short id, the 16-hex long id or the
-    40-hex fingerprint. A short id is therefore a suffix of either, a long id
-    equals (or ends) the fingerprint, and a fingerprint ends the fingerprint;
-    subkeys count too, since a keyring trusts the whole key. A garbage id
-    simply matches nothing and the install proceeds.
+    Compares the normalized (uppercase) ``clean_key`` against the primary key's
+    ``id`` and ``fingerprint`` (when present) and every subkey's ``id`` and
+    ``fingerprint``. A candidate matches when it equals, ends with or is a
+    suffix of ``clean_key`` -- covering 8-hex short ids, 16-hex long ids and
+    40-hex fingerprints. Non-matching ids simply return ``False`` so the
+    caller proceeds with installation.
     """
     candidates = [entry["id"]]
     fingerprint = entry.get("fingerprint")
@@ -2919,6 +2861,14 @@ class AptKeyUploadCommand(TransferCommand):
     compares it by identity, so a deploy must pass the *same* stream object in
     every phase -- define it once (e.g. at module level), not inside the
     generator.
+
+    Note: Implementation details
+        ``transfer`` runs ``mkdir -p`` on the parent spool directory
+        unprivileged via ``host.run_shell`` before ``host.upload_file`` (scp
+        creates no parent directories). The parent directory is the
+        sha1-derived ``/tmp/reemote-apt-key-<digest>`` directory, removed by
+        ``AptKeyInstallCommand`` afterwards. ``__str__`` logs
+        ``scp <src.name or '<stream>'> -> <dest>``.
     """
 
     src: IO[Any]  # IO-like GPG key content on the control machine
@@ -2939,23 +2889,26 @@ class AptKeyUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class AptKeyInstallCommand(Command):
-    """Install the spooled key as a keyring file, then remove the spool file.
+    """Install the spooled key as a binary keyring file, then remove the spool.
 
-    The second half of ``apt.key`` and the elevated one: writing under
-    ``/etc/apt/keyrings/`` needs root, so the request is flagged ``sudo=True``
-    and the whole sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix
-    would elevate only the first command of the ``&&`` chain and leave the
-    cleanup running as the login user, whereas ``sudo sh -c '...'`` runs every
-    step as root, which can always remove the login-user spool file. The
-    sequence creates the destination directory, then mirrors the baseline's
-    content sniff: an ASCII-armored key (``BEGIN PGP PUBLIC KEY BLOCK`` in the
-    bytes, regardless of any file extension) is converted to the binary form
-    APT's ``signed-by=`` expects with ``gpg --batch --yes --dearmor``
-    (``--yes`` overwrites an existing keyring -- ``--batch`` alone refuses,
-    which would break the repeat-install contract on a second run), binary
-    content is copied verbatim; finally the keyring is chmod'ed ``0644``
-    (the baseline's fixed ``mode`` for apt keys) and the spool file removed.
-    All paths are shell-quoted.
+    The elevated second half of ``apt.key`` (yield with ``sudo=True``).
+    ``shell()`` wraps an ``&&`` chain in ``sh -c`` so every step runs elevated:
+    create the destination directory, sniff the spool content for
+    ``BEGIN PGP PUBLIC KEY BLOCK`` (ASCII-armored keys are dearmored with
+    ``gpg --batch --yes --dearmor``; binary keys are copied verbatim), set mode
+    ``0644`` and remove the spool directory. All paths are shell-quoted.
+
+    Note: Implementation details
+        Uses ``sh -c`` rather than a bare privilege prefix because the driver
+        elevates the whole shell string, keeping cleanup of the login-user
+        spool consistent with ``/tmp`` directory ownership. ``grep -q`` checks
+        content rather than the ``dest`` extension so armored input to a
+        ``.gpg`` path is still dearmored (which ``apt-key``-style ``signed-by``
+        consumers expect). ``gpg --batch`` alone refuses to overwrite an
+        existing output file; ``--yes`` is required so re-installing over an
+        existing keyring succeeds. ``rm -rf`` removes the sha1-named parent
+        spool directory rather than just ``spool`` so nothing is left in
+        ``/tmp``.
     """
 
     spool: str  # where AptKeyUploadCommand wrote the key stream
@@ -2990,51 +2943,59 @@ async def key(
 ) -> AsyncGenerator[Command]:
     """Install a GPG keyring file for APT.
 
+    Uploads the key stream to a temporary ``/tmp`` spool and installs it under
+    ``dest`` (dearmoring ASCII-armored keys and copying binary keys verbatim,
+    mode ``0644``). Only installing is supported; remove keyring files with the
+    ``files`` module. Pass ``sudo=True`` (or ``su=True``) because writing under
+    ``/etc/apt/keyrings/`` and running ``gpg`` on protected paths need root.
+
     Args:
         ctx (OpContext): Execution context for the operation.
         src (IO[Any]): The key content as a seekable IO-like object on the
-            control machine (an ``io.BytesIO``/``io.StringIO``, a file opened
-            with ``open()``, ...), rewound to position 0 before it is read;
-            ASCII-armored and binary key content are both accepted.
-        dest (str): The keyring filename or absolute path on the target host;
-            a relative name is resolved under ``/etc/apt/keyrings/`` so a
-            sources entry can reference it via ``signed-by=`` (the modern,
-            non-deprecated replacement for ``apt-key add``).
-        keyid (str | None, optional): 8 hex digits (GPG's short key id), 16
-            (the long form ``AptKeys`` reports) or a full 40-digit
-            fingerprint, case and an ``0x`` prefix ignored. Optional, and it
-            makes the install **idempotent**: a key ``AptKeys`` already reports
-            in one of APT's keyrings is not re-installed (the ``dnf.key``
-            (#25) and ``gpg.import_key`` (#11) precedent, Ansible's
-            ``apt_key``/``rpm_key`` ``state=present`` parity). Without it the
-            install stays stateless and always runs, because the stream's key
-            id is unknown on the controller. Defaults to None.
-        update_cache (bool, optional): Refresh the package index with
-            ``apt-get update`` after the keyring is installed -- Ansible's
-            ``apt_repository`` ``update_cache: true`` spelling (issue #14).
-            Without ``keyid`` ``apt.key`` is stateless (it always
-            installs), so the ``AptUpdateCommand`` then always follows the
-            install when this is set; it is yielded *after* the install, never
-            before. A ``keyid``-gated no-op yields nothing at all, so a
-            converged deploy never refreshes. Defaults to False.
-        cache_valid_time (int, optional): Accepted for Ansible spelling
-            parity but inert here: installing a key always forces the
-            refresh, because a fresh ``AptUpdateStamp`` predates the change
-            and gating on it would skip the refresh exactly when it is
-            needed. The stamp is never consulted (unlike ``apt.update`` and
-            ``apt.packages``). Defaults to 0.
-        **kwargs: Additional keyword arguments.
+            control machine (e.g. ``io.BytesIO`` or a binary file opened with
+            ``open()``), rewound before upload; ASCII-armored and binary key
+            content are both accepted. Must be a stream, not a filename or URL
+            string, and must be the **same object** across deploy phases
+            (define it once at module level) because requests compare it by
+            identity.
+        dest (str): Keyring filename or absolute path on the target host. A
+            relative name is placed under ``/etc/apt/keyrings/`` so sources
+            entries can reference it with ``signed-by=``; an explicit filename
+            is used as given (no ``.gpg`` extension is appended). Required and
+            non-empty.
+        keyid (str | None, optional): Key id or fingerprint (8-hex short id,
+            16-hex long id or 40-hex fingerprint; ``0x`` prefix and case
+            ignored) making the install idempotent: if ``AptKeys`` finds a
+            matching key in any apt keyring directory, nothing is yielded.
+            When ``None`` or blank, the install is stateless and runs every
+            time (the stream's key id is not parsed on the controller and
+            ``dest`` existence is not checked). Defaults to None.
+        update_cache (bool, optional): Yield an ``apt-get update`` command
+            after the keyring install on a real install (not on a
+            ``keyid``-gated no-op). Defaults to False.
+        cache_valid_time (int, optional): Accepted but inert: installing a key
+            always forces the refresh, and a fresh update stamp would predate
+            the change, so ``AptUpdateStamp`` is never consulted. Defaults to 0.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: The key transfer and keyring install commands (plus the
-            optional refresh) unless ``keyid`` names a key ``AptKeys`` already
-            reports, in which case nothing is yielded.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    ValueError
+    ```bash
+    # unprivileged scp upload of src to /tmp/reemote-apt-key-<digest>/key.gpg, then elevated:
+    sh -c 'mkdir -p /etc/apt/keyrings && if grep -q ...; then gpg --batch --yes --dearmor ...; else cp ...; fi && chmod 0644 ... && rm -rf ...'
+    # optionally last when update_cache=True: apt-get update
     ```
+
+    Yields ``AptKeyUploadCommand`` then ``AptKeyInstallCommand`` (and
+    ``AptUpdateCommand`` when ``update_cache=True``) unless ``keyid`` matches an
+    already-installed key. The scp transfer runs unprivileged; the shell
+    install runs elevated.
+
+    Raises:
+        ValueError: When ``src`` is a ``str`` (filename/URL) or ``dest`` is empty (raised on first generator iteration).
+        CommandNotFoundError: When a host tool is missing (``find`` for ``keyid`` checks, or ``gpg`` during apply; exit status 127).
+        CommandError: When a host command exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -3074,65 +3035,27 @@ async def key(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        The ``keyid`` gate cleans ``keyid`` via ``_clean_keyid`` and queries
+        ``AptKeys`` (searches ``/etc/apt/keyrings``, ``/usr/share/keyrings`` and
+        ``/etc/apt/trusted.gpg.d``) with ``_matches_keyid``, comparing primary
+        and subkey ids and fingerprints. An empty/whitespace ``keyid`` bypasses
+        the fact read. ``dest`` existence is not used as a gate because the
+        installed keyring is binary-dearmored while ``src`` may be armored text.
+        ``_key_spool_path(dest)`` hashes the resolved ``dest`` with SHA-1
+        (first 16 hex chars) so distinct targets never share a spool while both
+        phases agree on the path. ``gpg`` is required on the host only when
+        installing an armored key. ``AptUpdateCommand()`` for ``update_cache``
+        is constructed with default lock settings (``wait_for_lock`` is not a
+        ``key`` parameter). ``**kwargs`` absorbs extra global arguments.
     """
 
-    # baseline ``apt.key`` parity, install half only.
-    #
-    # The install is **idempotent when ``keyid`` names the key** (issue #53):
-    # the same-namespace ``AptKeys`` fact lists the keys of APT's three
-    # keyring directories and a matching entry short-circuits to a no-op --
-    # Ansible's ``apt_key``/``rpm_key`` ``state=present`` parity, the
-    # ``dnf.key`` (#25) and ``gpg.import_key`` (#11) shape. Without ``keyid``
-    # it stays **stateless**: it always installs, so it always reports a change
-    # and yields its commands on every run -- a deliberate deviation
-    # from the baseline's ``apt.key``, which skips installation when the destination
-    # file already exists (and, like the existence check, its mode-repair step
-    # is dropped). The id is never derived from ``src`` on the controller:
-    # reading it would mean parsing OpenPGP packets (armored vs binary,
-    # multi-key bundles, a parser dependency this library does not carry), the
-    # same rejection #25 recorded for ``dnf.key``. Nor is the gate ``dest``
-    # existence: that is the baseline check deliberately dropped here, and a
-    # content comparison cannot work either -- an armored ``src`` becomes a
-    # binary ``dest``, so the two byte strings never match. It yields *two*
-    # descriptors from the one request -- an
-    # ``AptKeyUploadCommand`` transfer that spools the stream to a ``/tmp`` path
-    # over scp, then an ``AptKeyInstallCommand`` running the elevated install:
-    # create the destination directory, dearmor the key with ``gpg`` when the
-    # content is ASCII-armored (copy it verbatim when already binary), chmod the
-    # keyring ``0644`` and remove the spool file. Because the install needs
-    # root, flag the request ``sudo=True`` (or ``su=True``); the transfer stays
-    # unprivileged regardless (transfers ride the connection as the login
-    # user), so the two commands of one request run at different privilege
-    # levels -- the driver dispatches the transfer to scp and elevates only the
-    # shell install.
-    #
-    # The baseline's ``src`` is a *filename or URL* the target host reads itself.
-    # reemote does not support controller-side file locations, so ``src`` is an
-    # IO-like *stream* of the key content instead and the bytes reach the host
-    # over the connection's scp channel; a ``str`` ``src`` raises ``ValueError``
-    # (fetch a URL on the controller and pass its bytes). ``dest`` is required:
-    # The baseline derives a destination name from the source URL or key IDs, which
-    # an anonymous stream cannot provide; an explicit ``dest`` is used verbatim
-    # after the directory resolution (upstream's "``.gpg`` extension is
-    # enforced" applies only to *derived* names, not explicit ones).
-    # ``mode`` is fixed at ``0644`` as the baseline's ``apt.key`` hard-codes it.
-    # The baseline's ``keyserver`` fetch (a target-side ``gpg --recv-keys``
-    # into a temporary ``GNUPGHOME``) and its ``present=False`` removal (whole
-    # keyring file, or individual keys with empty-file pruning) are deliberately
-    # dropped: keys arrive as streams from the controller, and removal is
-    # expressible with the ``files`` primitives. ``keyid`` survives, but only as
-    # this operation's idempotence gate, never as a fetch mechanism.
-    # ``**kwargs`` absorbs the baseline's global arguments (``op()`` already
-    # strips ``name``/``sudo``/``su``).
-    #
-    # ``update_cache=True`` appends one ``AptUpdateCommand`` after the install
-    # (issue #14, Ansible's ``apt_repository`` ``update_cache: true``); an
-    # ungated install always refreshes, while a ``keyid``-gated no-op yields
-    # nothing -- not even the refresh, per #14's rule that a converged deploy
-    # never refreshes. ``cache_valid_time`` is
-    # accepted for parity but never read: the install already forces the refresh,
-    # and a fresh ``AptUpdateStamp`` predates it, so gating on freshness would skip
-    # the refresh exactly when needed -- the trap the issue names.
+    # Transfer and install run at different privilege levels: the scp upload
+    # rides unprivileged as the login user, while the driver elevates only the
+    # shell install command (so callers still pass sudo=True on the request).
+    # ``ValueError`` (not ``TypeError``) for a ``str`` ``src`` keeps validation
+    # errors uniform across package/key operations.
     if isinstance(src, str):
         # ValueError (not TypeError) keeps apt.key consistent with apt.deb and
         # dnf.key, which also reject an unusable string ``src`` with
@@ -3150,8 +3073,7 @@ async def key(
     if keyid and keyid.strip():
         # The keyid gate: normalize the requested id (``0x`` prefix, case,
         # surrounding space) and ask ``AptKeys`` which keys APT already
-        # trusts. A blank keyid is no gate at all (the ``gpg.import_key``
-        # ``if keyid:`` shape), so the install simply runs.
+        # trusts. A blank keyid disables the gate, so the install simply runs.
         wanted = _clean_keyid(keyid)
         keys = await ctx.facts.get(AptKeys)
         if any(_matches_keyid(entry, wanted) for entry in keys):
@@ -3174,10 +3096,10 @@ async def key(
 class AptMarkHoldCommand(Command):
     """``apt-mark hold <names>``: keep packages out of upgrades.
 
-    The ``held=True`` direction of ``apt.mark``. The package names are
-    shell-quoted. Hold and unhold are different ``apt-mark`` verbs, so each
-    direction carries its own descriptor (the ``DnfModuleEnableCommand`` /
-    ``DnfModuleDisableCommand`` pattern) rather than one flagged descriptor.
+    Yielded by ``apt.mark(held=True)`` for the subset of requested names not
+    already held. Names are shell-quoted. Runs ``apt-mark`` directly (no
+    noninteractive apt-get wrapper or ``DPkg::Lock::Timeout`` option); yield
+    with ``sudo=True`` because hold marks live in the root-owned dpkg database.
     """
 
     packages: tuple[str, ...]
@@ -3191,8 +3113,9 @@ class AptMarkHoldCommand(Command):
 class AptMarkUnholdCommand(Command):
     """``apt-mark unhold <names>``: let held packages upgrade again.
 
-    The ``held=False`` direction of ``apt.mark``. The package names are
-    shell-quoted.
+    Yielded by ``apt.mark(held=False)`` for the subset of requested names
+    currently held. Names are shell-quoted; runs bare ``apt-mark unhold``.
+    Yield with ``sudo=True``.
     """
 
     packages: tuple[str, ...]
@@ -3210,24 +3133,40 @@ async def mark(
 ) -> AsyncGenerator[Command]:
     """Hold packages back from upgrades, or release held ones.
 
+    Manages ``apt-mark`` hold marks only (not ``apt-mark auto``/``manual``
+    installation-reason marks). Idempotent on ``AptHeldPackages``: only names
+    not yet in the desired hold state are marked, and an empty delta is a no-op.
+    Package names are compared verbatim against ``apt-mark showhold`` output, so
+    multi-arch packages must include ``:arch`` (e.g. ``"libc6:i386"``) when that
+    is what ``apt-mark showhold`` reports. Pass ``sudo=True`` (or ``su=True``)
+    to write hold marks.
+
     Args:
         ctx (OpContext): Execution context for the operation.
         packages (str | list[str] | tuple[str, ...]): Package names to mark; a
             single string or a list/tuple. Prefer tuples when building requests
             via ``op()``, since ``OperationRequest`` kwargs must stay hashable.
+            Empty sequences are a no-op.
         held (bool, optional): Whether the packages should be held
             (``apt-mark hold``, keeping them out of upgrades) or released
             (``apt-mark unhold``). Defaults to True.
-        **kwargs: Additional keyword arguments.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: Generated apt-mark hold/unhold commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    apt-mark hold <pkg> [<pkg> ...]
+    # or, when held=False:
+    apt-mark unhold <pkg> [<pkg> ...]
     ```
+
+    At most one ``AptMarkHoldCommand`` or ``AptMarkUnholdCommand`` per call,
+    carrying the filtered package names in their requested order.
+
+    Raises:
+        CommandNotFoundError: When ``apt-mark`` is not found on the host (exit status 127).
+        CommandError: When ``apt-mark`` exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -3250,27 +3189,16 @@ async def mark(
             sudo=True,
         )
         ```
-    """
 
-    # A reemote original: the baseline ships no operation managing package hold
-    # states. Idempotent on ``AptHeldPackages``: ``held=True`` yields one
-    # ``AptMarkHoldCommand`` for only the requested names not already held,
-    # ``held=False`` one ``AptMarkUnholdCommand`` for only the names
-    # currently held; a request whose names are all in the wanted state is a
-    # no-op. The command keeps the requested order (stable across phases),
-    # and names compare verbatim against what ``apt-mark showhold`` prints,
-    # so an architecture-suffixed package must be requested in its suffixed
-    # form (``libc6:i386``). Marking writes to the root-owned dpkg database,
-    # so flag the request ``sudo=True`` (or ``su=True``); a missing
-    # ``apt-mark`` exits 127 -- reported as ``CommandNotFoundError``.
-    #
-    # ``apt-mark``'s ``auto``/``manual`` installation-reason marks are
-    # deliberately out of scope: this operation manages only the hold state
-    # ``AptHeldPackages`` reports. There is no ``wait_for_lock`` option --
-    # ``apt-mark`` is not ``apt-get`` and takes no ``DPkg::Lock::Timeout``
-    # wrapper (the fact's ``showhold`` command is bare for the same reason).
-    # ``**kwargs`` absorbs any further global arguments (``op()`` already
-    # strips ``name``/``sudo``/``su``).
+    Note: Implementation details
+        Normalizes a bare ``str`` to a one-element tuple and short-circuits
+        empty requests before reading ``AptHeldPackages``. Converts the fact's
+        entries to a ``held_names`` set and filters ``requested`` in requested
+        order (duplicates in ``requested`` are kept in the yielded tuple if
+        repeated, though ``apt-mark`` tolerates them). Takes no
+        ``wait_for_lock`` option because ``apt-mark`` is not ``apt-get`` and does
+        not read ``DPkg::Lock::Timeout``.
+    """
 
     # Normalize like apt.packages: a bare string is one name.
     requested = (packages,) if isinstance(packages, str) else tuple(packages)
@@ -3303,10 +3231,10 @@ async def mark(
 
 
 def _split_version(package: str) -> tuple[str, str | None]:
-    """Split ``pkg=version`` into ``(name, version)``; version is None if absent.
+    """Split ``pkg=version`` into ``(name, version)``; version is ``None`` if absent.
 
-    The baseline's ``PkgInfo.from_possible_pair`` splits on the *last* ``=``
-    (``rsplit``), so a version string carrying ``=`` stays intact.
+    Splits on the **last** ``=`` (``rpartition``) so a version string itself
+    containing ``=`` stays intact.
     """
     name, sep, version = package.rpartition("=")
     return (name, version) if sep else (package, None)
@@ -3332,11 +3260,10 @@ def _is_version_glob(pin: str) -> bool:
 def _pin_satisfied_by(pin: str, version: str) -> bool:
     """Whether one installed ``version`` satisfies a pinned ``pin``.
 
-    A literal pin must appear verbatim (the baseline's ``ensure_packages``
-    match); a glob pin is matched with :func:`fnmatch.fnmatchcase`, so
-    ``16.*`` is satisfied by ``16.20.2-1nodesource1``. Case-sensitive on
-    purpose, so the comparison never inherits the controller's path-case
-    conventions.
+    A literal pin must equal ``version`` verbatim; a pin containing ``*``, ``?``
+    or ``[`` is matched with ``fnmatchcase``, so ``16.*`` is satisfied by
+    ``16.20.2-1nodesource1``. Matching is case-sensitive regardless of the
+    controller's filesystem case conventions.
     """
     if _is_version_glob(pin):
         return fnmatchcase(version, pin)
@@ -3346,10 +3273,10 @@ def _pin_satisfied_by(pin: str, version: str) -> bool:
 def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
     """Whether any of a package's installed ``versions`` satisfies a ``pin``.
 
-    The presence test ``apt.packages`` runs against the per-name version lists
-    of the ``AptPackages`` fact: an installed version satisfying a wildcard pin
-    makes the request present, which is what lets ``nodejs=16.*`` converge on
-    the second pass instead of reinstalling every run (issue #41).
+    Presence helper for ``apt.packages`` over the per-name ``versions`` lists
+    of ``AptPackages``: any matching installed version satisfies the pin, so
+    a wildcard pin like ``nodejs=16.*`` converges on the second pass instead
+    of reinstalling every run.
     """
     return any(_pin_satisfied_by(pin, version) for version in versions)
 
@@ -3358,12 +3285,12 @@ def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
 class AptUpdateCommand(Command):
     """``apt-get update``: refresh the package lists.
 
-    The stateless ``update=True`` prefix of ``apt.packages`` and the
-    standalone ``apt.update`` operation. Like the baseline's ``apt.update`` this
-    is the bare ``apt-get`` form -- no
-    ``DEBIAN_FRONTEND``/``-y`` wrapper, since ``update`` asks no questions --
-    with only the optional ``DPkg::Lock::Timeout`` option inserted
-    (``True`` -> 60s, an int -> that many seconds).
+    Yielded by ``apt.update``, ``apt.packages(update=True)`` and the
+    ``update_cache=True`` paths of ``apt.deb``, ``apt.key``, ``apt.ppa``,
+    ``apt.repo`` and ``apt.sources_file``. Renders the bare ``apt-get update``
+    (no ``DEBIAN_FRONTEND`` or ``-y`` wrapper, since ``update`` is
+    non-interactive) with ``-o DPkg::Lock::Timeout=N`` inserted when
+    ``wait_for_lock`` is set (``True`` -> 60s, an int -> that many seconds).
     """
 
     wait_for_lock: bool | int = False
@@ -3378,12 +3305,12 @@ class AptUpdateCommand(Command):
 class AptUpgradeCommand(Command):
     """``apt-get ... upgrade``: upgrade every upgradable package.
 
-    The mutation ``apt.packages(upgrade=True)`` and the standalone
-    ``apt.upgrade`` operation yield when the simulation proposes changes.
-    Unlike ``dist-upgrade`` it never installs new
-    dependencies or removes conflicting packages. ``wait_for_lock`` adds
-    the ``DPkg::Lock::Timeout`` option (``True`` -> 60s, an int -> that many
-    seconds).
+    Yielded by ``apt.packages(upgrade=True)`` and ``apt.upgrade`` when the
+    simulation proposes changes (or fails). Rendered via ``_noninteractive_apt``
+    with noninteractive frontend, ``-y``, ``confdef``/``confold`` options and
+    ``wait_for_lock``'s ``DPkg::Lock::Timeout`` option (``True`` -> 60s, an int
+    -> that many seconds). Unlike ``dist-upgrade``, ``upgrade`` never installs
+    new dependencies or removes conflicting packages.
     """
 
     wait_for_lock: bool | int = False
@@ -3396,20 +3323,21 @@ class AptUpgradeCommand(Command):
 class AptInstallCommand(Command):
     """``apt-get ... install <packages>``: install (or upgrade) packages.
 
-    The ``present=True`` direction of ``apt.packages``; the ``latest``
-    upgrade path reuses it with ``extra_args=None`` (the baseline builds its
-    upgrade command before appending ``extra_install_args``) but keeps
-    ``default_release``, so release targeting stays consistent across the
-    install and the upgrade and a re-run converges on the same release.
-    ``default_release`` adds apt's ``-t <release>`` (``--target-release``)
-    right after ``install``, ``no_recommends``/``allow_downgrades`` add apt's
-    ``--no-install-recommends``/``--allow-downgrades`` flags, ``extra_args``
-    is appended verbatim after them, and the release and the package names
-    (``<pkg>=<version>`` pins included) are shell-quoted. Quoting is what lets
-    a wildcard pin (``nodejs=16.*``) reach apt intact: the remote shell never
-    expands the ``*``, apt resolves the pattern against its own package lists
-    (issue #41).
-    ``wait_for_lock`` adds the ``DPkg::Lock::Timeout`` option.
+    Yielded by ``apt.packages`` for installs (``to_install``) and ``latest=True``
+    per-package upgrades (``to_upgrade``). Renders ``apt-get install`` via
+    ``_noninteractive_apt`` followed by optional ``-t <default_release>``,
+    ``--no-install-recommends``, ``--allow-downgrades`` and verbatim
+    ``extra_args``, then the shell-quoted package names (``<pkg>=<version>``
+    pins included).
+
+    Note: Implementation details
+        Package names and ``default_release`` are shell-quoted so a wildcard
+        pin (``nodejs=16.*``) reaches apt unexpanded by the remote shell and apt
+        resolves the pattern against its package lists, whereas ``extra_args``
+        is intentionally appended unquoted. ``apt.packages`` passes
+        ``extra_args=None`` on the ``to_upgrade`` (``latest=True``) call while
+        keeping ``default_release``, ``no_recommends``,
+        ``allow_downgrades`` and ``wait_for_lock``.
     """
 
     packages: tuple[str, ...]
@@ -3451,76 +3379,93 @@ async def packages(
     cache_valid_time: int = 0,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Install/remove/update apt packages.
+    """Install, remove or upgrade apt packages, and optionally refresh indexes.
+
+    Presence is checked against ``AptPackages`` (and ``Provides:`` capabilities
+    of installed packages), so only missing packages are installed. Supports
+    ``<pkg>=<version>`` pins including wildcard patterns like ``nodejs=16.*``.
+    Pass ``sudo=True`` (or ``su=True``) for install, upgrade, removal or index
+    refresh operations.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         packages (str | list[str] | tuple[str, ...] | None, optional): Packages
             to ensure; a single string, a list/tuple, or None. Prefer tuples
             when building requests via ``op()``, since ``OperationRequest``
-            kwargs must stay hashable. Versions can be pinned as
-            ``<pkg>=<version>``, and the pin may be a wildcard pattern
-            (``nodejs=16.*``, Ansible's ``apt`` spelling) -- any installed
-            version matching the pattern satisfies the request. A name not
-            installed directly is satisfied when an installed package
-            declares it in ``Provides:`` (e.g. Ubuntu's ``postgresql``
-            providing ``postgresql-contrib``). Defaults to None.
-        present (bool, optional): Whether the packages should be installed.
-            Defaults to True.
-        latest (bool, optional): Whether to upgrade installed packages without
-            a pinned version to their candidate version. Only packages with a
-            pending upgrade (the in-namespace ``AptUpgradable`` fact) are
-            upgraded, so a converged host is a no-op -- Ansible's
-            ``state=latest`` semantics, replacing the baseline's unconditional
-            upgrade (issue #13). The reason names each upgraded package's
-            candidate version. Defaults to False.
-        update (bool, optional): Run ``apt-get update`` before installing
-            packages. Defaults to False.
-        upgrade (bool, optional): Run ``apt-get upgrade`` before installing
-            packages. Defaults to False.
-        no_recommends (bool, optional): Add ``--no-install-recommends`` to the
-            install command. Defaults to False.
-        allow_downgrades (bool, optional): Add ``--allow-downgrades`` to the
-            install command. Defaults to False.
-        default_release (str | None, optional): Pin the install to a target
-            release with apt's ``-t <release>`` (``--target-release``), so
-            unpinned names resolve their candidate version from that release.
-            Unlike ``extra_install_args`` this is carried on the ``latest``
-            upgrade command too, so a re-run converges on the same release;
-            the ``AptPackages`` presence comparison has no release dimension
-            and stays name/version based. Defaults to None.
-        purge (bool, optional): When removing (``present=False``), use
-            ``apt-get purge`` so configuration files are removed alongside
-            the package. Defaults to False.
-        extra_install_args (str | None, optional): Additional arguments to the
-            apt install command. Defaults to None.
-        extra_uninstall_args (str | None, optional): Additional arguments to
-            the apt remove command. Defaults to None.
+            kwargs must stay hashable. A pinned version is present only when
+            an installed version satisfies it (verbatim for literal pins,
+            case-sensitive glob match for pins with ``*``/``?``/``[``). A name
+            not installed directly also counts as present when an installed
+            package declares it in ``Provides:`` (with a version pin, the
+            provide's ``=`` version must satisfy the pin). Defaults to None.
+        present (bool, optional): Whether the packages should be installed
+            (``True``) or removed (``False``). Defaults to True.
+        latest (bool, optional): With ``present=True``, also upgrade installed,
+            **unpinned** requested packages that ``AptUpgradable`` reports a
+            pending upgrade for, using ``apt-get install <names>`` (not a full
+            system upgrade). Pinned specs (including wildcard pins) are never
+            in the ``latest`` set; converged packages are not touched. Ignored
+            when ``present=False``. Defaults to False.
+        update (bool, optional): Run ``apt-get update`` before installing or
+            removing packages. Stateless (always runs and marks ``ctx.changed``)
+            unless ``cache_valid_time`` is positive. Defaults to False.
+        upgrade (bool, optional): Run ``apt-get upgrade`` (noninteractive,
+            without ``--autoremove``) before package changes, gated on
+            ``SimulateOperationWillChange`` proposing changes (or failing).
+            Defaults to False.
+        no_recommends (bool, optional): Add ``--no-install-recommends`` to
+            install and ``latest`` upgrade commands. Defaults to False.
+        allow_downgrades (bool, optional): Add ``--allow-downgrades`` to
+            install and ``latest`` upgrade commands. Defaults to False.
+        default_release (str | None, optional): Pass ``-t <release>``
+            (``--target-release``) to install and ``latest`` upgrade commands
+            so unpinned candidates resolve from that release. Presence checks
+            remain name/version based (a package already installed from
+            another release still counts as present). Defaults to None.
+        purge (bool, optional): With ``present=False``, run ``apt-get purge``
+            instead of ``apt-get remove`` to also delete configuration files.
+            Defaults to False.
+        extra_install_args (str | None, optional): Extra arguments appended
+            verbatim to install commands. **Not** passed to ``latest=True``
+            upgrade commands (use ``default_release`` for release pinning
+            that applies to both). Defaults to None.
+        extra_uninstall_args (str | None, optional): Extra arguments appended
+            verbatim to the remove/purge command. Defaults to None.
         wait_for_lock (bool | int, optional): Wait for the apt lock instead of
             failing instantly; ``True`` waits up to 60 seconds, an int sets
             the timeout in seconds. Defaults to False.
         cache_valid_time (int, optional): Skip the ``update=True`` prefix when
-            apt's ``/var/lib/apt/periodic/update-success-stamp`` file is at
-            most this many seconds old (Ansible's ``apt`` module option of
-            the same name, reversing the earlier "``cache_time`` is dropped"
-            decision). Read through the in-namespace ``AptUpdateStamp`` fact;
-            the age is computed against the *controller's* UTC clock, since a
-            fact read of the target's clock would double the gather for a
-            gate that is only ever approximate. ``0`` (the default) keeps the
-            stateless always-update behaviour; a missing or unreadable stamp
-            counts as stale, so the update still runs. Applies only to the
-            ``update=True`` prefix -- installs and upgrades are unaffected.
+            ``/var/lib/apt/periodic/update-success-stamp`` is younger than this
+            many seconds, compared against the controller's UTC clock (read via
+            ``AptUpdateStamp``). ``0`` always updates; a missing or unreadable
+            stamp counts as stale. Affects only the ``update=True`` prefix.
             Defaults to 0.
-        **kwargs: Additional keyword arguments.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: Generated apt package commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    # 1. optional index refresh when update=True and cache stale/disabled:
+    apt-get ... update
+    # 2. optional system upgrade when upgrade=True and simulation proposes changes:
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... upgrade
+    # 3. present=True: one install command for missing names, then one for latest upgrades:
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... install [options] <missing...>
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... install [options] <to_upgrade...>
+    # or, present=False: one remove/purge command for installed names:
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... remove [options] <installed...>
     ```
+
+    Order is ``AptUpdateCommand`` (if needed), ``AptUpgradeCommand`` (if
+    needed), then either ``AptInstallCommand`` for ``to_install`` and/or
+    ``AptInstallCommand`` for ``to_upgrade`` (``present=True``), or a single
+    ``AptRemoveCommand`` (``present=False``). Nothing is yielded when all
+    requested states already hold and no refresh/upgrade prefix runs.
+
+    Raises:
+        CommandNotFoundError: When ``apt-get`` (or ``dpkg-query`` for ``Provides:`` lookups) is not found (exit status 127).
+        CommandError: When an apt command exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -3562,67 +3507,32 @@ async def packages(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Fact reads happen inside the generator before commands execute, so
+        ``update=True`` or ``upgrade=True`` followed by ``packages=...`` in the
+        same call checks ``AptPackages`` against pre-command state (split index
+        refresh and install into separate ``yield op(...)`` requests when the
+        install depends on the refreshed index). ``latest`` reads
+        ``AptUpgradable`` only when at least one requested package is already
+        installed and unpinned, and builds ``AptInstallCommand`` with
+        ``extra_args=None``. The ``upgrade=True`` simulation gate uses
+        ``not any(changes.values())``, so a non-zero ``not_upgraded`` count
+        alone triggers ``apt-get upgrade`` (unlike ``apt.build_dep``).
+        Virtual ``Provides:`` matching queries ``_AptProvides`` only for
+        package names missed by ``AptPackages``; ``removal_specs`` maps a
+        virtual capability on removal to all matching providing package names
+        (deduplicated, in provider order) and passes those to
+        ``AptRemoveCommand``. ``default_release``, ``no_recommends``,
+        ``allow_downgrades``, ``purge`` and the extra-args strings are rendered
+        by their descriptors; ``ctx.reason`` joins all skipped/performed steps
+        with ``"; "``. A legacy ``cache_time`` keyword passed via ``**kwargs``
+        is ignored.
     """
 
-    # baseline ``apt.packages`` parity.
-    #
-    # ``update`` is stateless (always yields, like the baseline's non-idempotent
-    # ``apt.update``). ``upgrade`` is gated on the
-    # ``SimulateOperationWillChange`` fact exactly like ``apt.dist_upgrade``:
-    # all-zero proposed counts are a no-op, a failed simulation (None)
-    # runs the real ``upgrade`` anyway. The ``AptPackages`` fact supplies
-    # the installed versions, so a pinned ``<pkg>=<version>`` is present
-    # only when that version satisfies the pin -- verbatim for a literal
-    # pin (the baseline's ``ensure_packages`` version match), or by
-    # ``fnmatch`` for a wildcard pin such as ``nodejs=16.*``, so a role that
-    # declares "any 16.x" converges instead of reinstalling every run (issue
-    # #41). The ``latest`` upgrade command reuses ``install`` without
-    # ``extra_install_args``, as the baseline builds it. Removing needs root,
-    # as do installing and upgrading, so flag the request ``sudo=True`` (or
-    # ``su=True``).
-    #
-    # Deliberate deviations from the baseline: ``latest`` is gated on the
-    # in-namespace ``AptUpgradable`` fact (``apt list --upgradable``): only
-    # installed, unpinned packages with a *pending upgrade* are upgraded,
-    # and the reason names each candidate version. The baseline's legacy
-    # behavior upgraded every installed, unpinned package unconditionally,
-    # which breaks reemote's change contract (a converged host must report
-    # no change, or every notifying handler fires on every run), so issue
-    # #13 replaced it with Ansible's idempotent ``state=latest`` semantics.
-    # The fact is read only when at least one requested package is
-    # installed and unpinned. The installed-versions fact is
-    # ``AptPackages`` (``apt list --installed``) rather than the baseline's
-    # ``DebPackages`` (``dpkg -l``) -- the same substitution ``apt.deb``
-    # made, reading the same per-name version information from its
-    # ``AptPackageInfo`` entries. ``cache_valid_time`` is Ansible's
-    # ``apt`` module option of the same name and the reversal of the
-    # earlier "the baseline's ``cache_time`` is dropped" decision: when
-    # ``update=True`` and ``cache_valid_time > 0``, the stateless prefix
-    # reads the in-namespace ``AptUpdateStamp`` fact (the mtime of
-    # ``/var/lib/apt/periodic/update-success-stamp``, which ``apt-get
-    # update`` itself touches on success -- the operation never yields a
-    # separate ``touch``) and skips the update when the stamp is at most
-    # ``cache_valid_time`` seconds old, comparing against the
-    # *controller's* UTC clock. A missing or unreadable stamp counts as
-    # stale, so the update still runs; ``cache_valid_time=0`` (the
-    # default) keeps the always-update behaviour. The baseline's ``cache_time``
-    # keyword is still absorbed by ``**kwargs`` with no effect -- the
-    # first-class spelling is ``cache_valid_time``, matching Ansible. The
-    # baseline's ``force`` option
-    # (``--force-yes``) is deliberately dropped: the flag is deprecated in
-    # modern apt (the same decision as ``apt.deb``). ``default_release`` is
-    # a reemote addition beyond the baseline -- the Ansible ``apt`` module's
-    # ``default_release``, apt's ``-t <release>`` -- and a first-class
-    # alternative to smuggling ``-t`` through ``extra_install_args``: it is
-    # rendered on the install command *and*, unlike the raw
-    # ``extra_install_args`` the upgrade path drops, carried on the ``latest``
-    # upgrade command so release targeting stays consistent and a re-run
-    # converges. It scopes which release unpinned candidates resolve from;
-    # the ``AptPackages`` presence comparison has no release dimension, so it
-    # stays name/version based (the ``dnf.packages`` ``repos`` command-scoping
-    # precedent). ``**kwargs`` absorbs
-    # any further global arguments (``op()`` already strips
-    # ``name``/``sudo``/``su``).
+    # Note: ``materialize`` drains this generator before executing any yielded
+    # command, so ``AptPackages`` reads below reflect pre-run state when
+    # ``update`` or ``upgrade`` also yields commands in the same call.
 
     reasons: list[str] = []
 
@@ -3660,7 +3570,7 @@ async def packages(
                 )
             yield AptUpgradeCommand(wait_for_lock=wait_for_lock)
 
-    # Normalize: the baseline accepts a bare string, a list, or None.
+    # Normalize: a bare string is one name; None means no package list.
     if packages is None:
         requested: tuple[str, ...] = ()
     elif isinstance(packages, str):
@@ -3734,7 +3644,7 @@ async def packages(
             # ``latest``: installed, unpinned packages are upgrade candidates,
             # but only those the ``AptUpgradable`` fact names as having a
             # pending upgrade are actually upgraded -- a converged host is a
-            # no-op (Ansible's ``state=latest``, issue #13). The fact is read
+            # no-op (Ansible's ``state=latest`` semantics). The fact is read
             # only when there is a candidate to check. A wildcard pin is a pin:
             # ``nodejs=16.*`` declares a version range, so the name never joins
             # the ``latest`` set (``_split_version`` reports its version).
@@ -3815,32 +3725,38 @@ async def update(
     cache_valid_time: int = 0,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Update apt repositories.
+    """Update the apt package index with ``apt-get update``.
+
+    Stateless by default: always runs and reports a change. With
+    ``cache_valid_time > 0``, skips the update (reporting no change) when apt's
+    update-success stamp is younger than that many seconds, making the
+    operation idempotent within the freshness window. Pass ``sudo=True`` (or
+    ``su=True``) because updating package lists writes under ``/var/lib/apt``.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         wait_for_lock (bool | int, optional): Wait for the apt lock instead of
             failing instantly; ``True`` waits up to 60 seconds, an int sets
             the timeout in seconds. Defaults to False.
-        cache_valid_time (int, optional): Skip the update when apt's
-            ``/var/lib/apt/periodic/update-success-stamp`` file is at most
-            this many seconds old (Ansible's ``apt`` module option of the
-            same name, reversing the earlier "``cache_time`` is dropped"
-            decision). Read through the in-namespace ``AptUpdateStamp``
-            fact and compared against the *controller's* UTC clock;
-            ``0`` (the default) keeps the stateless always-update
-            behaviour, and a missing or unreadable stamp counts as stale.
-            Defaults to 0.
-        **kwargs: Additional keyword arguments.
+        cache_valid_time (int, optional): Skip the update when
+            ``/var/lib/apt/periodic/update-success-stamp`` is younger than this
+            many seconds (age compared against the controller's UTC clock via
+            ``AptUpdateStamp``). ``0`` always updates; a missing or unreadable
+            stamp counts as stale. Defaults to 0.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: Generated apt update commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    None
+    ```bash
+    apt-get [-o DPkg::Lock::Timeout=N] update
     ```
+
+    One ``AptUpdateCommand`` unless ``cache_valid_time`` finds a fresh stamp.
+
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host during apply (exit status 127).
+        CommandError: When ``apt-get update`` exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -3861,28 +3777,22 @@ async def update(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Freshness uses a strict ``(now - stamp).total_seconds() < cache_valid_time``
+        comparison between ``datetime.now(UTC).replace(tzinfo=None)`` and the
+        naive UTC ``datetime`` returned by ``AptUpdateStamp``. ``apt-get update``
+        itself writes ``update-success-stamp`` on success, so no separate
+        ``touch`` command is yielded. ``AptUpdateStamp`` masks transport errors
+        with ``|| true`` (returning ``None`` on missing ``stat`` or stamp), so
+        ``CommandNotFoundError`` here comes only from the apply ``apt-get``.
+        ``AptUpdateCommand`` renders bare ``apt-get update`` (no ``-y`` or
+        noninteractive env needed) plus the optional lock timeout. A legacy
+        ``cache_time`` keyword passed via ``**kwargs`` is ignored.
     """
 
-    # baseline ``apt.update`` parity.
-    #
-    # By default this is **non-idempotent**: refreshing the package lists
-    # always yields the bare ``apt-get update`` and reports a change,
-    # exactly like the stateless ``update=True`` prefix of ``apt.packages``.
-    # Updating the lists needs root, so flag the request ``sudo=True`` (or
-    # ``su=True``).
-    #
-    # ``cache_valid_time > 0`` gates that yield on the ``AptUpdateStamp``
-    # fact (the mtime of ``/var/lib/apt/periodic/update-success-stamp``,
-    # which ``apt-get update`` itself touches on success): a stamp at most
-    # ``cache_valid_time`` seconds old -- compared against the
-    # *controller's* UTC clock -- skips the update and reports no change,
-    # making the operation idempotent within that window (Ansible's
-    # ``apt`` module semantics, and the reversal of the earlier
-    # "``cache_time`` is dropped" decision). The baseline's ``cache_time``
-    # keyword is still absorbed by ``**kwargs`` with no effect -- the
-    # first-class spelling is ``cache_valid_time``, matching Ansible.
-    # ``**kwargs`` also absorbs any further global arguments (``op()`` already
-    # strips ``name``/``sudo``/``su``).
+    # ``cache_valid_time > 0`` is the only fact gate; the stamp mtime itself
+    # is refreshed by ``apt-get update`` on a real host.
     if cache_valid_time > 0:
         stamp = await ctx.facts.get(AptUpdateStamp)
         now = datetime.now(UTC).replace(tzinfo=None)
@@ -3899,23 +3809,36 @@ async def upgrade(
     wait_for_lock: bool | int = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Upgrade all apt packages.
+    """Upgrade all upgradable apt packages with ``apt-get upgrade``.
+
+    Simulates ``upgrade`` first and skips when all proposed counts are zero.
+    Unlike ``apt.dist_upgrade``, never installs new dependencies or removes
+    conflicting packages, and never passes ``--autoremove`` (use
+    ``apt.auto_remove`` to remove orphaned dependencies separately). Pass
+    ``sudo=True`` (or ``su=True``) because upgrading writes the dpkg database.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         wait_for_lock (bool | int, optional): Wait for the apt lock instead of
             failing instantly; ``True`` waits up to 60 seconds, an int sets
             the timeout in seconds. Defaults to False.
-        **kwargs: Additional keyword arguments.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: Generated apt upgrade commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... upgrade
     ```
+
+    One ``AptUpgradeCommand`` when ``SimulateOperationWillChange`` for
+    ``"upgrade"`` reports non-zero counts or returns ``None`` (failed
+    simulation runs the real command anyway). Skips with no change when every
+    simulation count -- including ``not_upgraded`` -- is zero.
+
+    Raises:
+        CommandNotFoundError: When ``apt-get`` is not found on the host (exit status 127).
+        CommandError: When ``apt-get upgrade`` exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -3928,29 +3851,15 @@ async def upgrade(
             sudo=True,
         )
         ```
-    """
 
-    # baseline ``apt.upgrade`` parity.
-    #
-    # The ``SimulateOperationWillChange`` fact simulates ``upgrade`` first,
-    # exactly like the ``upgrade=True`` branch of ``apt.packages``: when
-    # every proposed count is zero the operation is a no-op, otherwise it
-    # yields the ``upgrade`` -- which, unlike ``dist-upgrade``, never
-    # installs new dependencies or removes conflicting packages. A failed
-    # simulation (None, no summary line) runs the real command anyway,
-    # The baseline's fallback: if the dry-run cannot propose changes the
-    # operation will probably fail too, and failing on the real command
-    # reports the true error. Upgrading needs root, so flag the request
-    # ``sudo=True`` (or ``su=True``).
-    #
-    # The baseline's ``auto_remove`` parameter (appending ``--autoremove`` to the
-    # same command) is deliberately dropped in favour of the standalone
-    # ``apt.auto_remove`` operation -- the same split ``apt.dist_upgrade``
-    # made -- so orphaned dependencies can be cleaned up without also
-    # performing an upgrade; this operation never passes ``--autoremove``
-    # and an ``auto_remove`` keyword is absorbed by ``**kwargs`` with no
-    # effect. ``**kwargs`` also absorbs any further global arguments (``op()``
-    # already strips ``name``/``sudo``/``su``).
+    Note: Implementation details
+        Uses the same ``SimulateOperationWillChange`` gate as ``apt.dist_upgrade``
+        (key ``"upgrade"`` and ``changes is not None and not any(changes.values())``),
+        so a non-zero ``not_upgraded`` count alone triggers the command, and
+        ``changes is None`` runs the real command so apt reports the true
+        failure. ``auto_remove`` passed via ``**kwargs`` is silently absorbed
+        and has no effect.
+    """
     changes = await ctx.facts.get(SimulateOperationWillChange, "upgrade")
     if changes is not None and not any(changes.values()):
         ctx.reason = "upgrade skipped, no changes would be performed"
@@ -3974,12 +3883,11 @@ async def upgrade(
 def _ppa_owner_name(src: str) -> str | None:
     """The ``user/repo`` Launchpad path a ``ppa:user/repo`` name carries.
 
-    ``apt.ppa``'s ``src`` is the full ``ppa:`` token ``apt-add-repository``
-    takes; strip the scheme to get the owner/name path the PPA's sources
-    entry is keyed on. Returns ``None`` for a token that is not a ``ppa:``
-    name or carries no ``user/repo`` path, so ``ppa`` can tell a resolvable
-    name from one whose presence it cannot read and fall back to the
-    baseline's always-change behaviour for the latter.
+    ``src`` is the full ``ppa:`` token ``apt-add-repository`` takes; strips
+    the ``ppa:`` prefix and surrounding ``/`` to get the ``owner/repo`` path
+    the PPA's sources URL is keyed on. Returns ``None`` for tokens without a
+    ``ppa:`` prefix or without an ``owner/repo`` slash, which ``apt.ppa``
+    treats as unresolvable for presence checks (stateless always-change).
     """
     if not src.startswith("ppa:"):
         return None
@@ -4007,11 +3915,11 @@ def _source_is_ppa(url: str, owner_name: str) -> bool:
 class AptPpaCommand(Command):
     """``apt-add-repository -y [--remove] <src>``: add or remove a PPA.
 
-    The mutation ``apt.ppa`` yields. ``src`` is the full ``ppa:user/repo``
-    name, shell-quoted; ``present=False`` inserts ``--remove`` to drop the
-    repository instead of adding it. Both directions are the same base
-    command, so one descriptor carries the ``present`` flag (like
-    ``ModprobeCommand``) rather than two verb descriptors.
+    The mutation ``apt.ppa`` yields. ``src`` (the full ``ppa:user/repo`` name)
+    is shell-quoted; ``present=False`` inserts ``--remove`` to drop the
+    repository instead of adding it. ``shell()`` renders
+    ``apt-add-repository -y [--remove] <src>`` without a lock-timeout or
+    noninteractive apt-get wrapper.
     """
 
     src: str
@@ -4033,35 +3941,48 @@ async def ppa(
     cache_valid_time: int = 0,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Add/remove an Ubuntu PPA repository.
+    """Add or remove an Ubuntu PPA repository via ``apt-add-repository``.
+
+    Requires ``apt-add-repository`` (from the ``software-properties-common``
+    package) on the target host; this operation does not install it. Presence
+    is checked against ``AptSources`` by matching the PPA's Launchpad archive
+    URL, so adding an existing PPA or removing an absent one is a no-op.
+    ``apt-add-repository`` manages the PPA's sources entry, signing key and
+    distro codename itself. Pass ``sudo=True`` (or ``su=True``) because it
+    writes under ``/etc/apt`` and apt's trusted keys.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        src (str): The PPA name, in full ``ppa:user/repo`` format.
+        src (str): Full PPA name in ``ppa:user/repo`` format. If ``src`` is not
+            a resolvable ``ppa:owner/repo`` token (e.g. a raw URL), presence
+            cannot be determined and the command runs unconditionally on
+            every call.
         present (bool, optional): Whether the repository should exist.
             Defaults to True.
-        update_cache (bool, optional): Refresh the package index with
-            ``apt-get update`` after the PPA is added or removed -- Ansible's
-            ``apt_repository`` ``update_cache: true`` spelling (issue #14).
-            The ``AptUpdateCommand`` is yielded only on a real change and
-            *after* the ``apt-add-repository`` command, so a no-op yields
-            nothing. Defaults to False.
-        cache_valid_time (int, optional): Accepted for Ansible spelling
-            parity but inert here: a sources change always forces the
-            refresh, because a fresh ``AptUpdateStamp`` predates the change
-            and gating on it would skip the refresh exactly when it is
-            needed. The stamp is never consulted (unlike ``apt.update`` and
-            ``apt.packages``). Defaults to 0.
-        **kwargs: Additional keyword arguments.
+        update_cache (bool, optional): Yield ``apt-get update`` after the PPA
+            is added or removed, **only on a real change** (never on a no-op
+            and always after ``apt-add-repository``). Defaults to False.
+        cache_valid_time (int, optional): Accepted but inert: a sources change
+            always forces the refresh, and ``AptUpdateStamp`` is never
+            consulted. Defaults to 0.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: Generated apt PPA repository commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    apt-add-repository -y <ppa:user/repo>
+    # or, when present=False:
+    apt-add-repository -y --remove <ppa:user/repo>
+    # optionally last when update_cache=True and a change occurred: apt-get update
     ```
+
+    One ``AptPpaCommand`` (plus ``AptUpdateCommand`` when ``update_cache=True``)
+    on a real change; nothing when presence already matches ``present``.
+
+    Raises:
+        CommandNotFoundError: When ``apt-add-repository`` is not found on the host during apply (exit status 127).
+        CommandError: When ``apt-add-repository`` or ``apt-get update`` exits non-zero.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -4085,52 +4006,22 @@ async def ppa(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Reads ``AptSources`` unconditionally, then computes ``owner_name`` via
+        ``_ppa_owner_name(src)``. When ``owner_name`` is not ``None``, presence
+        is ``any(_source_is_ppa(s["url"], owner_name) for s in sources)`` and a
+        matching ``present`` returns early with ``ctx.reason`` set. When
+        ``owner_name`` is ``None``, the presence branches are skipped entirely
+        and the operation falls through to always-change. ``AptSources`` uses
+        shell/``cat`` reads rather than ``apt-cache``, so fact gathering works
+        even without ``apt-add-repository`` installed. ``apt-add-repository``
+        is invoked directly instead of editing sources text because it also
+        fetches the Launchpad signing key, writes ``deb-src`` lines and resolves
+        the host's distro codename. The trailing ``AptUpdateCommand()`` for
+        ``update_cache`` is constructed with default lock settings.
     """
 
-    # baseline ``apt.ppa`` parity.
-    #
-    # Presence is decided by reading ``AptSources`` and looking for the PPA's
-    # Launchpad archive, so the operation is **idempotent** and reports a
-    # change only when it actually adds or removes the entry -- unlike the
-    # baseline, which reads no fact and always re-runs ``apt-add-repository``.
-    # ``_ppa_owner_name`` reduces ``src`` to its ``user/repo`` path and
-    # ``_source_is_ppa`` matches that against every configured source's URL
-    # (either ``ppa.launchpad.net`` or the modern ``ppa.launchpadcontent.net``
-    # host, either scheme), so a PPA already configured in *any* sources file
-    # is a no-op for ``present=True`` and an unconfigured one is a no-op for
-    # ``present=False``. When the delta is real the operation yields one
-    # ``AptPpaCommand``: ``present=True`` runs ``apt-add-repository -y <src>``,
-    # ``present=False`` runs ``apt-add-repository -y --remove <src>``. This
-    # unblocks the ``register``+``when: ... is changed`` pattern an Ansible
-    # ``apt_repository`` migration relies on, which a non-idempotent operation
-    # would fire on every run. Adding or removing a repository writes to the
-    # root-owned apt sources, so flag the request ``sudo=True`` (or ``su=True``).
-    #
-    # A ``src`` that is not a resolvable ``ppa:user/repo`` name cannot be
-    # proven present or absent, so it falls through to the baseline's
-    # always-change behaviour rather than silently skipping a legitimate add
-    # or remove. Requires ``apt-add-repository`` (from
-    # ``software-properties-common``) on the target host; the baseline's
-    # ``requires_command`` gating is deliberately dropped, so a missing binary
-    # exits 127 -- reported as ``CommandNotFoundError``. ``**kwargs`` absorbs
-    # any further global arguments (``op()`` already strips ``name``/``sudo``/
-    # ``su``).
-    #
-    # Deliberately NOT spool-and-install: the payload is a CLI invocation, not
-    # the file's text -- ``apt-add-repository`` owns the sources file and also
-    # fetches the PPA's Launchpad signing key, adds the deb-src entry and
-    # resolves the distro codename, none of which a hand-rolled content
-    # transform can reproduce. The spool family is for whole-content edits of
-    # a protected file (``apt.repo`` is that shape here); a tool-owned
-    # mutation stays in place, like ``git.config``.
-    #
-    # ``update_cache=True`` appends one ``AptUpdateCommand`` after the
-    # add/remove, on the real-change path only (issue #14, Ansible's
-    # ``apt_repository`` ``update_cache: true``); a no-op yields nothing.
-    # ``cache_valid_time`` is accepted for parity but never read: the change
-    # gate already forces the refresh, and a fresh ``AptUpdateStamp`` predates
-    # the change, so gating on it would skip the refresh exactly when needed --
-    # the trap the issue names.
     sources = await ctx.facts.get(AptSources)
     owner_name = _ppa_owner_name(src)
     if owner_name is not None:
@@ -4157,15 +4048,13 @@ async def ppa(
 
 
 def _repo_line_pattern(line: str) -> str:
-    """The anchored, escaped whole-line regex for an apt source line.
+    """Build a contains-match regex matching lines holding ``line``.
 
-    A port of the baseline's ``adjust_regex(line, escape_regex_characters=True)``
-    as ``apt.repo`` uses it: every regex metacharacter in ``line`` is
-    escaped so the source string matches literally, then the pattern is
-    anchored with ``^.*`` / ``.*$`` so a line carrying extra surrounding
-    text still matches. Both content transforms below share it, so the
-    append never duplicates a line the file already carries and the
-    removal deletes exactly the lines the append would have skipped.
+    Escapes regex metacharacters in ``line`` so the source string matches
+    literally, then wraps it as ``^.*<escaped>.*$`` (anchored to the whole
+    row, but matching surrounding text). Shared by ``_add_repo_line`` and
+    ``_remove_repo_line`` so append skips and removal deletes the exact
+    same set of rows.
     """
     escaped = re.sub(r"([\.\\\+\*\?\[\^\]\$\(\)\{\}\-])", r"\\\1", line)
     return f"^.*{escaped}.*$"
@@ -4174,12 +4063,10 @@ def _repo_line_pattern(line: str) -> str:
 def _repo_spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool *file* path ``apt.repo`` uploads to.
 
-    Derived from the managed sources file's sha1 (``files.install``'s
-    ``_install_spool_path`` pattern), because ``apt.repo`` edits *several*
-    distinct files -- the shared ``/etc/apt/sources.list`` and any number of
-    ``/etc/apt/sources.list.d/<filename>.list`` -- and two repository edits
-    naming different files in one deploy must not clobber each other's
-    spool. The content is spooled to a fixed ``repo`` file inside that
+    Derived from the managed sources file path's sha1, because ``apt.repo``
+    can edit *several* distinct files in one request (``/etc/apt/sources.list``
+    or any number of ``/etc/apt/sources.list.d/<filename>.list``) and edits
+    targeting different files must never clobber each other's spool. The content is spooled to a fixed ``repo`` file inside that
     directory rather than at the top level of ``/tmp``, and the elevated
     install ``rm -rf``s the whole directory afterwards, so no leftover lands
     in ``/tmp``. The same ``dest`` always yields the same name in both
@@ -4195,14 +4082,12 @@ def _repo_spool_path(dest: str) -> str:
 def _add_repo_line(content: str | None, line: str) -> str:
     """The pure append transform: ``content`` carrying ``line`` exactly once.
 
-    ``apt.repo(present=True)``'s edit of the managed file's current text:
-    an absent file (``None``) becomes the single line, a file whose text
-    already holds a matching line is returned verbatim -- the baseline's
-    ``files.line`` match semantics through the anchored pattern, so even a
-    line the ``AptSources`` parser cannot read is never duplicated -- and
-    otherwise the line is appended, keeping the file's own newline endings.
-    Idempotent (``f(f(x)) == f(x)``) and side-effect free, so both deploy
-    phases compute the same content from the same fact value.
+    Pure line-append transform used by ``apt.repo(present=True)``: an absent
+    or empty ``content`` (``None``/``""``) becomes ``line`` plus a newline; a
+    file that already has any row matching ``_repo_line_pattern(line)`` is
+    returned verbatim (so unparseable lines are still not duplicated);
+    otherwise ``line`` is appended, adding a missing trailing newline before
+    it. Side-effect free and idempotent (``f(f(x)) == f(x)``).
     """
     if not content:
         return f"{line}\n"
@@ -4216,12 +4101,12 @@ def _add_repo_line(content: str | None, line: str) -> str:
 def _remove_repo_line(content: str | None, line: str) -> str:
     """The pure remove transform: ``content`` without any line matching ``line``.
 
-    ``apt.repo(present=False)``'s edit: every line the anchored, escaped
-    pattern matches is dropped -- the baseline's ``files.line`` deletion
-    semantics, so a line carrying extra surrounding text goes too -- while
-    the remaining lines keep their order and the file's trailing newline.
-    An absent file and a file with no match come back unchanged (empty),
-    which is what makes the transform a fixpoint.
+    Pure line-removal transform used by ``apt.repo(present=False)``: drops
+    every row matching ``_repo_line_pattern(line)`` (including rows with
+    extra surrounding text) and keeps the remaining rows in order with the
+    file's original trailing-newline presence. Returns ``""`` when nothing
+    would remain (or input was empty/``None``), so the transform is a
+    fixpoint on repeated application.
     """
     if not content:
         return content or ""
@@ -4238,12 +4123,11 @@ def _remove_repo_line(content: str | None, line: str) -> str:
 def _same_repository(a: AptSource, b: AptSource) -> bool:
     """Whether two ``AptSource`` entries name the same repository.
 
-    Compares the five semantic keys -- type, url, distribution, components,
-    options -- and deliberately ignores ``filename``: provenance records
-    *where* a line was read from, not *what* it configures, so a repository
-    is present no matter which sources file holds it. This is what keeps
-    ``apt.repo`` and ``apt.sources_file`` idempotent now that fact entries
-    carry their source file (the ``DnfRepository.filename`` precedent).
+    Compares the five semantic keys (``type``, ``url``, ``distribution``,
+    ``components``, ``options``) and ignores ``filename`` (which file the
+    entry was read from), so a repository is considered present regardless
+    of which sources file or format defines it. Used by ``apt.repo`` and
+    ``apt.sources_file``.
     """
     return (
         a["type"] == b["type"]
@@ -4292,19 +4176,20 @@ class AptRepoUploadCommand(TransferCommand):
 class AptRepoInstallCommand(Command):
     """Install the spooled sources file ``0644``, then remove the spool file.
 
-    The second half of ``apt.repo``'s write and the elevated one: writing
-    under ``/etc/apt`` needs root, so the request is flagged ``sudo=True``
-    and the whole sequence is wrapped in ``sh -c`` -- a bare ``sudo`` prefix
-    would elevate only the first command of the ``&&`` chain and leave the
-    cleanup running as the login user, whereas ``sudo sh -c '...'`` runs
-    every step as root, which can always remove the login-user spool file.
-    The sequence creates the destination directory (``sources.list.d`` may
-    not exist yet), copies the spooled content over the target file, chmods
-    it ``0644`` (the baseline's fixed mode for apt sources, and the reset the
-    overlay needs because a ``cp`` would otherwise leave the login-user
-    spool's ownership and mode on a stock system file) and removes the
-    spool -- the ``AptSourcesFileInstallCommand`` pattern. All paths are
-    shell-quoted.
+    The elevated second half of ``apt.repo``'s write (and also yielded by
+    ``apt.repo`` removals that rewrite a file rather than unlink it); yield
+    with ``sudo=True``. ``shell()`` wraps an ``&&`` chain in ``sh -c`` to
+    create the destination directory (``sources.list.d`` may not exist yet),
+    ``cp`` the spool over the target, set mode ``0644`` and ``rm -rf`` the
+    spool's parent directory. All paths are shell-quoted.
+
+    Note: Implementation details
+        Uses ``cp`` + ``chmod 0644`` rather than moving the spool so the
+        root-owned target file keeps a root-owned inode rather than the
+        login user's spool inode and mode. ``sh -c`` ensures every step of
+        the chain (including ``rm -rf`` of the login-user spool directory)
+        runs with the request's elevation. Shares this structure with
+        ``AptSourcesFileInstallCommand``.
     """
 
     spool: str  # where AptRepoUploadCommand wrote the content
@@ -4334,44 +4219,67 @@ async def repo(
     cache_valid_time: int = 0,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Add/remove an apt repository line.
+    """Add or remove a legacy one-line apt repository entry.
+
+    Manages line-based source files (``.list``), rewriting whole file content
+    via an unprivileged scp upload to ``/tmp`` plus an elevated ``cp`` install.
+    Repository identity is compared semantically (type, URL, distribution,
+    components, options) across **all** sources files, including deb822
+    ``.sources`` files. Pass ``sudo=True`` (or ``su=True``) for the writes.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        src (str): Apt source string, e.g. ``deb http://X hardy main``.
-        present (bool, optional): Whether the repository should exist on the
-            system. Defaults to True.
+        src (str): Legacy apt source line, e.g. ``"deb http://X hardy main"``.
+            Removal matches lines containing this text (regex-escaped), so a
+            line with extra trailing text also matches and is removed whole.
+        present (bool, optional): Whether the repository should exist.
+            Defaults to True.
         filename (str | None, optional): Base name under
-            ``/etc/apt/sources.list.d/`` (the ``.list`` extension is appended);
-            by default ``/etc/apt/sources.list`` is managed. For
-            ``present=False`` a name scopes the removal to that one file,
-            while ``None`` removes the line from *every* sources file that
-            holds it (provenance-driven, issue #15). A scoped ``.list`` the
-            removal empties is unlinked rather than rewritten to 0 bytes
-            (issue #120); ``/etc/apt/sources.list`` is only ever emptied.
-            Defaults to None.
-        update_cache (bool, optional): Refresh the package index with
-            ``apt-get update`` after the sources file changes -- Ansible's
-            ``apt_repository`` ``update_cache: true`` spelling (issue #14).
-            The ``AptUpdateCommand`` is yielded only on a real change and
-            *after* the install command, so a no-op yields nothing and the
-            refresh never precedes the write it depends on. Defaults to False.
-        cache_valid_time (int, optional): Accepted for Ansible spelling
-            parity but inert here: a sources change always forces the
-            refresh, because a fresh ``AptUpdateStamp`` predates the change
-            and gating on it would skip the refresh exactly when it is
-            needed. The stamp is never consulted (unlike ``apt.update`` and
-            ``apt.packages``). Defaults to 0.
-        **kwargs: Additional keyword arguments.
+            ``/etc/apt/sources.list.d/``; ``.list`` is appended unconditionally
+            (pass ``"example"``, not ``"example.list"``). When ``None``,
+            ``present=True`` manages ``/etc/apt/sources.list`` and
+            ``present=False`` removes matching lines from every sources file
+            holding the repository. When ``present=False`` leaves a file under
+            ``sources.list.d`` empty (whitespace only), that ``.list`` file is
+            **deleted**; ``/etc/apt/sources.list`` is only emptied, never
+            deleted. Defaults to None.
+        update_cache (bool, optional): Yield ``apt-get update`` after the
+            sources edit, **only on a real change** (never on a no-op and
+            always after the write). Defaults to False.
+        cache_valid_time (int, optional): Accepted but inert: a sources change
+            always forces the refresh, and ``AptUpdateStamp`` is never
+            consulted. Defaults to 0.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: Generated apt repository line commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    # per edited file (unprivileged scp upload of transformed text to /tmp spool, then elevated):
+    sh -c 'mkdir -p ... && cp <spool> <target> && chmod 0644 <target> && rm -rf <spool_dir>'
+    # or, for an emptied .list file removed outright:
+    rm -f /etc/apt/sources.list.d/<name>.list
+    # optionally last when update_cache=True: apt-get update
     ```
+
+    Yields ``AptRepoUploadCommand`` + ``AptRepoInstallCommand`` pairs per
+    rewritten file, or ``AptSourcesFileRemoveCommand`` for an emptied ``.list``
+    file being unlinked (``present=False``), plus ``AptUpdateCommand`` when
+    ``update_cache=True`` on a change. Nothing is yielded on a no-op.
+
+    **Caller caveats:**
+
+    - ``present=True`` is a no-op if the same repository (ignoring
+      ``filename``) is already configured in *any* sources file -- even if
+      ``filename`` points at a different drop-in file that does not hold it.
+    - ``present=False`` edits only line-based files; a repository defined
+      only inside a deb822 ``.sources`` stanza is left untouched and named
+      in the no-op ``ctx.reason`` (use ``apt.sources_file`` for deb822 files).
+
+    Raises:
+        ValueError: When ``src`` has bracketed options containing a token without ``=`` (parsing ``src`` with ``AptSources``).
+        CommandNotFoundError: When a command on the host is not found during apply (exit status 127).
+        CommandError: When a host command exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -4404,79 +4312,32 @@ async def repo(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Parses ``src`` with ``AptSources._parse_list_line`` and compares via
+        ``_same_repository`` (ignoring ``filename``). ``present=True`` then
+        reads target file text with ``AptSourcesFile(path)`` and applies
+        ``_add_repo_line`` (also catching the case where an unparseable ``src``
+        already appears verbatim in the file). ``present=False`` collects the
+        fact's ``filename`` values for matching entries (in fact order,
+        deduplicated), narrows to ``[path]`` when ``filename`` is given, reads
+        each candidate with ``AptSourcesFile`` and applies ``_remove_repo_line``;
+        targets whose transformed text is unchanged are skipped, and non-empty
+        residue keeps a file as a rewrite while whitespace-only residue for a
+        path other than ``/etc/apt/sources.list`` maps to ``None`` content and
+        yields ``AptSourcesFileRemoveCommand``. Reads no ``AptUpdateStamp`` for
+        ``cache_valid_time``. ``AptUpdateCommand()`` uses default lock settings.
     """
 
-    # baseline ``apt.repo`` parity, spool-and-install write family.
-    #
-    # Presence is decided by parsing ``src`` with ``AptSources``' legacy line
-    # parser and comparing its *identity* against the fact's entries --
-    # ``_same_repository`` matches the five semantic keys (type, url,
-    # distribution, components, options) and ignores the ``filename``
-    # provenance each entry now carries, so a repository already configured
-    # in *any* sources file (legacy or deb822) is present regardless of where
-    # it lives. An unparseable ``src`` counts as absent but is still appended
-    # when ``present=True`` (the baseline's tolerance).
-    #
-    # Every edit *rewrites* a file instead of patching it in place: the file's
-    # current text is read with the in-namespace ``AptSourcesFile`` content
-    # fact (the ``DnfRepoFile`` pattern, path-generic), one pure transform of
-    # that text computes the desired content -- ``_add_repo_line`` appends the
-    # line once, ``_remove_repo_line`` drops every line the anchored pattern
-    # matches -- and when the result differs from what is there the request
-    # yields *two* descriptors per file: an ``AptRepoUploadCommand`` transfer
-    # spooling the new text to a ``/tmp`` path over scp, then an
-    # ``AptRepoInstallCommand`` running the elevated install that overlays the
-    # protected file and removes the spool (the
-    # ``apt.key``/``apt.sources_file``/``dnf.repo`` pattern). Writing the apt
-    # sources needs root, so flag the request ``sudo=True`` (or ``su=True``);
-    # the transfer stays unprivileged regardless.
-    #
-    # ``present=True`` always manages the one file ``filename`` names (or
-    # ``/etc/apt/sources.list``). ``present=False`` is where the scope differs
-    # (issue #15): a ``filename`` scopes the removal to that one file, while
-    # ``filename=None`` removes the line *wherever it is configured* -- the
-    # provenance of every matching entry names the target files, and each one
-    # whose raw text the remove transform actually changes gets its own
-    # upload+install pair -- unless the transform *empties* a file under
-    # ``sources.list.d``, in which case the pair is replaced by one
-    # ``AptSourcesFileRemoveCommand`` unlinking it (issue #120: a managed
-    # ``.list`` that has lost its last content line is apt noise, not worth a
-    # 0-byte stub); ``/etc/apt/sources.list`` itself is the distro's file and
-    # is only ever emptied, never removed. Only line-based files (``.list``/
-    # ``sources.list``) are editable this way; a match that lives solely in a
-    # deb822 ``.sources`` stanza is left untouched (the line transform cannot
-    # rewrite a stanza) and named in the no-op reason, as is a scoped removal
-    # aimed at a file that does not hold the line ("configured in <other>,
-    # not in <path>").
-    #
-    # Deliberate deviations from the baseline: the mutation rides self-contained
-    # apt descriptors instead of delegating to ``files.line`` (reemote has
-    # no line operation -- ``files.edit`` is its generic editing primitive --
-    # and namespaces never reuse each other's operations), so it belongs to
-    # the spool-and-install family rather than the in-place one of the baseline's
-    # ``echo >>``/``sed -i``. That also drops the baseline's timestamped sed backup
-    # dance (its timestamp is non-deterministic across phases) and keeps the
-    # file's other lines, comments and blank lines exactly as they were,
-    # because the transform is line-based over the real content. A further
-    # content-level no-op rounds out the baseline's fact-level ones: an add
-    # whose line the file already carries (an unparseable ``src`` repeats
-    # cleanly). ``**kwargs`` absorbs any further global arguments (``op()``
-    # already strips ``name``/``sudo``/``su``).
-    #
-    # ``update_cache=True`` appends one ``AptUpdateCommand`` after the install,
-    # on the real-change path only (issue #14, Ansible's ``apt_repository``
-    # ``update_cache: true``) -- the ``apt.packages`` ``update=True`` prefix in
-    # reverse position, since the refresh must follow the write it depends on.
-    # A no-op yields nothing, so a converged deploy never refreshes.
-    # ``cache_valid_time`` is accepted for parity but never read: the change gate
-    # above already forces the refresh, and a fresh ``AptUpdateStamp`` predates
-    # the change, so gating on it would skip the refresh exactly when needed --
-    # the trap the issue names. ``dnf.packages(update_cache=…)`` is the
-    # cross-namespace precedent for the spelling.
+    # Spool-and-install rather than in-place echo/sed: the transforms run over
+    # the real file text (preserving other lines, comments and blank lines)
+    # and avoid non-deterministic timestamped backups across phases. All
+    # facts read here reflect pre-run state because materialize drains the
+    # generator before executing commands.
     path = f"/etc/apt/sources.list.d/{filename}.list" if filename else "/etc/apt/sources.list"
     sources = await ctx.facts.get(AptSources)
     parsed = AptSources._parse_list_line(src)
-    # Presence ignores provenance: the same repository line is present
+    # Presence ignores source file: the same repository line is present
     # whichever sources file holds it (``_same_repository`` compares the five
     # semantic keys, never ``filename``).
     is_present = parsed is not None and any(_same_repository(entry, parsed) for entry in sources)
@@ -4497,7 +4358,7 @@ async def repo(
         if not is_present:
             ctx.reason = f'apt repo "{src}" does not exist'
             return
-        # The files provenance says hold this repository, in fact order.
+        # The source files recorded as holding this repository, in fact order.
         configured_in = list(
             dict.fromkeys(
                 entry["filename"]
@@ -4506,11 +4367,9 @@ async def repo(
             )
         )
         # A ``filename`` scopes the removal to that one file; ``filename=None``
-        # removes the line wherever it is configured (issue #15) -- every
-        # provenance file, one upload+install pair each. A file the transform
-        # *empties* is instead unlinked (issue #120): a managed .list that has
-        # lost its last content line is apt noise, and rewriting it to 0 bytes
-        # only leaves a stub for the next audit to puzzle over.
+        # removes the line wherever it is configured (one upload+install pair
+        # per changed file). A file the transform *empties* is instead unlinked
+        # rather than rewritten to a 0-byte stub.
         targets = [path] if filename is not None else configured_in
         edits: list[tuple[str, str | None]] = []
         for target in targets:
@@ -4561,19 +4420,16 @@ async def repo(
 
 
 def _sources_spool_path(dest: str) -> str:
-    """The deterministic ``/tmp`` spool *file* path ``apt.sources_file`` writes to.
+    """The deterministic ``/tmp`` spool file path ``apt.sources_file`` uploads to.
 
-    Derived from the managed file's sha1 -- the ``.sources`` file, or the
-    repo-named keyring the URL ``signed_by`` form installs (issue #17) -- so
-    two files written in one deploy never clobber each other's spool, while
-    the same ``dest`` always yields the same name in both phases -- the
-    request sequence stays deterministic. The content is spooled to a fixed
-    ``sources`` file inside that directory rather than at the top level of
-    ``/tmp``, and the elevated install ``rm -rf``s the whole directory
-    afterwards, so no leftover lands in ``/tmp``. The name avoids
-    *collisions*, not a hostile local user: it is predictable, so on a
-    multi-tenant host the ``/tmp`` spool is still a symlink-race exposure
-    (the trade-off every spool-and-install operation here makes).
+    Returns ``/tmp/reemote-apt-sources-file-<sha1[:16]>/sources`` for the
+    target path ``dest`` (the ``.sources`` file or a URL-managed ``.asc``
+    keyring). Hashing ``dest`` keeps spools for different target files in one
+    request from colliding while giving the same ``dest`` the same path in
+    plan and apply phases. The elevated install removes the whole parent
+    directory afterwards. The name avoids collisions, not a hostile local
+    user: the path is predictable, so on a multi-tenant host the ``/tmp``
+    spool remains a symlink-race exposure.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-apt-sources-file-{digest}/sources"
@@ -4582,9 +4438,9 @@ def _sources_spool_path(dest: str) -> str:
 def _as_list(val: str | list[str] | tuple[str, ...] | None) -> list[str]:
     """Normalize a multi-value ``apt.sources_file`` field to a list.
 
-    The baseline's inline ``_as_list``: None reads as ``[]``, a bare string
-    splits on whitespace (so ``"deb deb-src"`` becomes two types) and an
-    iterable is copied into a list.
+    ``None`` reads as ``[]``, a bare string splits on whitespace (so
+    ``"deb deb-src"`` becomes two entries) and a list or tuple is copied
+    into a new list. Pure and unit-testable.
     """
     if val is None:
         return []
@@ -4593,33 +4449,23 @@ def _as_list(val: str | list[str] | tuple[str, ...] | None) -> list[str]:
     return list(val)
 
 
-#: The ``User-Agent`` the namespace's fetch seam sends -- the same string
-#: :data:`reemote.modules.files.files._FETCH_USER_AGENT` uses. ``urllib``'s default
-#: ``Python-urllib/3.x`` is answered with ``403 Forbidden`` by vendor CDNs, and
-#: NodeSource discriminates the ``deb822`` module's agent, so a named client is
-#: what these endpoints look for.
+#: User-Agent header sent on control-side ``signed_by`` URL downloads.
+#: ``urllib``'s default ``Python-urllib/3.x`` agent is rejected with 403 by
+#: some vendor CDNs and key endpoints.
 _FETCH_USER_AGENT = "reemote (+https://reemote.org)"
 
 
 def _fetch_url_bytes(url: str) -> bytes:
     """Fetch an ``http(s)`` ``url`` control-side and return its body bytes.
 
-    The apt namespace's own copy of the ``files.download_url`` fetch seam
-    (``files._fetch_url_bytes``): namespaces never import each other's
-    operations -- the ``apt.key`` pattern -- so the small helper is
-    duplicated rather than shared. The single network read behind
-    ``apt.sources_file``'s URL ``signed_by`` (issue #17), run in a worker
-    thread (``asyncio.to_thread``) because ``urllib`` blocks the event loop.
-    The *control* machine -- not the target host -- opens the connection, so
-    the key download works when only the control side has internet egress
-    and the host never needs ``curl``/``wget``. The caller validates the
-    scheme, so this only ever sees an ``http(s)`` URL. Like the ``files`` half
-    of the seam it sends :data:`_FETCH_USER_AGENT` instead of ``urllib``'s
-    default ``Python-urllib/3.x``, which vendor key CDNs answer with ``403``.
-    An unreachable URL or a non-2xx response raises
-    ``urllib.error.URLError``/``HTTPError`` (both ``OSError`` subclasses),
-    which propagates out of the deploy exactly as a host connection error
-    would. Tests replace this function to stay offline.
+    Opens the URL with ``urllib.request.urlopen`` from the **control**
+    machine (not the target host) sending ``User-Agent: _FETCH_USER_AGENT``,
+    so downloads work when only the control side has internet egress and
+    the host needs no ``curl`` or ``wget``. Blocking: ``apt.sources_file``
+    runs it via ``asyncio.to_thread``. An unreachable URL or non-2xx
+    response raises ``urllib.error.URLError`` or ``urllib.error.HTTPError``
+    (both ``OSError`` subclasses). Tests monkeypatch this function to stay
+    offline.
     """
     request = urllib.request.Request(url, headers={"User-Agent": _FETCH_USER_AGENT})
     with urllib.request.urlopen(request) as response:
@@ -4628,21 +4474,23 @@ def _fetch_url_bytes(url: str) -> bytes:
 
 @dataclass(frozen=True)
 class AptSourcesFileUploadCommand(TransferCommand):
-    """Spool the generated file content to a ``/tmp`` path on the target.
+    """Upload generated sources or key text to a ``/tmp`` spool path.
 
-    The first half of ``apt.sources_file``'s write direction and a
-    *non-shell* descriptor: it copies the content over the connection's scp
-    channel via ``Host.upload_file`` rather than running shell text, so it
-    has no ``shell()`` and its loggable form is the ``__str__`` rendering
-    ``command_shell`` falls back to. Unlike ``AptKeyUploadCommand`` the
-    content is not a caller-supplied stream but text the operation itself
-    produces -- the generated deb822 sources text, or the ASCII-armored
-    signing key fetched from a URL ``signed_by`` (issue #17) -- so the field
-    is a plain ``str``, hashable and identical across phases, wrapped in a
-    fresh ``io.BytesIO`` only at transfer time. The copy rides as the login
-    user (transfers are unprivileged, so the request's ``sudo`` does not
-    apply to it), which is why the spool path is world-writable ``/tmp``
-    rather than the root-owned ``sources.list.d``/``keyrings`` directory.
+    Non-shell ``TransferCommand`` yielded by ``apt.sources_file``.
+    Copies ``content`` (UTF-8 encoded) over scp
+    via ``Host.upload_file`` into ``dest`` after an unprivileged ``mkdir -p``
+    of the parent directory. Because ``content`` is a plain ``str`` computed
+    by the operation, it is hashable and identical across plan and apply
+    phases, wrapped in a fresh ``io.BytesIO`` only at transfer time. The
+    upload runs as the unprivileged login user (the request's ``sudo`` does
+    not apply to transfers), so ``dest`` lives under world-writable ``/tmp``.
+
+    Note: Implementation details
+        ``transfer`` runs ``host.run_shell(f"mkdir -p {parent}")`` (no
+        elevation) because scp does not create parent directories, then
+        ``host.upload_file(io.BytesIO(self.content.encode()), self.dest)``.
+        ``__str__`` logs ``scp <deb822 sources> -> <dest>`` even when
+        ``content`` is a signing key rather than deb822 text.
     """
 
     content: str  # the deb822 sources text, or the fetched ASCII-armored key
@@ -4663,23 +4511,20 @@ class AptSourcesFileUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class AptSourcesFileInstallCommand(Command):
-    """Install the spooled file ``0644``, then remove the spool file.
+    """Install a spooled sources file or armored key ``0644``, then clean up.
 
-    The second half of ``apt.sources_file``'s write direction and the
-    elevated one: writing under ``/etc/apt/sources.list.d/`` -- or
-    ``/etc/apt/keyrings/`` for the repo-named keyring the URL ``signed_by``
-    form installs (issue #17) -- needs root, so the request is flagged
-    ``sudo=True`` and the whole sequence is wrapped in ``sh -c`` -- a bare
-    ``sudo`` prefix would elevate only the first command of the ``&&``
-    chain and leave the cleanup running as the login user, whereas
-    ``sudo sh -c '...'`` runs every step as root, which can always remove
-    the login-user spool file. The sequence creates the destination
-    directory, copies the spooled content over the target file, chmods it
-    ``0644`` (the baseline's fixed ``mode`` for the sources file, and the
-    module's mode for a managed key) and removes the spool file -- the
-    ``AptKeyInstallCommand`` pattern without the key-content sniff: the URL
-    form's armored key is installed verbatim, since apt >= 1.4 accepts
-    ASCII-armored text in ``Signed-By``. All paths are shell-quoted.
+    Elevated second half of ``apt.sources_file`` writes (including URL
+    ``signed_by`` key installs). ``shell()`` wraps an ``&&`` chain of
+    ``mkdir -p``, ``cp``, ``chmod 0644`` and ``rm -rf`` in ``sh -c`` so a ``sudo``
+    request elevates every step. Unlike ``AptKeyInstallCommand``
+    it performs no key-content sniffing or dearmoring: a URL-fetched armored
+    key is installed verbatim as ``.asc``, which apt >= 1.4 accepts in
+    ``Signed-By``. All paths are shell-quoted.
+
+    Note: Implementation details
+        Copies rather than moves the spool file so ``dest`` gets mode
+        ``0644`` explicitly and the spool's sha1 directory is removed with
+        ``rm -rf`` even though it is owned by the login user.
     """
 
     spool: str  # where AptSourcesFileUploadCommand wrote the content
@@ -4703,16 +4548,14 @@ class AptSourcesFileInstallCommand(Command):
 
 @dataclass(frozen=True)
 class AptSourcesFileRemoveCommand(Command):
-    """``rm -f <path>``: delete a deb822 sources file or a managed keyring.
+    """``rm -f <path>``: delete a sources file or a managed keyring.
 
-    The removal mutation ``apt.sources_file(present=False)`` yields, only
-    when the ``AptSourcesFile`` fact reports the file present -- the same
-    shell the baseline's ``files.file(present=False)`` delegation renders.
-    The URL ``signed_by`` form (issue #17) also yields it for the repo-named
-    keyring files it manages (``<filename>.asc`` and ``<filename>.gpg``, the
-    Ansible module's cleanup). ``rm -f`` tolerates an absent path, and
-    deleting under ``sources.list.d``/``keyrings`` needs root, so flag the
-    request ``sudo=True`` (or ``su=True``).
+    Renders ``rm -f <quoted-path>``. Yielded by ``apt.sources_file(present=False)``
+    (only when ``AptSourcesFile`` reports the target present; for URL
+    ``signed_by`` also for existing ``/etc/apt/keyrings/<filename>.asc`` and
+    ``.gpg`` keyrings) and by ``apt.repo`` for ``.list`` files left empty.
+    ``rm -f`` tolerates an absent path; deleting under ``/etc/apt`` needs
+    ``sudo=True`` (or ``su=True``).
     """
 
     path: str
@@ -4735,59 +4578,90 @@ async def sources_file(
     cache_valid_time: int = 0,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Manage a deb822 ``.sources`` file.
+    """Manage a deb822 ``.sources`` file and an optional URL signing key.
+
+    Writes ``/etc/apt/sources.list.d/<filename>.sources`` (plus a managed
+    ``/etc/apt/keyrings/<filename>.asc`` keyring when ``signed_by`` is an
+    ``http(s)`` URL) by uploading rendered text to a ``/tmp`` spool over scp
+    and copying it into place with mode ``0644``. Idempotent: a converged
+    file and key yield nothing. Pass ``sudo=True`` (or ``su=True``) for the
+    root-owned writes and removals.
 
     Args:
         ctx (OpContext): Execution context for the operation.
-        filename (str): Base name for the file (without extension); the
-            ``.sources`` extension is added automatically under
-            ``/etc/apt/sources.list.d/``.
+        filename (str): Base name for the managed files; ``.sources`` (and
+            ``.asc`` for a URL key) is appended unconditionally, so pass
+            ``"docker"``, not ``"docker.sources"``.
         types (str | list[str] | tuple[str, ...], optional): Repository
-            type(s) -- ``"deb"``, ``"deb-src"``, or both. Defaults to "deb".
-        uris (str | list[str] | tuple[str, ...] | None, optional): One or more
-            repository URLs. Defaults to None.
-        suites (str | list[str] | tuple[str, ...] | None, optional): One or
-            more suite/distribution names (e.g. ``"bookworm"``). Defaults to
-            None.
-        components (str | list[str] | tuple[str, ...] | None, optional): One
-            or more components (e.g. ``["main", "contrib"]``). Defaults to
-            None.
+            type(s) such as ``"deb"`` or ``"deb deb-src"``. Defaults to
+            ``"deb"`` (an empty list/string also falls back to ``["deb"]``).
+        uris (str | list[str] | tuple[str, ...] | None, optional): Repository
+            URL(s). Required when ``present=True``; defaults to None.
+        suites (str | list[str] | tuple[str, ...] | None, optional): Suite or
+            distribution name(s) (e.g. ``"bookworm"``). Required when
+            ``present=True``; defaults to None.
+        components (str | list[str] | tuple[str, ...] | None, optional):
+            Component name(s) (e.g. ``["main", "contrib"]``). Defaults to None.
         architectures (str | list[str] | tuple[str, ...] | None, optional):
-            Restrict to specific architectures (e.g. ``"amd64"``). Defaults
-            to None.
-        signed_by (str | None, optional): The keyring used for signature
-            verification: an absolute path to an existing keyring file, or
-            an ``http(s)`` URL to an ASCII-armored GPG public key. A URL is
-            fetched control-side and installed as the repo-named keyring
-            ``/etc/apt/keyrings/<filename>.asc`` (mode ``0644``, idempotent
-            on content), and the sources file references that path --
-            Ansible's ``deb822_repository`` ``signed_by`` URL form.
-            With a URL, ``present=False`` also removes the managed
-            keyring files. Defaults to None.
-        present (bool, optional): Whether the sources file should exist.
-            Defaults to True.
-        update_cache (bool, optional): Refresh the package index with
-            ``apt-get update`` after the sources file is written or removed --
-            Ansible's ``apt_repository`` ``update_cache: true`` spelling
-            (issue #14). The ``AptUpdateCommand`` is yielded only on a real
-            change and *after* the install or removal, so a no-op yields
-            nothing. Defaults to False.
-        cache_valid_time (int, optional): Accepted for Ansible spelling
-            parity but inert here: a sources change always forces the
-            refresh, because a fresh ``AptUpdateStamp`` predates the change
-            and gating on it would skip the refresh exactly when it is
-            needed. The stamp is never consulted (unlike ``apt.update`` and
-            ``apt.packages``). Defaults to 0.
-        **kwargs: Additional keyword arguments.
+            Architecture(s) for ``Architectures:`` (and ``arch=`` on
+            presence checks), e.g. ``"amd64"``. Defaults to None.
+        signed_by (str | None, optional): Signature verification keyring:
+            either an existing keyring path written verbatim into
+            ``Signed-By:``, or an ``http(s)`` URL to an ASCII-armored GPG
+            public key fetched on the **control** machine. A URL key is
+            installed unmodified as text at
+            ``/etc/apt/keyrings/<filename>.asc`` (mode ``0644``) and
+            ``Signed-By:`` points there; binary ``.gpg`` bodies are rejected
+            (use ``apt.key`` and pass its destination path here instead).
+            On ``present=False``, URL-managed keyrings
+            (``<filename>.asc`` and ``<filename>.gpg``) are removed **only
+            when this ``signed_by`` URL is passed again** -- omitting it
+            removes only the ``.sources`` file. Defaults to None.
+        present (bool, optional): Whether the sources file (and managed URL
+            keyring) should exist. Defaults to True.
+        update_cache (bool, optional): Yield ``apt-get update`` after writing
+            or removing files, **only on a real change** and after all file
+            operations. Defaults to False.
+        cache_valid_time (int, optional): Accepted but inert: the cache is
+            never consulted for freshness here, and a change always forces
+            the ``update_cache`` refresh. Defaults to 0.
+        **kwargs: Additional keyword arguments (such as ``name``).
 
-    Yields:
-        Command: Generated apt deb822 sources file commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, OSError, ValueError
+    ```bash
+    # per written file or keyring (unprivileged scp upload to /tmp, then elevated):
+    sh -c 'mkdir -p ... && cp <spool> <target> && chmod 0644 <target> && rm -rf <spool_dir>'
+    # on present=False, per existing managed file/keyring:
+    rm -f /etc/apt/sources.list.d/<filename>.sources
+    # optionally last when update_cache=True and a change occurred:
+    DEBIAN_FRONTEND=noninteractive apt-get -y ... update
     ```
+
+    On ``present=True`` the ``AptSourcesFileUploadCommand`` +
+    ``AptSourcesFileInstallCommand`` pair for the keyring is yielded before
+    the pair for the ``.sources`` file (each pair only if that file needs
+    writing). On ``present=False`` ``AptSourcesFileRemoveCommand`` is yielded
+    for the existing ``.sources`` file first, then for existing keyrings.
+
+    **Caller caveats:**
+
+    - Presence checks repository identity (type, URI, suite, components and
+      ``arch``/``signed-by`` options via ``AptSources``) across **all**
+      sources files, not the text of ``dest``: matching repositories already
+      configured in another file, or extra stanzas/comments in ``dest``,
+      still count as converged for the sources file. A URL key is compared
+      by exact text against ``<filename>.asc``.
+    - A URL ``signed_by`` is fetched once per phase (plan and apply both
+      fetch it on the controller), so changing key bytes at the URL appear
+      as drift on the next phase.
+
+    Raises:
+        ValueError: When ``present=True`` and ``uris`` or ``suites`` is empty/missing, or a ``signed_by`` URL body is not UTF-8 or lacks the ``-----BEGIN PGP PUBLIC KEY BLOCK-----`` marker.
+        OSError: When fetching a ``signed_by`` URL fails on the controller (``urllib.error.URLError`` or ``urllib.error.HTTPError``).
+        CommandNotFoundError: When a host command is not found during apply (exit status 127).
+        CommandError: When a host command exits non-zero during apply.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -4817,74 +4691,36 @@ async def sources_file(
             sudo=True,
         )
         ```
+
+    Note: Implementation details
+        Normalizes multi-value arguments through ``_as_list`` and expands
+        ``type`` x ``uri`` x ``suite`` into ``AptSource`` dicts compared with
+        ``_same_repository`` over ``AptSources`` (so ``filename`` differences
+        and extra ``.sources`` stanzas do not count as drift). ``present=True``
+        validates ``uris_list`` and ``suites_list`` before fetching a URL key
+        via ``asyncio.to_thread(_fetch_url_bytes, key_url)``; ``key_content``
+        comes from ``data.decode("utf-8")`` checked for the PGP marker. Key
+        currency is ``ctx.facts.get(AptSourcesFile, keyring) != key_content``
+        (armored text read by the raw-file fact parses to zero deb822 entries
+        in ``AptSources``, so the shared read-back fact is harmless). The
+        deb822 body is ``Types:``/``URIs:``/``Suites:`` plus optional
+        ``Components:``, ``Architectures:`` and ``Signed-By:`` joined with
+        single spaces and terminated by ``\\n``. ``present=False`` never
+        fetches the URL and skips ``ValueError`` validation. Spool paths come
+        from ``_sources_spool_path(target)`` and ``AptUpdateCommand()`` uses
+        default lock settings; ``**kwargs`` absorbs extra global arguments.
     """
 
-    # baseline ``apt.sources_file`` parity.
-    #
-    # Each multi-value field accepts a list, a tuple or a space-separated
-    # string (the baseline's normalization). ``present=True`` requires at least
-    # one URI and one suite -- otherwise ``ValueError`` is raised with
-    # The baseline's message (the plain ``ValueError`` the sibling operations
-    # raise for argument validation) -- and is **idempotent** on
-    # ``AptSources``: the
-    # fields expand into one desired ``AptSource`` dict per type/URI/suite
-    # combination (list-valued ``arch``/``signed-by`` options, the fact's
-    # shape), and when every combination is already configured the
-    # operation is a no-op. Otherwise it yields *two* descriptors from the
-    # one request -- an ``AptSourcesFileUploadCommand`` transfer spooling
-    # the generated deb822 text to a ``/tmp`` path over scp, then an
-    # ``AptSourcesFileInstallCommand`` running the elevated install: create
-    # the directory, copy the file, chmod it ``0644`` and remove the spool.
-    # Writing the apt sources needs root, so flag the request ``sudo=True``
-    # (or ``su=True``); the transfer stays unprivileged regardless.
-    #
-    # ``present=False`` is **idempotent** on the in-namespace
-    # ``AptSourcesFile`` content fact (the ``DnfRepoFile`` pattern): an
-    # absent file is a no-op, an existing one -- empty or not -- yields one
-    # ``AptSourcesFileRemoveCommand`` (``rm -f``). The baseline checks its
-    # ``files.File`` fact for the same guard; the in-namespace content fact
-    # provides it without a cross-module fact import.
-    #
-    # Deliberate deviations from the baseline: the write rides the spool-and-install
-    # descriptor pair instead of delegating to ``files.put`` (reemote's
-    # transfers are unprivileged scp and namespaces never reuse each other's
-    # operations -- the ``apt.key`` pattern), with the ``0644`` mode kept as
-    # The baseline hard-codes it. ``**kwargs`` absorbs any further global arguments
-    # (``op()`` already strips ``name``/``sudo``/``su``).
-    #
-    # ``update_cache=True`` appends one ``AptUpdateCommand`` after the write or
-    # the removal, on the real-change path only (issue #14, Ansible's
-    # ``apt_repository`` ``update_cache: true``); a no-op yields nothing.
-    # ``cache_valid_time`` is accepted for parity but never read: the change gate
-    # already forces the refresh, and a fresh ``AptUpdateStamp`` predates the
-    # change, so gating on it would skip the refresh exactly when needed -- the
-    # trap the issue names.
-    #
-    # Ansible ``deb822_repository`` ``signed_by`` URL parity (issue #17): a
-    # ``signed_by`` starting with ``http://``/``https://`` is fetched
-    # control-side once per phase (this namespace's own ``_fetch_url_bytes``
-    # copy -- namespaces never import each other's operations) and installed
-    # as the repo-named keyring ``/etc/apt/keyrings/<filename>.asc`` through
-    # the same spool-and-install descriptor pair, mode ``0644``. The key gate
-    # is content idempotence via the in-namespace ``AptSourcesFile`` raw-text
-    # fact (armored key text parses to zero deb822 entries, so the read-back
-    # seam is shared harmlessly) and is independent of the repository-identity
-    # gate: either alone triggers a write, and ``Signed-By`` always references
-    # the installed keyring path. Only ASCII-armored text is accepted -- a
-    # binary ``.gpg`` body raises ``ValueError`` naming the ``apt.key`` + path
-    # alternative. There is no checksum/refresh semantics: a URL body that
-    # changes mid-run simply reads as a content difference on the next phase.
-    # With a URL, ``present=False`` removes the sources file and any managed
-    # ``<filename>.asc``/``<filename>.gpg`` keyring, each gated on existence
-    # and without fetching. A path-valued ``signed_by`` keeps the verbatim
-    # write-into-``Signed-By`` behavior.
+    # Spool-and-install via unprivileged scp upload plus elevated cp: all
+    # facts read here see pre-run state (materialize drains the generator
+    # before executing commands), and ``cache_valid_time`` is never read.
     dest = f"/etc/apt/sources.list.d/{filename}.sources"
     key_url = (
         signed_by if signed_by and signed_by.startswith(("http://", "https://")) else None
     )
     keyring = f"/etc/apt/keyrings/{filename}.asc" if key_url else None
 
-    # Removal path -- idempotent on the file's existence (DnfRepoFile pattern).
+    # Removal path -- idempotent on the file's existence.
     # A URL signed_by also removes the managed keyrings, each existence-gated;
     # nothing is fetched on this path.
     if not present:
@@ -4922,7 +4758,7 @@ async def sources_file(
     if not uris_list or not suites_list:
         raise ValueError("apt.sources_file requires at least one URI and one suite")
 
-    # URL signed_by (issue #17): fetch the key control-side once per phase and
+    # URL signed_by: fetch the key control-side once per phase and
     # validate it is ASCII-armored text before any descriptor is yielded.
     key_content: str | None = None
     if key_url:
@@ -4944,10 +4780,8 @@ async def sources_file(
             )
 
     # Expand into the AptSources fact's shape (list-valued options) so the
-    # idempotence check compares repository *identity* -- the five semantic
-    # keys, ignoring the ``filename`` provenance the fact now carries
-    # (``_same_repository``) -- the baseline's AptSourcesFile.expand_to_repos()
-    # in this namespace's entry shape.
+    # idempotence check compares repository identity via ``_same_repository``
+    # across source files, independent of which file holds each entry.
     signed_by_path = keyring if key_url else signed_by
     options: dict[str, list[str]] = {}
     if architectures_list:
@@ -4976,7 +4810,7 @@ async def sources_file(
         ctx.reason = f'apt sources file "{dest}" is already configured'
         return
 
-    # Build the deb822 content, the baseline's field order and spacing.
+    # Build the deb822 content in canonical field order.
     lines = [
         f"Types: {' '.join(types_list)}",
         f"URIs: {' '.join(uris_list)}",

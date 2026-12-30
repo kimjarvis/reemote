@@ -1,0 +1,31 @@
+description: create regular chain (doas)
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/nftables/chain/absent_base_chain_with_full_block_uses_transaction_shell.yaml
+doas: true
+kwargs:
+  chain_name: c1
+  table: rmt_nft_c_reg
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_c_reg 2>/dev/null || true
+
+    nft add table inet rmt_nft_c_reg
+
+    '''
+  check: true
+  doas: true
+teardown:
+- shell: nft delete table inet rmt_nft_c_reg
+  check: false
+  doas: true
+expect:
+  changed: true
+  reason: chain c1 absent, will create
+  shell:
+  - cmd: nft list chain inet rmt_nft_c_reg c1
+    exit_status: 0
+    stdout_contains: c1
+    doas: true

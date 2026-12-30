@@ -1,0 +1,21 @@
+description: Unprivileged custom authfile read on Alpine groups user credentials.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fMappings/custom_authfile_arg.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s YWxpY2U6azEsazIsazMsazQKYm9iOnUxLHYyCg== | base64 -d > '"'"'${RUN_DIR}/alpine_maps'"'"''
+  check: true
+arg:
+- ${RUN_DIR}/alpine_maps
+expect:
+  fact:
+    alice:
+    - alice:k1,k2,k3,k4
+    bob:
+    - bob:u1,v2
+teardown:
+- shell: rm -f -- '${RUN_DIR}/alpine_maps'
+  check: false

@@ -1,0 +1,28 @@
+description: create missing bridge bare config empty.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_network/create_missing_positional_args.yaml
+kwargs:
+  network_name: rf-net-bare
+  network_type: bridge
+expect:
+  changed: true
+  reason: incus network rf-net-bare will be created
+  facts:
+  - fact: incus.IncusNetworks
+    contains:
+      rf-net-bare:
+        type: bridge
+        managed: true
+  shell:
+  - cmd: ip link show rf-net-bare
+    exit_status: 0
+teardown:
+- shell: incus network delete rf-net-bare
+  check: false
+  timeout: 120
+  sudo: true

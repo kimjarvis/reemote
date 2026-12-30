@@ -1,0 +1,43 @@
+description: NftablesRules on an empty sibling chain returns empty list
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/NftablesRules/filter_by_chain_only_returns_matching_chains_across_tables.yaml
+arg:
+  family: inet
+  table: rmt_nft_f_ru1
+  chain: c_base
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_f_ru1 2>/dev/null || true
+
+    nft add table inet rmt_nft_f_ru1
+
+    nft ''"''"''add chain inet rmt_nft_f_ru1 c_base { type filter hook input priority 150; policy accept; }''"''"''
+
+    nft add chain inet rmt_nft_f_ru1 c_reg
+
+    nft ''"''"''add set inet rmt_nft_f_ru1 s4 { type ipv4_addr; }''"''"''
+
+    nft ''"''"''add set inet rmt_nft_f_ru1 s6 { type ipv6_addr; flags interval; }''"''"''
+
+    nft ''"''"''add element inet rmt_nft_f_ru1 s4 { 192.0.2.10, 192.0.2.11 }''"''"''
+
+    nft ''"''"''add rule inet rmt_nft_f_ru1 c_reg tcp dport 65010 accept comment "rmt-nft-mark"''"''"''
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_f_ru1
+  check: false
+  sudo: true
+expect:
+  fact: []
+  shell:
+  - cmd: nft list chain inet rmt_nft_f_ru1 c_reg
+    exit_status: 0
+    sudo: true
+    stdout_contains: tcp dport 65010

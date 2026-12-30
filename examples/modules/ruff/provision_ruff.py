@@ -101,9 +101,9 @@ Use ``--present False`` to deprovision. The basename is deliberately
 owns that module name, and the offline example harness imports every example in
 one process, where a reused basename would resolve ``from ... import`` against
 the wrong directory's cached helper. The helper is self-contained (it does not
-import the ``uv`` directory's ``provision_uv``) for the same reason: the harness
-re-imports each example with only its own directory on ``sys.path``, so a
-cross-directory helper import would not resolve.
+import another example directory's provisioning helper) for the same reason:
+the harness re-imports each example with only its own directory on
+``sys.path``, so a cross-directory helper import would not resolve.
 """
 
 import argparse

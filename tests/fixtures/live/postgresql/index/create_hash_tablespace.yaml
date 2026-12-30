@@ -1,0 +1,43 @@
+description: Create a hash index in a custom tablespace
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 120
+setup:
+- shell: set -e; mkdir -p "${RUN_DIR}/pgsql/sock" "${RUN_DIR}/pgsql/data"; if command -v initdb >/dev/null 2>&1; then BIN=$(dirname "$(command -v initdb)"); else BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1); fi; "$BIN/initdb" -D "${RUN_DIR}/pgsql/data" -U postgres -A trust --encoding=UTF8 --locale=C > "${RUN_DIR}/pgsql/initdb.log" 2>&1; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/data" -l "${RUN_DIR}/pgsql/pg.log" -o "-k ${RUN_DIR}/pgsql/sock -p 55432 -c listen_addresses= -c wal_level=logical" -w start > "${RUN_DIR}/pgsql/pgctl.log" 2>&1
+  timeout: 90
+- shell: mkdir -p "${RUN_DIR}/pgsql/tbs_idx" && chmod 700 "${RUN_DIR}/pgsql/tbs_idx"
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'CREATE TABLE idx_t3 (a int)'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'CREATE TABLESPACE ts_idx LOCATION '"'"'${RUN_DIR}/pgsql/tbs_idx'"'"''
+teardown:
+- shell: if command -v initdb >/dev/null 2>&1; then BIN=$(dirname "$(command -v initdb)"); else BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1); fi; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf -- "${RUN_DIR}/pgsql"
+  timeout: 60
+args:
+- idx_h
+kwargs:
+  psql_user: postgres
+  psql_host: ${RUN_DIR}/pgsql/sock
+  psql_port: 55432
+  psql_database: postgres
+  table: idx_t3
+  columns:
+  - a
+  method: hash
+  tablespace: ts_idx
+expect:
+  changed: true
+  reason: postgresql index idx_h will be created
+  facts:
+  - fact: postgresql.PostgresqlIndexes
+    arg:
+    - postgres
+    - ${RUN_DIR}/pgsql/sock
+    - 55432
+    - postgres
+    contains:
+    - name: idx_h
+      table: idx_t3
+      method: hash
+      tablespace: ts_idx

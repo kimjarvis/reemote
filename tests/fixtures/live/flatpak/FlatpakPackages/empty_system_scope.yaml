@@ -1,7 +1,7 @@
 description: >-
   FlatpakPackages returns an empty list when the system-wide installation has
   no applications.
-tier: isolated
+tier: system-wide
 families: [Ubuntu, RedHat]
 seeded_from: tests/fixtures/modules/flatpak/FlatpakPackages/empty_output.yaml
 expect:

@@ -1,0 +1,23 @@
+description: ComposeRenderedConfig renders discovery compose.yaml as YAML text
+setup:
+- shell: mkdir -p ${RUN_DIR}/cfg_base
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogICAgZW52aXJvbm1lbnQ6CiAgICAgIE1PREU6IGJhc2UK
+    | base64 -d > ${RUN_DIR}/cfg_base/compose.yaml
+  check: true
+  timeout: 30
+arg:
+  project_directory: ${RUN_DIR}/cfg_base
+  project_name: rmt-dcv2-cfg
+expect:
+  fact: "name: rmt-dcv2-cfg\nservices:\n  web:\n    command:\n      - sleep\n      - \"3600\"\n    environment:\n\
+    \      MODE: base\n    image: busybox:1.36\n    networks:\n      default: null\n    stop_grace_period:\
+    \ 1s\nnetworks:\n  default:\n    name: rmt-dcv2-cfg_default"
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 60
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeRenderedConfig/

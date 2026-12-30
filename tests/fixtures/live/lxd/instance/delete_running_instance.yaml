@@ -1,0 +1,47 @@
+description: Live scenario for lxd.instance from staged seed instance/delete_running_instance.yaml.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/lxd/instance/delete_running.yaml
+requires_egress: true
+args: []
+kwargs:
+  instance: rl66-ins-del
+  present: false
+  project: default
+timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: lxd.LxdInstances
+    equals: []
+  shell:
+  - cmd: lxc list --format json --project default | python3 -c 'import json,sys; assert json.load(sys.stdin) == []'
+    exit_status: 0
+setup:
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ins4
+    source: images:alpine/3.22
+    project: default
+  timeout: 120
+- op: lxd.instance
+  kwargs:
+    instance: rl66-ins-del
+    image: rl66-img-ins4
+    project: default
+  timeout: 180
+teardown:
+- op: lxd.instance
+  kwargs:
+    instance: rl66-ins-del
+    present: false
+    project: default
+  timeout: 120
+- op: lxd.image
+  kwargs:
+    image: rl66-img-ins4
+    present: false
+    project: default
+  timeout: 120

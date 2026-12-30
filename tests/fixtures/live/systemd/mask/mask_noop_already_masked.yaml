@@ -1,0 +1,28 @@
+description: systemd.mask with masked=True is a no-op when the unit is already masked.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl unmask reemote-live-masked-noop.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-masked-noop.service
+  sudo: true
+  check: false
+- shell: systemctl mask reemote-live-masked-noop.service
+  sudo: true
+kwargs:
+  unit: reemote-live-masked-noop.service
+  masked: true
+expect:
+  changed: false
+expect_no_commands: true
+teardown:
+- shell: systemctl unmask reemote-live-masked-noop.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-masked-noop.service
+  sudo: true
+  check: false

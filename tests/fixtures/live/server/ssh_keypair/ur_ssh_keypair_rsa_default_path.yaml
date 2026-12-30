@@ -1,0 +1,27 @@
+description: Live server.ssh_keypair coverage for the rsa default key path with a custom size and comment.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/ssh_keypair/generate_default_rsa.yaml
+sudo: true
+setup:
+- shell: sh -c 'test ! -e /home/supervisor/.ssh/id_rsa && test ! -e /home/supervisor/.ssh/id_rsa.pub'
+  check: true
+  sudo: true
+teardown:
+- shell: sh -c 'rm -f -- /home/supervisor/.ssh/id_rsa /home/supervisor/.ssh/id_rsa.pub'
+  check: false
+  sudo: true
+kwargs:
+  user: supervisor
+  type: rsa
+  size: 4096
+  comment: reomote-live-rsa
+expect:
+  changed: true
+  reason: directory /home/supervisor/.ssh already exists; /home/supervisor/.ssh/id_rsa.pub missing, will generate
+  shell:
+  - cmd: sh -c 'test -f /home/supervisor/.ssh/id_rsa && test -f /home/supervisor/.ssh/id_rsa.pub && grep -q reomote-live-rsa /home/supervisor/.ssh/id_rsa.pub && ssh-keygen -lf /home/supervisor/.ssh/id_rsa.pub | grep -q "^4096 "'
+idempotence: true
+timeout: 60

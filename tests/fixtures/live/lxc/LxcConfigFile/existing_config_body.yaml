@@ -1,0 +1,35 @@
+tier: system-wide
+sudo: true
+arg:
+- c-${CASE_SLUG}
+- /var/lib/lxc
+- true
+setup:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+- shell: lxc-create -n c-${CASE_SLUG} -t download -- -d debian -r bookworm -a amd64
+  sudo: true
+  timeout: 120
+teardown:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+expect:
+  shell:
+  - cmd: test -s /var/lib/lxc/c-${CASE_SLUG}/config
+    exit_status: 0
+  - cmd: grep -q 'lxc.uts.name' /var/lib/lxc/c-${CASE_SLUG}/config
+    exit_status: 0
+families:
+- Ubuntu
+description: existing config body
+seeded_from: tests/fixtures/modules/lxc/LxcConfigFile/existing_config_body.yaml

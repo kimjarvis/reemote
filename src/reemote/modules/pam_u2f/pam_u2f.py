@@ -142,9 +142,6 @@ class PamU2fInstalled:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pam_u2f/pam_u2f_installed.py``.
     """
 
     # The proposal's ``find | head`` pipeline is replaced by a portable
@@ -319,9 +316,6 @@ class PamU2fConfig:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pam_u2f/pam_u2f_config.py``.
     """
 
     @classmethod
@@ -367,9 +361,6 @@ class PamU2fMappings:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pam_u2f/pam_u2f_mappings.py``.
     """
 
     @classmethod
@@ -419,9 +410,6 @@ class PamServiceU2fRule:
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/pam_u2f/pam_u2f_service_rule.py``.
     """
 
     @classmethod
@@ -558,8 +546,6 @@ async def install_pam_u2f(
 
         yield op(pam_u2f.install_pam_u2f, name="Install pam-u2f", sudo=True)
         ```
-
-        Examples can be found in ``examples/modules/pam_u2f/pam_u2f_install.py``.
     """
 
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.
@@ -614,8 +600,6 @@ async def configure_pam_u2f(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/pam_u2f/pam_u2f_configure.py``.
     """
 
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.
@@ -683,8 +667,6 @@ async def sync_u2f_mappings(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/pam_u2f/pam_u2f_sync_mappings.py``.
     """
 
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.
@@ -756,8 +738,6 @@ async def enable_pam_u2f_service(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/pam_u2f/pam_u2f_enable_service.py``.
     """
 
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.

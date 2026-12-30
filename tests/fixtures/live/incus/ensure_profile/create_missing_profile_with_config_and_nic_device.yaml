@@ -1,0 +1,41 @@
+description: create missing profile with config and nic device.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_profile/create_missing_profile_config_and_devices.yaml
+kwargs:
+  profile_name: rf-prof-new
+  config:
+  - - limits.cpu
+    - '2'
+  devices:
+  - - eth0
+    - - - type
+        - nic
+      - - network
+        - incusbr0
+expect:
+  changed: true
+  reason: 'incus profile rf-prof-new will be updated (profile will be created; config keys will be set: limits.cpu; devices will be added: eth0)'
+  facts:
+  - fact: incus.IncusProfiles
+    contains:
+      rf-prof-new:
+        config:
+          limits.cpu: '2'
+        devices:
+          eth0:
+            type: nic
+            network: incusbr0
+  shell:
+  - cmd: incus profile show rf-prof-new
+    exit_status: 0
+    stdout_contains: 'limits.cpu: "2"'
+teardown:
+- shell: incus profile delete rf-prof-new
+  check: false
+  timeout: 120
+  sudo: true

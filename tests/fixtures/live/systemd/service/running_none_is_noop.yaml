@@ -1,0 +1,34 @@
+description: systemd.service with running=None and no other options sends no commands and leaves the unit alone.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-svc-noop.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-svc-noop.service' /etc/systemd/system/reemote-live-svc-noop.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl stop reemote-live-svc-noop.service
+  sudo: true
+  check: false
+- shell: systemctl disable reemote-live-svc-noop.service
+  sudo: true
+  check: false
+kwargs:
+  service: reemote-live-svc-noop.service
+  running: null
+expect:
+  changed: false
+  shell:
+  - cmd: systemctl is-active reemote-live-svc-noop.service || true
+    stdout_contains: inactive
+expect_no_commands: true
+teardown:
+- shell: rm -f -- /etc/systemd/system/reemote-live-svc-noop.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

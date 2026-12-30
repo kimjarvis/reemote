@@ -1,0 +1,21 @@
+description: ipset() creates an empty hash:net set when entries are omitted.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/ipset/create_without_entries_omits_runtime_not_found_reason.yaml
+kwargs:
+  ipset_name: rmtfwset2
+  ipset_type: hash:net
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --permanent --info-ipset=rmtfwset2
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'type: hash:net'
+teardown:
+- shell: firewall-cmd --permanent --delete-ipset=rmtfwset2
+  sudo: true
+  check: false

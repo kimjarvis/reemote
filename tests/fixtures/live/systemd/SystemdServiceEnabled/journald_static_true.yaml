@@ -1,0 +1,9 @@
+description: SystemdServiceEnabled treats a static unit (systemd-journald.service) as enabled.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+arg:
+  service: systemd-journald.service
+expect:
+  fact: true

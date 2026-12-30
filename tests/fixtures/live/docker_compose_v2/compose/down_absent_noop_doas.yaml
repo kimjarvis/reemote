@@ -1,0 +1,22 @@
+description: compose present=False on absent project is a no-op under doas
+setup:
+- shell: mkdir -p ${RUN_DIR}/d_dn0
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/d_dn0/compose.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/d_dn0
+  project_name: rmt-dcv2-ddn0
+  present: false
+expect:
+  changed: false
+expect_no_commands: true
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/compose/

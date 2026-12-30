@@ -1,0 +1,37 @@
+description: snap.package removal ignores channel and classic flags for an installed snap.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/package/remove_ignores_channel_and_classic.yaml
+sudo: true
+requires_egress: false
+timeout: 300
+setup:
+- op: snap.package
+  sudo: true
+  timeout: 300
+  kwargs:
+    packages:
+    - hello-world
+kwargs:
+  packages:
+  - hello-world
+  channel: latest/edge
+  classic: true
+  present: false
+expect:
+  changed: true
+  reason: 1 package(s) to remove
+  shell:
+  - cmd: test -z "$(snap list 2>/dev/null | awk 'NR>1 {print $1}' | grep -x hello-world)"
+    sudo: false
+    exit_status: 0
+teardown:
+- shell: snap remove hello-world >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+- shell: snap remove core >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 300
+notes: Substitutes hello-world for the offline seed's lxd list. Setup installs it on latest/stable; pass 1 removes it despite
+  the channel/classic flags.

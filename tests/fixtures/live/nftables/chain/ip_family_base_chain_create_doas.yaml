@@ -1,0 +1,36 @@
+description: ip family base chain create (doas)
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/nftables/chain/absent_base_chain_with_full_block_uses_transaction_shell.yaml
+doas: true
+kwargs:
+  chain_name: bip
+  table: rmt_nft_c_ip
+  family: ip
+  chain_type: filter
+  hook: input
+  priority: 170
+  policy: accept
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table ip rmt_nft_c_ip 2>/dev/null || true
+
+    nft add table ip rmt_nft_c_ip
+
+    '''
+  check: true
+  doas: true
+teardown:
+- shell: nft delete table ip rmt_nft_c_ip
+  check: false
+  doas: true
+expect:
+  changed: true
+  reason: chain bip absent, will create
+  shell:
+  - cmd: nft list chain ip rmt_nft_c_ip bip
+    exit_status: 0
+    stdout_contains: priority 170
+    doas: true

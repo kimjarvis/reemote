@@ -261,7 +261,6 @@ class _PostgresqlFact:
     async def _gather(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -361,10 +360,6 @@ class PostgresqlConnections(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_connections.py``.
     """
 
     # reemote-original: there is no other connection-visibility fact. Reads
@@ -397,7 +392,6 @@ class PostgresqlConnections(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -479,10 +473,6 @@ class PostgresqlDatabases(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_databases.py``.
     """
 
     # ``SELECT *`` over pg_database with
@@ -523,7 +513,6 @@ class PostgresqlDatabases(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -596,10 +585,6 @@ class PostgresqlDefaultPrivileges(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_default_privileges.py``.
     """
 
     # reemote-original: backs the idempotence of ``postgresql.privilege``'s
@@ -644,7 +629,6 @@ class PostgresqlDefaultPrivileges(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -702,10 +686,6 @@ class PostgresqlExtensions(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_extensions.py``.
     """
 
     # reemote-original: there is no other extension fact. Database-scoped
@@ -736,7 +716,6 @@ class PostgresqlExtensions(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -805,10 +784,6 @@ class PostgresqlIndexes(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_indexes.py``.
     """
 
     # reemote-original: there is no other index fact. Database-scoped;
@@ -852,7 +827,6 @@ class PostgresqlIndexes(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -920,10 +894,6 @@ class PostgresqlPrivileges(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_privileges.py``.
     """
 
     # reemote-original: nothing else reports who is granted what --
@@ -989,7 +959,6 @@ class PostgresqlPrivileges(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -1051,10 +1020,6 @@ class PostgresqlPublications(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_publications.py``.
     """
 
     # reemote-original: backs the idempotence of ``postgresql.publication``.
@@ -1092,7 +1057,6 @@ class PostgresqlPublications(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -1165,10 +1129,6 @@ class PostgresqlReplication(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_replication.py``.
     """
 
     # reemote-original: there is no other replication visibility. Reads
@@ -1202,7 +1162,6 @@ class PostgresqlReplication(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -1262,10 +1221,6 @@ class PostgresqlRoleMemberships(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_role_memberships.py``.
     """
 
     # reemote-original: backs the idempotence of ``postgresql.membership``
@@ -1298,7 +1253,6 @@ class PostgresqlRoleMemberships(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -1377,10 +1331,6 @@ class PostgresqlRoles(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_roles.py``.
     """
 
     # ``SELECT *`` over pg_roles, the
@@ -1423,7 +1373,6 @@ class PostgresqlRoles(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -1483,10 +1432,6 @@ class PostgresqlSchemas(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_schemas.py``.
     """
 
     # reemote-original: backs the idempotence of ``postgresql.schema``.
@@ -1516,7 +1461,6 @@ class PostgresqlSchemas(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -1581,10 +1525,6 @@ class PostgresqlSettings(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_settings.py``.
     """
 
     # reemote-original: the configuration-drift visibility nothing else
@@ -1619,7 +1559,6 @@ class PostgresqlSettings(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -1679,10 +1618,6 @@ class PostgresqlSubscriptions(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_subscriptions.py``.
     """
 
     # reemote-original: backs the idempotence of
@@ -1720,7 +1655,6 @@ class PostgresqlSubscriptions(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -1791,10 +1725,6 @@ class PostgresqlTables(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_tables.py``.
     """
 
     # reemote-original: table-level visibility nothing else reports.
@@ -1834,7 +1764,6 @@ class PostgresqlTables(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -1897,10 +1826,6 @@ class PostgresqlTablespaces(_PostgresqlFact):
     ```python
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
-
-    Examples:
-        Examples can be found in
-        ``examples/modules/postgresql/postgresql_postgresql_tablespaces.py``.
     """
 
     # reemote-original: backs ``postgresql.tablespace`` and lets
@@ -1935,7 +1860,6 @@ class PostgresqlTablespaces(_PostgresqlFact):
     async def process(
         cls,
         host: Host,
-        *,
         psql_user: str | None = None,
         psql_host: str | None = None,
         psql_port: int | None = None,
@@ -2160,8 +2084,6 @@ async def database(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_database.py``.
     """
 
     # ``postgresql.database``: manage a database, extended. A baseline
@@ -2362,8 +2284,6 @@ async def dump(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_dump.py``.
     """
 
     # ``postgresql.dump``: non-idempotent by design, always yields.
@@ -2510,8 +2430,6 @@ async def extension(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_extension.py``.
     """
 
     # reemote-original (there is no other extension operation): idempotent
@@ -2728,8 +2646,6 @@ async def index(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_index.py``.
     """
 
     # reemote-original (there is no other index operation), the Ansible
@@ -2892,8 +2808,6 @@ async def load(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_load.py``.
     """
 
     # ``postgresql.load``: non-idempotent by design, always yields.
@@ -3021,8 +2935,6 @@ async def membership(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_membership.py``.
     """
 
     # reemote-original (there is no other membership operation), the
@@ -3398,8 +3310,6 @@ async def privilege(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_privilege.py``.
     """
 
     # reemote-original (there is no other privilege operation -- a
@@ -3803,8 +3713,6 @@ async def publication(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_publication.py``.
     """
 
     # reemote-original (there is no other publication operation).
@@ -4091,8 +3999,6 @@ async def role(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_role.py``.
     """
 
     # ``postgresql.role``, reworked: a baseline alter
@@ -4306,8 +4212,6 @@ async def schema(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_schema.py``.
     """
 
     # reemote-original (there is no other schema operation), the Ansible
@@ -4460,8 +4364,6 @@ async def setting(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_setting.py``.
     """
 
     # reemote-original (there is no other configuration operation), the
@@ -4563,8 +4465,6 @@ async def sql(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_sql.py``.
     """
 
     # ``postgresql.sql``: non-idempotent by design, always yields -- the
@@ -4737,8 +4637,6 @@ async def subscription(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_subscription.py``.
     """
 
     # reemote-original (there is no other subscription operation).
@@ -4944,8 +4842,6 @@ async def tablespace(
             psql_user="postgres",
         )
         ```
-
-        Examples can be found in ``examples/modules/postgresql/postgresql_tablespace.py``.
     """
 
     # reemote-original (there is no other tablespace operation), the

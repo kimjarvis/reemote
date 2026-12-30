@@ -1,0 +1,21 @@
+description: ComposeVersion returns None when CLI output has no version token
+setup:
+- shell: echo IyEvYmluL3NoCmVjaG8gIkRvY2tlciBDb21wb3NlIHVua25vd24iCg== | base64 -d > ${RUN_DIR}/fake-compose
+    && chmod 755 ${RUN_DIR}/fake-compose
+  check: true
+  timeout: 30
+arg:
+- ${RUN_DIR}/fake-compose
+expect:
+  fact: null
+  allow_none: true
+teardown:
+- shell: rm -f ${RUN_DIR}/fake-compose
+  check: false
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 60
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeVersion/

@@ -90,35 +90,17 @@ string storage, so values such as `true`, `false`, and `null` round-trip without
 changing type. Array-valued assignments are canonicalized to compact JSON with
 sorted object keys before comparison, matching the fact's array representation.
 
-The examples under `examples/modules/snap/` assume the client is already
-present and run under a standalone `provision_snap.py` with a required
-`--inventory` and a boolean `--present`: on the RedHat hosts a `DnfPackages`
-preflight detects which of `epel-release` and `snapd` are missing (`epel-release`
-matches an installed package name starting with that prefix, covering
-AlmaLinux 10's `epel-release-almalinux-altarch`). For each missing package
-`--present True` writes its marker file through `files.install`
-(`/var/lib/reemote-snap-epel`, `/var/lib/reemote-snap-snapd`) immediately before
-installing it with `dnf.packages`, so a failed marker write prevents the
-install while an interrupted install stays owned for teardown. After the deploy
-it runs one elevated `Shell` action enabling `snapd.service`/`snapd.socket` and
-creating the `/snap` symlink — the two things that RPM leaves to the operator —
-only on hosts where the helper installed `snapd`; a host that already carried
-`snapd` keeps its existing unit state and symlink. `--present False` preflights
-the marker files with `File`; only marked hosts get the units stopped and
-disabled, `snapd` or `epel-release` removed with its marker, and `/snap`
-unlinked when it is a symlink. A host that already carried `snapd` keeps its
-existing package, unit state and symlink, and a host that already carried
-`epel-release` keeps that package.
-Ubuntu is the primary/default home of snap and ships snapd in its base image (a
-minimal image takes `sudo apt update && sudo apt install snapd`), so the helper
-has no Ubuntu entry and deprovisioning never purges base-image software. Hosts
-in the `"Alpine"` family are not supported at all (snapd needs systemd and
-glibc while Alpine uses OpenRC and musl), are skipped by each request's
-`is_ubuntu_or_redhat` guard and are never contacted by the helper. The examples
-only import utility functions from the helper and undo their own changes — they
-remove the example snaps and any base snaps the example pulled (using a pre-run
-`SnapPackages` snapshot; a pre-existing `hello-world` or `micro` is not
-preserved) and restore the option values they changed from a pre-run
-`SnapOptions` snapshot.
+The snap facts and both operations are covered by live fixtures under
+`tests/fixtures/live/snap/`, which exercise them on real hosts. Provisioning
+snapd on RedHat hosts is available as the `reemote.provision.snap` wave, with
+the standalone `examples/waves/snap/provision.py` CLI as its drop-in driver:
+its `--present True` path preflights `DnfPackages` (`epel-release` matches an
+installed package name starting with that prefix, covering AlmaLinux 10's
+`epel-release-almalinux-altarch`), records ownership markers before installing
+the missing packages, and enables the units and `/snap` symlink only where it
+installed `snapd`; `--present False` removes only marker-owned packages, units
+and the symlink. Ubuntu ships snapd in its base image and is never contacted;
+Alpine is unsupported (snapd needs systemd and glibc while Alpine uses OpenRC
+and musl) and is never contacted either.
 
 --->

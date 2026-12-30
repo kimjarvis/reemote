@@ -1,0 +1,23 @@
+# Live pnpm scenario: pnpm.PnpmPackages (project_packages_populated)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmPackages lists an installed project dependency with its concrete version.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmPackages/directory_packages.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/pkgs-populated/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/pkgs-populated/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/pkgs-populated/store'' ''cacheDir: ${RUN_DIR}/pkgs-populated/cache'' > ''${RUN_DIR}/pkgs-populated/proj/pnpm-workspace.yaml'''
+  timeout: 30
+- shell: cd '${RUN_DIR}/pkgs-populated/proj' && pnpm install --ignore-scripts
+  timeout: 240
+arg:
+- ${RUN_DIR}/pkgs-populated/proj
+expect:
+  fact:
+  - name: is-number
+    version: 6.0.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkgs-populated'
+  timeout: 60

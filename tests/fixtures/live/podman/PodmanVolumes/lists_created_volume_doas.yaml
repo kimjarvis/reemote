@@ -1,0 +1,31 @@
+description: PodmanVolumes under doas lists a created local named volume.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanVolumes/one.yaml
+setup:
+- op: podman.volume
+  kwargs:
+    volume: rmtpod-vol-fact
+    labels:
+    - rmtpod.label=volume
+  doas: true
+arg:
+- false
+- false
+- true
+expect:
+  contains:
+  - Name: rmtpod-vol-fact
+    Driver: local
+    Scope: local
+  shell:
+  - cmd: podman volume exists rmtpod-vol-fact
+    exit_status: 0
+teardown:
+- shell: podman volume rm rmtpod-vol-fact >/dev/null 2>&1 || true
+  doas: true
+notes: The escalated flag is passed positionally to PodmanVolumes.process so the harvested
+  candidate records the wrapped primary shell command.

@@ -26,36 +26,30 @@
 # yields (``ApkInstallCommand``/``ApkRemoveCommand``/``ApkUpgradeCommand``).
 # ``apk.packages`` adds and removes packages with version pins -- a wildcard
 # pin such as ``curl=8*`` satisfies any installed version matching the
-# pattern, and is emitted in apk's own prefix grammar (``apk add 'curl~8'``,
-# issue #81) -- and ``latest`` upgrades, reading ``ApkInstalledPackages``, and
+# pattern, and is emitted in apk's own prefix grammar (``apk add 'curl~8'``)
+# -- and ``latest`` upgrades, reading ``ApkInstalledPackages``, and
 # exposes two apk-native install modifiers -- ``no_cache``
 # (``apk add --no-cache``, bypass the package cache) and ``no_scripts``
 # (``apk add --no-scripts``, skip post-install triggers) -- which apt and
 # dnf have no equivalent for, so they are a deliberate apk-only asymmetry
-# on the shared package-manager surface;
-# The ``update`` and ``upgrade`` prefix options are deliberately
-# dropped from ``apk.packages`` -- whole-system work belongs to the standalone
-# ``apk.update`` and ``apk.upgrade`` operations, and both keywords are absorbed
-# by ``**kwargs`` with no effect inside ``packages``. There is no
-# ``apk.key`` or ``apk.repo`` at all, so ``apk.repository`` -- the
-# ``apt.repo`` counterpart managing ``/etc/apk/repositories`` lines, reading
+# on the shared package-manager surface. Whole-system refresh and upgrade
+# work belongs to the standalone ``apk.update`` and ``apk.upgrade``
+# operations, not ``apk.packages``.
+# ``apk.repository`` manages ``/etc/apk/repositories`` lines, reading
 # ``ApkRepositories`` for idempotence and ``ApkRepositoriesFile`` for the
 # file's text and rewriting it through its ``ApkRepoUploadCommand``/
-# ``ApkRepoInstallCommand`` spool-and-install pair -- is a reemote original.
-# ``apk.virtual`` -- a reemote original --
-# manages a *virtual package* group (``apk add -t <tag>`` to create it,
-# ``apk del <tag>`` to remove it) through its present-flagged
+# ``ApkRepoInstallCommand`` spool-and-install pair.
+# ``apk.virtual`` manages a *virtual package* group (``apk add -t <tag>``
+# to create it, ``apk del <tag>`` to remove it) through its present-flagged
 # ``ApkVirtualCommand``, reading ``ApkExplicitPackages``' entry names for
-# world idempotence. ``apk.hold`` -- the apk counterpart of ``apt.mark`` -- pins
-# packages back from upgrades by writing a version constraint into
-# ``/etc/apk/world`` (``apk add <pkg>=<version>`` to hold, ``apk add <pkg>``
-# to release the pin) through its present-flagged ``ApkHoldCommand``, reading
-# ``ApkHeldPackages`` for version-aware idempotence. ``apk.autoremove`` -- the
-# apk counterpart of ``apt.auto_remove``, and a reemote original: there
-# is no cleanup verb elsewhere, and apk itself ships no
-# ``autoremove`` subcommand -- purges the orphan packages nothing in
-# ``/etc/apk/world`` reaches any more through its ``ApkPurgeCommand``
-# (``apk add --purge``), reading ``ApkAutoremovablePackages`` for idempotence.
+# world idempotence. ``apk.hold`` pins packages back from upgrades by writing
+# a version constraint into ``/etc/apk/world`` (``apk add <pkg>=<version>``
+# to hold, ``apk add <pkg>`` to release the pin) through its present-flagged
+# ``ApkHoldCommand``, reading ``ApkHeldPackages`` for version-aware
+# idempotence. ``apk.autoremove`` uses ``apk add --purge`` (apk has no
+# ``autoremove`` subcommand) to remove the orphan packages nothing in
+# ``/etc/apk/world`` reaches any more through its ``ApkPurgeCommand``,
+# reading ``ApkAutoremovablePackages`` for idempotence.
 # Operations are async generators that receive an ``OpContext``,
 # await facts, set ``ctx.changed``/``ctx.reason``, and yield command
 # descriptors; they never touch the host directly.
@@ -165,30 +159,31 @@ def _normalize_constraint(version: str) -> str:
 
 
 class ApkPackageVersion(TypedDict):
-    """
+    """One package name and its version (or world version constraint).
+
+    Shared entry type of ``ApkInstalledPackages``, ``ApkAutoremovablePackages``,
+    ``ApkExplicitPackages`` and ``ApkHeldPackages``.
+
     Attributes:
-        name: The bare package name, e.g. ``"curl"`` -- the ``@tag`` a world
+        name (str): The bare package name, e.g. ``"curl"`` -- the ``@tag`` a world
             line may carry is not part of it.
-        version: The version-and-release (``"8.14.0-r0"``) for
+        version (str): The version-and-release (``"8.14.0-r0"``) for
             ``ApkInstalledPackages`` and ``ApkAutoremovablePackages``; the
             world constraint verbatim, operator included (``"=8.14.0-r0"``,
             ``">~9.7_p1-r4"``), for the world-derived ``ApkExplicitPackages``
             and ``ApkHeldPackages``, ``""`` when a world line carries no
             version bound.
-    """
 
-    # One apk package at one version -- the shared entry of every apk
-    # package-list fact: ``ApkInstalledPackages``, ``ApkAutoremovablePackages``,
-    # ``ApkExplicitPackages`` and ``ApkHeldPackages`` all return
-    # ``list[ApkPackageVersion]``, so one typed shape answers every
-    # package-and-version question the namespace asks.
-    #
-    # A TypedDict rather than a class instance: entries are ordinary dicts, so
-    # equality against a literal dict works and ``json.dumps`` serializes them
-    # directly. The world-derived facts keep the constraint's operator inside
-    # ``version`` so a re-pin to a different bound stays detectable; the
-    # ``@tag`` repository selector a world line may carry is deliberately
-    # dropped everywhere.
+    Note: Implementation details
+        A ``TypedDict``, so entries are ordinary JSON-serializable dicts that
+        compare by value against literal dicts. For the two world-derived
+        facts (``ApkExplicitPackages``, ``ApkHeldPackages``), ``version``
+        holds the raw constraint text starting at its first version operator
+        (``=``, ``<``, ``>``, ``~``) rather than only the version digits: the
+        operator is part of the bound, so dropping it would hide a change
+        such as ``=1.2`` to ``<2.0``. The ``@tag`` repository selector is
+        split off by ``_split_world_line`` and never stored here.
+    """
 
     name: str
     version: str
@@ -210,17 +205,21 @@ class ApkPackageUpgrade(TypedDict):
     """One package action proposed by a whole-system apk upgrade.
 
     Attributes:
-        name: The package name exactly as apk prints it.
-        action: The planned operation: ``upgrade``, ``downgrade``, ``install``,
+        name (str): The package name exactly as apk prints it.
+        action (ApkUpgradeAction): The planned operation: ``upgrade``, ``downgrade``, ``install``,
             ``remove``, ``purge``, ``replace``, ``reinstall`` or ``update_pinning``.
-        installed: The currently installed version, or ``None`` for a new install.
-        candidate: The version apk would install, or ``None`` for a removal.
-    """
+        installed (str | None): The currently installed version, or ``None`` for a new install.
+        candidate (str | None): The version apk would install, or ``None`` for a removal.
 
-    # A TypedDict, like ``ApkPackageVersion`` and ``AptPackageUpgrade``: entries
-    # are ordinary JSON-printable dicts. ``installed``/``candidate`` match the
-    # apt sibling's version fields; ``action`` preserves apk's richer plan,
-    # including removals and same-version replacements.
+    Note: Implementation details
+        A ``TypedDict`` so entries are JSON-serializable dicts. ``action`` is
+        mapped from apk's verb by ``ApkUpgradable.ACTIONS`` and keeps removals,
+        purges, replacements and repository-tag pin updates distinct from
+        plain upgrades. ``installed``/``candidate`` come from the version
+        parenthetical: ``"old -> new"`` splits in two, while same-version
+        replacements, reinstalls and pin updates print one version used for
+        both fields.
+    """
 
     name: str
     action: ApkUpgradeAction
@@ -229,7 +228,11 @@ class ApkPackageUpgrade(TypedDict):
 
 
 class ApkAutoremovablePackages:
-    """Orphaned packages that purge would remove.
+    """Packages ``apk`` would purge as orphaned dependencies.
+
+    Read-only simulation via ``apk add --purge --simulate``; the fact never
+    removes anything from the host. Compare ``ApkExplicitPackages`` (what the
+    operator asked for) and ``ApkInstalledPackages`` (everything installed).
 
     **Commands:**
 
@@ -239,64 +242,44 @@ class ApkAutoremovablePackages:
 
     **Returns:**
 
-    ```python
-    list[ApkPackageVersion]
-    ```
+    [`list[ApkPackageVersion]`][reemote.modules.apk.apk.ApkPackageVersion]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a command run on the host is not found (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        apk has no ``autoremove`` subcommand; orphan cleanup is the ``--purge``
+        flag of ``apk add``/``apk fix``. ``apk add --purge`` with no packages
+        asks the solver to remove every installed package nothing in
+        ``/etc/apk/world`` reaches (directly or transitively), and
+        ``--simulate`` prints that plan without touching the system, one
+        ``(N/M) Purging <name>-<version>`` row per orphan. ``2>/dev/null``
+        suppresses index warnings printed on an unprivileged run, for
+        example:
+
+        ```python
+        [
+            {"name": "libllvm17", "version": "17.0.6-r0"},
+            {"name": "py3-pycparser", "version": "2.22-r0"},
+            {"name": "py3-pycparser-pyc", "version": "2.22-r0"},
+        ]
+        ```
+
+        ``PURGE_REGEX`` requires the ``(N/M) Purging `` prefix and an end
+        anchor, and splits ``name-version-release`` with group 2 as
+        ``([^-]+-r[^-]+)`` so multi-dash names (``alpine-baselayout-data``)
+        and punctuation (``libstdc++``) stay intact. Summary counts, the
+        ``OK:`` footer, progress lines and blank lines never match.
+        ``parse`` stores matches in a name-keyed dict (last row per name;
+        apk's solver emits one version per name in a purge plan) and sorts
+        by name. apk's simulation output is human-readable, so matching
+        strictly and skipping unrecognized rows trades format fragility
+        against false rows: a changed format or nothing purgable reads as
+        ``[]`` rather than reporting garbage. The simulation needs no root
+        and a missing ``apk`` exits 127, which ``run_shell`` reports as
+        ``CommandNotFoundError``. Removal itself is left to ``apk.autoremove``.
     """
-
-    # The apk counterpart of ``apt.AptAutoremovable`` and a reemote original:
-    # there is no cleanup verb elsewhere, and apk itself has no
-    # ``autoremove`` subcommand -- but it does have a first-class orphan-purge
-    # mechanism, the ``--purge`` flag of ``apk add``/``apk fix``. Running
-    # ``apk add --purge`` with no packages asks apk's solver to remove every
-    # installed package nothing in ``/etc/apk/world`` reaches any more, and
-    # adding ``--simulate`` prints the same plan without touching the system,
-    # one ``(N/M) Purging <name>-<version>`` row per orphan, collected into
-    # one ``ApkPackageVersion`` dict per row, for example::
-    #
-    #     [
-    #         {"name": "libllvm17", "version": "17.0.6-r0"},
-    #         {"name": "py3-pycparser", "version": "2.22-r0"},
-    #         {"name": "py3-pycparser-pyc", "version": "2.22-r0"},
-    #     ]
-    #
-    # Only the ``Purging`` rows are read: the leading ``N packages to purge``
-    # summary, the trailing ``OK: <size> in <count> packages`` footer, the
-    # progress lines and blank lines are never mistaken for package rows, and
-    # each row's ``name-version-release`` token splits at the same last
-    # ``-<version>-r<release>`` boundary ``ApkInstalledPackages`` splits its
-    # listing
-    # rows at -- so multi-dash names (``alpine-baselayout-data``) and names
-    # carrying punctuation (``libstdc++``) stay intact -- but keeps the
-    # version-and-release this time rather than dropping it, since a TypedDict
-    # entry has a field to carry it in. Nothing purgable (or no output at all)
-    # reads as ``[]``, exactly as ``AptAutoremovable``' empty simulation does.
-    # This fact fills a coverage gap of ``ApkInstalledPackages``: the ``apk list
-    # --installed`` rows that fact parses cannot tell an orphaned dependency
-    # from one still reachable from the world, so a deploy cleaning up after
-    # itself reads the purgable packages here -- and only collects the list;
-    # removal stays an explicit operator decision, never a fact side effect --
-    # the ``apk.autoremove`` operation performs that cleanup. The simulation
-    # needs no root, and a missing ``apk`` exits 127, which ``run_shell``
-    # reports as ``CommandNotFoundError``.
-    #
-    # Two deliberate deviations from ``AptAutoremovable``: apk's ``--simulate``
-    # output is human-readable rather than machine-readable, so the row format
-    # is less stable than ``apt-get --just-print autoremove``'s -- the same
-    # pragmatic trade-off reemote already accepts for apt's ``Remv`` rows,
-    # the parser is strict about the shape it recognises and simply skips a row
-    # whose format changed, so a future apk release reads as ``[]`` rather
-    # than reporting garbage -- and, unlike the apt sibling (which drops the
-    # version its rows carry and returns a bare name list), this fact keeps
-    # the version alongside the name in an ``ApkPackageVersion`` entry,
-    # the same ``name``/``version`` pair opening ``ApkPackageInfo``'s detail,
-    # since apk's purge row always prints one.
 
     #: Shell simulating the orphan purge over SSH, one ``(N/M) Purging`` row
     #: per package that would go. ``--simulate`` never removes anything (the
@@ -359,62 +342,45 @@ class ApkExplicitPackages:
 
     **Returns:**
 
-    ```python
-    list[ApkPackageVersion]
-    ```
+    [`list[ApkPackageVersion]`][reemote.modules.apk.apk.ApkPackageVersion]
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        apk records explicitly requested dependencies (its *world*) in
+        ``/etc/apk/world``, one ``[!]name{@tag}{[<>~=]version}`` constraint per
+        line. ``parse`` splits each line with ``_split_world_line`` at the
+        first ``@`` or version-operator character and keeps the bare name and
+        the constraint verbatim (``""`` when the line has no version bound);
+        the ``@tag`` repository selector is discarded, for example:
+
+        ```python
+        [
+            {"name": "busybox", "version": ""},
+            {"name": "curl", "version": "=8.14.0-r0"},
+            {"name": "openssh", "version": ""},
+        ]
+        ```
+
+        ``(name, constraint)`` tuples are collected in a set and sorted by
+        name then version, so an exact duplicate line collapses to one entry
+        while the same name pinned at two bounds would produce two entries.
+        Lines starting with ``#`` (comments) or ``!`` (conflict constraints,
+        naming packages that must not be installed), blank lines, and lines
+        with an empty name after splitting are skipped.
+
+        Entries share the ``ApkPackageVersion`` shape with
+        ``ApkInstalledPackages`` so callers can compare their ``name`` sets
+        to separate explicitly requested packages from pulled-in
+        dependencies. Which installed names the solver would actually drop
+        is ``ApkAutoremovablePackages``'s question; this fact only reads
+        ``/etc/apk/world`` and never triggers cleanup. ``ApkHeldPackages``
+        reports the subset of these lines whose constraint is non-empty.
+        ``|| true`` in ``COMMAND`` makes a missing or unreadable world file
+        read as ``[]`` and also masks a missing ``cat`` (exit 127), so this
+        fact raises no ``CommandNotFoundError``.
     """
-
-    # A reemote original: nothing else separates the packages an
-    # operator asked for from the ones apk pulled in as dependencies. apk
-    # records the former -- its *world* -- in ``/etc/apk/world``, one
-    # dependency constraint per line in ``[!]name{@tag}{[<>~=]version}``
-    # notation, and each line becomes one ``ApkPackageVersion`` entry: the
-    # bare package name plus the line's version constraint verbatim as the
-    # ``version`` (``""`` for a bare name), for example::
-    #
-    #     [
-    #         {"name": "busybox", "version": ""},
-    #         {"name": "curl", "version": "=8.14.0-r0"},
-    #         {"name": "openssh", "version": ""},
-    #     ]
-    #
-    # Entries are de-duplicated and sorted by name, then version, each a
-    # TypedDict-shaped dict like every sibling package-list fact reports --
-    # the same ``ApkPackageVersion`` shape ``apk.ApkAutoremovablePackages``
-    # and ``apk.ApkInstalledPackages`` return --
-    # so the entries' names compare directly against ``ApkInstalledPackages``'
-    # entry names: the
-    # installed names missing from this list are the dependency-only ones an
-    # audit is after. Which of those apk's solver would actually drop -- the
-    # ones nothing in the world reaches any more -- is what the sibling
-    # ``ApkAutoremovablePackages`` reports, and cleaning them up is what the
-    # ``apk.autoremove`` operation does; this fact only lists the world, so
-    # cleanup stays an explicit operator decision, never a side effect of
-    # reading the world. The ``@tag`` a package may be selected from is
-    # deliberately dropped -- a tagged repository says nothing about *which*
-    # packages were asked for -- while the ``=``, ``<``, ``>``, ``>=``, ``~``
-    # or ``><`` version bound a line pins to is kept verbatim in ``version``,
-    # operator included, so a changed constraint stays visible; the sibling
-    # ``ApkHeldPackages`` reports exactly the constrained subset of these
-    # lines. A leading
-    # ``!`` marks a conflict constraint -- a package that must NOT be
-    # installed -- so it never contributes an entry. Blank lines and ``#``
-    # comments are skipped and a line carrying no name (a lone operator or
-    # tag) is ignored, the way the siblings skip unparseable rows. A missing
-    # or unreadable file -- any host without apk -- reads as ``[]`` through
-    # the command's ``|| true``, like ``ApkRepositories`` and
-    # ``DnfRepositories`` tolerate their missing files. The name follows the
-    # sibling facts of the package-list family rather than the file it reads
-    # (``ApkWorld`` would name a file, not answer a question) and keeps
-    # apk's own vocabulary -- apk documents these as the *explicitly*
-    # installed packages, where apt calls them ``manual`` and dnf
-    # ``userinstalled``.
 
     #: The file ``apk`` keeps its world -- the explicitly installed package
     #: constraints -- in: one ``[!]name{@tag}{[<>~=]version}`` per line.
@@ -482,56 +448,40 @@ class ApkHeldPackages:
 
     **Returns:**
 
-    ```python
-    list[ApkPackageVersion]
-    ```
+    [`list[ApkPackageVersion]`][reemote.modules.apk.apk.ApkPackageVersion]
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        apk has no hold verb; it keeps packages out of upgrades by pinning a
+        version constraint in ``/etc/apk/world``. A held package is therefore
+        a world line with a non-empty constraint, reported as an
+        ``ApkPackageVersion`` whose ``version`` is the constraint verbatim,
+        operator included:
+
+        ```python
+        [
+            {"name": "curl", "version": "=8.14.0-r0"},
+            {"name": "openssh", "version": ">~9.7_p1-r4"},
+        ]
+        ```
+
+        Keeping the constraint (not just the package name, and not only the
+        version digits) is what makes a re-pin to a different bound or
+        operator visible to ``apk.hold``'s idempotence check. ``parse`` calls
+        ``_split_world_line`` and keeps entries where both ``name`` and
+        ``constraint`` are non-empty, so bare names (``busybox``) and
+        tag-only selections (``nginx@edge``) are excluded, and the ``@tag``
+        itself is dropped. Entries go into a name-keyed ``held`` dict:
+        insertion order is file order, and a repeated name keeps its first
+        position with its last line's constraint. Comments (``#``), blank
+        lines and ``!`` conflict lines are skipped. ``|| true`` in
+        ``COMMAND`` makes a missing or unreadable file read as ``[]`` and
+        masks exit 127. ``apk.hold`` reads this fact for idempotence and
+        writes pins via ``apk add <pkg><constraint>`` (bare ``apk add <pkg>``
+        to release them).
     """
-
-    # The apk counterpart of ``apt.AptHeldPackages``: a list of
-    # ``ApkPackageVersion`` entries in world-file order.
-    #
-    # apk has no ``apt-mark hold`` -- it keeps a package out of upgrades by
-    # pinning a *version constraint* into its world, ``/etc/apk/world``, so a
-    # held package is exactly a world line carrying a version bound. Each such
-    # line becomes one ``ApkPackageVersion`` entry: the bare name plus the
-    # constraint (the operator and version kept together) as the ``version``,
-    # collected into a list that keeps file order, for example::
-    #
-    #     [
-    #         {"name": "curl", "version": "=8.14.0-r0"},
-    #         {"name": "openssh", "version": ">~9.7_p1-r4"},
-    #     ]
-    #
-    # The shape deliberately differs from the sibling ``AptHeldPackages``'
-    # sorted name list: ``apt-mark hold`` records a bare name with no version,
-    # where an apk pin's whole purpose is the constraint, so dropping it would
-    # make a re-pin to a different version undetectable -- the operator stays
-    # inside ``version`` for exactly that reason. It reads the same
-    # ``/etc/apk/world`` file as ``ApkExplicitPackages`` -- which reports
-    # every world line, unconstrained ones with an empty ``version`` -- and
-    # keeps only the
-    # lines ``_VERSION_OP_REGEX`` finds a version operator in, so a bare name
-    # (``busybox``) and a repository-tag-only line (``nginx@edge``, a selection
-    # not a hold) never contribute. Comments (``#``), blank lines and a leading
-    # ``!`` conflict constraint are skipped, and a line whose name is empty is
-    # ignored, exactly as ``ApkExplicitPackages`` skips them; entries keep file
-    # order (a repeated name's last line wins) in one entry per name. A
-    # missing or unreadable file -- any host without apk -- reads as ``[]``
-    # through the command's ``|| true``.
-    # Like every package-list sibling in this namespace the entries are
-    # ``ApkPackageVersion`` TypedDict-shaped dicts rather than bare
-    # strings -- the same usability choice ``apt.AptSources`` made over
-    # a collapse convention. The ``@tag`` repository selector a line
-    # may carry is deliberately dropped: a tagged repository is a selection,
-    # not part of the version bound. The ``apk.hold``
-    # operation reads this fact for version-aware idempotence and writes it
-    # back through ``apk add <pkg><constraint>``.
 
     #: The file ``apk`` keeps its world -- the explicitly installed package
     #: constraints -- in: one ``[!]name{@tag}{[<>~=]version}`` per line. The
@@ -691,58 +641,44 @@ class ApkInstalledPackages:
 
     **Returns:**
 
-    ```python
-    list[ApkPackageVersion]
-    ```
+    [`list[ApkPackageVersion]`][reemote.modules.apk.apk.ApkPackageVersion]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a command run on the host is not found (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``apk list --installed`` prints ``name-version arch {origin} (license)``
+        rows. ``APK_REGEX`` is ``r"(.+)-([^-]+-r[^-]+) \\S+ \\{\\S+\\} \\(.+?\\)"``:
+        the greedy name group backtracks to the last ``-r<release>`` boundary,
+        keeping version and release together in group 2 (e.g. ``2.10.4-r2``)
+        while multi-dash names (``alpine-baselayout-data``) and punctuation
+        (``libstdc++``, ``json-c``) stay intact. Requiring the ``arch``,
+        ``{origin}`` and ``(license)`` tail keeps stderr noise such as
+        ``WARNING: Ignoring APKINDEX...`` from matching:
+
+        ```python
+        [
+            {"name": "apk-tools", "version": "2.10.4-r2"},
+            {"name": "musl", "version": "1.1.22-r3"},
+            {"name": "zlib", "version": "1.2.11-r1"},
+        ]
+        ```
+
+        Matches go into a ``set`` of ``(name, version)`` pairs and are sorted
+        by name then version, so each installed pair appears once (one name
+        installed at two versions yields two entries) and nothing installed
+        reads as ``[]``. On ``SimulatedHost`` (``host.apk_packages`` mapping
+        names to version lists), ``process`` projects that store into the
+        same sorted, pair-deduplicated list without mutating it. There is no
+        pre-check for the ``apk`` binary: a missing ``apk`` exits 127 and
+        ``run_shell`` raises ``CommandNotFoundError``.
+
+        The rows show neither whether a package was explicitly requested nor
+        its dependencies or size: ``ApkExplicitPackages`` reports world
+        constraints, ``ApkAutoremovablePackages`` simulates orphan removal,
+        and ``ApkPackage`` queries one package's detailed metadata.
     """
-
-    # The same
-    # ``apk list --installed`` command and the same row regex, but reported in
-    # reemote's own shape: a list of ``ApkPackageVersion`` entries rather
-    # than a name-keyed dict of version lists. The
-    # ``name-version arch {origin} (license) [installed]`` rows are matched
-    # with a Superuser-derived pattern, which keeps version and release
-    # inside one group, so multi-dash names (``alpine-baselayout-data``) split
-    # from their ``3.6.5-r0``-style versions at the last ``-r<release>``
-    # boundary, names carrying punctuation (``libstdc++``, ``p11-kit``,
-    # ``json-c``) stay intact, and the ``WARNING: Ignoring APKINDEX...: No such
-    # file or directory`` index-noise lines never match. Each installed
-    # name-and-version pair becomes one entry -- apk lists a name once per
-    # installed version, so a name installed at two versions contributes two
-    # entries -- de-duplicated and sorted by name, then version (de-duped
-    # into a set per name), so the read is
-    # deterministic and ``json.dumps``-printable, for example::
-    #
-    #     [
-    #         {"name": "apk-tools", "version": "2.10.4-r2"},
-    #         {"name": "musl", "version": "1.1.22-r3"},
-    #         {"name": "zlib", "version": "1.2.11-r1"},
-    #     ]
-    #
-    # Entry-list ordering follows the rest of this namespace
-    # (``ApkAutoremovablePackages``, ``ApkExplicitPackages``,
-    # ``ApkHeldPackages``); ``apt.AptPackages`` reports sorted typed entries
-    # too, though it groups every version under one name where apk's entries
-    # carry one pair each, while ``dnf.DnfPackages`` still reports the
-    # name-keyed mapping dnf documents, so apk is deliberately no longer
-    # shape-symmetric with dnf. Nothing installed reads as ``[]`` --
-    # the empty answer every sibling typed-list fact gives -- in place of
-    # an empty-dict default. There is no command-existence gate on
-    # ``apk``: a missing ``apk`` exits 127, which
-    # ``run_shell`` reports as ``CommandNotFoundError``. Which of these
-    # packages the operator asked for, rather than one apk pulled in as a
-    # dependency, is not visible in the rows either: ``ApkExplicitPackages``
-    # reports the world names, and the orphans apk's solver would drop -- the
-    # installed names nothing in the world reaches any more -- are what
-    # ``ApkAutoremovablePackages`` reports. The rows give no single package's
-    # dependencies, size or description either: ``ApkPackage`` queries one
-    # package's detail directly.
 
     #: Shell listing installed packages over SSH.
     #: ``apk list --installed`` prints one
@@ -761,8 +697,8 @@ class ApkInstalledPackages:
         """Parse ``apk list --installed`` rows into sorted entries.
 
         Each matching line contributes its name-and-version pair (de-duplicated
-        per name); non-matching
-        lines -- the ``WARNING:`` index noise, blank lines, rows without
+        as ``(name, version)`` pairs); non-matching lines -- the ``WARNING:``
+        index noise, blank lines, rows without
         the ``{origin} (license)`` tail -- are skipped. One
         ``ApkPackageVersion`` per installed name-and-version pair is
         returned, sorted by name, then version. Pure and testable.
@@ -796,30 +732,33 @@ class ApkInstalledPackages:
 
 
 class ApkPackageInfo(TypedDict):
-    """
+    """Detailed metadata for one apk package, as returned by ``ApkPackage``.
+
     Attributes:
-        name: The package name, e.g. ``"curl"``.
-        version: The version-and-release apk reports, e.g. ``"8.14.0-r0"``
+        name (str): The package name, e.g. ``"curl"``.
+        version (str): The version-and-release apk reports, e.g. ``"8.14.0-r0"``
             -- the same shape ``ApkInstalledPackages`` reports in its
             entries' ``version`` field.
-        description: The one-line package description (apk's ``description``).
-        url: The upstream homepage (apk's ``webpage`` field), ``""`` when the
+        description (str): The one-line package description (apk's ``description``).
+        url (str): The upstream homepage (apk's ``webpage`` field), ``""`` when the
             package prints none.
-        license: The SPDX license identifier (apk's ``license``), ``""`` when
+        license (str): The SPDX license identifier (apk's ``license``), ``""`` when
             apk prints none.
-        size: The installed size in bytes (apk's ``installed size``), ``0``
+        size (int): The installed size in bytes (apk's ``installed size``), ``0``
             when apk prints none.
-        depends: The package's dependency strings (apk's ``depends on`` rows),
+        depends (list[str]): The package's dependency strings (apk's ``depends on`` rows),
             in apk's printed order.
-        provides: The virtual names the package provides (apk's ``provides``
+        provides (list[str]): The virtual names the package provides (apk's ``provides``
             rows), in apk's printed order.
-    """
 
-    # One apk package's detailed metadata (``ApkPackage``'s entry).
-    #
-    # A TypedDict rather than a class instance, like ``AptPackagePolicy``:
-    # entries are ordinary dicts, so equality against a literal dict works and
-    # ``json.dumps`` serializes them directly.
+    Note: Implementation details
+        A ``TypedDict``, so results are plain JSON-serializable dicts with
+        value equality. ``ApkPackage.parse`` builds every key even when the
+        package's output omits a field: missing scalars default to ``""``,
+        ``size`` passes through ``_to_int`` (``0`` on an absent or unparsable
+        byte count), and ``depends``/``provides`` collect non-blank value
+        lines in printed order (``[]`` when absent).
+    """
 
     name: str
     version: str
@@ -832,7 +771,12 @@ class ApkPackageInfo(TypedDict):
 
 
 class ApkPackage:
-    """Detailed information about a specific apk package, as an ``ApkPackageInfo``.
+    """Detailed metadata for one apk package.
+
+    Pass the package name to ``process`` (for example
+    ``ctx.facts.get(ApkPackage, "curl")``). Returns ``None`` when the package
+    is absent or the host does not provide ``apk``, and reports package
+    metadata only (``apk info -a`` prints no originating repository field).
 
     **Commands:**
 
@@ -842,62 +786,47 @@ class ApkPackage:
 
     **Returns:**
 
-    ```python
-    ApkPackageInfo | None
-    ```
+    [`ApkPackageInfo | None`][reemote.modules.apk.apk.ApkPackageInfo]
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        ``apk info -a`` prints ``<name>-<version> <field>:`` headers followed
+        by value lines and a blank line. ``HEADER_REGEX`` splits the header
+        token at the last ``-r<release>`` boundary (so multi-dash names like
+        ``alpine-baselayout-data`` stay intact) and matches labels
+        case-insensitively, lower-casing them for the ``FIELD_KEYS`` lookup.
+        Six labels are tracked in ``FIELD_KEYS``; three of them map to
+        differently named result keys (``webpage`` -> ``url``,
+        ``installed size`` -> ``size``, ``depends on`` -> ``depends``). The
+        other ``-a`` sections (``contains``, ``is required by``,
+        ``triggers``, ``install if``, ``replaces``) are untracked:
+        ``apk info`` reports no repository origin field, and file/reverse
+        dependency listings are outside this fact's scope:
+
+        ```python
+        {
+            "name": "curl",
+            "version": "8.14.0-r0",
+            "description": "URL retrieval utility and library",
+            "url": "https://curl.se/",
+            "license": "curl",
+            "size": 1085898,
+            "depends": ["so:libc.musl-x86_64.so.1", "so:libz.so.1"],
+            "provides": ["curl-doc"],
+        }
+        ```
+
+        Any header -- tracked or not -- resets ``current`` to that section's
+        mapped key (or ``None``), so untracked value lines can never leak
+        into the preceding tracked list. Only tracked headers set ``found``
+        and refresh ``name``/``version`` (refreshed on untracked headers too,
+        though they are identical for one package). Scalar fields keep the
+        last non-blank line seen. ``process`` reads ``SimulatedHost``'s
+        ``apk_package_info`` dict first (returning a deep-enough copy of the
+        list fields) and otherwise parses ``command(package)`` stdout.
     """
-
-    # A reemote original: nothing else reports a single package's
-    # dependencies, size or description -- the detail a version comparison or a
-    # dependency check needs. ``apk info -a <package>`` prints every field apk
-    # knows about the package, each as a ``<name>-<version> <field>:`` header
-    # followed by its value lines and a blank line; the tracked fields become
-    # one ``ApkPackageInfo`` dict, for example::
-    #
-    #     {
-    #         "name": "curl",
-    #         "version": "8.14.0-r0",
-    #         "description": "URL retrieval utility and library",
-    #         "url": "https://curl.se/",
-    #         "license": "curl",
-    #         "size": 1085898,
-    #         "depends": ["so:libc.musl-x86_64.so.1", "so:libz.so.1"],
-    #         "provides": ["curl-doc"],
-    #     }
-    #
-    # The ``name`` and ``version`` come from the header token, split at the last
-    # ``-r<release>`` boundary exactly as ``ApkInstalledPackages`` splits its
-    # listing
-    # rows, so multi-dash names (``alpine-baselayout-data``) and punctuation
-    # (``libstdc++``) stay intact. apk spells two labels differently from the
-    # result keys (``webpage`` -> ``url``, ``installed size`` -> ``size``,
-    # ``depends on`` -> ``depends``); the remaining ``-a`` fields apk prints
-    # (``contains``, ``is required by``, ``triggers``, ``install if``,
-    # ``replaces``) are deliberately not tracked -- the file listing and reverse
-    # dependencies belong to other questions, not to this package's own
-    # metadata. A scalar field whose section is absent reads as its empty
-    # default (``""`` or ``0``); ``depends`` and ``provides`` default to ``[]``.
-    # An absent package -- or a host without apk -- prints no field header (the
-    # command's ``2>/dev/null || true`` swallows the non-zero exit), so
-    # ``process`` reports ``None``, mirroring ``apt.DebPackage`` and
-    # ``dnf.RpmPackage``'s None-on-absent convention rather than an
-    # empty-dict answer. This fact fills a coverage gap of
-    # ``ApkInstalledPackages``:
-    # the ``apk list --installed`` rows that fact parses report only whether a
-    # name is installed and at which version, never its dependencies, size or
-    # description, so a deploy verifying a specific package's detail reads it
-    # here. Note one deliberate gap against the sibling ``apt.AptPolicy`` (which
-    # surfaces each version's repository origins): apk's ``apk info`` prints no
-    # repository field at all, so this fact reports the package's own metadata
-    # only -- the ``{origin}`` source package of every installed name is what
-    # ``ApkInstalledPackages`` parses, and the configured repositories are what
-    # ``ApkRepositories`` reports.
 
     #: Matches an ``apk info`` field header: the ``name-version`` token, then
     #: the field label up to the trailing colon. The version-and-release group
@@ -930,13 +859,15 @@ class ApkPackage:
     @classmethod
     def command(cls, package: str) -> str:
         """Shell reporting ``package``'s detailed metadata over SSH.
+
+        Note: Implementation details
+            ``package`` is ``shlex.quote``d into ``apk info -a <package>``.
+            The ``2>/dev/null || true`` tail discards stderr and forces exit
+            status 0, so an absent package (or a host without ``apk``)
+            produces empty stdout and exit 0 rather than raising
+            ``CommandNotFoundError`` from ``run_shell``'s 127 check; with no
+            header lines in stdout, ``process`` returns ``None``.
         """
-        # ``apk info -a`` prints every field apk knows about the package. The
-        # ``package`` argument is ``shlex``-quoted, and the ``2>/dev/null ||
-        # true`` tail swallows the non-zero exit an absent package (or a host
-        # without apk) produces, so nothing reaches stdout and ``process``
-        # reports ``None`` -- the ``apt.DebPackage`` tolerance rather than
-        # a command-existence gate.
         return f"apk info -a {shlex.quote(package)} 2>/dev/null || true"
 
     @classmethod
@@ -1011,24 +942,23 @@ class ApkPackage:
 
 
 class ApkRepository(TypedDict):
-    """
+    """One configured repository entry: a URL and its optional tag.
+
     Attributes:
-        url: The repository URL, e.g.
+        url (str): The repository URL, e.g.
             ``"https://dl-cdn.alpinelinux.org/alpine/v3.19/main"``.
-        tag: The repository tag selecting the repository -- the ``@``-prefixed
+        tag (str): The repository tag selecting the repository -- the ``@``-prefixed
             word apk reads before the URL (``"testing"`` for a
             ``@testing <url>`` line, kept without the leading ``@``), used by
             ``apk add --repository`` and ``/etc/apk/world`` tags -- or the empty
             string when the line carries none.
-    """
 
-    # One configured apk repository (``ApkRepositories``'s entry).
-    #
-    # A TypedDict rather than a class instance, like ``ApkPackageVersion``:
-    # entries are ordinary dicts, so equality against a
-    # literal dict works and ``json.dumps`` serializes them directly -- the same
-    # choice ``apt.AptSources`` made with its ``AptSource`` entries over a
-    # dataclass/dict hybrid.
+    Note: Implementation details
+        A ``TypedDict``, so entries compare by value and serialize directly
+        with ``json.dumps``. ``tag`` never includes the leading ``@``; an
+        untagged repository has ``tag == ""`` and is distinct from the same
+        URL carrying a tag.
+    """
 
     url: str
     tag: str
@@ -1045,48 +975,34 @@ class ApkRepositories:
 
     **Returns:**
 
-    ```python
-    list[ApkRepository]
-    ```
+    [`list[ApkRepository]`][reemote.modules.apk.apk.ApkRepository]
 
-    **Raises:**
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    HostConnectionError
-    ```
+    Note: Implementation details
+        Each repository line is an optional ``@tag`` token plus a URL; ``tag``
+        is stored without ``@`` and an untagged URL gets ``""``:
+
+        ```python
+        [
+            {"url": "https://dl-cdn.alpinelinux.org/alpine/v3.19/main", "tag": ""},
+            {"url": "https://dl-cdn.alpinelinux.org/alpine/edge/testing", "tag": "testing"},
+        ]
+        ```
+
+        ``ApkRepositories.parse`` strips each line, skips blanks and ``#``
+        comments, and splits on whitespace: a first token starting with ``@``
+        must leave exactly one more token (``tag``, ``url``), while a
+        non-``@`` line must be a single token (``""``, ``url``). Every other
+        shape (a lone ``@tag``, multiple URLs on a line, trailing extra
+        words) is skipped. Entries are appended to a list in file order with
+        no deduplication or sorting, so repeated identical lines are
+        preserved. ``|| true`` in ``COMMAND`` makes a missing or unreadable
+        file read as ``[]`` and masks exit 127 (hence no
+        ``CommandNotFoundError``). On ``SimulatedHost``, ``process`` returns
+        shallow copies of ``host.apk_repositories``.
     """
-
-    #
-    # A reemote original: there is no repositories fact elsewhere, so
-    # ``/etc/apk/repositories`` cannot otherwise be
-    # audited or conditionally modified. Each
-    # non-comment line names one repository -- an optional ``@tag``
-    # (``@testing``-style, for a repository referenced by ``apk add --repository``
-    # or ``/etc/apk/world`` tags) followed by the URL -- and becomes one
-    # ``ApkRepository`` entry with the ``url`` and its ``tag`` (``""`` when
-    # untagged), for example::
-    #
-    #     [
-    #         {"url": "https://dl-cdn.alpinelinux.org/alpine/v3.19/main", "tag": ""},
-    #         {"url": "https://dl-cdn.alpinelinux.org/alpine/edge/testing", "tag": "testing"},
-    #     ]
-    #
-    # Comments (``#``) and blank lines are ignored and entries keep file
-    # order -- no dedup, no sorting -- like ``apt.AptSources`` and
-    # ``dnf.DnfRepositories``, the two sibling facts this one mirrors in shape
-    # and command style. A line that does not carry exactly an optional tag
-    # and a URL is skipped, the way the siblings ignore unparseable rows.
-    # A missing or unreadable file -- any host without apk -- reads as ``[]``
-    # through the command's ``|| true``, like ``DnfRepositories`` tolerates
-    # missing repo files (an empty-list default). The return shape
-    # deliberately differs in size, not kind,
-    # from the siblings: apk's one-line format carries only a URL and an
-    # optional tag, where apt entries hold distribution/components/options
-    # and dnf entries hold every INI option. Like the shared
-    # ``ApkPackageVersion`` entry of this namespace's package-list facts,
-    # the entry is an
-    # ``ApkRepository`` TypedDict rather than an anonymous dict, so the shape
-    # is named and importable.
 
     #: The file ``apk`` reads its repository list from -- one optional
     #: ``@tag URL`` (or bare URL) per line, ``#`` for comments.
@@ -1148,36 +1064,36 @@ class ApkRepositoriesFile:
 
     **Returns:**
 
-    ```python
-    str | None
-    ```
+    ``str | None``
 
-    **Raises:**
+    Pass the file path as ``path`` to ``process`` (``apk.repository`` passes
+    ``ApkRepositories.PATH``).
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Raises:
+        CommandNotFoundError: When a command run on the host is not found (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+
+    Note: Implementation details
+        Reads the raw file text rather than parsed entries so ``apk.repository``
+        can rewrite ``ApkRepositories.PATH`` while preserving comments, blank
+        lines and lines ``ApkRepositories.parse`` skips. ``path`` is passed to
+        ``process`` (``shlex.quote``d by ``command``) instead of being a
+        class constant so the same fact can read other files.
+
+        ``command`` runs a guarded ``cat``: ``test -e <path> && { printf
+        '<MARKER>\\n'; cat -- <path>; }``. ``MARKER`` is printed only when
+        the file exists, and ``process`` checks ``stdout.startswith`` of
+        ``f"{cls.MARKER}\\n"`` to distinguish a missing file (``None``)
+        from an existing empty file (``""``). The fact never deletes files;
+        when removal empties ``/etc/apk/repositories``, ``apk.repository``
+        writes back ``""`` via ``ApkRepoInstallCommand``. ``run_shell`` is
+        called with its default ``check=False``, which tolerates the
+        exit status 1 returned by ``test -e`` for an absent file. Exit 127
+        still raises ``CommandNotFoundError`` -- for example, if ``cat``
+        is missing when ``test -e`` succeeds. On ``SimulatedHost``,
+        ``process`` reads ``host.remote_files.get(path)`` (UTF-8 decoded),
+        the same store ``ApkRepoInstallCommand`` mutates.
     """
-
-    # The raw-content fact of this namespace (the ``AptSourcesFile``/
-    # ``DnfRepoFile`` pattern): ``apk.repository`` reads the managed file's
-    # *text* through it to compute the content it spools back, and the fact
-    # never interprets that text. Where ``ApkRepositories`` parses every
-    # configured repository into ``ApkRepository`` dicts -- losing the
-    # comments, blank lines, file order of the unparseable lines and anything
-    # its parser skips -- this reports the file verbatim, so the operation can
-    # rewrite it without dropping what it does not manage. Absence is reported
-    # as ``None`` -- never the empty string -- so a file that exists but is
-    # empty stays distinguishable from one that is missing, which is what lets
-    # the removal delete an empty leftover.
-    #
-    # The path is an argument, not a constant, like ``AptSourcesFile``: the
-    # operation passes ``ApkRepositories.PATH``. ``ApkRepositories``' own
-    # command tolerates a missing file with ``|| true`` because it reports the
-    # parsed list; this one needs no such fallback, because the ``test -e``
-    # guard already prints nothing at all for an absent file (and an empty
-    # stdout reads as ``None``, not an error -- ``run_shell`` only raises on
-    # exit 127).
 
     #: Marker printed before the ``cat``'d content, only when ``test -e``
     #: passes, so ``process`` can tell an existing (possibly empty) file from
@@ -1190,7 +1106,7 @@ class ApkRepositoriesFile:
 
         The ``test -e`` guard means a missing file produces no output at all
         (not even the marker), while an existing one -- empty or not -- always
-        leads with the marker line (``AptSourcesFile.command``'s form).
+        leads with the marker line.
         """
         quoted = shlex.quote(path)
         return f"test -e {quoted} && {{ printf '{cls.MARKER}\\n'; cat -- {quoted}; }}"
@@ -1234,28 +1150,37 @@ class ApkUpgradable:
 
     **Returns:**
 
-    ```python
-    list[ApkPackageUpgrade] | None
-    ```
+    [`list[ApkPackageUpgrade] | None`][reemote.modules.apk.apk.ApkPackageUpgrade]
 
-    **Raises:**
+    Raises:
+        CommandNotFoundError: When a command run on the host is not found (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
 
-    ```python
-    CommandNotFoundError, HostConnectionError
-    ```
+    Note: Implementation details
+        ``command`` appends flags in fixed order (``--available``, then
+        ``--no-cache``, then ``--no-scripts``) before ``--simulate`` so the
+        simulated plan matches the invocation ``ApkSystemUpgradeCommand``
+        will make. ``parse`` iterates lines and returns immediately on the
+        first ``OK:`` footer with the results sorted by ``(name, action)``;
+        if no ``OK:`` line ever arrives (truncated or failed simulation),
+        it returns ``None``.
+
+        Rows are matched by ``ACTION_REGEX`` and their verb mapped through
+        ``ACTIONS``. For the version parenthetical: ``"old -> new"`` splits
+        into ``installed``/``candidate``; ``Removing``/``Purging`` with one
+        version set only ``installed``; ``Replacing``/``Reinstalling``/
+        ``Updating pinning`` set both to that single version; any other
+        single-version verb (``Upgrading``/``Installing``/``Downgrading``)
+        sets only ``candidate``. Results are stored in a dict keyed by
+        ``(name, action)`` (a repeated pair keeps its last row). Any line
+        matching ``ACTION_ROW_REGEX`` (a counter prefix like ``(1/3) ``)
+        that ``ACTION_REGEX`` does not recognize -- for example a verb a
+        newer apk introduced -- returns ``None`` (fail open, so
+        ``apk.upgrade`` runs the real command rather than falsely
+        reporting a no-op). ``process`` uses ``hasattr(host, "apk_upgradable")``
+        rather than ``getattr(..., None)`` because ``None`` is a valid
+        simulated unparseable-plan answer.
     """
-
-    # A reemote original. ``ApkInstalledPackages`` reports what is installed but
-    # cannot say what the repositories would change; this fact exposes the
-    # solver's complete proposed plan for auditing and for ``apk.upgrade``'s
-    # idempotence gate. ``available`` mirrors the operation and permits apk to
-    # select replacements, downgrades and removals. ``no_cache`` and
-    # ``no_scripts`` are accepted so callers can inspect the exact same plan the
-    # operation will execute. Entries are sorted by name and action; a repeated
-    # name/action keeps its last row. ``Updating pinning`` means apk changed only
-    # the package's repository tag, so its one printed version is both the
-    # installed and candidate version. Any unrecognized counter-prefixed action
-    # makes the plan untrustworthy (``None``) rather than a false no-op.
 
     COMMAND = "apk upgrade --simulate"
 
@@ -1357,21 +1282,18 @@ class ApkUpgradable:
 def _split_version(package: str) -> tuple[str, str | None]:
     """Split ``pkg=version`` into ``(name, version)``; version is None if absent.
 
-    The version pair splits on the *last* ``=``
-    (``rsplit``), so a version string carrying ``=`` stays intact -- the
-    same split ``apt.packages`` and ``dnf.packages`` use.
+    The version pair splits on the *last* ``=`` (``rpartition``), so a
+    version string carrying ``=`` stays intact in ``version``.
     """
     name, sep, version = package.rpartition("=")
     return (name, version) if sep else (package, None)
 
 
-# The glob metacharacters a pinned version may carry (``nodejs=16.*``, the
-# wildcard spelling Ansible's ``apt``/``dnf`` modules document and an Alpine
-# role inherits). None of them can appear in an apk version-and-release --
-# the format allows alphanumerics plus ``.+_~`` and the ``-r<release>`` tail
-# (``1.6.20-r0``, ``9.7_p1-r4``) -- so a pin containing one is a pattern,
-# never a literal version to compare (the ``apt.packages`` helpers for issue
-# #41 and ``dnf.packages``' for #80, mirrored here for issue #81).
+# The glob metacharacters a pinned version may carry (``16*``, ``16.[0-9]``).
+# None of them can appear in an apk version-and-release -- the format allows
+# alphanumerics plus ``.+_~`` and the ``-r<release>`` tail (``1.6.20-r0``,
+# ``9.7_p1-r4``) -- so a pin containing one is a pattern, never a literal
+# version to compare.
 _VERSION_GLOB_CHARS = "*?["
 
 
@@ -1388,11 +1310,10 @@ def _is_version_glob(pin: str) -> bool:
 def _pin_satisfied_by(pin: str, version: str) -> bool:
     """Whether one installed ``version`` satisfies a pinned ``pin``.
 
-    A literal pin must appear verbatim (apk's original exact-match rule, the
-    ``apt.packages`` one before issue #41); a glob pin is matched with
-    :func:`fnmatch.fnmatchcase`, so ``16.*`` is satisfied by ``16.20.2-r0``.
-    Case-sensitive on purpose, so the comparison never inherits the
-    controller's path-case conventions.
+    A literal pin must equal ``version`` verbatim; a glob pin is matched
+    with :func:`fnmatch.fnmatchcase`, so ``16*`` is satisfied by
+    ``16.20.2-r0``. Matching is case-sensitive on purpose, so the
+    comparison never inherits the controller's path-case conventions.
     """
     if _is_version_glob(pin):
         return fnmatchcase(version, pin)
@@ -1404,9 +1325,9 @@ def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
 
     The presence test ``apk.packages`` runs against the versions
     ``ApkInstalledPackages`` reports for a name: an installed version
-    satisfying a wildcard pin makes the request present, which is what lets
-    ``nodejs=16.*`` converge on the second pass instead of reinstalling every
-    run (issue #81, mirroring ``apt.packages`` #41 and ``dnf.packages`` #80).
+    satisfying a wildcard pin makes the request present, which lets
+    ``nodejs=16*`` converge on the second pass instead of reinstalling
+    every run.
     """
     return any(_pin_satisfied_by(pin, version) for version in versions)
 
@@ -1422,19 +1343,17 @@ _GLOB_TAIL_REGEX = re.compile(r"(?:\[[^\]]*\]|[*?])+$")
 def _apk_package_spec(package: str) -> str:
     """Render a ``pkg=version`` pin as an apk package constraint.
 
-    reemote spells a version pin ``pkg=version`` across every package module
-    (the ``apt.packages`` convention), and apk spells an *exact* bound the
-    same way, so a literal pin and an unpinned name pass through unchanged.
-    apk has no glob syntax -- ``apk-world(5)`` documents only ``=``, ``<``,
-    ``>``, ``>=``, ``~`` (prefix match), ``>~``, ``<~`` and ``><`` -- so
-    ``apk add 'nodejs=16.*'`` would be an equality constraint against the
-    literal string ``16.*``: unsatisfiable on a real host, and worse, apk
-    persists the constraint in ``/etc/apk/world``, where the bad token
+    Literal pins and unpinned names pass through unchanged. apk has no
+    glob syntax -- ``apk-world(5)`` documents only ``=``, ``<``, ``>``,
+    ``>=``, ``~`` (prefix match), ``>~``, ``<~`` and ``><`` -- so
+    ``apk add 'nodejs=16*'`` with a literal ``=16*`` bound would compare
+    against the string ``16*``: unsatisfiable on a real host, and worse,
+    apk persists the constraint in ``/etc/apk/world``, where the bad token
     outlives the run. A wildcard pin is therefore rewritten into apk's own
     prefix operator -- ``nodejs=16*`` renders ``nodejs~16`` and
-    ``nodejs=16.20*`` renders ``nodejs~16.20`` -- keeping the ``=`` spelling
-    internal (the invariant ``dnf.packages`` established for issue #80). A
-    ``*`` alone declares no prefix, so it reduces to the bare name; a pattern
+    ``nodejs=16.20*`` renders ``nodejs~16.20`` -- so the ``=`` pin spelling
+    stays internal to reemote. A ``*`` alone declares no prefix, so it
+    reduces to the bare name; a pattern
     that is not a plain prefix raises ``ValueError`` instead of emitting a
     constraint apk can never satisfy. apk-tools 3 rejects a prefix constraint
     ending in punctuation (``nodejs=16.*`` renders ``nodejs~16.``, an invalid
@@ -1467,7 +1386,7 @@ class ApkInstallCommand(Command):
     package names, ``<pkg>=<version>`` pins included. A *wildcard* pin is
     rendered through ``_apk_package_spec``, so ``nodejs=16*`` reaches apk as
     the satisfiable constraint ``nodejs~16`` rather than a literal ``=16*``
-    equality bound (issue #81).
+    equality bound.
 
     ``no_cache`` adds apk's ``--no-cache`` flag (bypass the package cache
     entirely -- neither read from nor write to ``/var/cache/apk``), and
@@ -1576,14 +1495,36 @@ async def packages(
             Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated apk package commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    apk add [--no-cache] [--no-scripts] <package>...
+    apk upgrade [--no-cache] [--no-scripts] <package>...
+    apk del <package>...
     ```
+
+    With ``present=True``, runs ``apk add`` for packages that are not installed
+    and ``apk upgrade`` for already-installed unpinned packages when
+    ``latest=True`` (adding ``--no-cache`` and/or ``--no-scripts`` when those
+    flags are set). With ``present=False``, runs ``apk del`` for installed
+    packages. Wildcard pins such as ``nodejs=16*`` are passed to apk as prefix
+    constraints (``nodejs~16``). A requested name that does not match an
+    installed real package name is checked against virtual capabilities
+    declared by installed packages (``/lib/apk/db/installed`` ``p:`` lines
+    via ``_ApkProvides``): for example, ``procps`` counts as present when
+    ``procps-ng`` provides it, and on removal the matching provider package
+    names are passed to ``apk del``. ``latest=True`` yields ``apk upgrade``
+    for requested unpinned names that are installed under their real name,
+    without first checking whether a newer version is available. At most
+    one install command and one upgrade command (for ``present=True``) or
+    one remove command (for ``present=False``) are yielded per run.
+    Requires root (``doas=True`` or ``sudo=True``) on the target when
+    commands run.
+
+    Raises:
+        CommandNotFoundError: When the ``apk`` binary is missing on the host.
+        HostConnectionError: When the SSH connection to the host fails.
+        ValueError: When a version pin pattern cannot be expressed as an apk prefix constraint.
 
     Examples:
         ```python
@@ -1626,47 +1567,39 @@ async def packages(
             doas=True,
         )
         ```
-    """
 
-    # The ``ApkInstalledPackages`` fact reports each name's installed versions,
-    # so the comparison is version-aware (the ``apt.packages`` precedent): a
-    # pinned ``<pkg>=<version>`` is present only when an installed version
-    # satisfies the pin -- verbatim for a literal pin, or by ``fnmatch`` for a
-    # wildcard pin such as ``nodejs=16.*`` (issue #81, mirroring the
-    # ``apt.packages`` fix for #41 and the ``dnf.packages`` fix for #80), so
-    # "any 16.x" converges instead of reinstalling every run. apk's CLI has no
-    # glob syntax, so a wildcard pin is emitted in apk's own ``~`` prefix
-    # grammar by ``_apk_package_spec`` -- the internal ``=`` spelling never
-    # reaches the shell, and a pattern that is not a plain prefix raises
-    # ``ValueError`` when it would have to be. ``latest`` still only
-    # upgrades requested installed, unpinned names (those names are upgraded
-    # with ``apk upgrade`` without checking whether an upgrade actually exists,
-    # the same blind behavior as before; a wildcard pin is still a pin, so it is
-    # never an upgrade candidate).
-    #
-    # Installing, removing and upgrading all need root, so flag the request
-    # ``sudo=True``, ``doas=True`` or ``su=True``. Stock Alpine ships no
-    # ``sudo``, so on an apk host ``doas`` is usually the escalator to reach
-    # for: reemote runs it passwordless as ``doas -n``, which needs a
-    # ``permit nopass`` rule for the login user in ``/etc/doas.conf`` and
-    # raises ``PrivilegeError`` without one. ``**kwargs`` absorbs any
-    # global arguments (``op()`` already strips ``name`` and the
-    # ``sudo``/``su``/``doas`` escalation flags).
-    #
-    # ``no_cache`` and ``no_scripts`` are apk-native modifiers with no
-    # apt/dnf equivalent -- apt's ``no_recommends``/``allow_downgrades`` and
-    # dnf's ``nobest`` are the closest cousins, but neither tool exposes a
-    # cache-bypass or script-skip flag on its package operation -- so they
-    # are a deliberate apk-only asymmetry on the shared package-manager
-    # surface. They affect only how the install/upgrade runs, never what the
-    # ``ApkInstalledPackages`` fact reports, so idempotence is unchanged and the
-    # removal direction (``present=False``) ignores both.
-    #
-    # Deliberate design choices: the ``update`` and ``upgrade``
-    # options -- which prefix the operation with a whole-system ``apk update``
-    # / ``apk upgrade`` -- are deliberately dropped, so those keywords are
-    # absorbed by ``**kwargs`` with no effect; reemote keeps the
-    # whole-system refresh/upgrade out of the package operation.
+    Note: Implementation details
+        ``ApkInstalledPackages`` entries are grouped into ``versions_by_name``
+        (name -> list of installed versions). ``real_name_hit`` checks a spec
+        against that dict: an unpinned name is present if listed, and a pin
+        is present if any installed version satisfies ``_pin_satisfied_by``
+        (exact equality for literal pins, ``fnmatchcase`` for pins with
+        ``*``, ``?`` or ``[``). Only the residual ``missed`` names trigger the
+        ``_ApkProvides`` read: a versionless virtual spec is present if any
+        provider row names it, while a versioned virtual pin requires a
+        non-empty provider ``version`` satisfying the pin. For
+        ``present=False``, ``removal_specs`` returns the real spec for names
+        in ``versions_by_name`` and otherwise the real names of matching
+        providers, deduplicated with ``dict.fromkeys`` preserving requested
+        order.
+
+        ``to_install`` collects specs failing ``is_installed``; ``to_upgrade``
+        (only when ``latest=True``) collects specs with no pin whose real
+        name is installed (``real_name_hit``), so wildcard pins are never
+        upgraded and no newer-version check is performed. Yielding is
+        separate for ``to_install`` and ``to_upgrade`` (both can fire on one
+        run). ``_apk_package_spec`` is applied inside ``shell()`` of the
+        command descriptors, not when building the tuples, so non-prefix
+        glob pins raise ``ValueError`` at shell-render time.
+
+        ``no_cache`` and ``no_scripts`` only change the ``ApkInstallCommand``
+        and ``ApkUpgradeCommand`` shells; ``ApkRemoveCommand`` ignores both,
+        and neither flag changes what ``ApkInstalledPackages`` reports, so
+        idempotence is unaffected. Elevation runs ``doas -n`` (passwordless;
+        requires ``permit nopass`` in ``/etc/doas.conf``, else
+        ``PrivilegeError``), ``sudo`` or ``su``. ``**kwargs`` absorbs
+        remaining ``op()`` keyword arguments without effect.
+    """
 
     reasons: list[str] = []
 
@@ -1692,8 +1625,8 @@ async def packages(
             versions = versions_by_name.get(name)
             if versions is None:
                 return False
-            # A literal pin must appear verbatim; a glob pin (``16.*``) is
-            # satisfied by any installed version ``fnmatch`` matches (issue #81).
+            # A literal pin must appear verbatim; a glob pin (``16*``) is
+            # satisfied by any installed version ``fnmatch`` matches.
             return version is None or _pin_satisfied_by_any(version, versions)
 
         # Virtual-provides fallback: ``apk list --installed`` reports real
@@ -1825,14 +1758,15 @@ async def update(
             ``--no-cache``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The apk update command, always (a stateless refresh).
+    **Commands yielded:**
 
-    **Raises:**
+    ```bash
+    apk update [--no-cache]
+    ```
 
-        ```python
-        None
-        ```
+    Always yields one index-refresh command on every run: ``apk update`` by
+    default, or ``apk update --no-cache`` when ``no_cache=True``. Refreshing the
+    apk cache needs root (``doas=True`` or ``sudo=True``).
 
     Examples:
         ```python
@@ -1844,12 +1778,13 @@ async def update(
         # Refresh without reading or writing the local package cache
         yield op(apk.update, name="Update apk indexes without cache", no_cache=True, doas=True)
         ```
-    """
 
-    # Like apt.update's default mode, refreshing indexes is stateless: every
-    # run yields the command and reports a change. It must precede installs or
-    # upgrades that need newly published repository metadata. Updating writes
-    # the root-owned apk cache, so flag the request doas=True (or sudo/su).
+    Note: Implementation details
+        Performs no fact read or simulation: every run sets
+        ``ctx.changed = True``, sets ``ctx.reason = "apk update"``, and
+        yields one ``ApkUpdateCommand(no_cache=no_cache)``. ``shell()``
+        renders ``apk update`` or ``apk update --no-cache``.
+    """
     ctx.changed = True
     ctx.reason = "apk update"
     yield ApkUpdateCommand(no_cache=no_cache)
@@ -1898,14 +1833,21 @@ async def upgrade(
             with ``--no-scripts``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The system upgrade command when the simulation proposes work.
+    **Commands yielded:**
 
-    **Raises:**
+    ```bash
+    apk upgrade [--available] [--no-cache] [--no-scripts]
+    ```
 
-        ```python
-        CommandNotFoundError, HostConnectionError
-        ```
+    Yields one whole-system upgrade command when the read-only simulation
+    (``ApkUpgradable``) proposes changes — or when the simulation output
+    cannot be parsed and the real command is run so apk reports its own result.
+    ``--available`` is included only when ``available=True``; ``--no-cache`` and
+    ``--no-scripts`` follow the matching arguments. Requires root on the target.
+
+    Raises:
+        CommandNotFoundError: When the ``apk`` binary is missing on the host.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -1917,11 +1859,16 @@ async def upgrade(
         # Permit replacements, downgrades, and removals during the upgrade
         yield op(apk.upgrade, name="Reconcile apk packages with repositories", available=True, doas=True)
         ```
-    """
 
-    # The public ``ApkUpgradable`` fact is the governing plan: an empty list is
-    # a no-op, while an unparseable simulation (None) runs the real command so
-    # its own error is reported. The same flags govern both phases.
+    Note: Implementation details
+        Calls ``ctx.facts.get(ApkUpgradable, available, no_cache, no_scripts)``
+        positionally so the simulation uses the exact flags of the real
+        command. ``changes == []`` sets ``ctx.reason`` and returns without
+        touching ``ctx.changed`` (no command yielded). ``changes is None``
+        (untrusted simulation) and non-empty ``changes`` both set
+        ``ctx.changed = True`` with distinct reasons and yield one
+        ``ApkSystemUpgradeCommand(available=..., no_cache=..., no_scripts=...)``.
+    """
     changes = await ctx.facts.get(ApkUpgradable, available, no_cache, no_scripts)
     if changes == []:
         ctx.reason = "apk upgrade skipped, no changes would be performed"
@@ -1974,7 +1921,7 @@ async def virtual(
     present: bool = True,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Manage an apk virtual package group..
+    """Manage an apk virtual package group.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -1990,14 +1937,22 @@ async def virtual(
             Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated apk virtual package commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    HostConnectionError
+    ```bash
+    apk add -t <tag> <package>...
+    apk del <tag>
     ```
+
+    ``present=True`` yields ``apk add -t <tag> <package>...`` to create the
+    virtual group (only when ``tag`` is not already in ``/etc/apk/world`` and
+    member packages are given); ``present=False`` yields ``apk del <tag>`` to
+    remove it. Only ``tag``'s presence in ``/etc/apk/world`` is checked:
+    changing ``packages`` for an already-existing ``tag`` is a no-op.
+    Requires root on the target.
+
+    Raises:
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2021,34 +1976,27 @@ async def virtual(
             doas=True,
         )
         ```
-    """
 
-    # A reemote original: nothing else manages virtual groups, so this
-    # operation has no counterpart. Alpine's ``apk add -t <tag>
-    # <packages>`` (``--virtual``) creates a temporary virtual package ``tag``
-    # that depends on ``packages``, records ``tag`` in ``/etc/apk/world``, and
-    # lets the whole group be torn down later with a single ``apk del <tag>`` --
-    # the build-dependency pattern a compile step wraps itself in so its
-    # toolchain does not linger on the finished image.
-    #
-    # Idempotence reads ``ApkExplicitPackages`` (the world entries): the group
-    # is present exactly when ``tag`` matches an entry's ``name``.
-    # ``present=True`` creates it with
-    # ``apk add -t`` only when ``tag`` is absent (and only when at least one
-    # member package is requested); ``present=False`` removes it with ``apk del``
-    # only when ``tag`` is present. A deliberate simplification: the fact's
-    # entries carry the world names and version constraints only, so a changed
-    # member set for an already-existing
-    # ``tag`` is NOT detected -- the group reads as present and the operation is a
-    # no-op -- because apk records a virtual group's identity in world, not its
-    # membership, and comparing members would need the fuzzy version-constrained
-    # ``depends`` strings ``ApkPackage`` reports. Creating and removing both write
-    # the root-owned apk database and world file, so flag the request
-    # ``sudo=True``, ``doas=True`` or ``su=True`` -- stock Alpine ships no
-    # ``sudo``, so ``doas`` is usually the escalator on an apk host (see
-    # ``packages`` for its passwordless ``doas -n`` prerequisites). ``**kwargs``
-    # absorbs any further global arguments (``op()`` already strips ``name`` and the
-    # ``sudo``/``su``/``doas`` escalation flags).
+    Note: Implementation details
+        ``apk add -t <tag> <packages>`` (``--virtual``) creates a virtual
+        package ``tag`` depending on ``packages`` and records ``tag`` in
+        ``/etc/apk/world``; ``apk del <tag>`` then removes the group and any
+        member packages nothing else depends on.
+
+        Existence is computed from ``ApkExplicitPackages``:
+        ``any(entry["name"] == tag for entry in world)``. Member changes for
+        an existing ``tag`` are intentionally not compared because that
+        fact's entries carry only world names and version constraints;
+        resolving group membership would require parsing the
+        version-constrained ``depends`` strings from ``ApkPackage``.
+        ``present=True`` with no ``packages`` yields nothing even if ``tag``
+        is absent. Both directions share one descriptor type,
+        ``ApkVirtualCommand``: ``present=True`` shell-quotes ``tag`` and
+        each package into ``apk add -t <tag> <packages>`` (omitting the
+        trailing space when empty, though the operation never yields it
+        with empty ``packages``), while ``present=False`` renders only
+        ``apk del <tag>`` and ignores ``packages``. ``**kwargs`` is unused.
+    """
 
     reasons: list[str] = []
 
@@ -2139,14 +2087,25 @@ async def hold(
             direction. Defaults to None.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated apk hold commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    apk add <package>=<version>
+    apk add <package>
     ```
+
+    ``present=True`` yields ``apk add <package><constraint>`` to pin each
+    package (using the installed version when ``version`` is omitted);
+    ``present=False`` yields ``apk add <package>`` with no version constraint,
+    which rewrites the world entry to release the hold without removing the
+    package. When ``version`` is omitted, requested names that are not
+    currently installed cannot be pinned and are skipped (reported in
+    ``ctx.reason``); pass ``version`` to pin an uninstalled package.
+    Requires root on the target.
+
+    Raises:
+        CommandNotFoundError: When the ``apk`` binary is missing on the host.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2178,32 +2137,29 @@ async def hold(
             doas=True,
         )
         ```
+
+    Note: Implementation details
+        apk keeps packages out of upgrades via version constraints in
+        ``/etc/apk/world``, so holding and unholding are both ``apk add``
+        invocations handled by one ``ApkHoldCommand`` descriptor
+        (``present`` is carried on the dataclass; ``shell()`` renders
+        ``apk add <packages>`` from the ``packages`` field either way).
+
+        ``ApkHeldPackages`` entries are indexed into ``held_constraint`` by
+        name (constraint verbatim, operator included). With an explicit
+        ``version``, ``_normalize_constraint`` prepends ``=`` unless the
+        string starts with ``<``, ``>``, ``=`` or ``~``, and no installed
+        fact is read. With ``version`` omitted, ``ApkInstalledPackages`` is
+        read only on that branch (a fixed kwarg, so both phases gather the
+        same facts); its entries are sorted by name then version, and the
+        code groups them and uses ``versions[-1]`` for the pin. Only names
+        whose current pin differs from ``pin`` enter ``to_hold`` in
+        requested order, joined into one command. ``present=False`` yields
+        one command with the bare requested names currently in
+        ``held_constraint``. ``**kwargs`` is unused.
     """
 
-    # The apk counterpart of ``apt.mark``: there is no apk hold elsewhere, and apk
-    # has no ``apt-mark`` verb -- it keeps a package out of upgrades by pinning
-    # a version constraint into ``/etc/apk/world``. Idempotent on
-    # ``ApkHeldPackages`` (the ``ApkPackageVersion`` entries, looked up by
-    # ``name`` and compared on
-    # the entry's ``version`` -- the world constraint, operator included):
-    # ``present=True`` yields one
-    # ``ApkHoldCommand`` for only the requested names whose current pin differs
-    # from the wanted constraint (a name already pinned to it is a no-op), and
-    # ``present=False`` one for only the names currently held. The command keeps
-    # the requested order (stable across phases).
-    #
-    # A deliberate consequence of pinning to the installed version: with
-    # ``version`` omitted, a requested name that is *not* installed cannot be
-    # pinned (there is no version to pin to) and is reported but not held --
-    # pass ``version`` to pin a package that is not yet installed. Holding
-    # writes the root-owned apk database and world file, so flag the request
-    # ``sudo=True``, ``doas=True`` or ``su=True`` -- stock Alpine ships no
-    # ``sudo``, so ``doas`` is usually the escalator on an apk host (see
-    # ``packages`` for its passwordless ``doas -n`` prerequisites). ``**kwargs``
-    # absorbs any further global arguments (``op()`` already strips ``name`` and the
-    # ``sudo``/``su``/``doas`` escalation flags).
-
-    # Normalize like apt.mark: a bare string is one name.
+    # A bare string is one package name, not an iterable of characters.
     requested = (packages,) if isinstance(packages, str) else tuple(packages)
 
     if not requested:
@@ -2211,9 +2167,8 @@ async def hold(
         return
 
     current = await ctx.facts.get(ApkHeldPackages)
-    # The fact is a list of entries in world order; index it by name so the
-    # lookups below read as before (a repeated name's last entry wins). The
-    # entry's ``version`` is the world constraint, operator included.
+    # Index the world-order entries by name for O(1) lookups (a repeated
+    # name's last entry wins). ``version`` is the constraint with operator.
     held_constraint = {entry["name"]: entry["version"] for entry in current}
     reasons: list[str] = []
 
@@ -2298,14 +2253,20 @@ async def autoremove(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
         ctx (OpContext): Execution context for the operation.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: The apk purge command, when orphans are purgable.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError
+    ```bash
+    apk add --purge
     ```
+
+    Yields ``apk add --purge`` (no package names) only when the
+    ``ApkAutoremovablePackages`` simulation finds orphaned packages; apk has no
+    ``autoremove`` subcommand, so purge is a flag of ``apk add``. Requires root
+    on the target (``doas=True`` is usually the escalator on Alpine).
+
+    Raises:
+        CommandNotFoundError: When the ``apk`` binary is missing on the host.
+        HostConnectionError: When the SSH connection to the host fails.
 
     Examples:
         ```python
@@ -2319,28 +2280,23 @@ async def autoremove(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
             when=is_alpine,          # optional eligibility guard
         )
         ```
-    """
 
-    # The apk counterpart of ``apt.auto_remove`` and a reemote original:
-    # there is no cleanup verb elsewhere, and apk itself has no
-    # ``autoremove`` subcommand -- but it does have the ``--purge`` flag of
-    # ``apk add``, which runs the solver and removes every installed package
-    # no ``/etc/apk/world`` constraint (directly or transitively) needs any
-    # more. The ``ApkAutoremovablePackages`` fact simulates exactly that plan and
-    # names the orphans: a non-empty list yields the ``ApkPurgeCommand`` (the
-    # names are already sorted, so the reason reads identically in both
-    # phases), an empty list is a no-op. Purging needs root, so flag the
-    # request ``sudo=True``, ``doas=True`` or ``su=True`` -- stock Alpine ships
-    # no ``sudo``, so ``doas`` is usually the escalator on an apk host (see
-    # ``packages`` for its passwordless ``doas -n`` prerequisites). ``**kwargs``
-    # absorbs any further global arguments (``op()`` already strips ``name`` and the
-    # ``sudo``/``su``/``doas`` escalation flags).
-    #
-    # Deliberate deviation from ``apt.auto_remove``: no ``wait_for_lock``
-    # parameter, because apk uses no lock file the way apt's ``DPkg::Lock``
-    # does -- concurrent apk invocations simply fail with a database-busy
-    # error rather than waiting. A caller needing serialisation sequences the
-    # operation behind its own guard.
+    Note: Implementation details
+        Gates on ``ctx.facts.get(ApkAutoremovablePackages)`` (which runs
+        ``apk add --purge --simulate``). A non-empty list sets
+        ``ctx.changed = True``, formats ``ctx.reason`` from the already
+        sorted entry names, and yields a single ``ApkPurgeCommand()``.
+        ``ApkPurgeCommand.shell()`` is fixed to ``"apk add --purge"`` with
+        no package arguments or extra flags, so apk's solver only removes
+        unreferenced orphans rather than installing or upgrading packages
+        on the way. An empty simulation list sets ``ctx.reason`` and
+        yields nothing.
+
+        There is no ``wait_for_lock`` parameter because apk takes no lock
+        file: concurrent apk processes fail with a database-busy error
+        rather than waiting, so callers must serialize apk operations
+        themselves. ``**kwargs`` is unused.
+    """
 
     removable = await ctx.facts.get(ApkAutoremovablePackages)
     if removable:
@@ -2358,15 +2314,12 @@ async def autoremove(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
 def _repo_line_pattern(line: str) -> str:
     """The anchored, escaped whole-line regex for an apk repository line.
 
-    The same construction ``apt.repo``'s ``_repo_line_pattern`` ports from
-    an ``adjust_regex(line, escape_regex_characters=True)`` helper: every
-    regex metacharacter in ``line`` is escaped so the repository string
-    matches literally, then the pattern is anchored with ``^.*`` / ``.*$``
-    so a line carrying extra surrounding text still matches. Kept as a
-    self-contained copy -- namespaces never import each other's helpers --
-    and shared by the two content transforms below, so the append never
-    duplicates a line the file already carries and the removal deletes exactly
-    the lines the append would have skipped.
+    Every regex metacharacter in ``line`` is escaped with ``re.sub`` so the
+    repository string matches literally, then the pattern is anchored with
+    ``^.*`` / ``.*$`` so a file line containing the repository string anywhere
+    in it still matches (a contains match, not a whole-token equality check).
+    Shared by ``_add_repo_line`` and ``_remove_repo_line`` so both transforms
+    agree on which lines count as a match.
     """
     escaped = re.sub(r"([\.\\\+\*\?\[\^\]\$\(\)\{\}\-])", r"\\\1", line)
     return f"^.*{escaped}.*$"
@@ -2375,17 +2328,14 @@ def _repo_line_pattern(line: str) -> str:
 def _repo_spool_path(dest: str) -> str:
     """The deterministic ``/tmp`` spool *file* path ``apk.repository`` uploads to.
 
-    Derived from the managed file's sha1 (``apt.repo``'s ``_repo_spool_path``,
-    itself ``files.install``'s ``_install_spool_path`` pattern): the derived
-    name is exactly as deterministic across the two deploy phases, and it keeps
-    two requests that ever name different paths from clobbering each other's
-    spool. The content is spooled to a fixed ``repositories`` file inside that
-    directory rather than at the top level of ``/tmp``, and the elevated install
-    ``rm -rf``s the whole directory afterwards, so no leftover lands in
-    ``/tmp``. The name avoids *collisions*, not a hostile local user: it is
-    predictable, so on a multi-tenant host the ``/tmp`` spool is still a
-    symlink-race exposure (the trade-off every spool-and-install operation here
-    makes).
+    Derived from the first 16 hex characters of the managed path's SHA-1, so
+    the spool path is identical across deploy phases while two requests for
+    different destination paths never collide. The content is uploaded to a
+    fixed ``repositories`` file inside that directory, and the elevated
+    install removes the whole directory with ``rm -rf`` afterwards so no
+    leftover stays in ``/tmp``. The name avoids collisions, not a hostile
+    local user: it is predictable, so on a multi-tenant host the ``/tmp``
+    spool is still a symlink-race exposure.
     """
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-apk-repo-{digest}/repositories"
@@ -2396,9 +2346,9 @@ def _add_repo_line(content: str | None, line: str) -> str:
 
     ``apk.repository(present=True)``'s edit of the managed file's current text:
     an absent file (``None``) becomes the single line, a file whose text already
-    holds a matching line is returned verbatim -- the same contains-match
-    semantics as ``apt.repo``, through the anchored pattern, so even a line the
-    ``ApkRepositories`` parser cannot read is never duplicated -- and otherwise
+    holds a line matching ``_repo_line_pattern`` is returned verbatim --
+    contains-match, so even a line the ``ApkRepositories`` parser cannot read
+    is never duplicated -- and otherwise
     the line is appended, keeping the file's own newline endings. Idempotent
     (``f(f(x)) == f(x)``) and side-effect free, so both deploy phases compute
     the same content from the same fact value.
@@ -2415,10 +2365,10 @@ def _add_repo_line(content: str | None, line: str) -> str:
 def _remove_repo_line(content: str | None, line: str) -> str:
     """The pure remove transform: ``content`` without any line matching ``line``.
 
-    ``apk.repository(present=False)``'s edit: every line the anchored, escaped
-    pattern matches is dropped -- the same contains-match semantics the
-    superseded sed script had, so removing a bare URL also drops a tagged line
-    carrying it -- while the remaining lines keep their order and the file's
+    ``apk.repository(present=False)``'s edit: every line matching
+    ``_repo_line_pattern(line)`` is dropped -- contains-match, so removing a
+    bare URL also drops a tagged line carrying it -- while the remaining
+    lines keep their order and the file's
     trailing newline. An absent file and a file with no match come back
     unchanged (empty), which is what makes the transform a fixpoint.
     """
@@ -2480,13 +2430,12 @@ class ApkRepoInstallCommand(Command):
     ``sudo sh -c '...'`` runs every step as root, which can always remove the
     login-user spool file. The sequence creates the destination directory (a
     container may not have ``/etc/apk`` yet), copies the spooled content over
-    the target file, chmods it ``0644`` (the reset the overlay needs, because a
-    ``cp`` would otherwise leave the login-user spool's ownership and mode on the
-    root-owned file) and removes the spool -- the
-    ``AptRepoInstallCommand``/``AptSourcesFileInstallCommand`` pattern. Busybox
-    needs nothing special here: the whole edit is a ``cp``, so the
-    ``sed -i`` backup dance (whose per-phase timestamp would break the
-    determinism guard) is gone with it. All paths are shell-quoted.
+    the target file, chmods it ``0644`` (normalizing permissions whether
+    the destination was just created from the login-user spool's mode or
+    already existed with other modes) and removes the spool directory.
+    Using ``cp`` rather than an in-place text edit creates no timestamped
+    backup files, so the command text is identical across phases. All
+    paths are shell-quoted.
     """
 
     spool: str  # where ApkRepoUploadCommand wrote the content
@@ -2524,14 +2473,33 @@ async def repository(
             the file. Defaults to True.
         **kwargs: Additional keyword arguments.
 
-    Yields:
-        Command: Generated apk repository line commands.
+    **Commands yielded:**
 
-    **Raises:**
-
-    ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    ```bash
+    # 1. mkdir -p <spool_dir> and scp upload of the new repositories text (unprivileged)
+    # 2. Elevated install (wrapped in sh -c so every step runs as root):
+    sh -c 'mkdir -p /etc/apk && cp <spool> /etc/apk/repositories && chmod 0644 /etc/apk/repositories && rm -rf <spool_dir>'
     ```
+
+    Rewrites ``/etc/apk/repositories`` through a spool-and-install pair only
+    when the desired content differs from the current file: first a transfer
+    uploading the new text to ``/tmp/reemote-apk-repo-<digest>/repositories``
+    over scp, then the elevated install command that overlays it, sets mode
+    ``0644`` and removes the spool directory.
+
+    The managed path is fixed to ``/etc/apk/repositories`` (``ApkRepositories.PATH``).
+    Comments, blank lines and non-matching lines in the file are preserved.
+    Line matching is a contains match: removing a bare URL also removes
+    tagged lines containing that URL, so remove an exact ``@tag URL`` line
+    when you only want that tagged entry gone. ``src`` must parse as one
+    repository line (``url`` or ``@tag url``) or ``ValueError`` is raised.
+    Package indexes are not refreshed; sequence ``apk.update`` after this
+    operation when the new repository needs to be used immediately.
+
+    Raises:
+        CommandNotFoundError: When a command run on the host is not found (exit status 127).
+        HostConnectionError: When the SSH connection to the host fails.
+        ValueError: When ``src`` is not a valid apk repository line.
 
     Examples:
         ```python
@@ -2554,59 +2522,46 @@ async def repository(
             doas=True,
         )
         ```
-    """
 
-    # A reemote original modeled on ``apt.repo`` -- and, like it since that
-    # operation's conversion, a member of the spool-and-install write family:
-    # there is no repository operation elsewhere, so the ``ApkRepositories``
-    # fact had no write counterpart.
-    #
-    # Presence is decided by parsing ``src`` with ``ApkRepositories.parse`` and
-    # comparing the resulting ``ApkRepository`` entry (url and tag) against the
-    # fact's entries -- so a tagged ``@testing URL`` line and the bare URL are
-    # distinct repositories. Either direction then *rewrites the managed file*
-    # instead of patching it in place: the file's current text is read with the
-    # in-namespace ``ApkRepositoriesFile`` content fact (the ``AptSourcesFile``/
-    # ``DnfRepoFile`` pattern), one pure transform of that text computes the
-    # desired content -- ``_add_repo_line`` appends the line once,
-    # ``_remove_repo_line`` drops every line the anchored pattern matches -- and
-    # when the result differs from what is there the request yields *two*
-    # descriptors: an ``ApkRepoUploadCommand`` transfer spooling the new text to
-    # a ``/tmp`` path over scp, then an ``ApkRepoInstallCommand`` running the
-    # elevated install that overlays the protected file and removes the spool.
-    # Writing the file needs root, so flag the request ``sudo=True``,
-    # ``doas=True`` or ``su=True`` -- stock Alpine ships no ``sudo``, so ``doas``
-    # is usually the escalator on an apk host (see ``packages`` for its
-    # passwordless ``doas -n`` prerequisites) -- but the escalation applies to
-    # the install only: the transfer always rides the connection as the login
-    # user, which is exactly why the content detours through ``/tmp``. The spool
-    # name is derived from the managed path (``_repo_spool_path``), so it stays
-    # identical across the two deploy phases and two requests can never share it.
-    #
-    # Deliberate deviations from ``apt.repo``: an unparseable ``src`` (a lone
-    # ``@tag``, several URLs on one line) raises ``ValueError`` while
-    # materializing instead of being appended blindly -- apk's one-line format
-    # is simple enough to validate strictly, where ``apt.repo`` inherits
-    # a tolerance for lines its parser cannot read. The removal
-    # transform, like ``apt.repo``'s line pattern, is a *contains* match, so
-    # removing a bare URL also drops a tagged line carrying it -- gate removals
-    # on the exact line when both variants are configured. No ``filename``
-    # option: apk reads exactly one repositories file, with no
-    # ``sources.list.d`` drop-in directory. Refreshing the package index after a
-    # change is out of scope -- sequence an ``apk update`` (e.g. ``server.shell``)
-    # after this operation when needed.
-    #
-    # What the conversion added beyond the in-place shape: two further
-    # content-level no-ops the ``echo >>``/``sed -i`` pair could never reach --
-    # an add whose line the file already carries (an entry the parser cannot read
-    # repeats cleanly instead of being duplicated) and a remove of a repository
-    # configured in some *other* way the fact flagged but the file does not hold
-    # verbatim -- and the file's comments, blank lines and untouched lines now
-    # survive byte-for-byte, because the transform is line-based over the real
-    # content. The in-place form's sed backup file is gone (its timestamp is
-    # non-deterministic across phases). ``**kwargs`` absorbs any further global
-    # arguments (``op()`` already strips ``name`` and the
-    # ``sudo``/``su``/``doas`` escalation flags).
+    Note: Implementation details
+        ``src`` is validated first with ``ApkRepositories.parse([src])``: an
+        empty result raises ``ValueError``, otherwise ``entry = parsed[0]``.
+        ``is_present`` checks ``entry in await ctx.facts.get(ApkRepositories)``,
+        comparing ``(url, tag)`` dicts so a tagged ``@testing URL`` entry and
+        the same bare URL are distinct. ``present=True`` returns early when
+        ``is_present`` and ``present=False`` returns early when not
+        ``is_present``, leaving ``ctx.changed`` untouched in both no-op
+        cases.
+
+        Otherwise ``current = await ctx.facts.get(ApkRepositoriesFile, path)``
+        fetches the raw text of ``path = ApkRepositories.PATH`` and a pure
+        transform computes ``new``: ``_add_repo_line`` appends ``src`` once
+        (respecting existing newline endings and adding a trailing newline)
+        unless a line already matches ``_repo_line_pattern(src)``;
+        ``_remove_repo_line`` filters out all matching lines while keeping
+        line order and the trailing-newline convention. If
+        ``new == (current or "")`` -- for example, on add the file already
+        carries the URL inside a ``#`` comment or longer URL line that
+        ``_repo_line_pattern(src)`` matches but ``parse`` ignored, or on
+        remove a tagged line separates ``@tag`` and URL with extra spaces
+        so ``parse`` matched ``entry`` while the literal-space pattern did
+        not -- the operation returns as a no-op with a specific
+        ``ctx.reason``. That is a second idempotence gate on top of the
+        fact-membership check.
+
+        On change, two descriptors are yielded. First
+        ``ApkRepoUploadCommand(content=new, dest=spool)`` runs unprivileged
+        as the login user (``TransferCommand`` overrides elevation):
+        ``transfer`` does ``mkdir -p`` of the spool parent and uploads
+        ``io.BytesIO(self.content.encode())`` via ``host.upload_file`` over
+        scp to ``spool = _repo_spool_path(path)``. Second
+        ``ApkRepoInstallCommand(spool=spool, dest=path)`` yields one
+        ``sh -c '<mkdir && cp && chmod && rm>'`` command which runs with the
+        request's privilege escalation so *every* step (including cleanup
+        of the login user's spool directory) executes as root. The ``/tmp``
+        detour exists because scp as the login user cannot write directly
+        into root-owned ``/etc/apk``. ``**kwargs`` is unused.
+    """
     parsed = ApkRepositories.parse([src])
     if not parsed:
         raise ValueError(f"not an apk repository line: {src!r}")

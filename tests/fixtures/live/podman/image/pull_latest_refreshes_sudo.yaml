@@ -1,0 +1,28 @@
+description: podman.image refreshes a present latest-tagged image on every pass.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/image/latest_present_refreshes.yaml
+setup:
+- op: podman.image
+  kwargs:
+    image: mirror.gcr.io/library/busybox:latest
+  sudo: true
+  timeout: 120
+kwargs:
+  image: mirror.gcr.io/library/busybox:latest
+expect:
+  changed: true
+  shell:
+  - cmd: podman image exists mirror.gcr.io/library/busybox:latest
+    exit_status: 0
+teardown:
+- shell: podman image rm -f mirror.gcr.io/library/busybox:latest >/dev/null 2>&1 ||
+    true
+  sudo: true
+idempotence: false
+notes: A latest-tagged image is always refreshed, so the operation is not idempotent.

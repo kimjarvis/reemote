@@ -89,8 +89,6 @@ class CaddyVersion:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/caddy/caddy_version.py``.
     """
 
     # Caddy prints one line such as ``v2.10.2 h1:...``. The first field is the
@@ -141,8 +139,6 @@ class CaddyConfig:
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/caddy/caddy_config.py``.
     """
 
     # Reuses the shared file-content fact so restrictive ownership and hidden
@@ -174,8 +170,6 @@ class CaddyConfigValidation:
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/caddy/caddy_config_validation.py``.
     """
 
     @classmethod
@@ -254,8 +248,6 @@ class CaddyServiceState:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/caddy/caddy_service_state.py``.
     """
 
     @classmethod
@@ -286,8 +278,6 @@ class CaddyServiceEnabled:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/caddy/caddy_service_enabled.py``.
     """
 
     @classmethod
@@ -486,8 +476,6 @@ async def packages(
         yield op(caddy.packages, name="Install Caddy", sudo=True)
         yield op(caddy.packages, name="Remove Caddy", present=False, sudo=True)
         ```
-
-        Examples can be found in ``examples/modules/caddy/caddy_packages.py``.
     """
 
     # A Caddy-specific convenience over the distribution's package model. The
@@ -605,8 +593,6 @@ async def config(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/caddy/caddy_config.py``.
     """
 
     # ``reload`` is a Python builtin but remains the natural public spelling
@@ -686,8 +672,6 @@ async def validate(
 
         yield op(caddy.validate, name="Check Caddyfile", sudo=True)
         ```
-
-        Examples can be found in ``examples/modules/caddy/caddy_validate.py``.
     """
 
     # An explicit check is intentionally stateless: unlike a fact, a non-zero
@@ -740,8 +724,6 @@ async def service(
         yield op(caddy.service, name="Ensure Caddy running", sudo=True)
         yield op(caddy.service, name="Restart Caddy", restarted=True, sudo=True)
         ```
-
-        Examples can be found in ``examples/modules/caddy/caddy_service.py``.
     """
 
     del kwargs

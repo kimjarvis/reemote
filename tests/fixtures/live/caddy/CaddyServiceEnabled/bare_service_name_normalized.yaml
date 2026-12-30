@@ -1,0 +1,15 @@
+# Live caddy scenario: caddy.CaddyServiceEnabled (bare_service_name_normalized)
+# Safety tier: isolated.
+description: CaddyServiceEnabled normalizes bare 'caddy' to caddy.service.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/CaddyServiceEnabled/custom_unit_bare_name_normalized.yaml
+arg:
+- caddy
+expect:
+  fact: true

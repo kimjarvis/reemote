@@ -3,8 +3,7 @@
 
 """Provision or deprovision Node.js and npm on supported Linux families.
 
-This is the wave form of ``examples/modules/npm/provision_npm.py``. The wave
-reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`NpmProvisionVars` role variables and yields the family's package
 requests. ``run_waves`` applies each request before pulling the next, so the
 Ubuntu runtime lands before the probe runs and the client deb lands only on

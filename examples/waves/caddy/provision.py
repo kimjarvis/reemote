@@ -3,9 +3,8 @@
 
 """Provision or deprovision Caddy through the ``caddy.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/caddy/provision_caddy.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
+This is the wave-based provisioning CLI. It accepts the
+``--inventory`` and ``--present`` parameters and prints user-facing
 messages, but resolves the wave's ``present`` role variable and delegates the
 per-host work to :func:`reemote.provision.caddy.provision` through
 :func:`reemote.run_waves`::

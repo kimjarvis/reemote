@@ -617,7 +617,7 @@ async def test_inspect_caddy_awaits_the_caddy_provisioner(examples, monkeypatch)
         "errors": [],
     }
     provision = AsyncMock()
-    assert script.provision_caddy.__module__ == "provision_caddy"
+    assert script.provision_caddy.__module__ == "inspect_caddy"
     monkeypatch.setattr(script, "INVENTORY", STAND_IN_INVENTORY)
     monkeypatch.setattr(
         script, "Host", SimpleNamespace(from_inventory=lambda _entry: inspected)

@@ -1,0 +1,17 @@
+description: Reload only the sshd jail with positional jail arg
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 60
+args:
+- sshd
+idempotence: false
+notes: reload_config is stateless and always yields the reload command
+expect:
+  changed: true
+  shell:
+  - cmd: fail2ban-client status sshd
+    sudo: true
+    stdout_contains: 'Status for the jail: sshd'
+seeded_from: tests/fixtures/modules/fail2ban/reload_config

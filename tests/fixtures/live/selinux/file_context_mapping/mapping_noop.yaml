@@ -1,0 +1,27 @@
+description: selinux.file_context_mapping is a no-op when the mapping already has the type.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/file_context_mapping/add_no_change.yaml
+setup:
+- shell: semanage fcontext -d '${RUN_DIR}/mapping-noop'
+  sudo: true
+  check: false
+- shell: semanage fcontext -a -t httpd_sys_content_t '${RUN_DIR}/mapping-noop'
+  sudo: true
+kwargs:
+  target: ${RUN_DIR}/mapping-noop
+  se_type: httpd_sys_content_t
+expect:
+  changed: false
+  facts:
+  - fact: selinux.FileContextMapping
+    arg: ${RUN_DIR}/mapping-noop
+    contains:
+      type: httpd_sys_content_t
+expect_no_commands: true
+teardown:
+- shell: semanage fcontext -d '${RUN_DIR}/mapping-noop'
+  sudo: true
+  check: false

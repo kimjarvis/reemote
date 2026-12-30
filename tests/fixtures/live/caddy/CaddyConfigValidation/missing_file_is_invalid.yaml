@@ -1,0 +1,22 @@
+# Live caddy scenario: caddy.CaddyConfigValidation (missing_file_is_invalid)
+# Safety tier: isolated.
+description: CaddyConfigValidation reports valid=False for a non-existent Caddyfile path.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+setup:
+- shell: '! test -e /tmp/reemote-caddy-val-missing/absent.Caddyfile'
+arg:
+- /tmp/reemote-caddy-val-missing/absent.Caddyfile
+expect:
+  contains:
+    valid: false
+  shell:
+  - cmd: '! test -e /tmp/reemote-caddy-val-missing/absent.Caddyfile'
+teardown:
+- shell: rm -rf -- /tmp/reemote-caddy-val-missing
+  check: false

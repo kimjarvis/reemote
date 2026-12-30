@@ -282,8 +282,6 @@ class SystemdServiceState:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_service.py``.
     """
 
     # ``None`` means systemd reported nothing for the unit (``systemctl`` is
@@ -357,8 +355,6 @@ class SystemdServiceEnabled:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_service.py``.
     """
 
     # The unit's ``UnitFileState`` is read and ``enabled``, ``static`` or
@@ -453,8 +449,6 @@ class SystemdNeedDaemonReload:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_daemon_reload.py``.
     """
 
     # systemd caches each unit's parsed fragment and ``daemon-reload`` is the
@@ -617,8 +611,6 @@ class SystemdStatus:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_status.py``.
     """
 
     # ``systemctl show --all`` prints ``Id=<unit>`` / ``SubState=<state>``
@@ -742,8 +734,6 @@ class SystemdEnabled(SystemdStatus):
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_enabled.py``.
     """
 
     # A subclass of ``SystemdStatus`` flipping only ``state_key`` to
@@ -802,8 +792,6 @@ class SystemdUnitProperties:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_unit_properties.py``.
     """
 
     # A reemote original: where ``SystemdServiceState`` reads one property,
@@ -894,8 +882,6 @@ class SystemdUnitStatus:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_unit_status.py``.
     """
 
     # A companion to ``SystemdUnitProperties`` rather than a reshape of it:
@@ -1010,9 +996,6 @@ class SystemdFailedUnits:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_failed_units.py``.
     """
 
     # A reemote original: ``systemctl --failed --no-legend --no-pager`` prints
@@ -1131,9 +1114,6 @@ class SystemdTimers:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_timers.py``.
     """
 
     # A reemote original. The proposal suggested ``systemctl list-timers``
@@ -1269,8 +1249,6 @@ class SystemdUnitFiles:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_unit_files.py``.
     """
 
     # A reemote original: ``list-unit-files --no-legend --no-pager`` prints
@@ -1378,9 +1356,6 @@ class SystemdVersion:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_version.py``.
     """
 
     # A reemote original: ``systemctl --version`` prints ``systemd 255
@@ -1454,9 +1429,6 @@ class SystemdSystemState:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_system_state.py``.
     """
 
     # A reemote original: ``systemctl is-system-running`` prints one word --
@@ -1532,8 +1504,6 @@ class SystemdDependencies:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/systemd/systemd_systemd_dependencies.py``.
     """
 
     # A reemote original: ``systemctl show`` prints the five dependency
@@ -1806,8 +1776,6 @@ async def service(
             user_mode=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/systemd/systemd_service.py``.
     """
 
     # Manages a unit's lifecycle (``running``/``restarted``/
@@ -2044,8 +2012,6 @@ async def daemon_reload(
             user_mode=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/systemd/systemd_daemon_reload.py``.
     """
 
     # Two contracts, split by ``unit``. With none the operation stays
@@ -2144,8 +2110,6 @@ async def mask(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/systemd/systemd_mask.py``.
     """
 
     # A reemote original. Bidirectional and idempotent: read the unit's
@@ -2235,9 +2199,6 @@ async def reset_failed(
         #  in one step use systemd.service with reset_failed=True)
         yield op(systemd.reset_failed, name="Reset myapp", unit="myapp", sudo=True)
         ```
-
-        Examples can be found in
-        ``examples/modules/systemd/systemd_reset_failed.py``.
     """
 
     # A reemote original. The enhanced ``service`` keeps a ``reset_failed``
@@ -2563,8 +2524,6 @@ async def dropin(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/systemd/systemd_dropin.py``.
     """
 
     # A reemote original. Idempotent through ``_SystemdConfFile`` (the
@@ -2684,8 +2643,6 @@ async def tmpfiles(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/systemd/systemd_tmpfiles.py``.
     """
 
     # A reemote original. Idempotent through ``_SystemdConfFile``:
@@ -2782,8 +2739,6 @@ async def sysusers(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/systemd/systemd_sysusers.py``.
     """
 
     # A reemote original. Idempotent through ``_SystemdConfFile``:
@@ -2982,8 +2937,6 @@ async def timer(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/systemd/systemd_timer.py``.
     """
 
     # A reemote original. The unit file is rendered from typed ``on_calendar``
@@ -3115,8 +3068,6 @@ async def preset(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/systemd/systemd_preset.py``.
     """
 
     # A reemote original. ``all_units=True`` is stateless and non-idempotent

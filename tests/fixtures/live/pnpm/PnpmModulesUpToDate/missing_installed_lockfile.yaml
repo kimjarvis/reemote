@@ -1,0 +1,19 @@
+# Live pnpm scenario: pnpm.PnpmModulesUpToDate (missing_installed_lockfile)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: PnpmModulesUpToDate for mut-missing-installed.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/PnpmModulesUpToDate/not_up_to_date.yaml
+requires_egress: false
+timeout: 30
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/mut-missing-installed/proj'' && printf ''%s\n'' ''lockfileVersion:
+    9.0'' > ''${RUN_DIR}/mut-missing-installed/proj/pnpm-lock.yaml'''
+  timeout: 30
+arg:
+  directory: ${RUN_DIR}/mut-missing-installed/proj
+expect:
+  fact: false
+  allow_false: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/mut-missing-installed'
+  timeout: 60

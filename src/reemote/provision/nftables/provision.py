@@ -3,7 +3,6 @@
 
 """Provision or deprovision nftables on supported Linux families.
 
-This is the wave form of ``examples/modules/nftables/provision_nftables.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`NftablesProvisionVars` role variables, gathers the family's
 installed-packages fact to decide whether provisioning is adding the package,

@@ -1,0 +1,37 @@
+description: podman.prune with defaults removes a stopped container and always yields.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 120
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/prune/defaults.yaml
+setup:
+- op: podman.image
+  kwargs:
+    image: mirror.gcr.io/library/busybox:1.36
+  sudo: true
+  timeout: 120
+- op: podman.container
+  kwargs:
+    container: rmtpod-prune-stopped
+    image: mirror.gcr.io/library/busybox:1.36
+    command: sleep 300
+    start: false
+  sudo: true
+kwargs: {}
+expect:
+  changed: true
+  reason: prune unused Podman resources
+  shell:
+  - cmd: podman container exists rmtpod-prune-stopped
+    exit_status: 1
+teardown:
+- shell: podman container rm -f rmtpod-prune-stopped >/dev/null 2>&1 || true
+  sudo: true
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  sudo: true
+idempotence: false
+notes: podman.prune is stateless and always yields a prune command.

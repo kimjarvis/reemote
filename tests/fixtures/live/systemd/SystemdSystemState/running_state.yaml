@@ -1,0 +1,7 @@
+description: SystemdSystemState reports the host manager running.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+expect:
+  fact: running

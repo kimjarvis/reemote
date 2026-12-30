@@ -1,0 +1,9 @@
+description: selinux.SEPorts maps the tcp protocol and includes port 22 as ssh_port_t.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEPorts/only_single_port.yaml
+expect:
+  contains:
+    tcp:
+      22: ssh_port_t

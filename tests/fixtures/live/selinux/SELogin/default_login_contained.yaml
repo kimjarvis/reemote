@@ -1,0 +1,10 @@
+description: selinux.SELogin includes the __default__ fallback mapping.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SELogin/parses_rows.yaml
+expect:
+  contains:
+    __default__:
+      seuser: unconfined_u
+      mls_range: s0-s0:c0.c1023

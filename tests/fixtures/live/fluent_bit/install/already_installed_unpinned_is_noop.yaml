@@ -1,0 +1,17 @@
+# Live fluent_bit scenario: fluent_bit.install (already_installed_unpinned_is_noop)
+# Safety tier: system-wide.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 180
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/install/debian_already_installed_unpinned_noop.yaml
+kwargs:
+  present: true
+expect_no_commands: true
+expect:
+  changed: false
+  shell:
+  - cmd: dpkg -l fluent-bit 2>/dev/null | grep -q ^ii
+    sudo: true

@@ -1,0 +1,40 @@
+description: snap.options passes an empty value through snap set -s, which stores an empty string and converges.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/unsets_existing_value.yaml
+sudo: true
+timeout: 120
+setup:
+- op: snap.options
+  sudo: true
+  timeout: 120
+  kwargs:
+    packages:
+    - system
+    options:
+    - refresh.retain=3
+kwargs:
+  packages:
+  - system
+  options:
+  - refresh.retain=
+expect:
+  changed: true
+  reason: 1 option(s) to set for system
+  facts:
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      refresh.retain: ''
+  shell:
+  - cmd: snap get -d system
+    stdout_contains: retain
+    exit_status: 0
+idempotence: true
+teardown:
+- shell: snap unset system refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes refresh.retain for the offline seed's proxy.http. snap set -s stores an empty string (idempotent on pass
+  2); teardown unsets the key for real.

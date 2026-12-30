@@ -1,0 +1,16 @@
+tier: system-wide
+sudo: true
+arg:
+- absent-${CASE_SLUG}
+- /var/lib/lxc
+- true
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test ! -e /var/lib/lxc/absent-${CASE_SLUG}
+    exit_status: 0
+families:
+- Ubuntu
+description: missing config returns none
+seeded_from: tests/fixtures/modules/lxc/LxcConfigFile/missing_config_returns_none.yaml

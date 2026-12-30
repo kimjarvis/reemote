@@ -1,0 +1,17 @@
+description: lockdown(enabled=False) is a safe no-op when lockdown is off (never enables lockdown live).
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/lockdown/disable_when_already_off_noop.yaml
+expect_no_commands: true
+kwargs:
+  enabled: false
+expect:
+  changed: false
+  reason: lockdown already disabled
+  shell:
+  - cmd: firewall-cmd --query-lockdown
+    exit_status: 0
+    sudo: true

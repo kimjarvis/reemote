@@ -1,0 +1,38 @@
+env:
+  GNUPGHOME: /tmp/reemote-fixture-live/refresh-0x-list-keyid/gnupg
+requires_egress: true
+timeout: 120
+idempotence: false
+notes: refresh_keys is stateless and always refreshes from the keyserver; requires
+  egress.
+kwargs:
+  keyids:
+  - '0x0EBFCD88'
+setup:
+- shell: rm -rf /tmp/reemote-fixture-live/refresh-0x-list-keyid && mkdir -p -m 700
+    /tmp/reemote-fixture-live/refresh-0x-list-keyid/gnupg
+  check: true
+expect:
+  changed: true
+  reason: refresh GPG keys ['0x0EBFCD88']
+  shell:
+  - cmd: test -d /tmp/reemote-fixture-live/refresh-0x-list-keyid/gnupg
+teardown:
+- shell: GNUPGHOME=/tmp/reemote-fixture-live/refresh-0x-list-keyid/gnupg gpgconf --kill
+    gpg-agent >/dev/null 2>&1 || true
+  check: false
+- shell: GNUPGHOME=/tmp/reemote-fixture-live/refresh-0x-list-keyid/gnupg gpgconf --kill
+    dirmngr >/dev/null 2>&1 || true
+  check: false
+- shell: rm -rf /tmp/reemote-fixture-live/refresh-0x-list-keyid/gnupg /tmp/reemote-fixture-live/refresh-0x-list-keyid
+  check: true
+- shell: rmdir /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+description: Live isolated gpg.refresh_keys scenario using a 0x-prefixed short key
+  id list.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/gpg/refresh_keys/refresh_list_keyids.yaml

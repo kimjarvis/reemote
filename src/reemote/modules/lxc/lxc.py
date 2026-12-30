@@ -89,6 +89,46 @@ def _config_spool_path(dest: str) -> str:
     return f"/tmp/reemote-lxc-config-{digest}/config"
 
 
+# Merge spool (first file: requested ``key = value`` lines) into dest (second
+# file) with the same key-reconciliation rules as ``_transform_config``: replace
+# the first managed key in place, drop later duplicates, preserve every other
+# line, and append missing keys at the end. Runs on the host *after* ``lxc-create``
+# has written its template config, because operation generators materialize
+# every command before ``send_command`` executes the first one.
+_CONFIG_MERGE_AWK = r"""FILENAME == ARGV[1] {
+    line = $0
+    sub(/^[[:space:]]*/, "", line)
+    eq = index(line, "=")
+    if (eq) {
+        key = substr(line, 1, eq - 1)
+        sub(/[[:space:]]*$/, "", key)
+        if (!(key in wanted)) { order[++count] = key }
+        wanted[key] = $0
+    }
+    next
+}
+{
+    line = $0
+    sub(/^[[:space:]]*/, "", line)
+    eq = index(line, "=")
+    if (eq) {
+        key = substr(line, 1, eq - 1)
+        sub(/[[:space:]]*$/, "", key)
+        if (key in wanted) {
+            if (!(key in seen)) { print wanted[key]; seen[key] = 1 }
+            next
+        }
+    }
+    print
+}
+END {
+    for (i = 1; i <= count; i++) {
+        key = order[i]
+        if (!(key in seen)) { print wanted[key]; seen[key] = 1 }
+    }
+}"""
+
+
 async def _fact_shell(
     cls: type,
     host: Host,
@@ -161,8 +201,6 @@ class LxcContainers:
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_lxc_containers.py``.
     """
 
     # The proposal's ``--line-break`` is not a supported liblxc option; ``-1``
@@ -220,8 +258,6 @@ class LxcContainerInfo:
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_lxc_container_info.py``.
     """
 
     @classmethod
@@ -277,8 +313,6 @@ class LxcTemplates:
     HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_lxc_templates.py``.
     """
 
     COMMAND = "ls -1 /usr/share/lxc/templates 2>/dev/null || true"
@@ -323,8 +357,6 @@ class LxcConfigPath:
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_lxc_config_path.py``.
     """
 
     COMMAND = "lxc-config lxc.lxcpath"
@@ -390,8 +422,6 @@ class LxcConfig:
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_lxc_config.py``.
     """
 
     # ``lxc-info -c`` accepts only literal key names (liblxc get_config_item has
@@ -458,8 +488,6 @@ class LxcConfigFile:
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_lxc_config_file.py``.
     """
 
     @classmethod
@@ -517,8 +545,6 @@ class LxcSnapshots:
     CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_lxc_snapshots.py``.
     """
 
     @classmethod
@@ -617,16 +643,30 @@ class LxcConfigUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class LxcConfigInstallCommand(Command):
-    """Install the spooled config file and remove its private directory."""
+    """Install the spooled config file and remove its private directory.
+
+    With ``merge=True``, merge the spool's ``key = value`` lines into ``dest``
+    on the host instead of replacing the file, so lines written by the LXC
+    creation template are preserved.
+    """
 
     spool: str
     dest: str
+    merge: bool = False
 
     def shell(self) -> str:
         spool = shlex.quote(self.spool)
         dest = shlex.quote(self.dest)
         parent = shlex.quote(str(PurePosixPath(self.dest).parent))
         spool_dir = shlex.quote(str(PurePosixPath(self.spool).parent))
+        if self.merge:
+            tmp = shlex.quote(f"{self.dest}.reemote-tmp")
+            awk = shlex.quote(_CONFIG_MERGE_AWK)
+            inner = (
+                f"test -f {dest} && awk {awk} {spool} {dest} > {tmp} "
+                f"&& mv -f {tmp} {dest} && chmod 0644 {dest} && rm -rf {spool_dir}"
+            )
+            return f"sh -c {shlex.quote(inner)}"
         inner = f"mkdir -p {parent} && cp {spool} {dest} && chmod 0644 {dest} && rm -rf {spool_dir}"
         return f"sh -c {shlex.quote(inner)}"
 
@@ -649,7 +689,10 @@ async def container(
         present (bool, optional): Ensure the container exists. Defaults to True.
         template (str, optional): Creation template. Defaults to ``download``.
         template_args (tuple[str, ...], optional): Template arguments. Defaults to ().
-        config (tuple[str, ...], optional): ``lxc.key=value`` entries. Defaults to ().
+        config (tuple[str, ...], optional): ``lxc.key=value`` entries. On a
+            newly created container they are merged into the template's config
+            file, preserving template settings such as ``lxc.rootfs.path``.
+            Defaults to ().
         running (bool, optional): Ensure the container is running when present.
             Defaults to True.
         **kwargs: Additional keyword arguments.
@@ -663,8 +706,6 @@ async def container(
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_container.py``.
     """
 
     # Reemote-original adaptation of the proposal. ``name`` becomes
@@ -708,23 +749,31 @@ async def container(
             if not _tools_missing_at_plan_time(ctx, exc):
                 raise
             base = "/var/lib/lxc"
+        dest = str(PurePosixPath(base) / container_name / "config")
+        spool = _config_spool_path(dest)
         if not exists:
-            current = None
+            # All commands of an operation are materialized before the first
+            # one runs, so ``lxc-create`` has not executed yet at this point and
+            # there is no post-create file to read from the controller. Upload
+            # only the requested entries and merge them into the config file
+            # on the host after ``lxc-create`` runs, preserving the template's
+            # ``lxc.rootfs.path``/``lxc.include`` lines.
+            reasons.append(f"configuration will be written for {container_name}")
+            yield LxcConfigUploadCommand(_transform_config(None, pairs, True), spool)
+            yield LxcConfigInstallCommand(spool, dest, merge=True)
         else:
             current = await ctx.facts.get(
                 LxcConfigFile, container_name, base,
                 sudo=ctx.sudo, su=ctx.su, doas=ctx.doas,
             )
-        transformed = _transform_config(current, pairs, True)
-        if transformed != current:
-            ctx.changed = True
-            reasons.append(f"configuration will be written for {container_name}")
-            dest = str(PurePosixPath(base) / container_name / "config")
-            spool = _config_spool_path(dest)
-            yield LxcConfigUploadCommand(transformed, spool)
-            yield LxcConfigInstallCommand(spool, dest)
-        else:
-            reasons.append(f"{container_name} configuration already matches")
+            transformed = _transform_config(current, pairs, True)
+            if transformed != current:
+                ctx.changed = True
+                reasons.append(f"configuration will be written for {container_name}")
+                yield LxcConfigUploadCommand(transformed, spool)
+                yield LxcConfigInstallCommand(spool, dest)
+            else:
+                reasons.append(f"{container_name} configuration already matches")
 
     if present:
         state = "STOPPED" if not exists else containers[container_name]["state"]
@@ -767,8 +816,6 @@ async def state(
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_state.py``.
     """
 
     # The proposal's imperative ``lxc.restart`` is expressed as stop then start;
@@ -820,8 +867,6 @@ async def config(
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_config.py``.
     """
 
     # Reemote-original adaptation. Raw content is preserved through a pure
@@ -886,8 +931,6 @@ async def attach(
     ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_attach.py``.
     """
 
     # The proposal's ``as_user`` is explicitly a container UID, not reemote's
@@ -928,8 +971,6 @@ async def snapshot(
     CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/lxc/lxc_snapshot.py``.
     """
 
     # lxc-snapshot has no explicit-name create option. With snapshot_name set,

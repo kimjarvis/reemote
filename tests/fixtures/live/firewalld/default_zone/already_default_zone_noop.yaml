@@ -1,0 +1,22 @@
+description: default_zone() with the current default zone is a no-op with reason.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/default_zone/already_default_zone_noop.yaml
+expect_no_commands: true
+kwargs:
+  zone: public
+expect:
+  changed: false
+  reason: default zone is already public
+  shell:
+  - cmd: firewall-cmd --get-default-zone
+    exit_status: 0
+    sudo: true
+    stdout_contains: public
+teardown:
+- shell: firewall-cmd --set-default-zone=public
+  sudo: true
+  check: false

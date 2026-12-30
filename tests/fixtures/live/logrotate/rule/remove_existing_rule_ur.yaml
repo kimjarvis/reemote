@@ -1,0 +1,29 @@
+description: rule present=False removes an existing drop-in and converges on pass 2.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/logrotate/rule/boolean_rotate_rejected.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-lr-ur-rm
+  check: true
+- shell: sh -c 'printf %s L3RtcC9yZWVtb3RlLWxyL2FwcC5sb2cgewogICAgZGFpbHkKfQo= | base64 -d > /tmp/reemote-lr-ur-rm/rule.conf'
+  check: true
+  timeout: 30
+kwargs:
+  paths:
+  - /tmp/reemote-lr-ur-rm/app.log
+  config_file: /tmp/reemote-lr-ur-rm/rule.conf
+  present: false
+expect:
+  changed: true
+  reason: remove /tmp/reemote-lr-ur-rm/rule.conf
+  shell:
+  - cmd: test ! -e /tmp/reemote-lr-ur-rm/rule.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-lr-ur-rm
+  sudo: true
+  check: true

@@ -1,0 +1,20 @@
+description: PodmanContainerInspect under sudo returns None for an absent container
+  reference.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanContainerInspect/empty_array.yaml
+arg:
+- rmtpod-inspect-absent
+- true
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: podman container exists rmtpod-inspect-absent
+    exit_status: 1
+notes: The escalated flag is passed positionally to PodmanContainerInspect.process
+  so the harvested candidate records the wrapped primary shell command.

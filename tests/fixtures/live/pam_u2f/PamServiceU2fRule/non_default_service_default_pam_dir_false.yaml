@@ -1,0 +1,14 @@
+description: Non-default service arg with default /etc/pam.d pam_dir returns False when service file is
+  absent.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamServiceU2fRule/missing_service_file_false.yaml
+requires_egress: false
+timeout: 60
+arg:
+- reemote-absent-example-svc
+expect:
+  fact: false
+  allow_false: true

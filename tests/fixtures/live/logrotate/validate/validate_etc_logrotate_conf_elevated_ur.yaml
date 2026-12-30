@@ -1,0 +1,16 @@
+description: validate runs logrotate -d on /etc/logrotate.conf under sudo.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/logrotate/validate/custom_path_with_space_quoted.yaml
+requires_egress: false
+timeout: 60
+idempotence: false
+notes: validate is stateless and always reports changed=True.
+kwargs:
+  config_file: /etc/logrotate.conf
+expect:
+  changed: true
+  reason: validate /etc/logrotate.conf

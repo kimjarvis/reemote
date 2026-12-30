@@ -1,0 +1,38 @@
+description: Revoke every privilege on a database target with an empty desired set
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/mysql/privileges/delete_all.yaml
+setup:
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_privall" || true
+  sudo: true
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_privall_u'@'localhost'" || true
+  sudo: true
+- shell: mysql -Be "CREATE DATABASE reemote_op_privall"
+  sudo: true
+- shell: mysql -Be "CREATE USER 'reemote_op_privall_u'@'localhost'"
+  sudo: true
+- shell: mysql -Be "GRANT SELECT, INSERT, UPDATE, DELETE ON reemote_op_privall.* TO 'reemote_op_privall_u'@'localhost'"
+  sudo: true
+teardown:
+- shell: mysql -Be "DROP USER IF EXISTS 'reemote_op_privall_u'@'localhost'" || true
+  sudo: true
+- shell: mysql -Be "DROP DATABASE IF EXISTS reemote_op_privall" || true
+  sudo: true
+args:
+- reemote_op_privall_u
+- []
+kwargs:
+  database: reemote_op_privall
+expect:
+  changed: true
+  reason: 'privileges will be revoked: DELETE, INSERT, SELECT, UPDATE'
+  facts:
+  - fact: mysql.MysqlUserGrants
+    arg:
+    - reemote_op_privall_u
+    equals:
+      '*.*':
+      - USAGE
+notes: 'Revoke-all form: an empty desired privilege set turns every existing grant on the database target into a REVOKE. Authored for the pre-approved Ubuntu verification host dev-ubuntu26 (MySQL 8.4, root socket auth via sudo). Uses reemote_-prefixed object names and full setup/teardown so the host is restored after every scenario.'

@@ -1,0 +1,22 @@
+description: zfs.ZfsSnapshots projects snapshot-typed datasets.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/Snapshots/snapshots.yaml
+setup:
+- shell: zfs destroy -r tank@rmt_live_snap_projection 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs snapshot tank@rmt_live_snap_projection
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank@rmt_live_snap_projection 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  contains:
+    tank@rmt_live_snap_projection:
+      type: snapshot
+notes: Setup creates and teardown removes a rmt_-prefixed snapshot on tank.

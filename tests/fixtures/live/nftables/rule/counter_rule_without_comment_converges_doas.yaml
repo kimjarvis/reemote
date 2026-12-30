@@ -1,0 +1,34 @@
+description: counter rule without comment converges (doas)
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/nftables/rule/absent_rule_appends_transactionally.yaml
+doas: true
+kwargs:
+  chain: c1
+  table: rmt_nft_r_cnt
+  rule: tcp dport 65040 counter accept
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_r_cnt 2>/dev/null || true
+
+    nft add table inet rmt_nft_r_cnt
+
+    nft add chain inet rmt_nft_r_cnt c1
+
+    '''
+  check: true
+  doas: true
+teardown:
+- shell: nft delete table inet rmt_nft_r_cnt
+  check: false
+  doas: true
+expect:
+  changed: true
+  reason: rule absent or changed, will reconcile
+  shell:
+  - cmd: nft list chain inet rmt_nft_r_cnt c1
+    exit_status: 0
+    stdout_contains: counter
+    doas: true

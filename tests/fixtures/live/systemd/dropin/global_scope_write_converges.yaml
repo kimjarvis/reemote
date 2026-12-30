@@ -1,0 +1,27 @@
+description: systemd.dropin with global_scope=True writes only the all-users drop-in file without a reload.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: rm -rf -- /etc/systemd/user/reemote-live-gdrop.service.d
+  sudo: true
+  check: false
+kwargs:
+  unit: reemote-live-gdrop.service
+  filename: override
+  content: '[Service]
+
+    Environment=REEMOTE_GLOBAL=1
+
+    '
+  global_scope: true
+expect:
+  changed: true
+  shell:
+  - cmd: grep -Fq 'REEMOTE_GLOBAL=1' /etc/systemd/user/reemote-live-gdrop.service.d/override.conf
+teardown:
+- shell: rm -rf -- /etc/systemd/user/reemote-live-gdrop.service.d
+  sudo: true
+  check: false

@@ -15,6 +15,7 @@ public export surface.
 """
 
 from collections.abc import Generator
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,7 +32,7 @@ from reemote.drivers import (
     run_prepare,
     send_command,
 )
-from reemote.hosts import Host
+from reemote.hosts import CommandError, CommandNotFoundError, Host
 from reemote.modules import zfs
 from reemote.modules.zfs.zfs import (
     ZfsDatasetCommand,
@@ -45,16 +46,33 @@ from tests.simulated_host import SimulatedHost
 
 
 class CannedShellHost(Host):
-    """Return fixed stdout and record the shell instead of connecting."""
+    """Answer shell calls from canned output and record each shell offline."""
 
-    def __init__(self, stdout: str):
-        super().__init__(name="canned")
+    def __init__(
+        self,
+        stdout: str,
+        *,
+        results: dict[str, tuple[int, str, str]] | None = None,
+        privilege: dict | None = None,
+    ):
+        super().__init__(
+            name="canned",
+            privilege=dict(privilege)
+            if privilege is not None
+            else {"method": "sudo"},
+        )
         self._stdout = stdout
+        self._results = dict(results or {})
         self.shells: list[str] = []
 
-    async def run_shell(self, shell: str) -> str:
+    async def _run_shell(self, shell: str):
         self.shells.append(shell)
-        return self._stdout
+        exit_status, stdout, stderr = self._results.get(
+            shell, (0, self._stdout, "")
+        )
+        return SimpleNamespace(
+            exit_status=exit_status, stdout=stdout, stderr=stderr
+        )
 
 
 POOLS_FACT = {"tank": {"compression": "lz4", "ashift": "12"}}
@@ -206,6 +224,71 @@ async def test_real_transport_operation_reads_the_dataset_fixture():
     ]
     assert ctx.changed
     assert host.shells == ["zfs get -H all"]
+
+
+async def test_denied_property_reads_retry_elevated():
+    denial = (1, "", "Permission denied the ZFS utilities must be run as root.")
+    pools_host = CannedShellHost(
+        "",
+        results={
+            "zpool get -H all": denial,
+            "sudo zpool get -H all": (
+                0,
+                "tank\tcompression\tlz4\t-\n",
+                "",
+            ),
+        },
+    )
+    assert await ZfsPools.process(pools_host) == {
+        "tank": {"compression": "lz4"}
+    }
+    assert pools_host.shells == ["zpool get -H all", "sudo zpool get -H all"]
+
+    datasets_host = CannedShellHost(
+        "",
+        results={
+            "zfs get -H all": denial,
+            "sudo zfs get -H all": (0, "tank\ttype\tfilesystem\t-\n", ""),
+        },
+    )
+    assert await ZfsDatasets.process(datasets_host) == {
+        "tank": {"type": "filesystem"}
+    }
+    assert datasets_host.shells == ["zfs get -H all", "sudo zfs get -H all"]
+
+
+async def test_missing_zfs_binary_raises_command_not_found():
+    host = CannedShellHost(
+        "", results={"zpool get -H all": (127, "", "zpool: not found")}
+    )
+    with pytest.raises(CommandNotFoundError):
+        await ZfsPools.process(host)
+
+
+async def test_other_property_read_failure_raises_command_error():
+    host = CannedShellHost(
+        "",
+        results={"zfs get -H all": (1, "", "The ZFS modules are not loaded.")},
+    )
+    with pytest.raises(CommandError):
+        await ZfsDatasets.process(host)
+
+
+async def test_unobservable_denial_without_escalation_answers_login_output():
+    host = CannedShellHost(
+        "",
+        results={
+            "zpool get -H all": (
+                1,
+                "",
+                "Permission denied the ZFS utilities must be run as root.",
+            ),
+            "sudo -n true": (127, "", "sudo: not found"),
+            "doas -n true": (127, "", "doas: not found"),
+        },
+        privilege={},
+    )
+    assert await ZfsPools.process(host) == {}
 
 
 @pytest.mark.parametrize(

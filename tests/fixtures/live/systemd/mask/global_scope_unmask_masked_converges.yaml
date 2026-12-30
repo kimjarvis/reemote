@@ -1,0 +1,30 @@
+description: systemd.mask with global_scope=True and masked=False unmasks an all-users masked unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl --global unmask reemote-live-gunmask.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/user/reemote-live-gunmask.service
+  sudo: true
+  check: false
+- shell: systemctl --global mask reemote-live-gunmask.service
+  sudo: true
+kwargs:
+  unit: reemote-live-gunmask.service
+  masked: false
+  global_scope: true
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e /etc/systemd/user/reemote-live-gunmask.service
+teardown:
+- shell: systemctl --global unmask reemote-live-gunmask.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/user/reemote-live-gunmask.service
+  sudo: true
+  check: false

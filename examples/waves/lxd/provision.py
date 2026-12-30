@@ -3,12 +3,9 @@
 
 """Provision or deprovision the LXD snap through the ``lxd.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/lxd/provision_lxd.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.lxd.provision` through
-:func:`reemote.run_waves`::
+This wave-based CLI accepts the ``--inventory`` and ``--present`` parameters,
+resolves the wave's ``present`` role variable and delegates the per-host work
+to :func:`reemote.provision.lxd.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/lxd/provision.py --inventory inventory.json --present True
 

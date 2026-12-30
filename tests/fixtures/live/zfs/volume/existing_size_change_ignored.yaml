@@ -1,0 +1,31 @@
+description: zfs.volume ignores size changes for an existing volume.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/volume/existing_size_change_ignored.yaml
+args:
+- tank/rmt_vol_existing
+- 16M
+kwargs:
+  present: true
+setup:
+- shell: zfs destroy -r tank/rmt_vol_existing 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create -V 8M -o compression=lz4 tank/rmt_vol_existing
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_vol_existing 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+  reason: tank/rmt_vol_existing is already present
+  shell:
+  - cmd: zfs get -H -o value volsize tank/rmt_vol_existing
+    sudo: true
+    stdout_contains: 8M
+expect_no_commands: true
+notes: Setup creates an 8M volume; requesting 16M on the existing volume is ignored.

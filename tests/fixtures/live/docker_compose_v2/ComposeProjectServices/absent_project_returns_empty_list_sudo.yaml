@@ -1,0 +1,22 @@
+description: ComposeProjectServices returns [] for a project with no containers
+setup:
+- shell: mkdir -p ${RUN_DIR}/svc_none
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/svc_none/compose.yaml
+  check: true
+  timeout: 30
+arg:
+  project_directory: ${RUN_DIR}/svc_none
+  project_name: rmt-dcv2-svc-none
+  sudo: true
+expect:
+  fact: []
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 120
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeProjectServices/

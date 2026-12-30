@@ -191,8 +191,6 @@ class LogrotateVersion:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/logrotate/logrotate_version.py``.
     """
 
     # A reemote original: pyinfra has no dedicated logrotate fact. The guard
@@ -236,8 +234,6 @@ class LogrotateConfig:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/logrotate/logrotate_config.py``.
     """
 
     # A reemote original. One round trip reads the main file and every regular
@@ -300,8 +296,6 @@ class LogrotateStatus:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/logrotate/logrotate_status.py``.
     """
 
     # A reemote original. The version header and malformed rows are skipped;
@@ -612,8 +606,6 @@ async def rule(
     CommandNotFoundError, HostConnectionError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/logrotate/logrotate_rule.py``.
     """
 
     # A reemote original: pyinfra has no logrotate operation to mirror. The
@@ -713,8 +705,6 @@ async def validate(
     ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/logrotate/logrotate_validate.py``.
     """
 
     # A reemote original and intentionally stateless: every request runs the
@@ -751,9 +741,6 @@ async def rotate(
     ```python
     ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/logrotate/logrotate_rotate.py``.
     """
 
     # A reemote original and intentionally non-idempotent. ``-f`` bypasses the
@@ -795,8 +782,6 @@ async def service(
     HostConnectionError, TypeError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/logrotate/logrotate_service.py``.
     """
 
     # A reemote original. This operation intentionally targets systemd only;

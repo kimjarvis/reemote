@@ -1,0 +1,21 @@
+description: systemd.tmpfiles with present=False is a no-op when the config is already absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: rm -f -- /etc/tmpfiles.d/reemote-live-tmpf-rm-absent.conf
+  sudo: true
+  check: false
+kwargs:
+  filename: reemote-live-tmpf-rm-absent
+  content: ''
+  present: false
+expect:
+  changed: false
+expect_no_commands: true
+teardown:
+- shell: rm -f -- /etc/tmpfiles.d/reemote-live-tmpf-rm-absent.conf
+  sudo: true
+  check: false

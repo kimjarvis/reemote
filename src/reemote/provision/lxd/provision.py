@@ -3,8 +3,7 @@
 
 """Provision or deprovision the LXD snap on supported Linux families.
 
-This is the wave form of ``examples/modules/lxd/provision_lxd.py``. The wave
-reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`LxdProvisionVars` role variables, then yields the family's package and
 snap requests followed by the daemon initialization and group-membership shell
 actions. ``run_waves`` applies each request before pulling the next, so the

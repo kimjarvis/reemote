@@ -1,0 +1,21 @@
+description: selinux.login is a no-op when removing an absent login mapping.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/login/remove_noop.yaml
+setup: &id001
+- shell: semanage login -d nobody
+  sudo: true
+  check: false
+kwargs:
+  user: nobody
+  present: false
+expect:
+  changed: false
+  reason: no existing login mapping for 'nobody'
+  shell:
+  - cmd: sh -c "! semanage login -ln | grep -q '^nobody '"
+    sudo: true
+expect_no_commands: true
+teardown: *id001

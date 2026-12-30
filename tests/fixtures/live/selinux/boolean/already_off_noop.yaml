@@ -1,0 +1,21 @@
+description: selinux.boolean is a no-op when abrt_anon_write already has the requested value.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/boolean/no_change.yaml
+setup: &id001
+- shell: setsebool -P abrt_anon_write off
+  sudo: true
+kwargs:
+  bool_name: abrt_anon_write
+  value: 'off'
+expect:
+  changed: false
+  reason: boolean 'abrt_anon_write' already had the value 'off'
+  facts:
+  - fact: selinux.SEBoolean
+    arg: abrt_anon_write
+    equals: 'off'
+expect_no_commands: true
+teardown: *id001

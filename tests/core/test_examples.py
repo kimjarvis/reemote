@@ -118,120 +118,6 @@ SNAPSHOT_ARGS = {
         "examples/core/actions/deploy_action_deploy.py",
         "build_configure_nginx",
     ): lambda name: {name: Result(exit_status=0, stdout="nginx/1.24.0", stderr="")},
-    (
-        "examples/modules/server/server_kill.py",
-        "build_kill",
-    ): lambda name: {name: {4321: {"command": "nginx"}}},
-    # The server etc_hosts cleanup closes over the pre-run EtcHosts mapping; an
-    # empty mapping (the DB entry absent) makes it build the removal request.
-    (
-        "examples/modules/server/server_etc_hosts.py",
-        "build_cleanup",
-    ): lambda name: {name: {}},
-    # The server fstab cleanup closes over the pre-run Fstab mapping; an empty
-    # mapping (the swap entry absent) makes it build the removal request.
-    (
-        "examples/modules/server/server_fstab.py",
-        "build_cleanup",
-    ): lambda name: {name: {}},
-    # The server group cleanup closes over the pre-run Groups + GroupDetails
-    # snapshot; no pre-existing groups makes it remove every managed group.
-    (
-        "examples/modules/server/server_group.py",
-        "build_cleanup",
-    ): lambda name: {name: (frozenset(), {})},
-    # The server hostname cleanup closes over the pre-run Hostname snapshot; a
-    # non-empty original name makes it build the restore request.
-    (
-        "examples/modules/server/server_op_hostname.py",
-        "build_cleanup",
-    ): lambda name: {name: "web1"},
-    # The server locale cleanup closes over the pre-run Locales listing; an
-    # empty listing makes it disable the managed locale on every host.
-    (
-        "examples/modules/server/server_op_locale.py",
-        "build_cleanup",
-    ): lambda name: {name: []},
-    # The server timezone cleanup closes over the pre-run Timezone snapshot; a
-    # zone different from the target makes it restore the original zone.
-    (
-        "examples/modules/server/server_op_timezone.py",
-        "build_cleanup",
-    ): lambda name: {name: "UTC"},
-    # The server user cleanup closes over the pre-run Users + Groups snapshot;
-    # no pre-existing accounts or groups makes it remove every created account
-    # and group.
-    (
-        "examples/modules/server/server_op_user.py",
-        "build_cleanup",
-    ): lambda name: {name: ({}, frozenset())},
-    # The server security_limit cleanup closes over the pre-run limits.conf
-    # content; absent (None) makes it build the removal request.
-    (
-        "examples/modules/server/server_security_limit.py",
-        "build_cleanup",
-    ): lambda name: {name: None},
-    # The server ssh_keypair cleanup closes over home, .ssh presence and absent
-    # key pairs; one absent pair in a new .ssh directory makes it remove both
-    # halves and the directory.
-    (
-        "examples/modules/server/server_ssh_keypair.py",
-        "build_cleanup",
-    ): lambda name: {
-        name: ("/home/user", False, ("/home/user/.ssh/id_ed25519.pub",))
-    },
-    # The server authorized_keys cleanup closes over ssh dir, key path, prior
-    # content and directory presence; absent content in a new directory makes
-    # it remove the file and the directory.
-    (
-        "examples/modules/server/server_user_authorized_keys.py",
-        "build_cleanup",
-    ): lambda name: {
-        name: ("/home/user/.ssh", "/home/user/.ssh/authorized_keys", None, False)
-    },
-    # The server modprobe cleanup closes over the pre-run KernelModules snapshot;
-    # no preloaded modules makes it unload every managed module.
-    (
-        "examples/modules/server/server_modprobe.py",
-        "build_cleanup",
-    ): lambda name: {name: ()},
-    # The server mount cleanup closes over the pre-run Mounts snapshot; no
-    # /data mount unmounts it and a prior /scratch mount restores it.
-    (
-        "examples/modules/server/server_mount.py",
-        "build_cleanup",
-    ): lambda name: {
-        name: {
-            "/scratch": {
-                "device": "/dev/loop0",
-                "type": "ext4",
-                "options": ("rw",),
-            }
-        }
-    },
-    # The server sysctl cleanup closes over the pre-run live value and
-    # /etc/sysctl.conf content; a differing live value and existing content make
-    # it restore both and remove the spool.
-    (
-        "examples/modules/server/server_op_sysctl.py",
-        "build_cleanup",
-    ): lambda name: {name: (90000, "# /etc/sysctl.conf\n")},
-    # The lxd alias example freezes one cached-image fingerprint per host
-    # between its runs; a 64-char hex str is the shape main() selects.
-    (
-        "examples/modules/lxd/lxd_image_alias.py",
-        "build_alias_image",
-    ): lambda name: {name: "0" * 64},
-    # The SELinux kernel example snapshots one consistent Boolean per host; True
-    # makes both its flip-and-no-op demo and its restore pass build requests.
-    (
-        "examples/modules/selinux/selinux_op_kernel_enabled.py",
-        "build_deploy",
-    ): lambda name: {name: True},
-    (
-        "examples/modules/selinux/selinux_op_kernel_enabled.py",
-        "build_restore_deploy",
-    ): lambda name: {name: True},
     # The journald config cleanup closes over the pre-deploy drop-in states,
     # parent directory and service-state snapshot; one existing
     # content/mode/owner tuple per managed drop-in, a pre-existing directory and
@@ -249,15 +135,6 @@ SNAPSHOT_ARGS = {
             True,
             True,
         )
-    },
-    # The preset cleanup closes over the pre-deploy global enablement snapshot
-    # (host -> (unit, prior_enabled) pairs); one recorded unit makes it build
-    # both the httpd restore and the global restore request.
-    (
-        "examples/modules/systemd/systemd_preset.py",
-        "build_cleanup",
-    ): lambda name: {
-        name: (("systemd-tmpfiles-setup.service", True),)
     },
     # The journald persistent cleanup closes over the pre-deploy drop-in,
     # parent directory, /var/log/journal and service-state snapshot; a
@@ -342,13 +219,6 @@ SNAPSHOT_ARGS = {
         },
         {name: None},
     ),
-    # The pnpm example carries the per-host PATH it reads control-side into each
-    # request's ``env`` meta-parameter, so the drain only needs some PATH; the
-    # requests are identical apart from that text.
-    (
-        "examples/modules/pnpm/pnpm_packages_op.py",
-        "make_deploy",
-    ): lambda name: {name: "/usr/local/bin"},
     # The quadlet generator-gated deploys and service cleanup act only on hosts
     # whose podman ships a Quadlet generator, the mapping
     # ``gather_generator_paths`` reads back without provisioning; one located
@@ -365,66 +235,6 @@ SNAPSHOT_ARGS = {
         "examples/modules/quadlet/quadlet_validate.py",
         "make_deploy",
     ): lambda name: {name: "/usr/libexec/podman/quadlet"},
-    # The uv_venv cleanup deploy closes over the hosts that carried no uv-managed
-    # 3.13 before the run; one host in the set exercises the cleanup request
-    # alongside the eight venv requests.
-    (
-        "examples/modules/uv/uv_venv.py",
-        "make_deploy",
-    ): lambda name: frozenset({name}),
-    # The uv_tools_op cleanup deploy closes over the hosts that carried no
-    # uv-managed 3.13 before the run; one host in the set exercises the cleanup
-    # request alongside the five tool requests.
-    (
-        "examples/modules/uv/uv_tools_op.py",
-        "make_deploy",
-    ): lambda name: frozenset({name}),
-    # The openrc service cleanup closes over crond's captured runtime and
-    # runlevel state; stopped and disabled in both runlevels makes it build
-    # all three restore requests.
-    (
-        "examples/modules/openrc/openrc_service.py",
-        "build_cleanup",
-    ): lambda name: {name: (False, False, False)},
-    # The openrc ensure cleanup closes over whether nginx was installed and its
-    # service state; absent (not installed) makes it build the stop/disable
-    # restore and the uninstall request.
-    (
-        "examples/modules/openrc/openrc_ensure.py",
-        "build_cleanup",
-    ): lambda name: {name: (False, False, False)},
-    # The openrc runlevel cleanup closes over crond's captured membership in the
-    # default and boot runlevels; both absent makes it build both restores.
-    (
-        "examples/modules/openrc/openrc_runlevel.py",
-        "build_cleanup",
-    ): lambda name: {name: (False, False)},
-    # Both openrc custom-runlevel factories close over the managed runlevel
-    # names that already existed; an empty pre-existing set makes the deploy
-    # build every create, repeat, remove and absent-removal request and the
-    # cleanup build both removals.
-    (
-        "examples/modules/openrc/openrc_custom_runlevel.py",
-        "make_deploy",
-    ): lambda name: {name: frozenset()},
-    (
-        "examples/modules/openrc/openrc_custom_runlevel.py",
-        "build_cleanup",
-    ): lambda name: {name: frozenset()},
-    # The openrc config cleanup closes over the pre-deploy content/mode/owner
-    # snapshot of every managed path; one existing rc.conf and two absent
-    # paths make it build both the files.install restore and files.file
-    # removals.
-    (
-        "examples/modules/openrc/openrc_config.py",
-        "build_cleanup",
-    ): lambda name: {
-        name: (
-            ("/etc/rc.conf old\n", "644", "root", "root"),
-            None,
-            None,
-        )
-    },
     # The firewall undo deletes the nat redirects the demo inserted, so it
     # resolves the same variables the demo's overrides build: one TCP and one
     # UDP forward make both protocol loops build their twin chain deletes.
@@ -567,13 +377,6 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # are covered by the static hashability scan above, and the package half of
     # the stream by the live sweep run of the script.
     ("examples/roles/rustup.py", "undo_rustup"),
-    # The classic LXC snapshot cleanup leads with ``Which``/``LxcContainers``/
-    # ``LxcSnapshots`` fact barriers because ``lxc-snapshot`` generates the
-    # snapshot name on the host, so a break-at-barrier drain stops before the
-    # deletion and restart requests. Its op literals are covered by the static
-    # hashability scan above, and the full stream by the live sweep run of the
-    # script.
-    ("examples/modules/lxc/lxc_snapshot.py", "cleanup"),
 }
 
 # The in-memory ``env`` demonstration, named here because the roster test below

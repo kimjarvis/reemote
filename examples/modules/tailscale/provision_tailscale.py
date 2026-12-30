@@ -24,7 +24,7 @@ Alpine -- and brings the daemon up:
 
 * Ubuntu and RedHat follow Tailscale's official Linux install procedure,
   ``curl -fsSL https://tailscale.com/install.sh | sh``, split across reemote's
-  two halves the same way ``provision_uv.py`` stages Astral's installer. First
+  two halves. First
   :func:`download_tailscale_installer` yields a ``files.download`` request that
   stages the official script on the target at ``/tmp/reemote-tailscale-install.sh``:
   the target fetches it itself with ``curl`` or ``wget``, idempotently on the

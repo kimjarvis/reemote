@@ -1,0 +1,25 @@
+# Live pnpm scenario: pnpm.update (update_outdated_dependency)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.update upgrades an outdated project dependency and converges to no outdated rows.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/update/update_outdated.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/upd-outdated/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true,"dependencies":{"is-number":"6.0.0"}}''
+    > ''${RUN_DIR}/upd-outdated/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/upd-outdated/store'' ''cacheDir: ${RUN_DIR}/upd-outdated/cache'' > ''${RUN_DIR}/upd-outdated/proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  directory: ${RUN_DIR}/upd-outdated/proj
+expect:
+  changed: true
+  reason: update 1 outdated package(s)
+  facts:
+  - fact: pnpm.PnpmOutdated
+    arg:
+      directory: ${RUN_DIR}/upd-outdated/proj
+    equals: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/upd-outdated'
+  timeout: 60

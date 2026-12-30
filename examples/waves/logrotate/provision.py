@@ -3,22 +3,19 @@
 
 """Provision or deprovision logrotate through the ``logrotate.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/logrotate/provision_logrotate.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.logrotate.provision` through
+This standalone CLI takes ``--inventory`` and ``--present`` and resolves the
+wave's ``present`` role variable from ``--present``, delegating the per-host
+work to :func:`reemote.provision.logrotate.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/logrotate/provision.py --inventory inventory.json --present True
 
 Use ``--present False`` to deprovision. ``--present True`` installs the
 ``logrotate`` package on every supported host -- Ubuntu's deb, Enterprise
-Linux's RPM, Alpine's community apk -- so the module's rule/validate/rotate/
-service examples find the binary, the main ``/etc/logrotate.conf`` and, on
-systemd families, the ``logrotate.timer`` unit. ``--present False`` removes it
-again, purging the Ubuntu deb's config tree with it. The sibling logrotate
-examples undo their own host changes; this script only moves the supporting
+Linux's RPM, Alpine's community apk -- which supplies the binary, the main
+``/etc/logrotate.conf`` configuration and, on systemd families, the
+``logrotate.timer`` unit. ``--present False`` removes it again, purging the
+Ubuntu deb's config tree with it. This script only moves the supporting
 software in and out.
 """
 

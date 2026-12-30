@@ -1,0 +1,32 @@
+description: existing profile device type drift ignored noop.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_profile/existing_profile_device_type_drift_ignored_noop.yaml
+kwargs:
+  profile_name: rf-prof-tp
+  devices:
+  - - eth0
+    - - - type
+        - disk
+      - - network
+        - incusbr0
+setup:
+- shell: incus profile create rf-prof-tp
+  timeout: 180
+  sudo: true
+- shell: incus profile device add rf-prof-tp eth0 nic network=incusbr0
+  timeout: 180
+  sudo: true
+expect:
+  changed: false
+  reason: incus profile rf-prof-tp already exists as configured
+expect_no_commands: true
+teardown:
+- shell: incus profile delete rf-prof-tp
+  check: false
+  timeout: 120
+  sudo: true

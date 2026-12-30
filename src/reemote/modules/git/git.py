@@ -137,9 +137,6 @@ class GitBranch:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_branch.py``.
     """
 
     # ``git.GitBranch``: ``git describe --all`` prints the
@@ -227,9 +224,6 @@ class GitConfig:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_config.py``.
     """
 
     # ``git.GitConfig``: ``git config -l`` prints
@@ -327,9 +321,6 @@ class GitHeadDetached:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_head_detached.py``.
     """
 
     # A reemote-original fact (there is no counterpart). ``git symbolic-ref
@@ -416,9 +407,6 @@ class GitIsRepo:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_is_repo.py``.
     """
 
     # A reemote-original fact (there is no counterpart). ``git rev-parse
@@ -498,9 +486,6 @@ class GitLocalCommit:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_local_commit.py``.
     """
 
     # ``git.GitLocalCommit``: ``git rev-parse <ref>``
@@ -575,9 +560,6 @@ class GitRemoteBranchCommit:
     ```python
     HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_remote_branch_commit.py``.
     """
 
     # ``git.GitRemoteBranchCommit``: ``git ls-remote
@@ -663,9 +645,6 @@ class GitRemoteUrl:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_remote_url.py``.
     """
 
     # A reemote-original fact (there is no counterpart). ``git remote
@@ -748,9 +727,6 @@ class GitSshKeyConfigured:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_ssh_key_configured.py``.
     """
 
     # A reemote-original fact (there is no counterpart), and the one fact
@@ -861,9 +837,6 @@ class GitStatus:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_status.py``.
     """
 
     # A reemote-original fact (there is no counterpart). ``git status
@@ -984,9 +957,6 @@ class GitSubmodule:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_submodule.py``.
     """
 
     # A reemote-original fact (there is no counterpart). ``git submodule
@@ -1094,9 +1064,6 @@ class GitTag:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_tag.py``.
     """
 
     # ``git.GitTag``: ``git tag`` lists one tag per line,
@@ -1161,9 +1128,6 @@ class GitTrackingBranch:
     ```python
     CommandNotFoundError, HostConnectionError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/git/git_git_tracking_branch.py``.
     """
 
     # ``git.GitTrackingBranch``: ``git status --branch
@@ -1442,8 +1406,6 @@ async def worktree(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/git/git_worktree.py``.
     """
 
     # ``git.worktree``. The operation branches on the
@@ -1683,8 +1645,6 @@ async def config(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/git/git_config.py``.
     """
 
     # ``git.config``. Idempotence follows the baseline: a
@@ -2070,8 +2030,6 @@ async def repo(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/git/git_repo.py``.
     """
 
     # ``git.repo``. The operation branches on whether

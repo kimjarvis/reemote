@@ -1,0 +1,28 @@
+description: Explicit sudo=True positional arg reads a protected authfile via sudo.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fMappings/elevated_su_arg_reads_privileged_shell.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s cm9vdHVzZXI6YWJjLGRlZixnaGksamtsCg== | base64 -d > '"'"'${RUN_DIR}/root-mappings'"'"''
+  check: true
+- shell: chown root:root '${RUN_DIR}/root-mappings'
+  check: true
+  sudo: true
+- shell: chmod 0600 '${RUN_DIR}/root-mappings'
+  check: true
+  sudo: true
+arg:
+- ${RUN_DIR}/root-mappings
+- true
+expect:
+  fact:
+    rootuser:
+    - rootuser:abc,def,ghi,jkl
+teardown:
+- shell: rm -f -- '${RUN_DIR}/root-mappings'
+  check: false
+  sudo: true

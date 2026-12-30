@@ -1,0 +1,10 @@
+description: selinux.SEPort returns the empty string for an unlabelled unreserved port.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SEPort/only_generic.yaml
+arg:
+- tcp
+- 29997
+expect:
+  fact: ''

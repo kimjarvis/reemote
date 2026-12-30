@@ -1,0 +1,27 @@
+description: systemd.timer without description omits [Unit] and defaults Persistent=false.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: rm -f -- /etc/systemd/system/reemote-live-timer-min.timer
+  sudo: true
+  check: false
+kwargs:
+  unit: reemote-live-timer-min
+  on_calendar: '*-*-* 04:00:00'
+expect:
+  changed: true
+  shell:
+  - cmd: test -f /etc/systemd/system/reemote-live-timer-min.timer
+  - cmd: grep -Fq 'OnCalendar=*-*-* 04:00:00' /etc/systemd/system/reemote-live-timer-min.timer
+  - cmd: grep -Fq 'Persistent=false' /etc/systemd/system/reemote-live-timer-min.timer
+  - cmd: sh -c "! grep -Fq 'Description=' /etc/systemd/system/reemote-live-timer-min.timer"
+teardown:
+- shell: rm -f -- /etc/systemd/system/reemote-live-timer-min.timer
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

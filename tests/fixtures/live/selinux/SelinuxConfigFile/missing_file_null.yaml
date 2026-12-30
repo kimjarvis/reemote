@@ -1,0 +1,9 @@
+description: selinux.SelinuxConfigFile returns null for a path that does not exist.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/SelinuxConfigFile/absent.yaml
+arg: ${RUN_DIR}/absent-selinux-config
+expect:
+  fact: null
+  allow_none: true

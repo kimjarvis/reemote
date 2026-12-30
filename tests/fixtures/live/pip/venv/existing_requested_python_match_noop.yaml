@@ -1,0 +1,26 @@
+description: pip.venv no-ops when the existing virtualenv already runs the requested
+  python major.minor.
+tier: isolated
+seeded_from: tests/fixtures/modules/pip/venv/requested_python_match_is_noop_even_on_micro.yaml
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 180
+expect_no_commands: true
+kwargs:
+  path: ${RUN_DIR}/vn-existing-match/venv
+  python: python3
+setup:
+- shell: rm -rf -- '${RUN_DIR}/vn-existing-match' && mkdir -p '${RUN_DIR}/vn-existing-match'
+    && python3 -m venv '${RUN_DIR}/vn-existing-match/venv'
+  timeout: 240
+expect:
+  changed: false
+  shell:
+  - cmd: test -x '${RUN_DIR}/vn-existing-match/venv/bin/python'
+  - cmd: test -f '${RUN_DIR}/vn-existing-match/venv/bin/activate'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/vn-existing-match'
+  timeout: 60

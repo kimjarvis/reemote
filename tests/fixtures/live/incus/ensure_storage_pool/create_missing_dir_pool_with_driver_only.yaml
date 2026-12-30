@@ -1,0 +1,28 @@
+description: create missing dir pool with driver only.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_storage_pool/create_missing_pool_default_config.yaml
+kwargs:
+  pool_name: rf-pool-new
+  driver: dir
+expect:
+  changed: true
+  reason: incus storage pool rf-pool-new will be created
+  facts:
+  - fact: incus.IncusStoragePools
+    contains:
+      rf-pool-new:
+        driver: dir
+  shell:
+  - cmd: incus storage show rf-pool-new
+    exit_status: 0
+    stdout_contains: 'driver: dir'
+teardown:
+- shell: incus storage delete rf-pool-new
+  check: false
+  timeout: 120
+  sudo: true

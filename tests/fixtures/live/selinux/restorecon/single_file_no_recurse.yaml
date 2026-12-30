@@ -1,0 +1,28 @@
+description: selinux.restorecon relabels a single file without recursion or force.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/restorecon/recurse_false.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/relabel-demo' && touch '${RUN_DIR}/relabel-demo/ctx-file'
+- shell: semanage fcontext -a -t httpd_sys_content_t '${RUN_DIR}/relabel-demo(/.*)?'
+  sudo: true
+- shell: chcon -t var_t '${RUN_DIR}/relabel-demo/ctx-file'
+kwargs:
+  path: ${RUN_DIR}/relabel-demo/ctx-file
+  recurse: false
+expect:
+  changed: true
+  facts:
+  - fact: selinux.FileContext
+    arg: ${RUN_DIR}/relabel-demo/ctx-file
+    contains:
+      type: httpd_sys_content_t
+idempotence: false
+notes: restorecon is stateless and always yields its relabel command, so pass-2 idempotence is disabled; teardown removes the fcontext mapping and tree.
+teardown:
+- shell: semanage fcontext -d '${RUN_DIR}/relabel-demo(/.*)?'
+  sudo: true
+  check: false
+- shell: rm -rf '${RUN_DIR}/relabel-demo'

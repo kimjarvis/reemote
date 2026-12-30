@@ -1,0 +1,38 @@
+description: service_exec no_deps=False omits --no-deps so compose run starts dependencies
+setup:
+- shell: mkdir -p ${RUN_DIR}/exec_nodeps
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgZGI6CiAgICBpbWFnZTogYnVzeWJveDoxLjM2CiAgICBjb21tYW5kOiBbInNsZWVwIiwgIjM2MDAiXQogICAgc3RvcF9ncmFjZV9wZXJpb2Q6IDFzCiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogICAgZGVwZW5kc19vbjoKICAgICAgLSBkYgo=
+    | base64 -d > ${RUN_DIR}/exec_nodeps/compose.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/exec_nodeps
+  project_name: rmt-dcv2-nodeps
+  service: app
+  command:
+  - 'true'
+  no_deps: false
+idempotence: false
+notes: Operation is stateless and always yields commands with changed=True by design; pass-2 convergence
+  does not apply.
+expect:
+  changed: true
+  shell:
+  - cmd: docker inspect --format '{{.State.Status}}' rmt-dcv2-nodeps-db-1
+    exit_status: 0
+    stdout_contains: running
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/exec_nodeps --project-name rmt-dcv2-nodeps down
+    --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/service_exec/

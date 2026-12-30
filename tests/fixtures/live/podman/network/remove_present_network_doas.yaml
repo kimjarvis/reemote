@@ -1,0 +1,23 @@
+description: podman.network with present=False removes an existing network under doas.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/network/remove_present.yaml
+setup:
+- op: podman.network
+  kwargs:
+    network: rmtpod-net-rm
+  doas: true
+kwargs:
+  network: rmtpod-net-rm
+  present: false
+expect:
+  changed: true
+  shell:
+  - cmd: podman network exists rmtpod-net-rm
+    exit_status: 1
+teardown:
+- shell: podman network rm rmtpod-net-rm >/dev/null 2>&1 || true
+  doas: true

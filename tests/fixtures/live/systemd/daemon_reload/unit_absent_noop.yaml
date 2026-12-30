@@ -1,0 +1,11 @@
+description: systemd.daemon_reload with an unknown unit name is not pending and sends no commands.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+kwargs:
+  unit: reemote-live-absent.service
+expect:
+  changed: false
+expect_no_commands: true

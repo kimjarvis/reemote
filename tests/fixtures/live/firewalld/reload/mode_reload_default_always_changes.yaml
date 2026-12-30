@@ -1,0 +1,18 @@
+description: reload() applies permanent config to runtime and is stateless (always reports changed).
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/reload/mode_reload_always_changes.yaml
+notes: reload is deliberately stateless and always yields its command; pass-2 idempotence does not apply.
+idempotence: false
+kwargs:
+  mode: reload
+expect:
+  changed: true
+  reason: firewalld reload will run
+  shell:
+  - cmd: firewall-cmd --state
+    exit_status: 0
+    sudo: true

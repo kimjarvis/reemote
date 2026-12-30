@@ -115,7 +115,7 @@ eighteen `ufw-*` user chains loaded. So `ufw_state.py` leads with a read-only
 `modprobe -n xt_conntrack` probe (it resolves the module and loads nothing) and
 prints `== Skipped (host): reason ==` for every host whose kernel answers no,
 dropping it from the capture, the demo and the restore alike — the
-same recipe the [classic LXC examples](lxc.md) use, and just as necessary: on
+same recipe classic LXC bridge provisioning uses, and just as necessary: on
 this rig a demo host's trimmed kernel fails the probe while its sibling
 passes it, so no family guard can express it. And after the restore pass
 it deletes the chains the demo made with its own `sweep_chains` teardown — an

@@ -1,0 +1,42 @@
+description: rich_rule adds a source+service accept rule verbatim to both scopes (exact
+  string convergence).
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+kwargs:
+  zone: rmtfwz1
+  rule: rule family="ipv4" source address="192.0.2.0/24" service name="ssh" accept
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-rich-rule='rule family="ipv4" source
+      address="192.0.2.0/24" service name="ssh" accept'
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-rich-rule='rule family="ipv4"
+      source address="192.0.2.0/24" service name="ssh" accept'
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false
+notes: Covers the rich_rule string shape used by firewalld_rich_rule.py (service name
+  element in canonical token order).

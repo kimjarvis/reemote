@@ -4,7 +4,7 @@
 """Install Incus for each host's family and initialize the daemon once.
 
 The install is per-family package work, so it is not spelled out here: the
-shared ``provision_incus`` helper from ``examples/modules/incus/`` does it,
+shared ``provision_incus`` helper (the library ``incus.provision`` wave) does it,
 installing the deb on ``Ubuntu``, the Copr RPM on ``RedHat`` and the apk on
 ``Alpine``, starting that family's service and granting the login user the
 ``incus-admin`` group. What this script adds is the article's own view of the

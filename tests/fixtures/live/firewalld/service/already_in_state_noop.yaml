@@ -1,0 +1,34 @@
+description: service() with matching ports and short text is a no-op.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/service/already_in_state_noop_table_fact_unseeded.yaml
+expect_no_commands: true
+kwargs:
+  service: rmtfws1
+  ports:
+  - 8080/tcp
+  short: My App
+setup:
+- shell: firewall-cmd --permanent --delete-service=rmtfws1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-service=rmtfws1
+  sudo: true
+- shell: firewall-cmd --permanent --service=rmtfws1 --add-port=8080/tcp
+  sudo: true
+- shell: firewall-cmd --permanent --service=rmtfws1 --set-short='My App'
+  sudo: true
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --permanent --service=rmtfws1 --query-port=8080/tcp
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'yes'
+teardown:
+- shell: firewall-cmd --permanent --delete-service=rmtfws1
+  sudo: true
+  check: false

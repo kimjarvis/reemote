@@ -1,0 +1,34 @@
+description: snap.options writes one option into snapd's system namespace.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/sets_system_configuration.yaml
+sudo: true
+timeout: 120
+setup:
+- shell: snap unset system refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+kwargs:
+  packages:
+  - system
+  options:
+  - refresh.retain=3
+expect:
+  changed: true
+  reason: 1 option(s) to set for system
+  facts:
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      refresh.retain: '3'
+  shell:
+  - cmd: snap get -d system
+    stdout_contains: retain
+    exit_status: 0
+teardown:
+- shell: snap unset system refresh.retain >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes refresh.retain=3 for the offline seed's proxy.http/https pair so no store proxy is left configured; teardown
+  unsets it.

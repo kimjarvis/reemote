@@ -1,0 +1,37 @@
+description: ip family set elements add (doas)
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/nftables/set_elements/additions_keep_original_timeout_spelling_sorted_by_normalized_key.yaml
+doas: true
+kwargs:
+  set_name: eip
+  table: rmt_nft_e_ip
+  elements:
+  - 203.0.113.1
+  - 203.0.113.2
+  family: ip
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table ip rmt_nft_e_ip 2>/dev/null || true
+
+    nft add table ip rmt_nft_e_ip
+
+    nft ''"''"''add set ip rmt_nft_e_ip eip { type ipv4_addr; }''"''"''
+
+    '''
+  check: true
+  doas: true
+teardown:
+- shell: nft delete table ip rmt_nft_e_ip
+  check: false
+  doas: true
+expect:
+  changed: true
+  reason: set eip membership differs, will add 2 and delete 0
+  shell:
+  - cmd: nft list set ip rmt_nft_e_ip eip
+    exit_status: 0
+    stdout_contains: 203.0.113.2
+    doas: true

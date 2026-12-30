@@ -1,0 +1,26 @@
+description: systemd.timer with daemon_reload=False writes the timer file without a daemon reload.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: rm -f -- /etc/systemd/system/reemote-live-timer-nr.timer
+  sudo: true
+  check: false
+kwargs:
+  unit: reemote-live-timer-nr
+  on_calendar: '*-*-* 06:00:00'
+  daemon_reload: false
+expect:
+  changed: true
+  shell:
+  - cmd: test -f /etc/systemd/system/reemote-live-timer-nr.timer
+  - cmd: grep -Fq 'OnCalendar=*-*-* 06:00:00' /etc/systemd/system/reemote-live-timer-nr.timer
+teardown:
+- shell: rm -f -- /etc/systemd/system/reemote-live-timer-nr.timer
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

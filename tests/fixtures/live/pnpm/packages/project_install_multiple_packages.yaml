@@ -1,0 +1,32 @@
+# Live pnpm scenario: pnpm.packages (project_install_multiple_packages)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: pnpm.packages pkg-multi.
+tier: isolated
+seeded_from: tests/fixtures/modules/pnpm/packages/add_directory_packages.yaml
+requires_egress: true
+timeout: 240
+setup:
+- shell: 'mkdir -p -- ''${RUN_DIR}/pkg-multi/proj'' && printf ''%s\n'' ''{"name":"reemote-live-pnpm","version":"1.0.0","private":true}''
+    > ''${RUN_DIR}/pkg-multi/proj/package.json'' && printf ''%s\n'' ''packages:'' ''  - "."'' ''storeDir:
+    ${RUN_DIR}/pkg-multi/store'' ''cacheDir: ${RUN_DIR}/pkg-multi/cache'' > ''${RUN_DIR}/pkg-multi/proj/pnpm-workspace.yaml'''
+  timeout: 30
+kwargs:
+  packages:
+  - ms=2.1.3
+  - left-pad=1.3.0
+  directory: ${RUN_DIR}/pkg-multi/proj
+expect:
+  changed: true
+  reason: install 2 package(s)
+  facts:
+  - fact: pnpm.PnpmPackages
+    arg:
+      directory: ${RUN_DIR}/pkg-multi/proj
+    contains:
+    - name: ms
+      version: 2.1.3
+    - name: left-pad
+      version: 1.3.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/pkg-multi'
+  timeout: 60

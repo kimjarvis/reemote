@@ -1,0 +1,17 @@
+description: rich_rule on nonexistent zone rmtfwnosuch skips both scopes and changes nothing.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/rich_rule/missing_zone_skips_both_scopes_with_reason.yaml
+expect_no_commands: true
+kwargs:
+  zone: rmtfwnosuch
+  rule: rule family="ipv4" source address="192.0.2.0/24" accept
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --info-zone=rmtfwnosuch
+    exit_status: 112
+    sudo: true

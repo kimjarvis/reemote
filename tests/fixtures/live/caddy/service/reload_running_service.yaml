@@ -1,0 +1,24 @@
+# Live caddy scenario: caddy.service (reload_running_service)
+# Safety tier: system-wide.
+description: caddy.service reloaded=True reloads an already running caddy.service.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/service/reload_running_service.yaml
+sudo: true
+kwargs:
+  service: caddy.service
+  reloaded: true
+expect:
+  changed: true
+  facts:
+  - fact: caddy.CaddyServiceState
+    arg:
+    - caddy.service
+    equals: active
+idempotence: false
+notes: Explicit restart/reload requests run systemctl on every pass because the unit remains active; pass-2 change convergence
+  is intentionally not asserted.

@@ -1,0 +1,45 @@
+description: forward_port(present=False) with explicit empty to_addr='' removes port=80:proto=tcp:toport=8080:toaddr=
+  from both scopes.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+kwargs:
+  zone: rmtfwz1
+  port: '80'
+  protocol: tcp
+  to_port: '8080'
+  to_addr: ''
+  present: false
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --reload
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --add-forward-port=port=80:proto=tcp:toport=8080:toaddr=
+  sudo: true
+- shell: firewall-cmd --zone=rmtfwz1 --add-forward-port=port=80:proto=tcp:toport=8080:toaddr=
+  sudo: true
+expect:
+  changed: true
+  shell:
+  - cmd: firewall-cmd --zone=rmtfwz1 --query-forward-port=port=80:proto=tcp:toport=8080:toaddr=
+    exit_status: 1
+    sudo: true
+  - cmd: firewall-cmd --permanent --zone=rmtfwz1 --query-forward-port=port=80:proto=tcp:toport=8080:toaddr=
+    exit_status: 1
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false
+notes: Covers removal of the local-only forward with explicit to_addr='' from firewalld_forward_port.restore_deploy.

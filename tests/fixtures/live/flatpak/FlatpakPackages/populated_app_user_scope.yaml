@@ -1,0 +1,47 @@
+description: >-
+  FlatpakPackages lists the application ID of an application installed in the
+  invoking user's flatpak installation.
+tier: system-wide
+families: [Ubuntu]
+seeded_from: tests/fixtures/modules/flatpak/FlatpakPackages/packages_app_user.yaml
+requires_egress: true
+timeout: 300
+setup:
+  - shell: >-
+      flatpak remote-add --user --if-not-exists flathub
+      https://flathub.org/repo/flathub.flatpakrepo
+    timeout: 120
+  - op: flatpak.packages
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      remote: flathub
+      present: true
+      method: user
+arg: user
+expect:
+  fact:
+    - app.curocalc.calculator
+  shell:
+    - cmd: 'test -d "$HOME/.local/share/flatpak/app/app.curocalc.calculator"'
+      sudo: false
+      exit_status: 0
+teardown:
+  - op: flatpak.packages
+    timeout: 300
+    kwargs:
+      packages: [app.curocalc.calculator]
+      present: false
+      method: user
+  - shell: >-
+      flatpak uninstall --user --noninteractive --unused >/dev/null 2>&1 || true;
+      flatpak remote-delete --user flathub >/dev/null 2>&1 || true;
+      rmdir "$HOME/.local/share/flatpak/app" "$HOME/.local/share/flatpak/runtime"
+      "$HOME/.local/share/flatpak/exports" "$HOME/.local/share/flatpak/.removed"
+      2>/dev/null || true
+    timeout: 300
+notes: >-
+  Uses the small app.curocalc.calculator application as a stand-in for the
+  offline seed's org.videolan.VLC/table of four apps. The user installation has
+  no remotes by default, so setup adds the per-user flathub remote and teardown
+  removes it after uninstalling the application and its unused runtimes.

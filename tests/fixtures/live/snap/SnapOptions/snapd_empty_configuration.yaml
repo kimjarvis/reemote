@@ -1,0 +1,14 @@
+description: snap.SnapOptions reads the snapd snap's empty configuration as an empty mapping.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+arg: snapd
+expect:
+  fact: {}
+  shell:
+  - cmd: snap get -d snapd
+    stdout_contains: '{}'
+    exit_status: 0
+notes: 'Authored live: the snapd snap reports no configuration.'

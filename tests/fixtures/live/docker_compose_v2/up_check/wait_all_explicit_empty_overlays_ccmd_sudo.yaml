@@ -1,0 +1,62 @@
+description: up_check with explicit empty services, require_healthy=False, three files and custom compose_command
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/
+setup:
+- shell: mkdir -p ${RUN_DIR}/s3_uc_all3
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWydzbGVlcCcsICczNjAwJ10KICAgIGhlYWx0aGNoZWNrOgogICAgICB0ZXN0OiBbJ0NNRCcsICd0cnVlJ10KICAgICAgaW50ZXJ2YWw6IDJzCiAgICAgIHRpbWVvdXQ6IDJzCiAgICAgIHJldHJpZXM6IDUKICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogIHdvcmtlcjoKICAgIGltYWdlOiBidXN5Ym94OjEuMzYKICAgIGNvbW1hbmQ6IFsnc2xlZXAnLCAnMzYwMCddCiAgICBoZWFsdGhjaGVjazoKICAgICAgdGVzdDogWydDTUQnLCAndHJ1ZSddCiAgICAgIGludGVydmFsOiAycwogICAgICB0aW1lb3V0OiAycwogICAgICByZXRyaWVzOiA1CiAgICBzdG9wX2dyYWNlX3BlcmlvZDogMXMK
+    | base64 -d > ${RUN_DIR}/s3_uc_all3/compose.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgZW52aXJvbm1lbnQ6CiAgICAgIE1PREU6IHByb2QK | base64 -d > ${RUN_DIR}/s3_uc_all3/compose.prod.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd29ya2VyOgogICAgbGFiZWxzOgogICAgICBzMzogJzEnCg== | base64 -d > ${RUN_DIR}/s3_uc_all3/compose.build.yaml
+  check: true
+  timeout: 30
+- op: docker_compose_v2.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/s3_uc_all3
+    files: &id001
+    - compose.yaml
+    - compose.prod.yaml
+    - compose.build.yaml
+    project_name: rmt-dcv2-s3-uca
+    pull: never
+  sudo: true
+  timeout: 180
+- shell: docker compose --project-directory ${RUN_DIR}/s3_uc_all3 --project-name rmt-dcv2-s3-uca -f ${RUN_DIR}/s3_uc_all3/compose.yaml
+    -f ${RUN_DIR}/s3_uc_all3/compose.prod.yaml -f ${RUN_DIR}/s3_uc_all3/compose.build.yaml up -d --wait
+  sudo: true
+  check: true
+  timeout: 120
+kwargs:
+  project_directory: ${RUN_DIR}/s3_uc_all3
+  files: *id001
+  project_name: rmt-dcv2-s3-uca
+  services: []
+  require_healthy: false
+  timeout: 60
+  interval: 2
+  compose_command: docker compose --ansi never
+idempotence: false
+notes: up_check always yields a wait descriptor; empty services checks all reported running services.
+expect:
+  changed: true
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/s3_uc_all3 --project-name rmt-dcv2-s3-uca -f ${RUN_DIR}/s3_uc_all3/compose.yaml
+    -f ${RUN_DIR}/s3_uc_all3/compose.prod.yaml -f ${RUN_DIR}/s3_uc_all3/compose.build.yaml down --remove-orphans
+    -v
+  sudo: true
+  check: false
+  timeout: 90
+- shell: rm -rf ${RUN_DIR}/s3_uc_all3
+  sudo: true
+  check: false
+  timeout: 60

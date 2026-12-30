@@ -3,11 +3,8 @@
 
 """Provision or deprovision docker_compose_v2 through the ``docker_compose_v2.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/docker_compose_v2/provision_docker_compose_v2.py``. It
-accepts the same ``--inventory`` and ``--present`` parameters and prints the
-same user-facing messages, but resolves the wave's ``present`` role variable and
-delegates the per-host work to
+It accepts ``--inventory`` and ``--present`` parameters, resolves the wave's
+``present`` role variable and delegates the per-host work to
 :func:`reemote.provision.docker_compose_v2.provision` through
 :func:`reemote.run_waves`::
 

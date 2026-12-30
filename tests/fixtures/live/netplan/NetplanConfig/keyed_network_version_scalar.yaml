@@ -1,0 +1,11 @@
+description: Dotted key network.version returns string scalar '2'.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/NetplanConfig/bare_flow_mapping_empty_view_returns_none.yaml
+requires_egress: false
+timeout: 60
+arg:
+- network.version
+expect:
+  fact: '2'

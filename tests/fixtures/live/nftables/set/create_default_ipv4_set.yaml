@@ -1,0 +1,32 @@
+description: create default ipv4 set (sudo)
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/set/absent_set_default_type_creates_definition_block.yaml
+sudo: true
+kwargs:
+  set_name: s1
+  table: rmt_nft_s_def
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_s_def 2>/dev/null || true
+
+    nft add table inet rmt_nft_s_def
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_s_def
+  check: false
+  sudo: true
+expect:
+  changed: true
+  reason: set s1 absent, will create
+  shell:
+  - cmd: nft list set inet rmt_nft_s_def s1
+    exit_status: 0
+    stdout_contains: ipv4_addr
+    sudo: true

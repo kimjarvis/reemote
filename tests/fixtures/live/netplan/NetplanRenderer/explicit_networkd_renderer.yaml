@@ -1,0 +1,17 @@
+description: NetplanRenderer reads networkd from a staged /etc/netplan drop-in.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/NetplanRenderer/bare_networkd.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'printf %s bmV0d29yazoKICB2ZXJzaW9uOiAyCiAgcmVuZGVyZXI6IG5ldHdvcmtkCiAgZXRoZXJuZXRzOgogICAgcmVlbW90ZS1sdi1uZXQ6CiAgICAgIGRoY3A0OiB0cnVlCiAgICAgIG9wdGlvbmFsOiB0cnVlCg== | base64 -d > /etc/netplan/99-reemote-lv-renderer-networkd.yaml && chmod 600 /etc/netplan/99-reemote-lv-renderer-networkd.yaml && netplan generate'
+  sudo: true
+  check: true
+expect:
+  fact: networkd
+teardown:
+- shell: sh -c 'rm -f /etc/netplan/99-reemote-lv-renderer-networkd.yaml && netplan generate'
+  sudo: true
+  check: false

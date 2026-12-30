@@ -1,0 +1,30 @@
+description: systemd.mask with global_scope=True masks an all-users unit and converges on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl --global unmask reemote-live-gmask.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/user/reemote-live-gmask.service
+  sudo: true
+  check: false
+kwargs:
+  unit: reemote-live-gmask.service
+  masked: true
+  global_scope: true
+expect:
+  changed: true
+  shell:
+  - cmd: test -L /etc/systemd/user/reemote-live-gmask.service
+  - cmd: readlink /etc/systemd/user/reemote-live-gmask.service
+    stdout_contains: /dev/null
+teardown:
+- shell: systemctl --global unmask reemote-live-gmask.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/user/reemote-live-gmask.service
+  sudo: true
+  check: false

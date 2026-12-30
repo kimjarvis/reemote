@@ -87,8 +87,6 @@ class FluentBitVersion:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/fluent_bit/fluent_bit_version.py``.
     """
 
     # The upstream tarball location is tried when ``fluent-bit`` is not on PATH.
@@ -133,8 +131,6 @@ class FluentBitConfigCheck:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/fluent_bit/fluent_bit_config_check.py``.
     """
 
     # A missing binary or configuration produces ``valid=False`` with diagnostic
@@ -194,8 +190,6 @@ class FluentBitPlugins:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/fluent_bit/fluent_bit_plugins.py``.
     """
 
     # Names are qualified as ``input:tail``, ``filter:grep``, ``output:stdout``
@@ -260,8 +254,6 @@ class FluentBitBufferStats:
     HostConnectionError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/fluent_bit/fluent_bit_buffer_stats.py``.
     """
 
     # An unavailable endpoint, missing curl or malformed JSON returns ``{}``.
@@ -367,8 +359,6 @@ async def install(
     CommandNotFoundError, HostConnectionError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/fluent_bit/fluent_bit_install.py``.
     """
 
     # pyinfra ``fluent_bit.install`` parity, adapted to reemote's package facts:
@@ -545,8 +535,6 @@ async def configure(
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/fluent_bit/fluent_bit_configure.py``.
     """
 
     # pyinfra ``fluent_bit.configure`` parity: content-based file installation
@@ -637,8 +625,6 @@ async def pipeline_include(
     CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/fluent_bit/fluent_bit_pipeline_include.py``.
     """
 
     # pyinfra ``fluent_bit.pipeline_include`` parity: manage one classic-format
@@ -698,8 +684,6 @@ async def service(
     CommandNotFoundError, HostConnectionError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/fluent_bit/fluent_bit_service.py``.
     """
 
     # pyinfra ``fluent_bit.service`` parity: systemd and OpenRC are selected from

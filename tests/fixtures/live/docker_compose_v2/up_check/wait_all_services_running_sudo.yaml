@@ -1,0 +1,39 @@
+description: up_check default services=() waits for all services to run
+setup:
+- shell: mkdir -p ${RUN_DIR}/uc_all
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogIHdvcmtlcjoKICAgIGltYWdlOiBidXN5Ym94OjEuMzYKICAgIGNvbW1hbmQ6IFsic2xlZXAiLCAiMzYwMCJdCiAgICBzdG9wX2dyYWNlX3BlcmlvZDogMXMK
+    | base64 -d > ${RUN_DIR}/uc_all/compose.yaml
+  check: true
+  timeout: 30
+- op: docker_compose_v2.compose
+  kwargs:
+    project_directory: ${RUN_DIR}/uc_all
+    project_name: rmt-dcv2-ucall
+    pull: never
+  sudo: true
+  timeout: 180
+kwargs:
+  project_directory: ${RUN_DIR}/uc_all
+  project_name: rmt-dcv2-ucall
+  timeout: 30
+  interval: 1
+idempotence: false
+notes: up_check yields a WaitCommand and always sets changed=True by design; pass-2 convergence does not
+  apply.
+expect:
+  changed: true
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/uc_all --project-name rmt-dcv2-ucall down --remove-orphans
+    -v
+  sudo: true
+  check: false
+  timeout: 90
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/up_check/

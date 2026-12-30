@@ -3,11 +3,11 @@
 
 """Provision or deprovision OpenZFS and a ``tank`` pool on supported Linux families.
 
-This is the wave form of ``examples/modules/zfs/provision_zfs.py``. The wave
-reads its per-host ``present`` flag from the resolved :class:`ZfsProvisionVars`
-role variables, then yields the family's package requests and the elevated
-``Shell`` steps that add the RedHat repository, probe kernel support, load the
-module and bring up the loopback-backed ``tank`` pool.
+The wave reads its per-host ``present`` flag from the resolved
+:class:`ZfsProvisionVars` role variables, then yields the family's package
+requests and the elevated ``Shell`` steps that add the RedHat repository,
+probe kernel support, load the module and bring up the loopback-backed
+``tank`` pool.
 
 On RedHat the repository step runs first because OpenZFS is not in EPEL or the
 base repositories; a read-only capability probe then asks whether the

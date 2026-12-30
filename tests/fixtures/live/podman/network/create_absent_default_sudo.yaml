@@ -1,0 +1,18 @@
+description: podman.network creates an absent network with the default bridge driver.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/network/absent_create_default.yaml
+kwargs:
+  network: rmtpod-net-create
+expect:
+  changed: true
+  shell:
+  - cmd: podman network exists rmtpod-net-create
+    exit_status: 0
+teardown:
+- shell: podman network rm rmtpod-net-create >/dev/null 2>&1 || true
+  sudo: true

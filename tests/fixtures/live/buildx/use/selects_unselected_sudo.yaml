@@ -1,0 +1,45 @@
+# buildx.use selects unselected (sudo).
+description: buildx.use selects unselected (sudo).
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/buildx/use/different_active_builder_selects.yaml
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}'"'"'; (docker image inspect moby/buildkit:buildx-stable-1 >/dev/null 2>&1
+    && echo yes || echo no) > '"'"'${RUN_DIR}/had_bk'"'"'; docker buildx ls --no-trunc | sed -n '"'"'2p'"'"' | sed
+    '"'"'s/[[:space:]].*//; s/\*$//'"'"' > '"'"'${RUN_DIR}/orig_builder'"'"''
+  timeout: 120
+  sudo: true
+- shell: sh -c 'docker buildx rm -f rmtbx-use-select-sudo >/dev/null 2>&1 || true'
+  timeout: 120
+  sudo: true
+- shell: docker buildx create --name rmtbx-use-select-sudo --driver docker-container
+  timeout: 60
+  sudo: true
+kwargs:
+  builder: rmtbx-use-select-sudo
+expect:
+  changed: true
+  facts:
+  - fact: buildx.BuildxActiveBuilder
+    arg:
+    - true
+    - false
+    - false
+    equals: rmtbx-use-select-sudo
+teardown:
+- shell: sh -c 'docker buildx rm -f rmtbx-use-select-sudo >/dev/null 2>&1 || true'
+  timeout: 120
+  sudo: true
+- shell: sh -c 'orig=$(cat '"'"'${RUN_DIR}/orig_builder'"'"' 2>/dev/null || echo default); docker buildx use "$orig"
+    >/dev/null 2>&1 || docker buildx use default >/dev/null 2>&1 || true'
+  timeout: 120
+  sudo: true
+- shell: sh -c 'if [ -f '"'"'${RUN_DIR}/had_bk'"'"' ] && [ "$(cat '"'"'${RUN_DIR}/had_bk'"'"')" = "no" ] && ! docker
+    ps -a --format '"'"'{{.Names}}'"'"' | grep -q '"'"'^buildx_buildkit_'"'"'; then docker image rm -f moby/buildkit:buildx-stable-1
+    >/dev/null 2>&1 || true; fi'
+  timeout: 120
+  sudo: true

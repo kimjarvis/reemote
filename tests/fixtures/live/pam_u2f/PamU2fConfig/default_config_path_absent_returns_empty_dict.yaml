@@ -1,0 +1,11 @@
+description: Default /etc/security/pam_u2f.conf read (no path arg) on baseline host without config returns
+  empty dict.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamU2fConfig/missing_file_returns_empty_dict.yaml
+requires_egress: false
+timeout: 60
+expect:
+  fact: {}

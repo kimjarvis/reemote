@@ -1,0 +1,32 @@
+description: create ipv6 type set (doas)
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/nftables/set/absent_set_default_type_creates_definition_block.yaml
+doas: true
+kwargs:
+  set_name: s6
+  table: rmt_nft_s_v6
+  set_type: ipv6_addr
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_s_v6 2>/dev/null || true
+
+    nft add table inet rmt_nft_s_v6
+
+    '''
+  check: true
+  doas: true
+teardown:
+- shell: nft delete table inet rmt_nft_s_v6
+  check: false
+  doas: true
+expect:
+  changed: true
+  reason: set s6 absent, will create
+  shell:
+  - cmd: nft list set inet rmt_nft_s_v6 s6
+    exit_status: 0
+    stdout_contains: ipv6_addr
+    doas: true

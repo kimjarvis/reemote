@@ -3,11 +3,9 @@
 
 """Provision or deprovision Node.js and npm through the ``npm.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/npm/provision_npm.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.npm.provision` through
+It accepts ``--inventory`` and ``--present`` and prints user-facing
+messages, while resolving the wave's ``present`` role variable and delegating
+the per-host work to :func:`reemote.provision.npm.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/npm/provision.py --inventory inventory.json --present True

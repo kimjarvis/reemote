@@ -1,0 +1,22 @@
+description: selinux.kernel_enabled adds selinux=0 to every kernel boot entry.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/kernel_enabled/disables_boot_entries.yaml
+setup: &id001
+- shell: grubby --update-kernel=ALL --remove-args selinux=0
+  sudo: true
+kwargs:
+  enabled: false
+expect:
+  changed: true
+  reason: SELinux is enabled in every kernel boot entry, will make it disabled
+  facts:
+  - fact: selinux.KernelEnabled
+    equals: false
+  shell:
+  - cmd: sh -c 'grubby --info=ALL | grep -q selinux=0'
+    sudo: true
+    exit_status: 0
+teardown: *id001

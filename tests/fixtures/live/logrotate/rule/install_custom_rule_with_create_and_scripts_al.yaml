@@ -1,0 +1,38 @@
+description: rule renders weekly rotation, create triple and dedented scripts into an elevated drop-in.
+tier: isolated
+families:
+- Alpine
+doas: true
+seeded_from: tests/fixtures/modules/logrotate/rule/boolean_rotate_rejected.yaml
+requires_egress: false
+timeout: 90
+setup:
+- shell: mkdir -p -- /tmp/reemote-lr-al-custom && chmod 0755 -- /tmp/reemote-lr-al-custom
+  check: true
+kwargs:
+  paths:
+  - /tmp/reemote-lr-al-custom/app.log
+  - /tmp/reemote-lr-al-custom/other log.log
+  config_file: /tmp/reemote-lr-al-custom/rule.conf
+  frequency: weekly
+  rotate: 4
+  compress: true
+  delaycompress: false
+  create:
+  - '0640'
+  - root
+  - root
+  prerotate: '/bin/true
+
+    echo pre
+
+    '
+  postrotate: /bin/true
+expect:
+  changed: true
+  shell:
+  - cmd: sh -c 'grep -Fxq '"'"'    weekly'"'"' /tmp/reemote-lr-al-custom/rule.conf && grep -Fxq '"'"'    create 0640 root root'"'"' /tmp/reemote-lr-al-custom/rule.conf && grep -Fxq '"'"'        echo pre'"'"' /tmp/reemote-lr-al-custom/rule.conf'
+teardown:
+- shell: rm -rf -- /tmp/reemote-lr-al-custom
+  doas: true
+  check: true

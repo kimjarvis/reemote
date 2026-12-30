@@ -5,7 +5,7 @@ kwargs:
   - -d
   - debian
   config:
-  - lxc.env=A=B
+  - lxc.environment=A=B
   _sudo: true
 elevated: true
 facts:
@@ -15,8 +15,9 @@ commands:
 - sudo lxc-create -n web -t download -- -d debian
 - command_type: LxcConfigUploadCommand
   content: |
-    lxc.env = A=B
+    lxc.environment = A=B
   dest: /tmp/reemote-lxc-config-f6bcdc28bd47063b/config
-- sudo sh -c 'mkdir -p /srv/lxc/web && cp /tmp/reemote-lxc-config-f6bcdc28bd47063b/config /srv/lxc/web/config && chmod 0644 /srv/lxc/web/config && rm -rf /tmp/reemote-lxc-config-f6bcdc28bd47063b'
+- "sudo sh -c 'test -f /srv/lxc/web/config && awk '\"'\"'FILENAME == ARGV[1] {\n    line = $0\n    sub(/^[[:space:]]*/, \"\", line)\n    eq = index(line, \"=\")\n    if (eq) {\n        key = substr(line, 1, eq - 1)\n        sub(/[[:space:]]*$/, \"\", key)\n        if (!(key in wanted)) { order[++count] = key }\n        wanted[key] = $0\n    }\n    next\n}\n{\n    line = $0\n    sub(/^[[:space:]]*/, \"\", line)\n    eq = index(line, \"=\")\n    if (eq) {\n        key = substr(line, 1, eq - 1)\n        sub(/[[:space:]]*$/, \"\", key)\n        if (key in wanted) {\n            if (!(key in seen)) { print wanted[key]; seen[key] = 1 }\n            next\n        }\n    }\n    print\n}\nEND {\n    for (i = 1; i <= count; i++) {\n        key = order[i]\n        if (!(key in seen)) { print wanted[key]; seen[key] = 1 }\n    }\n}'\"'\"' /tmp/reemote-lxc-config-f6bcdc28bd47063b/config /srv/lxc/web/config > /srv/lxc/web/config.reemote-tmp && mv -f /srv/lxc/web/config.reemote-tmp /srv/lxc/web/config && chmod 0644\
+  \ /srv/lxc/web/config && rm -rf /tmp/reemote-lxc-config-f6bcdc28bd47063b'"
 - sudo lxc-start -n web
 reason: web will be created; configuration will be written for web; web will be started

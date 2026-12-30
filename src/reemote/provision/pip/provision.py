@@ -3,18 +3,16 @@
 
 """Provision or deprovision pip's virtualenv tooling on supported Linux families.
 
-This is the wave form of ``examples/modules/pip/provision_pip.py``. The wave
-reads its per-host ``present`` flag from the resolved
+This wave reads its per-host ``present`` flag from the resolved
 :class:`PipProvisionVars` role variables, then yields the family's package
 requests. ``run_waves`` applies each request before pulling the next, so the
 ``DnfPackages`` preflight on Enterprise Linux settles whether EPEL is missing
 before the EPEL request, the marker write and the tools transaction are
 yielded.
 
-Target families are ``Ubuntu`` and ``RedHat``. The pip examples guard
-themselves to those two families, so the ``Alpine`` family is deliberately
-absent and needs no pip tooling; a host outside the supported families returns
-before its first yield and is never contacted.
+Target families are ``Ubuntu`` and ``RedHat``. The ``Alpine`` family is
+deliberately absent and needs no pip tooling; a host outside the supported
+families returns before its first yield and is never contacted.
 
 RedHat enables EPEL only when no enabled ``epel`` repository is already
 configured (a host such as AlmaLinux 10 may ship ``/etc/yum.repos.d/epel.repo``

@@ -1,0 +1,172 @@
+description: git.repo clone=False update=False keeps a recursive submodule update with nested submodule
+tier: isolated
+timeout: 90
+kwargs:
+  src: ${RUN_DIR}/supsrc
+  dest: ${RUN_DIR}/out
+  branch: main
+  clone: false
+  update: false
+  update_submodules: true
+  recursive_submodules: true
+  pull: false
+setup:
+- shell: 'set -eu
+
+    export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.com GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.com
+    GIT_AUTHOR_DATE=2025-01-02T03:04:05+00:00 GIT_COMMITTER_DATE=2025-01-02T03:04:05+00:00
+
+    mkdir -p ''${RUN_DIR}/src''
+
+    cd ''${RUN_DIR}/src''
+
+    git init -q -b main .
+
+    B1=$(printf ''alpha\n'' | git hash-object -w --stdin)
+
+    B2=$(printf ''beta\n'' | git hash-object -w --stdin)
+
+    T1=$(printf ''100644 blob %s\ta.txt\n'' "$B1" | git mktree)
+
+    T2=$(printf ''100644 blob %s\ta.txt\n100644 blob %s\tb.txt\n'' "$B1" "$B2" | git mktree)
+
+    C1=$(git commit-tree "$T1" -m one)
+
+    C2=$(git commit-tree "$T2" -p "$C1" -m two)
+
+    C3=$(git commit-tree "$T2" -p "$C2" -m three)
+
+    test "$C1" = 499cca82bfda954dc42887c131284081061cebe3
+
+    test "$C2" = ea7f676752c95392e1ee963bbe34cc71c15cf83d
+
+    test "$C3" = 3fcfc213c344d4294c76056daa34fa997f67d3fc
+
+    git update-ref refs/heads/main "$C2"
+
+    git update-ref refs/heads/develop "$C3"
+
+    git tag v1.0.0 "$C1"
+
+    git tag v2.0.0 "$C1"
+
+    git symbolic-ref HEAD refs/heads/main
+
+    git reset -q --hard main
+
+    git config --local user.name Fixture
+
+    git config --local user.email fixture@example.com
+
+    test "$(git describe --all)" = heads/main
+
+    git clone -q --bare ''${RUN_DIR}/src'' ''${RUN_DIR}/origin.git''
+
+    git -C ''${RUN_DIR}/origin.git'' symbolic-ref HEAD refs/heads/main
+
+    git clone -q ''${RUN_DIR}/origin.git'' ''${RUN_DIR}/clone''
+
+    git -C ''${RUN_DIR}/clone'' config --local user.name Fixture
+
+    git -C ''${RUN_DIR}/clone'' config --local user.email fixture@example.com
+
+    test "$(git -C ''${RUN_DIR}/clone'' rev-parse HEAD)" = ea7f676752c95392e1ee963bbe34cc71c15cf83d
+
+    mkdir -p ''${RUN_DIR}/subsdeep''
+
+    git -C ''${RUN_DIR}/subsdeep'' init -q -b main .
+
+    cd ''${RUN_DIR}/subsdeep''
+
+    SD1=$(printf ''deep\n'' | git hash-object -w --stdin)
+
+    SDT=$(printf ''100644 blob %s\tdeep.txt\n'' "$SD1" | git mktree)
+
+    SDC=$(git commit-tree "$SDT" -m deep)
+
+    git update-ref refs/heads/main "$SDC"
+
+    git symbolic-ref HEAD refs/heads/main
+
+    git reset -q --hard main
+
+    git config --local user.name Fixture
+
+    git config --local user.email fixture@example.com
+
+    mkdir -p ''${RUN_DIR}/subsrc''
+
+    git -C ''${RUN_DIR}/subsrc'' init -q -b main .
+
+    cd ''${RUN_DIR}/subsrc''
+
+    SB1=$(printf ''sub\n'' | git hash-object -w --stdin)
+
+    SB2=$(printf ''sub2\n'' | git hash-object -w --stdin)
+
+    ST1=$(printf ''100644 blob %s\tlib.txt\n'' "$SB1" | git mktree)
+
+    ST2=$(printf ''100644 blob %s\tlib.txt\n'' "$SB2" | git mktree)
+
+    SC1=$(git commit-tree "$ST1" -m sub1)
+
+    SC2=$(git commit-tree "$ST2" -p "$SC1" -m sub2)
+
+    test "$SC1" = f660f76a9507d9ae8c442243b4e72d24888a84e0
+
+    test "$SC2" = 2a36bbf2100f16fa7ec724833d2a56322609e374
+
+    git update-ref refs/heads/main "$SC1"
+
+    git update-ref refs/heads/dev "$SC2"
+
+    git symbolic-ref HEAD refs/heads/main
+
+    git reset -q --hard main
+
+    git config --local user.name Fixture
+
+    git config --local user.email fixture@example.com
+
+    git -C ''${RUN_DIR}/subsrc'' -c protocol.file.allow=always submodule add -q ''${RUN_DIR}/subsdeep''
+    nested
+
+    git -C ''${RUN_DIR}/subsrc'' commit -q -m add-nested
+
+    git init -q -b main ''${RUN_DIR}/supsrc''
+
+    git -C ''${RUN_DIR}/supsrc'' -c protocol.file.allow=always submodule add -q ''${RUN_DIR}/subsrc''
+    vendor/lib
+
+    git -C ''${RUN_DIR}/supsrc'' config --local user.name Fixture
+
+    git -C ''${RUN_DIR}/supsrc'' config --local user.email fixture@example.com
+
+    git -C ''${RUN_DIR}/supsrc'' commit -q -m add-submodule
+
+    git clone -q ''${RUN_DIR}/supsrc'' ''${RUN_DIR}/out''
+
+    git -C ''${RUN_DIR}/out'' -c protocol.file.allow=always submodule update --init --recursive
+
+    test -f ''${RUN_DIR}/out/vendor/lib/nested/deep.txt''
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}'
+expect:
+  changed: true
+  facts:
+  - fact: git.GitSubmodule
+    arg:
+    - ${RUN_DIR}/out
+    contains:
+    - path: vendor/lib
+      state: synced
+  shell:
+  - cmd: test -f '${RUN_DIR}/out/vendor/lib/lib.txt'
+  - cmd: test -f '${RUN_DIR}/out/vendor/lib/nested/deep.txt'
+idempotence: false
+notes: git.repo unconditionally sets ctx.changed=True and yields GitSubmoduleUpdateCommand whenever update_submodules
+  is set (even with update=False), so pass 2 reports changed=True; both submodule levels are pre-populated
+  in setup so the command needs no file transport.
+seeded_from: tests/fixtures/modules/git/repo/update_false_keeps_update_submodules.yaml

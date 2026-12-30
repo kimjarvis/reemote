@@ -1,0 +1,10 @@
+description: systemd.daemon_reload without a unit always yields systemctl daemon-reload.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+expect:
+  changed: true
+idempotence: false
+notes: daemon_reload without unit= is stateless and always yields systemctl daemon-reload.

@@ -1,0 +1,50 @@
+description: compose relative overlay files, explicit project_name and pull=missing
+setup:
+- shell: mkdir -p ${RUN_DIR}/up_ov
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogICAgZW52aXJvbm1lbnQ6CiAgICAgIE1PREU6IGJhc2UK
+    | base64 -d > ${RUN_DIR}/up_ov/compose.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgd2ViOgogICAgY29tbWFuZDogWyJzbGVlcCIsICIxODAwIl0KICAgIGVudmlyb25tZW50OgogICAgICBNT0RFOiBwcm9kCg==
+    | base64 -d > ${RUN_DIR}/up_ov/compose.prod.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/up_ov
+  files:
+  - compose.yaml
+  - compose.prod.yaml
+  project_name: rmt-dcv2-ov
+  pull: missing
+idempotence: false
+notes: compose present=True is stateless by design (always yields up -d and sets changed=True), so pass
+  2 intentionally reports changed.
+expect:
+  changed: true
+  facts:
+  - fact: docker_compose_v2.ComposeProjectServices
+    arg:
+      project_directory: ${RUN_DIR}/up_ov
+      sudo: true
+      project_name: rmt-dcv2-ov
+      files:
+      - compose.yaml
+      - compose.prod.yaml
+    contains:
+    - Service: web
+      State: running
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/up_ov --project-name rmt-dcv2-ov -f ${RUN_DIR}/up_ov/compose.yaml
+    -f ${RUN_DIR}/up_ov/compose.prod.yaml down --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/compose/

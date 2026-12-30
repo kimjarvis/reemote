@@ -1,0 +1,24 @@
+description: Ban an IPv6 address via keyword args
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 60
+kwargs:
+  jail: sshd
+  ip: 2001:db8::211
+setup:
+- shell: fail2ban-client set sshd unbanip 2001:db8::211 || true
+  sudo: true
+  check: true
+teardown:
+- shell: fail2ban-client set sshd unbanip 2001:db8::211 || true
+  sudo: true
+  check: true
+expect:
+  changed: true
+  shell:
+  - cmd: fail2ban-client get sshd banip
+    sudo: true
+    stdout_contains: 2001:db8::211
+seeded_from: tests/fixtures/modules/fail2ban/ensure_ip_banned

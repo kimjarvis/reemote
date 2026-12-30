@@ -1,0 +1,35 @@
+description: selinux.module state present is a no-op when the module is present and enabled.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/module/present_noop_never_upgrades.yaml
+setup:
+- shell: mkdir -p '${RUN_DIR}/module' && printf '%s\n' 'module reemote_selinux_test 1.0;' 'require {' '  type tmp_t;' '}' 'type reemote_selinux_test_t;' > '${RUN_DIR}/module/reemote_selinux_test.te' && checkmodule -M -m -o '${RUN_DIR}/module/reemote_selinux_test.mod' '${RUN_DIR}/module/reemote_selinux_test.te' && semodule_package -o '${RUN_DIR}/module/reemote_selinux_test.pp' -m '${RUN_DIR}/module/reemote_selinux_test.mod'
+- shell: semodule -X 400 -r reemote_selinux_test
+  sudo: true
+  check: false
+- op: selinux.module
+  kwargs:
+    module_name: reemote_selinux_test
+    state: present
+    source: ${RUN_DIR}/module/reemote_selinux_test.pp
+    priority: 400
+  sudo: true
+kwargs:
+  module_name: reemote_selinux_test
+  state: present
+expect:
+  changed: false
+  reason: module 'reemote_selinux_test' already present and enabled
+  facts:
+  - fact: selinux.Modules
+    contains:
+    - name: reemote_selinux_test
+      enabled: true
+expect_no_commands: true
+teardown:
+- shell: semodule -X 400 -r reemote_selinux_test
+  sudo: true
+  check: false
+- shell: rm -rf '${RUN_DIR}/module'

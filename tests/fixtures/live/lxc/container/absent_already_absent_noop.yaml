@@ -1,0 +1,13 @@
+tier: system-wide
+sudo: true
+kwargs:
+  container_name: absent-${CASE_SLUG}
+  present: false
+expect:
+  changed: false
+expect_no_commands: true
+families:
+- Ubuntu
+description: absent already absent noop
+timeout: 180
+seeded_from: tests/fixtures/modules/lxc/container/absent_already_absent_noop.yaml

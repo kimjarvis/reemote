@@ -1,0 +1,25 @@
+# Live caddy scenario: caddy.service (restart_wins_over_reload)
+# Safety tier: system-wide.
+description: caddy.service with restarted=True and reloaded=True emits restart rather than reload.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/service/restart_wins_over_reload.yaml
+sudo: true
+kwargs:
+  service: caddy.service
+  restarted: true
+  reloaded: true
+expect:
+  changed: true
+  facts:
+  - fact: caddy.CaddyServiceState
+    arg:
+    - caddy.service
+    equals: active
+idempotence: false
+notes: Explicit restart/reload requests run systemctl on every pass because the unit remains active; pass-2 change convergence
+  is intentionally not asserted.

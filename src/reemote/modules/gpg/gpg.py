@@ -222,8 +222,6 @@ class GpgKey:
     CommandNotFoundError, HostConnectionError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/gpg/gpg_gpg_key.py``.
     """
 
     # ``gpg --with-colons <src>`` reads a
@@ -340,8 +338,6 @@ class GpgKeyrings:
     CommandNotFoundError, HostConnectionError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/gpg/gpg_gpg_keyrings.py``.
     """
 
     # Two ``find`` sweeps list every
@@ -509,8 +505,6 @@ class GpgKeys:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/gpg/gpg_gpg_keys.py``.
     """
 
     # ``gpg --list-keys --with-colons``
@@ -590,8 +584,6 @@ class GpgSecretKeys:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/gpg/gpg_gpg_secret_keys.py``.
     """
 
     # The secret-key twin of
@@ -708,8 +700,6 @@ class GpgTrust:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/gpg/gpg_gpg_trust.py``.
     """
 
     # A reemote original: ``gpg
@@ -835,8 +825,6 @@ class GpgKeyDetails:
     HostConnectionError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/gpg/gpg_gpg_key_details.py``.
     """
 
     # A reemote original: a targeted
@@ -992,8 +980,6 @@ class GpgVerify:
     HostConnectionError, ValueError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/gpg/gpg_gpg_verify.py``.
     """
 
     # A reemote original (verification is
@@ -1459,7 +1445,6 @@ async def key(
         )
         ```
 
-        Examples can be found in ``examples/modules/gpg/gpg_key.py``.
     """
 
     # ``gpg.key``: install and remove keyring files, stream-only sources.
@@ -1643,7 +1628,6 @@ async def dearmor(
         )
         ```
 
-        Examples can be found in ``examples/modules/gpg/gpg_dearmor.py``.
     """
 
     # ``gpg.dearmor``: convert an armored key file to binary form.
@@ -1870,8 +1854,6 @@ async def import_key(
             sudo=True,
         )
         ```
-
-        Examples can be found in ``examples/modules/gpg/gpg_import_key.py``.
     """
 
     # A reemote original (``gpg.key`` installs keyring *files* wholesale;
@@ -2042,7 +2024,6 @@ async def export_key(
         )
         ```
 
-        Examples can be found in ``examples/modules/gpg/gpg_export_key.py``.
     """
 
     # A reemote original.
@@ -2153,7 +2134,6 @@ async def delete_key(
         )
         ```
 
-        Examples can be found in ``examples/modules/gpg/gpg_delete_key.py``.
     """
 
     # A reemote original (``gpg.key``
@@ -2290,7 +2270,6 @@ async def gen_key(
         )
         ```
 
-        Examples can be found in ``examples/modules/gpg/gpg_gen_key.py``.
     """
 
     # A reemote original.
@@ -2414,7 +2393,6 @@ async def trust(
         )
         ```
 
-        Examples can be found in ``examples/modules/gpg/gpg_trust.py``.
     """
 
     # A reemote original -- the write side of
@@ -2519,7 +2497,6 @@ async def refresh_keys(
         )
         ```
 
-        Examples can be found in ``examples/modules/gpg/gpg_refresh_keys.py``.
     """
 
     # A reemote original -- the keyserver

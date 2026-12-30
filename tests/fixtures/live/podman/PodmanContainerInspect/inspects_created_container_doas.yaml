@@ -1,0 +1,47 @@
+description: PodmanContainerInspect under doas returns the created container's configuration
+  and state.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 60
+requires_egress: true
+seeded_from: tests/fixtures/modules/podman/PodmanContainerInspect/first_object_only.yaml
+setup:
+- op: podman.image
+  kwargs:
+    image: mirror.gcr.io/library/busybox:1.36
+  doas: true
+  timeout: 120
+- op: podman.container
+  kwargs:
+    container: rmtpod-inspect-created
+    image: mirror.gcr.io/library/busybox:1.36
+    command: sleep 300
+    start: false
+    labels:
+    - rmtpod.role=inspect
+  doas: true
+arg:
+- rmtpod-inspect-created
+- false
+- false
+- true
+expect:
+  contains:
+    Name: rmtpod-inspect-created
+    Config:
+      Image: mirror.gcr.io/library/busybox:1.36
+      Labels:
+        rmtpod.role: inspect
+    State:
+      Running: false
+      Status: created
+teardown:
+- shell: podman container rm -f rmtpod-inspect-created >/dev/null 2>&1 || true
+  doas: true
+- shell: podman image rm -f mirror.gcr.io/library/busybox:1.36 >/dev/null 2>&1 ||
+    true
+  doas: true
+notes: The escalated flag is passed positionally to PodmanContainerInspect.process
+  so the harvested candidate records the wrapped primary shell command.

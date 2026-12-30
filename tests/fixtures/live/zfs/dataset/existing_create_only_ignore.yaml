@@ -1,0 +1,35 @@
+description: zfs.dataset ignores a differing create-only property with ignore policy.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/dataset/create_only_ignore_is_noop.yaml
+args:
+- tank/rmt_ds_ignore
+kwargs:
+  present: true
+  properties:
+    casesensitivity: insensitive
+  create_only_mismatch: ignore
+setup:
+- shell: zfs destroy -r tank/rmt_ds_ignore 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_ignore 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create tank/rmt_ds_ignore
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_ds_ignore 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_ignore 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: false
+  reason: tank/rmt_ds_ignore is already present
+expect_no_commands: true
+notes: Linux datasets default to casesensitivity=sensitive; ignore leaves it unchanged.

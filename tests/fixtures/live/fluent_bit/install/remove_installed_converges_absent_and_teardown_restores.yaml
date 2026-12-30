@@ -1,0 +1,30 @@
+# Live fluent_bit scenario: fluent_bit.install (remove_installed_converges_absent_and_teardown_restores)
+# Safety tier: system-wide.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 300
+requires_egress: false
+notes: Removes the distro package (apt-get remove, not purge); pass 2 exercises the already-absent no-op branch and teardown
+  reinstalls from apt and restores the baseline inactive/disabled service state.
+seeded_from: tests/fixtures/modules/fluent_bit/install/debian_remove_installed.yaml
+kwargs:
+  present: false
+expect:
+  changed: true
+  shell:
+  - cmd: sh -c '! dpkg -l fluent-bit 2>/dev/null | grep -q ^ii'
+    sudo: true
+teardown:
+- shell: apt-get install -y fluent-bit
+  sudo: true
+  timeout: 180
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false
+- shell: dpkg -l fluent-bit 2>/dev/null | grep -q ^ii
+  sudo: true

@@ -1,0 +1,27 @@
+description: custom pool config recorded in fact.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/incus/IncusStoragePools/duplicate_names_last_wins_and_invalid_rows_skipped.yaml
+setup:
+- shell: incus storage create rf-fact-pool dir rsync.compression=true
+  timeout: 180
+  sudo: true
+expect:
+  contains:
+    rf-fact-pool:
+      name: rf-fact-pool
+      driver: dir
+      config:
+        rsync.compression: 'true'
+  shell:
+  - cmd: incus storage show rf-fact-pool
+    exit_status: 0
+    stdout_contains: 'rsync.compression: "true"'
+teardown:
+- shell: incus storage delete rf-fact-pool
+  check: false
+  timeout: 120
+  sudo: true

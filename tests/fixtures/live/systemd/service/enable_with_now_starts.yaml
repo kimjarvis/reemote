@@ -1,0 +1,53 @@
+description: systemd.service with running=None and enabled=True, now=True enables and starts the unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-svc-now.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-svc-now.service' /etc/systemd/system/reemote-live-svc-now.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl stop reemote-live-svc-now.service
+  sudo: true
+  check: false
+- shell: systemctl disable reemote-live-svc-now.service
+  sudo: true
+  check: false
+kwargs:
+  service: reemote-live-svc-now.service
+  running: null
+  enabled: true
+  now: true
+expect:
+  changed: true
+  facts:
+  - fact: systemd.SystemdStatus
+    arg:
+      services: reemote-live-svc-now.service
+    contains:
+      reemote-live-svc-now.service: true
+  - fact: systemd.SystemdServiceEnabled
+    arg:
+      service: reemote-live-svc-now.service
+    equals: true
+  shell:
+  - cmd: systemctl is-active reemote-live-svc-now.service || true
+    stdout_contains: active
+  - cmd: systemctl is-enabled reemote-live-svc-now.service || true
+    stdout_contains: enabled
+teardown:
+- shell: systemctl stop reemote-live-svc-now.service
+  sudo: true
+  check: false
+- shell: systemctl disable reemote-live-svc-now.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-svc-now.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

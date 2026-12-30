@@ -1,0 +1,10 @@
+description: SystemdTimers includes systemd-tmpfiles-clean.timer as an active static timer.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+expect:
+  contains:
+    systemd-tmpfiles-clean.timer:
+      active_state: active
+      unit_file_state: static

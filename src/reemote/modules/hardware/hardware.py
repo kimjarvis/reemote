@@ -411,8 +411,6 @@ class BlockDevices:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_block_devices.py``.
     """
 
     # ``df`` lists the mounted
@@ -504,8 +502,6 @@ class CpuInfo:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_cpu_info.py``.
     """
 
     # ``LANG=C lscpu`` prints
@@ -597,8 +593,6 @@ class Cpus:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_cpus.py``.
     """
 
     # ``getconf NPROCESSORS_ONLN`` (with
@@ -722,8 +716,6 @@ class DiskStats:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_disk_stats.py``.
     """
 
     # A reemote original: ``cat
@@ -831,8 +823,6 @@ class DmiInfo:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_dmi_info.py``.
     """
 
     # A reemote original: ``grep -H ''
@@ -932,8 +922,6 @@ class Ipv4Addrs:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_ipv4_addrs.py``.
     """
 
     # ``ip -j addr show`` (JSON)
@@ -1017,8 +1005,6 @@ class Ipv6Addrs:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_ipv6_addrs.py``.
     """
 
     # ``ip -j addr show`` (JSON)
@@ -1136,8 +1122,6 @@ class LsBlk:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_lsblk.py``.
     """
 
     # A reemote original: ``lsblk -J -b -o
@@ -1230,8 +1214,6 @@ class Memory:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_memory.py``.
     """
 
     # Mirrors pyinfra's ``hardware.Memory``: ``LANG=C vmstat -s`` prints
@@ -1351,8 +1333,6 @@ class SwapEnabled:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_swap_enabled.py``.
     """
 
     # pyinfra does not implement this fact; the shape follows the
@@ -1512,8 +1492,6 @@ class NetworkDevices:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_network_devices.py``.
     """
 
     # ``ip -j addr show``
@@ -1652,8 +1630,6 @@ class DefaultIpv4Address:
     CommandNotFoundError, HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_default_ipv4_address.py``.
     """
 
     # A reemote original (the ``ansible_default_ipv4`` counterpart, set
@@ -1801,8 +1777,6 @@ class SmbiosInfo:
     HostConnectionError
     ```
 
-    Examples:
-        Examples can be found in ``examples/modules/hardware/hardware_smbios_info.py``.
     """
 
     # A reemote original: ``dmidecode -q``

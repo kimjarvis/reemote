@@ -1,0 +1,24 @@
+description: podman.volume with present=False removes an existing named volume.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/volume/remove_present.yaml
+setup:
+- op: podman.volume
+  kwargs:
+    volume: rmtpod-vol-rm
+  sudo: true
+kwargs:
+  volume: rmtpod-vol-rm
+  present: false
+expect:
+  changed: true
+  shell:
+  - cmd: podman volume exists rmtpod-vol-rm
+    exit_status: 1
+teardown:
+- shell: podman volume rm rmtpod-vol-rm >/dev/null 2>&1 || true
+  sudo: true

@@ -1,0 +1,36 @@
+description: Live server.user_authorized_keys coverage for the Home-derived default authorized_key_directory with multiple keys.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/user_authorized_keys/append_missing_only.yaml
+sudo: true
+setup:
+- shell: sh -c 'rm -f -- /home/supervisor/.ssh/reomote_live_authorized_keys'
+  check: false
+  sudo: true
+teardown:
+- shell: sh -c 'rm -f -- /home/supervisor/.ssh/reomote_live_authorized_keys'
+  check: false
+  sudo: true
+kwargs:
+  user: supervisor
+  public_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyBravo00000000000000000000000000 live-bravo
+  authorized_key_filename: reomote_live_authorized_keys
+expect:
+  changed: true
+  reason: directory /home/supervisor/.ssh already exists; /home/supervisor/.ssh/reomote_live_authorized_keys missing, will create; 2 key(s) missing, will append
+  facts:
+  - fact: server.AuthorizedKeys
+    arg:
+      user: supervisor
+      path: /home/supervisor/.ssh/reomote_live_authorized_keys
+    equals:
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyAlpha00000000000000000000000000 live-alpha
+    - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyBravo00000000000000000000000000 live-bravo
+  shell:
+  - cmd: sh -c 'grep -q live-alpha /home/supervisor/.ssh/reomote_live_authorized_keys && grep -q live-bravo /home/supervisor/.ssh/reomote_live_authorized_keys && test "$(stat -c %a /home/supervisor/.ssh/reomote_live_authorized_keys)" = 600'
+idempotence: true
+timeout: 60

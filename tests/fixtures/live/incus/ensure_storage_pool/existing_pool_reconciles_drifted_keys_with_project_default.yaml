@@ -1,0 +1,43 @@
+description: existing pool reconciles drifted mutable keys under explicit default project.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+requires_egress: false
+timeout: 300
+seeded_from: tests/fixtures/modules/incus/ensure_storage_pool/existing_pool_reconciles_only_drifted_mutable_keys.yaml
+kwargs:
+  pool_name: rf-pool-pdrift
+  driver: dir
+  config:
+  - - source
+    - /var/lib/incus/storage-pools/rf-pool-pdrift
+  - - rsync.compression
+    - 'false'
+  project: default
+setup:
+- shell: incus storage create rf-pool-pdrift dir source=/var/lib/incus/storage-pools/rf-pool-pdrift rsync.compression=true
+  timeout: 180
+  sudo: true
+expect:
+  changed: true
+  reason: 'incus storage pool rf-pool-pdrift config will be set: rsync.compression'
+  facts:
+  - fact: incus.IncusStoragePools
+    arg:
+      project: default
+      sudo: true
+    contains:
+      rf-pool-pdrift:
+        config:
+          source: /var/lib/incus/storage-pools/rf-pool-pdrift
+          rsync.compression: 'false'
+  shell:
+  - cmd: incus storage show rf-pool-pdrift --project default
+    exit_status: 0
+    stdout_contains: 'rsync.compression: "false"'
+teardown:
+- shell: incus storage delete rf-pool-pdrift
+  check: false
+  timeout: 120
+  sudo: true

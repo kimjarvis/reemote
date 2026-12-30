@@ -1,0 +1,17 @@
+description: podman.volume creates an absent named volume under doas.
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/volume/absent_create_default.yaml
+kwargs:
+  volume: rmtpod-vol-create
+expect:
+  changed: true
+  shell:
+  - cmd: podman volume exists rmtpod-vol-create
+    exit_status: 0
+teardown:
+- shell: podman volume rm rmtpod-vol-create >/dev/null 2>&1 || true
+  doas: true

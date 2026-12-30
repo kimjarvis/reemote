@@ -1,0 +1,17 @@
+description: SystemdDependencies lists journald's Requires/Wants/Conflicts.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+arg:
+  unit: systemd-journald.service
+expect:
+  contains:
+    Requires:
+    - -.mount
+    - systemd-journald.socket
+    Wants:
+    - systemd-journald-dev-log.socket
+    - systemd-journald.socket
+    Conflicts:
+    - soft-reboot.target

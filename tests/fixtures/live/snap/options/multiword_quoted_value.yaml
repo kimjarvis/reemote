@@ -1,0 +1,37 @@
+description: snap.options strips option key/value whitespace, keeps an empty value and shell-quotes a multi-word value.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/empty_and_multiword_values.yaml
+sudo: true
+timeout: 120
+setup: &id001
+- shell: snap unset lxd daemon.user.group >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset lxd empty >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+- shell: snap unset lxd note >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+kwargs:
+  packages:
+  - lxd
+  options:
+  - daemon.user.group=lxd
+  - empty=
+  - 'note = hello world '
+expect:
+  changed: true
+  reason: 3 option(s) to set for lxd
+  facts:
+  - fact: snap.SnapOptions
+    arg: lxd
+    contains:
+      daemon.user.group: lxd
+      empty: ''
+      note: hello world
+teardown: *id001
+notes: Substitutes daemon.user.group=lxd plus empty= and note = hello world for the offline seed's empty= and message = hello
+  world; teardown unsets all three keys.

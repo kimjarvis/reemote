@@ -1,0 +1,37 @@
+description: pull_or_build pull=False build=True runs compose build
+setup:
+- shell: mkdir -p ${RUN_DIR}/pb_build
+  check: true
+  timeout: 30
+- shell: echo RlJPTSBidXN5Ym94OjEuMzYKRU5WIFJNVF9CVUlMVD0xCg== | base64 -d > ${RUN_DIR}/pb_build/Dockerfile
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgYnVpbGQ6CiAgICAgIGNvbnRleHQ6IC4KICAgIGltYWdlOiBybXQtZGN2Mi1wYi1idWlsZG9ubHk6bGF0ZXN0CiAgICBjb21tYW5kOiBbInNsZWVwIiwgIjM2MDAiXQogICAgc3RvcF9ncmFjZV9wZXJpb2Q6IDFzCg==
+    | base64 -d > ${RUN_DIR}/pb_build/compose.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/pb_build
+  project_name: rmt-dcv2-pbb
+  pull: false
+  build: true
+idempotence: false
+notes: Operation is stateless and always yields commands with changed=True by design; pass-2 convergence
+  does not apply.
+expect:
+  changed: true
+  shell:
+  - cmd: docker image inspect rmt-dcv2-pb-buildonly:latest
+    exit_status: 0
+teardown:
+- shell: docker image rm -f rmt-dcv2-pb-buildonly:latest
+  sudo: true
+  check: false
+  timeout: 60
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/pull_or_build/

@@ -1,0 +1,11 @@
+description: systemd.preset is a no-op for a unit absent from the unit-file table.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+kwargs:
+  unit: reemote-live-preset-absent.service
+expect:
+  changed: false
+expect_no_commands: true

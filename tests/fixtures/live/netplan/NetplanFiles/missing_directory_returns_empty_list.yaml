@@ -1,0 +1,11 @@
+description: Missing directory returns [] (find stderr swallowed).
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/NetplanFiles/blank_and_whitespace_rows_dropped_and_rows_stripped.yaml
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/no-such-netplan-dir
+expect:
+  fact: []

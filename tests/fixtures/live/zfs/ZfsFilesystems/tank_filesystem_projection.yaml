@@ -1,0 +1,13 @@
+description: zfs.ZfsFilesystems projects the filesystem-typed datasets.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/Filesystems/filesystems.yaml
+expect:
+  contains:
+    tank:
+      type: filesystem
+      mountpoint: /tank
+notes: 'Authored live: the filesystem projection includes the tank dataset.'

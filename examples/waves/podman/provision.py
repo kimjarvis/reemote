@@ -3,12 +3,9 @@
 
 """Provision or deprovision Podman through the ``podman.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/podman/provision_podman_runtime.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`waves.podman.provision` through
-:func:`reemote.run_waves`::
+It accepts ``--inventory`` and ``--present`` parameters, resolves the wave's
+``present`` role variable and delegates the per-host work to
+:func:`waves.podman.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/podman/provision.py --inventory inventory.json --present True
 
@@ -33,7 +30,7 @@ from reemote import (
 )
 from reemote.provision import podman
 
-# Families the podman examples cover; an inventory entry of any other family is
+# Families the podman wave covers; an inventory entry of any other family is
 # left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 

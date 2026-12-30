@@ -1,0 +1,48 @@
+# buildx.prune with builder, all, keep_storage and filters against a dedicated builder (sudo).
+description: buildx.prune with builder, all, keep_storage and filters against a dedicated builder (sudo).
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+idempotence: false
+notes: prune is deliberately stateless and always runs; it targets only the scenario's dedicated builder.
+seeded_from: tests/fixtures/modules/buildx/prune/full_options_map_keep_storage_to_max_used_space_and_quote.yaml
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}'"'"'; (docker image inspect moby/buildkit:buildx-stable-1 >/dev/null 2>&1
+    && echo yes || echo no) > '"'"'${RUN_DIR}/had_bk'"'"'; docker buildx ls --no-trunc | sed -n '"'"'2p'"'"' | sed
+    '"'"'s/[[:space:]].*//; s/\*$//'"'"' > '"'"'${RUN_DIR}/orig_builder'"'"''
+  timeout: 120
+  sudo: true
+- shell: sh -c 'docker buildx rm -f rmtbx-pr-all-sudo >/dev/null 2>&1 || true'
+  timeout: 120
+  sudo: true
+- shell: docker buildx create --name rmtbx-pr-all-sudo --driver docker-container --bootstrap
+  timeout: 180
+  sudo: true
+kwargs:
+  builder: rmtbx-pr-all-sudo
+  all: true
+  keep_storage: 1GB
+  filters:
+  - - type
+    - regular
+expect:
+  changed: true
+  shell:
+  - cmd: docker buildx inspect rmtbx-pr-all-sudo
+    exit_status: 0
+teardown:
+- shell: sh -c 'docker buildx rm -f rmtbx-pr-all-sudo >/dev/null 2>&1 || true'
+  timeout: 120
+  sudo: true
+- shell: sh -c 'orig=$(cat '"'"'${RUN_DIR}/orig_builder'"'"' 2>/dev/null || echo default); docker buildx use "$orig"
+    >/dev/null 2>&1 || docker buildx use default >/dev/null 2>&1 || true'
+  timeout: 120
+  sudo: true
+- shell: sh -c 'if [ -f '"'"'${RUN_DIR}/had_bk'"'"' ] && [ "$(cat '"'"'${RUN_DIR}/had_bk'"'"')" = "no" ] && ! docker
+    ps -a --format '"'"'{{.Names}}'"'"' | grep -q '"'"'^buildx_buildkit_'"'"'; then docker image rm -f moby/buildkit:buildx-stable-1
+    >/dev/null 2>&1 || true; fi'
+  timeout: 120
+  sudo: true

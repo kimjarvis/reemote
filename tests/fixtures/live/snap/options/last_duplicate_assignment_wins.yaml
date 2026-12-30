@@ -1,0 +1,30 @@
+description: snap.options keeps the last assignment when a key is repeated in one request.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/last_duplicate_assignment_wins.yaml
+sudo: true
+timeout: 120
+setup:
+- shell: snap unset lxd daemon.user.group >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+kwargs:
+  packages:
+  - lxd
+  options:
+  - daemon.user.group=first
+  - daemon.user.group=lxd
+expect:
+  changed: true
+  reason: 1 option(s) to set for lxd
+  facts:
+  - fact: snap.SnapOptions
+    arg: lxd
+    contains:
+      daemon.user.group: lxd
+teardown:
+- shell: snap unset lxd daemon.user.group >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes daemon.user.group=first/lxd for the offline seed's a=old/a=new.

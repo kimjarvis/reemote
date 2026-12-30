@@ -3,7 +3,6 @@
 
 """Provision or deprovision fail2ban on supported Linux families.
 
-This is the wave form of ``examples/modules/fail2ban/provision_fail2ban.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`Fail2banProvisionVars` role variables and yields each family's
 package requests, the suite's own ``jail.d`` fragment through

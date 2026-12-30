@@ -1,0 +1,43 @@
+description: zfs.dataset creates an absent dataset with normalized properties.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/dataset/create_boolean_properties_spell_on_off.yaml
+args:
+- tank/rmt_ds_create
+kwargs:
+  present: true
+  properties:
+    compression: lz4
+    atime: false
+setup:
+- shell: zfs destroy -r tank/rmt_ds_create 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_create 2>/dev/null || true
+  sudo: true
+  check: false
+teardown:
+- shell: zfs destroy -r tank/rmt_ds_create 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_ds_create 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_ds_create is absent, will create
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_ds_create:
+        type: filesystem
+        compression: lz4
+        atime: 'off'
+  shell:
+  - cmd: zfs list -H -o name,compression,atime tank/rmt_ds_create
+    sudo: true
+    stdout_contains: lz4
+notes: Boolean atime False is rendered as off; teardown destroys and rmdirs the mountpoint.

@@ -1,0 +1,42 @@
+tier: system-wide
+sudo: true
+kwargs:
+  container_name: c-${CASE_SLUG}
+  options:
+  - lxc.environment=FIXTURE_LXC=one
+setup:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+- shell: lxc-create -n c-${CASE_SLUG} -t download -- -d debian -r bookworm -a amd64
+  sudo: true
+  timeout: 120
+teardown:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+expect:
+  changed: true
+  facts:
+  - fact: lxc.LxcConfig
+    arg:
+    - c-${CASE_SLUG}
+    - true
+    contains:
+      lxc.environment: FIXTURE_LXC=one
+  shell:
+  - cmd: grep -q '^lxc.environment = FIXTURE_LXC=one$' /var/lib/lxc/c-${CASE_SLUG}/config
+    exit_status: 0
+families:
+- Ubuntu
+description: add option converges
+timeout: 180
+seeded_from: tests/fixtures/modules/lxc/config/add_option_converges.yaml

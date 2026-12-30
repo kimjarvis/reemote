@@ -1,0 +1,21 @@
+description: ComposeProjectServices returns [] for absent project through doas
+setup:
+- shell: mkdir -p ${RUN_DIR}/d_svc0
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwo=
+    | base64 -d > ${RUN_DIR}/d_svc0/compose.yaml
+  check: true
+  timeout: 30
+arg:
+  project_directory: ${RUN_DIR}/d_svc0
+  project_name: rmt-dcv2-dsvc0
+  doas: true
+expect:
+  fact: []
+tier: system-wide
+families:
+- Alpine
+doas: true
+timeout: 120
+seeded_from: tests/fixtures/modules/docker_compose_v2/ComposeProjectServices/

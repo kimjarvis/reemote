@@ -1,0 +1,29 @@
+description: podman.build is a no-op when every requested tag already exists.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/podman/build/normalized_listing_tag_noop.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/podman-${CASE_SLUG}/ctx' && printf '%s\n' 'hello'
+    > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/hello.txt' && printf '%s\n' 'FROM scratch'
+    'COPY hello.txt /hello.txt' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile'
+- op: podman.build
+  kwargs:
+    path: ${RUN_DIR}/podman-${CASE_SLUG}/ctx
+    tags: localhost/rmtpod-build-noop:1.0
+  sudo: true
+  timeout: 120
+kwargs:
+  path: ${RUN_DIR}/podman-${CASE_SLUG}/ctx
+  tags: localhost/rmtpod-build-noop:1.0
+expect:
+  changed: false
+  reason: 'image tags already present: localhost/rmtpod-build-noop:1.0'
+teardown:
+- shell: podman image rm -f localhost/rmtpod-build-noop:1.0 >/dev/null 2>&1 || true
+  sudo: true
+- shell: rm -rf -- '${RUN_DIR}/podman-${CASE_SLUG}'
+expect_no_commands: true

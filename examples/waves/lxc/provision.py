@@ -3,12 +3,10 @@
 
 """Provision or deprovision classic LXC through the ``lxc.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/lxc/provision_lxc.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.lxc.provision` through
-:func:`reemote.run_waves`::
+This is the standalone CLI front end for the ``lxc.provision`` wave. It
+accepts ``--inventory`` and ``--present`` and resolves the wave's ``present``
+role variable, delegating the per-host work to
+:func:`reemote.provision.lxc.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/lxc/provision.py --inventory inventory.json --present True
 

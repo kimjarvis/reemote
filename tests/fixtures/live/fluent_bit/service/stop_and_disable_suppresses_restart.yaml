@@ -1,0 +1,34 @@
+# Live fluent_bit scenario: fluent_bit.service (stop_and_disable_suppresses_restart)
+# Safety tier: system-wide.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 120
+requires_egress: false
+teardown:
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: systemctl disable fluent-bit.service
+  sudo: true
+  check: false
+setup:
+- shell: systemctl enable --now fluent-bit.service
+  sudo: true
+seeded_from: tests/fixtures/modules/fluent_bit/service/systemd_stop_disable_with_restart_suppressed.yaml
+kwargs:
+  running: false
+  restarted: true
+  enabled: false
+expect:
+  changed: true
+  facts:
+  - fact: systemd.SystemdServiceState
+    arg:
+      service: fluent-bit
+    equals: inactive
+  - fact: systemd.SystemdServiceEnabled
+    arg:
+      service: fluent-bit
+    equals: false

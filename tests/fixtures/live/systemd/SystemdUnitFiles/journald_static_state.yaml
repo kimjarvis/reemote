@@ -1,0 +1,10 @@
+description: SystemdUnitFiles reports systemd-journald.service as static with '-' preset.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+expect:
+  contains:
+    systemd-journald.service:
+      state: static
+      preset: '-'

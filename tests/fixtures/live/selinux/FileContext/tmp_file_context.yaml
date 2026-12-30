@@ -1,0 +1,13 @@
+description: selinux.FileContext reads the context of a file created under ${RUN_DIR}.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/FileContext/file_context.yaml
+setup:
+- shell: touch '${RUN_DIR}/ctx-sample'
+arg: ${RUN_DIR}/ctx-sample
+expect:
+  contains:
+    type: user_tmp_t
+teardown:
+- shell: rm -f '${RUN_DIR}/ctx-sample'

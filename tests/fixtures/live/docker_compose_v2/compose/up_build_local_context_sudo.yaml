@@ -1,0 +1,53 @@
+description: compose build=True builds local Dockerfile and starts service
+setup:
+- shell: mkdir -p ${RUN_DIR}/up_build
+  check: true
+  timeout: 30
+- shell: echo RlJPTSBidXN5Ym94OjEuMzYKQ09QWSBtYXJrZXIudHh0IC9tYXJrZXIudHh0Cg== | base64 -d > ${RUN_DIR}/up_build/Dockerfile
+  check: true
+  timeout: 30
+- shell: echo cm10LWJ1aWxkLWNvbnRlbnQK | base64 -d > ${RUN_DIR}/up_build/marker.txt
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgYnVpbGQ6CiAgICAgIGNvbnRleHQ6IC4KICAgIGltYWdlOiBybXQtZGN2Mi1pbWctYnVpbGRjdHg6bGF0ZXN0CiAgICBjb21tYW5kOiBbInNsZWVwIiwgIjM2MDAiXQogICAgc3RvcF9ncmFjZV9wZXJpb2Q6IDFzCg==
+    | base64 -d > ${RUN_DIR}/up_build/compose.yaml
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/up_build
+  project_name: rmt-dcv2-bctx
+  build: true
+  pull: never
+idempotence: false
+notes: compose present=True is stateless by design (always yields up -d and sets changed=True), so pass
+  2 intentionally reports changed.
+expect:
+  changed: true
+  shell:
+  - cmd: docker image inspect rmt-dcv2-img-buildctx:latest
+    exit_status: 0
+  facts:
+  - fact: docker_compose_v2.ComposeProjectServices
+    arg:
+      project_directory: ${RUN_DIR}/up_build
+      sudo: true
+      project_name: rmt-dcv2-bctx
+    contains:
+    - State: running
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/up_build --project-name rmt-dcv2-bctx down --remove-orphans
+    -v
+  sudo: true
+  check: false
+  timeout: 90
+- shell: docker image rm -f rmt-dcv2-img-buildctx:latest
+  sudo: true
+  check: false
+  timeout: 60
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/compose/

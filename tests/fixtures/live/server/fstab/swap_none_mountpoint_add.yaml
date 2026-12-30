@@ -1,0 +1,40 @@
+description: Live server.fstab coverage for adding a swap entry with the none mountpoint keyed by device.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/fstab/add_swap_none_mountpoint.yaml
+setup:
+- shell: mkdir -p -- /tmp/reemote-fixture-live/server-fstab-swap-add && printf '# fstab\n/dev/sda1 / ext4 defaults 0 1\n' > /tmp/reemote-fixture-live/server-fstab-swap-add/fstab
+teardown:
+- shell: rm -rf -- /tmp/reemote-fixture-live/server-fstab-swap-add; rmdir -- /tmp/reemote-fixture-live 2>/dev/null || true
+  check: false
+kwargs:
+  device: /swapfile
+  mountpoint: none
+  fs_type: swap
+  options:
+  - sw
+  dump: 0
+  passno: 0
+  path: /tmp/reemote-fixture-live/server-fstab-swap-add/fstab
+expect:
+  changed: true
+  reason: /swapfile entry will be written to /tmp/reemote-fixture-live/server-fstab-swap-add/fstab
+  facts:
+  - fact: server.Fstab
+    arg:
+    - /tmp/reemote-fixture-live/server-fstab-swap-add/fstab
+    contains:
+      /swapfile:
+        device: /swapfile
+        mountpoint: none
+        fs_type: swap
+        options:
+        - sw
+        dump: 0
+        passno: 0
+  shell:
+  - cmd: grep -q '^/swapfile none swap sw 0 0$' /tmp/reemote-fixture-live/server-fstab-swap-add/fstab
+idempotence: true

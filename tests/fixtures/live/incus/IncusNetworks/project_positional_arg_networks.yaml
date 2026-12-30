@@ -1,0 +1,19 @@
+description: project positional arg networks.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/incus/IncusNetworks/positional_project_arg.yaml
+arg:
+- default
+expect:
+  contains:
+    incusbr0:
+      type: bridge
+  shell:
+  - cmd: incus network list --project default --format json
+    exit_status: 0
+    stdout_contains: '"incusbr0"'

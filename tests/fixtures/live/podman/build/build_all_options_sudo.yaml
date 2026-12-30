@@ -1,0 +1,40 @@
+description: podman.build passes every build option to a multi-stage scratch context.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/podman/build/all_options_build.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/podman-${CASE_SLUG}/ctx' && printf '%s\n' 'hello'
+    > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/hello.txt' && printf '%s\n' 'FROM scratch'
+    'COPY hello.txt /hello.txt' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile'
+    && printf '%s\n' 'FROM scratch AS base' 'COPY hello.txt /hello.txt' 'FROM scratch
+    AS final' 'COPY --from=base /hello.txt /hello.txt' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile.prod'
+kwargs:
+  path: ${RUN_DIR}/podman-${CASE_SLUG}/ctx
+  tags:
+  - localhost/rmtpod-build-opts:1.0
+  dockerfile: ${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile.prod
+  build_args:
+  - - GREETING
+    - hello world
+  labels:
+  - - rmtpod.label
+    - value
+  target: final
+  platform: linux/amd64
+  network: none
+  no_cache: true
+expect:
+  changed: true
+  shell:
+  - cmd: podman image exists localhost/rmtpod-build-opts:1.0
+    exit_status: 0
+  - cmd: podman image inspect --format '{{index .Labels "rmtpod.label"}}' localhost/rmtpod-build-opts:1.0
+    stdout_contains: value
+teardown:
+- shell: podman image rm -f localhost/rmtpod-build-opts:1.0 >/dev/null 2>&1 || true
+  sudo: true
+- shell: rm -rf -- '${RUN_DIR}/podman-${CASE_SLUG}'

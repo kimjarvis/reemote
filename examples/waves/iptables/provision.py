@@ -3,11 +3,10 @@
 
 """Provision or deprovision iptables and ipset through the ``iptables.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/iptables/provision_iptables.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.iptables.provision` through
+This standalone CLI accepts ``--inventory`` and ``--present``, prints
+user-facing progress messages, and resolves the wave's ``present`` role
+variable before delegating the per-host work to
+:func:`reemote.provision.iptables.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/iptables/provision.py --inventory inventory.json --present True

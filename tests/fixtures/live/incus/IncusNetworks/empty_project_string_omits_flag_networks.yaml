@@ -1,0 +1,20 @@
+description: empty project string omits flag networks.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/incus/IncusNetworks/empty_project_omits_project_flag.yaml
+arg:
+- ''
+expect:
+  contains:
+    incusbr0:
+      type: bridge
+      managed: true
+  shell:
+  - cmd: incus network list --format json
+    exit_status: 0
+    stdout_contains: '"incusbr0"'

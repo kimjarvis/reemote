@@ -1,0 +1,51 @@
+# Live uv scenario: uv.tools (install_pinned_tool_with_python_and_package)
+# Safety tier: system-wide. State restored by teardown.
+tier: system-wide
+families:
+- Ubuntu
+timeout: 300
+seeded_from: tests/fixtures/modules/uv/tools/python_and_list_with_packages_on_install.yaml
+description: uv.tools installs pinned ruff==0.8.4 built from CPython 3.13 with --with
+  packaging==25.0, downloading a managed 3.13 interpreter; teardown removes both.
+requires_egress: true
+kwargs:
+  tools:
+  - ruff==0.8.4
+  python: '3.13'
+  with_packages:
+  - packaging==25.0
+setup:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120
+- op: uv.pythons
+  kwargs:
+    versions:
+    - '3.13'
+    present: false
+  timeout: 180
+expect:
+  changed: true
+  reason: tool ruff to install
+  facts:
+  - fact: uv.Tools
+    contains:
+    - name: ruff
+  shell:
+  - cmd: test -x "$HOME/.local/bin/ruff"
+teardown:
+- op: uv.tools
+  kwargs:
+    tools:
+    - ruff
+    present: false
+  timeout: 120
+- op: uv.pythons
+  kwargs:
+    versions:
+    - '3.13'
+    present: false
+  timeout: 180

@@ -1,0 +1,31 @@
+description: podman.network forwards driver, addressing, options and labels when creating
+  a network.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+seeded_from: tests/fixtures/modules/podman/network/all_options_create.yaml
+kwargs:
+  network: rmtpod-net-opts
+  driver: bridge
+  subnet: 10.89.77.0/24
+  gateway: 10.89.77.1
+  ip_range: 10.89.77.0/25
+  opts:
+  - isolate=true
+  labels:
+  - rmtpod.label=network
+expect:
+  changed: true
+  shell:
+  - cmd: podman network exists rmtpod-net-opts
+    exit_status: 0
+  - cmd: podman network inspect rmtpod-net-opts | grep -q '10.89.77.0/24'
+    exit_status: 0
+  - cmd: podman network inspect rmtpod-net-opts | grep -q 'rmtpod.label'
+    exit_status: 0
+teardown:
+- shell: podman network rm rmtpod-net-opts >/dev/null 2>&1 || true
+  sudo: true

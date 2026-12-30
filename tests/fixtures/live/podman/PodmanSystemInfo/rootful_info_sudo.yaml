@@ -1,0 +1,24 @@
+description: PodmanSystemInfo under sudo returns the rootful system information mapping.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanSystemInfo/info1.yaml
+arg:
+- true
+expect:
+  contains:
+    host:
+      os: linux
+      security:
+        rootless: false
+    store:
+      graphDriverName: overlay
+  shell:
+  - cmd: podman system info --format '{{.Host.Security.Rootless}}'
+    exit_status: 0
+    stdout_contains: 'false'
+notes: The escalated flag is passed positionally to PodmanSystemInfo.process so the
+  harvested candidate records the wrapped primary shell command.

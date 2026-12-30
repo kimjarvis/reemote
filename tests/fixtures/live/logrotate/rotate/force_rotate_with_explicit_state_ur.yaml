@@ -1,0 +1,29 @@
+description: rotate -vf rotates a non-empty log with an explicit state file and is non-idempotent.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/logrotate/rotate/custom_config_and_state_paths_quoted_in_command_and_reason.yaml
+requires_egress: false
+timeout: 60
+idempotence: false
+notes: rotate forces an immediate rotation with -f on every run by design.
+setup:
+- shell: mkdir -p -- /tmp/reemote-lr-rot-ur
+  check: true
+- shell: printf 'logrotate payload line\n%.0s' $(seq 1 30) > /tmp/reemote-lr-rot-ur/app.log
+  check: true
+- shell: sh -c 'printf %s L3RtcC9yZWVtb3RlLWxyLXJvdC11ci9hcHAubG9nIHsKICAgIGRhaWx5CiAgICByb3RhdGUgMwogICAgbWlzc2luZ29rCiAgICBub3RpZmVtcHR5Cn0K | base64 -d > /tmp/reemote-lr-rot-ur/rule.conf'
+  check: true
+  timeout: 30
+kwargs:
+  config_file: /tmp/reemote-lr-rot-ur/rule.conf
+  state: /tmp/reemote-lr-rot-ur/state
+expect:
+  changed: true
+  reason: force rotation using /tmp/reemote-lr-rot-ur/rule.conf with state /tmp/reemote-lr-rot-ur/state
+  shell:
+  - cmd: test -f /tmp/reemote-lr-rot-ur/app.log.1 && test -s /tmp/reemote-lr-rot-ur/state
+teardown:
+- shell: rm -rf -- /tmp/reemote-lr-rot-ur
+  check: true

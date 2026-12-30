@@ -1,0 +1,9 @@
+description: SystemdServiceState reads systemd-journald.service as active.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+arg:
+  service: systemd-journald.service
+expect:
+  fact: active

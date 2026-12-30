@@ -1,0 +1,26 @@
+description: service stops and disables an active, enabled logrotate.timer and converges.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/logrotate/service/active_already_disabled_running_false_stops_only.yaml
+requires_egress: false
+timeout: 90
+setup:
+- shell: systemctl enable --now logrotate.timer
+  check: true
+  timeout: 60
+  sudo: true
+kwargs:
+  running: false
+  enabled: false
+expect:
+  changed: true
+  shell:
+  - cmd: sh -c '! systemctl is-active logrotate.timer'
+  - cmd: sh -c '! systemctl is-enabled logrotate.timer'
+teardown:
+- shell: systemctl enable --now logrotate.timer
+  check: true
+  timeout: 60
+  sudo: true

@@ -1,0 +1,31 @@
+description: LogrotateStatus parses date-only and full timestamps, unquotes paths, and skips malformed rows.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/logrotate/LogrotateStatus/date_only_and_zero_padded_timestamp_spellings.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: sh -c 'if [ -f /var/lib/logrotate/status ]; then cp -a /var/lib/logrotate/status /var/lib/logrotate/.status.reemote-lf-bak; else rm -f /var/lib/logrotate/.status.reemote-lf-bak; fi'
+  check: true
+  timeout: 60
+  sudo: true
+- shell: sh -c 'printf %s bG9ncm90YXRlIHN0YXRlIC0tIHZlcnNpb24gMgoiL3Zhci9sb2cvcmVlbW90ZSBzdGF0dXMgYS5sb2ciIDIwMjYtMTItMzAtMDE6MDI6MDMKL3Zhci9sb2cvcmVlbW90ZS1iLmxvZyAyMDI2LTEyLTQKL3Zhci9sb2cvcmVlbW90ZS1iYWQubG9nIDIwMjYvMTIvMzAK | base64 -d > /var/lib/logrotate/status'
+  check: true
+  timeout: 30
+  sudo: true
+- shell: chmod 0644 /var/lib/logrotate/status
+  check: true
+  timeout: 60
+  sudo: true
+expect:
+  fact:
+    /var/log/reemote status a.log:
+      last_rotated: '2026-12-30T01:02:03'
+    /var/log/reemote-b.log:
+      last_rotated: '2026-12-04'
+teardown:
+- shell: sh -c 'if [ -f /var/lib/logrotate/.status.reemote-lf-bak ]; then mv -f /var/lib/logrotate/.status.reemote-lf-bak /var/lib/logrotate/status; else rm -f /var/lib/logrotate/status; fi'
+  check: true
+  timeout: 60
+  sudo: true

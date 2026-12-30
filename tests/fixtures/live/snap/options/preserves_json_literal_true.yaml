@@ -1,0 +1,29 @@
+description: snap.options keeps the JSON literal true as the string true through snap set -s.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/preserves_json_literal_true.yaml
+sudo: true
+timeout: 120
+setup:
+- shell: snap unset system proxy.no-proxy >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+kwargs:
+  packages:
+  - system
+  options:
+  - proxy.no-proxy=true
+expect:
+  changed: true
+  reason: 1 option(s) to set for system
+  facts:
+  - fact: snap.SnapOptions
+    arg: system
+    contains:
+      proxy.no-proxy: 'true'
+teardown:
+- shell: snap unset system proxy.no-proxy >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Substitutes system proxy.no-proxy for the offline seed's lxd literal key; teardown unsets it.

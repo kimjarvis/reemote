@@ -1,0 +1,13 @@
+description: Live server.AuthorizedKeys coverage for the default tilde path of a user absent from the host.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/server/AuthorizedKeys/default_path.yaml
+arg:
+  user: reomote_absent_admin
+expect:
+  fact: []
+  shell:
+  - cmd: '! grep -q ''^reomote_absent_admin:'' /etc/passwd'

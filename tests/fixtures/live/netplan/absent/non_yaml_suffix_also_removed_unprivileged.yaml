@@ -1,0 +1,20 @@
+description: absent has no .yaml suffix gate and removes a non-yaml user file.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/absent/elevated_doas_removes_present_file.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: printf %s aGVsbG8K | base64 -d > '${RUN_DIR}/notes.conf'
+  check: true
+kwargs:
+  path: ${RUN_DIR}/notes.conf
+expect:
+  changed: true
+  shell:
+  - cmd: test ! -e '${RUN_DIR}/notes.conf'
+    sudo: false
+teardown:
+- shell: rm -f -- '${RUN_DIR}/notes.conf'
+  check: false

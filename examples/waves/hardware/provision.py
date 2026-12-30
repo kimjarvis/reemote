@@ -3,17 +3,15 @@
 
 """Provision or deprovision the hardware tools through the ``hardware.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/hardware/provision_hardware.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.hardware.provision` through
+This wave accepts ``--inventory`` and ``--present`` parameters, resolves the
+wave's ``present`` role variable and delegates the per-host work to
+:func:`reemote.provision.hardware.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/hardware/provision.py --inventory inventory.json --present True
 
-Use ``--present False`` to deprovision, which mirrors the source script's
-base-image exception: ``util-linux`` and ``procps`` are image-owned on the
+Use ``--present False`` to deprovision, which mirrors the base-image
+exception: ``util-linux`` and ``procps`` are image-owned on the
 demo hosts, so with :data:`REMOVE_BASE_TOOLS` left ``False`` nothing is
 contacted and the base-image-owned message is printed.
 """
@@ -36,14 +34,14 @@ from reemote import (
 )
 from reemote.provision import hardware
 
-# Families the hardware examples cover; an inventory entry of any other family
-# is left alone entirely.
+# Families the hardware provision wave covers; an inventory entry of any other
+# family is left alone entirely.
 SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 #: Inventory ``roles`` key and resolve_vars role name for the wave's variables.
 HARDWARE_PROVISION_ROLE = "hardware.provision"
 
-#: Mirrors the source script's base-image exception; flip it only on a stripped
+#: Mirrors the base-image exception; flip it only on a stripped
 #: host that genuinely lacks ``util-linux``/``procps``.
 REMOVE_BASE_TOOLS = False
 
@@ -65,7 +63,7 @@ def _boolean(value: str) -> bool:
 
 
 def inventory_parser() -> argparse.ArgumentParser:
-    """Build the parser shared by the hardware examples for their inventory path."""
+    """Build the parser for the hardware wave's inventory path."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-i",

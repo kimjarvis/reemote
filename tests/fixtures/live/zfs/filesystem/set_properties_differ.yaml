@@ -1,0 +1,40 @@
+description: zfs.filesystem updates only differing properties.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/filesystem/set_properties_differ.yaml
+args:
+- tank/rmt_fs_props
+kwargs:
+  present: true
+  properties:
+    compression: zstd
+    atime: 'off'
+setup:
+- shell: zfs destroy -r tank/rmt_fs_props 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_props 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create -o compression=lz4 -o atime=on tank/rmt_fs_props
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_fs_props 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_fs_props 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_fs_props properties differ, will update
+  facts:
+  - fact: zfs.ZfsDatasets
+    contains:
+      tank/rmt_fs_props:
+        compression: zstd
+        atime: 'off'
+notes: Setup starts from compression=lz4/atime=on; pass 2 converges.

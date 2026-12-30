@@ -1,0 +1,22 @@
+description: service(present=False) on an absent service is a no-op with reason.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/service/delete_absent_definition_noop.yaml
+expect_no_commands: true
+kwargs:
+  service: rmtfws1
+  present: false
+expect:
+  changed: false
+  reason: service rmtfws1 does not exist
+  shell:
+  - cmd: firewall-cmd --permanent --info-service=rmtfws1
+    exit_status: 101
+    sudo: true
+teardown:
+- shell: firewall-cmd --permanent --delete-service=rmtfws1
+  sudo: true
+  check: false

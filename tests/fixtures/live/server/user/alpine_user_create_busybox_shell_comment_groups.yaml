@@ -1,0 +1,37 @@
+description: Live server.user coverage for the BusyBox backend creating a user with a shell, comment and secondary group.
+tier: system-wide
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/server/user/add_busybox_full.yaml
+doas: true
+setup:
+- shell: sh -c 'deluser reomotelivebbacct 2>/dev/null || userdel reomotelivebbacct 2>/dev/null || true; rm -rf /home/reomotelivebbacct; delgroup reomotelivebbacct 2>/dev/null || groupdel reomotelivebbacct 2>/dev/null || true'
+  check: false
+  doas: true
+teardown:
+- shell: sh -c 'deluser reomotelivebbacct 2>/dev/null || userdel reomotelivebbacct 2>/dev/null || true; rm -rf /home/reomotelivebbacct; delgroup reomotelivebbacct 2>/dev/null || groupdel reomotelivebbacct 2>/dev/null || true'
+  check: false
+  doas: true
+kwargs:
+  user: reomotelivebbacct
+  shell: /bin/ash
+  comment: Deployment service account
+  groups:
+  - docker
+  busybox: true
+expect:
+  changed: true
+  reason: user reomotelivebbacct absent, will create; home /home/reomotelivebbacct missing, will create
+  facts:
+  - fact: server.Users
+    contains:
+      reomotelivebbacct:
+        home: /home/reomotelivebbacct
+        shell: /bin/ash
+        comment: Deployment service account
+        groups:
+        - docker
+  shell:
+  - cmd: sh -c 'id reomotelivebbacct >/dev/null && test -d /home/reomotelivebbacct && test "$(stat -c %U /home/reomotelivebbacct)" = reomotelivebbacct && getent passwd reomotelivebbacct | grep -q "Deployment service account" && getent passwd reomotelivebbacct | grep -q ":/bin/ash$" && id -nG reomotelivebbacct | grep -qw docker'
+idempotence: true
+timeout: 60

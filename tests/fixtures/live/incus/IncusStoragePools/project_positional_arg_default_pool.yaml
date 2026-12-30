@@ -1,0 +1,20 @@
+description: project positional arg default pool.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/incus/IncusStoragePools/positional_project_arg.yaml
+arg:
+- default
+expect:
+  contains:
+    default:
+      name: default
+      driver: dir
+  shell:
+  - cmd: incus storage list --project default --format json
+    exit_status: 0
+    stdout_contains: '"default"'

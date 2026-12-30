@@ -302,9 +302,6 @@ class NftablesRuleset(_NftablesFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_ruleset.py``.
     """
 
     CATEGORY = "ruleset"
@@ -334,9 +331,6 @@ class NftablesTables(_NftablesFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_tables.py``.
     """
 
     CATEGORY = "tables"
@@ -373,9 +367,6 @@ class NftablesChains(_NftablesFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_chains.py``.
     """
 
     CATEGORY = "chains"
@@ -412,9 +403,6 @@ class NftablesSets(_NftablesFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_sets.py``.
     """
 
     CATEGORY = "sets"
@@ -456,9 +444,6 @@ class NftablesRules(_NftablesFact):
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_rules.py``.
     """
 
     CATEGORY = "rules"
@@ -914,9 +899,6 @@ async def table(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_table.py``.
     """
     _object_scope(family, table_name)
     tables = await ctx.facts.get(NftablesTables, family=family)
@@ -1026,9 +1008,6 @@ async def chain(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_chain.py``.
     """
     _object_scope(family, table)
     _validate_name(chain_name, "chain_name")
@@ -1129,9 +1108,6 @@ async def set(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_set.py``.
     """
     _object_scope(family, table)
     _validate_name(set_name, "set_name")
@@ -1197,9 +1173,6 @@ async def set_elements(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_set_elements.py``.
     """
     _object_scope(family, table)
     _validate_name(set_name, "set_name")
@@ -1261,9 +1234,6 @@ async def rule(
     ```python
     CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_rule.py``.
     """
     _object_scope(family, table)
     _validate_name(chain, "chain")
@@ -1344,9 +1314,6 @@ async def ruleset(
     ```python
     ValueError
     ```
-
-    Examples:
-        Examples can be found in ``examples/modules/nftables/nftables_ruleset_apply.py``.
     """
     if (ruleset is None) == (src is None):
         raise ValueError("exactly one of ruleset or src is required")

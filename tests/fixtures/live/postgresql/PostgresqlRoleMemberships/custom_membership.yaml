@@ -1,0 +1,32 @@
+description: Read role memberships with and without admin option
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+timeout: 120
+setup:
+- shell: set -e; mkdir -p "${RUN_DIR}/pgsql/sock" "${RUN_DIR}/pgsql/data"; if command -v initdb >/dev/null 2>&1; then BIN=$(dirname "$(command -v initdb)"); else BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1); fi; "$BIN/initdb" -D "${RUN_DIR}/pgsql/data" -U postgres -A trust --encoding=UTF8 --locale=C > "${RUN_DIR}/pgsql/initdb.log" 2>&1; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/data" -l "${RUN_DIR}/pgsql/pg.log" -o "-k ${RUN_DIR}/pgsql/sock -p 55432 -c listen_addresses= -c wal_level=logical" -w start > "${RUN_DIR}/pgsql/pgctl.log" 2>&1
+  timeout: 90
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'CREATE ROLE grp_a'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'CREATE ROLE usr_a'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'GRANT grp_a TO usr_a'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'CREATE ROLE grp_b'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'CREATE ROLE usr_b'
+- shell: psql -d postgres -U postgres -h "${RUN_DIR}/pgsql/sock" -p 55432 -X -v ON_ERROR_STOP=1 -Ac 'GRANT grp_b TO usr_b WITH ADMIN OPTION'
+teardown:
+- shell: if command -v initdb >/dev/null 2>&1; then BIN=$(dirname "$(command -v initdb)"); else BIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -n 1); fi; "$BIN/pg_ctl" -D "${RUN_DIR}/pgsql/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf -- "${RUN_DIR}/pgsql"
+  timeout: 60
+arg:
+- postgres
+- ${RUN_DIR}/pgsql/sock
+- 55432
+- postgres
+expect:
+  contains:
+  - role: grp_a
+    member: usr_a
+    admin_option: false
+  - role: grp_b
+    member: usr_b
+    admin_option: true

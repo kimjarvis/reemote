@@ -1,0 +1,28 @@
+# Live fluent_bit scenario: fluent_bit.pipeline_include (validate_true_installs_standalone_config)
+# Safety tier: isolated.
+tier: isolated
+families:
+- Ubuntu
+timeout: 60
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/pipeline_include/validate_true_adds_validator_with_quoted_binary_and_mode.yaml
+kwargs:
+  src: "io:[SERVICE]\n    Flush 1\n    Log_Level info\n\n[INPUT]\n    Name cpu\n\n[OUTPUT]\n    Name null\n    Match *\n"
+  dest: /tmp/reemote-fluent-bit-inc/frag-validated/full.conf
+  validate: true
+  mode: '0640'
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fluent-bit-inc/frag-validated/full.conf
+    equals: "[SERVICE]\n    Flush 1\n    Log_Level info\n\n[INPUT]\n    Name cpu\n\n[OUTPUT]\n    Name null\n    Match *\n"
+  shell:
+  - cmd: test "$(stat -c '%a' '/tmp/reemote-fluent-bit-inc/frag-validated/full.conf')" = 640
+    sudo: false
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fluent-bit-inc/frag-validated'
+  check: false
+- shell: rmdir -- /tmp/reemote-fluent-bit-inc 2>/dev/null || true
+  check: false

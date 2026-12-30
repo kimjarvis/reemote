@@ -1,0 +1,12 @@
+tier: isolated
+expect:
+  contains:
+  - lxc-download
+  - lxc-debian
+  shell:
+  - cmd: ls -1 /usr/share/lxc/templates
+    exit_status: 0
+families:
+- Ubuntu
+description: lists installed templates
+seeded_from: tests/fixtures/modules/lxc/LxcTemplates/lists_installed_templates.yaml

@@ -1,0 +1,43 @@
+tier: system-wide
+sudo: true
+idempotence: false
+notes: 'attach is stateless: ctx.changed is always True and pass 2 re-runs the command.'
+setup:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+- shell: lxc-create -n c-${CASE_SLUG} -t download -- -d debian -r bookworm -a amd64
+  sudo: true
+  timeout: 120
+- shell: lxc-start -n c-${CASE_SLUG}
+  sudo: true
+  timeout: 60
+- shell: sleep 2
+  timeout: 10
+teardown:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+kwargs:
+  container_name: c-${CASE_SLUG}
+  command: id -u
+  as_user: '0'
+expect:
+  changed: true
+  shell:
+  - cmd: lxc-attach -n c-${CASE_SLUG} -u 0 -- id -u
+    exit_status: 0
+    stdout_contains: '0'
+families:
+- Ubuntu
+description: numeric uid zero id
+timeout: 180
+seeded_from: tests/fixtures/modules/lxc/attach/numeric_uid_zero_id.yaml

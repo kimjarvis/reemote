@@ -24,6 +24,16 @@ def is_ubuntu(host: Host) -> bool:
     return host.family == "Ubuntu"
 
 
+def is_ubuntu_or_redhat(host: Host) -> bool:
+    """Allow only hosts whose static inventory family is ``Ubuntu`` or ``RedHat``."""
+    return host.family in ("Ubuntu", "RedHat")
+
+
+def is_ubuntu_or_redhat_or_alpine(host: Host) -> bool:
+    """Allow only hosts whose static inventory family is Ubuntu, RedHat or Alpine."""
+    return host.family in ("Ubuntu", "RedHat", "Alpine")
+
+
 BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
 
@@ -61,5 +71,7 @@ __all__ = [
     "is_alpine",
     "is_redhat",
     "is_ubuntu",
+    "is_ubuntu_or_redhat",
+    "is_ubuntu_or_redhat_or_alpine",
     "privilege_kwargs",
 ]

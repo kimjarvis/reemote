@@ -1,0 +1,18 @@
+description: snap.SnapPackage reports the identity and tracked 6/stable channel of the baseline installed lxd snap.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/snap/SnapPackage/lxd.yaml
+requires_egress: true
+arg: lxd
+expect:
+  contains:
+    name: lxd
+    publisher: Canonical**
+    snap_id: J60k4JY0HppjwOjW8dZdYc8obXKxujRu
+    channel: 6/stable
+  shell:
+  - cmd: snap info lxd 2>/dev/null | grep -qE '^installed:[[:space:]]+[0-9]'
+    exit_status: 0
+notes: Baseline lxd snap; the volatile installed version is deliberately not pinned.

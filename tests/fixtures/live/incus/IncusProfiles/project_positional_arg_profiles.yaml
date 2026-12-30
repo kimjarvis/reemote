@@ -1,0 +1,19 @@
+description: project positional arg profiles.
+tier: isolated
+requires_egress: false
+timeout: 120
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/incus/IncusProfiles/positional_project_arg.yaml
+arg:
+- default
+expect:
+  contains:
+    default:
+      name: default
+  shell:
+  - cmd: incus profile list --project default --format json
+    exit_status: 0
+    stdout_contains: '"default"'

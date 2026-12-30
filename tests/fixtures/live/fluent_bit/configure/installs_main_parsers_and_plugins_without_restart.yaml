@@ -1,0 +1,48 @@
+# Live fluent_bit scenario: fluent_bit.configure (installs_main_parsers_and_plugins_without_restart)
+# Safety tier: system-wide.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 120
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/configure/all_three_absent_validate_only_main_config.yaml
+kwargs:
+  src: "io:[SERVICE]\n    Flush 1\n    Log_Level info\n\n[INPUT]\n    Name cpu\n\n[OUTPUT]\n    Name null\n    Match *\n"
+  parsers: "io:[PARSER]\n    Name fb_live_regex\n    Format regex\n    Regex ^(?<msg>.*)$\n"
+  plugins: 'io:# live fixture external plugins placeholder
+
+    '
+  dest: /tmp/reemote-fluent-bit-live/cfg-all/fluent-bit.conf
+  restart_on_change: false
+expect:
+  changed: true
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fluent-bit-live/cfg-all/fluent-bit.conf
+    equals: "[SERVICE]\n    Flush 1\n    Log_Level info\n\n[INPUT]\n    Name cpu\n\n[OUTPUT]\n    Name null\n    Match *\n"
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fluent-bit-live/cfg-all/parsers.conf
+    equals: "[PARSER]\n    Name fb_live_regex\n    Format regex\n    Regex ^(?<msg>.*)$\n"
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-fluent-bit-live/cfg-all/plugins.conf
+    equals: '# live fixture external plugins placeholder
+
+      '
+  - fact: systemd.SystemdServiceState
+    arg:
+      service: fluent-bit
+    equals: inactive
+teardown:
+- shell: systemctl stop fluent-bit.service
+  sudo: true
+  check: false
+- shell: rm -rf -- '/tmp/reemote-fluent-bit-live/cfg-all'
+  sudo: true
+  check: false
+- shell: rmdir -- /tmp/reemote-fluent-bit-live 2>/dev/null || true
+  sudo: true
+  check: false

@@ -1,0 +1,10 @@
+# Live fluent_bit scenario: fluent_bit.FluentBitBufferStats (default_endpoint_unavailable_returns_empty_dict)
+# Safety tier: isolated.
+tier: isolated
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+seeded_from: tests/fixtures/modules/fluent_bit/FluentBitBufferStats/curl_failure_nonzero_exit_empty_stdout_returns_empty_dict.yaml
+expect:
+  fact: {}

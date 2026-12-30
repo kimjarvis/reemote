@@ -3,12 +3,9 @@
 
 """Provision or deprovision buildx through the ``buildx.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/buildx/provision_buildx.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.buildx.provision` through
-:func:`reemote.run_waves`::
+The script accepts ``--inventory`` and ``--present`` and resolves the wave's
+``present`` role variable, delegating the per-host work to
+:func:`reemote.provision.buildx.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/buildx/provision.py --inventory inventory.json --present True
 

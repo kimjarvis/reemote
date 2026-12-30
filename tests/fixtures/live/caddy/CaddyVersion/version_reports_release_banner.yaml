@@ -1,0 +1,15 @@
+# Live caddy scenario: caddy.CaddyVersion (version_reports_release_banner)
+# Safety tier: isolated.
+description: CaddyVersion returns the release token of the installed caddy binary.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+teardown: []
+seeded_from: tests/fixtures/modules/caddy/CaddyVersion/standard_version.yaml
+expect:
+  shell:
+  - cmd: caddy version | head -n 1 | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+'

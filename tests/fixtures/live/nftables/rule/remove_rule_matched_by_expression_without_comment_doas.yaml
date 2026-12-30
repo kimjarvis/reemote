@@ -1,0 +1,44 @@
+description: remove rule matched by exact expression without comment (doas)
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/nftables/rule/absent_rule_appends_transactionally.yaml
+doas: true
+kwargs:
+  chain: c1
+  table: rmt_nft_r_exp_d
+  rule: tcp dport 65061 accept
+  present: false
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_r_exp_d 2>/dev/null || true
+
+    nft add table inet rmt_nft_r_exp_d
+
+    nft add chain inet rmt_nft_r_exp_d c1
+
+    nft add rule inet rmt_nft_r_exp_d c1 tcp dport 65061 accept
+
+    '''
+  check: true
+  doas: true
+teardown:
+- shell: nft delete table inet rmt_nft_r_exp_d
+  check: false
+  doas: true
+expect:
+  changed: true
+  reason: 1 matching rule(s) present, will remove
+  facts:
+  - fact: nftables.NftablesRules
+    arg:
+      family: inet
+      table: rmt_nft_r_exp_d
+      chain: c1
+    equals: []
+  shell:
+  - cmd: nft list chain inet rmt_nft_r_exp_d c1
+    exit_status: 0
+    stdout_contains: chain c1
+    doas: true

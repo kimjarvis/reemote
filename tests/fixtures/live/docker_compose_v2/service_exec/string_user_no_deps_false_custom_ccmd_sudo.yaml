@@ -1,0 +1,61 @@
+description: service_exec string command with user root, no_deps=False and custom compose_command over
+  3 files
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/
+setup:
+- shell: mkdir -p ${RUN_DIR}/s3_exec_combo2
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgZGI6CiAgICBpbWFnZTogYnVzeWJveDoxLjM2CiAgICBjb21tYW5kOiBbJ3NsZWVwJywgJzM2MDAnXQogICAgc3RvcF9ncmFjZV9wZXJpb2Q6IDFzCiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWydzbGVlcCcsICczNjAwJ10KICAgIGRlcGVuZHNfb246CiAgICAgIC0gZGIKICAgIHZvbHVtZXM6CiAgICAgIC0gLi9kYXRhOi9kYXRhCiAgICBzdG9wX2dyYWNlX3BlcmlvZDogMXMK
+    | base64 -d > ${RUN_DIR}/s3_exec_combo2/compose.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgZW52aXJvbm1lbnQ6CiAgICAgIEVYVFJBOiAnMScK | base64 -d > ${RUN_DIR}/s3_exec_combo2/compose.prod.yaml
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgbGFiZWxzOgogICAgICBzMzogJzEnCg== | base64 -d > ${RUN_DIR}/s3_exec_combo2/compose.build.yaml
+  check: true
+  timeout: 30
+- shell: mkdir -p ${RUN_DIR}/s3_exec_combo2/data
+  check: true
+  timeout: 30
+- shell: chmod 777 ${RUN_DIR}/s3_exec_combo2/data
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/s3_exec_combo2
+  files:
+  - compose.yaml
+  - compose.prod.yaml
+  - compose.build.yaml
+  project_name: rmt-dcv2-s3-ex2
+  service: app
+  command: echo string-ok > /data/str.txt
+  user: root
+  workdir: /
+  no_deps: false
+  compose_command: docker compose --ansi never
+idempotence: false
+notes: service_exec always runs docker compose run --rm (stateless).
+expect:
+  changed: true
+  shell:
+  - cmd: cat ${RUN_DIR}/s3_exec_combo2/data/str.txt
+    exit_status: 0
+    stdout_contains: string-ok
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/s3_exec_combo2 --project-name rmt-dcv2-s3-ex2 -f
+    ${RUN_DIR}/s3_exec_combo2/compose.yaml -f ${RUN_DIR}/s3_exec_combo2/compose.prod.yaml -f ${RUN_DIR}/s3_exec_combo2/compose.build.yaml
+    down --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+- shell: rm -rf ${RUN_DIR}/s3_exec_combo2
+  sudo: true
+  check: false
+  timeout: 60

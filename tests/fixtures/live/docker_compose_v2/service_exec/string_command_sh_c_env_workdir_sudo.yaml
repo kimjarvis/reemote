@@ -1,0 +1,45 @@
+description: service_exec string command via sh -c with user, workdir and env_vars
+setup:
+- shell: mkdir -p ${RUN_DIR}/exec_str
+  check: true
+  timeout: 30
+- shell: echo c2VydmljZXM6CiAgYXBwOgogICAgaW1hZ2U6IGJ1c3lib3g6MS4zNgogICAgY29tbWFuZDogWyJzbGVlcCIsICIzNjAwIl0KICAgIHN0b3BfZ3JhY2VfcGVyaW9kOiAxcwogICAgdm9sdW1lczoKICAgICAgLSAuL2RhdGE6L2RhdGEK
+    | base64 -d > ${RUN_DIR}/exec_str/compose.yaml
+  check: true
+  timeout: 30
+- shell: mkdir -p ${RUN_DIR}/exec_str/data && chmod 777 ${RUN_DIR}/exec_str/data
+  check: true
+  timeout: 30
+kwargs:
+  project_directory: ${RUN_DIR}/exec_str
+  service: app
+  command: pwd > wd.txt; printf '%s' "$RMT_VAL" > val.txt
+  user: root
+  workdir: /data
+  env_vars:
+  - - RMT_VAL
+    - hello space
+idempotence: false
+notes: Operation is stateless and always yields commands with changed=True by design; pass-2 convergence
+  does not apply.
+expect:
+  changed: true
+  shell:
+  - cmd: cat ${RUN_DIR}/exec_str/data/wd.txt
+    exit_status: 0
+    stdout_contains: /data
+  - cmd: cat ${RUN_DIR}/exec_str/data/val.txt
+    exit_status: 0
+    stdout_contains: hello space
+teardown:
+- shell: docker compose --project-directory ${RUN_DIR}/exec_str down --remove-orphans -v
+  sudo: true
+  check: false
+  timeout: 90
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/docker_compose_v2/service_exec/

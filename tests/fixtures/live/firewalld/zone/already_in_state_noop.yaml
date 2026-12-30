@@ -1,0 +1,39 @@
+description: zone() is a no-op when target, short and description already match permanent state.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/zone/already_in_state_noop.yaml
+expect_no_commands: true
+kwargs:
+  zone: rmtfwz1
+  target: ACCEPT
+  short: RMT Zone
+  description: Zone description
+setup:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --permanent --new-zone=rmtfwz1
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --set-target=ACCEPT
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --set-short='RMT Zone'
+  sudo: true
+- shell: firewall-cmd --permanent --zone=rmtfwz1 --set-description='Zone description'
+  sudo: true
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --permanent --info-zone=rmtfwz1
+    exit_status: 0
+    sudo: true
+    stdout_contains: 'target: ACCEPT'
+teardown:
+- shell: firewall-cmd --permanent --delete-zone=rmtfwz1
+  sudo: true
+  check: false
+- shell: firewall-cmd --reload
+  sudo: true
+  check: false

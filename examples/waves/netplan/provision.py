@@ -3,17 +3,14 @@
 
 """Provision or deprovision netplan through the ``netplan.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/netplan/provision_netplan.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.netplan.provision` through
-:func:`reemote.run_waves`::
+This CLI accepts ``--inventory`` and ``--present`` parameters, resolves the
+wave's ``present`` role variable and delegates the per-host work to
+:func:`reemote.provision.netplan.provision` through :func:`reemote.run_waves`::
 
     uv run python examples/waves/netplan/provision.py --inventory inventory.json --present True
 
-Use ``--present False`` to deprovision, which mirrors the source script's
-base-image exception: ``netplan.io`` is image-owned on the Ubuntu hosts, so
+Use ``--present False`` to deprovision, which honours the base-image
+exception: ``netplan.io`` is image-owned on the Ubuntu hosts, so
 with :data:`REMOVE_BASE_PACKAGE` left ``False`` nothing is contacted and the
 base-image-owned message is printed.
 """
@@ -43,8 +40,8 @@ SUPPORTED_FAMILIES = ("Ubuntu",)
 #: Inventory ``roles`` key and resolve_vars role name for the wave's variables.
 NETPLAN_PROVISION_ROLE = "netplan.provision"
 
-#: Mirrors the source script's base-image exception; flip it only on a stripped
-#: host that genuinely lacks the ``netplan`` generator.
+#: Base-image exception: keep the deb by default; flip only on a stripped host
+#: that genuinely lacks the ``netplan`` generator.
 REMOVE_BASE_PACKAGE = False
 
 

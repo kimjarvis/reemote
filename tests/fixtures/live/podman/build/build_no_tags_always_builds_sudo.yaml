@@ -1,0 +1,22 @@
+description: podman.build without tags always runs because idempotence is tag-based.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/podman/build/no_tags_builds.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/podman-${CASE_SLUG}/ctx' && printf '%s\n' 'hello'
+    > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/hello.txt' && printf '%s\n' 'FROM scratch'
+    'COPY hello.txt /hello.txt' > '${RUN_DIR}/podman-${CASE_SLUG}/ctx/Containerfile'
+kwargs:
+  path: ${RUN_DIR}/podman-${CASE_SLUG}/ctx
+expect:
+  changed: true
+teardown:
+- shell: podman image prune -f >/dev/null 2>&1 || true
+  sudo: true
+- shell: rm -rf -- '${RUN_DIR}/podman-${CASE_SLUG}'
+idempotence: false
+notes: Without tags podman.build cannot converge against image state and always builds.

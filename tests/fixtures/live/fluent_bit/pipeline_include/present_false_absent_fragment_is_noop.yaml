@@ -1,0 +1,23 @@
+# Live fluent_bit scenario: fluent_bit.pipeline_include (present_false_absent_fragment_is_noop)
+# Safety tier: isolated.
+tier: isolated
+families:
+- Ubuntu
+timeout: 60
+requires_egress: false
+seeded_from: tests/fixtures/modules/fluent_bit/pipeline_include/present_false_absent_is_noop.yaml
+kwargs:
+  src: 'io:'
+  dest: /tmp/reemote-fluent-bit-inc/frag-absent/absent.conf
+  present: false
+expect_no_commands: true
+expect:
+  changed: false
+  shell:
+  - cmd: test ! -e '/tmp/reemote-fluent-bit-inc/frag-absent/absent.conf'
+    sudo: false
+teardown:
+- shell: rm -rf -- '/tmp/reemote-fluent-bit-inc/frag-absent'
+  check: false
+- shell: rmdir -- /tmp/reemote-fluent-bit-inc 2>/dev/null || true
+  check: false

@@ -1,0 +1,31 @@
+description: Live server.modprobe coverage for loading a tuple of kernel modules.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/server/modprobe/add_list_all_missing.yaml
+sudo: true
+setup:
+- shell: sh -c 'modprobe -r dummy ifb 2>/dev/null || true'
+  check: false
+  sudo: true
+teardown:
+- shell: sh -c 'modprobe -r dummy ifb 2>/dev/null || true'
+  check: false
+  sudo: true
+kwargs:
+  module:
+  - dummy
+  - ifb
+expect:
+  changed: true
+  reason: modules dummy/ifb not loaded, will load
+  facts:
+  - fact: server.KernelModules
+    contains:
+      dummy: {}
+      ifb: {}
+  shell:
+  - cmd: sh -c 'grep -q "^dummy " /proc/modules && grep -q "^ifb " /proc/modules'
+idempotence: true
+timeout: 30

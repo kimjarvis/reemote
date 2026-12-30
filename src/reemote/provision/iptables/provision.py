@@ -3,7 +3,6 @@
 
 """Provision or deprovision iptables and ipset on supported Linux families.
 
-This is the wave form of ``examples/modules/iptables/provision_iptables.py``.
 The wave reads its per-host ``present`` flag from the resolved
 :class:`IptablesProvisionVars` role variables and yields that family's package
 request. ``run_waves`` applies each request before pulling the next.

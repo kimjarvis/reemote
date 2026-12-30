@@ -3,8 +3,7 @@
 
 """Provision or deprovision the standalone pnpm client on supported Linux families.
 
-This is the wave form of ``examples/modules/pnpm/provision_pnpm.py``. The wave
-reads its per-host ``present`` flag from the resolved
+The wave reads its per-host ``present`` flag from the resolved
 :class:`PnpmProvisionVars` role variables and yields the family's prerequisite
 package request, the host-side download of pnpm's official installer, and the
 unprivileged shell actions that run the installer, configure its global bin

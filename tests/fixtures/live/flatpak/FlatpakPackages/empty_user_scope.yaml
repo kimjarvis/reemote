@@ -1,7 +1,7 @@
 description: >-
   FlatpakPackages returns an empty list when the invoking user has no flatpak
   applications installed.
-tier: isolated
+tier: system-wide
 families: [Ubuntu, RedHat]
 seeded_from: tests/fixtures/modules/flatpak/FlatpakPackages/packages_user.yaml
 arg: user

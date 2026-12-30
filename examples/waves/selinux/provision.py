@@ -3,11 +3,9 @@
 
 """Provision or deprovision SELinux tooling through the ``selinux.provision`` wave.
 
-This is the wave-based drop-in replacement for
-``examples/modules/selinux/provision_selinux.py``. It accepts the same
-``--inventory`` and ``--present`` parameters and prints the same user-facing
-messages, but resolves the wave's ``present`` role variable and delegates the
-per-host work to :func:`reemote.provision.selinux.provision` through
+It accepts the ``--inventory`` and ``--present`` parameters and resolves the
+wave's ``present`` role variable, then delegates the per-host work to
+:func:`reemote.provision.selinux.provision` through
 :func:`reemote.run_waves`::
 
     uv run python examples/waves/selinux/provision.py --inventory inventory.json --present True
@@ -34,9 +32,9 @@ from reemote import (
 )
 from reemote.provision import selinux
 
-# Families the selinux examples cover. SELinux tooling and enforcing policy
-# live on the RedHat demo images; an inventory entry of any other family is
-# left alone entirely.
+# Families the selinux provision wave covers. reemote supports the selinux
+# module and this wave on RedHat hosts only; an inventory entry of any other
+# family is left alone entirely.
 SUPPORTED_FAMILIES = ("RedHat",)
 
 #: Inventory ``roles`` key and resolve_vars role name for the wave's variables.
@@ -60,7 +58,7 @@ def _boolean(value: str) -> bool:
 
 
 def inventory_parser() -> argparse.ArgumentParser:
-    """Build the parser shared by the selinux examples for their inventory path."""
+    """Build the parser for the selinux provision CLI's inventory path."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-i",

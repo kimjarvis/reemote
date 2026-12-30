@@ -1,0 +1,31 @@
+description: snap.options reports already-configured values and yields no command when every requested value already matches.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/snap/options/noop_when_values_match.yaml
+sudo: true
+timeout: 120
+setup:
+- op: snap.options
+  sudo: true
+  timeout: 120
+  kwargs:
+    packages:
+    - lxd
+    options:
+    - daemon.user.group=lxd
+kwargs:
+  packages:
+  - lxd
+  options:
+  - daemon.user.group=lxd
+expect:
+  changed: false
+  reason: snap options already configured
+idempotence: true
+expect_no_commands: true
+teardown:
+- shell: snap unset lxd daemon.user.group >/dev/null 2>&1 || true
+  sudo: true
+  timeout: 60
+notes: Setup converges lxd's option first; pass 1 and pass 2 both see the matching value. Teardown unsets daemon.user.group.

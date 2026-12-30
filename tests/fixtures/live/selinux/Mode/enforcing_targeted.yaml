@@ -1,0 +1,13 @@
+description: selinux.Mode reports the enforcing targeted SELinux state and getenforce agrees.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/selinux/Mode/enforcing.yaml
+expect:
+  contains:
+    mode: enforcing
+    config_mode: enforcing
+    policy: targeted
+  shell:
+  - cmd: getenforce
+    stdout_contains: Enforcing

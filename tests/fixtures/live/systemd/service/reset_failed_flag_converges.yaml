@@ -1,0 +1,36 @@
+description: systemd.service with running=None and reset_failed=True clears a failed unit's state.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live failing unit' '[Service]' Type=oneshot ExecStart=/bin/false > '${RUN_DIR}/reemote-live-svc-failed.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-svc-failed.service' /etc/systemd/system/reemote-live-svc-failed.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl start reemote-live-svc-failed.service
+  sudo: true
+  check: false
+kwargs:
+  service: reemote-live-svc-failed.service
+  running: null
+  reset_failed: true
+expect:
+  changed: true
+  facts:
+  - fact: systemd.SystemdServiceState
+    arg:
+      service: reemote-live-svc-failed.service
+    equals: inactive
+  shell:
+  - cmd: systemctl is-active reemote-live-svc-failed.service || true
+    stdout_contains: inactive
+teardown:
+- shell: rm -f -- /etc/systemd/system/reemote-live-svc-failed.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

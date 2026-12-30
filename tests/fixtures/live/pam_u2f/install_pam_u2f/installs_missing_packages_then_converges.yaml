@@ -1,0 +1,34 @@
+description: Removing libpam-u2f and pamu2fcfg triggers apt install and pass 2 no-ops.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/pam_u2f/install_pam_u2f/elevated_sudo_not_installed_installs.yaml
+requires_egress: true
+timeout: 300
+sudo: true
+kwargs: {}
+setup:
+- op: apt.packages
+  kwargs:
+    packages: &id001
+    - libpam-u2f
+    - pamu2fcfg
+    present: false
+  sudo: true
+  timeout: 300
+expect:
+  changed: true
+  facts:
+  - fact: pam_u2f.PamU2fInstalled
+    equals: true
+  shell:
+  - cmd: dpkg-query -W -f='${Status}\n' libpam-u2f pamu2fcfg | grep -c 'install ok installed'
+    sudo: true
+    stdout_contains: '2'
+teardown:
+- op: apt.packages
+  kwargs:
+    packages: *id001
+    present: true
+  sudo: true
+  timeout: 300

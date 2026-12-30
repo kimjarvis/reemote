@@ -1,0 +1,108 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+# User documentation for the apk, apt and buildx modules:
+# (``src/reemote/modules/{apk,apt,buildx}/``):
+#
+#     zensical build -f zcustom.toml --strict
+#     zensical serve -f zcustom.toml -a localhost:8000
+#
+# This build renders only the public API docstrings: the exported functions,
+# the exported fact classes, and the data classes the facts return. Pages for
+# each documented module live in per-module subdirectories under zcustom_docs/
+# and their explicit ``members`` lists select those symbols. Developer
+# documentation (private helpers, internal plumbing, command
+# descriptors and annotated source) is the separate ``zcustom_dev.toml`` build.
+
+[project]
+site_name = "reemote apk, apt and buildx user documentation"
+site_url = "https://reemote.org/"
+site_description = "The exported apk, apt and buildx functions, facts and fact-data docstrings for API users."
+docs_dir = "zcustom_docs"
+# Keep outside site/ so a full main-site build (site_dir = "site") cleaning its
+# output root does not wipe this standalone site.
+site_dir = "site_zcustom"
+dev_addr = "localhost:8000"
+watch = [
+  "src/reemote/modules/apk/apk.py",
+  "src/reemote/modules/apt/apt.py",
+  "src/reemote/modules/buildx/buildx.py",
+  "scripts/hide_data_fields.py",
+  "scripts/hide_implementation_details.py",
+]
+
+nav = [
+  { "Overview" = "index.md" },
+  { "Modules" = [
+    { "apk" = [
+      { "apk operations" = "apk/index.md" },
+      { "apk facts" = "apk/facts.md" },
+      { "apk responses" = "apk/data.md" },
+    ]},
+    { "apt" = [
+      { "apt operations" = "apt/index.md" },
+      { "apt facts" = "apt/facts.md" },
+      { "apt responses" = "apt/data.md" },
+    ]},
+    { "buildx" = [
+      { "buildx operations" = "buildx/index.md" },
+      { "buildx facts" = "buildx/facts.md" },
+      { "buildx responses" = "buildx/data.md" },
+    ]},
+  ]}
+]
+
+[project.theme]
+name = "material"
+features = [
+  "navigation.top",
+  "content.code.copy",
+  "content.code.annotate",
+  "search.highlight",
+]
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight = {}
+pymdownx.superfences = {}
+
+[project.plugins.search]
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["src"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+show_root_heading = false
+show_root_toc_entry = false
+heading_level = 2
+show_source = false
+show_if_no_docstring = false
+merge_init_into_class = true
+separate_signature = true
+show_signature_annotations = true
+signature_crossrefs = false
+# Hide Bases by default (fact pages inherit _*Fact bases); responses pages opt
+# back in per block with `show_bases: true` so `Bases: TypedDict` renders there.
+show_bases = false
+show_symbol_type_heading = true
+  # TypedDict fields and command-descriptor fields are documented once in
+  # the class docstring's Attributes table or signature; drop their duplicate
+  # member entries as the main site does.
+  # Strip the ``Note: Implementation details`` docstring admonitions from the
+  # user-facing build (they render only on the developer build).
+extensions = [
+  "scripts/hide_data_fields.py",
+  "scripts/hide_implementation_details.py",
+]
+  # Show only the symbols in each page's explicit ``members`` list (explicit
+  # entries bypass filters); auto-collected class members such as methods and
+  # constant attributes stay hidden.
+filters = [
+  "!^",
+]

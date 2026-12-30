@@ -1,0 +1,37 @@
+description: zfs.snapshot destroys an existing snapshot when present=false.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/zfs/snapshot/delete_ignores_recursive.yaml
+args:
+- tank/rmt_snap_del_parent@snap_del
+kwargs:
+  present: false
+setup:
+- shell: zfs destroy -r tank/rmt_snap_del_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_del_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: zfs create tank/rmt_snap_del_parent
+  sudo: true
+- shell: zfs snapshot tank/rmt_snap_del_parent@snap_del
+  sudo: true
+teardown:
+- shell: zfs destroy -r tank/rmt_snap_del_parent 2>/dev/null || true
+  sudo: true
+  check: false
+- shell: rmdir /tank/rmt_snap_del_parent 2>/dev/null || true
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: tank/rmt_snap_del_parent@snap_del is present, will destroy
+  shell:
+  - cmd: zfs list -H tank/rmt_snap_del_parent@snap_del
+    sudo: true
+    exit_status: 1
+notes: Oracle confirms the snapshot is gone after pass 1.

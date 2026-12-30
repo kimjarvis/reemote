@@ -1,0 +1,11 @@
+description: Default sudo PAM service on a non-U2F baseline host has no active pam_u2f rule.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/pam_u2f/PamServiceU2fRule/default_sudo_service_path_used.yaml
+requires_egress: false
+timeout: 60
+expect:
+  fact: false
+  allow_false: true

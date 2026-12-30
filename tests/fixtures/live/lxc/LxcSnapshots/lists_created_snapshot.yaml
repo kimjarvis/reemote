@@ -1,0 +1,38 @@
+tier: system-wide
+sudo: true
+arg:
+- c-${CASE_SLUG}
+- true
+setup:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+- shell: lxc-create -n c-${CASE_SLUG} -t download -- -d debian -r bookworm -a amd64
+  sudo: true
+  timeout: 120
+- shell: lxc-snapshot -n c-${CASE_SLUG}
+  sudo: true
+  timeout: 120
+teardown:
+- shell: sh -c 'if lxc-info -n c-${CASE_SLUG} >/dev/null 2>&1; then lxc-stop -n c-${CASE_SLUG} >/dev/null
+    2>&1 || true; lxc-snapshot -n c-${CASE_SLUG} -L 2>/dev/null | while read -r s rest; do case "$s" in
+    snap*) lxc-snapshot -n c-${CASE_SLUG} -d "$s" >/dev/null 2>&1 || true;; esac; done; lxc-destroy -n
+    c-${CASE_SLUG} >/dev/null 2>&1 || true; fi'
+  sudo: true
+  timeout: 120
+  check: false
+expect:
+  contains:
+  - snap0
+  shell:
+  - cmd: lxc-snapshot -n c-${CASE_SLUG} -L
+    exit_status: 0
+    stdout_contains: snap0
+families:
+- Ubuntu
+description: lists created snapshot
+seeded_from: tests/fixtures/modules/lxc/LxcSnapshots/lists_created_snapshot.yaml

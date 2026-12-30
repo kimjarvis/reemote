@@ -1,0 +1,17 @@
+description: Reload all jails omitting the jail argument (example form)
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+timeout: 60
+kwargs: {}
+idempotence: false
+notes: reload_config is stateless and always yields the reload command
+expect:
+  changed: true
+  reason: Reloading fail2ban configuration for all jails
+  shell:
+  - cmd: fail2ban-client status
+    sudo: true
+    stdout_contains: 'Jail list:'
+seeded_from: tests/fixtures/modules/fail2ban/reload_config

@@ -1,0 +1,20 @@
+description: selinux.mode is a no-op when SELinux is already in the requested mode.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+seeded_from: tests/fixtures/modules/selinux/mode/noop.yaml
+setup: &id001
+- shell: setenforce 1
+  sudo: true
+kwargs:
+  mode: enforcing
+expect:
+  changed: false
+  reason: SELinux already in enforcing mode
+  facts:
+  - fact: selinux.Mode
+    contains:
+      mode: enforcing
+expect_no_commands: true
+teardown: *id001

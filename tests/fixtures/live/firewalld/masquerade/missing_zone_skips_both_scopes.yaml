@@ -1,0 +1,16 @@
+description: masquerade on nonexistent zone rmtfwnosuch skips both scopes without changing anything.
+tier: system-wide
+families:
+- RedHat
+sudo: true
+timeout: 180
+seeded_from: tests/fixtures/modules/firewalld/masquerade/missing_zone_skips_both_scopes.yaml
+expect_no_commands: true
+kwargs:
+  zone: rmtfwnosuch
+expect:
+  changed: false
+  shell:
+  - cmd: firewall-cmd --info-zone=rmtfwnosuch
+    exit_status: 112
+    sudo: true

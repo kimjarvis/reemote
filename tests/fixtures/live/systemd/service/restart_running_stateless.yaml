@@ -1,0 +1,37 @@
+description: systemd.service with restarted=True restarts a running throwaway unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: printf '%s\n' '[Unit]' 'Description=reemote live test' '[Service]' Type=simple 'ExecStart=/bin/sleep 300' '[Install]' WantedBy=multi-user.target > '${RUN_DIR}/reemote-live-svc-restart.service'
+- shell: install -D -m 0644 '${RUN_DIR}/reemote-live-svc-restart.service' /etc/systemd/system/reemote-live-svc-restart.service
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl stop reemote-live-svc-restart.service
+  sudo: true
+  check: false
+- shell: systemctl start reemote-live-svc-restart.service
+  sudo: true
+kwargs:
+  service: reemote-live-svc-restart.service
+  restarted: true
+expect:
+  changed: true
+  shell:
+  - cmd: systemctl is-active reemote-live-svc-restart.service || true
+    stdout_contains: active
+idempotence: false
+notes: 'restarted=True is stateless: it always yields systemctl restart while the unit is running.'
+teardown:
+- shell: systemctl stop reemote-live-svc-restart.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/systemd/system/reemote-live-svc-restart.service
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

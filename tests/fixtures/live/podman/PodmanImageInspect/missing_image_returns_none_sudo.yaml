@@ -1,0 +1,19 @@
+description: PodmanImageInspect under sudo returns None for an absent image reference.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 30
+seeded_from: tests/fixtures/modules/podman/PodmanImageInspect/empty_array.yaml
+arg:
+- docker.io/library/busybox:9.99
+- true
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: podman image exists docker.io/library/busybox:9.99
+    exit_status: 1
+notes: The escalated flag is passed positionally to PodmanImageInspect.process so
+  the harvested candidate records the wrapped primary shell command.

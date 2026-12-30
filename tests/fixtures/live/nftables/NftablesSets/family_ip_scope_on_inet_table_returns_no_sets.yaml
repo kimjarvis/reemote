@@ -1,0 +1,42 @@
+description: NftablesSets with family=ip on an inet table returns empty dict
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/nftables/NftablesSets/filter_sets_and_maps_by_family_and_table.yaml
+arg:
+  family: ip
+  table: rmt_nft_f_st1
+setup:
+- shell: 'sh -c ''set -e
+
+    nft delete table inet rmt_nft_f_st1 2>/dev/null || true
+
+    nft add table inet rmt_nft_f_st1
+
+    nft ''"''"''add chain inet rmt_nft_f_st1 c_base { type filter hook input priority 150; policy accept; }''"''"''
+
+    nft add chain inet rmt_nft_f_st1 c_reg
+
+    nft ''"''"''add set inet rmt_nft_f_st1 s4 { type ipv4_addr; }''"''"''
+
+    nft ''"''"''add set inet rmt_nft_f_st1 s6 { type ipv6_addr; flags interval; }''"''"''
+
+    nft ''"''"''add element inet rmt_nft_f_st1 s4 { 192.0.2.10, 192.0.2.11 }''"''"''
+
+    nft ''"''"''add rule inet rmt_nft_f_st1 c_reg tcp dport 65010 accept comment "rmt-nft-mark"''"''"''
+
+    '''
+  check: true
+  sudo: true
+teardown:
+- shell: nft delete table inet rmt_nft_f_st1
+  check: false
+  sudo: true
+expect:
+  fact: {}
+  shell:
+  - cmd: nft list set inet rmt_nft_f_st1 s4
+    exit_status: 0
+    sudo: true
+    stdout_contains: 192.0.2.10

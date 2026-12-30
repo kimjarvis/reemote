@@ -1,0 +1,14 @@
+description: Existing empty file returns '' rather than None.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/netplan/NetplanFile/deleted_between_tiers_elevated_empty_stdout_returns_none.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: touch ${RUN_DIR}/empty.yaml
+  check: true
+arg:
+- ${RUN_DIR}/empty.yaml
+expect:
+  fact: ''

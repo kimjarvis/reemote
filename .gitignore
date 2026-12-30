@@ -168,6 +168,8 @@ venv.bak/
 
 # mkdocs/Zensical documentation
 /site
+/site_zcustom
+/site_zcustom_dev
 
 # mypy
 .mypy_cache/
@@ -257,8 +259,15 @@ __marimo__/
 /scripts/escalation/
 
 # The unanchored ``build/`` and ``env/`` rules above would otherwise hide the
-# go live-fixture attribute directories; re-include only those two scoped
-# paths so their scenario YAMLs stay tracked.
+# go and buildx live-fixture attribute directories; re-include only those
+# scoped paths so their scenario YAMLs stay tracked.
 !tests/fixtures/live/go/build/
 !tests/fixtures/live/go/env/
+!tests/fixtures/live/buildx/build/
 
+# The unanchored ``instance/``, ``venv/`` and ``build/`` rules above would
+# likewise hide live-fixture leaf directories; re-include the named leaves.
+!tests/fixtures/live/lxd/instance/
+!tests/fixtures/live/pip/venv/
+!tests/fixtures/live/podman/build/
+!tests/fixtures/live/uv/venv/

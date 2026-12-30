@@ -51,8 +51,8 @@ SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
 # The repository-release package the examples enable on Enterprise Linux before
 # installing Caddy, whose package lives in EPEL rather than the base EL
-# repositories (the same lead ``examples/modules/caddy/provision_caddy.py``
-# installs). A module-level tuple so the request kwargs stay hashable and
+# repositories (the same lead the library ``reemote.provision.caddy.provision``
+# wave installs). A module-level tuple so the request kwargs stay hashable and
 # identical across the prepare and apply phases.
 EPEL_PACKAGES = ("epel-release",)
 
