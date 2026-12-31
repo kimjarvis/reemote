@@ -13,7 +13,7 @@ setup:
 - shell: F=$(go env GOENV); if [ -f "$F" ]; then cp "$F" "${RUN_DIR}/goenv.orig"; else touch "${RUN_DIR}/goenv.absent"; fi
   check: true
   timeout: 60
-- shell: go env -u GOFLAGS
+- shell: F=$(go env GOENV); if [ -f "$F" ]; then go env -u GOFLAGS; fi
   check: true
   timeout: 60
 teardown:

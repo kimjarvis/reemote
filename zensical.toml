@@ -9,7 +9,6 @@ repo_url = "https://github.com/kimjarvis/reemote"
 repo_name = "kimjarvis/reemote"
 
 not_in_nav = '''
-/examples/actions.md
 /examples/demonstrations/
 '''
 
@@ -106,148 +105,9 @@ nav = [
       { "docker" = "connectors/docker.md" },
       { "ssh" = "connectors/ssh.md" },
     ] },
-    # Migrated Ansible roles, now first-class library citizens: one page per role
-    # under docs/roles/, fronted by the docs/roles/index.md catalogue. The legacy
-    # Examples -> Roles pages and their examples/roles/* monoliths are retired.
-    # Groups mirror the "Roles by type" categories in docs/roles/index.md.
-    { "Roles" = [
-      { "Web Servers" = [
-        { "apache" = "roles/apache.md" },
-        { "apache_php_fpm" = "roles/apache_php_fpm.md" },
-        { "caddy" = "roles/caddy.md" },
-        { "nginx" = "roles/nginx.md" },
-        { "haproxy" = "roles/haproxy.md" },
-        { "passenger" = "roles/passenger.md" },
-        { "php" = "roles/php.md" },
-        { "php_memcached" = "roles/php_memcached.md" },
-        { "php_mysql" = "roles/php_mysql.md" },
-        { "php_pecl" = "roles/php_pecl.md" },
-        { "php_pgsql" = "roles/php_pgsql.md" },
-        { "php_redis" = "roles/php_redis.md" },
-        { "php_versions" = "roles/php_versions.md" },
-        { "php_xdebug" = "roles/php_xdebug.md" },
-      ] },
-      { "Databases" = [
-        { "postgresql" = "roles/postgresql.md" },
-      ] },
-      { "Caches and Shared Storage" = [
-        { "memcached" = "roles/memcached.md" },
-        { "redis" = "roles/redis.md" },
-        { "varnish" = "roles/varnish.md" },
-        { "nfs" = "roles/nfs.md" },
-        { "glusterfs" = "roles/glusterfs.md" },
-        { "samba" = "roles/samba.md" },
-      ] },
-      { "Language Runtimes and Tooling" = [
-        { "java" = "roles/java.md" },
-        { "pip" = "roles/pip.md" },
-        { "ruby" = "roles/ruby.md" },
-        { "composer" = "roles/composer.md" },
-        { "drush" = "roles/drush.md" },
-        { "git" = "roles/git.md" },
-        { "kubectl" = "roles/kubectl.md" },
-        { "helm" = "roles/helm.md" },
-        { "mailhog" = "roles/mailhog.md" },
-        { "packer" = "roles/packer.md" },
-        { "postfix" = "roles/postfix.md" },
-        { "supervisor" = "roles/supervisor.md" },
-        { "daemonize" = "roles/daemonize.md" },
-        { "go" = "roles/go.md" },
-        { "exim" = "roles/exim.md" },
-        { "rustup" = "roles/rustup.md" },
-      ] },
-      { "Vendor Repositories and Platforms" = [
-        { "repo_epel" = "roles/repo_epel.md" },
-        { "repo_remi" = "roles/repo_remi.md" },
-        { "docker" = "roles/docker.md" },
-        { "rabbitmq" = "roles/rabbitmq.md" },
-        { "containerd" = "roles/containerd.md" },
-        { "datadog" = "roles/datadog.md" },
-        { "kibana" = "roles/kibana.md" },
-        { "elasticsearch" = "roles/elasticsearch.md" },
-        { "solr" = "roles/solr.md" },
-        { "fluentd" = "roles/fluentd.md" },
-        { "kubernetes" = "roles/kubernetes.md" },
-        { "node_exporter" = "roles/node_exporter.md" },
-        { "aws_inspector" = "roles/aws_inspector.md" },
-        { "munin_node" = "roles/munin_node.md" },
-        { "tailscale" = "roles/tailscale.md" },
-      ] },
-      { "Base System" = [
-        { "hosts" = "roles/hosts.md" },
-        { "swap" = "roles/swap.md" },
-        { "zfs" = "roles/zfs.md" },
-        { "systemd" = "roles/systemd.md" },
-        { "systemd_journald" = "roles/systemd_journald.md" },
-        { "systemd_networkd" = "roles/systemd_networkd.md" },
-        { "nut_client" = "roles/nut_client.md" },
-        { "netplan" = "roles/netplan.md" },
-        { "backup" = "roles/backup.md" },
-        { "logrotate" = "roles/logrotate.md" },
-      ] },
-      { "Security and Certificates" = [
-        { "security" = "roles/security.md" },
-        { "ssh_chroot_jail" = "roles/ssh_chroot_jail.md" },
-        { "clamav" = "roles/clamav.md" },
-        { "firewall" = "roles/firewall.md" },
-        { "certbot" = "roles/certbot.md" },
-        { "step_ca" = "roles/step_ca.md" },
-        { "htpasswd" = "roles/htpasswd.md" },
-        { "fail2ban" = "roles/fail2ban.md" },
-        { "wireguard" = "roles/wireguard.md" },
-      ] },
-      { "Accounts" = [
-        { "users" = "roles/users.md" },
-        { "github_users" = "roles/github_users.md" },
-        { "dotfiles" = "roles/dotfiles.md" },
-      ] },
-      { "Time Synchronisation" = [
-        { "ntp" = "roles/ntp.md" },
-      ] },
-    ] },
     { "Migrating Ansible roles" = "migrating.md" },
   ] },
-  { "Articles" = [
-    { "General" = [
-      { "Configuration Management" = "articles/linux.md" },
-      { "Configure a website" = "articles/website.md" },
-      { "Migrating Ansible Roles" = "articles/migrate.md" },
-    ] },
-    { "Connectors" = [
-      { "Docker connector" = "articles/docker_connector.md" },
-    ] },
-    { "Modules" = [
-      { "Alpine" = "articles/alpine.md" },
-      { "Caddy" = "articles/caddy.md" },
-      { "Crontab" = "articles/crontab.md" },
-      { "CrowdSec and WireGuard" = "articles/crowdsec.md" },
-      { "DNF" = "articles/dnf.md" },
-      { "Docker Compose" = "articles/docker_compose_v2.md" },
-      { "Fail2ban" = "articles/fail2ban.md" },
-      { "Files" = "articles/files.md" },
-      { "firewalld" = "articles/firewalld.md" },
-      { "Fluent Bit" = "articles/fluent_bit.md" },
-      { "Incus" = "articles/incus.md" },
-      { "iptables" = "articles/iptables.md" },
-      { "Logrotate" = "articles/logrotate.md" },
-      { "nftables" = "articles/nftables.md" },
-      { "Using Netplan with Python" = "articles/netplan.md" },
-      { "PAM U2F" = "articles/pam_u2f.md" },
-      { "Podman and Quadlet" = "articles/podman.md" },
-      { "Proxmox" = "articles/proxmox.md" },
-      { "Rust" = "articles/rust.md" },
-      { "Step CA" = "articles/step_ca.md" },
-      { "Sysctl" = "articles/sysctl.md" },
-      { "systemd_networkd" = "articles/systemd_networkd.md" },
-      { "Tailscale and WireGuard" = "articles/tailscale.md" },
-      { "Managing Python on servers using Python" = "articles/uv.md" },
-    ] },
-  ] },
   { "Examples" = [
-    # One page per module directory under examples/modules/, in the same
-    # order as the mkdocstrings paths list above.
-    { "Modules" = [
-    ] },
     { "Core" = [
       { "Actions" = "examples/core/actions.md" },
       { "Composition" = "examples/core/composition.md" },

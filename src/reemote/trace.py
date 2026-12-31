@@ -17,6 +17,13 @@ Every ``CommandTrace.command`` is the credential-free rendering of the command
 -- for an elevated command it is the ``safe`` string ``_build_privileged_command``
 produces, never the execution string that may carry an askpass password -- so
 a tracer may print it verbatim.
+
+The wave driver also emits stage progress events around every step, barrier
+rendezvous and closed wave: :class:`StepStartTrace` / :class:`StepTrace`,
+:class:`BarrierStartTrace` / :class:`BarrierTrace`, :class:`PreviewStopTrace`
+and :class:`WaveTrace`. They carry the wave number, scope path, host, display
+name/label, outcome flags and elapsed wall-clock seconds, so a front end can
+show live progress without the library rendering anything itself.
 """
 
 from collections.abc import Callable, Iterator
@@ -56,7 +63,114 @@ class FactTrace:
     fact: str
 
 
-TraceEvent = CommandTrace | FactTrace
+@dataclass(frozen=True)
+class StepStartTrace:
+    """A request step started for one host in the wave driver.
+
+    ``scope`` is the request's scope path (empty for root) and ``name`` its
+    display name; ``estimated`` marks a step reached downstream of an assumed
+    preview barrier.
+    """
+
+    host: str
+    wave: int
+    scope: tuple[str, ...]
+    name: str
+    estimated: bool = False
+
+
+@dataclass(frozen=True)
+class StepTrace:
+    """A request step finished for one host in the wave driver.
+
+    ``changed``/``skipped``/``reason`` mirror the planned operation (dry) or
+    log entry (apply) the step produced; ``elapsed`` is the wall-clock seconds
+    the step took, and ``estimated`` marks a step reached downstream of an
+    assumed preview barrier.
+    """
+
+    host: str
+    wave: int
+    scope: tuple[str, ...]
+    name: str
+    changed: bool
+    skipped: bool
+    reason: str
+    elapsed: float
+    estimated: bool = False
+
+
+@dataclass(frozen=True)
+class BarrierStartTrace:
+    """A parked barrier started running for one host in the wave driver.
+
+    ``label`` is the report label (``name`` else a type-derived label) and
+    ``estimated`` marks a barrier reached downstream of an assumed preview
+    barrier.
+    """
+
+    host: str
+    wave: int
+    scope: tuple[str, ...]
+    label: str
+    estimated: bool = False
+
+
+@dataclass(frozen=True)
+class BarrierTrace:
+    """A barrier finished, or was recorded without running, for one host.
+
+    ``elapsed`` is the wall-clock seconds a run barrier took (``0.0`` for a
+    barrier recorded without running). ``unknown`` marks a dry-preview
+    barrier that was never run, ``assumed`` a derived or synthesized preview
+    outcome, and ``estimated`` a barrier reached downstream of an earlier
+    assumption. ``outcome`` is the barrier's raw result (``None`` for an
+    unknown barrier).
+    """
+
+    host: str
+    wave: int
+    scope: tuple[str, ...]
+    label: str
+    elapsed: float
+    outcome: Any = None
+    unknown: bool = False
+    assumed: bool = False
+    estimated: bool = False
+
+
+@dataclass(frozen=True)
+class PreviewStopTrace:
+    """A full preview stopped one host after an assumed barrier.
+
+    ``reason`` is the flattened ``TypeName: message`` text recorded as the
+    host's terminal truncation line.
+    """
+
+    host: str
+    wave: int
+    scope: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class WaveTrace:
+    """One wave closed in the wave driver, with the records it appended."""
+
+    wave: int
+    records: int
+
+
+TraceEvent = (
+    CommandTrace
+    | FactTrace
+    | StepStartTrace
+    | StepTrace
+    | BarrierStartTrace
+    | BarrierTrace
+    | PreviewStopTrace
+    | WaveTrace
+)
 TraceCallback = Callable[[TraceEvent], None]
 
 _TRACER: ContextVar[TraceCallback | None] = ContextVar(
@@ -136,6 +250,14 @@ def notify_fact_loaded(host: str, fact_cls: type) -> None:
     callback(FactTrace(host=host, fact=fact_name(fact_cls)))
 
 
+def notify_stage(event: TraceEvent) -> None:
+    """Emit a wave-stage trace event, if a sink is installed."""
+    callback = _TRACER.get()
+    if callback is None:
+        return
+    callback(event)
+
+
 async def load_fact(fact_cls: type, host: Any, *args: Any, **kwargs: Any) -> Any:
     """Run ``fact_cls.process(host, ...)`` and emit a :class:`FactTrace` on success.
 
@@ -151,14 +273,21 @@ async def load_fact(fact_cls: type, host: Any, *args: Any, **kwargs: Any) -> Any
 
 
 __all__ = (
+    "BarrierStartTrace",
+    "BarrierTrace",
     "CommandTrace",
     "FactTrace",
+    "PreviewStopTrace",
+    "StepStartTrace",
+    "StepTrace",
     "TraceCallback",
     "TraceEvent",
+    "WaveTrace",
     "emit_command",
     "fact_name",
     "load_fact",
     "notify_command",
     "notify_fact_loaded",
+    "notify_stage",
     "trace_events",
 )

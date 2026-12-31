@@ -126,7 +126,10 @@ reported as [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError].
 `GpgKeys` takes an optional `keyring` path: without one it runs
 `gpg --list-keys --with-colons` against the executing user's default
 keychain, with one it appends `--keyring <path> --no-default-keyring`
-(shlex-quoted) to list that single file, mirroring the baseline's `gpg.GpgKeys`.
+(shlex-quoted) to list that single file inside an `sh -c` wrapper under a
+temporary, private `GNUPGHOME` (removed by a shell trap) — so a host
+`common.conf` with `use-keyboxd` (as on Alpine and AlmaLinux) cannot make
+gpg ignore the explicit file — mirroring the baseline's `gpg.GpgKeys`.
 The colon records parse into `GpgKeyInfo` entries — a primary key's
 `fpr`/`uid` records attach its `fingerprint`, `uid_hash` and `uid`, a
 `sub` record starts a subkey (only the last one before the next primary

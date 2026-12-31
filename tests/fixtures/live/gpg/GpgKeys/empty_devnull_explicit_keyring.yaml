@@ -3,7 +3,7 @@ arg:
 expect:
   fact: []
   shell:
-  - cmd: test -z "$(gpg --batch --list-keys --with-colons --keyring /dev/null --no-default-keyring
+  - cmd: test -z "$(h=$(mktemp -d); trap 'rm -rf "$h"' 0; gpg --batch --homedir "$h" --list-keys --with-colons --keyring /dev/null --no-default-keyring
       2>/dev/null | grep '^pub:')"
 description: Live isolated gpg.GpgKeys scenario reading an explicit empty keyring
   path (/dev/null), exercising the explicit-keyring command branch.

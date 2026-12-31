@@ -31,6 +31,7 @@ whole prepare/apply path is therefore awaited end to end.
 import asyncio
 import inspect
 import shlex
+import time
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -78,7 +79,17 @@ from .stages import (
     RoleRecursionError,
     StageItem,
 )
-from .trace import emit_command, load_fact
+from .trace import (
+    BarrierStartTrace,
+    BarrierTrace,
+    PreviewStopTrace,
+    StepStartTrace,
+    StepTrace,
+    WaveTrace,
+    emit_command,
+    load_fact,
+    notify_stage,
+)
 
 # Failures that still abort a full dry preview even after a host has crossed
 # an assumed barrier (design doc section 6, F4). Everything else raised by a
@@ -1336,6 +1347,13 @@ async def run_waves(
     ``report.merged()`` into the familiar ``ApplyReport``, and inspect the final
     host state. A coroutine: steps send commands and barriers gather facts,
     run actions and await control-side IO, all asynchronously.
+
+    When a trace callback is installed with :func:`reemote.trace_events`, the
+    driver also emits stage progress events around every step
+    (``StepStartTrace``/``StepTrace``), barrier rendezvous
+    (``BarrierStartTrace``/``BarrierTrace``), preview truncation
+    (``PreviewStopTrace``) and closed wave (``WaveTrace``), carrying the wave
+    number, scope, host, outcome flags and elapsed seconds.
     """
     validate_inventory(inventory)
     preview_barriers = preview_barriers or bool(preview_fact_barriers)
@@ -1347,13 +1365,19 @@ async def run_waves(
     try:
         runtimes = [WaveRuntime(h, deploy_func(h)) for h in hosts]
         wave = 0
+        # Records appended since the current wave began: a wave spans every
+        # loop iteration until its barrier rendezvous closes it, so the
+        # counter is reset when the wave closes, not on every iteration.
+        wave_records_before = len(report.records)
 
         while runtimes:
             # 1. Pull one item per free host. A host is free unless it is
             #    parked on a barrier, stopped or has finished.
+            pulled_before = len(report.records)
             for rt in runtimes:
                 if rt.parked is None and not (rt.done or rt.stopped):
                     _pull_contained(rt, report, wave, contain=contain)
+            _emit_stage_records(report.records[pulled_before:], {})
 
             # 2. Plan and apply this step's requests, one per host, in lockstep.
             stepped = [
@@ -1362,10 +1386,16 @@ async def run_waves(
                 if rt.pulled is not None and not rt.stopped
             ]
             if stepped:
+                for rt in stepped:
+                    _notify_step_start(rt, wave)
+                timings: dict[str, float] = {}
+                before = len(report.records)
                 outcomes = await asyncio.gather(
-                    *(_step(rt, dry) for rt in stepped), return_exceptions=True
+                    *(_timed_step(rt, dry, timings) for rt in stepped),
+                    return_exceptions=True,
                 )
                 _collect_steps(report, wave, stepped, outcomes, contain=contain)
+                _emit_stage_records(report.records[before:], timings)
                 for rt in stepped:
                     rt.pulled = None
             # A finished, dropped or truncated host leaves the active set so
@@ -1380,11 +1410,14 @@ async def run_waves(
                 if parked and dry and not preview_barriers:
                     # A barrier's outcome may depend on requests that were
                     # planned but never applied, so the preview stops here.
+                    before = len(report.records)
                     report.mark_unknown(wave, parked)
+                    _emit_stage_records(report.records[before:], {})
                     for rt in parked:
                         rt.stopped = True
                         _close_generator(rt)
                     report.close_wave(wave)
+                    _notify_wave(report, wave, wave_records_before)
                     break
                 if parked and dry:
                     # A full preview resolves read-only fact barriers and
@@ -1399,17 +1432,27 @@ async def run_waves(
                             rt.parked, (FactRequest, CheckpointRequest)
                         )
                     ]
+                    for rt in resolvable:
+                        _notify_barrier_start(rt, wave)
+                    timings = {}
                     outcomes = await asyncio.gather(
-                        *(_run_barrier(rt, report, wave) for rt in resolvable),
+                        *(
+                            _timed_barrier(rt, report, wave, timings)
+                            for rt in resolvable
+                        ),
                         return_exceptions=True,
                     )
+                    before = len(report.records)
                     dropped = _resolve_preview_barriers(
                         report, wave, parked, resolvable, outcomes
                     )
+                    _emit_stage_records(report.records[before:], timings)
                     for rt in dropped:
                         _close_generator(rt)
                     report.close_wave(wave)
+                    _notify_wave(report, wave, wave_records_before)
                     wave += 1
+                    wave_records_before = len(report.records)
                     dropped_ids = {id(rt) for rt in dropped}
                     runtimes = [
                         rt
@@ -1418,20 +1461,34 @@ async def run_waves(
                         and not (rt.done or rt.stopped)
                     ]
                     continue
-                report.close_wave(wave)
+                closed_wave = wave
+                report.close_wave(closed_wave)
                 if parked:
+                    for rt in parked:
+                        _notify_barrier_start(rt, closed_wave)
+                    timings = {}
+                    before = len(report.records)
                     outcomes = await asyncio.gather(
-                        *(_run_barrier(rt, report, wave) for rt in parked),
+                        *(
+                            _timed_barrier(rt, report, closed_wave, timings)
+                            for rt in parked
+                        ),
                         return_exceptions=True,
                     )
                     # Resume from the sanitised values, never from the raw
                     # outcomes: an aggregate error has already raised inside
                     # _collect_barriers, so every value here is data and may be
                     # sent into a generator.
-                    values = _collect_barriers(report, wave, parked, outcomes)
+                    values = _collect_barriers(
+                        report, closed_wave, parked, outcomes
+                    )
+                    _emit_stage_records(report.records[before:], timings)
                     for rt, value in zip(parked, values):
                         rt.pending, rt.parked = value, None
                     wave += 1
+                _notify_wave(report, closed_wave, wave_records_before)
+                if parked:
+                    wave_records_before = len(report.records)
                 runtimes = [rt for rt in runtimes if not (rt.done or rt.stopped)]
     finally:
         # The driver owns the hosts: run()'s finally, moved here.
@@ -1440,6 +1497,126 @@ async def run_waves(
             if aclose is not None:
                 await aclose()
     return report, hosts
+
+
+async def _timed_step(
+    rt: WaveRuntime, dry: bool, timings: dict[str, float]
+) -> tuple[PlannedOperation, LogEntry | None]:
+    """Run ``_step`` and record its wall-clock seconds under the host name."""
+    start = time.monotonic()
+    try:
+        return await _step(rt, dry)
+    finally:
+        timings[rt.host.name] = time.monotonic() - start
+
+
+async def _timed_barrier(
+    rt: WaveRuntime, report: WaveReport, wave: int, timings: dict[str, float]
+) -> Any:
+    """Run ``_run_barrier`` and record its wall-clock seconds under the host."""
+    start = time.monotonic()
+    try:
+        return await _run_barrier(rt, report, wave)
+    finally:
+        timings[rt.host.name] = time.monotonic() - start
+
+
+def _notify_step_start(rt: WaveRuntime, wave: int) -> None:
+    """Emit a ``StepStartTrace`` for the request ``rt`` is about to step."""
+    request = rt.pulled
+    notify_stage(
+        StepStartTrace(
+            host=rt.host.name,
+            wave=wave,
+            scope=request.scope,
+            name=request.name or request.func.__name__,
+            estimated=rt.assumed,
+        )
+    )
+
+
+def _notify_barrier_start(rt: WaveRuntime, wave: int) -> None:
+    """Emit a ``BarrierStartTrace`` for the barrier ``rt`` is about to run."""
+    barrier = rt.parked
+    notify_stage(
+        BarrierStartTrace(
+            host=rt.host.name,
+            wave=wave,
+            scope=barrier.scope,
+            label=_barrier_label(barrier),
+            estimated=rt.assumed,
+        )
+    )
+
+
+def _notify_wave(report: WaveReport, wave: int, before: int) -> None:
+    """Emit a ``WaveTrace`` when ``wave`` appended any record since ``before``."""
+    count = len(report.records) - before
+    if count:
+        notify_stage(WaveTrace(wave=wave, records=count))
+
+
+def _emit_stage_records(
+    records: Iterable[StageRecord], timings: Mapping[str, float]
+) -> None:
+    """Emit the stage trace event for each record appended by one phase.
+
+    Called with the record slice a pull, step or barrier rendezvous appended
+    and the per-host elapsed timings those coroutines recorded. ``timings`` is
+    empty for records appended synchronously (a preview truncation during a
+    pull, a conservative preview's unknown barriers, stand-in barriers), so
+    those report ``0.0`` seconds.
+    """
+    for record in records:
+        elapsed = timings.get(record.host, 0.0)
+        if record.barrier is not None:
+            notify_stage(
+                BarrierTrace(
+                    host=record.host,
+                    wave=record.wave,
+                    scope=record.scope,
+                    label=_barrier_label(record.barrier),
+                    elapsed=elapsed,
+                    outcome=record.outcome,
+                    unknown=record.unknown,
+                    assumed=record.assumed,
+                    estimated=record.estimated,
+                )
+            )
+        elif record.truncated:
+            notify_stage(
+                PreviewStopTrace(
+                    host=record.host,
+                    wave=record.wave,
+                    scope=record.scope,
+                    reason=record.truncated,
+                )
+            )
+        elif record.planned is not None or record.log is not None:
+            if record.log is not None:
+                name = record.log.name
+                changed = record.log.changed
+                skipped = record.log.skipped
+                reason = record.log.reason
+            else:
+                planned = record.planned
+                name = planned.request.name or planned.request.func.__name__
+                changed = planned.changed
+                skipped = planned.skipped
+                reason = planned.reason
+            notify_stage(
+                StepTrace(
+                    host=record.host,
+                    wave=record.wave,
+                    scope=record.scope,
+                    name=name,
+                    changed=changed,
+                    skipped=skipped,
+                    reason=reason,
+                    elapsed=elapsed,
+                    estimated=record.estimated,
+                )
+            )
 
 
 def _pull_contained(

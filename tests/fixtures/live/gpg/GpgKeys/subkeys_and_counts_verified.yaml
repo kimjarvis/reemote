@@ -136,8 +136,8 @@ expect:
     - id: 69F86BACB06C5846
       length: 2048
   shell:
-  - cmd: test "$(gpg --batch --list-keys --with-colons --no-default-keyring --keyring '${RUN_DIR}/gkeys/a2.gpg' 2>/dev/null | grep -c '^sub:')" = "1"
-  - cmd: test "$(gpg --batch --list-keys --with-colons --no-default-keyring --keyring '${RUN_DIR}/gkeys/b.gpg' 2>/dev/null | grep -c '^sub:')" = "0"
+  - cmd: test "$(h=$(mktemp -d); trap 'rm -rf "$h"' 0; gpg --batch --homedir "$h" --list-keys --with-colons --no-default-keyring --keyring '${RUN_DIR}/gkeys/a2.gpg' 2>/dev/null | grep -c '^sub:')" = "1"
+  - cmd: test "$(h=$(mktemp -d); trap 'rm -rf "$h"' 0; gpg --batch --homedir "$h" --list-keys --with-colons --no-default-keyring --keyring '${RUN_DIR}/gkeys/b.gpg' 2>/dev/null | grep -c '^sub:')" = "0"
 description: Live isolated gpg.GpgKeys scenario (subkeys_and_counts_verified).
 tier: isolated
 families:

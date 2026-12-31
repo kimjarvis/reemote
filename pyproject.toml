@@ -44,10 +44,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Twenty-one roles render a control-side template (jinja2) or dump YAML (pyyaml)
-# while building their deploys (§17.4). The base library imports neither -- they enter
-# only through reemote/roles/_render.py -- so template roles are opt-in via
-# ``reemote[templates]``.
+# Optional control-side template rendering (jinja2) and YAML dumping (pyyaml).
+# The base library imports neither -- callers rendering role or wave templates
+# opt in via ``reemote[templates]``.
 templates = ["jinja2>=3.1", "pyyaml>=6"]
 
 [project.urls]
@@ -63,7 +62,7 @@ asyncio_mode = "auto"
 # be collected, colliding with tests/ on module names and aborting collection.
 testpaths = ["tests"]
 # Put the repo root on sys.path so tests importing scripts.* pass under bare
-# pytest invocations of tests/waves/ (which has no __init__.py).
+# pytest invocations.
 pythonpath = ["."]
 # "tests/fixtures" is excluded from bare pytest runs (pinned by
 # tests/core/test_live_adapters_offline.py); run the fixture loaders by explicit
@@ -81,16 +80,12 @@ dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "ruff>=0.17.2",
-    # examples/roles/ansible-datadog renders the role's to_nice_yaml templates
-    # with PyYAML; the suite exercises that example offline, so the renderer
-    # has to be importable in the test environment. It is deliberately not a
-    # runtime dependency of the library itself.
+    # PyYAML is used by the live fixture harvest/capture tests to read and write
+    # YAML seeds and fixtures. It is deliberately not a runtime dependency of
+    # the library itself.
     "pyyaml>=6.0.2",
-    # reemote.roles.apache renders the role's vhosts.conf.j2 with Jinja2; the
-    # suite exercises that role offline (tests/roles/test_apache.py), so the
-    # renderer has to be importable in the test environment. It is deliberately
-    # not a runtime dependency of the library itself -- template-rendering roles
-    # opt in through ``reemote[templates]``.
+    # Jinja2 backs template rendering exercised with ``reemote[templates]``. It
+    # is deliberately not a runtime dependency of the library itself.
     "jinja2>=3.1.6",
     # Fixture harness for tests/fixtures/modules/. Installed from the git source
     # below; use a local editable install in the working venv before pushing

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read the navigation tree from ``zensical.toml`` for article tests."""
+"""Read the navigation tree from ``zensical.toml`` for tests."""
 
 from __future__ import annotations
 

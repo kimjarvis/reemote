@@ -1,5 +1,10 @@
 description: service_exec string command runs one-off container under doas
+requires_egress: true
 setup:
+- shell: sh -c 'docker image inspect busybox:1.36 >/dev/null 2>&1 || docker pull busybox:1.36'
+  check: true
+  timeout: 120
+  doas: true
 - shell: mkdir -p ${RUN_DIR}/d_exec1
   check: true
   timeout: 30

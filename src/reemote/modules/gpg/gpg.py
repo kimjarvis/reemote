@@ -568,7 +568,9 @@ class GpgKeys:
           "fingerprint": "790BC7277767219C42C86F933B4FE6ACC0B21F32", "uid_hash":
           "B7A02867A0C1D32B594B36C00E20C8C57E397748", "uid": "Ubuntu Archive Automatic
           Signing Key (2012) <ftpmaster@ubuntu.com>", }, ]
-        A ``keyring`` path switches the listing to that one file (``--keyring <path> --no-default-keyring``, shlex-quoted);
+        A ``keyring`` path switches the listing to that one file (``--keyring <path> --no-default-keyring``, shlex-quoted)
+          under a private temporary ``GNUPGHOME`` (removed by a shell trap inside ``sh -c``), so a host
+          ``common.conf`` with ``use-keyboxd`` cannot make gpg ignore the explicit file;
           None (the default) lists the executing user's default keychain -- elevate the
           gather's host connection or point ``keyring`` at a file to inspect another user's
           keys. The answer is the list of typed entries (the [`apt.AptKeys`][reemote.modules.apt.apt.AptKeys] retyping
@@ -596,7 +598,9 @@ class GpgKeys:
     #     ]
     #
     # A ``keyring`` path switches the listing to that one file
-    # (``--keyring <path> --no-default-keyring``, shlex-quoted); None (the
+    # (``--keyring <path> --no-default-keyring``, shlex-quoted) under a
+    # private temporary ``GNUPGHOME`` so a host ``common.conf`` with
+    # ``use-keyboxd`` cannot make gpg ignore ``--keyring``; None (the
     # default) lists the executing user's default keychain -- elevate the
     # gather's host connection or point ``keyring`` at a file to inspect
     # another user's keys. The answer is the list of typed
@@ -613,10 +617,12 @@ class GpgKeys:
         """
         if not keyring:
             return "gpg --list-keys --with-colons"
-        return (
-            f"gpg --list-keys --with-colons --keyring {shlex.quote(keyring)}"
-            " --no-default-keyring"
+        inner = (
+            'home=$(mktemp -d) || exit; trap "rm -rf \\"$home\\"" 0;'
+            ' GNUPGHOME="$home" gpg --list-keys --with-colons'
+            f" --keyring {shlex.quote(keyring)} --no-default-keyring"
         )
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[GpgKeyInfo]:

@@ -25,8 +25,11 @@ and returns a ``Result`` per host, ``Script`` (also reachable as
 Callers that want to observe execution can install a trace callback
 for the duration of a run with ``trace_events``; it receives a
 ``CommandTrace`` for each command a host runs (shell commands, transfers
-and waits) and a ``FactTrace`` for each fact load (nested and
-directly-read facts included).
+and waits), a ``FactTrace`` for each fact load (nested and directly-read
+facts included) and, from the wave driver, stage progress events
+(``StepStartTrace``/``StepTrace``, ``BarrierStartTrace``/``BarrierTrace``,
+``PreviewStopTrace`` and ``WaveTrace``) around every step, barrier rendezvous
+and closed wave.
 """
 
 from .actions import (
@@ -1201,7 +1204,18 @@ from .stages import (
     fact,
     scoped,
 )
-from .trace import CommandTrace, FactTrace, TraceEvent, trace_events
+from .trace import (
+    BarrierStartTrace,
+    BarrierTrace,
+    CommandTrace,
+    FactTrace,
+    PreviewStopTrace,
+    StepStartTrace,
+    StepTrace,
+    TraceEvent,
+    WaveTrace,
+    trace_events,
+)
 
 
 def hello() -> str:
@@ -1277,6 +1291,8 @@ __all__ = [
     "AvailablePythonInfo",
     "AvailablePythons",
     "Barrier",
+    "BarrierStartTrace",
+    "BarrierTrace",
     "BlockDevice",
     "BlockDevices",
     "Booleans",
@@ -1932,6 +1948,7 @@ __all__ = [
     "PostgresqlTablespace",
     "PostgresqlTablespaceCommand",
     "PostgresqlTablespaces",
+    "PreviewStopTrace",
     "Privilege",
     "PrivilegeError",
     "PrivilegeUnavailableError",
@@ -2057,6 +2074,8 @@ __all__ = [
     "StepPasswordModeCommand",
     "StepProvisionerAddCommand",
     "StepServiceCommand",
+    "StepStartTrace",
+    "StepTrace",
     "StepUnitInstallCommand",
     "StepUserAddCommand",
     "StepUserModifyCommand",
@@ -2154,6 +2173,7 @@ __all__ = [
     "WaitForFactCommand",
     "WaitTimeoutError",
     "WaveReport",
+    "WaveTrace",
     "WhenPredicate",
     "Which",
     "WireguardConfig",

@@ -1,5 +1,10 @@
 description: pull_or_build pull=False build=True runs compose build
+requires_egress: true
 setup:
+- shell: sh -c 'docker image inspect busybox:1.36 >/dev/null 2>&1 || docker pull busybox:1.36'
+  check: true
+  timeout: 120
+  sudo: true
 - shell: mkdir -p ${RUN_DIR}/pb_build
   check: true
   timeout: 30

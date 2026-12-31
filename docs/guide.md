@@ -465,7 +465,7 @@ There are four barriers, because they are the four things a *synchronous* genera
 | Checkpoint | `checkpoint("done")` | the wave's [`ApplyReport`][reemote.drivers.ApplyReport], sliced to scope |
 | Control | `control(fetch, url)` | the coroutine's return value, run on the controller |
 
-The [`apache`](roles/apache.md) role — a migration of `geerlingguy.apache` — uses three of the four. Its body opens with a family guard, installs the packages, probes the installed version, reads each SSL vhost's certificate, configures ports/symlinks/vhosts/service state, and runs a handler only on the hosts whose configure wave reported a change:
+The [`apache`](https://github.com/kimjarvis/reemote-examples/blob/main/docs/roles/apache.md) role — a migration of `geerlingguy.apache` — uses three of the four. Its body opens with a family guard, installs the packages, probes the installed version, reads each SSL vhost's certificate, configures ports/symlinks/vhosts/service state, and runs a handler only on the hosts whose configure wave reported a change:
 
 ```python
 def deploy(host):
@@ -495,7 +495,7 @@ def deploy(host):
     return ApacheOutputs(version=version)
 ```
 
-The runnable program around it is [`examples/roles/apache.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache.py): it loads and validates `inventory.json`, resolves the role's variables (the defaults overlaid with the entry's `apache` role mapping, then the call-site `overrides`), builds the deploy from the `apache` factory and drives it with `run_waves` — a `dry=True` one-wave preview, then the real apply — and finishes with a second `resolve_vars` whose overrides are the role's own defaults, so the hosts it moved off port 80 are handed back. That teardown runs from a `finally`, so a demo pass that failed or was interrupted still hands the port back:
+The runnable program around it is [`examples/roles/apache.py`](https://github.com/kimjarvis/reemote-examples/blob/main/examples/roles/apache.py): it loads and validates `inventory.json`, resolves the role's variables (the defaults overlaid with the entry's `apache` role mapping, then the call-site `overrides`), builds the deploy from the `apache` factory and drives it with `run_waves` — a `dry=True` one-wave preview, then the real apply — and finishes with a second `resolve_vars` whose overrides are the role's own defaults, so the hosts it moved off port 80 are handed back. That teardown runs from a `finally`, so a demo pass that failed or was interrupted still hands the port back:
 
 ```python
 from reemote import resolve_vars, run_waves, validate_inventory

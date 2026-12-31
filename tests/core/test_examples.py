@@ -11,9 +11,8 @@ arguments still have to satisfy the request hashability rule --
 examples are reachable from any other pytest. So the examples are covered three
 ways, all of which stay offline:
 
-* **statically** -- every ``op(...)`` call in every example, and in the
-  migrated role modules under ``src/reemote/roles/`` once they land (§17), is
-  scanned for a mutable container: a ``list``/``dict``/``set`` or comprehension,
+* **statically** -- every ``op(...)`` call in every example is scanned for
+  a mutable container: a ``list``/``dict``/``set`` or comprehension,
   a call that returns one, or a name bound to either (including values unpacked
   with ``**``);
 * **dynamically** -- every example module is *imported* (module-level code
@@ -48,7 +47,6 @@ matrix after a sweep.
 
 import ast
 import importlib.util
-import inspect
 import json
 import pathlib
 import re
@@ -61,18 +59,15 @@ import pytest
 from reemote import (
     Host,
     Result,
-    VarsSet,
     apk,
     apt,
     dnf,
 )
 from reemote.core import OperationRequest
-from reemote.roles import FirewallVars
 from reemote.stages import Barrier, CheckpointRequest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 EXAMPLES_ROOT = REPO_ROOT / "examples"
-ROLES_ROOT = REPO_ROOT / "src" / "reemote" / "roles"
 
 # Containers and calls that produce one: both are unhashable, so both are
 # rejected at request construction. ``tuple(...)``/``frozenset(...)`` are the
@@ -88,19 +83,6 @@ IMMUTABLE_WRAPPERS = {"tuple", "frozenset"}
 # by script and function name, because two scripts share the factory name but
 # not the fact behind it.
 SNAPSHOT_ARGS = {
-    # Linux article factories close over rendered content or frozen outcomes.
-    (
-        "examples/articles/linux/caddy.py",
-        "build_caddy",
-    ): lambda name: {name: ":80 {\n    respond \"Hello world!\"\n}\n"},
-    (
-        "examples/articles/linux/caddy.py",
-        "build_restart",
-    ): lambda name: frozenset({name}),
-    (
-        "examples/articles/linux/conditional.py",
-        "build_debian_deploy",
-    ): lambda name: frozenset({name}),
     (
         "examples/core/composition/two_deploy_split.py",
         "build_configure_nginx",
@@ -118,21 +100,6 @@ SNAPSHOT_ARGS = {
         "examples/core/actions/deploy_action_deploy.py",
         "build_configure_nginx",
     ): lambda name: {name: Result(exit_status=0, stdout="nginx/1.24.0", stderr="")},
-    # The firewall undo deletes the nat redirects the demo inserted, so it
-    # resolves the same variables the demo's overrides build: one TCP and one
-    # UDP forward make both protocol loops build their twin chain deletes.
-    (
-        "examples/roles/firewall.py",
-        "undo_firewall",
-    ): lambda name: VarsSet(
-        "firewall",
-        {
-            name: FirewallVars(
-                forwarded_tcp_ports=({"src": 8080, "dest": 80},),
-                forwarded_udp_ports=({"src": 5353, "dest": 53},),
-            )
-        },
-    ),
 }
 
 
@@ -141,125 +108,12 @@ SNAPSHOT_ARGS = {
 # through instead of raising -- the request it would build is a static literal
 # (covered by the scan below) and the script is run end to end further down.
 DRIVER_ONLY_ENTRYPOINTS = {
-    # The Rust article's target example deliberately yields only on Ubuntu.
-    # The harness fallback host has no family; the focused Rust article test
-    # exercises both the Ubuntu request and the RedHat no-op.
-    ("examples/articles/rust/extend_rustup.py", "deploy"),
-    # The focused Linux article test seeds the per-host package metadata that
-    # this deploy requires; the repository inventory deliberately has none.
-    ("examples/articles/linux/deploy.py", "host_packages"),
-    # Cleanup reads bindings before yielding any mutation. Its complete wave
-    # path and request construction run in test_firewalld_article_examples.py.
-    ("examples/articles/firewalld/firewalld_cleanup.py", "build_deploy"),
-    # The CrowdSec teardown only speaks for hosts tagged into the fleet, and the
-    # harness's stand-in host carries no tags, so a drain plans nothing at all.
-    # Both families' waves -- and the zero-delta rerun -- are exercised by the
-    # fleet fixture in test_crowdsec_article_examples.py.
-    ("examples/articles/crowdsec/crowdsec_deprovision.py", "deploy"),
     ("examples/core/actions/action_in_deploy_guard.py", "illegal_deploy"),
     # Every parent request in the outputs-relay demo is built *after* the
     # scoped child's fact barrier, so a break-at-barrier drain reaches none of
     # them; the op literals are covered by the static scan and the full body
     # by the live sweep run of the script over the real inventory hosts.
     ("examples/core/waves/role_outputs_relay.py", "parent"),
-    # The php_pecl example's toolchain pre-task guards on ``host.family`` (the
-    # Ubuntu/RedHat build-package table), and the harness's fallback host
-    # declares no family, so a standalone drain yields nothing. Inside the
-    # driver it rides the composed deploy, whose family the inventory entries
-    # do declare; the two op literals it yields are covered by the static
-    # hashability scan above.
-    ("examples/roles/php_pecl.py", "build_prereqs"),
-    # The php_mysql undo mirrors the role's own opening barrier: the Ubuntu
-    # package name interpolates the php role's resolved version, so nothing can
-    # be named before the ``LinuxDistribution`` read answers -- a
-    # break-at-barrier drain therefore reaches no request. The two op literals
-    # it yields are covered by the static hashability scan above, and the whole
-    # stream by the role test under ``tests/roles/``.
-    ("examples/roles/php_mysql.py", "undo_php_mysql"),
-    # The php_xdebug undo mirrors its dependency's opening barrier: every ini it
-    # un-writes is named for the PHP version the ``include_vars`` table selects
-    # for the gathered distribution, so the pass reads ``LinuxDistribution``
-    # before it has anything to yield. Its op literals are covered by the static
-    # hashability scan above, and the stream by the role test under
-    # ``tests/roles/``.
-    ("examples/roles/php_xdebug.py", "undo_php_xdebug"),
-    # The php undo needs the same read for the same reason: the package list,
-    # the conf paths and the FPM unit name all interpolate the PHP version the
-    # ``include_vars`` table selects for the gathered release, so a
-    # break-at-barrier drain reaches none of its requests.
-    ("examples/roles/php.py", "undo_php"),
-    # The composing_roles example's php teardown is that same pass, embedded in a
-    # composed program: it reads ``LinuxDistribution`` before it can name the
-    # version-derived unit, conf paths and package list, so a break-at-barrier
-    # drain reaches none of its requests. Its op literals are covered by the
-    # static hashability scan above, and the stream by the php role test under
-    # ``tests/roles/``.
-    ("examples/roles/composing_roles.py", "undo_php"),
-    # The php_pecl undo leads with the ``pecl uninstall`` actions, because
-    # ``pecl`` is the executable the purged ``php-pear`` package owns -- an
-    # action barrier is a barrier, so the drain stops before any request.
-    ("examples/roles/php_pecl.py", "undo_php_pecl"),
-    # The php_versions undo removes one artifact, the Sury repository, and its
-    # filename carries the release codename: like the role itself, the pass must
-    # read ``LinuxDistribution`` before it has anything to yield.
-    ("examples/roles/php_versions.py", "undo_php_versions"),
-    # The php_redis undo names its package the way the role does: the static
-    # ``php-redis`` on the Debian half, and on RedHat the PhpRedis 5 or 6 series
-    # package the gathered Enterprise Linux major selects (deviation D8). Like the
-    # role body, then, the pass leads with ``LinuxDistribution`` and a
-    # break-at-barrier drain reaches no request. Its two op literals are covered by
-    # the static hashability scan above, and the stream by the role test under
-    # ``tests/roles/``.
-    ("examples/roles/php_redis.py", "undo_php_redis"),
-    # The ntp undo mirrors the role's own opening barrier: the package and the
-    # config path are both entries of the vars table the gathered distribution
-    # selects (``ntpsec``/``ntp``), so the pass reads ``LinuxDistribution``
-    # before it has anything to yield. Its two op literals are covered by the
-    # static hashability scan above, and the stream by the role test under
-    # ``tests/roles/``.
-    ("examples/roles/ntp.py", "undo_ntp"),
-    # The two repository roles serve one family, and their undo passes guard on
-    # it the way the role bodies do: the harness's fallback host is declared
-    # Ubuntu, so a drain of ``undo_repo_epel``/``undo_repo_remi`` yields nothing
-    # at all. Their op literals are covered by the static hashability scan above
-    # (the loop over the pinned key ids included), and the streams by the role
-    # tests under ``tests/roles/``.
-    ("examples/roles/repo_epel.py", "undo_repo_epel"),
-    ("examples/roles/repo_remi.py", "undo_repo_remi"),
-    # The backup undo resolves the three paths it removes exactly as the role
-    # does -- ``backup_user`` falling back to the inventory entry's login user
-    # (deviation D2), ``backup_path`` to that user's home (D9). The harness's
-    # fallback host carries no connection username, so the pass has nothing it
-    # may name and yields nothing at all. Its four op literals are covered by
-    # the static hashability scan above, and the stream by the plan the role
-    # test under ``tests/roles/`` compares.
-    ("examples/roles/backup.py", "undo_backup"),
-    # The htpasswd undo leads with the ``FileContents`` read the role's own
-    # merge needs: it un-writes its lines instead of deleting a file it may not
-    # have created, so a break-at-barrier drain stops before any request. Its
-    # two op literals are covered by the static hashability scan above, and the
-    # stream by the merge the role test under ``tests/roles/`` compares.
-    ("examples/roles/htpasswd.py", "undo_htpasswd"),
-    # The hosts undo restores the one file whose earlier content is still
-    # recoverable -- /etc/hostname, from the name the kernel is answering to --
-    # so its single request only exists after the ``server.Hostname`` barrier
-    # and a break-at-barrier drain never reaches it. The op literal it yields is
-    # covered by the static hashability scan above, and the install the pass
-    # mirrors by the role test under ``tests/roles/``.
-    ("examples/roles/hosts.py", "undo_hosts"),
-    # The dotfiles undo expands the role's ``~`` defaults exactly as the role
-    # does, through its own :func:`dotfiles_plan`, so both paths it removes only
-    # exist after the ``server.Home`` read answers -- the barrier the role body
-    # leads with. Its op literals are covered by the static hashability scan
-    # above, and the stream by the role test under ``tests/roles/``.
-    ("examples/roles/dotfiles.py", "undo_dotfiles"),
-    # The rustup undo leads with the role's own binary barrier, inverted: the
-    # crate and toolchain removals read through ``cargo``/``rustup`` while being
-    # planned, so a host that no longer has them must not be probed -- a
-    # break-at-barrier drain therefore stops before any request. Its op literals
-    # are covered by the static hashability scan above, and the package half of
-    # the stream by the live sweep run of the script.
-    ("examples/roles/rustup.py", "undo_rustup"),
 }
 
 # The in-memory ``env`` demonstration, named here because the roster test below
@@ -317,28 +171,6 @@ def example_files() -> list[pathlib.Path]:
 def relative(path: pathlib.Path) -> str:
     """The path as it appears in docs and run commands."""
     return path.relative_to(REPO_ROOT).as_posix()
-
-
-def static_scan_files() -> list[pathlib.Path]:
-    """Every module the immutable-container ``op(...)`` rule must hold across.
-
-    That is the example scripts *and* the migrated role modules under
-    ``src/reemote/roles/``: the ``op(...)`` calls carrying ``list``/``dict``
-    arguments move there when the roles land, and a mutable default in a role
-    module is a library bug, not an example bug (§17.5). The private helpers
-    (``__init__.py``, ``_render.py``) build no ``op(...)`` requests, so they are
-    skipped. Unlike ``example_files`` this set is only walked by the *static*
-    scan -- role modules get their own offline drain under ``tests/roles/``, not
-    the example import harness.
-    """
-    files = list(example_files())
-    if ROLES_ROOT.is_dir():
-        files += sorted(
-            path
-            for path in ROLES_ROOT.rglob("*.py")
-            if "__pycache__" not in path.parts and not path.name.startswith("_")
-        )
-    return files
 
 
 # --- static: no mutable container reaches an op(...) ------------------------
@@ -471,10 +303,9 @@ def test_no_example_passes_a_mutable_container_to_op():
     Examples are not executed by the suite (they target the shared demo
     hosts), so this scan is what keeps their ``op(...)`` calls legal: an
     unhashable value would raise ``UnhashableArgumentError`` at the deploy line.
-    The migrated role modules are scanned by the same rule (``static_scan_files``).
     """
     offenders = []
-    for path in static_scan_files():
+    for path in example_files():
         offenders += mutable_op_arguments(path.read_text(), relative(path))
 
     assert not offenders, "op(...) arguments must stay hashable:\n" + "\n".join(offenders)
@@ -1120,199 +951,3 @@ def test_the_when_guard_cleanup_carries_the_role_level_guard():
         request.when and request.when[0] is module.is_supported
         for request in requests
     )
-
-
-# --- the firewall demo's nat hand-back ---------------------------------------
-
-
-def test_the_firewall_undo_deletes_the_redirects_it_inserted():
-    """The undo's deletes are the exact inverse of the template's ``-I`` pair.
-
-    The nat half of ``firewall.bash`` inserts two redirects per forwarded port;
-    the hand-back must delete both chains' rules with the same match spec --
-    ``extras`` carries the ``--dport`` text so a port range renders as the
-    script wrote it -- and gate each delete on the fact, so a host that never
-    carried the rules plans nothing. The stream order is what a re-run depends
-    on: the service stops before its redirects go, and both files are removed
-    before the reload that forgets the unit.
-    """
-    module = import_example(EXAMPLES_ROOT / "roles" / "firewall.py")
-    vars_set = VarsSet(
-        "firewall",
-        {
-            "web1": FirewallVars(
-                forwarded_tcp_ports=({"src": 8080, "dest": 80},),
-                forwarded_udp_ports=({"src": 5353, "dest": 53},),
-            )
-        },
-    )
-    requests = requests_in(
-        list(module.undo_firewall(vars_set)(Host(name="web1", family="Ubuntu")))
-    )
-
-    assert [request.name for request in requests] == [
-        "Stop and disable the firewall service.",
-        "Delete the tcp 8080 redirect from PREROUTING.",
-        "Delete the tcp 8080 redirect from OUTPUT.",
-        "Delete the udp 5353 redirect from PREROUTING.",
-        "Delete the udp 5353 redirect from OUTPUT.",
-        "Remove the firewall unit file.",
-        "Remove the firewall script.",
-        "Reload systemd after removing the firewall unit.",
-    ]
-    deletes = [r for r in requests if r.kwargs.get("table") == "nat"]
-    # The twin deletes per port: the same match spec, OUTPUT wearing the -o lo
-    # the template gave it -- and every one a fact-gated removal, so a host
-    # without the rule plans nothing.
-    assert [
-        (
-            request.kwargs["chain"],
-            request.kwargs["protocol"],
-            request.kwargs.get("out_interface"),
-            request.kwargs["extras"],
-            request.kwargs["to_ports"],
-        )
-        for request in deletes
-    ] == [
-        ("PREROUTING", "tcp", None, "--dport 8080", "80"),
-        ("OUTPUT", "tcp", "lo", "--dport 8080", "80"),
-        ("PREROUTING", "udp", None, "--dport 5353", "53"),
-        ("OUTPUT", "udp", "lo", "--dport 5353", "53"),
-    ]
-    assert all(request.kwargs["jump"] == "REDIRECT" for request in deletes)
-    assert all(request.kwargs["present"] is False for request in deletes)
-
-
-# --- the empty-inventory contract -------------------------------------------
-
-ARTICLE_COMMONS = sorted((EXAMPLES_ROOT / "articles").glob("*/*_article_common.py"))
-
-# Readers bring their own fleet: a fresh checkout may hold no host at all, and
-# someone who runs only Ubuntu has no Alpine server. Every shape below is a
-# complete, valid inventory of the kind a real reader could hand over.
-INVENTORY_SHAPES: dict[str, list[dict]] = {
-    "empty": [],
-    "ubuntu-only": [{"host": "u1", "family": "Ubuntu", "connection": {}}],
-    "redhat-only": [{"host": "r1", "family": "RedHat", "connection": {}}],
-    "alpine-only": [{"host": "a1", "family": "Alpine", "connection": {}}],
-    # One article selects a tagged fleet rather than a family, so the roster
-    # that lets it work has to carry that role data.
-    "crowdsec-fleet": [
-        {
-            "host": "security-hub",
-            "family": "Ubuntu",
-            "tags": ["crowdsec"],
-            "connection": {},
-            "crowdsec_role": "hub",
-            "wg_address": "10.77.0.1/32",
-            "wg_endpoint": "203.0.113.10:51820",
-        },
-        {
-            "host": "security-spoke",
-            "family": "Ubuntu",
-            "tags": ["crowdsec"],
-            "connection": {},
-            "crowdsec_role": "spoke",
-            "wg_address": "10.77.0.2/32",
-        },
-    ],
-}
-
-
-def article_loader(module):
-    """The inventory loader an article module defines, however it is named."""
-    for name, value in vars(module).items():
-        if (
-            name.endswith("inventory")
-            and callable(value)
-            and getattr(value, "__module__", "") == module.__name__
-        ):
-            return value
-    return None
-
-
-def article_runners(module):
-    """The public preview/apply entrypoints a module hands its scripts."""
-    runners = []
-    for name, value in vars(module).items():
-        if not name.startswith("execute") or not callable(value):
-            continue
-        if "apply_changes" in inspect.signature(value).parameters:
-            runners.append(value)
-    return runners
-
-
-@pytest.mark.parametrize("path", ARTICLE_COMMONS, ids=relative)
-def test_loading_any_inventory_selects_instead_of_failing(
-    path: pathlib.Path, monkeypatch, tmp_path
-):
-    """No roster shape may turn an absent family into an error.
-
-    Loading happens at import, so a loader that raised for a family the reader
-    does not run would take every example -- and every pytest that imports it --
-    down with it. A loader still has to select, so a filter that matched nothing
-    on any roster is caught here too; a malformed fleet a reader *does* run
-    stays an error, which is what the article's own suite pins.
-    """
-    module = import_example(path)
-    loader = article_loader(module)
-    if loader is None:
-        pytest.skip(f"{relative(path)} loads no inventory")
-    takes_path = any(
-        parameter.kind is parameter.POSITIONAL_OR_KEYWORD
-        for parameter in inspect.signature(loader).parameters.values()
-    )
-
-    def load(shape: str):
-        file = tmp_path / f"{shape}.json"
-        file.write_text(json.dumps(INVENTORY_SHAPES[shape]))
-        if takes_path:
-            return loader(file)
-        monkeypatch.setattr(module, "INVENTORY_PATH", file)
-        return loader()
-
-    selected_families: set[str] = set()
-    for shape in sorted(INVENTORY_SHAPES):
-        selected = load(shape)
-        assert isinstance(selected, list), f"{relative(path)}: {shape}"
-        roster = {entry["host"] for entry in INVENTORY_SHAPES[shape]}
-        assert {entry["host"] for entry in selected} <= roster, shape
-        selected_families |= {entry["family"] for entry in selected}
-
-    assert selected_families, f"{relative(path)} selects no family at all"
-
-
-@pytest.mark.parametrize("path", ARTICLE_COMMONS, ids=relative)
-async def test_the_runner_without_a_host_previews_and_applies_nothing(
-    path: pathlib.Path, monkeypatch
-):
-    """An empty selection ends the run cleanly instead of crashing on it.
-
-    These calls reach the real ``run``/``run_waves``, which contact nothing when
-    the inventory is empty, so the proof stays offline while still exercising
-    the path an apply run takes. A runner reports ``None`` when it did nothing:
-    a report here would claim a preview or an apply that never had a host.
-    """
-    module = import_example(path)
-    runners = article_runners(module)
-    if not runners:
-        pytest.skip(f"{relative(path)} defines no guarded runner")
-
-    def deploy(_host):
-        yield from ()
-
-    monkeypatch.setattr(module, "INVENTORY", [], raising=False)
-    loader = article_loader(module)
-    if loader is not None:
-        monkeypatch.setattr(module, loader.__name__, lambda *_args: [], raising=False)
-
-    for runner in runners:
-        # Each article hands its runner the inventory its own way.
-        first = next(iter(inspect.signature(runner).parameters))
-        if first == "inventory":
-            report = await runner([], deploy, apply_changes=True)
-        elif first == "deploy_factory":
-            report = await runner(lambda *_args: deploy, apply_changes=True)
-        else:
-            report = await runner(deploy, apply_changes=True)
-        assert report is None, f"{relative(path)}: {runner.__name__} ran without a host"

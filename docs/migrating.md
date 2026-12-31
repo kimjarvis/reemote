@@ -159,7 +159,7 @@ preview and inventory loading — is
   notification checkpoint just closed, and the `Result` it resumes the body with
   is still data, so the body raises [`CommandError`][reemote.hosts.CommandError]
   itself on a non-zero exit. That is how the migrated
-  [`nfs`](roles/nfs.md) library role runs its `reload nfs` handler.
+  [`nfs`](https://github.com/kimjarvis/reemote-examples/blob/main/docs/roles/nfs.md) library role runs its `reload nfs` handler.
 - For the full rationale and the reference signatures, see the
   [handlers guide section](guide.md#change-notification-handlers) and the
   [handlers reference](handlers.md).
@@ -495,7 +495,7 @@ trips [`DeterminismError`][reemote.drivers.DeterminismError] (see
 *static* data only; a live fact can never reach a `run()` render inside the
 deploy. Under `run_waves` the fact is a `fact` [barrier](stages.md) the body
 awaits in stream and renders against there — which is how the
-[`apache`](roles/apache.md) role turns a per-vhost `FileExists` read into its
+[`apache`](https://github.com/kimjarvis/reemote-examples/blob/main/docs/roles/apache.md) role turns a per-vhost `FileExists` read into its
 rendered config; see
 [Branching on a `fact` barrier](examples/core/waves.md#branching-on-a-fact-barrier-in-one-stream).
 
@@ -681,7 +681,7 @@ deploy for a `files.install` of your own rendered text.
   variable that both gates a task (`when: x | bool`) and renders verbatim must
   keep its raw value for the render: derive a separate bool for the gate, or
   you render `True` where Ansible renders `1`. The PHP role renders every
-  template in pure Python (`src/reemote/roles/php.py`) and was verified
+  template in pure Python (`reemote/roles/php.py` in `reemote-examples`) and was verified
   byte-identical to Jinja2 under these defaults.
 
 ## Migrating a validate hook
@@ -1408,7 +1408,7 @@ path, since the loop keeps the deploy guard around every pull. Under
 that parks the generator until the build has finished and resumes the body
 with the [`Result`][reemote.actions.Result] as data — so the whole
 build-then-install sequence fits in one role body, and the
-[`php_xdebug`](roles/php_xdebug.md) library role ships exactly that shape
+[`php_xdebug`](https://github.com/kimjarvis/reemote-examples/blob/main/docs/roles/php_xdebug.md) library role ships exactly that shape
 (`fact(FileExists)` gate, `act(Shell)` build, then `files.copy` install, in
 one stream). A runnable twin is
 [An `act` probe whose result is data](examples/core/waves.md#an-act-probe-whose-result-is-data)
@@ -1551,7 +1551,7 @@ swap its `nginx -v` probe for your compile step and its configure deploy for the
 links. A whole role migrated on this shape — build-from-source as the
 **default** path, a tarball source via `files.unarchive`, and a versioned
 `files.copy` install of the built extension — is the
-[`php_xdebug`](roles/php_xdebug.md) library role. It keeps the same ordering
+[`php_xdebug`](https://github.com/kimjarvis/reemote-examples/blob/main/docs/roles/php_xdebug.md) library role. It keeps the same ordering
 inside one deploy — an `act(Shell)` barrier for the build, closed before the copy
 wave — which is what the barrier model exists to make unnecessary to sequence by
 hand.
@@ -1574,7 +1574,7 @@ hand.
   (step 2) and skip the `gather_action` for hosts whose binary already exists;
   under `run_waves` gate the in-body `act(Shell)` step on a preceding
   `fact(FileExists)` barrier, exactly as the
-  [`php_xdebug`](roles/php_xdebug.md) role does.
+  [`php_xdebug`](https://github.com/kimjarvis/reemote-examples/blob/main/docs/roles/php_xdebug.md) role does.
 - **An action interprets nothing.** A non-zero `make` exit — even 127 — comes
   back as data in the [`Result`][reemote.actions.Result] (`exit_status`,
   `stdout`, `stderr`); it does not raise. Inspect it and raise yourself, exactly
@@ -1599,7 +1599,7 @@ hand.
   *after* the build action. Under `run_waves` the same ordering is in-body: the
   `act(Shell)` barrier closes the build wave before the body emits the
   `files.copy` request, so one role body carries the whole sequence (this is
-  what [`php_xdebug`](roles/php_xdebug.md) does). Either way the rename `dest`
+  what [`php_xdebug`](https://github.com/kimjarvis/reemote-examples/blob/main/docs/roles/php_xdebug.md) does). Either way the rename `dest`
   needs an existing parent (create it with
   [`files.directory`][reemote.modules.files.files.directory] in deploy 1 / the
   setup wave), and `overwrite=True` is sha1-gated: drift is overwritten

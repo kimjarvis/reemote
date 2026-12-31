@@ -272,6 +272,34 @@ async def test_gpg_keys_gather_fact_fan_out():
     assert keys == {"web1": entries, "web2": []}
 
 
+def test_gpg_keys_command_keyring_isolates_keyboxd_configuration():
+    """A private GNUPGHOME keeps host-level use-keyboxd from ignoring --keyring;
+    the temporary home is removed by the shell trap."""
+    shell = GpgKeys.command("/some/keyring")
+    assert shell.startswith("sh -c ")
+    inner = shlex.split(shell)[2]
+    assert inner == (
+        "home=$(mktemp -d) || exit; "
+        'trap "rm -rf \\"$home\\"" 0;'
+        ' GNUPGHOME="$home" gpg --list-keys --with-colons'
+        " --keyring /some/keyring --no-default-keyring"
+    )
+
+
+def test_gpg_keys_command_default_and_quoted_keyring():
+    """Without a keyring the default keychain listing is unwrapped; an unsafe
+    keyring path is shell-quoted inside the wrapped command."""
+    assert GpgKeys.command() == "gpg --list-keys --with-colons"
+    unsafe = "/tmp/some keyring;rm -rf.gpg"
+    inner = shlex.split(GpgKeys.command(unsafe))[2]
+    assert inner == (
+        "home=$(mktemp -d) || exit; "
+        'trap "rm -rf \\"$home\\"" 0;'
+        ' GNUPGHOME="$home" gpg --list-keys --with-colons'
+        f" --keyring {shlex.quote(unsafe)} --no-default-keyring"
+    )
+
+
 async def test_gpg_secret_keys_seam_returns_state():
     """The seam answers from gpg_secret_keys, bypassing the shell."""
     entries = _key_entries(KEYS_FACT)

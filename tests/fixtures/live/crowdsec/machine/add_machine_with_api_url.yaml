@@ -8,7 +8,7 @@ kwargs:
   machine_name: reemote-live-m1
   password: ReemoteLivePass123!
   credentials_path: /tmp/crowdsec-live-machine-m1/creds.yaml
-  api_url: http://127.0.0.1:8080
+  api_url: http://127.0.0.1:6060
 setup:
 - shell: sh -c 'cscli machines delete reemote-live-m1 >/dev/null 2>&1 || true'
   sudo: true
