@@ -762,11 +762,7 @@ ubuntu: Create the wg0 keypair   [changed: /etc/wireguard/wg0.key absent, will g
     $ sudo sh -c 'mkdir -p /etc/wireguard && umask 077 && tmp=$(mktemp /etc/wireguard/.wg0.key.XXXXXX) || exit 1; trap '"'"'rm -f -- "$tmp"'"'"' EXIT HUP INT TERM; wg genkey > "$tmp" && chown 0:0 "$tmp" && chmod 0600 "$tmp" || exit 1; if ln -- "$tmp" /etc/wireguard/wg0.key; then :; elif [ -e /etc/wireguard/wg0.key ] || [ -L /etc/wireguard/wg0.key ]; then :; else exit 1; fi'
 ubuntu: Configure the wg0 interface [changed: /etc/wireguard/wg0.conf absent or differs, will install]
     $ scp <wireguard config> -> /tmp/reemote-wireguard-5e5182fa7c84b374/interface.conf
-    $ sudo sh -c 'umask 077; key=$(cat -- /etc/wireguard/wg0.key) || exit 1; printf '"'"'%s
-'"'"' "$key" | wg pubkey >/dev/null 2>&1 || { printf '"'"'Invalid WireGuard private key
-'"'"' >&2; exit 1; }; mkdir -p /etc/wireguard && tmp=$(mktemp /etc/wireguard/.wg0.conf.XXXXXX) || exit 1; trap '"'"'rm -f -- "$tmp"'"'"' EXIT; trap '"'"'exit 1'"'"' HUP INT TERM; count=0; while IFS= read -r line; do if [ "$line" = '"'"'PrivateKey = @REEMOTE_PRIVATE_KEY@'"'"' ]; then count=$((count + 1)); printf '"'"'PrivateKey = %s
-'"'"' "$key" || exit 1; else printf '"'"'%s
-'"'"' "$line" || exit 1; fi; done < /tmp/reemote-wireguard-5e5182fa7c84b374/interface.conf > "$tmp" || exit 1; [ "$count" -eq 1 ] || exit 1; chown root:root "$tmp" && chmod 0600 "$tmp" && mv -f -- "$tmp" /etc/wireguard/wg0.conf && rm -rf -- /tmp/reemote-wireguard-5e5182fa7c84b374'
+    $ sudo sh -c 'umask 077; key=$(cat -- /etc/wireguard/wg0.key) || exit 1; printf '"'"'%s\n'"'"' "$key" | wg pubkey >/dev/null 2>&1 || { printf '"'"'Invalid WireGuard private key\n'"'"' >&2; exit 1; }; mkdir -p /etc/wireguard && tmp=$(mktemp /etc/wireguard/.wg0.conf.XXXXXX) || exit 1; trap '"'"'rm -f -- "$tmp"'"'"' EXIT; trap '"'"'exit 1'"'"' HUP INT TERM; count=0; while IFS= read -r line; do if [ "$line" = '"'"'PrivateKey = @REEMOTE_PRIVATE_KEY@'"'"' ]; then count=$((count + 1)); printf '"'"'PrivateKey = %s\n'"'"' "$key" || exit 1; else printf '"'"'%s\n'"'"' "$line" || exit 1; fi; done < /tmp/reemote-wireguard-5e5182fa7c84b374/interface.conf > "$tmp" || exit 1; [ "$count" -eq 1 ] || exit 1; chown root:root "$tmp" && chmod 0600 "$tmp" && mv -f -- "$tmp" /etc/wireguard/wg0.conf && rm -rf -- /tmp/reemote-wireguard-5e5182fa7c84b374'
 ubuntu: Start and enable wg-quick@wg0 [changed: wg0 inactive, will start; wg0 boot state differs, will enable]
     $ sudo systemctl start wg-quick@wg0.service
     $ sudo systemctl enable wg-quick@wg0.service
