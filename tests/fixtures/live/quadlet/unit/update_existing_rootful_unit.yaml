@@ -1,0 +1,32 @@
+description: unit rewrites a rootful source file whose content differs.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'printf %s W0NvbnRhaW5lcl0KSW1hZ2U9ZG9ja2VyLmlvL2xpYnJhcnkvYWxwaW5lOm9sZAo= | base64 -d > /etc/containers/systemd/rmtq-live-update.container'
+  sudo: true
+kwargs:
+  filename: rmtq-live-update.container
+  sections:
+  - - Container
+    - - - Image
+        - docker.io/library/alpine:latest
+expect:
+  changed: true
+  reason: quadlet unit /etc/containers/systemd/rmtq-live-update.container missing or differs from the desired sections
+  shell:
+  - cmd: grep -Fxq 'Image=docker.io/library/alpine:latest' /etc/containers/systemd/rmtq-live-update.container
+    exit_status: 0
+  - cmd: grep -Fxq 'Image=docker.io/library/alpine:old' /etc/containers/systemd/rmtq-live-update.container
+    exit_status: 1
+teardown:
+- shell: rm -f -- /etc/containers/systemd/rmtq-live-update.container
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

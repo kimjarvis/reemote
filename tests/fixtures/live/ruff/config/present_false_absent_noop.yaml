@@ -1,0 +1,21 @@
+description: ruff.config(present=False) is a no-op when the configuration is already absent.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/config/present_false_absent_noop.yaml
+requires_egress: false
+timeout: 60
+setup: []
+teardown:
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-config-present-false-absent-noop
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  path: /tmp/reemote-ruff-live/ruff-config-present-false-absent-noop/ruff.toml
+  present: false
+expect_no_commands: true
+expect:
+  changed: false
+  reason: file /tmp/reemote-ruff-live/ruff-config-present-false-absent-noop/ruff.toml does not exist

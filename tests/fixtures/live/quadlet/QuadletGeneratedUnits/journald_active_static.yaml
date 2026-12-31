@@ -1,0 +1,15 @@
+description: QuadletGeneratedUnits reads a loaded active static system unit.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+arg:
+- - systemd-journald.service
+expect:
+  fact:
+    systemd-journald.service:
+      load: loaded
+      active: active
+      enabled: static

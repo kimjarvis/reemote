@@ -1,0 +1,9 @@
+kwargs:
+  filename: sub/20-eth0.network
+  content: 'x
+
+    '
+facts: {}
+exception:
+  name: ValueError
+  message: 'networkd unit filename must be a bare name, got: ''sub/20-eth0.network'''

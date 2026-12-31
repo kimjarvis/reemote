@@ -1,0 +1,14 @@
+description: Punctuated runtime value stays a raw string.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/Sysctl/punctuated_value_stays_string.yaml
+notes: Ubuntu baseline kernel.core_pattern is the simple string 'core', so this scenario uses kernel.domainname whose '(none)'
+  value is punctuated on live hosts.
+arg:
+- - kernel.domainname
+expect:
+  fact:
+    kernel.domainname: (none)

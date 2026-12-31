@@ -1,0 +1,35 @@
+description: ruff.fix skips an unsafe F841 fix selected by config when unsafe_fixes is off.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/fix/no_applicable_fixes_when_unfixable_or_unsafe.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-is-skipped && printf 'def f():\n    x = 1\n    return
+    2\n' > /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-is-skipped/unsafe.py && printf '[lint]\nselect = ["F841"]\n'
+    > /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-is-skipped/fix.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-is-skipped
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-is-skipped/unsafe.py
+  config: /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-is-skipped/fix.toml
+  unsafe_fixes: false
+expect:
+  changed: false
+  reason: no applicable ruff fixes

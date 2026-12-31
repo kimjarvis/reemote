@@ -1,0 +1,20 @@
+description: A directory name containing a space is quoted so the glob still expands.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/SysctlDropInFiles/quotes_directory_with_spaces.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- '${RUN_DIR}/drop dir' && mkdir -p -- '${RUN_DIR}/drop dir' && printf %s dm0uc3dhcHBpbmVzcyA9IDEK
+    | base64 -d > '${RUN_DIR}/drop dir/one.conf'
+  check: true
+arg:
+- ${RUN_DIR}/drop dir
+expect:
+  fact:
+  - ${RUN_DIR}/drop dir/one.conf
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/drop dir'
+  check: false

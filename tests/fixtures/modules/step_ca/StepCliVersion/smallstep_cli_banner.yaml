@@ -1,0 +1,4 @@
+command: if command -v step >/dev/null 2>&1; then step version; fi
+output: |
+  Smallstep CLI/0.28.2 (linux/amd64)
+fact: 0.28.2

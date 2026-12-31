@@ -1,0 +1,19 @@
+facts:
+  ufw.UfwRules: []
+args:
+- 80
+- tcp
+- allow
+- true
+- in
+- false
+- 192.0.2.0/24
+- 198.51.100.10
+- null
+- eth0
+- false
+- legacy positional rule
+- 2
+commands:
+- ufw insert 2 allow in on eth0 proto tcp from 192.0.2.0/24 to 198.51.100.10 port 80 comment 'legacy positional rule'
+reason: ufw rule will be added

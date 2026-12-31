@@ -1,0 +1,15 @@
+# Live rustup scenario: rustup.targets (noop_host_target_installed_musl)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: targets is a no-op when the host triple x86_64-unknown-linux-musl is already installed for stable.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/rustup/targets/noop_all_targets_already_installed.yaml
+kwargs:
+  targets:
+  - x86_64-unknown-linux-musl
+  toolchain: stable
+expect:
+  changed: false
+  reason: all targets already installed
+expect_no_commands: true

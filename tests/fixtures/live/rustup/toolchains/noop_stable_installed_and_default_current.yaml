@@ -1,0 +1,13 @@
+# Live rustup scenario: rustup.toolchains (noop_stable_installed_and_default_current)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: toolchains is a no-op when the host's stable toolchain is installed and already default.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/toolchains/noop_all_present_and_default_current_via_alias.yaml
+kwargs:
+  toolchains:
+  - stable
+  default: stable
+expect:
+  changed: false
+  reason: toolchains stable already installed; default already stable
+expect_no_commands: true

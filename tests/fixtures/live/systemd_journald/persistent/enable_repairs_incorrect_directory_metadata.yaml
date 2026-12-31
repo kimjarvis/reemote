@@ -1,0 +1,40 @@
+description: persistent enabled repairs wrong persistent-directory mode along with the drop-in.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+setup:
+- shell: systemctl reset-failed systemd-journald.service
+  sudo: true
+  check: false
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-persistent.conf'
+  sudo: true
+  check: false
+- shell: chmod g-s /var/log/journal
+  sudo: true
+kwargs:
+  enabled: true
+expect:
+  changed: true
+  reason: persistent journal directory missing or has wrong metadata, will repair; Storage=persistent
+    drop-in missing or differs, will configure and restart
+  facts:
+  - fact: systemd_journald.JournaldStorageMode
+    equals: persistent
+  shell:
+  - cmd: stat -c '%a %U %G' /var/log/journal
+    stdout_contains: 2755 root systemd-journal
+  - cmd: grep -Fx 'Storage=persistent' /etc/systemd/journald.conf.d/99-reemote-persistent.conf
+teardown:
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-persistent.conf'
+  sudo: true
+  check: false
+- shell: chmod 2755 /var/log/journal
+  sudo: true
+  check: false
+- shell: systemctl restart systemd-journald.service
+  sudo: true
+  check: false
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

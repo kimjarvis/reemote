@@ -1,0 +1,25 @@
+description: Existing file reads back its exact body after the marker.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/SysctlFile/existing_file_reads_body_after_marker.yaml
+setup:
+- shell: 'sh -c ''mkdir -p ''"''"''${RUN_DIR}/sysctl-file-existing''"''"'' && printf %s ''"''"''# managed
+
+    vm.swappiness = 10
+
+    net.ipv4.ip_forward = 1
+
+    ''"''"'' > ''"''"''${RUN_DIR}/sysctl-file-existing/sysctl.conf''"''"'''''
+arg:
+- ${RUN_DIR}/sysctl-file-existing/sysctl.conf
+expect:
+  fact: '# managed
+
+    vm.swappiness = 10
+
+    net.ipv4.ip_forward = 1
+
+    '

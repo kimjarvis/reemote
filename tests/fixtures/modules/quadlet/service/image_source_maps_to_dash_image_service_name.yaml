@@ -1,0 +1,12 @@
+kwargs:
+  unit: img.image
+  state: stopped
+facts:
+  quadlet.QuadletGeneratedUnits units=('img-image.service',), user_mode=False:
+    img-image.service:
+      load: loaded
+      active: active
+      enabled: ''
+commands:
+- systemctl stop img-image.service
+reason: img-image.service running, will stop

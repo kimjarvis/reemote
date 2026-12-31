@@ -1,0 +1,24 @@
+facts:
+  ufw.UfwRules:
+  - number: 1
+    action: ALLOW
+    direction: IN
+    log: false
+    v6: false
+    to_addr: Anywhere
+    port: '22'
+    protocol: tcp
+    app: ''
+    from_addr: Anywhere
+    from_port: ''
+    interface: ''
+    interface_out: ''
+    comment: Allow SSH
+kwargs:
+  port: 22
+  protocol: tcp
+  comment: Allow SSH
+  present: false
+commands:
+- ufw delete allow in proto tcp from any to any port 22
+reason: ufw rule will be deleted

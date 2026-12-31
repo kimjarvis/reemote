@@ -1,0 +1,7 @@
+kwargs:
+  ca_name: CA
+  deployment_type: bad
+facts: {}
+exception:
+  name: ValueError
+  message: deployment_type must be standalone, linked or hosted

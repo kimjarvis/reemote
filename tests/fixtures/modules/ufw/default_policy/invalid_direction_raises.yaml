@@ -1,0 +1,6 @@
+kwargs:
+  direction: forward
+commands: []
+exception:
+  name: ValueError
+  message: direction must be incoming, outgoing or routed (got 'forward')

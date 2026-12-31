@@ -1,0 +1,35 @@
+# Live rustup scenario: rustup.toolchains (install_with_component_and_target_flags)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: toolchains forwards profile, component and target flags on the install batch into a scoped RUSTUP_HOME.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/toolchains/installs_only_missing_with_profile_components_targets.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  toolchains:
+  - beta
+  profile: minimal
+  components:
+  - rust-src
+  targets:
+  - wasm32-unknown-unknown
+  rustup_home: ${RUN_DIR}/rt-flags/rustup
+expect:
+  changed: true
+  reason: toolchain beta not installed, will install
+  facts:
+  - fact: rustup.RustupComponents
+    arg:
+      toolchain: beta
+      rustup_home: ${RUN_DIR}/rt-flags/rustup
+    contains:
+    - rust-src
+  - fact: rustup.RustupTargets
+    arg:
+      toolchain: beta
+      rustup_home: ${RUN_DIR}/rt-flags/rustup
+    contains:
+    - wasm32-unknown-unknown
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-flags'
+  timeout: 60

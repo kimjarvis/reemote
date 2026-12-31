@@ -1,0 +1,15 @@
+kwargs:
+  _sudo: true
+  direction: routed
+  policy: allow
+elevated: true
+facts:
+  ufw.UfwStatus:
+    active: true
+    logging: low
+    default_incoming: deny
+    default_outgoing: allow
+    default_routed: disabled
+commands:
+- sudo ufw default allow routed
+reason: ufw default routed policy will be set to allow

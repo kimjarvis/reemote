@@ -1,0 +1,172 @@
+command: ufw status numbered || sudo -n ufw status numbered
+output: |
+  Status: active
+
+       To                         Action      From
+       --                         ------      ----
+  [ 1] 22/tcp                     ALLOW IN    Anywhere
+  [ 2] 80,443/tcp                 ALLOW IN    192.168.1.0/24
+  [ 3] 22/tcp                     ALLOW IN    Anywhere                   # Allow SSH
+  [ 4] 25/tcp                     DENY OUT    Anywhere on eth1           (out)
+  [ 5] 8000:8010/tcp              LIMIT IN    Anywhere                   (log)
+  [ 6] Nginx Full                 ALLOW IN    Anywhere
+  [ 7] Anywhere                   ALLOW FWD   192.168.1.0/24 on eth0
+  [ 8] 53/udp                     ALLOW IN    Anywhere 1024
+  [ 9] Anywhere on eth1           ALLOW FWD   192.168.1.0/24 on eth0
+  [10] 22/tcp (v6)                ALLOW IN    Anywhere (v6)
+  [11] 80,443/tcp (v6)            ALLOW IN    192.168.1.0/24 (v6)
+fact:
+- number: 1
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: '22'
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 2
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: 80,443
+  protocol: tcp
+  app: ''
+  from_addr: 192.168.1.0/24
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 3
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: '22'
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: Allow SSH
+- number: 4
+  action: DENY
+  direction: OUT
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: '25'
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: eth1
+  interface_out: ''
+  comment: ''
+- number: 5
+  action: LIMIT
+  direction: IN
+  log: true
+  v6: false
+  to_addr: Anywhere
+  port: 8000:8010
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 6
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: ''
+  protocol: ''
+  app: Nginx Full
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 7
+  action: ALLOW
+  direction: FWD
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: ''
+  protocol: ''
+  app: ''
+  from_addr: 192.168.1.0/24
+  from_port: ''
+  interface: eth0
+  interface_out: ''
+  comment: ''
+- number: 8
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: '53'
+  protocol: udp
+  app: ''
+  from_addr: Anywhere
+  from_port: '1024'
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 9
+  action: ALLOW
+  direction: FWD
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: ''
+  protocol: ''
+  app: ''
+  from_addr: 192.168.1.0/24
+  from_port: ''
+  interface: eth0
+  interface_out: eth1
+  comment: ''
+- number: 10
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: true
+  to_addr: Anywhere
+  port: '22'
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 11
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: true
+  to_addr: Anywhere
+  port: 80,443
+  protocol: tcp
+  app: ''
+  from_addr: 192.168.1.0/24
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''

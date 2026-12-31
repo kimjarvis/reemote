@@ -1,0 +1,45 @@
+description: initialize_ca is a no-op when ca.json already exists at the requested config path.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 90
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/ca-pre/config'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/ca-pre/secrets'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/ca-pre/certs'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/ca-pre/db'
+  check: true
+- shell: printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > '${RUN_DIR}/ca-pre/secrets/password.txt'
+  check: true
+- shell: sh -c 'export STEPPATH='${RUN_DIR}/ca-pre'; /usr/local/bin/step ca init --name="Reemote Live CA" --dns=localhost
+    --address=127.0.0.1:18443 --provisioner=admin --password-file='${RUN_DIR}/ca-pre/secrets/password.txt' --deployment-type=standalone
+    </dev/null >/dev/null 2>&1'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/ca-pre'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/initialize_ca/already_initialized_noop.yaml
+kwargs:
+  ca_name: Reemote Live CA
+  dns_names:
+  - localhost
+  - stepca.live.test
+  address: 127.0.0.1:18444
+  provisioner_name: admin
+  password_file: ${RUN_DIR}/ca-pre/secrets/password.txt
+  config_path: ${RUN_DIR}/ca-pre/config/ca.json
+  deployment_type: standalone
+  user: supervisor
+  group: supervisor
+  step_bin: /usr/local/bin/step
+expect:
+  changed: false
+  reason: CA is already initialized
+  shell:
+  - cmd: test -f '${RUN_DIR}/ca-pre/config/ca.json'
+expect_no_commands: true

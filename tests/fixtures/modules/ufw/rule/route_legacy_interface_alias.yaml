@@ -1,0 +1,10 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 80
+  protocol: tcp
+  route: true
+  interface: eth0
+commands:
+- ufw route allow in on eth0 proto tcp from any to any port 80
+reason: ufw rule will be added

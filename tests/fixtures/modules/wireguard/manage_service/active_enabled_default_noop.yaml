@@ -1,0 +1,7 @@
+facts:
+  wireguard.WireguardServiceState interface=wg0:
+    active: true
+    enabled: true
+    enablement: enabled
+commands: []
+reason: wg0 already active; wg0 already enabled

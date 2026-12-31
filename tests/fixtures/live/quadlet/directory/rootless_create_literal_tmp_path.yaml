@@ -1,0 +1,21 @@
+description: directory creates a rootless directory unprivileged under /tmp.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+kwargs:
+  path: /tmp/reemote-quadlet-live/dir-rootless
+  mode: '0755'
+expect:
+  changed: true
+  reason: quadlet directory /tmp/reemote-quadlet-live/dir-rootless absent, will create
+  shell:
+  - cmd: stat -c '%a' /tmp/reemote-quadlet-live/dir-rootless
+    stdout_contains: '755'
+teardown:
+- shell: rm -rf -- /tmp/reemote-quadlet-live/dir-rootless
+  check: false
+- shell: rmdir -- /tmp/reemote-quadlet-live 2>/dev/null || true
+  check: false

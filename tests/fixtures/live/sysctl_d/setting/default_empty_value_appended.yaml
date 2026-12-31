@@ -1,0 +1,29 @@
+description: Omitting value defaults to an empty string assignment for the new key.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/setting/default_empty_value_appended.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-emptyval
+  check: true
+kwargs:
+  file: /tmp/reemote-sysctl-d-iso/setting-emptyval/99-test.conf
+  key: kernel.printk
+  apply: false
+expect:
+  changed: true
+  reason: kernel.printk differs in /tmp/reemote-sysctl-d-iso/setting-emptyval/99-test.conf, will update
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /tmp/reemote-sysctl-d-iso/setting-emptyval/99-test.conf
+    equals:
+      kernel.printk: ''
+  shell:
+  - cmd: grep -qx 'kernel.printk = ' /tmp/reemote-sysctl-d-iso/setting-emptyval/99-test.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-emptyval
+  check: false

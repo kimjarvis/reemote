@@ -1,0 +1,10 @@
+facts:
+  wireguard._WireguardKeyFile doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False:
+    exists: true
+    valid: true
+    owner: 1000
+    group: 0
+    mode: 384
+commands:
+- sh -c 'chown root:root /etc/wireguard/wg0.key && chmod 0600 /etc/wireguard/wg0.key'
+reason: /etc/wireguard/wg0.key metadata differs, will enforce root:root 0600

@@ -1,0 +1,9 @@
+command: sysctl -a 2>/dev/null || true
+output:
+- kern.mix = 1 two
+- kern.one = 42
+fact:
+  kern.mix:
+  - 1
+  - two
+  kern.one: 42

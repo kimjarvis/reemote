@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 53
+  from_port: 1024,2048
+exception:
+  name: ValueError
+  message: ufw source multiport and range rules require a protocol

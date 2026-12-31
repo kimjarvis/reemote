@@ -1,0 +1,3 @@
+output: not json
+fact: []
+command: tailscale status --json

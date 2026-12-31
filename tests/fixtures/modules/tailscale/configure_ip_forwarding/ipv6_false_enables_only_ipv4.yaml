@@ -1,0 +1,9 @@
+kwargs:
+  advertise_routes:
+  - 192.0.2.0/24
+  ipv6: false
+facts:
+  sysctl.Sysctl: {}
+commands:
+- sysctl -w net.ipv4.ip_forward=1
+reason: IP forwarding disabled (net.ipv4.ip_forward), will enable

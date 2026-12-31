@@ -1,0 +1,13 @@
+kwargs:
+  file: /etc/sysctl.d/50-network.conf
+  key: vm.swappiness
+  present: false
+  apply: false
+facts:
+  sysctl_d._SysctlDropInContent path=/etc/sysctl.d/50-network.conf: "vm.swappiness = 10\n"
+commands:
+- command_type: SysctlDFileUploadCommand
+  content: ''
+  dest: /tmp/reemote-sysctl-d-219f1eef0716dd08/sysctl.conf
+- sh -c 'mkdir -p /etc/sysctl.d /etc/sysctl.d && cp /tmp/reemote-sysctl-d-219f1eef0716dd08/sysctl.conf /etc/sysctl.d/50-network.conf && chmod 0644 /etc/sysctl.d/50-network.conf && rm -rf /tmp/reemote-sysctl-d-219f1eef0716dd08'
+reason: vm.swappiness present in /etc/sysctl.d/50-network.conf, will remove

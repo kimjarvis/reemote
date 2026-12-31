@@ -1,0 +1,21 @@
+command: for f in /etc/sysctl.conf /etc/sysctl.d/*.conf; do test -f "$f" && { printf '#reemote-sysctl-files %s\n' "$f"; cat -- "$f"; }; done
+output:
+- ignored before the first marker
+- '#reemote-sysctl-files /etc/sysctl.conf'
+- '# a comment'
+- ; another comment
+- ''
+- no separator here
+- vm.swappiness = 10
+- vm.swappiness = 20
+- net.ipv4.ip_forward = 1
+- '#reemote-sysctl-files /etc/sysctl.d/90-net.conf'
+- net.ipv4.ip_forward = 1
+- '#reemote-sysctl-files /etc/sysctl.d/empty.conf'
+fact:
+  /etc/sysctl.conf:
+    vm.swappiness: '20'
+    net.ipv4.ip_forward: '1'
+  /etc/sysctl.d/90-net.conf:
+    net.ipv4.ip_forward: '1'
+  /etc/sysctl.d/empty.conf: {}

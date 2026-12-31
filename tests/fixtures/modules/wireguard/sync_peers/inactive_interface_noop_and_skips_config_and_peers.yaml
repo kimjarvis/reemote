@@ -1,0 +1,4 @@
+facts:
+  wireguard.WireguardInterfaces doas=False, su=False, sudo=False: []
+commands: []
+reason: wg0 inactive, no peers to sync

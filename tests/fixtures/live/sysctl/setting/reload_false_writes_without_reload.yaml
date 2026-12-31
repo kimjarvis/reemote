@@ -1,0 +1,41 @@
+description: reload=False writes the file without running sysctl -p.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/reload_false_writes_without_reload.yaml
+setup:
+- shell: sysctl -w vm.swappiness=10
+  sudo: true
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640
+  sudo: true
+  check: false
+kwargs:
+  key: vm.swappiness
+  value: 10
+  reload: false
+expect:
+  changed: true
+  reason: vm.swappiness already set to 10 at runtime; /etc/sysctl.conf missing or differs for vm.swappiness, will write
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+    equals:
+      vm.swappiness: 10
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.conf
+    equals: 'vm.swappiness = 10
+
+      '

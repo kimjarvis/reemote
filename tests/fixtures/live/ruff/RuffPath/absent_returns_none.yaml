@@ -1,0 +1,14 @@
+description: RuffPath returns None when no ruff executable is on PATH.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffPath/absent_empty_output.yaml
+requires_egress: false
+timeout: 30
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test -z "$(command -v ruff 2>/dev/null)"

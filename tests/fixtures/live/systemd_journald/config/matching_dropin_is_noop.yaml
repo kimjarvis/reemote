@@ -1,0 +1,31 @@
+description: config is a zero-command no-op when the drop-in already matches the rendered settings.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl reset-failed systemd-journald.service
+  sudo: true
+  check: false
+- shell: printf '%s\n' '[Journal]' 'Compress=yes' 'SystemMaxFiles=50' > "${RUN_DIR}/99-reemote-live-noop.conf"
+- shell: install -D -m 0644 "${RUN_DIR}/99-reemote-live-noop.conf" '/etc/systemd/journald.conf.d/99-reemote-live-noop.conf'
+  sudo: true
+kwargs:
+  settings:
+  - - Compress
+    - true
+  - - SystemMaxFiles
+    - 50
+  dropin_name: 99-reemote-live-noop.conf
+expect:
+  changed: false
+  reason: /etc/systemd/journald.conf.d/99-reemote-live-noop.conf already present
+expect_no_commands: true
+teardown:
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-live-noop.conf'
+  sudo: true
+  check: false
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

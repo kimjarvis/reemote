@@ -1,0 +1,22 @@
+description: A root-only 0600 drop-in fails the unprivileged read and is retried through the privileged tier.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/sysctl_d/SysctlDropInConfig/unreadable_first_tier_retries_elevated.yaml
+requires_egress: false
+setup:
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/secret'"'"' && mkdir -p -- '"'"'${RUN_DIR}/secret'"'"' && mkdir -p --
+    '"'"'${RUN_DIR}/secret'"'"' && printf %s IyBzZWNyZXQKdm0uc3dhcHBpbmVzcyA9IDUK | base64 -d > '"'"'${RUN_DIR}/secret/secret.conf'"'"'
+    && chmod 600 '"'"'${RUN_DIR}/secret/secret.conf'"'"' && chown root:root '"'"'${RUN_DIR}/secret/secret.conf'"'"''
+  sudo: true
+  check: true
+arg:
+- ${RUN_DIR}/secret/secret.conf
+expect:
+  fact:
+    vm.swappiness: '5'
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/secret'"'"''
+  sudo: true
+  check: false

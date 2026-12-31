@@ -1,0 +1,49 @@
+description: ufw.state enables an inactive firewall via doas on Alpine and converges
+tier: system-wide
+families:
+- Alpine
+doas: true
+seeded_from: tests/fixtures/modules/ufw/state
+kwargs:
+  enabled: true
+expect:
+  changed: true
+  reason: ufw will be enabled
+  shell:
+  - cmd: ufw status verbose
+    doas: true
+    stdout_contains: 'Status: active'
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-enable-when-inactive-doas; mkdir -p /tmp/ufw-lv-enable-when-inactive-doas; cp /etc/default/ufw
+    /tmp/ufw-lv-enable-when-inactive-doas/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-enable-when-inactive-doas/user.rules;
+    cp /etc/ufw/user6.rules /tmp/ufw-lv-enable-when-inactive-doas/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-enable-when-inactive-doas/ufw.conf'
+  check: true
+  doas: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  doas: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  doas: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  doas: true
+- shell: ufw default deny incoming
+  check: true
+  doas: true
+- shell: ufw default allow outgoing
+  check: true
+  doas: true
+- shell: ufw default deny routed
+  check: true
+  doas: true
+teardown:
+- shell: ufw disable
+  check: false
+  doas: true
+- shell: sh -c 'cp /tmp/ufw-lv-enable-when-inactive-doas/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-enable-when-inactive-doas/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-enable-when-inactive-doas/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-enable-when-inactive-doas/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-enable-when-inactive-doas; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  doas: true
+timeout: 300

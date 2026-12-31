@@ -1,0 +1,11 @@
+kwargs:
+  key: vm.swappiness
+  value: 10
+facts:
+  sysctl.Sysctl:
+    vm.swappiness: 10
+  sysctl.SysctlFile path=/etc/sysctl.conf: 'vm.swappiness = 10
+
+    '
+commands: []
+reason: vm.swappiness already set to 10 at runtime; /etc/sysctl.conf already up to date for vm.swappiness

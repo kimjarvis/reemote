@@ -1,0 +1,16 @@
+kwargs: {}
+facts:
+  systemd_journald.JournaldConfig: {}
+  systemd_journald._JournaldPersistentDirectory: null
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote-persistent.conf: null
+commands:
+- sh -c 'mkdir -p /var/log/journal && chown root:systemd-journal /var/log/journal && chmod 2755 /var/log/journal'
+- command_type: JournaldConfigUploadCommand
+  content: |
+    [Journal]
+    Storage=persistent
+  dest: /tmp/reemote-journald-3c3e36f7551acec1/journald.conf
+- sh -c 'mkdir -p /etc/systemd/journald.conf.d && install -m 0644 /tmp/reemote-journald-3c3e36f7551acec1/journald.conf /etc/systemd/journald.conf.d/99-reemote-persistent.conf && rm -rf /tmp/reemote-journald-3c3e36f7551acec1'
+- systemctl restart systemd-journald.service
+- journalctl --flush
+reason: persistent journal directory missing or has wrong metadata, will repair; Storage=persistent drop-in missing or differs, will configure and restart

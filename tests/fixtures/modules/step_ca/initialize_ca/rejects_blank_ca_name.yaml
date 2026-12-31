@@ -1,0 +1,6 @@
+kwargs:
+  ca_name: '   '
+facts: {}
+exception:
+  name: ValueError
+  message: ca_name must not be empty

@@ -1,0 +1,9 @@
+kwargs:
+  path: /etc/sysctl.d/50-network.conf
+  settings: []
+facts:
+  sysctl_d.SysctlDropInConfig file_path=/etc/sysctl.d/50-network.conf: {}
+  sysctl_d.SysctlDropInFiles path=/etc/sysctl.d:
+  - /etc/sysctl.d/50-network.conf
+commands: []
+reason: sysctl.d file already up to date (/etc/sysctl.d/50-network.conf)

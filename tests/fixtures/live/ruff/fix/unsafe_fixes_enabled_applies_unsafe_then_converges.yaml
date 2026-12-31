@@ -1,0 +1,38 @@
+description: ruff.fix applies an unsafe F841 fix only when unsafe_fixes is enabled.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/fix/unsafe_fixes_enabled_applies_unsafe_only.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-fix-unsafe-fixes-enabled-applies-unsafe-then-converges && printf 'def f():\n    x
+    = 1\n' > /tmp/reemote-ruff-live/ruff-fix-unsafe-fixes-enabled-applies-unsafe-then-converges/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-fix-unsafe-fixes-enabled-applies-unsafe-then-converges
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - /tmp/reemote-ruff-live/ruff-fix-unsafe-fixes-enabled-applies-unsafe-then-converges/mod.py
+  select:
+  - F841
+  unsafe_fixes: true
+expect:
+  changed: true
+  reason: 1 applicable ruff fix(es), will apply them
+  shell:
+  - cmd: ruff check --select F841 /tmp/reemote-ruff-live/ruff-fix-unsafe-fixes-enabled-applies-unsafe-then-converges/mod.py
+    exit_status: 0

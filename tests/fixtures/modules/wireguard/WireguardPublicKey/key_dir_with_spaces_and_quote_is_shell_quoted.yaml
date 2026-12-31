@@ -1,0 +1,6 @@
+arg:
+  interface: wg_1
+  key_dir: /etc/wg keys'
+command: sh -c 'if [ -r '"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg_1.key'"'"' ]; then wg pubkey < '"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg_1.key'"'"'; else wg show wg_1 public-key 2>/dev/null || true; fi'
+output: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+fact: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

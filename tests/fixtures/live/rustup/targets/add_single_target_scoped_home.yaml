@@ -1,0 +1,28 @@
+# Live rustup scenario: rustup.targets (add_single_target_scoped_home)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: targets adds wasm32-unknown-unknown to a scoped beta toolchain and converges on pass 2.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/targets/adds_only_missing_batch_in_toolchain_scope.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-tg-add/rustup' rustup toolchain install beta --profile minimal
+  timeout: 240
+kwargs:
+  targets:
+  - wasm32-unknown-unknown
+  toolchain: beta
+  rustup_home: ${RUN_DIR}/rt-tg-add/rustup
+expect:
+  changed: true
+  reason: target wasm32-unknown-unknown missing, will add
+  facts:
+  - fact: rustup.RustupTargets
+    arg:
+      toolchain: beta
+      rustup_home: ${RUN_DIR}/rt-tg-add/rustup
+    contains:
+    - wasm32-unknown-unknown
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-tg-add'
+  timeout: 60

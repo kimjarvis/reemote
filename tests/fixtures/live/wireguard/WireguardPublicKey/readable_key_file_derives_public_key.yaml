@@ -1,0 +1,15 @@
+description: readable key file derives public key
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardPublicKey/default_key_command_returns_public_key.yaml
+arg:
+- rwgpk1
+- ${RUN_DIR}/pk1
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/pk1'"'"' && umask 077 && printf '"'"'%s'"'"' MGJvRzF5RGhrUmk5QlJYTHBySmJzd2RnZzRpS3czTlFsYlNTK1ZMVm51MD0K | base64 -d > '"'"'${RUN_DIR}/pk1/rwgpk1.key'"'"''
+expect:
+  fact: RkQdyl4PSavGYPKF5t+0XklI7IAEcn2ohZwqHnmtFjk=
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/pk1'"'"''
+  check: false

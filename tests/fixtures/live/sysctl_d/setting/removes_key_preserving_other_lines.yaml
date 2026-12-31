@@ -1,0 +1,33 @@
+description: Removes every assignment for one key while preserving comments and other keys.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/setting/removes_key_preserving_other_lines.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-rm && mkdir -p -- /tmp/reemote-sysctl-d-iso/setting-rm && printf
+    %s IyBrZWVwCnZtLnN3YXBwaW5lc3MgPSAxMAp2bS5zd2FwcGluZXNzID0gMjAKbmV0LmlwdjQuaXBfZm9yd2FyZCA9IDAK | base64 -d
+    > /tmp/reemote-sysctl-d-iso/setting-rm/99-test.conf
+  check: true
+kwargs:
+  file: /tmp/reemote-sysctl-d-iso/setting-rm/99-test.conf
+  key: vm.swappiness
+  present: false
+  apply: false
+expect:
+  changed: true
+  reason: vm.swappiness present in /tmp/reemote-sysctl-d-iso/setting-rm/99-test.conf, will remove
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /tmp/reemote-sysctl-d-iso/setting-rm/99-test.conf
+    equals:
+      net.ipv4.ip_forward: '0'
+  shell:
+  - cmd: grep -qx '# keep' /tmp/reemote-sysctl-d-iso/setting-rm/99-test.conf
+  - cmd: grep -qx 'net.ipv4.ip_forward = 0' /tmp/reemote-sysctl-d-iso/setting-rm/99-test.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-rm
+  check: false

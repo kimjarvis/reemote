@@ -1,0 +1,16 @@
+description: QuadletUnits with no argument reads the default rootful source directory and returns an empty dict when only
+  non-quadlet entries are present.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+expect:
+  fact: {}
+  shell:
+  - cmd: test -d /etc/containers/systemd
+    exit_status: 0
+  - cmd: find /etc/containers/systemd -maxdepth 1 -type f \( -name '*.container' -o -name '*.volume' -o -name '*.network'
+      -o -name '*.pod' -o -name '*.kube' -o -name '*.image' -o -name '*.build' \) | wc -l
+    stdout_contains: '0'

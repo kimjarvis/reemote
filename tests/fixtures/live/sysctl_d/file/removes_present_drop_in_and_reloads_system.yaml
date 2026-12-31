@@ -1,0 +1,24 @@
+description: Removes a present managed drop-in and reloads the whole system configuration through the probed procps
+  rendering.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl_d/file/removes_existing_file_and_reloads_system.yaml
+requires_egress: false
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /etc/sysctl.d && printf %s dm0uc3dhcHBpbmVzcyA9IDYwCg== | base64 -d > /etc/sysctl.d/99-reemote-lv-sysctl-rm.conf'
+  sudo: true
+  check: true
+kwargs:
+  path: /etc/sysctl.d/99-reemote-lv-sysctl-rm.conf
+  present: false
+expect:
+  changed: true
+  reason: sysctl.d file /etc/sysctl.d/99-reemote-lv-sysctl-rm.conf present, will remove
+  shell:
+  - cmd: test ! -e /etc/sysctl.d/99-reemote-lv-sysctl-rm.conf
+teardown:
+- shell: rm -f -- /etc/sysctl.d/99-reemote-lv-sysctl-rm.conf
+  sudo: true
+  check: false

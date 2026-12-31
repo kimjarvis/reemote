@@ -1,0 +1,14 @@
+description: Named port-range key parses as a two-element int list.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/Sysctl/port_range_tab_list_blank_value_and_word.yaml
+arg:
+- - net.ipv4.ip_local_port_range
+expect:
+  fact:
+    net.ipv4.ip_local_port_range:
+    - 32768
+    - 60999

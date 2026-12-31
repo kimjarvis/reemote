@@ -1,0 +1,7 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  app: Nginx Full
+commands:
+- ufw allow in from any to any app 'Nginx Full'
+reason: ufw rule will be added

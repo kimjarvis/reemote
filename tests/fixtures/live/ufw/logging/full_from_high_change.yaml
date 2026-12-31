@@ -1,0 +1,58 @@
+description: logging full replaces high level
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/ufw/logging
+kwargs:
+  level: full
+expect:
+  changed: true
+  reason: ufw logging will be set to full
+  shell:
+  - cmd: ufw status verbose
+    sudo: true
+    stdout_contains: 'Logging: on (full)'
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-full-from-high-change; mkdir -p /tmp/ufw-lv-full-from-high-change; cp /etc/default/ufw
+    /tmp/ufw-lv-full-from-high-change/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-full-from-high-change/user.rules; cp
+    /etc/ufw/user6.rules /tmp/ufw-lv-full-from-high-change/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-full-from-high-change/ufw.conf'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  sudo: true
+- shell: ufw default deny incoming
+  check: true
+  sudo: true
+- shell: ufw default allow outgoing
+  check: true
+  sudo: true
+- shell: ufw default deny routed
+  check: true
+  sudo: true
+- shell: ufw allow in proto tcp from any to any port 22
+  check: true
+  sudo: true
+- shell: ufw logging high
+  check: true
+  sudo: true
+- shell: ufw --force enable
+  check: true
+  sudo: true
+teardown:
+- shell: ufw disable
+  check: false
+  sudo: true
+- shell: sh -c 'cp /tmp/ufw-lv-full-from-high-change/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-full-from-high-change/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-full-from-high-change/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-full-from-high-change/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-full-from-high-change; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  sudo: true
+timeout: 300

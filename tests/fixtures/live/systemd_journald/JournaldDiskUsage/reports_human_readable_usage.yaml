@@ -1,0 +1,10 @@
+description: JournaldDiskUsage runs journalctl --disk-usage unprivileged and the sentence is readable.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 30
+expect:
+  shell:
+  - cmd: LC_ALL=C journalctl --disk-usage
+    stdout_contains: take up

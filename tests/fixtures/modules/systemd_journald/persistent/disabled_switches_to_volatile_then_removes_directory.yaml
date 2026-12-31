@@ -1,0 +1,20 @@
+kwargs:
+  enabled: false
+facts:
+  systemd_journald.JournaldConfig:
+    Storage: persistent
+  systemd_journald._JournaldPersistentDirectory:
+  - '2755'
+  - root
+  - systemd-journal
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote-persistent.conf: null
+commands:
+- command_type: JournaldConfigUploadCommand
+  content: |
+    [Journal]
+    Storage=volatile
+  dest: /tmp/reemote-journald-3c3e36f7551acec1/journald.conf
+- sh -c 'mkdir -p /etc/systemd/journald.conf.d && install -m 0644 /tmp/reemote-journald-3c3e36f7551acec1/journald.conf /etc/systemd/journald.conf.d/99-reemote-persistent.conf && rm -rf /tmp/reemote-journald-3c3e36f7551acec1'
+- systemctl restart systemd-journald.service
+- rm -rf -- /var/log/journal
+reason: Storage=volatile drop-in missing or differs, will configure and restart; persistent journal directory present, will remove

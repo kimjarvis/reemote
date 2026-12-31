@@ -1,0 +1,4 @@
+command: ufw app list || sudo -n ufw app list
+output: |
+  Available applications:
+fact: []

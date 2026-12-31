@@ -1,0 +1,8 @@
+kwargs:
+  advertise_exit_node: true
+facts:
+  sysctl.Sysctl:
+    net.ipv4.ip_forward: 1
+    net.ipv6.conf.all.forwarding: 1
+commands: []
+reason: IPv4 and requested IPv6 forwarding already enabled

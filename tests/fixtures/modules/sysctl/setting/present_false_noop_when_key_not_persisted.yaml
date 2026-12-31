@@ -1,0 +1,10 @@
+kwargs:
+  key: vm.swappiness
+  value: 10
+  present: false
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.conf: 'fs.file-max = 100000
+
+    '
+commands: []
+reason: runtime value left unchanged (present=False); /etc/sysctl.conf already up to date for vm.swappiness

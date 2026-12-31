@@ -1,0 +1,4 @@
+command: if command -v step-ca >/dev/null 2>&1; then step-ca --version; fi
+output: |
+  Smallstep CA/0.28.2 (linux/amd64)
+fact: 0.28.2

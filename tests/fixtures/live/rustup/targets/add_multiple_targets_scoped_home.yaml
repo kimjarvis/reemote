@@ -1,0 +1,30 @@
+# Live rustup scenario: rustup.targets (add_multiple_targets_scoped_home)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: targets adds two missing triples in one batch to a scoped beta toolchain.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/targets/adds_multiple_targets_in_order_deduped.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-tg-multi/rustup' rustup toolchain install beta --profile minimal
+  timeout: 240
+kwargs:
+  targets:
+  - wasm32-unknown-unknown
+  - aarch64-unknown-linux-gnu
+  toolchain: beta
+  rustup_home: ${RUN_DIR}/rt-tg-multi/rustup
+expect:
+  changed: true
+  reason: targets wasm32-unknown-unknown, aarch64-unknown-linux-gnu missing, will add
+  facts:
+  - fact: rustup.RustupTargets
+    arg:
+      toolchain: beta
+      rustup_home: ${RUN_DIR}/rt-tg-multi/rustup
+    contains:
+    - wasm32-unknown-unknown
+    - aarch64-unknown-linux-gnu
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-tg-multi'
+  timeout: 60

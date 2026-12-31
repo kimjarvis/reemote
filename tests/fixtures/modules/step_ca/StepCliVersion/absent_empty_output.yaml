@@ -1,0 +1,3 @@
+command: if command -v step >/dev/null 2>&1; then step version; fi
+output: ''
+fact: null

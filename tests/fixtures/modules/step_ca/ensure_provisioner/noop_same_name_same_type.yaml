@@ -1,0 +1,10 @@
+kwargs:
+  provisioner_name: acme
+facts:
+  step_ca.StepCaConfig config_path=/etc/step-ca/config/ca.json:
+    authority:
+      provisioners:
+      - type: ACME
+        name: acme
+commands: []
+reason: provisioner acme already exists

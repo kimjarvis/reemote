@@ -1,0 +1,17 @@
+kwargs:
+  filename: 90-lan.link
+  present: false
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/90-lan.link: '[Match]
+
+    OriginalName=*
+
+
+    [Link]
+
+    MTUBytes=1400
+
+    '
+commands:
+- rm -f /etc/systemd/network/90-lan.link
+reason: networkd unit /etc/systemd/network/90-lan.link present, will remove

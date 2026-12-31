@@ -1,0 +1,21 @@
+# Live rustup scenario: rustup.toolchains (install_missing_and_select_default_scoped_home)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: toolchains installs beta and selects it as default in one request from a nonexistent scoped RUSTUP_HOME.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/toolchains/install_then_differing_default.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  toolchains:
+  - beta
+  default: beta
+  rustup_home: ${RUN_DIR}/rt-default/rustup
+expect:
+  changed: true
+  reason: toolchain beta not installed, will install; default is unset, will set beta
+  shell:
+  - cmd: RUSTUP_HOME='${RUN_DIR}/rt-default/rustup' rustup default
+    stdout_contains: beta-x86_64
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-default'
+  timeout: 60

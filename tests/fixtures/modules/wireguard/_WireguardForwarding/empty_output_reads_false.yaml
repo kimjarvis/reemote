@@ -1,0 +1,3 @@
+command: sysctl -n net.ipv4.ip_forward 2>/dev/null || true
+output: ''
+fact: false

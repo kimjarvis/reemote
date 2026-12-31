@@ -1,0 +1,6 @@
+kwargs:
+  present: false
+facts:
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote.conf: null
+commands: []
+reason: /etc/systemd/journald.conf.d/99-reemote.conf already absent

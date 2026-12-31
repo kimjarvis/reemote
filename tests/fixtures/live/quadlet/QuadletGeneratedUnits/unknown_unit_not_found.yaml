@@ -1,0 +1,15 @@
+description: QuadletGeneratedUnits reports not-found for an unknown unit.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+arg:
+- - rmtq-no-such.service
+expect:
+  fact:
+    rmtq-no-such.service:
+      load: not-found
+      active: inactive
+      enabled: ''

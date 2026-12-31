@@ -1,0 +1,28 @@
+description: config with present=False removes an existing drop-in, restarts journald, and converges.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl reset-failed systemd-journald.service
+  sudo: true
+  check: false
+- shell: printf '%s\n' '[Journal]' 'Compress=no' > "${RUN_DIR}/99-reemote-live-remove.conf"
+- shell: install -D -m 0644 "${RUN_DIR}/99-reemote-live-remove.conf" '/etc/systemd/journald.conf.d/99-reemote-live-remove.conf'
+  sudo: true
+kwargs:
+  dropin_name: 99-reemote-live-remove.conf
+  present: false
+expect:
+  changed: true
+  reason: /etc/systemd/journald.conf.d/99-reemote-live-remove.conf present, will remove
+  shell:
+  - cmd: test ! -e /etc/systemd/journald.conf.d/99-reemote-live-remove.conf
+teardown:
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-live-remove.conf'
+  sudo: true
+  check: false
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

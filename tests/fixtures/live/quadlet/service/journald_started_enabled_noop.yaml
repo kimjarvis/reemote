@@ -1,0 +1,16 @@
+description: service is a no-op for an active static unit with enabled=True.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  unit: systemd-journald.service
+  state: started
+  enabled: true
+expect:
+  changed: false
+  reason: systemd-journald.service already running; systemd-journald.service already enabled
+expect_no_commands: true

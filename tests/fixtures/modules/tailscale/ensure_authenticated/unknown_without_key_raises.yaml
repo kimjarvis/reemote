@@ -1,0 +1,10 @@
+facts:
+  tailscale.TailscaleStatus doas=False, su=False, sudo=False:
+    backend_state: Unknown
+    self_dns_name: ''
+    tailscale_ips: []
+    current_tailnet: ''
+    online: false
+exception:
+  name: OperationError
+  message: Tailscale state is 'Unknown'; provide auth_key for non-interactive setup.

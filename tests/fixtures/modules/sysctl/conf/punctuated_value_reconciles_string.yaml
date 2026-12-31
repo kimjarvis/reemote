@@ -1,0 +1,13 @@
+kwargs:
+  settings:
+  - - kernel.core_pattern
+    - '|/usr/sbin/coredump %p'
+  sysctl_file: /etc/sysctl.d/99-coredump.conf
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.d/99-coredump.conf: 'kernel.core_pattern = |/usr/sbin/coredump %p
+
+    '
+  sysctl.Sysctl:
+    kernel.core_pattern: '|/usr/sbin/coredump %p'
+commands: []
+reason: sysctl config already up to date (/etc/sysctl.d/99-coredump.conf)

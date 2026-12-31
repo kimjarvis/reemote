@@ -1,0 +1,39 @@
+description: QuadletUnits lists every quadlet suffix type with its stat mtime.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/src'
+- shell: 'sh -c ''for f in web.container data.volume net.network db.pod app.kube img.image bld.build; do : > ${RUN_DIR}/src/$f
+    && touch -d @1700000000 ${RUN_DIR}/src/$f; done'''
+arg:
+- ${RUN_DIR}/src
+expect:
+  fact:
+    web.container:
+      type: container
+      mtime: 1700000000.0
+    data.volume:
+      type: volume
+      mtime: 1700000000.0
+    net.network:
+      type: network
+      mtime: 1700000000.0
+    db.pod:
+      type: pod
+      mtime: 1700000000.0
+    app.kube:
+      type: kube
+      mtime: 1700000000.0
+    img.image:
+      type: image
+      mtime: 1700000000.0
+    bld.build:
+      type: build
+      mtime: 1700000000.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/src'
+  check: false

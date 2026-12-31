@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  _doas: true
+facts: {}
+commands:
+- doas -n journalctl --rotate
+reason: journal rotation requested

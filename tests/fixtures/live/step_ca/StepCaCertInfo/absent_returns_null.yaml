@@ -1,0 +1,14 @@
+description: StepCaCertInfo returns null when the default root certificate is absent.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 30
+seeded_from: tests/fixtures/modules/step_ca/StepCaCertInfo/absent_returns_null.yaml
+expect:
+  fact: null
+  allow_none: true
+  shell:
+  - cmd: test ! -e /etc/step-ca/certs/root_ca.crt

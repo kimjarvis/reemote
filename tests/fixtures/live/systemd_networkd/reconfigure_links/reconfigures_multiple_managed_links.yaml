@@ -1,0 +1,81 @@
+description: Reconfigures two managed dummy links in one networkctl reconfigure invocation.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/reconfigure_links/reconfigures_interfaces_stateless.yaml
+requires_egress: false
+timeout: 180
+sudo: true
+setup:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtnetd0.netdev
+    content: '[NetDev]
+
+      Name=rmtnetd0
+
+      Kind=dummy
+
+      '
+    reload: false
+  sudo: true
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtnetd0.network
+    content: '[Match]
+
+      Name=rmtnetd0
+
+
+      [Network]
+
+      '
+    reload: true
+  sudo: true
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtnetd1.netdev
+    content: '[NetDev]
+
+      Name=rmtnetd1
+
+      Kind=dummy
+
+      '
+    reload: false
+  sudo: true
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtnetd1.network
+    content: '[Match]
+
+      Name=rmtnetd1
+
+
+      [Network]
+
+      '
+    reload: true
+  sudo: true
+kwargs:
+  interfaces:
+  - rmtnetd0
+  - rmtnetd1
+expect:
+  changed: true
+  reason: networkctl reconfigure rmtnetd0, rmtnetd1 will run
+idempotence: false
+notes: reconfigure_links is stateless and yields networkctl reconfigure on every pass.
+teardown:
+- shell: rm -f /etc/systemd/network/10-rmtnetd0.network /etc/systemd/network/10-rmtnetd0.netdev /etc/systemd/network/10-rmtnetd1.network /etc/systemd/network/10-rmtnetd1.netdev
+  sudo: true
+  check: false
+- shell: networkctl reload
+  sudo: true
+  check: false
+- shell: ip link del rmtnetd0
+  sudo: true
+  check: false
+- shell: ip link del rmtnetd1
+  sudo: true
+  check: false

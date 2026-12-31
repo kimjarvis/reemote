@@ -1,0 +1,39 @@
+description: RuffFormatDiff returns a cwd-relative unified diff for an unformatted module.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffFormatDiff/config_and_cwd_command.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-format-diff-cwd-relative-path-reports-diff && printf "x = 'a'\n" > /tmp/reemote-ruff-live/ruff-format-diff-cwd-relative-path-reports-diff/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-format-diff-cwd-relative-path-reports-diff
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - mod.py
+- null
+- /tmp/reemote-ruff-live/ruff-format-diff-cwd-relative-path-reports-diff
+expect:
+  fact: '--- mod.py
+
+    +++ mod.py
+
+    @@ -1 +1 @@
+
+    -x = ''a''
+
+    +x = "a"'

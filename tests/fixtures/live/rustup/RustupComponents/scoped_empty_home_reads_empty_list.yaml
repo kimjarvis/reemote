@@ -1,0 +1,13 @@
+# Live rustup scenario: rustup.RustupComponents (scoped_empty_home_reads_empty_list)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: RustupComponents against a nonexistent scoped RUSTUP_HOME tolerates rustup's non-zero exit as an empty list.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/RustupComponents/non_zero_exit_tolerated_reads_empty_list.yaml
+arg:
+- null
+- ${RUN_DIR}/rc-empty/missing
+expect:
+  fact: []
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rc-empty'
+  timeout: 60

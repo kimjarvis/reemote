@@ -1,0 +1,17 @@
+kwargs:
+  path: /etc/sysctl.d/50-network.conf
+  settings:
+  - - vm.swappiness
+    - 10
+  apply: true
+  _sudo: true
+elevated: true
+facts:
+  sysctl_d.SysctlDropInConfig file_path=/etc/sysctl.d/50-network.conf: {}
+commands:
+- command_type: SysctlDFileUploadCommand
+  content: "# Managed by reemote\nvm.swappiness = 10\n"
+  dest: /tmp/reemote-sysctl-d-219f1eef0716dd08/sysctl.conf
+- sudo sh -c 'mkdir -p /etc/sysctl.d /etc/sysctl.d && cp /tmp/reemote-sysctl-d-219f1eef0716dd08/sysctl.conf /etc/sysctl.d/50-network.conf && chmod 0644 /etc/sysctl.d/50-network.conf && rm -rf /tmp/reemote-sysctl-d-219f1eef0716dd08'
+- sudo sysctl -p /etc/sysctl.d/50-network.conf
+reason: sysctl.d file /etc/sysctl.d/50-network.conf missing or differs from the settings

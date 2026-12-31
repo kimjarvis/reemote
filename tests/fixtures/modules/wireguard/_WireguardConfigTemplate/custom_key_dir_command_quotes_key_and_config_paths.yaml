@@ -1,0 +1,9 @@
+arg:
+  interface: wg0
+  key_dir: /etc/wg keys'
+command: sh -c 'if [ -e '"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg0.conf'"'"' ]; then printf '"'"'#reemote-wireguard-config\n'"'"'; REEMOTE_WG_KEY='"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg0.key'"'"' awk '"'"'BEGIN { getline key < ENVIRON["REEMOTE_WG_KEY"] } /^[[:space:]]*PrivateKey[[:space:]]*=/ { value = $0; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]*$/, "", value); if (key != "" && value == key) print "PrivateKey = @REEMOTE_PRIVATE_KEY@"; else print "PrivateKey = @REEMOTE_PRIVATE_KEY_MISMATCH@"; next } { print }'"'"' '"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg0.conf'"'"'; fi'
+output: |
+  #reemote-wireguard-config
+  PrivateKey = @REEMOTE_PRIVATE_KEY@
+fact: |
+  PrivateKey = @REEMOTE_PRIVATE_KEY@

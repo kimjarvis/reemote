@@ -1,0 +1,11 @@
+kwargs:
+  level: 'on'
+facts:
+  ufw.UfwStatus:
+    active: true
+    logging: medium
+    default_incoming: deny
+    default_outgoing: allow
+    default_routed: disabled
+commands: []
+reason: ufw logging is already medium

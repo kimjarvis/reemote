@@ -1,0 +1,60 @@
+description: drifted peers sync without restart and converge
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/sync_peers/custom_key_dir_trailing_slash_sync_command_path.yaml
+sudo: true
+kwargs:
+  interface: rwgsp3
+  key_dir: /etc/wireguard
+setup:
+- shell: sh -c 'ip link del rwgsp3'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp3.peer-sha256 /var/lib/reemote/wireguard/rwgsp3.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgsp3 type wireguard'
+  sudo: true
+- shell: sh -c 'mkdir -p /etc/wireguard && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9CkFkZHJlc3MgPSAxMC4yNDAuMS4xLzI0CgpbUGVlcl0KUHVibGljS2V5ID0gbEZrWnNwZW13OTRzd3MyM0pOWUNDbnVicE85U1RTazFid1g3c2MwWGFpZz0KQWxsb3dlZElQcyA9IDEwLjI0MC4xLjAvMjQKUGVyc2lzdGVudEtlZXBhbGl2ZSA9IDI1CgpbUGVlcl0KUHVibGljS2V5ID0gdFhBbjcySmlCVTNkeGtUdFNFTGV2NDZ4eDgyNzZmTzNwamQ5WlU4VkpUST0KQWxsb3dlZElQcyA9IDEwLjI0MC4yLjAvMjQKUGVyc2lzdGVudEtlZXBhbGl2ZSA9IDM1Cg== | base64 -d > /etc/wireguard/rwgsp3.conf && chown root:root /etc/wireguard/rwgsp3.conf && chmod 0600 /etc/wireguard/rwgsp3.conf'
+  sudo: true
+- shell: sh -c 'wg set rwgsp3 peer lFkZspemw94sws23JNYCCnubpO9STSk1bwX7sc0Xaig= allowed-ips 10.240.99.0/24 persistent-keepalive 10'
+  sudo: true
+- shell: sh -c 'wg set rwgsp3 peer JUkaVbcgqL9a3MERqDMg7knCm9y5hI0gRG4vEckH00Y= allowed-ips 10.240.3.0/24 persistent-keepalive 40'
+  sudo: true
+teardown:
+- shell: sh -c 'ip link del rwgsp3'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgsp3.conf'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp3.peer-sha256 /var/lib/reemote/wireguard/rwgsp3.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: rwgsp3 peers differ, will sync without restarting
+  facts:
+  - fact: wireguard.WireguardPeers
+    arg:
+      interface: rwgsp3
+      sudo: true
+    contains:
+      lFkZspemw94sws23JNYCCnubpO9STSk1bwX7sc0Xaig=:
+        allowed_ips:
+        - 10.240.1.0/24
+        persistent_keepalive: 25
+      tXAn72JiBU3dxkTtSELev46xx8276fO3pjd9ZU8VJTI=:
+        allowed_ips:
+        - 10.240.2.0/24
+        persistent_keepalive: 35
+  shell:
+  - cmd: sh -c 'test "$(wg show rwgsp3 dump | wc -l)" -eq 3'
+    exit_status: 0

@@ -1,0 +1,20 @@
+description: root only key file read with sudo arg
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardPublicKey/elevated_sudo_and_doas_reads_public_key.yaml
+arg:
+- rwgpk2
+- ${RUN_DIR}/pk2
+- true
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/pk2'"'"' && printf '"'"'%s'"'"' VVZtSlhlTDVOUzVUWStaQUdDUjRWdXdOcHN5dXpKOTFyQ0JzSExSTm5Eaz0K | base64 -d > '"'"'${RUN_DIR}/pk2/rwgpk2.key'"'"' && chown root:root '"'"'${RUN_DIR}/pk2/rwgpk2.key'"'"' && chmod 0600 '"'"'${RUN_DIR}/pk2/rwgpk2.key'"'"''
+  sudo: true
+- shell: sh -c 'chmod 0700 '"'"'${RUN_DIR}/pk2'"'"''
+  sudo: true
+expect:
+  fact: Bf4uTgYsm2hPFCOtKTSsz5wlSK7YqfSJkID/ejyMAyk=
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/pk2'"'"''
+  sudo: true
+  check: false

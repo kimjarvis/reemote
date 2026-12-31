@@ -1,0 +1,13 @@
+# Live rustup scenario: rustup.RustupDefaultToolchain (scoped_empty_home_reads_none)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: RustupDefaultToolchain against a nonexistent scoped RUSTUP_HOME returns None.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/RustupDefaultToolchain/rustup_home_scope.yaml
+arg:
+  rustup_home: ${RUN_DIR}/rd-empty/missing
+expect:
+  fact: null
+  allow_none: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rd-empty'
+  timeout: 60

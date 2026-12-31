@@ -1,0 +1,9 @@
+kwargs:
+  advertise_exit_node: true
+  ipv6: false
+facts:
+  sysctl.Sysctl:
+    net.ipv4.ip_forward: 0
+commands:
+- sysctl -w net.ipv4.ip_forward=1
+reason: IP forwarding disabled (net.ipv4.ip_forward), will enable

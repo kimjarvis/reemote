@@ -1,0 +1,3 @@
+command: for f in /etc/systemd/networkd.conf /etc/systemd/networkd.conf.d/*.conf; do test -f "$f" && { printf '#reemote-systemd-networkd-conf %s\n' "$f"; cat -- "$f"; }; done || true
+output: ''
+fact: {}

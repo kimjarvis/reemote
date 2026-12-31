@@ -1,0 +1,26 @@
+description: A directory holding only allowlisted drop-ins is a no-op with no commands.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/prune/nothing_unmanaged_noop.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/prune-clean && mkdir -p -- /tmp/reemote-sysctl-d-iso/prune-clean &&
+    printf %s dm0uc3dhcHBpbmVzcyA9IDEwCg== | base64 -d > /tmp/reemote-sysctl-d-iso/prune-clean/10-keep.conf
+  check: true
+kwargs:
+  path: /tmp/reemote-sysctl-d-iso/prune-clean
+  keep:
+  - /tmp/reemote-sysctl-d-iso/prune-clean/10-keep.conf
+  apply: false
+expect:
+  changed: false
+  reason: no unmanaged sysctl.d files in /tmp/reemote-sysctl-d-iso/prune-clean
+  shell:
+  - cmd: test -f /tmp/reemote-sysctl-d-iso/prune-clean/10-keep.conf
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/prune-clean
+  check: false

@@ -1,0 +1,7 @@
+kwargs: {}
+facts:
+  step_ca._StepGroup group=step: true
+  step_ca._StepUser user=step: null
+commands:
+- useradd --system --gid step --shell /usr/sbin/nologin --no-create-home step
+reason: user will be created

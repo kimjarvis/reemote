@@ -1,0 +1,39 @@
+description: service restart on a rootful volume quadlet always restarts.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'printf %s W1ZvbHVtZV0K | base64 -d > /etc/containers/systemd/rmtq-live-restart.volume'
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl start rmtq-live-restart-volume.service
+  sudo: true
+kwargs:
+  unit: rmtq-live-restart.volume
+  state: restarted
+expect:
+  changed: true
+  reason: rmtq-live-restart-volume.service will restart
+  shell:
+  - cmd: systemctl is-active rmtq-live-restart-volume.service
+    stdout_contains: active
+idempotence: false
+notes: 'restarted is stateless: it always yields systemctl restart and re-runs on pass 2.'
+teardown:
+- shell: systemctl stop rmtq-live-restart-volume.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/containers/systemd/rmtq-live-restart.volume
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false
+- shell: podman volume rm -f systemd-rmtq-live-restart
+  sudo: true
+  check: false

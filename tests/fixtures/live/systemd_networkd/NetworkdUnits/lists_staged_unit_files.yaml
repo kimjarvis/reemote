@@ -1,0 +1,83 @@
+description: Lists staged .network/.netdev/.link files with their kind, path and 644 mode.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/NetworkdUnits/walks_three_kind_groups_and_skips_unmanaged_files.yaml
+requires_egress: false
+timeout: 120
+setup:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtlist.network
+    content: '[Match]
+
+      Name=rmtlist0
+
+
+      [Network]
+
+      DHCP=no
+
+      '
+    reload: false
+  sudo: true
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtlist.netdev
+    content: '[NetDev]
+
+      Name=rmtlist0
+
+      Kind=dummy
+
+      '
+    reload: false
+  sudo: true
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 90-rmtlist.link
+    content: '[Match]
+
+      OriginalName=rmtlist0
+
+
+      [Link]
+
+      MACAddressPolicy=none
+
+      '
+    reload: false
+  sudo: true
+expect:
+  contains:
+    10-rmtlist.network:
+      kind: network
+      path: /etc/systemd/network/10-rmtlist.network
+      mode: '644'
+    10-rmtlist.netdev:
+      kind: netdev
+      path: /etc/systemd/network/10-rmtlist.netdev
+      mode: '644'
+    90-rmtlist.link:
+      kind: link
+      path: /etc/systemd/network/90-rmtlist.link
+      mode: '644'
+teardown:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtlist.network
+    present: false
+    reload: false
+  sudo: true
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtlist.netdev
+    present: false
+    reload: false
+  sudo: true
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 90-rmtlist.link
+    present: false
+    reload: false
+  sudo: true

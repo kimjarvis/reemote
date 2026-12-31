@@ -1,0 +1,50 @@
+description: config without peers clears live peers
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/sync_peers/custom_key_dir_trailing_slash_sync_command_path.yaml
+sudo: true
+kwargs:
+  interface: rwgsp6
+  key_dir: /etc/wireguard
+setup:
+- shell: sh -c 'ip link del rwgsp6'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp6.peer-sha256 /var/lib/reemote/wireguard/rwgsp6.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgsp6 type wireguard'
+  sudo: true
+- shell: sh -c 'mkdir -p /etc/wireguard && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9CkFkZHJlc3MgPSAxMC4yNDAuNi4xLzI0Cg== | base64 -d > /etc/wireguard/rwgsp6.conf && chown root:root /etc/wireguard/rwgsp6.conf && chmod 0600 /etc/wireguard/rwgsp6.conf'
+  sudo: true
+- shell: sh -c 'wg set rwgsp6 peer lFkZspemw94sws23JNYCCnubpO9STSk1bwX7sc0Xaig= allowed-ips 10.240.6.0/24 persistent-keepalive 10'
+  sudo: true
+teardown:
+- shell: sh -c 'ip link del rwgsp6'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgsp6.conf'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp6.peer-sha256 /var/lib/reemote/wireguard/rwgsp6.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: rwgsp6 peers differ, will sync without restarting
+  shell:
+  - cmd: sh -c 'test "$(wg show rwgsp6 dump | wc -l)" -eq 1'
+    exit_status: 0
+  facts:
+  - fact: wireguard.WireguardPeers
+    arg:
+      interface: rwgsp6
+      sudo: true
+    equals: {}

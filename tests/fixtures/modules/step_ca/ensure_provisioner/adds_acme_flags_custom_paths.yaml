@@ -1,0 +1,17 @@
+kwargs:
+  provisioner_name: acme-web
+  provisioner_type: ACME
+  ca_config: /opt/step ca/config/ca.json
+  ca_url: https://ca.example.com
+  force_cn: true
+  require_eab: true
+  challenge: http-01
+  root_cert: /opt/step ca/certs/root.crt
+  step_bin: /opt/bin/step
+facts:
+  step_ca.StepCaConfig config_path=/opt/step ca/config/ca.json:
+    authority:
+      provisioners: []
+commands:
+- /opt/bin/step ca provisioner add acme-web --type=ACME '--ca-config=/opt/step ca/config/ca.json' --ca-url=https://ca.example.com --force-cn --require-eab '--root=/opt/step ca/certs/root.crt' --challenge=http-01
+reason: provisioner acme-web will be added

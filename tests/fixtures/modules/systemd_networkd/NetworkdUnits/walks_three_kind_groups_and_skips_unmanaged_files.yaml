@@ -1,0 +1,20 @@
+command: for f in /etc/systemd/network/*.network /etc/systemd/network/*.netdev /etc/systemd/network/*.link; do test -f "$f" && { m=$(stat -c %a -- "$f" 2>/dev/null); printf '#reemote-systemd-networkd-units %s %s\n' "$f" "$m"; }; done || true
+output:
+- junk before the first marker cannot forge a section
+- '#reemote-systemd-networkd-units /etc/systemd/network/90-lan.link 600'
+- '#reemote-systemd-networkd-units /etc/systemd/network/20-eth0.network 644'
+- '#reemote-systemd-networkd-units /etc/systemd/network/10-br 0.netdev '
+- '#reemote-systemd-networkd-units /etc/systemd/network/README.conf 644'
+fact:
+  20-eth0.network:
+    kind: network
+    path: /etc/systemd/network/20-eth0.network
+    mode: '644'
+  10-br 0.netdev:
+    kind: netdev
+    path: /etc/systemd/network/10-br 0.netdev
+    mode: null
+  90-lan.link:
+    kind: link
+    path: /etc/systemd/network/90-lan.link
+    mode: '600'

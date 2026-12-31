@@ -1,0 +1,52 @@
+description: UfwStatus ignores rule table rows and returns the header record
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/ufw/UfwStatus
+expect:
+  contains:
+    active: true
+    default_incoming: deny
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-active-with-rules-ignores-rule-table; mkdir -p /tmp/ufw-lv-active-with-rules-ignores-rule-table;
+    cp /etc/default/ufw /tmp/ufw-lv-active-with-rules-ignores-rule-table/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-active-with-rules-ignores-rule-table/user.rules;
+    cp /etc/ufw/user6.rules /tmp/ufw-lv-active-with-rules-ignores-rule-table/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-active-with-rules-ignores-rule-table/ufw.conf'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  sudo: true
+- shell: ufw default deny incoming
+  check: true
+  sudo: true
+- shell: ufw default allow outgoing
+  check: true
+  sudo: true
+- shell: ufw default deny routed
+  check: true
+  sudo: true
+- shell: ufw allow in proto tcp from any to any port 22
+  check: true
+  sudo: true
+- shell: ufw allow in proto tcp from any to any port 38980
+  check: true
+  sudo: true
+- shell: ufw --force enable
+  check: true
+  sudo: true
+teardown:
+- shell: ufw disable
+  check: false
+  sudo: true
+- shell: sh -c 'cp /tmp/ufw-lv-active-with-rules-ignores-rule-table/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-active-with-rules-ignores-rule-table/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-active-with-rules-ignores-rule-table/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-active-with-rules-ignores-rule-table/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-active-with-rules-ignores-rule-table; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  sudo: true
+timeout: 300

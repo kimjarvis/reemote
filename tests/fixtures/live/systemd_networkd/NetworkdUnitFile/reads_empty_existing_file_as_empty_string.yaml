@@ -1,0 +1,21 @@
+description: An existing empty unit file reads as an empty string, not None.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/systemd_networkd/NetworkdUnitFile/empty_existing_file_reads_empty_string.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p '${RUN_DIR}/unitfile-empty'
+  check: true
+- shell: ': > ''${RUN_DIR}/unitfile-empty/empty.network'''
+  check: true
+arg:
+- ${RUN_DIR}/unitfile-empty/empty.network
+expect:
+  fact: ''
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/unitfile-empty'
+  check: false

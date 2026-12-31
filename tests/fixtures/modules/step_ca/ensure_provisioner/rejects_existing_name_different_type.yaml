@@ -1,0 +1,12 @@
+kwargs:
+  provisioner_name: admin
+  provisioner_type: ACME
+facts:
+  step_ca.StepCaConfig config_path=/etc/step-ca/config/ca.json:
+    authority:
+      provisioners:
+      - type: JWK
+        name: admin
+exception:
+  name: OperationError
+  message: provisioner 'admin' already exists with a different type

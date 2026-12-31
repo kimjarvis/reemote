@@ -1,0 +1,16 @@
+kwargs:
+  ca_name: Example CA
+  dns_names:
+  - ca.example.com
+  - localhost
+  address: localhost:9000
+  provisioner_name: jwk-admin
+  password_file: /opt/ca/secrets/pw.txt
+  config_path: /opt/ca/config/ca.json
+  deployment_type: linked
+  step_bin: /opt/bin/step
+facts:
+  step_ca.StepCaInitialized config_path=/opt/ca/config/ca.json: false
+commands:
+- sh -c 'set -eu; if test -e /opt/ca/config/ca.json; then exit 0; fi; export STEPPATH=/opt/ca; /opt/bin/step ca init '"'"'--name=Example CA'"'"' --dns=ca.example.com --dns=localhost --address=localhost:9000 --provisioner=jwk-admin --password-file=/opt/ca/secrets/pw.txt --deployment-type=linked </dev/null; chown -R step:step /opt/ca'
+reason: CA will be initialized

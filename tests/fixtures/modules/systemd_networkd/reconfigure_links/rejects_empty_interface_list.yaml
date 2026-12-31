@@ -1,0 +1,5 @@
+kwargs:
+  interfaces: []
+exception:
+  name: ValueError
+  message: reconfigure_links requires at least one interface

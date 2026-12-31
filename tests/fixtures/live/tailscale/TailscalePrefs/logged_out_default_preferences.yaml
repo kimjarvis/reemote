@@ -1,0 +1,19 @@
+description: tailscale debug prefs on a logged-out node normalizes to the default
+  preference record
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/tailscale/TailscalePrefs/full_prefs_normalized.yaml
+notes: Baseline JSON has AdvertiseRoutes null, RouteAll false, CorpDNS true, ShieldsUp
+  false, RunSSH false and WantRunning false.
+expect:
+  fact:
+    advertise_routes: []
+    advertise_exit_node: false
+    accept_routes: false
+    accept_dns: true
+    shields_up: false
+    ssh_enabled: false
+    want_running: false

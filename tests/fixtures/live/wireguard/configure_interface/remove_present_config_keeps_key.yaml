@@ -1,0 +1,34 @@
+description: remove present config keeps key
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/configure_interface/elevated_su_present_false_removes_with_su.yaml
+sudo: true
+kwargs:
+  interface: rwgc05
+  key_dir: /tmp/reemote-fixture-live/wg-cfg5
+  present: false
+setup:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg5 /tmp/reemote-wireguard-5f0b25eae7f4c721'
+  sudo: true
+  check: false
+- shell: sh -c 'mkdir -p /tmp/reemote-fixture-live/wg-cfg5 && printf '"'"'%s'"'"' MGJvRzF5RGhrUmk5QlJYTHBySmJzd2RnZzRpS3czTlFsYlNTK1ZMVm51MD0K | base64 -d > /tmp/reemote-fixture-live/wg-cfg5/rwgc05.key && chown root:root /tmp/reemote-fixture-live/wg-cfg5/rwgc05.key && chmod 0600 /tmp/reemote-fixture-live/wg-cfg5/rwgc05.key'
+  sudo: true
+- shell: sh -c 'mkdir -p /tmp/reemote-fixture-live/wg-cfg5 && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9Cg== | base64 -d > /tmp/reemote-fixture-live/wg-cfg5/rwgc05.conf && chown root:root /tmp/reemote-fixture-live/wg-cfg5/rwgc05.conf && chmod 0600 /tmp/reemote-fixture-live/wg-cfg5/rwgc05.conf'
+  sudo: true
+expect:
+  changed: true
+  reason: /tmp/reemote-fixture-live/wg-cfg5/rwgc05.conf present, will remove
+  shell:
+  - cmd: sh -c 'test ! -e /tmp/reemote-fixture-live/wg-cfg5/rwgc05.conf'
+    exit_status: 0
+  - cmd: sh -c 'sha256sum /tmp/reemote-fixture-live/wg-cfg5/rwgc05.key'
+    exit_status: 0
+    stdout_contains: 112cbb5615dde74a1f8c516e58f4ed546cbb1079eff49c0778af928e8e12b993
+teardown:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg5 /tmp/reemote-wireguard-5f0b25eae7f4c721'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir -- /tmp/reemote-fixture-live'
+  sudo: true
+  check: false

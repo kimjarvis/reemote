@@ -1,0 +1,40 @@
+description: ruff.check passes when ignore overrides a config that selects E501.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/check/all_options_forward_exact_fact_args.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: 'mkdir -p -- /tmp/reemote-ruff-live/ruff-check-op-ignore-e501-overrides-config-select-passes && printf ''%s'' ''LONG
+    = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+    '' > /tmp/reemote-ruff-live/ruff-check-op-ignore-e501-overrides-config-select-passes/long.py && printf ''[lint]\nselect
+    = ["E501"]\n'' > /tmp/reemote-ruff-live/ruff-check-op-ignore-e501-overrides-config-select-passes/check.toml'
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-op-ignore-e501-overrides-config-select-passes
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - long.py
+  ignore:
+  - E501
+  config: /tmp/reemote-ruff-live/ruff-check-op-ignore-e501-overrides-config-select-passes/check.toml
+  cwd: /tmp/reemote-ruff-live/ruff-check-op-ignore-e501-overrides-config-select-passes
+expect:
+  changed: false
+  reason: ruff check passed
+expect_no_commands: true

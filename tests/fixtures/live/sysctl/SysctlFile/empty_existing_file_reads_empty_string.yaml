@@ -1,0 +1,13 @@
+description: Existing empty file reads as an empty string, not None.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/SysctlFile/empty_existing_file_reads_empty_string.yaml
+setup:
+- shell: 'sh -c ''mkdir -p ''"''"''${RUN_DIR}/sysctl-file-empty''"''"'' && : > ''"''"''${RUN_DIR}/sysctl-file-empty/sysctl.conf''"''"'''''
+arg:
+- ${RUN_DIR}/sysctl-file-empty/sysctl.conf
+expect:
+  fact: ''

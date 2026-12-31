@@ -1,0 +1,16 @@
+# Live rustup scenario: rustup.RustupComponents (default_home_active_components_gnu)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: RustupComponents without a selector lists the active default toolchain's six baseline gnu components.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/rustup/RustupComponents/target_qualified_names_sorted_deduped.yaml
+expect:
+  contains:
+  - cargo-x86_64-unknown-linux-gnu
+  - clippy-x86_64-unknown-linux-gnu
+  - rust-docs-x86_64-unknown-linux-gnu
+  - rust-std-x86_64-unknown-linux-gnu
+  - rustc-x86_64-unknown-linux-gnu
+  - rustfmt-x86_64-unknown-linux-gnu

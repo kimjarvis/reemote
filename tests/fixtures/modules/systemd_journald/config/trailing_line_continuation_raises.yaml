@@ -1,0 +1,8 @@
+kwargs:
+  settings:
+  - - Compress
+    - yes\
+facts: {}
+exception:
+  name: ValueError
+  message: journald setting values must not end with a line continuation

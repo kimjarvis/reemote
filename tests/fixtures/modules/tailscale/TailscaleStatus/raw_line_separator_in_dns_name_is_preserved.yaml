@@ -1,0 +1,8 @@
+output: "{\"BackendState\": \"Running\", \"Self\": {\"DNSName\": \"node\L.example\", \"Online\": false}}"
+fact:
+  backend_state: Running
+  self_dns_name: "node\L.example"
+  tailscale_ips: []
+  current_tailnet: ''
+  online: false
+command: tailscale status --json

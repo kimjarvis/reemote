@@ -1,0 +1,17 @@
+kwargs:
+  settings:
+  - - vm.swappiness
+    - 10
+  - - net.ipv4.ip_forward
+    - 1
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.d/99-reemote.conf: 'vm.swappiness = 10
+
+    net.ipv4.ip_forward = 1
+
+    '
+  sysctl.Sysctl:
+    vm.swappiness: 10
+    net.ipv4.ip_forward: 1
+commands: []
+reason: sysctl config already up to date (/etc/sysctl.d/99-reemote.conf)

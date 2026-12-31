@@ -1,0 +1,6 @@
+kwargs:
+  _sudo: true
+elevated: true
+commands:
+- sudo networkctl reload
+reason: networkctl reload will run

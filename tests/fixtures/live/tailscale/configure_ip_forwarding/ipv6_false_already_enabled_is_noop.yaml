@@ -1,0 +1,16 @@
+description: ipv6=False checks only IPv4 forwarding, which is already enabled, so
+  no sysctl command is sent
+tier: system-wide
+families:
+- Ubuntu
+args: []
+kwargs:
+  advertise_routes:
+  - 192.168.0.0/24
+  ipv6: false
+seeded_from: tests/fixtures/modules/tailscale/configure_ip_forwarding/ipv6_false_enables_only_ipv4.yaml
+notes: Baseline net.ipv4.ip_forward is 1, so the operation is a no-op.
+expect_no_commands: true
+expect:
+  changed: false
+  reason: IPv4 and requested IPv6 forwarding already enabled

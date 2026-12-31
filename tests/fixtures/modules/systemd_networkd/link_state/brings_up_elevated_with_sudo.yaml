@@ -1,0 +1,11 @@
+kwargs:
+  interface: eth0
+  _sudo: true
+elevated: true
+facts:
+  systemd_networkd.NetworkdLinks:
+    eth0:
+      up: false
+commands:
+- sudo networkctl up eth0
+reason: link eth0 is down, will bring up

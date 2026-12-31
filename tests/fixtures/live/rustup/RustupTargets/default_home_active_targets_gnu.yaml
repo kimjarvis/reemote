@@ -1,0 +1,11 @@
+# Live rustup scenario: rustup.RustupTargets (default_home_active_targets_gnu)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: RustupTargets without a selector includes the active host triple x86_64-unknown-linux-gnu from the default home.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/rustup/RustupTargets/sorted_deduped_triples.yaml
+expect:
+  contains:
+  - x86_64-unknown-linux-gnu

@@ -1,0 +1,37 @@
+description: ensure_provisioner adds a SCEP provisioner without any inline challenge secret.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 90
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/prov-scep/config'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-scep/secrets'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-scep/certs'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-scep/db'
+  check: true
+- shell: printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > '${RUN_DIR}/prov-scep/secrets/password.txt'
+  check: true
+- shell: sh -c 'export STEPPATH='${RUN_DIR}/prov-scep'; /usr/local/bin/step ca init --name="Reemote Live CA" --dns=localhost
+    --address=127.0.0.1:18443 --provisioner=admin --password-file='${RUN_DIR}/prov-scep/secrets/password.txt' --deployment-type=standalone
+    </dev/null >/dev/null 2>&1'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/prov-scep'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/ensure_provisioner/adds_scep_without_challenge.yaml
+kwargs:
+  provisioner_name: scep-live
+  provisioner_type: SCEP
+  ca_config: ${RUN_DIR}/prov-scep/config/ca.json
+  ca_url: https://localhost:18443
+expect:
+  changed: true
+  reason: provisioner scep-live will be added
+  shell:
+  - cmd: grep -q scep-live '${RUN_DIR}/prov-scep/config/ca.json'

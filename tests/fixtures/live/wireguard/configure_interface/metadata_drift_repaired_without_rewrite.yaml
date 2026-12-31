@@ -1,0 +1,35 @@
+description: metadata drift repaired without rewrite
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/configure_interface/elevated_doas_noop_with_metadata_repair.yaml
+sudo: true
+kwargs:
+  interface: rwgc04
+  key_dir: /tmp/reemote-fixture-live/wg-cfg4
+  address: 10.254.4.2/24
+setup:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg4 /tmp/reemote-wireguard-78cb0db6010e364e'
+  sudo: true
+  check: false
+- shell: sh -c 'mkdir -p /tmp/reemote-fixture-live/wg-cfg4 && printf '"'"'%s'"'"' MGJvRzF5RGhrUmk5QlJYTHBySmJzd2RnZzRpS3czTlFsYlNTK1ZMVm51MD0K | base64 -d > /tmp/reemote-fixture-live/wg-cfg4/rwgc04.key && chown root:root /tmp/reemote-fixture-live/wg-cfg4/rwgc04.key && chmod 0600 /tmp/reemote-fixture-live/wg-cfg4/rwgc04.key'
+  sudo: true
+- shell: sh -c 'mkdir -p /tmp/reemote-fixture-live/wg-cfg4 && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KQWRkcmVzcyA9IDEwLjI1NC40LjIvMjQKUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9Cg== | base64 -d > /tmp/reemote-fixture-live/wg-cfg4/rwgc04.conf && chown root:root /tmp/reemote-fixture-live/wg-cfg4/rwgc04.conf && chmod 0644 /tmp/reemote-fixture-live/wg-cfg4/rwgc04.conf'
+  sudo: true
+expect:
+  changed: true
+  reason: /tmp/reemote-fixture-live/wg-cfg4/rwgc04.conf metadata differs, will enforce root:root 0600
+  shell:
+  - cmd: sh -c 'stat -c '"'"'%u:%g %a'"'"' /tmp/reemote-fixture-live/wg-cfg4/rwgc04.conf'
+    exit_status: 0
+    stdout_contains: 0:0 600
+  - cmd: sh -c 'sha256sum /tmp/reemote-fixture-live/wg-cfg4/rwgc04.conf'
+    exit_status: 0
+    stdout_contains: 34662aebcff9db5698beb6e1f12b5358c978afcb95a5b8460862c4c409943d04
+teardown:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg4 /tmp/reemote-wireguard-78cb0db6010e364e'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir -- /tmp/reemote-fixture-live'
+  sudo: true
+  check: false

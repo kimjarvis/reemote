@@ -1,0 +1,35 @@
+description: RuffCheckIssues forwards select, ignore, config and cwd to ruff check.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffCheckIssues/all_options_and_cwd_quoting.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-options-select-ignore-config-cwd && printf 'import os\n\nx = 1\n' >
+    /tmp/reemote-ruff-live/ruff-check-options-select-ignore-config-cwd/mod.py && printf 'line-length = 100\n' > /tmp/reemote-ruff-live/ruff-check-options-select-ignore-config-cwd/issues.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-options-select-ignore-config-cwd
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - mod.py
+- - F401
+- - E501
+- /tmp/reemote-ruff-live/ruff-check-options-select-ignore-config-cwd/issues.toml
+- /tmp/reemote-ruff-live/ruff-check-options-select-ignore-config-cwd
+expect:
+  contains:
+  - code: F401

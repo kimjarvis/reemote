@@ -1,0 +1,13 @@
+# Live rustup scenario: rustup.RustupComponents (named_toolchain_selector_stable_gnu)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: RustupComponents with the stable selector lists the named gnu toolchain's installed components.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/rustup/RustupComponents/named_toolchain_selector_before_subcommand.yaml
+arg:
+- stable
+expect:
+  contains:
+  - rustc-x86_64-unknown-linux-gnu

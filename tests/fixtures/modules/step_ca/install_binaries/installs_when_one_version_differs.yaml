@@ -1,0 +1,12 @@
+kwargs:
+  version: 0.28.2
+  cli_source_url: https://example.test/step_{version}.tar.gz
+  cli_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  ca_source_url: https://example.test/ca_{version}.tar.gz
+  ca_sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+facts:
+  step_ca.StepCaVersion: 0.27.0
+  step_ca.StepCliVersion: 0.28.2
+commands:
+- sh -c 'set -eu; tmp=$(mktemp -d); trap '"'"'rm -rf "$tmp"'"'"' EXIT HUP INT TERM; mkdir -p "$tmp/cli" "$tmp/ca"; curl -fsSL https://example.test/step_0.28.2.tar.gz -o "$tmp/cli.tar.gz"; printf '"'"'%s  %s\n'"'"' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$tmp/cli.tar.gz" | sha256sum -c -; tar -xzf "$tmp/cli.tar.gz" -C "$tmp/cli"; curl -fsSL https://example.test/ca_0.28.2.tar.gz -o "$tmp/ca.tar.gz"; printf '"'"'%s  %s\n'"'"' bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$tmp/ca.tar.gz" | sha256sum -c -; tar -xzf "$tmp/ca.tar.gz" -C "$tmp/ca"; cli_step=$(ls "$tmp"/cli/*/bin/step 2>/dev/null | head -n1); install -m 0755 "${cli_step:-$tmp/cli/step}" /usr/local/bin/step; install -m 0755 "$tmp/ca/step-ca" /usr/local/bin/step-ca'
+reason: step and step-ca will be installed at 0.28.2

@@ -1,0 +1,12 @@
+command: ufw status numbered || sudo -n ufw status numbered
+output: |
+  Status: inactive
+shell_results:
+  ? 'sh -c ''r=0; for f in /etc/ufw/user.rules /etc/ufw/user6.rules /var/lib/ufw/user.rules /var/lib/ufw/user6.rules; do [
+    -f "$f" ] || continue; grep -H "### tuple ###" "$f" || r=$?; done; exit $r'' || sudo -n sh -c ''r=0; for f in /etc/ufw/user.rules
+    /etc/ufw/user6.rules /var/lib/ufw/user.rules /var/lib/ufw/user6.rules; do [ -f "$f" ] || continue; grep -H "### tuple
+    ###" "$f" || r=$?; done; exit $r'''
+  : stdout: ''
+    exit_status: 1
+    stderr: 'grep: /etc/ufw/user.rules: Permission denied'
+fact: []

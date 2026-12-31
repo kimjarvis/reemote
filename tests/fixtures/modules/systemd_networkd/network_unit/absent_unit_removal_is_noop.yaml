@@ -1,0 +1,7 @@
+kwargs:
+  filename: 20-eth0.network
+  present: false
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/20-eth0.network: null
+commands: []
+reason: networkd unit already absent (/etc/systemd/network/20-eth0.network)

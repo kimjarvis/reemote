@@ -1,0 +1,11 @@
+kwargs:
+  present: false
+facts:
+  tailscale.TailscaleStatus doas=False, su=False, sudo=False:
+    backend_state: NeedsLogin
+    self_dns_name: ''
+    tailscale_ips: []
+    current_tailnet: ''
+    online: false
+commands: []
+reason: Tailscale already disconnected

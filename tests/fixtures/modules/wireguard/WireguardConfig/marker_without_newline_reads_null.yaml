@@ -1,0 +1,3 @@
+command: sh -c 'if [ -e /etc/wireguard/wg0.conf ]; then printf '"'"'#reemote-wireguard-config\n'"'"'; cat -- /etc/wireguard/wg0.conf; fi'
+output: '#reemote-wireguard-config'
+fact: null

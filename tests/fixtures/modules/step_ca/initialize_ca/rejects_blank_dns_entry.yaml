@@ -1,0 +1,9 @@
+kwargs:
+  ca_name: CA
+  dns_names:
+  - localhost
+  - ' '
+facts: {}
+exception:
+  name: ValueError
+  message: dns_names must contain at least one non-empty name

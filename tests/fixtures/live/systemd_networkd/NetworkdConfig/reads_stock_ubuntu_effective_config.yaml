@@ -1,0 +1,10 @@
+description: Stock Ubuntu merges the commented main file and the cloud-img drop-in to Network.UseDomains=true.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/NetworkdConfig/merges_main_file_and_dropins_last_wins.yaml
+requires_egress: false
+timeout: 60
+expect:
+  contains:
+    Network.UseDomains: 'true'

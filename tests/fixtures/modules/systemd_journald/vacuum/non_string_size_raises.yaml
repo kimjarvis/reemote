@@ -1,0 +1,6 @@
+kwargs:
+  size: 1
+facts: {}
+exception:
+  name: ValueError
+  message: size must be journalctl size text

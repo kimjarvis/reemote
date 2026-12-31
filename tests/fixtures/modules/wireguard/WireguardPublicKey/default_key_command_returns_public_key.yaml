@@ -1,0 +1,4 @@
+command: sh -c 'if [ -r /etc/wireguard/wg0.key ]; then wg pubkey < /etc/wireguard/wg0.key; else wg show wg0 public-key 2>/dev/null || true; fi'
+output: |
+  AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+fact: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=

@@ -1,0 +1,6 @@
+arg:
+  path: /etc/sysctl.d/my dir
+command: LC_ALL=C; for f in '/etc/sysctl.d/my dir'/*.conf; do test -f "$f" && printf '%s\n' "$f"; done
+output: "/etc/sysctl.d/my dir/10-a.conf\n"
+fact:
+- /etc/sysctl.d/my dir/10-a.conf

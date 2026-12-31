@@ -1,0 +1,24 @@
+description: root only config read with sudo arg
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardConfig/elevated_sudo_reads_config.yaml
+arg:
+- rwgc4
+- ${RUN_DIR}/cfg4
+- true
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/cfg4'"'"' && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IE04NWt4aUpJS3J3TXZpM0xkdlVHVTgxZGdrbytOcXpWeDVkSlNpcE44VzQ9CkFkZHJlc3MgPSAxMC4yNTIuNC4xLzI0Cg== | base64 -d > '"'"'${RUN_DIR}/cfg4/rwgc4.conf'"'"' && chown root:root '"'"'${RUN_DIR}/cfg4/rwgc4.conf'"'"' && chmod 0600 '"'"'${RUN_DIR}/cfg4/rwgc4.conf'"'"''
+  sudo: true
+expect:
+  fact: '[Interface]
+
+    PrivateKey = M85kxiJIKrwMvi3LdvUGU81dgko+NqzVx5dJSipN8W4=
+
+    Address = 10.252.4.1/24
+
+    '
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/cfg4'"'"''
+  sudo: true
+  check: false

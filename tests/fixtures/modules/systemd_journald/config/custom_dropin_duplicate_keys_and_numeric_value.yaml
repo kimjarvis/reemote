@@ -1,0 +1,21 @@
+kwargs:
+  settings:
+  - - MaxRetentionSec
+    - 0
+  - - SystemMaxUse
+    - 1G
+  - - SystemMaxUse
+    - 2G
+  dropin_name: 90-custom.conf
+facts:
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/90-custom.conf: null
+commands:
+- command_type: JournaldConfigUploadCommand
+  content: |
+    [Journal]
+    MaxRetentionSec=0
+    SystemMaxUse=2G
+  dest: /tmp/reemote-journald-8d6123b54d5d39a8/journald.conf
+- sh -c 'mkdir -p /etc/systemd/journald.conf.d && install -m 0644 /tmp/reemote-journald-8d6123b54d5d39a8/journald.conf /etc/systemd/journald.conf.d/90-custom.conf && rm -rf /tmp/reemote-journald-8d6123b54d5d39a8'
+- systemctl restart systemd-journald.service
+reason: /etc/systemd/journald.conf.d/90-custom.conf missing or differs, will write

@@ -1,0 +1,19 @@
+description: install_binaries is a no-op when both installed binaries already match the pinned release.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 60
+seeded_from: tests/fixtures/modules/step_ca/install_binaries/noop_both_match.yaml
+kwargs:
+  version: 0.28.2
+  cli_source_url: https://github.com/smallstep/cli/releases/download/v{version}/step_linux_{version}_amd64.tar.gz
+  cli_sha256: 2908f3c7d90181eec430070b231da5c0861e37537bf8e2388d031d3bd6c7b8c6
+  ca_source_url: https://github.com/smallstep/certificates/releases/download/v{version}/step-ca_linux_{version}_amd64.tar.gz
+  ca_sha256: 228541a964f8122d3c90d225f1e443fee29bc674d80d1e3a7642e3844e9512d2
+expect:
+  changed: false
+  reason: step and step-ca are already 0.28.2
+expect_no_commands: true

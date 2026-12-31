@@ -1,0 +1,8 @@
+facts:
+  wireguard.WireguardServiceState interface=wg0:
+    active: true
+    enabled: false
+    enablement: enabled-runtime
+commands:
+- systemctl enable wg-quick@wg0.service
+reason: wg0 already active; wg0 boot state differs, will enable

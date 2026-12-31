@@ -1,0 +1,3 @@
+output: '{"BackendState": "Running"}'
+fact: []
+command: tailscale status --json

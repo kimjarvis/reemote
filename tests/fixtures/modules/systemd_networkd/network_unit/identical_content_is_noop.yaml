@@ -1,0 +1,25 @@
+kwargs:
+  filename: 20-eth0.network
+  content: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes
+
+    '
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/20-eth0.network: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes
+
+    '
+commands: []
+reason: networkd unit already up to date (/etc/systemd/network/20-eth0.network)

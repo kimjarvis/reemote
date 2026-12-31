@@ -1,0 +1,8 @@
+kwargs:
+  present: false
+  restarted: false
+facts:
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote.conf: ''
+commands:
+- rm -f /etc/systemd/journald.conf.d/99-reemote.conf
+reason: /etc/systemd/journald.conf.d/99-reemote.conf present, will remove

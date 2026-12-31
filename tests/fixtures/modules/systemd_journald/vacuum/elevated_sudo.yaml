@@ -1,0 +1,9 @@
+elevated: true
+kwargs:
+  size: 500M
+  _sudo: true
+facts:
+  systemd_journald.JournaldDiskUsage: null
+commands:
+- sudo journalctl --vacuum-size=500M
+reason: journal disk usage unavailable, will run requested vacuum

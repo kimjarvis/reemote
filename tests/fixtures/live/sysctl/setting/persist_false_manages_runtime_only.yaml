@@ -1,0 +1,37 @@
+description: persist=False applies only the runtime value and leaves the file absent.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/persist_false_manages_runtime_only.yaml
+setup:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640
+  sudo: true
+  check: false
+kwargs:
+  key: vm.swappiness
+  value: 10
+  persist: false
+expect:
+  changed: true
+  reason: vm.swappiness not set to 10 at runtime, will apply; persistence skipped (persist=False)
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+    equals:
+      vm.swappiness: 10
+  shell:
+  - cmd: test ! -e /etc/sysctl.conf

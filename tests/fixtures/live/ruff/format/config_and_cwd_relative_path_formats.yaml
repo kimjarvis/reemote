@@ -1,0 +1,36 @@
+description: ruff.format honors an explicit single-quote config and a relative path resolved through cwd.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/format/diff_formats_with_config_cwd_paths.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-format-config-and-cwd-relative-path-formats && printf 'x = "a"\n' > /tmp/reemote-ruff-live/ruff-format-config-and-cwd-relative-path-formats/mod.py
+    && printf '[format]\nquote-style = "single"\n' > /tmp/reemote-ruff-live/ruff-format-config-and-cwd-relative-path-formats/format.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-format-config-and-cwd-relative-path-formats
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - mod.py
+  config: /tmp/reemote-ruff-live/ruff-format-config-and-cwd-relative-path-formats/format.toml
+  cwd: /tmp/reemote-ruff-live/ruff-format-config-and-cwd-relative-path-formats
+expect:
+  changed: true
+  reason: ruff formatting differs, will format the selected paths
+  shell:
+  - cmd: grep -qF "x = 'a'" /tmp/reemote-ruff-live/ruff-format-config-and-cwd-relative-path-formats/mod.py

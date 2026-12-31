@@ -1,0 +1,21 @@
+description: QuadletUnits ignores files without a quadlet suffix.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/mixed'
+- shell: 'sh -c ''for f in web.container notes.txt nginx.conf; do : > ${RUN_DIR}/mixed/$f && touch -d @1700000100 ${RUN_DIR}/mixed/$f;
+    done'''
+arg:
+- ${RUN_DIR}/mixed
+expect:
+  fact:
+    web.container:
+      type: container
+      mtime: 1700000100.0
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/mixed'
+  check: false

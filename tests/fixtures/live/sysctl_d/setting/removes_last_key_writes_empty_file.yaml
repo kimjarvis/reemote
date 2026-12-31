@@ -1,0 +1,30 @@
+description: Removing the last assignment leaves the drop-in present but empty.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/setting/remove_last_assignment_writes_empty_file.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-empty && mkdir -p -- /tmp/reemote-sysctl-d-iso/setting-empty
+    && printf %s dm0uc3dhcHBpbmVzcyA9IDEwCg== | base64 -d > /tmp/reemote-sysctl-d-iso/setting-empty/99-test.conf
+  check: true
+kwargs:
+  file: /tmp/reemote-sysctl-d-iso/setting-empty/99-test.conf
+  key: vm.swappiness
+  present: false
+  apply: false
+expect:
+  changed: true
+  reason: vm.swappiness present in /tmp/reemote-sysctl-d-iso/setting-empty/99-test.conf, will remove
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /tmp/reemote-sysctl-d-iso/setting-empty/99-test.conf
+    equals: {}
+  shell:
+  - cmd: test -e /tmp/reemote-sysctl-d-iso/setting-empty/99-test.conf && test ! -s /tmp/reemote-sysctl-d-iso/setting-empty/99-test.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-empty
+  check: false

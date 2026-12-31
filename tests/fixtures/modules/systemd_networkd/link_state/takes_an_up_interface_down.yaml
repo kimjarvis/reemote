@@ -1,0 +1,10 @@
+kwargs:
+  interface: br0
+  up: false
+facts:
+  systemd_networkd.NetworkdLinks:
+    br0:
+      up: true
+commands:
+- networkctl down br0
+reason: link br0 is up, will bring down

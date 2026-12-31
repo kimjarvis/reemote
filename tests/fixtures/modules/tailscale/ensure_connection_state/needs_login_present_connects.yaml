@@ -1,0 +1,12 @@
+kwargs:
+  present: true
+facts:
+  tailscale.TailscaleStatus doas=False, su=False, sudo=False:
+    backend_state: NeedsLogin
+    self_dns_name: ''
+    tailscale_ips: []
+    current_tailnet: ''
+    online: false
+commands:
+- tailscale up
+reason: Tailscale is NeedsLogin, will up

@@ -1,0 +1,23 @@
+# Live rustup scenario: rustup.toolchains (install_beta_minimal_scoped_home)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: toolchains installs beta with --profile minimal into a scoped RUSTUP_HOME and converges on pass 2.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/toolchains/rustup_home_scopes_fact_and_commands.yaml
+requires_egress: true
+timeout: 300
+kwargs:
+  toolchains:
+  - beta
+  profile: minimal
+  rustup_home: ${RUN_DIR}/rt-install/rustup
+expect:
+  changed: true
+  reason: toolchain beta not installed, will install
+  shell:
+  - cmd: RUSTUP_HOME='${RUN_DIR}/rt-install/rustup' rustup toolchain list
+    stdout_contains: beta-x86_64
+  - cmd: RUSTUP_HOME='${RUN_DIR}/rt-install/rustup' rustup +beta component list --installed | grep -q '^rust-docs'
+    exit_status: 1
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-install'
+  timeout: 60

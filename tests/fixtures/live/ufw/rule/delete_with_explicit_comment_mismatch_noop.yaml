@@ -1,0 +1,52 @@
+description: ufw.rule delete with explicit comment mismatch noop
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/ufw/rule
+kwargs:
+  port: 38994
+  protocol: tcp
+  comment: rmt-other
+  present: false
+expect:
+  changed: false
+  reason: ufw rule does not exist
+expect_no_commands: true
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no; mkdir -p /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no;
+    cp /etc/default/ufw /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no/user.rules;
+    cp /etc/ufw/user6.rules /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no/ufw.conf'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  sudo: true
+- shell: ufw default deny incoming
+  check: true
+  sudo: true
+- shell: ufw default allow outgoing
+  check: true
+  sudo: true
+- shell: ufw default deny routed
+  check: true
+  sudo: true
+- shell: ufw allow in proto tcp from any to any port 38994 comment 'rmt-exact'
+  check: true
+  sudo: true
+teardown:
+- shell: ufw disable
+  check: false
+  sudo: true
+- shell: sh -c 'cp /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-delete-with-explicit-comment-mismatch-no; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  sudo: true
+timeout: 300

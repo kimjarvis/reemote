@@ -1,0 +1,8 @@
+command: systemctl is-active wg-quick@wg0.service 2>/dev/null || true; systemctl is-enabled wg-quick@wg0.service 2>/dev/null || true
+output: |
+  active
+  enabled-runtime
+fact:
+  active: true
+  enabled: false
+  enablement: enabled-runtime

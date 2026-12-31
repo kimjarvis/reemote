@@ -1,0 +1,5 @@
+command: sysctl -a 2>/dev/null || true
+output:
+- kernel.core_pattern = |/usr/sbin/coredump %p
+fact:
+  kernel.core_pattern: '|/usr/sbin/coredump %p'

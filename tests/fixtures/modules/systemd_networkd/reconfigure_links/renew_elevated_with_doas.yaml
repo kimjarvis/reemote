@@ -1,0 +1,9 @@
+kwargs:
+  interfaces:
+  - eth0
+  renew: true
+  _doas: true
+elevated: true
+commands:
+- doas -n networkctl renew eth0
+reason: networkctl renew eth0 will run

@@ -1,0 +1,43 @@
+description: service user_mode starts a rootless volume quadlet via the per-user systemd manager.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /home/supervisor/.config/containers/systemd
+- shell: sh -c 'printf %s W1ZvbHVtZV0K | base64 -d > /home/supervisor/.config/containers/systemd/rmtq-live-user.volume'
+- shell: systemctl --user daemon-reload
+kwargs:
+  unit: rmtq-live-user.volume
+  state: started
+  user_mode: true
+expect:
+  changed: true
+  reason: rmtq-live-user-volume.service not running (inactive), will start
+  facts:
+  - fact: quadlet.QuadletGeneratedUnits
+    arg:
+    - - rmtq-live-user-volume.service
+    - true
+    contains:
+      rmtq-live-user-volume.service:
+        load: loaded
+        active: active
+  shell:
+  - cmd: systemctl --user is-active rmtq-live-user-volume.service
+    stdout_contains: active
+  - cmd: podman volume exists systemd-rmtq-live-user
+    exit_status: 0
+teardown:
+- shell: systemctl --user stop rmtq-live-user-volume.service
+  check: false
+- shell: rm -f -- /home/supervisor/.config/containers/systemd/rmtq-live-user.volume
+  check: false
+- shell: systemctl --user daemon-reload
+  check: false
+- shell: podman volume rm -f systemd-rmtq-live-user
+  check: false
+- shell: rmdir -- /home/supervisor/.config/containers/systemd 2>/dev/null || true
+  check: false

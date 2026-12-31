@@ -1,0 +1,36 @@
+description: StepCaConfig re-reads a root-only 0640 configuration file after an unprivileged denial.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+sudo: true
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/protected-config'
+  check: true
+- shell: printf %s eyJhdXRob3JpdHkiOiB7InByb3Zpc2lvbmVycyI6IFt7Im5hbWUiOiAiYWRtaW4iLCAidHlwZSI6ICJKV0sifV19fQo= | base64 -d
+    > '${RUN_DIR}/protected-config/ca.json'
+  check: true
+- shell: chown root:root '${RUN_DIR}/protected-config/ca.json'
+  check: true
+  sudo: true
+- shell: chmod 0640 '${RUN_DIR}/protected-config/ca.json'
+  check: true
+  sudo: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/protected-config'
+  check: false
+  sudo: true
+seeded_from: tests/fixtures/modules/step_ca/StepCaConfig/denied_retries_elevated.yaml
+arg:
+- ${RUN_DIR}/protected-config/ca.json
+expect:
+  fact:
+    authority:
+      provisioners:
+      - name: admin
+        type: JWK
+  shell:
+  - cmd: stat -c '%U %G %a' '${RUN_DIR}/protected-config/ca.json'
+    stdout_contains: root root 640

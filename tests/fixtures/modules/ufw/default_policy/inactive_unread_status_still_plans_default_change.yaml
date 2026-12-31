@@ -1,0 +1,10 @@
+facts:
+  ufw.UfwStatus:
+    active: false
+    logging: ''
+    default_incoming: ''
+    default_outgoing: ''
+    default_routed: ''
+commands:
+- ufw default deny incoming
+reason: ufw default incoming policy will be set to deny

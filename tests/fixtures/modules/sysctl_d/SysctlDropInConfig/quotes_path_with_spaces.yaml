@@ -1,0 +1,6 @@
+arg:
+  file_path: /etc/sysctl.d/my dir.conf
+command: sh -c 'test -f '"'"'/etc/sysctl.d/my dir.conf'"'"' && { printf "#reemote-sysctl-d-content\n"; cat -- '"'"'/etc/sysctl.d/my dir.conf'"'"' || printf "#reemote-sysctl-d-unreadable\n"; } || true'
+output: "#reemote-sysctl-d-content\nvm.swappiness = 5\n"
+fact:
+  vm.swappiness: '5'

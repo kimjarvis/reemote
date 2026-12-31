@@ -1,0 +1,6 @@
+arg:
+  interface: wg1
+command: sh -c 'if [ -r /etc/wireguard/wg1.key ]; then wg pubkey < /etc/wireguard/wg1.key; else wg show wg1 public-key 2>/dev/null || true; fi'
+output: |
+  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+fact: BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=

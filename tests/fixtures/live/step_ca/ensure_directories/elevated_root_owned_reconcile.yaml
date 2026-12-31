@@ -1,0 +1,46 @@
+description: ensure_directories reconciles directories and password permissions under a root-only parent when elevated.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 90
+sudo: true
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/dirs-root/secrets'
+  check: true
+- shell: printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > '${RUN_DIR}/dirs-root/secrets/password.txt'
+  check: true
+- shell: chown -R root:root '${RUN_DIR}/dirs-root'
+  check: true
+  sudo: true
+- shell: chmod 0700 '${RUN_DIR}/dirs-root'
+  check: true
+  sudo: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/dirs-root'
+  check: false
+  sudo: true
+seeded_from: tests/fixtures/modules/step_ca/ensure_directories/elevated_sudo_reconciles.yaml
+kwargs:
+  user: supervisor
+  group: supervisor
+  config_dir: ${RUN_DIR}/dirs-root/config
+  secrets_dir: ${RUN_DIR}/dirs-root/secrets
+  data_dir: ${RUN_DIR}/dirs-root/db
+  password_file: ${RUN_DIR}/dirs-root/secrets/password.txt
+expect:
+  changed: true
+  shell:
+  - cmd: stat -c '%U %G %a' '${RUN_DIR}/dirs-root/config'
+    sudo: true
+    stdout_contains: supervisor supervisor 750
+  - cmd: stat -c '%U %G %a' '${RUN_DIR}/dirs-root/secrets'
+    sudo: true
+    stdout_contains: supervisor supervisor 750
+  - cmd: stat -c '%U %G %a' '${RUN_DIR}/dirs-root/db'
+    sudo: true
+    stdout_contains: supervisor supervisor 700
+  - cmd: stat -c '%U %G %a' '${RUN_DIR}/dirs-root/secrets/password.txt'
+    sudo: true
+    stdout_contains: supervisor supervisor 400

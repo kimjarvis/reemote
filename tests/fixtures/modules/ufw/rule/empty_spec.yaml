@@ -1,0 +1,6 @@
+facts:
+  ufw.UfwRules: []
+kwargs: {}
+exception:
+  name: ValueError
+  message: ufw rule needs at least one of port, from_port, protocol, app, from_ip, to_ip, interface, interface_in or interface_out

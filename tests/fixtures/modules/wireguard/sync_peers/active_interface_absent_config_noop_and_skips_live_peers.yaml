@@ -1,0 +1,6 @@
+facts:
+  wireguard.WireguardInterfaces doas=False, su=False, sudo=False:
+  - wg0
+  wireguard.WireguardConfig doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: null
+commands: []
+reason: wg0 configuration absent, no peers to sync

@@ -1,0 +1,6 @@
+command: sysctl -a 2>/dev/null || true
+output: "vm.swappiness = 10\nkernel.pid_max = 4194304\nbad row\nx = \n"
+fact:
+  kernel.pid_max: '4194304'
+  vm.swappiness: '10'
+  x: ''

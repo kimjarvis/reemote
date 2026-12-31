@@ -1,0 +1,26 @@
+description: present=False against a missing file is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/conf/present_false_missing_file_is_noop.yaml
+setup:
+- shell: rm -f /etc/sysctl.d/99-reemote.conf
+  sudo: true
+  check: true
+teardown:
+- shell: rm -f /etc/sysctl.d/99-reemote.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-5695ce26790159dc
+  sudo: true
+  check: false
+kwargs:
+  settings: []
+  present: false
+expect:
+  changed: false
+  reason: sysctl config already absent (/etc/sysctl.d/99-reemote.conf)
+  shell:
+  - cmd: test ! -e /etc/sysctl.d/99-reemote.conf
+expect_no_commands: true

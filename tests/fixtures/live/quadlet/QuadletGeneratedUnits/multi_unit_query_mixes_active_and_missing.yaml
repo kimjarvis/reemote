@@ -1,0 +1,21 @@
+description: QuadletGeneratedUnits queries several unit names at once and reports loaded active units alongside not-found
+  ones.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+arg:
+- - systemd-journald.service
+  - rmtq-no-such.service
+expect:
+  fact:
+    systemd-journald.service:
+      load: loaded
+      active: active
+      enabled: static
+    rmtq-no-such.service:
+      load: not-found
+      active: inactive
+      enabled: ''

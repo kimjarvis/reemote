@@ -1,0 +1,7 @@
+kwargs:
+  ca_name: CA
+  provisioner_name: ' '
+facts: {}
+exception:
+  name: ValueError
+  message: provisioner_name and password_file must not be empty

@@ -1,0 +1,10 @@
+kwargs:
+  peers:
+  - public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    endpoint: "host:1\rfoo"
+facts:
+  wireguard._WireguardConfigTemplate doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: null
+commands: []
+exception:
+  name: ValueError
+  message: WireGuard configuration values must be single-line

@@ -1,0 +1,7 @@
+kwargs: {}
+facts:
+  step_ca._StepGroup group=step: false
+  step_ca._StepUser user=step: /usr/sbin/nologin
+commands:
+- groupadd --system step
+reason: group will be created

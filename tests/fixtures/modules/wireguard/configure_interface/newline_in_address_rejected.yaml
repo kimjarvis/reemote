@@ -1,0 +1,10 @@
+kwargs:
+  address: |-
+    10.0.0.1/24
+    PostUp = evil
+facts:
+  wireguard._WireguardConfigTemplate doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: null
+commands: []
+exception:
+  name: ValueError
+  message: WireGuard configuration values must be single-line

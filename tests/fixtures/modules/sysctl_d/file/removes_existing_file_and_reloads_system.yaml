@@ -1,0 +1,12 @@
+kwargs:
+  path: /etc/sysctl.d/50-network.conf
+  present: false
+facts:
+  sysctl_d.SysctlDropInConfig file_path=/etc/sysctl.d/50-network.conf: {}
+  sysctl_d.SysctlDropInFiles path=/etc/sysctl.d:
+  - /etc/sysctl.d/50-network.conf
+  sysctl_d._BusyboxSysctl: false
+commands:
+- rm -f /etc/sysctl.d/50-network.conf
+- sysctl --system
+reason: sysctl.d file /etc/sysctl.d/50-network.conf present, will remove

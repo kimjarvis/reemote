@@ -1,0 +1,11 @@
+arg:
+  path: /etc/sysctl.conf
+command: test -e /etc/sysctl.conf && { printf '#reemote-sysctl-file\n'; cat -- /etc/sysctl.conf; }
+output: '#reemote-sysctl-file
+
+  vm.swappiness = 10
+
+  '
+fact: 'vm.swappiness = 10
+
+  '

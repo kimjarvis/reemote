@@ -1,0 +1,34 @@
+description: Writes a new drop-in with explicit mode 0600 and a custom drop-in directory.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/file/writes_with_custom_dir_path.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-mode
+  check: true
+kwargs:
+  path: /tmp/reemote-sysctl-d-iso/file-mode/50-net.conf
+  settings:
+  - - vm.swappiness
+    - '10'
+  apply: false
+  mode: '0600'
+  dir_path: /tmp/reemote-sysctl-d-iso/file-mode
+expect:
+  changed: true
+  reason: sysctl.d file /tmp/reemote-sysctl-d-iso/file-mode/50-net.conf missing or differs from the settings
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /tmp/reemote-sysctl-d-iso/file-mode/50-net.conf
+    equals:
+      vm.swappiness: '10'
+  shell:
+  - cmd: stat -c %a /tmp/reemote-sysctl-d-iso/file-mode/50-net.conf
+    stdout_contains: '600'
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-mode
+  check: false

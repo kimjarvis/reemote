@@ -1,0 +1,12 @@
+description: vacuum skips when current disk usage is within the requested size threshold.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+kwargs:
+  size: 100G
+expect:
+  changed: false
+expect_no_commands: true

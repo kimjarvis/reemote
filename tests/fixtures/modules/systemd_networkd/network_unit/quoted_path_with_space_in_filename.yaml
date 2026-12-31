@@ -1,0 +1,30 @@
+kwargs:
+  filename: 30 legacy.network
+  content: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes
+
+    '
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/30 legacy.network: null
+commands:
+- command_type: NetworkdFileUploadCommand
+  content: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes
+
+    '
+  dest: /tmp/reemote-systemd-networkd-3e68c447ec02e113/30 legacy.network
+- sh -c 'mkdir -p /etc/systemd/network && cp '"'"'/tmp/reemote-systemd-networkd-3e68c447ec02e113/30 legacy.network'"'"' '"'"'/etc/systemd/network/30 legacy.network'"'"' && chmod 0644 '"'"'/etc/systemd/network/30 legacy.network'"'"' && rm -rf /tmp/reemote-systemd-networkd-3e68c447ec02e113'
+- networkctl reload
+reason: networkd unit /etc/systemd/network/30 legacy.network missing or differs from the content

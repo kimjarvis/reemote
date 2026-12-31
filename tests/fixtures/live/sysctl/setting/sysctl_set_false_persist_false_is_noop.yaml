@@ -1,0 +1,15 @@
+description: sysctl_set=False and persist=False is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/sysctl_set_false_persist_false_is_noop.yaml
+kwargs:
+  key: vm.swappiness
+  value: 10
+  sysctl_set: false
+  persist: false
+expect:
+  changed: false
+  reason: runtime apply skipped (sysctl_set=False); persistence skipped (persist=False)
+expect_no_commands: true

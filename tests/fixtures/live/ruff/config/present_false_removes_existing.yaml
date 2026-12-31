@@ -1,0 +1,24 @@
+description: ruff.config(present=False) removes an existing configuration and converges.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/config/present_false_removes_existing.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-config-present-false-removes-existing && printf 'line-length = 88\n' > /tmp/reemote-ruff-live/ruff-config-present-false-removes-existing/ruff.toml
+    && chmod 0644 /tmp/reemote-ruff-live/ruff-config-present-false-removes-existing/ruff.toml
+teardown:
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-config-present-false-removes-existing
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  path: /tmp/reemote-ruff-live/ruff-config-present-false-removes-existing/ruff.toml
+  present: false
+expect:
+  changed: true
+  reason: /tmp/reemote-ruff-live/ruff-config-present-false-removes-existing/ruff.toml present, will remove
+  shell:
+  - cmd: test ! -e /tmp/reemote-ruff-live/ruff-config-present-false-removes-existing/ruff.toml

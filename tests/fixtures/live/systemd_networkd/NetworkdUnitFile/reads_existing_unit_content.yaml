@@ -1,0 +1,30 @@
+description: Reads the raw text of an existing unit file under a temporary directory.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/systemd_networkd/NetworkdUnitFile/reads_unit_content_after_marker.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p '${RUN_DIR}/unitfile-live'
+  check: true
+- shell: printf %s W01hdGNoXQpOYW1lPXJtdHVuaXQwCgpbTmV0d29ya10KREhDUD1ubwo= | base64 -d > '${RUN_DIR}/unitfile-live/20-eth0.network'
+  check: true
+arg:
+- ${RUN_DIR}/unitfile-live/20-eth0.network
+expect:
+  fact: '[Match]
+
+    Name=rmtunit0
+
+
+    [Network]
+
+    DHCP=no
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/unitfile-live'
+  check: false

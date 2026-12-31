@@ -1,0 +1,33 @@
+description: install_binaries downloads and installs the pinned 0.28.0 release into a private bin directory.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 180
+idempotence: false
+notes: The operation reads versions from PATH; installing 0.28.0 into a private bin_dir that is not on PATH remains a change
+  on a second pass.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/bin-0.28.0'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/bin-0.28.0'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/install_binaries/installs_when_one_version_differs.yaml
+kwargs:
+  version: 0.28.0
+  cli_source_url: https://github.com/smallstep/cli/releases/download/v{version}/step_linux_{version}_amd64.tar.gz
+  cli_sha256: fe5f648c929a0b3d9cf261e19f0886e3fb8345af26e8a94179a09db3c13e0c72
+  ca_source_url: https://github.com/smallstep/certificates/releases/download/v{version}/step-ca_linux_{version}_amd64.tar.gz
+  ca_sha256: 7a379ce869e0e3d7e4f4f20f797b8f989554cc7e3a4831526bb6be59da60fb86
+  bin_dir: ${RUN_DIR}/bin-0.28.0
+expect:
+  changed: true
+  reason: step and step-ca will be installed at 0.28.0
+  shell:
+  - cmd: '''${RUN_DIR}/bin-0.28.0/step-ca'' --version'
+    stdout_contains: 0.28.0
+  - cmd: '''${RUN_DIR}/bin-0.28.0/step'' version'
+    stdout_contains: 0.28.0

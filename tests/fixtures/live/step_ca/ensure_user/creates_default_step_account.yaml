@@ -1,0 +1,31 @@
+description: ensure_user creates the default step system group and user with a nologin shell.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: userdel step
+  check: false
+  sudo: true
+- shell: groupdel step
+  check: false
+  sudo: true
+teardown:
+- shell: userdel step
+  check: false
+  sudo: true
+- shell: groupdel step
+  check: false
+  sudo: true
+seeded_from: tests/fixtures/modules/step_ca/ensure_user/creates_group_and_user.yaml
+kwargs: {}
+expect:
+  changed: true
+  reason: group will be created; user will be created
+  shell:
+  - cmd: getent group step
+    stdout_contains: step
+  - cmd: getent passwd step
+    stdout_contains: /usr/sbin/nologin

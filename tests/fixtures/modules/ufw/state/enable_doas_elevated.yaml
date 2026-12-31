@@ -1,0 +1,13 @@
+kwargs:
+  _doas: true
+elevated: true
+facts:
+  ufw.UfwStatus:
+    active: false
+    logging: low
+    default_incoming: deny
+    default_outgoing: allow
+    default_routed: disabled
+commands:
+- doas -n ufw --force enable
+reason: ufw will be enabled

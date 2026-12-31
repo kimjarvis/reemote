@@ -1,0 +1,14 @@
+description: service maps source file bld.build to generated unit bld-build.service and no-ops on a stopped unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+kwargs:
+  unit: bld.build
+  state: stopped
+expect:
+  changed: false
+  reason: bld-build.service already stopped
+expect_no_commands: true

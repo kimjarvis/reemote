@@ -1,0 +1,67 @@
+command: ufw status numbered || sudo -n ufw status numbered
+output: |
+  Status: active
+
+       To                         Action      From
+       --                         ------      ----
+  [ 1] 22/tcp                     ALLOW IN    Anywhere                   (log-all)
+  [ 2] Anywhere/tcp               DENY IN     Anywhere
+  [ 3] 8080/tcp (v6)              ALLOW IN    Anywhere (v6) on eth0      (log)
+  [ 4] 2001:db8::/32              ALLOW IN    Anywhere                   # v6 net
+fact:
+- number: 1
+  action: ALLOW
+  direction: IN
+  log: true
+  v6: false
+  to_addr: Anywhere
+  port: '22'
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 2
+  action: DENY
+  direction: IN
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: ''
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 3
+  action: ALLOW
+  direction: IN
+  log: true
+  v6: true
+  to_addr: Anywhere
+  port: '8080'
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: eth0
+  interface_out: ''
+  comment: ''
+- number: 4
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: false
+  to_addr: 2001:db8::/32
+  port: ''
+  protocol: ''
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: v6 net

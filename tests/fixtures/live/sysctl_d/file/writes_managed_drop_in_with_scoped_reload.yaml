@@ -1,0 +1,32 @@
+description: Writes a managed drop-in to /etc/sysctl.d and applies it with a scoped sysctl -p reload.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl_d/file/write_elevated_sudo.yaml
+requires_egress: false
+sudo: true
+setup:
+- shell: rm -f -- /etc/sysctl.d/99-reemote-lv-sysctl.conf
+  sudo: true
+  check: true
+kwargs:
+  path: /etc/sysctl.d/99-reemote-lv-sysctl.conf
+  settings:
+  - - vm.swappiness
+    - '60'
+expect:
+  changed: true
+  reason: sysctl.d file /etc/sysctl.d/99-reemote-lv-sysctl.conf missing or differs from the settings
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /etc/sysctl.d/99-reemote-lv-sysctl.conf
+    equals:
+      vm.swappiness: '60'
+  shell:
+  - cmd: sysctl -n vm.swappiness
+    stdout_contains: '60'
+teardown:
+- shell: rm -f -- /etc/sysctl.d/99-reemote-lv-sysctl.conf
+  sudo: true
+  check: false

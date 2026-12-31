@@ -1,0 +1,6 @@
+kwargs:
+  files: 2
+facts: {}
+commands:
+- journalctl --vacuum-files=2
+reason: journal archive thresholds requested, will vacuum

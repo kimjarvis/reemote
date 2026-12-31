@@ -1,0 +1,21 @@
+description: Enables disabled IPv4 forwarding without reinstalling tools, then converges.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/install_wireguard/installed_tools_and_forwarding_noop_skips_both.yaml
+sudo: true
+timeout: 90
+kwargs:
+  ip_forward: true
+setup:
+- shell: sh -c 'sysctl -w net.ipv4.ip_forward=0'
+  sudo: true
+expect:
+  changed: true
+  reason: WireGuard tools already installed; IPv4 forwarding disabled, will enable
+  shell:
+  - cmd: sh -c 'test "$(sysctl -n net.ipv4.ip_forward)" = 1'
+    exit_status: 0
+teardown:
+- shell: sh -c 'sysctl -w net.ipv4.ip_forward=1'
+  sudo: true

@@ -1,0 +1,6 @@
+kwargs:
+  file: /etc/sysctl.d/50-network.conf
+facts: {}
+commands:
+- sysctl -p /etc/sysctl.d/50-network.conf
+reason: will reload /etc/sysctl.d/50-network.conf

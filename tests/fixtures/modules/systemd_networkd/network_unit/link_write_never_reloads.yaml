@@ -1,0 +1,29 @@
+kwargs:
+  filename: 90-lan.link
+  content: '[Match]
+
+    OriginalName=*
+
+
+    [Link]
+
+    MTUBytes=1400
+
+    '
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/90-lan.link: null
+commands:
+- command_type: NetworkdFileUploadCommand
+  content: '[Match]
+
+    OriginalName=*
+
+
+    [Link]
+
+    MTUBytes=1400
+
+    '
+  dest: /tmp/reemote-systemd-networkd-d8bf728b952435e9/90-lan.link
+- sh -c 'mkdir -p /etc/systemd/network && cp /tmp/reemote-systemd-networkd-d8bf728b952435e9/90-lan.link /etc/systemd/network/90-lan.link && chmod 0644 /etc/systemd/network/90-lan.link && rm -rf /tmp/reemote-systemd-networkd-d8bf728b952435e9'
+reason: networkd unit /etc/systemd/network/90-lan.link missing or differs from the content

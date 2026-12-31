@@ -1,0 +1,14 @@
+description: QuadletUnits on a missing source directory returns an empty dict.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+arg:
+- ${RUN_DIR}/absent
+expect:
+  fact: {}
+  shell:
+  - cmd: test ! -d '${RUN_DIR}/absent'
+    exit_status: 0

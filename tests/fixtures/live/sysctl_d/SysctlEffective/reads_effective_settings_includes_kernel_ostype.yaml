@@ -1,0 +1,11 @@
+description: Reads kernel settings as strings and includes kernel.ostype Linux.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/SysctlEffective/parses_rows_into_strings.yaml
+requires_egress: false
+expect:
+  contains:
+    kernel.ostype: Linux

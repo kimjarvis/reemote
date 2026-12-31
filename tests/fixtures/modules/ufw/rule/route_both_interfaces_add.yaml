@@ -1,0 +1,12 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 80
+  protocol: tcp
+  route: true
+  interface_in: eth0
+  interface_out: eth1
+  from_ip: 192.168.1.0/24
+commands:
+- ufw route allow in on eth0 out on eth1 proto tcp from 192.168.1.0/24 to any port 80
+reason: ufw rule will be added

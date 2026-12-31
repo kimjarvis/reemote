@@ -1,0 +1,17 @@
+command: systemd-analyze cat-config systemd/journald.conf 2>/dev/null || cat /etc/systemd/journald.conf /etc/systemd/journald.conf.d/*.conf 2>/dev/null || true
+output:
+- '# /etc/systemd/journald.conf'
+- '[Journal]'
+- Storage=persistent
+- SystemMaxUse=100M
+- ; comment
+- '[Other]'
+- Ignored=yes
+- '[Journal]'
+- SystemMaxUse = 500M
+- ForwardToSyslog=no
+- malformed
+fact:
+  Storage: persistent
+  SystemMaxUse: 500M
+  ForwardToSyslog: 'no'

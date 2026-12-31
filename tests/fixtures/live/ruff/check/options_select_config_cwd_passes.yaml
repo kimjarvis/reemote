@@ -1,0 +1,39 @@
+description: ruff.check forwards select, ignore, config and cwd to a clean relative-path gate.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/check/all_options_forward_exact_fact_args.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-op-options-select-config-cwd-passes && printf 'x = 1\n' > /tmp/reemote-ruff-live/ruff-check-op-options-select-config-cwd-passes/mod.py
+    && printf 'line-length = 100\n' > /tmp/reemote-ruff-live/ruff-check-op-options-select-config-cwd-passes/issues.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-op-options-select-config-cwd-passes
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - mod.py
+  select:
+  - F401
+  ignore:
+  - E501
+  config: /tmp/reemote-ruff-live/ruff-check-op-options-select-config-cwd-passes/issues.toml
+  cwd: /tmp/reemote-ruff-live/ruff-check-op-options-select-config-cwd-passes
+expect:
+  changed: false
+  reason: ruff check passed
+expect_no_commands: true

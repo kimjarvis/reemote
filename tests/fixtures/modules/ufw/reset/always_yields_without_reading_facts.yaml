@@ -1,0 +1,4 @@
+facts: {}
+commands:
+- ufw --force reset
+reason: ufw will be reset to installation defaults (all rules deleted)

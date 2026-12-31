@@ -1,0 +1,3 @@
+command: sh -c 'wg show wg0 dump 2>/dev/null || true'
+output: "ifacepriv\t51820\toff\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\t(none)\t(none)\t\tNaN\t1\t2\t3\n"
+fact: {}

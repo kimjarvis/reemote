@@ -1,0 +1,31 @@
+description: config with restarted=False writes the drop-in without restarting journald.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl reset-failed systemd-journald.service
+  sudo: true
+  check: false
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-live-norestart.conf'
+  sudo: true
+  check: false
+kwargs:
+  settings:
+  - - SystemMaxFiles
+    - 50
+  dropin_name: 99-reemote-live-norestart.conf
+  restarted: false
+expect:
+  changed: true
+  reason: /etc/systemd/journald.conf.d/99-reemote-live-norestart.conf missing or differs, will write
+  shell:
+  - cmd: grep -Fx 'SystemMaxFiles=50' /etc/systemd/journald.conf.d/99-reemote-live-norestart.conf
+teardown:
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-live-norestart.conf'
+  sudo: true
+  check: false
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

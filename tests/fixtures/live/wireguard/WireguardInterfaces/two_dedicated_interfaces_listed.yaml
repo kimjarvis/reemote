@@ -1,0 +1,28 @@
+description: two dedicated interfaces listed
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardInterfaces/combined_sudo_and_doas_flags_run_privileged.yaml
+arg: []
+setup:
+- shell: sh -c 'ip link del rwgi02'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link del rwgi03'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgi02 type wireguard'
+  sudo: true
+- shell: sh -c 'ip link add rwgi03 type wireguard'
+  sudo: true
+expect:
+  contains:
+  - rwgi02
+  - rwgi03
+teardown:
+- shell: sh -c 'ip link del rwgi02'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link del rwgi03'
+  sudo: true
+  check: false

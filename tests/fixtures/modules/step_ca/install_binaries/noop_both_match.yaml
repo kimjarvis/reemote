@@ -1,0 +1,11 @@
+kwargs:
+  version: 0.28.2
+  cli_source_url: https://example.test/step_{version}.tar.gz
+  cli_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  ca_source_url: https://example.test/ca_{version}.tar.gz
+  ca_sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+facts:
+  step_ca.StepCaVersion: 0.28.2
+  step_ca.StepCliVersion: 0.28.2
+commands: []
+reason: step and step-ca are already 0.28.2

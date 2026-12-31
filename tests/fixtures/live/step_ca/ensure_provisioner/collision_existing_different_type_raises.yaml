@@ -1,0 +1,27 @@
+description: ensure_provisioner raises OperationError when the name exists under a different provisioner type.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 45
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/prov-collision/config'
+  check: true
+- shell: printf %s eyJhdXRob3JpdHkiOiB7InByb3Zpc2lvbmVycyI6IFt7Im5hbWUiOiAiYWRtaW4iLCAidHlwZSI6ICJKV0siLCAia2V5IjogeyJrdHkiOiAiRUMiLCAiY3J2IjogIlAtMjU2In19XX19Cg==
+    | base64 -d > "${RUN_DIR}/prov-collision/config/ca.json"
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/prov-collision'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/ensure_provisioner/rejects_existing_name_different_type.yaml
+kwargs:
+  provisioner_name: admin
+  provisioner_type: ACME
+  ca_config: ${RUN_DIR}/prov-collision/config/ca.json
+  ca_url: https://localhost:18443
+expect_exception:
+  name: OperationError
+  phase: collect
+  message_contains: already exists with a different type

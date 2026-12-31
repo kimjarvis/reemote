@@ -1,0 +1,27 @@
+description: single peer endpoint and keepalive fields
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardPeers/full_dump_parses_peers_and_ignores_interface_and_short_rows.yaml
+arg:
+- rwgpr2
+- true
+setup:
+- shell: sh -c 'ip link del rwgpr2'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgpr2 type wireguard'
+  sudo: true
+- shell: sh -c 'wg set rwgpr2 peer lFkZspemw94sws23JNYCCnubpO9STSk1bwX7sc0Xaig= allowed-ips 10.253.1.0/24 endpoint 127.0.0.1:53101 persistent-keepalive 15'
+  sudo: true
+expect:
+  contains:
+    lFkZspemw94sws23JNYCCnubpO9STSk1bwX7sc0Xaig=:
+      allowed_ips:
+      - 10.253.1.0/24
+      endpoint: 127.0.0.1:53101
+      persistent_keepalive: 15
+teardown:
+- shell: sh -c 'ip link del rwgpr2'
+  sudo: true
+  check: false

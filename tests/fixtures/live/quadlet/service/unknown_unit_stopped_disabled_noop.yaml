@@ -1,0 +1,16 @@
+description: service reports already stopped and disabled for an unknown unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  unit: rmtq-no-such.service
+  state: stopped
+  enabled: false
+expect:
+  changed: false
+  reason: rmtq-no-such.service already stopped; rmtq-no-such.service already disabled
+expect_no_commands: true

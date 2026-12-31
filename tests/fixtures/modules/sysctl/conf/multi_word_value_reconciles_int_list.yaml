@@ -1,0 +1,15 @@
+kwargs:
+  settings:
+  - - net.ipv4.ip_local_port_range
+    - 1024 65535
+  sysctl_file: /etc/sysctl.d/90-network.conf
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.d/90-network.conf: 'net.ipv4.ip_local_port_range = 1024 65535
+
+    '
+  sysctl.Sysctl:
+    net.ipv4.ip_local_port_range:
+    - 1024
+    - 65535
+commands: []
+reason: sysctl config already up to date (/etc/sysctl.d/90-network.conf)

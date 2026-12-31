@@ -1,0 +1,11 @@
+kwargs:
+  interface: wg-1
+  key_dir: /etc/wg/
+facts:
+  wireguard._WireguardKeyFile doas=False, interface=wg-1, key_dir=/etc/wg/, su=False, sudo=False:
+    exists: false
+    valid: false
+  wireguard.WireguardPublicKey doas=False, interface=wg-1, key_dir=/etc/wg/, su=False, sudo=False: null
+commands:
+- sh -c 'mkdir -p /etc/wg && umask 077 && tmp=$(mktemp /etc/wg/.wg-1.key.XXXXXX) || exit 1; trap '"'"'rm -f -- "$tmp"'"'"' EXIT HUP INT TERM; wg genkey > "$tmp" && chown 0:0 "$tmp" && chmod 0600 "$tmp" || exit 1; if ln -- "$tmp" /etc/wg/wg-1.key; then :; elif [ -e /etc/wg/wg-1.key ] || [ -L /etc/wg/wg-1.key ]; then :; else exit 1; fi'
+reason: /etc/wg/wg-1.key absent, will generate

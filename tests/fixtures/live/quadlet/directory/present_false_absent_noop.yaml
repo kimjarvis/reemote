@@ -1,0 +1,15 @@
+description: directory present=False is a no-op when the directory is absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  path: /etc/containers/systemd/rmtq-live-dir-absent
+  present: false
+expect:
+  changed: false
+  reason: quadlet directory already absent (/etc/containers/systemd/rmtq-live-dir-absent)
+expect_no_commands: true

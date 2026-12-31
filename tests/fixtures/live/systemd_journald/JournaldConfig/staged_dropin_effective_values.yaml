@@ -1,0 +1,24 @@
+description: JournaldConfig reports active assignments from a staged admin drop-in.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 30
+setup:
+- shell: printf '%s\n' '[Journal]' 'Compress=no' 'SystemMaxFiles=77' > "${RUN_DIR}/97-reemote-live-config.conf"
+- shell: install -D -m 0644 "${RUN_DIR}/97-reemote-live-config.conf" '/etc/systemd/journald.conf.d/97-reemote-live-config.conf'
+  sudo: true
+expect:
+  contains:
+    Compress: 'no'
+    SystemMaxFiles: '77'
+  shell:
+  - cmd: grep -Fx 'SystemMaxFiles=77' /etc/systemd/journald.conf.d/97-reemote-live-config.conf
+teardown:
+- shell: rm -f -- '/etc/systemd/journald.conf.d/97-reemote-live-config.conf'
+  sudo: true
+  check: false
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

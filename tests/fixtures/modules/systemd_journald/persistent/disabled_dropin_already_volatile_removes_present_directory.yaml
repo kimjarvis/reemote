@@ -1,0 +1,15 @@
+kwargs:
+  enabled: false
+facts:
+  systemd_journald.JournaldConfig:
+    Storage: volatile
+  systemd_journald._JournaldPersistentDirectory:
+  - '2755'
+  - root
+  - systemd-journal
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote-persistent.conf: |
+    [Journal]
+    Storage=volatile
+commands:
+- rm -rf -- /var/log/journal
+reason: Storage=volatile drop-in already correct; persistent journal directory present, will remove

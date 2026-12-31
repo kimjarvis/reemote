@@ -1,0 +1,17 @@
+kwargs:
+  interface: wg1
+  key_dir: /etc/wg/
+facts:
+  wireguard.WireguardInterfaces doas=False, su=False, sudo=False:
+  - wg1
+  wireguard.WireguardConfig doas=False, interface=wg1, key_dir=/etc/wg/, su=False, sudo=False: |
+    [Interface]
+    PrivateKey = @REEMOTE_PRIVATE_KEY@
+
+    [Peer]
+    PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    AllowedIPs = 10.0.0.2/32
+  wireguard.WireguardPeers doas=False, interface=wg1, su=False, sudo=False: {}
+commands:
+- sh -c 'tmp=$(mktemp /etc/wg/.wg1.sync.XXXXXX) && { wg-quick strip /etc/wg/wg1.conf > "$tmp" && wg syncconf wg1 "$tmp" && mkdir -p /var/lib/reemote/wireguard && sha256sum /etc/wg/wg1.conf | cut -d '"'"' '"'"' -f 1 > /var/lib/reemote/wireguard/wg1.peer-sha256.tmp && chown 0:0 /var/lib/reemote/wireguard/wg1.peer-sha256.tmp && chmod 0600 /var/lib/reemote/wireguard/wg1.peer-sha256.tmp && mv -- /var/lib/reemote/wireguard/wg1.peer-sha256.tmp /var/lib/reemote/wireguard/wg1.peer-sha256; }; status=$?; rm -f "$tmp"; exit $status'
+reason: wg1 peers differ, will sync without restarting

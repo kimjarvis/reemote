@@ -1,0 +1,17 @@
+description: validate dry-runs the generator against the default path, elevated so the root-only runtime root is readable.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  path: /etc/containers/systemd
+  strict: true
+expect:
+  changed: false
+  reason: dry-run the Quadlet generator (/usr/lib/systemd/system-generators/podman-system-generator) against /etc/containers/systemd
+  shell:
+  - cmd: test -x /usr/lib/systemd/system-generators/podman-system-generator
+    exit_status: 0

@@ -1,0 +1,15 @@
+description: rotate always runs journalctl --rotate as a stateless maintenance action.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+expect:
+  changed: true
+  reason: journal rotation requested
+  shell:
+  - cmd: LC_ALL=C journalctl --disk-usage
+    stdout_contains: take up
+idempotence: false
+notes: 'rotate is stateless: the operation always yields journalctl --rotate.'

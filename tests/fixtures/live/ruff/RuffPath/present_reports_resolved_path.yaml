@@ -1,0 +1,24 @@
+description: RuffPath resolves the uv-installed ruff executable path on PATH.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffPath/default_path_output.yaml
+requires_egress: true
+timeout: 180
+setup:
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+expect:
+  shell:
+  - cmd: case "$(command -v ruff)" in /usr/local/bin/ruff|/home/*/.local/bin/ruff) exit 0 ;; *) exit 1 ;; esac

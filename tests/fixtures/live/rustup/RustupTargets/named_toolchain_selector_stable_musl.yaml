@@ -1,0 +1,12 @@
+# Live rustup scenario: rustup.RustupTargets (named_toolchain_selector_stable_musl)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: RustupTargets with the stable selector lists the host triple x86_64-unknown-linux-musl for the named toolchain.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/rustup/RustupTargets/positional_toolchain_arg.yaml
+arg:
+- stable
+expect:
+  contains:
+  - x86_64-unknown-linux-musl

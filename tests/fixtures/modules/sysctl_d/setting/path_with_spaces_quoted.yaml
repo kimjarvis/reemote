@@ -1,0 +1,13 @@
+kwargs:
+  file: /etc/sysctl.d/my dir.conf
+  key: vm.swappiness
+  value: 10
+facts:
+  sysctl_d._SysctlDropInContent path=/etc/sysctl.d/my dir.conf: null
+commands:
+- command_type: SysctlDFileUploadCommand
+  content: "vm.swappiness = 10\n"
+  dest: /tmp/reemote-sysctl-d-911eac689cc10108/sysctl.conf
+- sh -c 'mkdir -p /etc/sysctl.d /etc/sysctl.d && cp /tmp/reemote-sysctl-d-911eac689cc10108/sysctl.conf '"'"'/etc/sysctl.d/my dir.conf'"'"' && chmod 0644 '"'"'/etc/sysctl.d/my dir.conf'"'"' && rm -rf /tmp/reemote-sysctl-d-911eac689cc10108'
+- sysctl -p '/etc/sysctl.d/my dir.conf'
+reason: vm.swappiness differs in /etc/sysctl.d/my dir.conf, will update

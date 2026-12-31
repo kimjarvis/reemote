@@ -1,0 +1,8 @@
+kwargs:
+  key: vm.swappiness
+  value: 10
+  sysctl_set: false
+  persist: false
+facts: {}
+commands: []
+reason: runtime apply skipped (sysctl_set=False); persistence skipped (persist=False)

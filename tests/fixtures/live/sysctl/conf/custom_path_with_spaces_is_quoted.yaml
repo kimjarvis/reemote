@@ -1,0 +1,42 @@
+description: Managed path with spaces is quoted in install and reload commands.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/conf/custom_path_with_spaces_is_quoted.yaml
+setup:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+- shell: rm -f '/etc/sysctl.d/99 my.conf'
+  sudo: true
+  check: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: rm -f '/etc/sysctl.d/99 my.conf'
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-c2a09754a6a0e7bf
+  sudo: true
+  check: false
+kwargs:
+  settings:
+  - - vm.swappiness
+    - 10
+  sysctl_file: /etc/sysctl.d/99 my.conf
+expect:
+  changed: true
+  reason: sysctl config /etc/sysctl.d/99 my.conf missing or differs from the settings
+  facts:
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.d/99 my.conf
+    equals: 'vm.swappiness = 10
+
+      '
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+    equals:
+      vm.swappiness: 10

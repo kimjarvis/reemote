@@ -1,0 +1,9 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 8000:8010
+  protocol: tcp
+  action: limit
+commands:
+- ufw limit in proto tcp from any to any port 8000:8010
+reason: ufw rule will be added

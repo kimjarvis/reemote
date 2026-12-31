@@ -1,0 +1,37 @@
+description: RuffCheckIssues parses a real F401 diagnostic with location and safe fix metadata.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffCheckIssues/exit_one_returns_diagnostics.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-unused-import-returns-issue && printf 'import os\n\nx = 1\n' > /tmp/reemote-ruff-live/ruff-check-unused-import-returns-issue/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-unused-import-returns-issue
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - /tmp/reemote-ruff-live/ruff-check-unused-import-returns-issue/mod.py
+expect:
+  contains:
+  - code: F401
+    message: '`os` imported but unused'
+    filename: /tmp/reemote-ruff-live/ruff-check-unused-import-returns-issue/mod.py
+    location:
+      row: 1
+      column: 8
+    fix:
+      applicability: safe

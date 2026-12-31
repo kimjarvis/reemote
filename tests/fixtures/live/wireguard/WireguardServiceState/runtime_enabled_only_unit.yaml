@@ -1,0 +1,24 @@
+description: runtime enabled only unit
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardServiceState/enabled_runtime_is_not_persistent_enablement.yaml
+arg:
+- rwgs4
+setup:
+- shell: sh -c 'mkdir -p /etc/wireguard && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9CkFkZHJlc3MgPSAxMC4yNTQuMS4xLzI0Cg== | base64 -d > /etc/wireguard/rwgs4.conf && chown root:root /etc/wireguard/rwgs4.conf && chmod 0600 /etc/wireguard/rwgs4.conf'
+  sudo: true
+- shell: sh -c 'systemctl enable --runtime wg-quick@rwgs4.service'
+  sudo: true
+expect:
+  fact:
+    active: false
+    enabled: false
+    enablement: enabled-runtime
+teardown:
+- shell: sh -c 'systemctl disable --now wg-quick@rwgs4.service'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgs4.conf'
+  sudo: true
+  check: false

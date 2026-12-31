@@ -1,0 +1,17 @@
+description: prune is a no-op when the source directory has no quadlet files.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+kwargs:
+  path: /tmp/reemote-quadlet-live/prune-empty
+  keep_units: []
+expect:
+  changed: false
+  reason: no unmanaged quadlet units in /tmp/reemote-quadlet-live/prune-empty
+expect_no_commands: true
+teardown:
+- shell: rmdir -- /tmp/reemote-quadlet-live 2>/dev/null || true
+  check: false

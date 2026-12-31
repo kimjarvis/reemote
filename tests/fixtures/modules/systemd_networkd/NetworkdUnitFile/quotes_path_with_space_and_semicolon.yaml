@@ -1,0 +1,25 @@
+arg:
+  path: /etc/systemd/network/we ird;id.network
+command: test -e '/etc/systemd/network/we ird;id.network' && { printf '#reemote-systemd-networkd-unit\n'; cat -- '/etc/systemd/network/we ird;id.network'; }
+output: '#reemote-systemd-networkd-unit
+
+  [Match]
+
+  Name=eth0
+
+
+  [Network]
+
+  DHCP=yes
+
+  '
+fact: '[Match]
+
+  Name=eth0
+
+
+  [Network]
+
+  DHCP=yes
+
+  '

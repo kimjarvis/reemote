@@ -1,0 +1,45 @@
+description: service stops an active rootful volume quadlet unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'printf %s W1ZvbHVtZV0K | base64 -d > /etc/containers/systemd/rmtq-live-stop.volume'
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+- shell: systemctl start rmtq-live-stop-volume.service
+  sudo: true
+kwargs:
+  unit: rmtq-live-stop.volume
+  state: stopped
+expect:
+  changed: true
+  reason: rmtq-live-stop-volume.service running, will stop
+  facts:
+  - fact: quadlet.QuadletGeneratedUnits
+    arg:
+    - - rmtq-live-stop-volume.service
+    contains:
+      rmtq-live-stop-volume.service:
+        load: loaded
+        active: inactive
+  shell:
+  - cmd: systemctl is-active rmtq-live-stop-volume.service || true
+    stdout_contains: inactive
+teardown:
+- shell: systemctl stop rmtq-live-stop-volume.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/containers/systemd/rmtq-live-stop.volume
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false
+- shell: podman volume rm -f systemd-rmtq-live-stop
+  sudo: true
+  check: false

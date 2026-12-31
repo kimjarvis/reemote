@@ -1,0 +1,7 @@
+command: stat -c '%a %U %G' /var/log/journal 2>/dev/null || true
+output: |
+  755 root root
+fact:
+- '0755'
+- root
+- root

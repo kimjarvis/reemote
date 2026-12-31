@@ -1,0 +1,10 @@
+kwargs:
+  settings:
+  - - Compress
+    - |-
+      yes
+      Storage=none
+facts: {}
+exception:
+  name: ValueError
+  message: journald setting values must be single-line text

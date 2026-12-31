@@ -1,0 +1,6 @@
+kwargs:
+  time: 14d
+facts: {}
+commands:
+- journalctl --vacuum-time=14d
+reason: journal archive thresholds requested, will vacuum

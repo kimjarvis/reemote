@@ -1,0 +1,58 @@
+elevated: true
+kwargs:
+  _sudo: true
+  service: custom-ca.service
+  unit_path: /etc/systemd/system/custom ca.service
+  step_ca_bin: /opt/step bin/step-ca
+  config_path: /etc/step ca/config/ca.json
+  password_file: /secret/pw file
+  data_dir: /var/lib/step ca/db
+  certs_dir: /etc/step ca/certs
+  bind_capability: true
+facts:
+  step_ca._StepUnit path=/etc/systemd/system/custom ca.service: null
+  step_ca._StepService service=custom-ca.service:
+  - false
+  - false
+commands:
+- 'sudo sh -c ''set -eu; tmp=$(mktemp); trap ''"''"''rm -f "$tmp"''"''"'' EXIT HUP INT TERM; printf ''"''"''%s''"''"'' ''"''"''[Unit]
+
+  Description=Smallstep Certificate Authority
+
+  After=network-online.target
+
+  Wants=network-online.target
+
+
+  [Service]
+
+  User=step
+
+  Environment="STEPPATH=/etc/step ca"
+
+  ExecStart="/opt/step bin/step-ca" "/etc/step ca/config/ca.json" "--password-file" "/secret/pw file"
+
+  Restart=on-failure
+
+  RestartSec=5
+
+  NoNewPrivileges=true
+
+  PrivateTmp=true
+
+  ProtectSystem=strict
+
+  ProtectHome=true
+
+  ReadWritePaths="/var/lib/step ca/db" "/etc/step ca/certs"
+
+  AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+
+  [Install]
+
+  WantedBy=multi-user.target
+
+  ''"''"'' > "$tmp"; install -o root -g root -m 0644 "$tmp" ''"''"''/etc/systemd/system/custom ca.service''"''"'''''
+- sudo sh -c 'systemctl daemon-reload && systemctl restart custom-ca.service && systemctl enable custom-ca.service'
+reason: custom-ca.service configuration will be reconciled

@@ -1,0 +1,21 @@
+description: Advertised routes with both kernel forwarding keys already enabled yield
+  no sysctl commands
+tier: system-wide
+families:
+- Ubuntu
+args: []
+kwargs:
+  advertise_routes:
+  - 192.168.0.0/24
+seeded_from: tests/fixtures/modules/tailscale/configure_ip_forwarding/routes_enable_ipv4_and_ipv6_forwarding.yaml
+notes: Demo hosts baseline net.ipv4.ip_forward=1 and net.ipv6.conf.all.forwarding=1,
+  so the operation converges as a read-only no-op without mutating kernel forwarding.
+expect_no_commands: true
+expect:
+  changed: false
+  reason: IPv4 and requested IPv6 forwarding already enabled
+  facts:
+  - fact: sysctl.Sysctl
+    contains:
+      net.ipv4.ip_forward: 1
+      net.ipv6.conf.all.forwarding: 1

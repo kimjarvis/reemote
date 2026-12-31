@@ -1,0 +1,48 @@
+description: ensure_provisioner adds an OIDC provisioner with discovery endpoint and subject flags.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: true
+timeout: 150
+notes: The OIDC discovery endpoint requires outbound HTTPS egress to accounts.google.com.
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/prov-oidc-add/config'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-oidc-add/secrets'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-oidc-add/certs'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-oidc-add/db'
+  check: true
+- shell: printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > "${RUN_DIR}/prov-oidc-add/secrets/password.txt"
+  check: true
+- shell: sh -c 'export STEPPATH='${RUN_DIR}/prov-oidc-add'; /usr/local/bin/step ca init --name="Reemote Live CA" --dns=localhost
+    --address=127.0.0.1:18443 --provisioner=admin --password-file='${RUN_DIR}/prov-oidc-add/secrets/password.txt' --deployment-type=standalone
+    </dev/null >/dev/null 2>&1'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/prov-oidc-add'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/ensure_provisioner/adds_oidc_credentials_and_subjects.yaml
+kwargs:
+  provisioner_name: oidc-add-live
+  provisioner_type: OIDC
+  ca_config: ${RUN_DIR}/prov-oidc-add/config/ca.json
+  ca_url: https://localhost:18443
+  client_id: reemote-example-client
+  configuration_endpoint: https://accounts.google.com/.well-known/openid-configuration
+  admins:
+  - admin@example.com
+  domains:
+  - example.com
+  groups:
+  - example-group
+expect:
+  changed: true
+  reason: provisioner oidc-add-live will be added
+  shell:
+  - cmd: grep -q oidc-add-live '${RUN_DIR}/prov-oidc-add/config/ca.json'
+  - cmd: grep -q admin@example.com '${RUN_DIR}/prov-oidc-add/config/ca.json'
+  - cmd: grep -q example-group '${RUN_DIR}/prov-oidc-add/config/ca.json'

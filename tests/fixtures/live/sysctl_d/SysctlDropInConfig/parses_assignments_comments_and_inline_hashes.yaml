@@ -1,0 +1,24 @@
+description: Parses assignments, skips whole-line comments and blanks, keeps inline comment text, and last duplicate
+  wins.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/SysctlDropInConfig/parses_assignments_ignoring_comments_and_inline_hashes.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- '${RUN_DIR}/parse' && mkdir -p -- '${RUN_DIR}/parse' && printf %s IyBjb21tZW50IGxpbmUKOyBzZW1pY29sb24gY29tbWVudAp2bS5zd2FwcGluZXNzID0gMjUKCm5ldC5pcHY0LmlwX2ZvcndhcmQ9MSAgICMgaW5saW5lIGhhc2gga2VwdApuZXQuY29yZS5zb21heGNvbm4gPSAxMDI0IDsgaW5saW5lIHNlbWljb2xvbiBrZXB0CnZtLnN3YXBwaW5lc3M9MzAKbWFsZm9ybWVkIGxpbmUgd2l0aG91dCBlcXVhbHMKa2VybmVsLmZvbyA9IGE7Ygo=
+    | base64 -d > '${RUN_DIR}/parse/parse.conf'
+  check: true
+arg:
+- ${RUN_DIR}/parse/parse.conf
+expect:
+  fact:
+    vm.swappiness: '30'
+    net.ipv4.ip_forward: '1   # inline hash kept'
+    net.core.somaxconn: 1024 ; inline semicolon kept
+    kernel.foo: a;b
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/parse'
+  check: false

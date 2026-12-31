@@ -1,0 +1,6 @@
+command: if command -v step >/dev/null 2>&1 && test -f /etc/step-ca/certs/root_ca.crt; then step certificate inspect --format json -- /etc/step-ca/certs/root_ca.crt; fi
+output: '{"subject_dn": "", "subject": "CN=Fallback", "issuer_dn": "", "issuer": "CN=IssuerFallback", "validity": {"end": "2036-01-01T00:00:00Z"}}'
+fact:
+  subject: CN=Fallback
+  issuer: CN=IssuerFallback
+  not_after: '2036-01-01T00:00:00Z'

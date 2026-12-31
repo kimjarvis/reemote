@@ -1,0 +1,26 @@
+description: directory chowns an existing directory whose owner differs.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /etc/containers/systemd/rmtq-live-dir-owner'
+  sudo: true
+kwargs:
+  path: /etc/containers/systemd/rmtq-live-dir-owner
+  mode: '0755'
+  owner: supervisor
+  group: supervisor
+expect:
+  changed: true
+  reason: quadlet directory /etc/containers/systemd/rmtq-live-dir-owner needs ownership, will update
+  shell:
+  - cmd: stat -c '%a %U %G' /etc/containers/systemd/rmtq-live-dir-owner
+    stdout_contains: 755 supervisor supervisor
+teardown:
+- shell: rm -rf -- /etc/containers/systemd/rmtq-live-dir-owner
+  sudo: true
+  check: false

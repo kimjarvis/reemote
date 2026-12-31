@@ -1,0 +1,12 @@
+description: nonexistent unit instance reads inactive disabled
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardServiceState/empty_output_defaults_with_blank_enablement.yaml
+arg:
+- rwgabs9
+expect:
+  fact:
+    active: false
+    enabled: false
+    enablement: disabled

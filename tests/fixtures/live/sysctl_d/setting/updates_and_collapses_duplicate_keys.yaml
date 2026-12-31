@@ -1,0 +1,35 @@
+description: Updates the first assignment for a key and drops later duplicate assignments.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/setting/preserves_comments_and_collapses_duplicates.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-dup && mkdir -p -- /tmp/reemote-sysctl-d-iso/setting-dup &&
+    printf %s IyBrZWVwCnZtLnN3YXBwaW5lc3MgPSAxCnZtLnN3YXBwaW5lc3MgPSAyCm5ldC5pcHY0LmlwX2ZvcndhcmQgPSAwCg== | base64
+    -d > /tmp/reemote-sysctl-d-iso/setting-dup/99-test.conf
+  check: true
+kwargs:
+  file: /tmp/reemote-sysctl-d-iso/setting-dup/99-test.conf
+  key: vm.swappiness
+  value: '20'
+  apply: false
+expect:
+  changed: true
+  reason: vm.swappiness differs in /tmp/reemote-sysctl-d-iso/setting-dup/99-test.conf, will update
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /tmp/reemote-sysctl-d-iso/setting-dup/99-test.conf
+    equals:
+      vm.swappiness: '20'
+      net.ipv4.ip_forward: '0'
+  shell:
+  - cmd: grep -qx '# keep' /tmp/reemote-sysctl-d-iso/setting-dup/99-test.conf
+  - cmd: grep -c '^vm.swappiness = ' /tmp/reemote-sysctl-d-iso/setting-dup/99-test.conf
+    stdout_contains: '1'
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-dup
+  check: false

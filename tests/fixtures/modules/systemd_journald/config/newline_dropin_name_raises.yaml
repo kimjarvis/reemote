@@ -1,0 +1,8 @@
+kwargs:
+  dropin_name: |-
+    x
+    .conf
+facts: {}
+exception:
+  name: ValueError
+  message: dropin_name must be a .conf filename without directories

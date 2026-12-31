@@ -1,0 +1,34 @@
+description: service enabled=False treats a generated unit's UnitFileState as already disabled.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'printf %s W1ZvbHVtZV0K | base64 -d > /etc/containers/systemd/rmtq-live-dis.volume'
+  sudo: true
+- shell: systemctl daemon-reload
+  sudo: true
+kwargs:
+  unit: rmtq-live-dis.volume
+  state: stopped
+  enabled: false
+expect:
+  changed: false
+  reason: rmtq-live-dis-volume.service already stopped; rmtq-live-dis-volume.service already disabled
+expect_no_commands: true
+teardown:
+- shell: systemctl stop rmtq-live-dis-volume.service
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/containers/systemd/rmtq-live-dis.volume
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false
+- shell: podman volume rm -f systemd-rmtq-live-dis
+  sudo: true
+  check: false

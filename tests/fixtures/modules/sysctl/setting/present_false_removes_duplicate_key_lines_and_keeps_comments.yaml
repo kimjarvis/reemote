@@ -1,0 +1,25 @@
+kwargs:
+  key: vm.swappiness
+  value: 60
+  present: false
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.conf: '# vm.swappiness = 99
+
+    vm.swappiness = 60
+
+    fs.file-max = 100000
+
+    vm.swappiness=30
+
+    '
+commands:
+- command_type: SysctlFileUploadCommand
+  content: '# vm.swappiness = 99
+
+    fs.file-max = 100000
+
+    '
+  dest: /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
+- sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+- sysctl -p /etc/sysctl.conf
+reason: runtime value left unchanged (present=False); vm.swappiness present in /etc/sysctl.conf, will remove

@@ -1,0 +1,9 @@
+kwargs:
+  filename: /etc/systemd/network/x.network
+  content: 'x
+
+    '
+facts: {}
+exception:
+  name: ValueError
+  message: 'networkd unit filename must be a bare name, got: ''/etc/systemd/network/x.network'''

@@ -1,0 +1,5 @@
+command: LC_ALL=C journalctl --disk-usage 2>/dev/null || true
+output: |
+  journalctl: failed to read
+  Archived and active journals take up 256K in the file system.
+fact: 262144

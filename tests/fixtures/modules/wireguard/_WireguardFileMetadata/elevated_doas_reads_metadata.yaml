@@ -1,0 +1,15 @@
+arg:
+  path: /etc/wireguard/wg0.conf
+  doas: true
+command: |-
+  doas -n sh -c 'if [ -e /etc/wireguard/wg0.conf ]; then printf '"'"'present
+  '"'"'; stat -c '"'"'%u %g %a'"'"' /etc/wireguard/wg0.conf 2>/dev/null || true; else printf '"'"'absent
+  '"'"'; fi'
+output: |
+  present
+  0 0 600
+fact:
+  exists: true
+  owner: 0
+  group: 0
+  mode: 384

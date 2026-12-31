@@ -1,0 +1,13 @@
+description: No advertised routes and no exit node leaves forwarding alone with zero
+  commands
+tier: system-wide
+families:
+- Ubuntu
+args: []
+kwargs: {}
+seeded_from: tests/fixtures/modules/tailscale/configure_ip_forwarding/no_routes_or_exit_node_is_noop.yaml
+notes: Returns before reading the Sysctl fact, so no host state is touched.
+expect_no_commands: true
+expect:
+  changed: false
+  reason: IP forwarding not needed without advertised routes or an exit node

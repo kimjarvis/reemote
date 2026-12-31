@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  app: My;App
+  comment: a b
+commands:
+- ufw allow in from any to any app 'My;App' comment 'a b'
+reason: ufw rule will be added

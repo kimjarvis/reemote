@@ -1,0 +1,33 @@
+description: ruff.installed returns changed when bin_dir does not own the resolved ruff executable.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/installed/bin_dir_mismatch_reinstalls.yaml
+requires_egress: true
+timeout: 300
+setup:
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+idempotence: false
+kwargs:
+  version: 0.17.2
+  installer: uv
+  bin_dir: /opt/reemote-not-the-ruff-bin
+expect:
+  changed: true
+  reason: ruff is not installed in /opt/reemote-not-the-ruff-bin, will reinstall it
+  shell:
+  - cmd: ruff --version
+    stdout_contains: ruff 0.17.2
+notes: bin_dir is a placement assertion that never matches the uv tool bin, so a repeat request always forces a reinstall.

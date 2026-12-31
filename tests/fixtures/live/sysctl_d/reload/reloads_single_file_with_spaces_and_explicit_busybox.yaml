@@ -1,0 +1,24 @@
+description: A scoped reload of a path containing spaces quotes it and ignores the busybox argument.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl_d/reload/reloads_single_file_with_spaces_quoted.yaml
+requires_egress: false
+sudo: true
+setup:
+- shell: sh -c 'rm -rf -- '"'"'/tmp/reemote-sysctl-d-live/reload dir'"'"' && mkdir -p -- '"'"'/tmp/reemote-sysctl-d-live/reload
+    dir'"'"' && printf %s IyBubyBzZXR0aW5ncwo= | base64 -d > '"'"'/tmp/reemote-sysctl-d-live/reload dir/with space.conf'"'"''
+  sudo: true
+  check: true
+kwargs:
+  file: /tmp/reemote-sysctl-d-live/reload dir/with space.conf
+  busybox: true
+expect:
+  changed: true
+  reason: will reload /tmp/reemote-sysctl-d-live/reload dir/with space.conf
+idempotence: false
+teardown:
+- shell: sh -c 'rm -rf -- /tmp/reemote-sysctl-d-live'
+  sudo: true
+  check: false
+notes: reload is stateless and a scoped file reload ignores busybox, so pass 2 is not a no-op.

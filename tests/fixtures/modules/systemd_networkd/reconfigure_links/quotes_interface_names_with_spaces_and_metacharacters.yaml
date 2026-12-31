@@ -1,0 +1,7 @@
+kwargs:
+  interfaces:
+  - a b
+  - eth0;id
+commands:
+- networkctl reconfigure 'a b' 'eth0;id'
+reason: networkctl reconfigure a b, eth0;id will run

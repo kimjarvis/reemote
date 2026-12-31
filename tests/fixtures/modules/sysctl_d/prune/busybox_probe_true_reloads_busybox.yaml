@@ -1,0 +1,12 @@
+kwargs:
+  keep:
+  - /etc/sysctl.d/10-keep.conf
+facts:
+  sysctl_d.SysctlDropInFiles path=/etc/sysctl.d:
+  - /etc/sysctl.d/10-keep.conf
+  - /etc/sysctl.d/20-remove.conf
+  sysctl_d._BusyboxSysctl: true
+commands:
+- rm -f /etc/sysctl.d/20-remove.conf
+- sh -c 'status=0; for f in /lib/sysctl.d/*.conf /usr/lib/sysctl.d/*.conf /usr/local/lib/sysctl.d/*.conf /run/sysctl.d/*.conf /etc/sysctl.d/*.conf /etc/sysctl.conf; do if [ -f "$f" ]; then sysctl -p "$f" || status=1; fi; done; exit $status'
+reason: will remove 1 unmanaged sysctl.d file(s) from /etc/sysctl.d

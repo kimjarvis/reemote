@@ -1,0 +1,14 @@
+description: service maps source file img.image to generated unit img-image.service and no-ops on a stopped unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+kwargs:
+  unit: img.image
+  state: stopped
+expect:
+  changed: false
+  reason: img-image.service already stopped
+expect_no_commands: true

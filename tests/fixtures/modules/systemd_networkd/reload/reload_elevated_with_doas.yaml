@@ -1,0 +1,6 @@
+kwargs:
+  _doas: true
+elevated: true
+commands:
+- doas -n networkctl reload
+reason: networkctl reload will run

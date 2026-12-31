@@ -1,0 +1,38 @@
+description: present=False with an absent file is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/present_false_absent_file_is_noop.yaml
+setup:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640
+  sudo: true
+  check: false
+kwargs:
+  key: vm.swappiness
+  value: 60
+  present: false
+expect:
+  changed: false
+  reason: runtime value left unchanged (present=False); /etc/sysctl.conf already up to date for vm.swappiness
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+    equals:
+      vm.swappiness: 60
+  shell:
+  - cmd: test ! -e /etc/sysctl.conf
+expect_no_commands: true

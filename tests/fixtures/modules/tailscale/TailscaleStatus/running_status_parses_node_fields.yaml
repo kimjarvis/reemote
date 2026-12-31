@@ -1,0 +1,32 @@
+output: |
+  {
+    "BackendState": "Running",
+    "Self": {
+      "DNSName": "node.example.ts.net.",
+      "TailscaleIPs": [
+        "100.64.0.1",
+        "fd7a:115c:a1e0::1"
+      ],
+      "Online": true
+    },
+    "CurrentTailnet": {
+      "Name": "example.ts.net"
+    },
+    "Peer": {
+      "peer-a": {
+        "Online": true
+      },
+      "peer-b": {
+        "Online": false
+      }
+    }
+  }
+fact:
+  backend_state: Running
+  self_dns_name: node.example.ts.net.
+  tailscale_ips:
+  - 100.64.0.1
+  - fd7a:115c:a1e0::1
+  current_tailnet: example.ts.net
+  online: true
+command: tailscale status --json

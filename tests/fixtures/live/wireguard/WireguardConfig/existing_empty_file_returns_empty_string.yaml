@@ -1,0 +1,15 @@
+description: existing empty file returns empty string
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardConfig/marker_only_reads_existing_empty_file_as_empty_string.yaml
+arg:
+- rwgc2
+- ${RUN_DIR}/cfg2
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/cfg2'"'"' && umask 077 && printf '"'"'%s'"'"' '"'"''"'"' | base64 -d > '"'"'${RUN_DIR}/cfg2/rwgc2.conf'"'"''
+expect:
+  fact: ''
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/cfg2'"'"''
+  check: false

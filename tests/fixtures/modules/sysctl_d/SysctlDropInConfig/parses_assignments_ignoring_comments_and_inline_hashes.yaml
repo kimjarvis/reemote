@@ -1,0 +1,8 @@
+arg:
+  file_path: /etc/sysctl.d/50-network.conf
+command: sh -c 'test -f /etc/sysctl.d/50-network.conf && { printf "#reemote-sysctl-d-content\n"; cat -- /etc/sysctl.d/50-network.conf || printf "#reemote-sysctl-d-unreadable\n"; } || true'
+output: "#reemote-sysctl-d-content\n# comment\n; comment\nvm.swappiness = 10\nnet.ipv4.ip_forward=1\nkernel.core_pattern = |/usr/bin/core %p # literal\nvm.swappiness = 20\n= invalid\nnot an assignment\n"
+fact:
+  kernel.core_pattern: '|/usr/bin/core %p # literal'
+  net.ipv4.ip_forward: '1'
+  vm.swappiness: '20'

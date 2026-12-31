@@ -1,0 +1,54 @@
+description: Writes a .link unit; even with the default reload=true no networkctl reload is chained.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/network_unit/link_write_never_reloads.yaml
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 90-rmtunit0.link
+    present: false
+    reload: false
+  sudo: true
+kwargs:
+  filename: 90-rmtunit0.link
+  content: '[Match]
+
+    OriginalName=rmtunit0
+
+
+    [Link]
+
+    MACAddressPolicy=none
+
+    '
+expect:
+  changed: true
+  reason: networkd unit /etc/systemd/network/90-rmtunit0.link missing or differs from the content
+  facts:
+  - fact: systemd_networkd.NetworkdUnitFile
+    arg:
+    - /etc/systemd/network/90-rmtunit0.link
+    equals: '[Match]
+
+      OriginalName=rmtunit0
+
+
+      [Link]
+
+      MACAddressPolicy=none
+
+      '
+  shell:
+  - cmd: stat -c %a /etc/systemd/network/90-rmtunit0.link
+    stdout_contains: '644'
+teardown:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 90-rmtunit0.link
+    present: false
+    reload: false
+  sudo: true

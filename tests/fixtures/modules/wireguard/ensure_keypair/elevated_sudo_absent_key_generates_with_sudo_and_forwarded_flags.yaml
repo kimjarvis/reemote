@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  _sudo: true
+facts:
+  wireguard._WireguardKeyFile doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=True:
+    exists: false
+    valid: false
+  wireguard.WireguardPublicKey doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=True: null
+commands:
+- sudo sh -c 'mkdir -p /etc/wireguard && umask 077 && tmp=$(mktemp /etc/wireguard/.wg0.key.XXXXXX) || exit 1; trap '"'"'rm -f -- "$tmp"'"'"' EXIT HUP INT TERM; wg genkey > "$tmp" && chown 0:0 "$tmp" && chmod 0600 "$tmp" || exit 1; if ln -- "$tmp" /etc/wireguard/wg0.key; then :; elif [ -e /etc/wireguard/wg0.key ] || [ -L /etc/wireguard/wg0.key ]; then :; else exit 1; fi'
+reason: /etc/wireguard/wg0.key absent, will generate

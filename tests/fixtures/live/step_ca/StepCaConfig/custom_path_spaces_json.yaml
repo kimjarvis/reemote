@@ -1,0 +1,28 @@
+description: StepCaConfig parses a JSON object from a custom path containing spaces.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 30
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/step ca config'
+  check: true
+- shell: printf %s eyJhdXRob3JpdHkiOiB7InByb3Zpc2lvbmVycyI6IFt7Im5hbWUiOiAiYWRtaW4iLCAidHlwZSI6ICJKV0sifV19fQo= | base64 -d
+    > '${RUN_DIR}/step ca config/ca.json'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/step ca config'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/StepCaConfig/custom_path_spaces.yaml
+arg:
+- ${RUN_DIR}/step ca config/ca.json
+expect:
+  fact:
+    authority:
+      provisioners:
+      - name: admin
+        type: JWK
+  shell:
+  - cmd: grep -q authority '${RUN_DIR}/step ca config/ca.json'

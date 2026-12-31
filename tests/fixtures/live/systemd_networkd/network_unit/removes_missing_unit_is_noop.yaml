@@ -1,0 +1,23 @@
+description: Removing an absent unit is a no-op with no commands.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/network_unit/absent_unit_removal_is_noop.yaml
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmt-unit-absent.network
+    present: false
+    reload: false
+  sudo: true
+kwargs:
+  filename: 10-rmt-unit-absent.network
+  present: false
+  reload: false
+expect:
+  changed: false
+  reason: networkd unit already absent (/etc/systemd/network/10-rmt-unit-absent.network)
+expect_no_commands: true

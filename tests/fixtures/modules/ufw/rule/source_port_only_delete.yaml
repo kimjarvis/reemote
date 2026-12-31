@@ -1,0 +1,23 @@
+facts:
+  ufw.UfwRules:
+  - number: 1
+    action: ALLOW
+    direction: IN
+    log: false
+    v6: false
+    to_addr: Anywhere
+    port: ''
+    protocol: tcp
+    app: ''
+    from_addr: Anywhere
+    from_port: '1024'
+    interface: ''
+    interface_out: ''
+    comment: ''
+kwargs:
+  from_port: 1024
+  protocol: tcp
+  present: false
+commands:
+- ufw delete allow in proto tcp from any port 1024
+reason: ufw rule will be deleted

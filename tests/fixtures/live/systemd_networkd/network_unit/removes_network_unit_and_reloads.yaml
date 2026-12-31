@@ -1,0 +1,32 @@
+description: Removes a present .network unit with the default reload=true, chaining networkctl reload.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/network_unit/removes_existing_unit_and_reloads.yaml
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmt-unit-rmr.network
+    content: |
+      [Match]
+      Name=rmtrm0
+
+      [Network]
+    reload: false
+  sudo: true
+kwargs:
+  filename: 10-rmt-unit-rmr.network
+  present: false
+expect:
+  changed: true
+  reason: networkd unit /etc/systemd/network/10-rmt-unit-rmr.network present, will remove
+  shell:
+  - cmd: test ! -e /etc/systemd/network/10-rmt-unit-rmr.network
+    sudo: false
+teardown:
+- shell: rm -f /etc/systemd/network/10-rmt-unit-rmr.network
+  sudo: true
+  check: false

@@ -1,0 +1,10 @@
+output: '{"RouteAll": "false", "CorpDNS": 1, "ShieldsUp": "yes", "RunSSH": "true", "WantRunning": "true"}'
+fact:
+  advertise_routes: []
+  advertise_exit_node: false
+  accept_routes: false
+  accept_dns: false
+  shields_up: false
+  ssh_enabled: false
+  want_running: false
+command: tailscale debug prefs

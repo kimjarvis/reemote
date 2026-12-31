@@ -1,0 +1,41 @@
+description: ruff.fix forwards select, ignore, config and cwd to a relative path fix.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/fix/all_options_render_and_forward_exact_fact_args.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-fix-select-ignore-config-cwd-applies-fix && printf 'import os\n\nx = 1\n'
+    > /tmp/reemote-ruff-live/ruff-fix-select-ignore-config-cwd-applies-fix/mod.py && printf 'line-length = 100\n' > /tmp/reemote-ruff-live/ruff-fix-select-ignore-config-cwd-applies-fix/issues.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-fix-select-ignore-config-cwd-applies-fix
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - mod.py
+  select:
+  - F401
+  ignore:
+  - E501
+  config: /tmp/reemote-ruff-live/ruff-fix-select-ignore-config-cwd-applies-fix/issues.toml
+  cwd: /tmp/reemote-ruff-live/ruff-fix-select-ignore-config-cwd-applies-fix
+expect:
+  changed: true
+  reason: 1 applicable ruff fix(es), will apply them
+  shell:
+  - cmd: grep -qxF 'x = 1' /tmp/reemote-ruff-live/ruff-fix-select-ignore-config-cwd-applies-fix/mod.py && ! grep -qF 'import
+      os' /tmp/reemote-ruff-live/ruff-fix-select-ignore-config-cwd-applies-fix/mod.py

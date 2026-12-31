@@ -1,0 +1,15 @@
+kwargs:
+  auth_key: top-secret
+facts:
+  tailscale.TailscaleStatus doas=False, su=False, sudo=False:
+    backend_state: Stopped
+    self_dns_name: ''
+    tailscale_ips: []
+    current_tailnet: ''
+    online: false
+commands:
+- command_type: TailscaleAuthUploadCommand
+  auth_key: top-secret
+  dest: /tmp/reemote-tailscale-auth-190aec7389a3b0b5/authkey
+- sh -c 'tailscale up --authkey=file:/tmp/reemote-tailscale-auth-190aec7389a3b0b5/authkey; rc=$?; rm -rf -- /tmp/reemote-tailscale-auth-190aec7389a3b0b5; exit $rc'
+reason: Tailscale state is Stopped, will authenticate with the supplied key

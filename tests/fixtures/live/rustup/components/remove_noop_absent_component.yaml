@@ -1,0 +1,13 @@
+# Live rustup scenario: rustup.components (remove_noop_absent_component)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: components with present false is a no-op when rust-src is absent from the active host toolchain.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/components/remove_noop_no_matching_components_installed.yaml
+kwargs:
+  components:
+  - rust-src
+  present: false
+expect:
+  changed: false
+  reason: no matching components installed
+expect_no_commands: true

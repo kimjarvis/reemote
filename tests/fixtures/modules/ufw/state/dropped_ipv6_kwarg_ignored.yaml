@@ -1,0 +1,13 @@
+kwargs:
+  enabled: true
+  ipv6: false
+facts:
+  ufw.UfwStatus:
+    active: false
+    logging: low
+    default_incoming: deny
+    default_outgoing: allow
+    default_routed: disabled
+commands:
+- ufw --force enable
+reason: ufw will be enabled

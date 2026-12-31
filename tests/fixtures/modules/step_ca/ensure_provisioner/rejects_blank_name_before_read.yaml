@@ -1,0 +1,6 @@
+kwargs:
+  provisioner_name: '  '
+facts: {}
+exception:
+  name: ValueError
+  message: provisioner_name must not be empty

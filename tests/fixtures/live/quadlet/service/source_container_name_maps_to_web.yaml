@@ -1,0 +1,14 @@
+description: service maps source file web.container to generated unit web.service and no-ops on a stopped unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+kwargs:
+  unit: web.container
+  state: stopped
+expect:
+  changed: false
+  reason: web.service already stopped
+expect_no_commands: true

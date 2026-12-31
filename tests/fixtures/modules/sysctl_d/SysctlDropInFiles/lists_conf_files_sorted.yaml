@@ -1,0 +1,5 @@
+command: LC_ALL=C; for f in /etc/sysctl.d/*.conf; do test -f "$f" && printf '%s\n' "$f"; done
+output: "/etc/sysctl.d/60-b.conf\n/etc/sysctl.d/10-a.conf\n"
+fact:
+- /etc/sysctl.d/10-a.conf
+- /etc/sysctl.d/60-b.conf

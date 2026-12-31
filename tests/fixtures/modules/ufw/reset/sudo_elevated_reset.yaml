@@ -1,0 +1,7 @@
+kwargs:
+  _sudo: true
+elevated: true
+facts: {}
+commands:
+- sudo ufw --force reset
+reason: ufw will be reset to installation defaults (all rules deleted)

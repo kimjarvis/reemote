@@ -1,0 +1,8 @@
+kwargs:
+  file: /etc/sysctl.d/50-network.conf
+  _sudo: true
+elevated: true
+facts: {}
+commands:
+- sudo sysctl -p /etc/sysctl.d/50-network.conf
+reason: will reload /etc/sysctl.d/50-network.conf

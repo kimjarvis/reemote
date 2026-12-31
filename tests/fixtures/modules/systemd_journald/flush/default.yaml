@@ -1,0 +1,5 @@
+kwargs: {}
+facts: {}
+commands:
+- journalctl --flush
+reason: journal flush requested

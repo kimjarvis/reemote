@@ -1,0 +1,31 @@
+description: Updates an existing key in an /etc/sysctl.d drop-in and applies it with a scoped sysctl -p reload.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl_d/setting/elevated_sudo_install_and_reload.yaml
+requires_egress: false
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /etc/sysctl.d && printf %s IyBiYXNlbGluZQp2bS5zd2FwcGluZXNzID0gMTAK | base64 -d > /etc/sysctl.d/99-reemote-lv-setting.conf'
+  sudo: true
+  check: true
+kwargs:
+  file: /etc/sysctl.d/99-reemote-lv-setting.conf
+  key: vm.swappiness
+  value: '60'
+expect:
+  changed: true
+  reason: vm.swappiness differs in /etc/sysctl.d/99-reemote-lv-setting.conf, will update
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /etc/sysctl.d/99-reemote-lv-setting.conf
+    equals:
+      vm.swappiness: '60'
+  shell:
+  - cmd: sysctl -n vm.swappiness
+    stdout_contains: '60'
+teardown:
+- shell: rm -f -- /etc/sysctl.d/99-reemote-lv-setting.conf
+  sudo: true
+  check: false

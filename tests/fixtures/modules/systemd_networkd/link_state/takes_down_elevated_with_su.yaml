@@ -1,0 +1,12 @@
+kwargs:
+  interface: br0
+  up: false
+  _su: true
+elevated: true
+facts:
+  systemd_networkd.NetworkdLinks:
+    br0:
+      up: true
+commands:
+- su -c 'networkctl down br0'
+reason: link br0 is up, will bring down

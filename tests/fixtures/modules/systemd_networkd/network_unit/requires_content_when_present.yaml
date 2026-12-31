@@ -1,0 +1,7 @@
+kwargs:
+  filename: 20-eth0.network
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/20-eth0.network: null
+exception:
+  name: ValueError
+  message: network_unit requires content when present=True

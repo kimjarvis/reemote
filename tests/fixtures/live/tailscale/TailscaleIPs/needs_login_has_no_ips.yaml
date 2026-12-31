@@ -1,0 +1,11 @@
+description: Unenrolled node reports no Tailscale addresses (null Self.TailscaleIPs
+  projects to an empty list)
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/tailscale/TailscaleIPs/missing_self_reads_empty_list.yaml
+notes: Baseline NeedsLogin hosts have TailscaleIPs null in status JSON.
+expect:
+  fact: []

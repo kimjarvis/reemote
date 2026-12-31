@@ -1,0 +1,17 @@
+# Live rustup scenario: rustup.RustupToolchains (scoped_empty_home_reads_placeholder_row)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: RustupToolchains against a nonexistent scoped RUSTUP_HOME reads rustup's placeholder row.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/RustupToolchains/empty_output_reads_empty_dict.yaml
+arg:
+- ${RUN_DIR}/rt-empty/missing
+expect:
+  fact:
+    no installed toolchains:
+      default: false
+      channel: custom
+notes: rustup prints 'no installed toolchains' on stdout (exit 0) for a missing RUSTUP_HOME; the parser reports it as a custom
+  placeholder entry.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-empty'
+  timeout: 60

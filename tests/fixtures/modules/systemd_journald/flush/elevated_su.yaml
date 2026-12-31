@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  _su: true
+facts: {}
+commands:
+- su -c 'journalctl --flush'
+reason: journal flush requested

@@ -1,0 +1,39 @@
+description: restarted true on inactive unit starts instead
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/manage_service/elevated_sudo_wraps_service_verbs.yaml
+sudo: true
+kwargs:
+  interface: rwgms5
+  enabled: false
+  running: true
+  restarted: true
+setup:
+- shell: sh -c 'systemctl disable --now wg-quick@rwgms5.service'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgms5.conf'
+  sudo: true
+  check: false
+- shell: sh -c 'mkdir -p /etc/wireguard && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9CkFkZHJlc3MgPSAxMC4yNDcuMS4xLzI0Cg== | base64 -d > /etc/wireguard/rwgms5.conf && chown root:root /etc/wireguard/rwgms5.conf && chmod 0600 /etc/wireguard/rwgms5.conf'
+  sudo: true
+expect:
+  changed: true
+  reason: rwgms5 inactive, will start instead of restart; rwgms5 already disabled
+  facts:
+  - fact: wireguard.WireguardServiceState
+    arg:
+      interface: rwgms5
+    contains:
+      active: true
+      enabled: false
+teardown:
+- shell: sh -c 'systemctl disable --now wg-quick@rwgms5.service'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgms5.conf'
+  sudo: true
+  check: false
+idempotence: false
+notes: A second pass would restart the now-active unit; restart intent is not idempotent.

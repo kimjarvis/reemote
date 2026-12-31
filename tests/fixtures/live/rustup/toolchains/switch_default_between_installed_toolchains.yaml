@@ -1,0 +1,24 @@
+# Live rustup scenario: rustup.toolchains (switch_default_between_installed_toolchains)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: toolchains switches the default from beta to nightly in a scoped RUSTUP_HOME where both are installed.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/toolchains/sets_default_when_toolchains_already_installed.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-switch/rustup' rustup toolchain install beta --profile minimal
+  timeout: 240
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-switch/rustup' rustup toolchain install nightly --profile minimal
+  timeout: 240
+kwargs:
+  default: nightly
+  rustup_home: ${RUN_DIR}/rt-switch/rustup
+expect:
+  changed: true
+  shell:
+  - cmd: RUSTUP_HOME='${RUN_DIR}/rt-switch/rustup' rustup default
+    stdout_contains: nightly-x86_64
+notes: Pass 1 reason names the host beta triple (gnu on Ubuntu/RedHat, musl on Alpine) so it is not asserted literally.
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-switch'
+  timeout: 60

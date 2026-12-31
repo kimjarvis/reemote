@@ -1,0 +1,36 @@
+description: RuffCheckIssues honors a config file selecting F401 for a relative path.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffCheckIssues/config_without_cwd.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-config-select-f401-with-cwd-reports-f401 && printf 'import os\n\nx
+    = 1\n' > /tmp/reemote-ruff-live/ruff-check-config-select-f401-with-cwd-reports-f401/mod.py && printf '[lint]\nselect =
+    ["F401"]\n' > /tmp/reemote-ruff-live/ruff-check-config-select-f401-with-cwd-reports-f401/issues.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-config-select-f401-with-cwd-reports-f401
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - mod.py
+- null
+- null
+- /tmp/reemote-ruff-live/ruff-check-config-select-f401-with-cwd-reports-f401/issues.toml
+- /tmp/reemote-ruff-live/ruff-check-config-select-f401-with-cwd-reports-f401
+expect:
+  contains:
+  - code: F401

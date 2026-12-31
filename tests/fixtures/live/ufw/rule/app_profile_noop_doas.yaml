@@ -1,0 +1,49 @@
+description: ufw.rule app profile noop doas
+tier: system-wide
+families:
+- Alpine
+doas: true
+seeded_from: tests/fixtures/modules/ufw/rule
+kwargs:
+  app: WWW Full
+expect:
+  changed: false
+  reason: ufw rule exists
+expect_no_commands: true
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-app-profile-noop-doas; mkdir -p /tmp/ufw-lv-app-profile-noop-doas; cp /etc/default/ufw
+    /tmp/ufw-lv-app-profile-noop-doas/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-app-profile-noop-doas/user.rules; cp
+    /etc/ufw/user6.rules /tmp/ufw-lv-app-profile-noop-doas/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-app-profile-noop-doas/ufw.conf'
+  check: true
+  doas: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  doas: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  doas: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  doas: true
+- shell: ufw default deny incoming
+  check: true
+  doas: true
+- shell: ufw default allow outgoing
+  check: true
+  doas: true
+- shell: ufw default deny routed
+  check: true
+  doas: true
+- shell: ufw allow from any to any app 'WWW Full'
+  check: true
+  doas: true
+teardown:
+- shell: ufw disable
+  check: false
+  doas: true
+- shell: sh -c 'cp /tmp/ufw-lv-app-profile-noop-doas/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-app-profile-noop-doas/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-app-profile-noop-doas/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-app-profile-noop-doas/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-app-profile-noop-doas; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  doas: true
+timeout: 300

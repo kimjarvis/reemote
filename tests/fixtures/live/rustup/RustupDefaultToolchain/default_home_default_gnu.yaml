@@ -1,0 +1,10 @@
+# Live rustup scenario: rustup.RustupDefaultToolchain (default_home_default_gnu)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: RustupDefaultToolchain on the host default RUSTUP_HOME returns stable-x86_64-unknown-linux-gnu.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/rustup/RustupDefaultToolchain/projects_marked_default.yaml
+expect:
+  fact: stable-x86_64-unknown-linux-gnu

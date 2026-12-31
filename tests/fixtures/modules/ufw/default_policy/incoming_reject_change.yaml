@@ -1,0 +1,12 @@
+kwargs:
+  policy: reject
+facts:
+  ufw.UfwStatus:
+    active: true
+    logging: low
+    default_incoming: deny
+    default_outgoing: allow
+    default_routed: disabled
+commands:
+- ufw default reject incoming
+reason: ufw default incoming policy will be set to reject

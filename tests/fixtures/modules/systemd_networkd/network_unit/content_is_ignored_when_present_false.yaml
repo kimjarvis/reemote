@@ -1,0 +1,17 @@
+kwargs:
+  filename: 20-eth0.network
+  content: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes
+
+    '
+  present: false
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/20-eth0.network: null
+commands: []
+reason: networkd unit already absent (/etc/systemd/network/20-eth0.network)

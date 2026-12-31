@@ -1,0 +1,44 @@
+description: initialize_ca initializes a standalone CA at custom paths and chowns the PKI to the service account.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/ca-init/config'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/ca-init/secrets'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/ca-init/certs'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/ca-init/db'
+  check: true
+- shell: printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > '${RUN_DIR}/ca-init/secrets/password.txt'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/ca-init'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/initialize_ca/initializes_absent.yaml
+kwargs:
+  ca_name: Reemote Live CA
+  dns_names:
+  - localhost
+  - stepca.live.test
+  address: 127.0.0.1:18444
+  provisioner_name: admin
+  password_file: ${RUN_DIR}/ca-init/secrets/password.txt
+  config_path: ${RUN_DIR}/ca-init/config/ca.json
+  deployment_type: standalone
+  user: supervisor
+  group: supervisor
+  step_bin: /usr/local/bin/step
+expect:
+  changed: true
+  reason: CA will be initialized
+  shell:
+  - cmd: test -f '${RUN_DIR}/ca-init/config/ca.json'
+  - cmd: grep -q stepca.live.test '${RUN_DIR}/ca-init/config/ca.json'
+  - cmd: stat -c '%U %G' '${RUN_DIR}/ca-init/config/ca.json'
+    stdout_contains: supervisor supervisor

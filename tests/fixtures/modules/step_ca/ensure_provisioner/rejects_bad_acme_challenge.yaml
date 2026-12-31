@@ -1,0 +1,10 @@
+kwargs:
+  provisioner_name: acme
+  challenge: evil
+facts:
+  step_ca.StepCaConfig config_path=/etc/step-ca/config/ca.json:
+    authority:
+      provisioners: []
+exception:
+  name: ValueError
+  message: ACME challenge must be http-01, dns-01, tls-alpn-01 or device-attest-01

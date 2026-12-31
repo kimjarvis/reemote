@@ -1,0 +1,4 @@
+kwargs: {}
+commands:
+- networkctl reload
+reason: networkctl reload will run

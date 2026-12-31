@@ -1,0 +1,28 @@
+description: An existing drop-in parsing to the desired settings is a no-op with no commands.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/file/already_up_to_date_noop.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-noop && mkdir -p -- /tmp/reemote-sysctl-d-iso/file-noop && printf
+    %s IyBleGlzdGluZwp2bS5zd2FwcGluZXNzID0gMTAK | base64 -d > /tmp/reemote-sysctl-d-iso/file-noop/50-net.conf
+  check: true
+kwargs:
+  path: /tmp/reemote-sysctl-d-iso/file-noop/50-net.conf
+  settings:
+  - - vm.swappiness
+    - '10'
+  apply: false
+  dir_path: /tmp/reemote-sysctl-d-iso/file-noop
+expect:
+  changed: false
+  reason: sysctl.d file already up to date (/tmp/reemote-sysctl-d-iso/file-noop/50-net.conf)
+  shell:
+  - cmd: grep -qx 'vm.swappiness = 10' /tmp/reemote-sysctl-d-iso/file-noop/50-net.conf
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-noop
+  check: false

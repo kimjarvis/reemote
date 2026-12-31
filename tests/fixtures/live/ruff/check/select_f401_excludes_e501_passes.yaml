@@ -1,0 +1,37 @@
+description: ruff.check passes when select limits the gate to F401 on a long line.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/check/all_options_forward_exact_fact_args.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: 'mkdir -p -- /tmp/reemote-ruff-live/ruff-check-op-select-f401-excludes-e501-passes && printf ''%s'' ''LONG = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+
+    '' > /tmp/reemote-ruff-live/ruff-check-op-select-f401-excludes-e501-passes/long.py'
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-op-select-f401-excludes-e501-passes
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - long.py
+  select:
+  - F401
+  cwd: /tmp/reemote-ruff-live/ruff-check-op-select-f401-excludes-e501-passes
+expect:
+  changed: false
+  reason: ruff check passed
+expect_no_commands: true

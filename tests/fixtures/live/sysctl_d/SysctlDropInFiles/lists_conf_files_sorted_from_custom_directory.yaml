@@ -1,0 +1,25 @@
+description: Lists only direct *.conf files in lexical order, ignoring other suffixes and subdirectories.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/SysctlDropInFiles/lists_conf_files_sorted.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- '${RUN_DIR}/dropins' && mkdir -p -- '${RUN_DIR}/dropins' && printf %s dm0uc3dhcHBpbmVzcyA9IDIK
+    | base64 -d > '${RUN_DIR}/dropins/b.conf' && printf %s dm0uc3dhcHBpbmVzcyA9IDEK | base64 -d > '${RUN_DIR}/dropins/a.conf'
+    && printf %s dm0uc3dhcHBpbmVzcyA9IDMK | base64 -d > '${RUN_DIR}/dropins/c.conf' && printf %s dm0uc3dhcHBpbmVzcyA9IDkK
+    | base64 -d > '${RUN_DIR}/dropins/ignore.txt' && mkdir -p -- '${RUN_DIR}/dropins/nested' && printf %s dm0uc3dhcHBpbmVzcyA9IDQK
+    | base64 -d > '${RUN_DIR}/dropins/nested/n.conf'
+  check: true
+arg:
+- ${RUN_DIR}/dropins
+expect:
+  fact:
+  - ${RUN_DIR}/dropins/a.conf
+  - ${RUN_DIR}/dropins/b.conf
+  - ${RUN_DIR}/dropins/c.conf
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/dropins'
+  check: false

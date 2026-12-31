@@ -1,0 +1,59 @@
+description: Rewrites an existing unit whose content differs from the requested text.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/network_unit/trailing_newline_drift_rewrites.yaml
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmt-unit-upd.network
+    content: '[Match]
+
+      Name=rmtupd0
+
+
+      [Network]
+
+      '
+    reload: false
+  sudo: true
+kwargs:
+  filename: 10-rmt-unit-upd.network
+  content: '[Match]
+
+    Name=rmtupd0
+
+
+    [Network]
+
+    DHCP=no
+
+    '
+  reload: false
+expect:
+  changed: true
+  reason: networkd unit /etc/systemd/network/10-rmt-unit-upd.network missing or differs from the content
+  facts:
+  - fact: systemd_networkd.NetworkdUnitFile
+    arg:
+    - /etc/systemd/network/10-rmt-unit-upd.network
+    equals: '[Match]
+
+      Name=rmtupd0
+
+
+      [Network]
+
+      DHCP=no
+
+      '
+teardown:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmt-unit-upd.network
+    present: false
+    reload: false
+  sudo: true

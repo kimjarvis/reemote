@@ -1,0 +1,30 @@
+description: Empty settings write an empty root-owned file and reload cleanly.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/conf/empty_settings_write_empty_file.yaml
+setup:
+- shell: rm -f /etc/sysctl.d/99-reemote.conf
+  sudo: true
+  check: true
+teardown:
+- shell: rm -f /etc/sysctl.d/99-reemote.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-5695ce26790159dc
+  sudo: true
+  check: false
+kwargs:
+  settings: []
+expect:
+  changed: true
+  reason: sysctl config /etc/sysctl.d/99-reemote.conf missing or differs from the settings
+  facts:
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.d/99-reemote.conf
+    equals: ''
+  shell:
+  - cmd: stat -c '%a %U:%G' /etc/sysctl.d/99-reemote.conf
+    stdout_contains: 644 root:root

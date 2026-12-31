@@ -1,0 +1,25 @@
+facts:
+  ufw.UfwRules:
+  - number: 1
+    action: ALLOW
+    direction: FWD
+    log: false
+    v6: false
+    to_addr: Anywhere
+    port: '80'
+    protocol: tcp
+    app: ''
+    from_addr: Anywhere
+    from_port: ''
+    interface: eth0
+    interface_out: eth2
+    comment: ''
+kwargs:
+  port: 80
+  protocol: tcp
+  route: true
+  interface_in: eth0
+  interface_out: eth1
+commands:
+- ufw route allow in on eth0 out on eth1 proto tcp from any to any port 80
+reason: ufw rule will be added

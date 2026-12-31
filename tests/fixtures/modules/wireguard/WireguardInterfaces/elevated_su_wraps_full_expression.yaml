@@ -1,0 +1,7 @@
+arg:
+  su: true
+command: su -c 'sh -c '"'"'wg show interfaces 2>/dev/null || true'"'"''
+output: |
+  wg0
+fact:
+- wg0

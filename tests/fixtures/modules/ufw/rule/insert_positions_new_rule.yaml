@@ -1,0 +1,10 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 23
+  protocol: tcp
+  action: deny
+  insert: 1
+commands:
+- ufw insert 1 deny in proto tcp from any to any port 23
+reason: ufw rule will be added

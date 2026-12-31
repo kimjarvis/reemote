@@ -1,0 +1,10 @@
+command: systemd-analyze cat-config systemd/journald.conf 2>/dev/null || cat /etc/systemd/journald.conf /etc/systemd/journald.conf.d/*.conf 2>/dev/null || true
+output:
+- '[Journal]'
+- ''
+- ' =bad'
+- 'Storage = persistent '
+- Key=
+fact:
+  Storage: persistent
+  Key: ''

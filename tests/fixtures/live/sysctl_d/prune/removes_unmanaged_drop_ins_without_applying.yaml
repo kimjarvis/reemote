@@ -1,0 +1,38 @@
+description: Removes every direct unmanaged *.conf drop-in while keeping allowlisted, non-conf, and nested files.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/prune/apply_false_skips_reload_and_probe.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/prune-mixed && mkdir -p -- /tmp/reemote-sysctl-d-iso/prune-mixed &&
+    printf %s dm0uc3dhcHBpbmVzcyA9IDEwCg== | base64 -d > /tmp/reemote-sysctl-d-iso/prune-mixed/10-keep.conf && printf
+    %s dm0uc3dhcHBpbmVzcyA9IDIwCg== | base64 -d > /tmp/reemote-sysctl-d-iso/prune-mixed/20-remove.conf && printf
+    %s dm0uc3dhcHBpbmVzcyA9IDMwCg== | base64 -d > /tmp/reemote-sysctl-d-iso/prune-mixed/30-remove.conf && printf
+    %s a2VlcCBtZQo= | base64 -d > /tmp/reemote-sysctl-d-iso/prune-mixed/README.txt && mkdir -p -- /tmp/reemote-sysctl-d-iso/prune-mixed/subdir
+    && printf %s dm0uc3dhcHBpbmVzcyA9IDQwCg== | base64 -d > /tmp/reemote-sysctl-d-iso/prune-mixed/subdir/40-nested.conf
+  check: true
+kwargs:
+  path: /tmp/reemote-sysctl-d-iso/prune-mixed
+  keep:
+  - /tmp/reemote-sysctl-d-iso/prune-mixed/10-keep.conf
+  apply: false
+expect:
+  changed: true
+  reason: will remove 2 unmanaged sysctl.d file(s) from /tmp/reemote-sysctl-d-iso/prune-mixed
+  facts:
+  - fact: sysctl_d.SysctlDropInFiles
+    arg:
+    - /tmp/reemote-sysctl-d-iso/prune-mixed
+    equals:
+    - /tmp/reemote-sysctl-d-iso/prune-mixed/10-keep.conf
+  shell:
+  - cmd: test ! -e /tmp/reemote-sysctl-d-iso/prune-mixed/20-remove.conf
+  - cmd: test ! -e /tmp/reemote-sysctl-d-iso/prune-mixed/30-remove.conf
+  - cmd: test -f /tmp/reemote-sysctl-d-iso/prune-mixed/README.txt
+  - cmd: test -f /tmp/reemote-sysctl-d-iso/prune-mixed/subdir/40-nested.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/prune-mixed
+  check: false

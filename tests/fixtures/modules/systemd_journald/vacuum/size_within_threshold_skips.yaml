@@ -1,0 +1,6 @@
+kwargs:
+  size: 1K
+facts:
+  systemd_journald.JournaldDiskUsage: 100
+commands: []
+reason: journal disk usage 100 bytes is within 1K

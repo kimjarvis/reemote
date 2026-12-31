@@ -1,0 +1,27 @@
+# Live rustup scenario: rustup.targets (remove_target_named_toolchain_scoped_home)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: targets with present false removes wasm32-unknown-unknown from an explicitly named scoped beta toolchain.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/targets/removes_only_installed_subset_active_toolchain.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-tg-nrem/rustup' rustup toolchain install beta --profile minimal
+  timeout: 240
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-tg-nrem/rustup' rustup +beta target add wasm32-unknown-unknown
+  timeout: 120
+kwargs:
+  targets:
+  - wasm32-unknown-unknown
+  toolchain: beta
+  present: false
+  rustup_home: ${RUN_DIR}/rt-tg-nrem/rustup
+expect:
+  changed: true
+  reason: target wasm32-unknown-unknown installed, will remove
+  shell:
+  - cmd: RUSTUP_HOME='${RUN_DIR}/rt-tg-nrem/rustup' rustup +beta target list --installed | grep -q '^wasm32-unknown-unknown$'
+    exit_status: 1
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-tg-nrem'
+  timeout: 60

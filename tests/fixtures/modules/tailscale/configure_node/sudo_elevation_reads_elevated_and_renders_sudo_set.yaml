@@ -1,0 +1,25 @@
+kwargs:
+  advertise_exit_node: true
+  _sudo: true
+facts:
+  tailscale.TailscaleStatus doas=False, su=False, sudo=True:
+    backend_state: Running
+    self_dns_name: node.example.ts.net.
+    tailscale_ips:
+    - 100.64.0.1
+    - fd7a:115c:a1e0::1
+    current_tailnet: example.ts.net
+    online: true
+  tailscale.TailscalePrefs doas=False, su=False, sudo=True:
+    advertise_routes:
+    - 192.0.2.0/24
+    advertise_exit_node: false
+    accept_routes: false
+    accept_dns: false
+    shields_up: false
+    ssh_enabled: false
+    want_running: false
+elevated: true
+commands:
+- sudo tailscale set --advertise-exit-node=true
+reason: Tailscale preferences differ (advertise_exit_node), will update

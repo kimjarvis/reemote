@@ -1,0 +1,17 @@
+description: Path containing a space is shell-quoted for the read.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/SysctlFile/path_with_spaces_is_quoted.yaml
+setup:
+- shell: 'sh -c ''mkdir -p ''"''"''${RUN_DIR}/sysctl file space''"''"'' && printf %s ''"''"''vm.swappiness = 10
+
+    ''"''"'' > ''"''"''${RUN_DIR}/sysctl file space/my.conf''"''"'''''
+arg:
+- ${RUN_DIR}/sysctl file space/my.conf
+expect:
+  fact: 'vm.swappiness = 10
+
+    '

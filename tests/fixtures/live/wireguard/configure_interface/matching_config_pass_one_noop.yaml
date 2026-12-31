@@ -1,0 +1,34 @@
+description: matching config pass one noop
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/configure_interface/absent_config_installs_placeholder_template_and_installer.yaml
+sudo: true
+kwargs:
+  interface: rwgc03
+  key_dir: /tmp/reemote-fixture-live/wg-cfg3
+  address: 10.254.3.2/24
+  listen_port: 53203
+setup:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg3 /tmp/reemote-wireguard-2d2de07056d07cbf'
+  sudo: true
+  check: false
+- shell: sh -c 'mkdir -p /tmp/reemote-fixture-live/wg-cfg3 && printf '"'"'%s'"'"' MGJvRzF5RGhrUmk5QlJYTHBySmJzd2RnZzRpS3czTlFsYlNTK1ZMVm51MD0K | base64 -d > /tmp/reemote-fixture-live/wg-cfg3/rwgc03.key && chown root:root /tmp/reemote-fixture-live/wg-cfg3/rwgc03.key && chmod 0600 /tmp/reemote-fixture-live/wg-cfg3/rwgc03.key'
+  sudo: true
+- shell: sh -c 'mkdir -p /tmp/reemote-fixture-live/wg-cfg3 && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KQWRkcmVzcyA9IDEwLjI1NC4zLjIvMjQKUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9Ckxpc3RlblBvcnQgPSA1MzIwMwo= | base64 -d > /tmp/reemote-fixture-live/wg-cfg3/rwgc03.conf && chown root:root /tmp/reemote-fixture-live/wg-cfg3/rwgc03.conf && chmod 0600 /tmp/reemote-fixture-live/wg-cfg3/rwgc03.conf'
+  sudo: true
+expect:
+  changed: false
+  reason: /tmp/reemote-fixture-live/wg-cfg3/rwgc03.conf already up to date
+  shell:
+  - cmd: sh -c 'stat -c '"'"'%u:%g %a'"'"' /tmp/reemote-fixture-live/wg-cfg3/rwgc03.conf'
+    exit_status: 0
+    stdout_contains: 0:0 600
+expect_no_commands: true
+teardown:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg3 /tmp/reemote-wireguard-2d2de07056d07cbf'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir -- /tmp/reemote-fixture-live'
+  sudo: true
+  check: false

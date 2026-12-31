@@ -1,0 +1,4 @@
+facts:
+  wireguard._WireguardInstalled: true
+commands: []
+reason: WireGuard tools already installed

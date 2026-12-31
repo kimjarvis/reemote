@@ -1,0 +1,9 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 80
+  interface: eth0
+  interface_in: eth1
+exception:
+  name: ValueError
+  message: ufw rule cannot combine interface with interface_in

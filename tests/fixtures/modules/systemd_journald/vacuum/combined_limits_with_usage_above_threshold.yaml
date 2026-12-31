@@ -1,0 +1,8 @@
+kwargs:
+  size: 1M
+  time: 2 weeks
+  files: 3
+facts:
+  systemd_journald.JournaldDiskUsage: 2097152
+commands:
+- journalctl --vacuum-size=1M --vacuum-time='2 weeks' --vacuum-files=3

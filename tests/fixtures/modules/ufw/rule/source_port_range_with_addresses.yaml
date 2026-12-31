@@ -1,0 +1,10 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  from_port: 1024:65535
+  from_ip: 192.0.2.0/24
+  to_ip: 198.51.100.10
+  protocol: tcp
+commands:
+- ufw allow in proto tcp from 192.0.2.0/24 port 1024:65535 to 198.51.100.10
+reason: ufw rule will be added

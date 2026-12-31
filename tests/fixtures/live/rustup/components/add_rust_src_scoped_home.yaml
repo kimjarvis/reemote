@@ -1,0 +1,28 @@
+# Live rustup scenario: rustup.components (add_rust_src_scoped_home)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: components adds rust-src to a scoped beta toolchain and converges on pass 2.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/components/rustup_home_scope_fact_and_command.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-cp-add/rustup' rustup toolchain install beta --profile minimal
+  timeout: 240
+kwargs:
+  components:
+  - rust-src
+  toolchain: beta
+  rustup_home: ${RUN_DIR}/rt-cp-add/rustup
+expect:
+  changed: true
+  reason: component rust-src missing, will add
+  facts:
+  - fact: rustup.RustupComponents
+    arg:
+      toolchain: beta
+      rustup_home: ${RUN_DIR}/rt-cp-add/rustup
+    contains:
+    - rust-src
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-cp-add'
+  timeout: 60

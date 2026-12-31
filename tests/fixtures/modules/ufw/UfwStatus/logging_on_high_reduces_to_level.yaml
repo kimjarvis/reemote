@@ -1,0 +1,11 @@
+command: ufw status verbose || sudo -n ufw status verbose
+output: |
+  Status: active
+  Logging: on (high)
+  Default: reject (incoming), allow (outgoing), allow (routed)
+fact:
+  active: true
+  logging: high
+  default_incoming: reject
+  default_outgoing: allow
+  default_routed: allow

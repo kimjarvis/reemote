@@ -1,0 +1,13 @@
+kwargs:
+  settings:
+  - - Compress
+    - true
+  - - Storage
+    - persistent
+facts:
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote.conf: |
+    [Journal]
+    Compress=yes
+    Storage=persistent
+commands: []
+reason: /etc/systemd/journald.conf.d/99-reemote.conf already present

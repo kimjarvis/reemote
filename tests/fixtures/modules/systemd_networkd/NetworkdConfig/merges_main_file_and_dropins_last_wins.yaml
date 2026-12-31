@@ -1,0 +1,20 @@
+command: for f in /etc/systemd/networkd.conf /etc/systemd/networkd.conf.d/*.conf; do test -f "$f" && { printf '#reemote-systemd-networkd-conf %s\n' "$f"; cat -- "$f"; }; done || true
+output:
+- '#reemote-systemd-networkd-conf /etc/systemd/networkd.conf'
+- '[Network]'
+- '#WatchdogSec=2min'
+- ''
+- WatchdogSec=10min
+- SpeedingSec=20kmh
+- bogus line
+- '[Resolve]'
+- MDNS=yes
+- '#reemote-systemd-networkd-conf /etc/systemd/networkd.conf.d/10-drop.conf'
+- BareKey=kept
+- '[Network]'
+- WatchdogSec=1min
+fact:
+  Network.WatchdogSec: 1min
+  Network.SpeedingSec: 20kmh
+  Resolve.MDNS: 'yes'
+  BareKey: kept

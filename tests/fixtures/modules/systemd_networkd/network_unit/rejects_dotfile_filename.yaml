@@ -1,0 +1,9 @@
+kwargs:
+  filename: .hidden.network
+  content: 'x
+
+    '
+facts: {}
+exception:
+  name: ValueError
+  message: 'networkd unit filename must be a bare name, got: ''.hidden.network'''

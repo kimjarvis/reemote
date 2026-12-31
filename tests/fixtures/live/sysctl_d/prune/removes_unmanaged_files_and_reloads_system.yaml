@@ -1,0 +1,32 @@
+description: Prunes unmanaged drop-ins from a dedicated directory and reloads the whole system configuration through
+  the probed procps rendering.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl_d/prune/removes_unmanaged_files_and_reloads_system.yaml
+requires_egress: false
+sudo: true
+setup:
+- shell: sh -c 'rm -rf -- /etc/reemote-lv-prune.d && mkdir -p -- /etc/reemote-lv-prune.d && printf %s dm0uc3dhcHBpbmVzcyA9IDYwCg==
+    | base64 -d > /etc/reemote-lv-prune.d/10-keep.conf && printf %s dm0uc3dhcHBpbmVzcyA9IDYwCg== | base64 -d > /etc/reemote-lv-prune.d/20-remove.conf'
+  sudo: true
+  check: true
+kwargs:
+  path: /etc/reemote-lv-prune.d
+  keep:
+  - /etc/reemote-lv-prune.d/10-keep.conf
+expect:
+  changed: true
+  reason: will remove 1 unmanaged sysctl.d file(s) from /etc/reemote-lv-prune.d
+  facts:
+  - fact: sysctl_d.SysctlDropInFiles
+    arg:
+    - /etc/reemote-lv-prune.d
+    equals:
+    - /etc/reemote-lv-prune.d/10-keep.conf
+  shell:
+  - cmd: test ! -e /etc/reemote-lv-prune.d/20-remove.conf
+teardown:
+- shell: sh -c 'rm -rf -- /etc/reemote-lv-prune.d'
+  sudo: true
+  check: false

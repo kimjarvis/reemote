@@ -1,0 +1,21 @@
+description: Projects the running host's networkctl link table including loopback and eth0.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/NetworkdLinks/reads_interfaces_array_octet_addresses_and_iff_up.yaml
+requires_egress: false
+timeout: 60
+expect:
+  contains:
+    eth0:
+      type: ether
+      up: true
+      network_file: /run/systemd/network/10-netplan-eth0.network
+    lo:
+      type: loopback
+      up: true
+      mac: null
+      network_file: null
+      addresses:
+      - 127.0.0.1/8
+      - ::1/128

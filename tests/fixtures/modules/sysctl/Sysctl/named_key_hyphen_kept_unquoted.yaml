@@ -1,0 +1,8 @@
+arg:
+  keys:
+  - kern.max-files
+command: sysctl kern.max-files 2>/dev/null || true
+output:
+- kern.max-files = 2000
+fact:
+  kern.max-files: 2000

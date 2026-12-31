@@ -1,0 +1,21 @@
+facts:
+  ufw.UfwRules:
+  - number: 1
+    action: ALLOW
+    direction: IN
+    log: false
+    v6: false
+    to_addr: Anywhere
+    port: 80,443
+    protocol: tcp
+    app: ''
+    from_addr: Anywhere
+    from_port: ''
+    interface: ''
+    interface_out: ''
+    comment: ''
+kwargs:
+  port: 80,443
+  protocol: tcp
+commands: []
+reason: ufw rule exists

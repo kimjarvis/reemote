@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  from_port: 1024
+  protocol: tcp
+commands:
+- ufw allow in proto tcp from any port 1024
+reason: ufw rule will be added

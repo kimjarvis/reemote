@@ -1,0 +1,40 @@
+description: active enabled default noop on pass one
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/manage_service/elevated_sudo_wraps_service_verbs.yaml
+sudo: true
+kwargs:
+  interface: rwgms3
+setup:
+- shell: sh -c 'systemctl disable --now wg-quick@rwgms3.service'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgms3.conf'
+  sudo: true
+  check: false
+- shell: sh -c 'mkdir -p /etc/wireguard && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9CkFkZHJlc3MgPSAxMC4yNDcuMS4xLzI0Cg== | base64 -d > /etc/wireguard/rwgms3.conf && chown root:root /etc/wireguard/rwgms3.conf && chmod 0600 /etc/wireguard/rwgms3.conf'
+  sudo: true
+- shell: sh -c 'systemctl start wg-quick@rwgms3.service'
+  sudo: true
+- shell: sh -c 'systemctl enable wg-quick@rwgms3.service'
+  sudo: true
+expect:
+  changed: false
+  reason: rwgms3 already active; rwgms3 already enabled
+  facts:
+  - fact: wireguard.WireguardServiceState
+    arg:
+      interface: rwgms3
+    equals:
+      active: true
+      enabled: true
+      enablement: enabled
+teardown:
+- shell: sh -c 'systemctl disable --now wg-quick@rwgms3.service'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgms3.conf'
+  sudo: true
+  check: false
+expect_no_commands: true

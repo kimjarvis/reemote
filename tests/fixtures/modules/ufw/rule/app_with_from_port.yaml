@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  app: OpenSSH
+  from_port: 1024
+exception:
+  name: ValueError
+  message: ufw rule cannot combine app with from_port

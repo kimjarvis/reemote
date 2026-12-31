@@ -1,0 +1,30 @@
+description: existing config returns raw text
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardConfig/present_config_returns_raw_text_after_marker.yaml
+arg:
+- rwgc1
+- ${RUN_DIR}/cfg1
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/cfg1'"'"' && umask 077 && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9CkFkZHJlc3MgPSAxMC4yNTIuMS4yLzI0Ckxpc3RlblBvcnQgPSA1MzEyMQoKW1BlZXJdClB1YmxpY0tleSA9IGxGa1pzcGVtdzk0c3dzMjNKTllDQ251YnBPOVNUU2sxYndYN3NjMFhhaWc9CkFsbG93ZWRJUHMgPSAxMC4yNTIuMS4wLzI0Cg== | base64 -d > '"'"'${RUN_DIR}/cfg1/rwgc1.conf'"'"''
+expect:
+  fact: '[Interface]
+
+    PrivateKey = 0boG1yDhkRi9BRXLprJbswdgg4iKw3NQlbSS+VLVnu0=
+
+    Address = 10.252.1.2/24
+
+    ListenPort = 53121
+
+
+    [Peer]
+
+    PublicKey = lFkZspemw94sws23JNYCCnubpO9STSk1bwX7sc0Xaig=
+
+    AllowedIPs = 10.252.1.0/24
+
+    '
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/cfg1'"'"''
+  check: false

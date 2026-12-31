@@ -1,0 +1,24 @@
+description: directory chmods an existing directory to a tighter mode 0700.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /etc/containers/systemd/rmtq-live-dir-tighten && chmod 0755 -- /etc/containers/systemd/rmtq-live-dir-tighten'
+  sudo: true
+kwargs:
+  path: /etc/containers/systemd/rmtq-live-dir-tighten
+  mode: '0700'
+expect:
+  changed: true
+  reason: quadlet directory /etc/containers/systemd/rmtq-live-dir-tighten needs mode, will update
+  shell:
+  - cmd: stat -c '%a' /etc/containers/systemd/rmtq-live-dir-tighten
+    stdout_contains: '700'
+teardown:
+- shell: rm -rf -- /etc/containers/systemd/rmtq-live-dir-tighten
+  sudo: true
+  check: false

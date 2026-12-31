@@ -1,0 +1,42 @@
+description: initialize_ca initializes the default /etc/step-ca tree using default options.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- op: step_ca.ensure_user
+  sudo: true
+- shell: mkdir -p -- /etc/step-ca/secrets
+  check: true
+  sudo: true
+- shell: sh -c 'printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > "/etc/step-ca/secrets/password.txt"'
+  check: true
+  sudo: true
+- shell: chown step:step /etc/step-ca/secrets/password.txt
+  check: true
+  sudo: true
+- shell: chmod 0400 /etc/step-ca/secrets/password.txt
+  check: true
+  sudo: true
+teardown:
+- shell: rm -rf -- /etc/step-ca
+  check: false
+  sudo: true
+- shell: userdel step
+  check: false
+  sudo: true
+- shell: groupdel step
+  check: false
+  sudo: true
+seeded_from: tests/fixtures/modules/step_ca/initialize_ca/initializes_absent.yaml
+kwargs:
+  ca_name: Reemote Live Default CA
+expect:
+  changed: true
+  reason: CA will be initialized
+  shell:
+  - cmd: test -f /etc/step-ca/config/ca.json
+  - cmd: stat -c '%U %G' /etc/step-ca/config/ca.json
+    stdout_contains: step step

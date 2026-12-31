@@ -1,0 +1,39 @@
+description: inactive interface noop
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/sync_peers/inactive_interface_noop_and_skips_config_and_peers.yaml
+sudo: true
+kwargs:
+  interface: rwgsp1
+  key_dir: /etc/wireguard
+setup:
+- shell: sh -c 'ip link del rwgsp1'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp1.peer-sha256 /var/lib/reemote/wireguard/rwgsp1.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgsp1.conf'
+  sudo: true
+  check: false
+teardown:
+- shell: sh -c 'ip link del rwgsp1'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgsp1.conf'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp1.peer-sha256 /var/lib/reemote/wireguard/rwgsp1.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+expect:
+  changed: false
+  reason: rwgsp1 inactive, no peers to sync
+expect_no_commands: true

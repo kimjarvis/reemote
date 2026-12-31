@@ -1,0 +1,11 @@
+elevated: true
+kwargs:
+  _sudo: true
+  ca_name: Example CA
+  password_file: /etc/step ca/secrets/password.txt
+  config_path: /etc/step ca/config/ca.json
+facts:
+  step_ca.StepCaInitialized config_path=/etc/step ca/config/ca.json: false
+commands:
+- sudo sh -c 'set -eu; if test -e '"'"'/etc/step ca/config/ca.json'"'"'; then exit 0; fi; export STEPPATH='"'"'/etc/step ca'"'"'; /usr/local/bin/step ca init '"'"'--name=Example CA'"'"' --dns=localhost --address=:443 --provisioner=admin '"'"'--password-file=/etc/step ca/secrets/password.txt'"'"' --deployment-type=standalone </dev/null; chown -R step:step '"'"'/etc/step ca'"'"''
+reason: CA will be initialized

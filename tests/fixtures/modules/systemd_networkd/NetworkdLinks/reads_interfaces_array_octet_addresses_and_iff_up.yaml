@@ -1,0 +1,24 @@
+command: networkctl list --json=short && for d in /sys/class/net/*; do printf '#reemote-systemd-networkd-link-flags %s %s\n' "${d##*/}" "$(cat "$d/flags" 2>/dev/null)"; done
+output:
+- '{"Interfaces": [{"Index": 2, "Name": "eth0", "Type": "ether", "Kind": "pending", "Flags": 4163, "FlagsString": "up,broadcast,running,multicast", "HardwareAddress": [188, 36, 17, 238, 58, 4], "AdministrativeState": "configured", "OperationalState": "routable", "NetworkFile": "/run/systemd/network/10-netplan-eth0.network", "Addresses": [{"Family": 10, "Address": [254, 128, 0, 0, 0, 0, 0, 0, 190, 36, 17, 255, 254, 238, 58, 4], "PrefixLength": 64, "ConfigSource": "static"}, {"Family": 2, "Address": [192, 168, 0, 127], "PrefixLength": 24, "ConfigSource": "dhcp"}]}, {"Index": 468, "Name": "br0", "Type": "bridge", "FlagsString": "no-carrier", "AdministrativeState": "unmanaged", "OperationalState": "no-carrier"}], "RoutingPolicyRules": []}'
+fact:
+  eth0:
+    index: 2
+    type: ether
+    administrative_state: configured
+    operational_state: routable
+    up: true
+    mac: bc:24:11:ee:3a:04
+    addresses:
+    - fe80::be24:11ff:feee:3a04/64
+    - 192.168.0.127/24
+    network_file: /run/systemd/network/10-netplan-eth0.network
+  br0:
+    index: 468
+    type: bridge
+    administrative_state: unmanaged
+    operational_state: no-carrier
+    up: false
+    mac: null
+    addresses: []
+    network_file: null

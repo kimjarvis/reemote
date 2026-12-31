@@ -1,0 +1,16 @@
+arg:
+  interface: wg0
+  key_dir: /etc/wireguard
+  sudo: false
+  su: false
+  doas: false
+command: sh -c 'if [ -e /etc/wireguard/wg0.key ]; then printf '"'"'present\n'"'"'; stat -c '"'"'%u %g %a'"'"' /etc/wireguard/wg0.key 2>/dev/null || true; if public=$(wg pubkey < /etc/wireguard/wg0.key 2>/dev/null) && [ -n "$public" ]; then printf '"'"'valid\n'"'"'; else printf '"'"'invalid\n'"'"'; fi; else printf '"'"'absent\n'"'"'; fi'
+output:
+- present
+- 0 0 600
+fact:
+  exists: true
+  owner: 0
+  group: 0
+  mode: 384
+  valid: false

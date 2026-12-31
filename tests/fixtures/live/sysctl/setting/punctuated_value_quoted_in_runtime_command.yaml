@@ -1,0 +1,22 @@
+description: Punctuated multi-word value is quoted verbatim in sysctl -w.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/punctuated_value_quoted_in_runtime_command.yaml
+notes: Substituted a non-existent key so the punctuated value cannot alter live kernel state; ignore_errors keeps rc 0 and
+  unknown key is non-convergent.
+kwargs:
+  key: reemote.no.such.pattern
+  value: '|/usr/sbin/coredump %p'
+  ignore_errors: true
+  persist: false
+expect:
+  changed: true
+  reason: reemote.no.such.pattern not set to |/usr/sbin/coredump %p at runtime, will apply; persistence skipped (persist=False)
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - reemote.no.such.pattern
+    equals: {}
+idempotence: false

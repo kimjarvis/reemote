@@ -1,0 +1,10 @@
+kwargs:
+  restarted: true
+facts:
+  wireguard.WireguardServiceState interface=wg0:
+    active: true
+    enabled: true
+    enablement: enabled
+commands:
+- systemctl restart wg-quick@wg0.service
+reason: wg0 active, will restart; wg0 already enabled

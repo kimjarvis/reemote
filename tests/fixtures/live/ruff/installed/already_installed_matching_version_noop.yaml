@@ -1,0 +1,28 @@
+description: ruff.installed is a no-op when the pinned version is already installed.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/installed/pinned_matching_version_noop.yaml
+requires_egress: true
+timeout: 300
+setup:
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+kwargs:
+  version: 0.17.2
+  installer: uv
+expect_no_commands: true
+expect:
+  changed: false
+  reason: ruff 0.17.2 is installed

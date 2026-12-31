@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 22
+  insert: 0
+exception:
+  name: ValueError
+  message: insert must be a positive rule number (got 0)

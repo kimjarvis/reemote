@@ -1,0 +1,13 @@
+kwargs:
+  file: /etc/sysctl.d/50-network.conf
+  key: net.ipv4.ip_forward
+  value: 1
+facts:
+  sysctl_d._SysctlDropInContent path=/etc/sysctl.d/50-network.conf: "# keep\nvm.swappiness = 10"
+commands:
+- command_type: SysctlDFileUploadCommand
+  content: "# keep\nvm.swappiness = 10\nnet.ipv4.ip_forward = 1\n"
+  dest: /tmp/reemote-sysctl-d-219f1eef0716dd08/sysctl.conf
+- sh -c 'mkdir -p /etc/sysctl.d /etc/sysctl.d && cp /tmp/reemote-sysctl-d-219f1eef0716dd08/sysctl.conf /etc/sysctl.d/50-network.conf && chmod 0644 /etc/sysctl.d/50-network.conf && rm -rf /tmp/reemote-sysctl-d-219f1eef0716dd08'
+- sysctl -p /etc/sysctl.d/50-network.conf
+reason: net.ipv4.ip_forward differs in /etc/sysctl.d/50-network.conf, will update

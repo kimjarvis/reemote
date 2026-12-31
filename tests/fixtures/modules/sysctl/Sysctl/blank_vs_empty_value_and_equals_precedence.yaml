@@ -1,0 +1,5 @@
+command: sysctl -a 2>/dev/null || true
+output: "kern.none =\nkern.blank = \nkern.both: x = 5\n"
+fact:
+  kern.blank: ''
+  'kern.both: x': 5

@@ -1,0 +1,35 @@
+description: RuffCheckIssues ignores F401 for a relative path and still reports F841.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffCheckIssues/ignore_only_option.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-ignore-f401-relative-cwd-leaves-f841 && printf 'import os\n\n\ndef
+    f():\n    x = 1\n' > /tmp/reemote-ruff-live/ruff-check-ignore-f401-relative-cwd-leaves-f841/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-ignore-f401-relative-cwd-leaves-f841
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - mod.py
+- null
+- - F401
+- null
+- /tmp/reemote-ruff-live/ruff-check-ignore-f401-relative-cwd-leaves-f841
+expect:
+  contains:
+  - code: F841

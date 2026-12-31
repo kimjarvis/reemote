@@ -1,0 +1,17 @@
+# Live rustup scenario: rustup.toolchains (remove_noop_absent_toolchain_scoped_home)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: toolchains with present false is a no-op for a toolchain absent from a nonexistent scoped RUSTUP_HOME.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/toolchains/present_false_noop_already_absent.yaml
+kwargs:
+  toolchains:
+  - beta
+  present: false
+  rustup_home: ${RUN_DIR}/rt-absent/missing
+expect:
+  changed: false
+  reason: toolchains beta already absent
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-absent'
+  timeout: 60

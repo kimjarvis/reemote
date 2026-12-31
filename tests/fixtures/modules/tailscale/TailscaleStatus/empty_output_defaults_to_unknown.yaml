@@ -1,0 +1,8 @@
+output: ''
+fact:
+  backend_state: Unknown
+  self_dns_name: ''
+  tailscale_ips: []
+  current_tailnet: ''
+  online: false
+command: tailscale status --json

@@ -1,0 +1,8 @@
+description: JournaldVerifyStatus reports True when journalctl --verify succeeds unprivileged.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+timeout: 30
+expect:
+  fact: true

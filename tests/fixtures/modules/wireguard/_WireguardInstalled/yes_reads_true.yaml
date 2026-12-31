@@ -1,0 +1,4 @@
+command: command -v wg >/dev/null 2>&1 && command -v wg-quick >/dev/null 2>&1 && printf yes || true
+output: |
+  yes
+fact: true

@@ -1,0 +1,25 @@
+description: prune with user_mode reloads the per-user systemd manager after removals.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-quadlet-live/prune-user
+- shell: touch -- /tmp/reemote-quadlet-live/prune-user/stale.container
+kwargs:
+  path: /tmp/reemote-quadlet-live/prune-user
+  keep_units: []
+  user_mode: true
+expect:
+  changed: true
+  reason: 'removing 1 unmanaged quadlet unit(s) from /tmp/reemote-quadlet-live/prune-user: stale.container'
+  shell:
+  - cmd: test ! -e /tmp/reemote-quadlet-live/prune-user/stale.container
+    exit_status: 0
+teardown:
+- shell: rm -rf -- /tmp/reemote-quadlet-live/prune-user
+  check: false
+- shell: rmdir -- /tmp/reemote-quadlet-live 2>/dev/null || true
+  check: false

@@ -1,0 +1,26 @@
+# Live rustup scenario: rustup.components (remove_rust_src_active_toolchain_scoped_home)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: components with present false removes rust-src from the active scoped toolchain when toolchain is omitted.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/components/removes_only_installed_subset.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-cp-rem/rustup' rustup toolchain install beta --profile minimal
+  timeout: 240
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-cp-rem/rustup' rustup +beta component add rust-src
+  timeout: 120
+kwargs:
+  components:
+  - rust-src
+  present: false
+  rustup_home: ${RUN_DIR}/rt-cp-rem/rustup
+expect:
+  changed: true
+  reason: component rust-src installed, will remove
+  shell:
+  - cmd: RUSTUP_HOME='${RUN_DIR}/rt-cp-rem/rustup' rustup component list --installed | grep -q '^rust-src$'
+    exit_status: 1
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-cp-rem'
+  timeout: 60

@@ -1,0 +1,12 @@
+kwargs:
+  key: kernel.core_pattern
+  value: '|/usr/sbin/coredump %p'
+facts:
+  sysctl.Sysctl:
+    kernel.core_pattern: core
+  sysctl.SysctlFile path=/etc/sysctl.conf: 'kernel.core_pattern = |/usr/sbin/coredump %p
+
+    '
+commands:
+- sysctl -w kernel.core_pattern='|/usr/sbin/coredump %p'
+reason: kernel.core_pattern not set to |/usr/sbin/coredump %p at runtime, will apply; /etc/sysctl.conf already up to date for kernel.core_pattern

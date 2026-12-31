@@ -1,0 +1,12 @@
+kwargs:
+  path: /etc/sysctl.d/50-network.conf
+  settings:
+  - - vm.swappiness
+    - 10
+facts:
+  sysctl_d.SysctlDropInConfig file_path=/etc/sysctl.d/50-network.conf:
+    vm.swappiness: '10'
+  sysctl_d.SysctlDropInFiles path=/etc/sysctl.d:
+  - /etc/sysctl.d/50-network.conf
+commands: []
+reason: sysctl.d file already up to date (/etc/sysctl.d/50-network.conf)

@@ -1,0 +1,11 @@
+kwargs:
+  key: vm.swappiness
+  value: 10
+  sysctl_set: false
+  reload: false
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.conf: 'vm.swappiness = 10
+
+    '
+commands: []
+reason: runtime apply skipped (sysctl_set=False); /etc/sysctl.conf already up to date for vm.swappiness

@@ -1,0 +1,43 @@
+description: Multi-word string value matches the runtime int list (no-op).
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/multi_word_string_matches_int_list_is_noop.yaml
+setup:
+- shell: sysctl -w 'kernel.printk=4 4 1 7'
+  sudo: true
+- shell: 'sh -c ''mkdir -p /etc && printf %s ''"''"''kernel.printk = 4 4 1 7
+
+    ''"''"'' > /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf'''
+  sudo: true
+teardown:
+- shell: sysctl -w 'kernel.printk=4 4 1 7'
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: false
+kwargs:
+  key: kernel.printk
+  value: 4 4 1 7
+expect:
+  changed: false
+  reason: kernel.printk already set to 4 4 1 7 at runtime; /etc/sysctl.conf already up to date for kernel.printk
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - kernel.printk
+    equals:
+      kernel.printk:
+      - 4
+      - 4
+      - 1
+      - 7
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.conf
+    equals: 'kernel.printk = 4 4 1 7
+
+      '
+expect_no_commands: true

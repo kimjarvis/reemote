@@ -1,0 +1,21 @@
+description: directory creates a missing rootful quadlet subdirectory 0755.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  path: /etc/containers/systemd/rmtq-live-dir
+  mode: '0755'
+expect:
+  changed: true
+  reason: quadlet directory /etc/containers/systemd/rmtq-live-dir absent, will create
+  shell:
+  - cmd: stat -c '%a %U %G' /etc/containers/systemd/rmtq-live-dir
+    stdout_contains: 755 root root
+teardown:
+- shell: rm -rf -- /etc/containers/systemd/rmtq-live-dir
+  sudo: true
+  check: false

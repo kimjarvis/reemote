@@ -1,0 +1,10 @@
+output: '{"BackendState": "Running", "Self": {"DNSName": null, "TailscaleIPs": ["100.64.0.1", 7, null, "fd7a::1"], "Online": "false"}, "CurrentTailnet": {"Name": 42}}'
+fact:
+  backend_state: Running
+  self_dns_name: ''
+  tailscale_ips:
+  - 100.64.0.1
+  - fd7a::1
+  current_tailnet: ''
+  online: false
+command: tailscale status --json

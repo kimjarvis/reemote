@@ -1,0 +1,21 @@
+arg:
+  interface: wg10
+command: sh -c 'wg show wg10 dump 2>/dev/null || true'
+output: "privatekey-cols\t51820\toff\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\tpsk-redacted\t203.0.113.1:51820\t10.0.0.2/32,fd00::2/128\t1234\t100\t200\t25\nBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=\t(none)\t(none)\t\t0\t0\t0\t0\n"
+fact:
+  AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:
+    allowed_ips:
+    - 10.0.0.2/32
+    - fd00::2/128
+    endpoint: 203.0.113.1:51820
+    persistent_keepalive: 25
+    latest_handshake: 1234
+    transfer_rx: 100
+    transfer_tx: 200
+  BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=:
+    allowed_ips: []
+    endpoint: null
+    persistent_keepalive: 0
+    latest_handshake: null
+    transfer_rx: 0
+    transfer_tx: 0

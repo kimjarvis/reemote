@@ -1,0 +1,44 @@
+description: sysctl_set=False and reload=False leave runtime drift untouched.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/sysctl_set_false_reload_false_defers_runtime_drift.yaml
+setup:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+- shell: 'sh -c ''mkdir -p /etc && printf %s ''"''"''vm.swappiness = 10
+
+    ''"''"'' > /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf'''
+  sudo: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640
+  sudo: true
+  check: false
+kwargs:
+  key: vm.swappiness
+  value: 10
+  sysctl_set: false
+  reload: false
+expect:
+  changed: false
+  reason: runtime apply skipped (sysctl_set=False); /etc/sysctl.conf already up to date for vm.swappiness
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+    equals:
+      vm.swappiness: 60
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.conf
+    equals: 'vm.swappiness = 10
+
+      '
+expect_no_commands: true

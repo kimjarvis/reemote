@@ -1,0 +1,24 @@
+description: ruff.installed installs a missing pinned ruff via uv and converges on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/installed/missing_pinned_uv_installs.yaml
+requires_egress: true
+timeout: 300
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+kwargs:
+  version: 0.17.2
+  installer: uv
+expect:
+  changed: true
+  reason: ruff is not installed, will install it
+  shell:
+  - cmd: ruff --version
+    stdout_contains: ruff 0.17.2

@@ -1,0 +1,9 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 80
+  route: true
+  direction: out
+exception:
+  name: ValueError
+  message: ufw route rules cannot use direction out

@@ -1,0 +1,32 @@
+description: prune on the default rootful source directory removes unmanaged files and reloads the daemon.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'touch -- /etc/containers/systemd/rmtq-live-keep.container /etc/containers/systemd/rmtq-live-stale.container'
+  sudo: true
+kwargs:
+  keep_units:
+  - rmtq-live-keep.container
+expect:
+  changed: true
+  reason: 'removing 1 unmanaged quadlet unit(s) from /etc/containers/systemd: rmtq-live-stale.container'
+  shell:
+  - cmd: test ! -e /etc/containers/systemd/rmtq-live-stale.container
+    exit_status: 0
+  - cmd: test -f /etc/containers/systemd/rmtq-live-keep.container
+    exit_status: 0
+teardown:
+- shell: rm -f -- /etc/containers/systemd/rmtq-live-keep.container
+  sudo: true
+  check: false
+- shell: rm -f -- /etc/containers/systemd/rmtq-live-stale.container
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

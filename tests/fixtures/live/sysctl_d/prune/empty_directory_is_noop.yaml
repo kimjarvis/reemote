@@ -1,0 +1,22 @@
+description: An empty drop-in directory with an empty keep list is a no-op with no commands.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/prune/empty_directory_noop.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/prune-empty && mkdir -p -- /tmp/reemote-sysctl-d-iso/prune-empty
+  check: true
+kwargs:
+  path: /tmp/reemote-sysctl-d-iso/prune-empty
+  keep: []
+  apply: false
+expect:
+  changed: false
+  reason: no unmanaged sysctl.d files in /tmp/reemote-sysctl-d-iso/prune-empty
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/prune-empty
+  check: false

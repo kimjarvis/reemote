@@ -1,0 +1,33 @@
+description: Prunes unmanaged drop-ins from a dedicated directory and reloads through the explicit busybox rendering.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl_d/prune/explicit_busybox_skips_probe.yaml
+requires_egress: false
+sudo: true
+setup:
+- shell: sh -c 'rm -rf -- /etc/reemote-lv-pruneb.d && mkdir -p -- /etc/reemote-lv-pruneb.d && printf %s dm0uc3dhcHBpbmVzcyA9IDYwCg==
+    | base64 -d > /etc/reemote-lv-pruneb.d/10-keep.conf && printf %s dm0uc3dhcHBpbmVzcyA9IDYwCg== | base64 -d >
+    /etc/reemote-lv-pruneb.d/20-remove.conf'
+  sudo: true
+  check: true
+kwargs:
+  path: /etc/reemote-lv-pruneb.d
+  keep:
+  - /etc/reemote-lv-pruneb.d/10-keep.conf
+  busybox: true
+expect:
+  changed: true
+  reason: will remove 1 unmanaged sysctl.d file(s) from /etc/reemote-lv-pruneb.d
+  facts:
+  - fact: sysctl_d.SysctlDropInFiles
+    arg:
+    - /etc/reemote-lv-pruneb.d
+    equals:
+    - /etc/reemote-lv-pruneb.d/10-keep.conf
+  shell:
+  - cmd: test ! -e /etc/reemote-lv-pruneb.d/20-remove.conf
+teardown:
+- shell: sh -c 'rm -rf -- /etc/reemote-lv-pruneb.d'
+  sudo: true
+  check: false

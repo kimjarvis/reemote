@@ -1,0 +1,14 @@
+description: Named keys return only the requested parsed settings.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/Sysctl/named_keys_multiple_join_with_spaces.yaml
+arg:
+- - kernel.ostype
+  - net.core.somaxconn
+expect:
+  fact:
+    kernel.ostype: Linux
+    net.core.somaxconn: 4096

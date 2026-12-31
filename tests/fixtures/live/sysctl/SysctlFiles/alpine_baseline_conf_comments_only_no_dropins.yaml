@@ -1,0 +1,12 @@
+description: Alpine baseline sysctl.conf is comments-only and sysctl.d has no .conf drop-ins.
+tier: isolated
+families:
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/SysctlFiles/sections_parse_comments_last_wins_and_empty_section.yaml
+expect:
+  contains:
+    /etc/sysctl.conf: {}
+  shell:
+  - cmd: awk 'NF && $1 !~ /^[#;]/ {n++} END {print n+0}' /etc/sysctl.conf
+    stdout_contains: '0'
+  - cmd: sh -c 'set -- /etc/sysctl.d/*.conf; test ! -e "$1"'

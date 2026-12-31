@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  app: OpenSSH
+  port: 22
+exception:
+  name: ValueError
+  message: ufw rule cannot combine app with port

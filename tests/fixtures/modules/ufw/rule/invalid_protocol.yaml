@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 22
+  protocol: icmp
+exception:
+  name: ValueError
+  message: protocol must be tcp or udp (got 'icmp')

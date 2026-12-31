@@ -1,0 +1,13 @@
+kwargs:
+  peers:
+  - public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    allowed_ips:
+    - |-
+      10.0.0.1/32
+      bad
+facts:
+  wireguard._WireguardConfigTemplate doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: null
+commands: []
+exception:
+  name: ValueError
+  message: WireGuard configuration values must be single-line

@@ -1,0 +1,3 @@
+command: if output=$(LC_ALL=C cat -- /etc/step-ca/config/ca.json 2>&1); then printf '%s' "$output"; else case "$output" in *'No such file or directory'*) printf '%s\n' __REEMOTE_STEP_CA_ABSENT_7f29b1__;; *) printf '%s\n' "$output" >&2; exit 1;; esac; fi
+output: ''
+fact: null

@@ -1,0 +1,33 @@
+description: RuffFormatDiff honors an explicit config file whose quote style matches the file.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffFormatDiff/config_and_cwd_command.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-format-diff-config-quote-style-single-is-formatted && printf "x = 'a'\n"
+    > /tmp/reemote-ruff-live/ruff-format-diff-config-quote-style-single-is-formatted/mod.py && printf '[format]\nquote-style
+    = "single"\n' > /tmp/reemote-ruff-live/ruff-format-diff-config-quote-style-single-is-formatted/format.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-format-diff-config-quote-style-single-is-formatted
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - /tmp/reemote-ruff-live/ruff-format-diff-config-quote-style-single-is-formatted/mod.py
+- /tmp/reemote-ruff-live/ruff-format-diff-config-quote-style-single-is-formatted/format.toml
+- null
+expect:
+  fact: ''

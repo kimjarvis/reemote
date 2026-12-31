@@ -1,0 +1,20 @@
+description: An explicit Storage=volatile drop-in overrides the persistent directory.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 30
+setup:
+- shell: printf '%s\n' '[Journal]' 'Storage=volatile' > "${RUN_DIR}/96-reemote-live-storage.conf"
+- shell: install -D -m 0644 "${RUN_DIR}/96-reemote-live-storage.conf" '/etc/systemd/journald.conf.d/96-reemote-live-storage.conf'
+  sudo: true
+expect:
+  fact: volatile
+teardown:
+- shell: rm -f -- '/etc/systemd/journald.conf.d/96-reemote-live-storage.conf'
+  sudo: true
+  check: false
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

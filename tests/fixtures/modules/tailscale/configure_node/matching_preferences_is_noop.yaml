@@ -1,0 +1,22 @@
+kwargs:
+  accept_routes: true
+  ssh: true
+facts:
+  tailscale.TailscaleStatus doas=False, su=False, sudo=False:
+    backend_state: Running
+    self_dns_name: node.example.ts.net.
+    tailscale_ips:
+    - 100.64.0.1
+    - fd7a:115c:a1e0::1
+    current_tailnet: example.ts.net
+    online: true
+  tailscale.TailscalePrefs doas=False, su=False, sudo=False:
+    advertise_routes: []
+    advertise_exit_node: false
+    accept_routes: true
+    accept_dns: false
+    shields_up: false
+    ssh_enabled: true
+    want_running: false
+commands: []
+reason: Tailscale preferences already match the requested values

@@ -1,0 +1,34 @@
+description: A differing drop-in is replaced wholesale so stale unmanaged keys disappear.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/file/replaces_file_containing_unmanaged_key.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-replace && mkdir -p -- /tmp/reemote-sysctl-d-iso/file-replace
+    && printf %s IyBvbGQKa2VybmVsLm9sZF9rZXkgPSAxCnZtLnN3YXBwaW5lc3MgPSA1Cg== | base64 -d > /tmp/reemote-sysctl-d-iso/file-replace/50-net.conf
+  check: true
+kwargs:
+  path: /tmp/reemote-sysctl-d-iso/file-replace/50-net.conf
+  settings:
+  - - vm.swappiness
+    - '30'
+  apply: false
+  dir_path: /tmp/reemote-sysctl-d-iso/file-replace
+expect:
+  changed: true
+  reason: sysctl.d file /tmp/reemote-sysctl-d-iso/file-replace/50-net.conf missing or differs from the settings
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /tmp/reemote-sysctl-d-iso/file-replace/50-net.conf
+    equals:
+      vm.swappiness: '30'
+  shell:
+  - cmd: grep -q '# Managed by reemote' /tmp/reemote-sysctl-d-iso/file-replace/50-net.conf
+  - cmd: '! grep -q ''kernel.old_key'' /tmp/reemote-sysctl-d-iso/file-replace/50-net.conf'
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-replace
+  check: false

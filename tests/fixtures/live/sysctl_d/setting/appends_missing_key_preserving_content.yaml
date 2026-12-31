@@ -1,0 +1,33 @@
+description: Appends a missing assignment while preserving existing comments and lines.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/setting/appends_missing_key_to_existing_content.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-append && mkdir -p -- /tmp/reemote-sysctl-d-iso/setting-append
+    && printf %s IyBrZWVwIHRoaXMgY29tbWVudAp2bS5zd2FwcGluZXNzID0gMTAK | base64 -d > /tmp/reemote-sysctl-d-iso/setting-append/99-test.conf
+  check: true
+kwargs:
+  file: /tmp/reemote-sysctl-d-iso/setting-append/99-test.conf
+  key: net.ipv4.ip_forward
+  value: '1'
+  apply: false
+expect:
+  changed: true
+  reason: net.ipv4.ip_forward differs in /tmp/reemote-sysctl-d-iso/setting-append/99-test.conf, will update
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /tmp/reemote-sysctl-d-iso/setting-append/99-test.conf
+    equals:
+      vm.swappiness: '10'
+      net.ipv4.ip_forward: '1'
+  shell:
+  - cmd: grep -qx '# keep this comment' /tmp/reemote-sysctl-d-iso/setting-append/99-test.conf
+  - cmd: grep -qx 'vm.swappiness = 10' /tmp/reemote-sysctl-d-iso/setting-append/99-test.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-append
+  check: false

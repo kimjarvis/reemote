@@ -1,0 +1,17 @@
+description: Unprivileged tailscale status --json on an unenrolled node normalizes
+  to the NeedsLogin status record
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/tailscale/TailscaleStatus/running_status_parses_node_fields.yaml
+notes: Demo hosts run tailscaled in the NeedsLogin baseline; the record pins all projected
+  fields (DNS name, IPs, tailnet and online flag).
+expect:
+  fact:
+    backend_state: NeedsLogin
+    self_dns_name: ''
+    tailscale_ips: []
+    current_tailnet: ''
+    online: false

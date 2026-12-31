@@ -1,0 +1,45 @@
+description: hostname endpoint syncs writes checksum and converges
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/sync_peers/elevated_doas_forwards_doas_flag_to_checksum_read.yaml
+sudo: true
+kwargs:
+  interface: rwgsp5
+  key_dir: /etc/wireguard
+setup:
+- shell: sh -c 'ip link del rwgsp5'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp5.peer-sha256 /var/lib/reemote/wireguard/rwgsp5.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgsp5 type wireguard'
+  sudo: true
+- shell: sh -c 'mkdir -p /etc/wireguard && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9CkFkZHJlc3MgPSAxMC4yNDAuNS4xLzI0CgpbUGVlcl0KUHVibGljS2V5ID0gbEZrWnNwZW13OTRzd3MyM0pOWUNDbnVicE85U1RTazFid1g3c2MwWGFpZz0KQWxsb3dlZElQcyA9IDEwLjI0MC41LjAvMjQKRW5kcG9pbnQgPSBsb2NhbGhvc3Q6NTMyODUKUGVyc2lzdGVudEtlZXBhbGl2ZSA9IDE1Cg== | base64 -d > /etc/wireguard/rwgsp5.conf && chown root:root /etc/wireguard/rwgsp5.conf && chmod 0600 /etc/wireguard/rwgsp5.conf'
+  sudo: true
+teardown:
+- shell: sh -c 'ip link del rwgsp5'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgsp5.conf'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp5.peer-sha256 /var/lib/reemote/wireguard/rwgsp5.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: rwgsp5 peers differ, will sync without restarting
+  shell:
+  - cmd: sh -c 'test "$(cat /var/lib/reemote/wireguard/rwgsp5.peer-sha256)" = 4c8dd1e3a238db75067e4b34615c76f65d1d75e881d5d759964c59256f713a72'
+    exit_status: 0
+  - cmd: sh -c 'stat -c '"'"'%u:%g %a'"'"' /var/lib/reemote/wireguard/rwgsp5.peer-sha256'
+    exit_status: 0
+    stdout_contains: 0:0 600

@@ -1,0 +1,8 @@
+kwargs:
+  settings:
+  - - bad key
+    - x
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid journald setting name: ''bad key'''

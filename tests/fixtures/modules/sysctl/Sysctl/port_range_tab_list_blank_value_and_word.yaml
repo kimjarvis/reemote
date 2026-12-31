@@ -1,0 +1,8 @@
+command: sysctl -a 2>/dev/null || true
+output: "net.ipv4.ip_local_port_range = 1024\t65535\nnet.ipv4.ip_local_reserved_ports = \nkern.hostname: example\n"
+fact:
+  net.ipv4.ip_local_port_range:
+  - 1024
+  - 65535
+  net.ipv4.ip_local_reserved_ports: ''
+  kern.hostname: example

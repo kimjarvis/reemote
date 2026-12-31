@@ -1,0 +1,4 @@
+command: LC_ALL=C journalctl --disk-usage 2>/dev/null || true
+output: |
+  No journals available.
+fact: null

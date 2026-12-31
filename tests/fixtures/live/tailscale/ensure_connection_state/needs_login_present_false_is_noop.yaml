@@ -1,0 +1,19 @@
+description: present=False on a NeedsLogin node is already disconnected, so no tailscale
+  command is sent
+tier: system-wide
+families:
+- Ubuntu
+args: []
+kwargs:
+  present: false
+seeded_from: tests/fixtures/modules/tailscale/ensure_connection_state/needs_login_present_false_is_noop.yaml
+notes: Only the no-op branch is live-expressible on unenrolled hosts; present=True
+  would run tailscale up and wait for interactive login.
+expect_no_commands: true
+expect:
+  changed: false
+  reason: Tailscale already disconnected
+  facts:
+  - fact: tailscale.TailscaleStatus
+    contains:
+      backend_state: NeedsLogin

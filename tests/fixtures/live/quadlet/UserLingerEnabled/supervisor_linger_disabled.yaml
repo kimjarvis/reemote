@@ -1,0 +1,15 @@
+description: UserLingerEnabled reports supervisor has linger disabled.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+arg:
+- supervisor
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: loginctl show-user supervisor -p Linger --value
+    stdout_contains: 'no'

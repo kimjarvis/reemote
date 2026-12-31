@@ -1,0 +1,12 @@
+kwargs:
+  unit: net.network
+  state: stopped
+facts:
+  quadlet.QuadletGeneratedUnits units=('net-network.service',), user_mode=False:
+    net-network.service:
+      load: loaded
+      active: active
+      enabled: ''
+commands:
+- systemctl stop net-network.service
+reason: net-network.service running, will stop

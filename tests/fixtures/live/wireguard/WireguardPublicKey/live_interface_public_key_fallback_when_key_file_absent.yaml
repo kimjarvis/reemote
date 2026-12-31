@@ -1,0 +1,29 @@
+description: When key_dir lacks the .key file, fact falls back to wg show public-key.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardPublicKey/custom_interface_command_reads_live_fallback_key.yaml
+arg:
+- rwgpk3
+- ${RUN_DIR}/pk3
+- true
+setup:
+- shell: sh -c 'ip link del rwgpk3'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgpk3 type wireguard'
+  sudo: true
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/pk3-src'"'"' && printf '"'"'%s'"'"' eUVkV0dnL3Q2a3BXRnlvNGhqZXNiZkZUYTVBRFMwQTVJM1Y3cmo3UndwTT0K | base64 -d > '"'"'${RUN_DIR}/pk3-src/rwgpk3.key'"'"' && chown root:root '"'"'${RUN_DIR}/pk3-src/rwgpk3.key'"'"' && chmod 0600 '"'"'${RUN_DIR}/pk3-src/rwgpk3.key'"'"''
+  sudo: true
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/pk3'"'"''
+- shell: sh -c 'bash -c '"'"'wg set rwgpk3 private-key <(cat -- '"'"'"'"'"'"'"'"'${RUN_DIR}/pk3-src/rwgpk3.key'"'"'"'"'"'"'"'"')'"'"''
+  sudo: true
+expect:
+  fact: yEW94aPI2aln7BlIRtAQFCJWa1DBbytgssp5ePqvThY=
+teardown:
+- shell: sh -c 'ip link del rwgpk3'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/pk3'"'"' '"'"'${RUN_DIR}/pk3-src'"'"''
+  sudo: true
+  check: false

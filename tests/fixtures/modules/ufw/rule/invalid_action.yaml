@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 22
+  action: drop
+exception:
+  name: ValueError
+  message: action must be allow, deny, reject or limit (got 'drop')

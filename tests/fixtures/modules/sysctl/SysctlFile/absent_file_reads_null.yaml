@@ -1,0 +1,5 @@
+arg:
+  path: /etc/sysctl.conf
+command: test -e /etc/sysctl.conf && { printf '#reemote-sysctl-file\n'; cat -- /etc/sysctl.conf; }
+output: ''
+fact: null

@@ -1,0 +1,14 @@
+description: StepCaInitialized reports false for the absent default ca.json path.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 30
+seeded_from: tests/fixtures/modules/step_ca/StepCaInitialized/absent_no.yaml
+expect:
+  fact: false
+  allow_false: true
+  shell:
+  - cmd: test ! -e /etc/step-ca/config/ca.json

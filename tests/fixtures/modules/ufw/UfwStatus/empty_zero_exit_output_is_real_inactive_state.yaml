@@ -1,0 +1,9 @@
+command: ufw status verbose || sudo -n ufw status verbose
+output: ''
+exit_status: 0
+fact:
+  active: false
+  logging: ''
+  default_incoming: ''
+  default_outgoing: ''
+  default_routed: ''

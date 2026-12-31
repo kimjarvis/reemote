@@ -1,0 +1,18 @@
+kwargs:
+  present: false
+facts:
+  wireguard._WireguardConfigTemplate doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: |
+    [Interface]
+    Address = 10.0.0.1/24
+    PrivateKey = @REEMOTE_PRIVATE_KEY@
+    ListenPort = 51820
+    MTU = 1420
+
+    [Peer]
+    PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    AllowedIPs = 10.0.0.2/32, fd00::2/128
+    Endpoint = 203.0.113.1:51820
+    PersistentKeepalive = 25
+commands:
+- rm -f -- /etc/wireguard/wg0.conf
+reason: /etc/wireguard/wg0.conf present, will remove

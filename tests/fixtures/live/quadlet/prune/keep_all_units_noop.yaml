@@ -1,0 +1,23 @@
+description: prune is a no-op when every present unit is in keep_units.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-quadlet-live/prune-keep
+- shell: touch -- /tmp/reemote-quadlet-live/prune-keep/keep.container
+kwargs:
+  path: /tmp/reemote-quadlet-live/prune-keep
+  keep_units:
+  - keep.container
+expect:
+  changed: false
+  reason: no unmanaged quadlet units in /tmp/reemote-quadlet-live/prune-keep
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- /tmp/reemote-quadlet-live/prune-keep
+  check: false
+- shell: rmdir -- /tmp/reemote-quadlet-live 2>/dev/null || true
+  check: false

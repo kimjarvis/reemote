@@ -1,0 +1,6 @@
+kwargs:
+  settings: []
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.d/99-reemote.conf: ''
+commands: []
+reason: sysctl config already up to date (/etc/sysctl.d/99-reemote.conf)

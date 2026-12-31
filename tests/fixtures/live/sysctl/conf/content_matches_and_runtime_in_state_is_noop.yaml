@@ -1,0 +1,56 @@
+description: 'File content and runtime values match: no-op with zero commands.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/conf/content_matches_and_runtime_in_state_is_noop.yaml
+setup:
+- shell: sysctl -w vm.swappiness=10
+  sudo: true
+- shell: sysctl -w net.ipv4.ip_forward=1
+  sudo: true
+- shell: 'sh -c ''mkdir -p /etc/sysctl.d && printf %s ''"''"''vm.swappiness = 10
+
+    net.ipv4.ip_forward = 1
+
+    ''"''"'' > /etc/sysctl.d/99-reemote.conf && chown root:root /etc/sysctl.d/99-reemote.conf && chmod 0644 /etc/sysctl.d/99-reemote.conf'''
+  sudo: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: sysctl -w net.ipv4.ip_forward=1
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.d/99-reemote.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-5695ce26790159dc
+  sudo: true
+  check: false
+kwargs:
+  settings:
+  - - vm.swappiness
+    - 10
+  - - net.ipv4.ip_forward
+    - 1
+expect:
+  changed: false
+  reason: sysctl config already up to date (/etc/sysctl.d/99-reemote.conf)
+  facts:
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.d/99-reemote.conf
+    equals: 'vm.swappiness = 10
+
+      net.ipv4.ip_forward = 1
+
+      '
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+      - net.ipv4.ip_forward
+    equals:
+      vm.swappiness: 10
+      net.ipv4.ip_forward: 1
+expect_no_commands: true

@@ -1,0 +1,12 @@
+kwargs:
+  direction: outgoing
+  policy: allow
+facts:
+  ufw.UfwStatus:
+    active: true
+    logging: low
+    default_incoming: deny
+    default_outgoing: allow
+    default_routed: disabled
+commands: []
+reason: ufw default outgoing policy is already allow

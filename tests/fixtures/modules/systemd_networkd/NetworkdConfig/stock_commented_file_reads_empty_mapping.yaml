@@ -1,0 +1,6 @@
+command: for f in /etc/systemd/networkd.conf /etc/systemd/networkd.conf.d/*.conf; do test -f "$f" && { printf '#reemote-systemd-networkd-conf %s\n' "$f"; cat -- "$f"; }; done || true
+output:
+- '#reemote-systemd-networkd-conf /etc/systemd/networkd.conf'
+- '# all shipped rows are commented out'
+- ;Network.WatchdogSec=2min
+fact: {}

@@ -1,0 +1,3 @@
+output: '{"Peer": []}'
+fact: 0
+command: tailscale status --json

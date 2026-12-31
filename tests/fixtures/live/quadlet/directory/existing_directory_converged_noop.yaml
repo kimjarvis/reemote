@@ -1,0 +1,24 @@
+description: directory is a no-op when the directory already matches.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /etc/containers/systemd/rmtq-live-dir-noop'
+  sudo: true
+- shell: sh -c 'chmod 0755 -- /etc/containers/systemd/rmtq-live-dir-noop'
+  sudo: true
+kwargs:
+  path: /etc/containers/systemd/rmtq-live-dir-noop
+  mode: '0755'
+expect:
+  changed: false
+  reason: quadlet directory already up to date (/etc/containers/systemd/rmtq-live-dir-noop)
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- /etc/containers/systemd/rmtq-live-dir-noop
+  sudo: true
+  check: false

@@ -1,0 +1,29 @@
+description: installs minimal defaults config
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/configure_interface/absent_config_installs_placeholder_template_and_installer.yaml
+sudo: true
+kwargs:
+  interface: rwgc02
+  key_dir: /tmp/reemote-fixture-live/wg-cfg2
+setup:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg2 /tmp/reemote-wireguard-9e31deb90ec4c4fd'
+  sudo: true
+  check: false
+- shell: sh -c 'mkdir -p /tmp/reemote-fixture-live/wg-cfg2 && printf '"'"'%s'"'"' MGJvRzF5RGhrUmk5QlJYTHBySmJzd2RnZzRpS3czTlFsYlNTK1ZMVm51MD0K | base64 -d > /tmp/reemote-fixture-live/wg-cfg2/rwgc02.key && chown root:root /tmp/reemote-fixture-live/wg-cfg2/rwgc02.key && chmod 0600 /tmp/reemote-fixture-live/wg-cfg2/rwgc02.key'
+  sudo: true
+expect:
+  changed: true
+  reason: /tmp/reemote-fixture-live/wg-cfg2/rwgc02.conf absent or differs, will install
+  shell:
+  - cmd: sh -c 'sha256sum /tmp/reemote-fixture-live/wg-cfg2/rwgc02.conf'
+    exit_status: 0
+    stdout_contains: c2b80f9c7114d988c05a5da946b903babd5a5e1943e3f3fe664e9f34c4717a25
+teardown:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg2 /tmp/reemote-wireguard-9e31deb90ec4c4fd'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir -- /tmp/reemote-fixture-live'
+  sudo: true
+  check: false

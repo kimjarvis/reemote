@@ -1,0 +1,12 @@
+kwargs:
+  enabled: true
+facts:
+  systemd_journald.JournaldConfig:
+    Storage: volatile
+  systemd_journald._JournaldPersistentDirectory: null
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote-persistent.conf: |
+    [Journal]
+    Storage=persistent
+exception:
+  name: ValueError
+  message: /etc/systemd/journald.conf.d/99-reemote-persistent.conf already requests Storage=persistent, but the effective Storage setting is 'volatile'; a later drop-in overrides it

@@ -1,0 +1,11 @@
+command: sh -c 'wg show wg0 dump 2>/dev/null || true'
+output: "ifacepriv\t51820\toff\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\t(none)\t\t10.0.0.2/32\t0\t0\t0\t0\n"
+fact:
+  AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:
+    allowed_ips:
+    - 10.0.0.2/32
+    endpoint: null
+    persistent_keepalive: 0
+    latest_handshake: null
+    transfer_rx: 0
+    transfer_tx: 0

@@ -1,0 +1,28 @@
+seeded_from: tests/fixtures/modules/wireguard/install_wireguard/missing_tools_and_forwarding_yields_install_then_forwarding.yaml
+families:
+- Ubuntu
+tier: system-wide
+sudo: true
+timeout: 300
+idempotence: true
+kwargs:
+  ip_forward: true
+setup:
+- shell: DEBIAN_FRONTEND=noninteractive apt-get remove -y wireguard wireguard-tools
+  sudo: true
+- shell: sh -c 'sysctl -w net.ipv4.ip_forward=0'
+  sudo: true
+expect:
+  changed: true
+  reason: WireGuard tools not installed, will install; IPv4 forwarding disabled, will enable
+  shell:
+  - cmd: sh -c 'command -v wg >/dev/null && command -v wg-quick >/dev/null'
+    exit_status: 0
+teardown:
+- shell: DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wireguard wireguard-tools
+  sudo: true
+- shell: sh -c 'sysctl -w net.ipv4.ip_forward=1'
+  sudo: true
+notes: 'Closes the examples/modules/wireguard/wireguard_install.py gap: package-install branch when wireguard/wireguard-tools
+  are absent. Setup removes only those two user-space packages (simulated removal verified to touch nothing else); teardown
+  always reinstalls them and restores baseline net.ipv4.ip_forward=1.'

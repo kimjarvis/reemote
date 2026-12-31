@@ -1,0 +1,13 @@
+# Live rustup scenario: rustup.targets (remove_noop_absent_target)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: targets with present false is a no-op when the requested target is absent from the active host toolchain.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/targets/remove_noop_no_matching_targets_installed.yaml
+kwargs:
+  targets:
+  - aarch64-unknown-linux-gnu
+  present: false
+expect:
+  changed: false
+  reason: no matching targets installed
+expect_no_commands: true

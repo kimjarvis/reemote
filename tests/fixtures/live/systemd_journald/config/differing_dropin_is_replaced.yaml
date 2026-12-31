@@ -1,0 +1,42 @@
+description: config replaces a drop-in whose content differs from the desired settings.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl reset-failed systemd-journald.service
+  sudo: true
+  check: false
+- shell: printf '%s\n' '[Journal]' 'Compress=no' 'SystemMaxFiles=10' > "${RUN_DIR}/99-reemote-live-replace.conf"
+- shell: install -D -m 0644 "${RUN_DIR}/99-reemote-live-replace.conf" '/etc/systemd/journald.conf.d/99-reemote-live-replace.conf'
+  sudo: true
+kwargs:
+  settings:
+  - - Compress
+    - true
+  - - SystemMaxFiles
+    - 50
+  dropin_name: 99-reemote-live-replace.conf
+expect:
+  changed: true
+  reason: /etc/systemd/journald.conf.d/99-reemote-live-replace.conf missing or differs, will write
+  facts:
+  - fact: systemd_journald.JournaldConfig
+    contains:
+      Compress: 'yes'
+      SystemMaxFiles: '50'
+  shell:
+  - cmd: grep -Fx 'Compress=yes' /etc/systemd/journald.conf.d/99-reemote-live-replace.conf
+  - cmd: grep -Fq 'Compress=no' /etc/systemd/journald.conf.d/99-reemote-live-replace.conf
+    exit_status: 1
+teardown:
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-live-replace.conf'
+  sudo: true
+  check: false
+- shell: systemctl restart systemd-journald.service
+  sudo: true
+  check: false
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

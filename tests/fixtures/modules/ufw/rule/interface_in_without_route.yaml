@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 80
+  interface_in: eth0
+exception:
+  name: ValueError
+  message: ufw interface_in requires route=True

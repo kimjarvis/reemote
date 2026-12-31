@@ -1,0 +1,27 @@
+description: ruff.config converges a mode-only drift through files.file chmod on unchanged content.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/config/unchanged_content_converges_mode_drift.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-config-mode-drift-converges-chmod && printf 'line-length = 88\n' > /tmp/reemote-ruff-live/ruff-config-mode-drift-converges-chmod/ruff.toml
+    && chmod 0644 /tmp/reemote-ruff-live/ruff-config-mode-drift-converges-chmod/ruff.toml
+teardown:
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-config-mode-drift-converges-chmod
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  path: /tmp/reemote-ruff-live/ruff-config-mode-drift-converges-chmod/ruff.toml
+  config:
+  - - line-length
+    - 88
+  mode: '0600'
+expect:
+  changed: true
+  reason: mode 644 differs, will chmod 600
+  shell:
+  - cmd: test "$(stat -c %a /tmp/reemote-ruff-live/ruff-config-mode-drift-converges-chmod/ruff.toml)" = "600"

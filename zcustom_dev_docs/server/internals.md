@@ -1,0 +1,57 @@
+<!-- Internal helpers, private command descriptors and constants of server. -->
+
+::: reemote.modules.server.server
+    options:
+      members:
+        - _add_keys
+        - _ancestor_dirs
+        - _answer_hidden
+        - _AUTHORIZED_KEYS_MODE
+        - _busybox_backend
+        - _BusyboxApplets
+        - _check_env_name
+        - _check_host
+        - _check_pid
+        - _check_port
+        - _check_tilde_username
+        - _check_url
+        - _fstab_content
+        - _fstab_spool_path
+        - _HIDDEN
+        - _hidden_parent_clause
+        - _HiddenPath
+        - _HomeChownCommand
+        - _HomeDirectory
+        - _HomeIsLink
+        - _HomeMkdirCommand
+        - _hosts_content
+        - _hosts_spool_path
+        - _ISO_DATE_FORMAT
+        - _keys_spool_path
+        - _KeysChmodCommand
+        - _KeysPathStat
+        - _KeysTouchCommand
+        - _KNOWN_GUI_BINARIES
+        - _locale_edit
+        - _LOCALE_GEN_PATH
+        - _locale_spool_path
+        - _module_label
+        - _PATH_HIDDEN
+        - _PROTOCOL_FLAGS
+        - _quote_ancestor
+        - _replace_octal
+        - _rewrite_keys
+        - _SAFE_ADDRESS_RE
+        - _SAFE_ENV_NAME_RE
+        - _SAFE_USERNAME_RE
+        - _seam_hidden
+        - _seam_target
+        - _security_limit_edit
+        - _security_limit_spool_path
+        - _SECURITY_LIMITS_PATH
+        - _SIZEFUL_KEY_TYPES
+        - _SSH_DIR_MODE
+        - _try_int
+        - _unescape_octal
+        - _UNREADABLE_KEY_PAIR
+        - _UnreadableKeyPair

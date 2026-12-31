@@ -1,0 +1,29 @@
+description: RuffFormatDiff returns an empty string for an already formatted file.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffFormatDiff/default_command_clean.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-format-diff-already-formatted-returns-empty && printf 'x = 1\n' > /tmp/reemote-ruff-live/ruff-format-diff-already-formatted-returns-empty/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-format-diff-already-formatted-returns-empty
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - /tmp/reemote-ruff-live/ruff-format-diff-already-formatted-returns-empty/mod.py
+expect:
+  fact: ''

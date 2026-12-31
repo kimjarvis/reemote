@@ -1,0 +1,26 @@
+description: RuffVersion reports the pinned uv-installed ruff version token.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffVersion/default_version_output.yaml
+requires_egress: true
+timeout: 180
+setup:
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+expect:
+  fact: 0.17.2
+  shell:
+  - cmd: ruff --version
+    stdout_contains: ruff 0.17.2

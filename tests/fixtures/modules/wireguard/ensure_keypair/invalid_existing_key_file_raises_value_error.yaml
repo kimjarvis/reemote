@@ -1,0 +1,11 @@
+facts:
+  wireguard._WireguardKeyFile doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False:
+    exists: true
+    valid: false
+    owner: 0
+    group: 0
+    mode: 384
+commands: []
+exception:
+  name: ValueError
+  message: /etc/wireguard/wg0.key exists but is not a valid WireGuard private key

@@ -1,0 +1,43 @@
+description: present=False on a file without the key is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/present_false_noop_when_key_not_persisted.yaml
+setup:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+- shell: 'sh -c ''mkdir -p /etc && printf %s ''"''"''# keep me
+
+    ''"''"'' > /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf'''
+  sudo: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640
+  sudo: true
+  check: false
+kwargs:
+  key: vm.swappiness
+  value: 60
+  present: false
+expect:
+  changed: false
+  reason: runtime value left unchanged (present=False); /etc/sysctl.conf already up to date for vm.swappiness
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+    equals:
+      vm.swappiness: 60
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.conf
+    equals: '# keep me
+
+      '
+expect_no_commands: true

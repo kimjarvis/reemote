@@ -1,0 +1,10 @@
+arg:
+  interface: wg-1
+command: systemctl is-active wg-quick@wg-1.service 2>/dev/null || true; systemctl is-enabled wg-quick@wg-1.service 2>/dev/null || true
+output: |
+  inactive
+  enabled
+fact:
+  active: false
+  enabled: true
+  enablement: enabled

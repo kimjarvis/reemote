@@ -1,0 +1,14 @@
+description: Ubuntu baseline drop-ins parse with textual (string) values.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl/SysctlFiles/values_stay_textual.yaml
+expect:
+  contains:
+    /etc/sysctl.d/10-incus-inotify.conf:
+      fs.inotify.max_user_instances: '1024'
+    /etc/sysctl.d/30-lxc-inotify.conf:
+      fs.inotify.max_user_instances: '1024'
+    /etc/sysctl.d/99-cloudimg-ipv6.conf:
+      net.ipv6.conf.all.use_tempaddr: '0'
+      net.ipv6.conf.default.use_tempaddr: '0'

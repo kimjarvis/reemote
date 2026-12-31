@@ -1,0 +1,11 @@
+kwargs:
+  path: /etc/sysctl.d/my dir.conf
+  present: false
+  apply: false
+facts:
+  sysctl_d.SysctlDropInConfig file_path=/etc/sysctl.d/my dir.conf: {}
+  sysctl_d.SysctlDropInFiles path=/etc/sysctl.d:
+  - /etc/sysctl.d/my dir.conf
+commands:
+- rm -f '/etc/sysctl.d/my dir.conf'
+reason: sysctl.d file /etc/sysctl.d/my dir.conf present, will remove

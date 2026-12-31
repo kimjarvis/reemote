@@ -1,0 +1,36 @@
+description: ruff.format(check_only=True) passes for an already formatted module under a config and cwd.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/format/check_only_clean_noop.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-format-check-only-formatted-file-with-config-cwd-passes && printf "VALUE
+    = 'single'\n" > /tmp/reemote-ruff-live/ruff-format-check-only-formatted-file-with-config-cwd-passes/mod.py && printf '[format]\nquote-style
+    = "single"\n' > /tmp/reemote-ruff-live/ruff-format-check-only-formatted-file-with-config-cwd-passes/format.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-format-check-only-formatted-file-with-config-cwd-passes
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - mod.py
+  config: /tmp/reemote-ruff-live/ruff-format-check-only-formatted-file-with-config-cwd-passes/format.toml
+  cwd: /tmp/reemote-ruff-live/ruff-format-check-only-formatted-file-with-config-cwd-passes
+  check_only: true
+expect:
+  changed: false
+  reason: ruff formatting is already correct

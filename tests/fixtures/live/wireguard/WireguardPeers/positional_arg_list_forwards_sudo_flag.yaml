@@ -1,0 +1,26 @@
+description: positional arg list forwards sudo flag
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardPeers/custom_interface_used_in_dump_command.yaml
+arg:
+- rwgpr4
+- true
+setup:
+- shell: sh -c 'ip link del rwgpr4'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgpr4 type wireguard'
+  sudo: true
+- shell: sh -c 'wg set rwgpr4 peer hIA/hi6oJKVm6qx0EZVGOoLp+etMb9WrMglZzLwZpnI= allowed-ips 0.0.0.0/0 persistent-keepalive 45'
+  sudo: true
+expect:
+  contains:
+    hIA/hi6oJKVm6qx0EZVGOoLp+etMb9WrMglZzLwZpnI=:
+      allowed_ips:
+      - 0.0.0.0/0
+      persistent_keepalive: 45
+teardown:
+- shell: sh -c 'ip link del rwgpr4'
+  sudo: true
+  check: false

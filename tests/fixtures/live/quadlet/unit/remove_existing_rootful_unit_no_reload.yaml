@@ -1,0 +1,28 @@
+description: unit present=False with daemon_reload=False removes an existing rootful source file without emitting daemon-reload.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: sh -c 'printf %s W0NvbnRhaW5lcl0KSW1hZ2U9ZG9ja2VyLmlvL2xpYnJhcnkvYWxwaW5lOmxhdGVzdAo= | base64 -d > /etc/containers/systemd/rmtq-live-rm-noreload.container'
+  sudo: true
+kwargs:
+  filename: rmtq-live-rm-noreload.container
+  present: false
+  daemon_reload: false
+expect:
+  changed: true
+  reason: quadlet unit /etc/containers/systemd/rmtq-live-rm-noreload.container present, will remove
+  shell:
+  - cmd: test ! -e /etc/containers/systemd/rmtq-live-rm-noreload.container
+    exit_status: 0
+teardown:
+- shell: rm -f -- /etc/containers/systemd/rmtq-live-rm-noreload.container
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

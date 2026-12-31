@@ -1,0 +1,7 @@
+arg:
+  doas: true
+command: doas -n sh -c 'wg show interfaces 2>/dev/null || true'
+output: |
+  wg0
+fact:
+- wg0

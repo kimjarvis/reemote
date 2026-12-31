@@ -1,0 +1,12 @@
+description: Absent file reads as None.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/SysctlFile/absent_file_reads_null.yaml
+arg:
+- ${RUN_DIR}/sysctl-file-absent/absent.conf
+expect:
+  fact: null
+  allow_none: true

@@ -1,0 +1,6 @@
+arg:
+  path: /run/sysctl.d
+command: LC_ALL=C; for f in /run/sysctl.d/*.conf; do test -f "$f" && printf '%s\n' "$f"; done
+output: "/run/sysctl.d/10-x.conf\n"
+fact:
+- /run/sysctl.d/10-x.conf

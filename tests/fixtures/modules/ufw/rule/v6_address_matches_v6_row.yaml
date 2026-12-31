@@ -1,0 +1,22 @@
+facts:
+  ufw.UfwRules:
+  - number: 1
+    action: ALLOW
+    direction: IN
+    log: false
+    v6: true
+    to_addr: Anywhere
+    port: '22'
+    protocol: tcp
+    app: ''
+    from_addr: 2001:db8::/32
+    from_port: ''
+    interface: ''
+    interface_out: ''
+    comment: ''
+kwargs:
+  port: 22
+  protocol: tcp
+  from_ip: 2001:db8::/32
+commands: []
+reason: ufw rule exists

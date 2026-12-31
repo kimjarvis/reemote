@@ -1,0 +1,26 @@
+description: custom interface and nested key dir generates
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/ensure_keypair/custom_interface_and_trailing_slash_key_dir.yaml
+sudo: true
+kwargs:
+  interface: rwgek4
+  key_dir: /tmp/reemote-fixture-live/wg-ek4/sub
+setup:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-ek4'
+  sudo: true
+teardown:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-ek4'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir -- /tmp/reemote-fixture-live'
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: /tmp/reemote-fixture-live/wg-ek4/sub/rwgek4.key absent, will generate
+  shell:
+  - cmd: sh -c 'stat -c '"'"'%u:%g %a'"'"' /tmp/reemote-fixture-live/wg-ek4/sub/rwgek4.key'
+    exit_status: 0
+    stdout_contains: 0:0 600

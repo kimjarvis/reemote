@@ -1,0 +1,6 @@
+kwargs: {}
+facts:
+  step_ca._StepGroup group=step: true
+  step_ca._StepUser user=step: /usr/sbin/nologin
+commands: []
+reason: user step and group step already exist

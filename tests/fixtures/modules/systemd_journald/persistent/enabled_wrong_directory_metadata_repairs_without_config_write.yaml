@@ -1,0 +1,16 @@
+kwargs:
+  enabled: true
+facts:
+  systemd_journald.JournaldConfig:
+    Storage: persistent
+  systemd_journald._JournaldPersistentDirectory:
+  - '0755'
+  - root
+  - root
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote-persistent.conf: |
+    [Journal]
+    Storage=persistent
+commands:
+- sh -c 'mkdir -p /var/log/journal && chown root:systemd-journal /var/log/journal && chmod 2755 /var/log/journal'
+- journalctl --flush
+reason: persistent journal directory missing or has wrong metadata, will repair; Storage=persistent drop-in already correct

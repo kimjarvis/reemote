@@ -1,0 +1,44 @@
+description: config writes a missing drop-in 0644 from the spool, restarts journald, and converges.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl reset-failed systemd-journald.service
+  sudo: true
+  check: false
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-live-write.conf'
+  sudo: true
+  check: false
+kwargs:
+  settings:
+  - - Compress
+    - true
+  - - SystemMaxFiles
+    - 50
+  dropin_name: 99-reemote-live-write.conf
+expect:
+  changed: true
+  reason: /etc/systemd/journald.conf.d/99-reemote-live-write.conf missing or differs, will write
+  facts:
+  - fact: systemd_journald.JournaldConfig
+    contains:
+      Compress: 'yes'
+      SystemMaxFiles: '50'
+  shell:
+  - cmd: stat -c '%a' /etc/systemd/journald.conf.d/99-reemote-live-write.conf
+    stdout_contains: '644'
+  - cmd: grep -Fx 'SystemMaxFiles=50' /etc/systemd/journald.conf.d/99-reemote-live-write.conf
+  - cmd: systemctl is-active systemd-journald.service
+    stdout_contains: active
+teardown:
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-live-write.conf'
+  sudo: true
+  check: false
+- shell: systemctl restart systemd-journald.service
+  sudo: true
+  check: false
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 22
+  protocol: tcp
+  present: false
+commands: []
+reason: ufw rule does not exist

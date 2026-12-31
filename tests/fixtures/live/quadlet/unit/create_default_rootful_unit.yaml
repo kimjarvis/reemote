@@ -1,0 +1,39 @@
+description: unit creates a rootful .container source file and reloads.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  filename: rmtq-live-web.container
+  sections:
+  - - Container
+    - - - Image
+        - docker.io/library/alpine:latest
+      - - PublishPort
+        - - 8080:80
+          - 9090:90
+  - - Service
+    - - - Restart
+        - always
+expect:
+  changed: true
+  reason: quadlet unit /etc/containers/systemd/rmtq-live-web.container missing or differs from the desired sections
+  shell:
+  - cmd: stat -c '%a' /etc/containers/systemd/rmtq-live-web.container
+    stdout_contains: '644'
+  - cmd: grep -Fxq 'PublishPort=8080:80' /etc/containers/systemd/rmtq-live-web.container
+    exit_status: 0
+  - cmd: grep -Fxq 'PublishPort=9090:90' /etc/containers/systemd/rmtq-live-web.container
+    exit_status: 0
+  - cmd: grep -Fxq 'Restart=always' /etc/containers/systemd/rmtq-live-web.container
+    exit_status: 0
+teardown:
+- shell: rm -f -- /etc/containers/systemd/rmtq-live-web.container
+  sudo: true
+  check: false
+- shell: systemctl daemon-reload
+  sudo: true
+  check: false

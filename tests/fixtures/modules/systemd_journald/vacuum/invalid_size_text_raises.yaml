@@ -1,0 +1,6 @@
+kwargs:
+  size: bad
+facts: {}
+exception:
+  name: ValueError
+  message: 'invalid journal size: ''bad'''

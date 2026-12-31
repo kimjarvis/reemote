@@ -1,0 +1,8 @@
+kwargs:
+  ip_forward: true
+facts:
+  wireguard._WireguardInstalled: true
+  wireguard._WireguardForwarding: false
+commands:
+- sysctl -w net.ipv4.ip_forward=1
+reason: WireGuard tools already installed; IPv4 forwarding disabled, will enable

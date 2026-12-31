@@ -1,0 +1,55 @@
+description: Drifted drop-in is rewritten wholesale and reloaded.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/conf/rewrites_drifted_file_wholesale.yaml
+setup:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+- shell: sysctl -w net.ipv4.ip_forward=1
+  sudo: true
+- shell: 'sh -c ''mkdir -p /etc/sysctl.d && printf %s ''"''"''net.ipv4.ip_forward = 0
+
+    vm.swappiness = 5
+
+    ''"''"'' > /etc/sysctl.d/99-reemote.conf && chown root:root /etc/sysctl.d/99-reemote.conf && chmod 0644 /etc/sysctl.d/99-reemote.conf'''
+  sudo: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: sysctl -w net.ipv4.ip_forward=1
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.d/99-reemote.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-5695ce26790159dc
+  sudo: true
+  check: false
+kwargs:
+  settings:
+  - - vm.swappiness
+    - 10
+  - - net.ipv4.ip_forward
+    - 1
+expect:
+  changed: true
+  reason: sysctl config /etc/sysctl.d/99-reemote.conf missing or differs from the settings
+  facts:
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.d/99-reemote.conf
+    equals: 'vm.swappiness = 10
+
+      net.ipv4.ip_forward = 1
+
+      '
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+      - net.ipv4.ip_forward
+    contains:
+      vm.swappiness: 10
+      net.ipv4.ip_forward: 1

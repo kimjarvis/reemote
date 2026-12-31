@@ -1,0 +1,9 @@
+arg:
+  interface: wg2
+  key_dir: /etc/wg keys'
+command: sh -c 'if [ -e '"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg2.conf'"'"' ]; then printf '"'"'#reemote-wireguard-config\n'"'"'; cat -- '"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg2.conf'"'"'; fi'
+output: |
+  #reemote-wireguard-config
+  [Interface]
+fact: |
+  [Interface]

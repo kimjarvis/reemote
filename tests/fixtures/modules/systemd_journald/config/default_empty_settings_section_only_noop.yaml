@@ -1,0 +1,6 @@
+kwargs: {}
+facts:
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote.conf: |
+    [Journal]
+commands: []
+reason: /etc/systemd/journald.conf.d/99-reemote.conf already present

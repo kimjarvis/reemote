@@ -1,0 +1,32 @@
+description: ruff.check passes with no commands for a clean Python file.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/check/clean_issues_passes.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-op-clean-file-passes-noop && printf 'x = 1\n' > /tmp/reemote-ruff-live/ruff-check-op-clean-file-passes-noop/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-op-clean-file-passes-noop
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - /tmp/reemote-ruff-live/ruff-check-op-clean-file-passes-noop/mod.py
+expect:
+  changed: false
+  reason: ruff check passed
+expect_no_commands: true

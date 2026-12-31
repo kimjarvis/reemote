@@ -1,0 +1,6 @@
+kwargs:
+  ca_name: Replacement
+facts:
+  step_ca.StepCaInitialized config_path=/etc/step-ca/config/ca.json: true
+commands: []
+reason: CA is already initialized

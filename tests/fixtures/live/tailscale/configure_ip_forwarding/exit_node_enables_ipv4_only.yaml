@@ -1,0 +1,27 @@
+description: Exit-node mode with ipv6=False enables only the disabled IPv4 forwarding key
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+args: []
+kwargs:
+  advertise_exit_node: true
+  ipv6: false
+seeded_from: tests/fixtures/modules/tailscale/configure_ip_forwarding/exit_node_enables_both_families.yaml
+notes: Setup disables IPv4 forwarding only; IPv6 forwarding stays at the demo-host baseline
+  of 1 and is not touched by the ipv6=False request.
+setup:
+- shell: sysctl -w net.ipv4.ip_forward=0
+  sudo: true
+teardown:
+- shell: sysctl -w net.ipv4.ip_forward=1
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: IP forwarding disabled (net.ipv4.ip_forward), will enable
+  facts:
+  - fact: sysctl.Sysctl
+    contains:
+      net.ipv4.ip_forward: 1
+      net.ipv6.conf.all.forwarding: 1

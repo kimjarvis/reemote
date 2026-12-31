@@ -1,0 +1,24 @@
+description: directory present=False removes an existing directory tree.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: 'sh -c ''mkdir -p -- /etc/containers/systemd/rmtq-live-dir-tree && : > /etc/containers/systemd/rmtq-live-dir-tree/inner.container'''
+  sudo: true
+kwargs:
+  path: /etc/containers/systemd/rmtq-live-dir-tree
+  present: false
+expect:
+  changed: true
+  reason: quadlet directory /etc/containers/systemd/rmtq-live-dir-tree present, will remove
+  shell:
+  - cmd: test ! -e /etc/containers/systemd/rmtq-live-dir-tree
+    exit_status: 0
+teardown:
+- shell: rm -rf -- /etc/containers/systemd/rmtq-live-dir-tree
+  sudo: true
+  check: false

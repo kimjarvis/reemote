@@ -1,0 +1,9 @@
+facts:
+  wireguard._WireguardKeyFile doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False:
+    exists: false
+    valid: false
+  wireguard.WireguardPublicKey doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+commands: []
+exception:
+  name: ValueError
+  message: wg0 has a live public key but /etc/wireguard/wg0.key is absent; refusing to generate a different private key

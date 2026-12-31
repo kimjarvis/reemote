@@ -1,0 +1,35 @@
+description: RuffCheckIssues narrows a relative-path run to the selected F401 rule.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffCheckIssues/select_only_option.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-select-f401-relative-cwd-isolates-f401 && printf 'import os\n\n\ndef
+    f():\n    x = 1\n' > /tmp/reemote-ruff-live/ruff-check-select-f401-relative-cwd-isolates-f401/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-select-f401-relative-cwd-isolates-f401
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - mod.py
+- - F401
+- null
+- null
+- /tmp/reemote-ruff-live/ruff-check-select-f401-relative-cwd-isolates-f401
+expect:
+  contains:
+  - code: F401

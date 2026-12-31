@@ -1,0 +1,60 @@
+description: reset deletes stored rules and disables an active firewall (stateless)
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/ufw/reset
+idempotence: false
+notes: ufw.reset is deliberately stateless and always yields ufw --force reset
+expect:
+  changed: true
+  reason: ufw will be reset to installation defaults (all rules deleted)
+  shell:
+  - cmd: 'sh -c ''! grep -q "### tuple ###" /etc/ufw/user.rules'''
+    sudo: true
+  - cmd: ufw status verbose
+    sudo: true
+    stdout_contains: 'Status: inactive'
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-reset-wipes-rules-and-disables; mkdir -p /tmp/ufw-lv-reset-wipes-rules-and-disables;
+    cp /etc/default/ufw /tmp/ufw-lv-reset-wipes-rules-and-disables/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-reset-wipes-rules-and-disables/user.rules;
+    cp /etc/ufw/user6.rules /tmp/ufw-lv-reset-wipes-rules-and-disables/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-reset-wipes-rules-and-disables/ufw.conf'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  sudo: true
+- shell: ufw default deny incoming
+  check: true
+  sudo: true
+- shell: ufw default allow outgoing
+  check: true
+  sudo: true
+- shell: ufw default deny routed
+  check: true
+  sudo: true
+- shell: ufw allow in proto tcp from any to any port 22
+  check: true
+  sudo: true
+- shell: ufw allow in proto tcp from any to any port 38983
+  check: true
+  sudo: true
+- shell: ufw --force enable
+  check: true
+  sudo: true
+teardown:
+- shell: ufw disable
+  check: false
+  sudo: true
+- shell: sh -c 'cp /tmp/ufw-lv-reset-wipes-rules-and-disables/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-reset-wipes-rules-and-disables/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-reset-wipes-rules-and-disables/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-reset-wipes-rules-and-disables/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-reset-wipes-rules-and-disables; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  sudo: true
+timeout: 300

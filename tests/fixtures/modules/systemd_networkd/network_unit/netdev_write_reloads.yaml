@@ -1,0 +1,24 @@
+kwargs:
+  filename: 10-br0.netdev
+  content: '[NetDev]
+
+    Name=br0
+
+    Kind=bridge
+
+    '
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/10-br0.netdev: null
+commands:
+- command_type: NetworkdFileUploadCommand
+  content: '[NetDev]
+
+    Name=br0
+
+    Kind=bridge
+
+    '
+  dest: /tmp/reemote-systemd-networkd-6171adbf584c3cb0/10-br0.netdev
+- sh -c 'mkdir -p /etc/systemd/network && cp /tmp/reemote-systemd-networkd-6171adbf584c3cb0/10-br0.netdev /etc/systemd/network/10-br0.netdev && chmod 0644 /etc/systemd/network/10-br0.netdev && rm -rf /tmp/reemote-systemd-networkd-6171adbf584c3cb0'
+- networkctl reload
+reason: networkd unit /etc/systemd/network/10-br0.netdev missing or differs from the content

@@ -1,0 +1,34 @@
+description: ruff.fix applies a safe F401 fix and converges on pass 2.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/fix/applicable_count_excludes_unsafe_and_none.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-fix-applies-safe-fix-then-converges && printf 'import os\n\nx = 1\n' > /tmp/reemote-ruff-live/ruff-fix-applies-safe-fix-then-converges/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-fix-applies-safe-fix-then-converges
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - /tmp/reemote-ruff-live/ruff-fix-applies-safe-fix-then-converges/mod.py
+expect:
+  changed: true
+  reason: 1 applicable ruff fix(es), will apply them
+  shell:
+  - cmd: grep -qxF 'x = 1' /tmp/reemote-ruff-live/ruff-fix-applies-safe-fix-then-converges/mod.py && ! grep -qF 'import os'
+      /tmp/reemote-ruff-live/ruff-fix-applies-safe-fix-then-converges/mod.py

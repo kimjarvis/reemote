@@ -1,0 +1,36 @@
+description: ensure_provisioner adds an ACME provisioner using the default type and derived root cert.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 90
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/prov-acme/config'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-acme/secrets'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-acme/certs'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-acme/db'
+  check: true
+- shell: printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > '${RUN_DIR}/prov-acme/secrets/password.txt'
+  check: true
+- shell: sh -c 'export STEPPATH='${RUN_DIR}/prov-acme'; /usr/local/bin/step ca init --name="Reemote Live CA" --dns=localhost
+    --address=127.0.0.1:18443 --provisioner=admin --password-file='${RUN_DIR}/prov-acme/secrets/password.txt' --deployment-type=standalone
+    </dev/null >/dev/null 2>&1'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/prov-acme'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/ensure_provisioner/adds_default_acme_nested.yaml
+kwargs:
+  provisioner_name: acme-live
+  ca_config: ${RUN_DIR}/prov-acme/config/ca.json
+  ca_url: https://localhost:18443
+expect:
+  changed: true
+  reason: provisioner acme-live will be added
+  shell:
+  - cmd: grep -q acme-live '${RUN_DIR}/prov-acme/config/ca.json'

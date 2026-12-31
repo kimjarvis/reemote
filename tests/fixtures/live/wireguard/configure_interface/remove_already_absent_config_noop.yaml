@@ -1,0 +1,30 @@
+description: remove already absent config noop
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/configure_interface/absent_config_installs_placeholder_template_and_installer.yaml
+sudo: true
+kwargs:
+  interface: rwgc06
+  key_dir: /tmp/reemote-fixture-live/wg-cfg6
+  present: false
+setup:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg6 /tmp/reemote-wireguard-f2601f9ea8a3b3c3'
+  sudo: true
+  check: false
+- shell: sh -c 'mkdir -p /tmp/reemote-fixture-live/wg-cfg6 && printf '"'"'%s'"'"' MGJvRzF5RGhrUmk5QlJYTHBySmJzd2RnZzRpS3czTlFsYlNTK1ZMVm51MD0K | base64 -d > /tmp/reemote-fixture-live/wg-cfg6/rwgc06.key && chown root:root /tmp/reemote-fixture-live/wg-cfg6/rwgc06.key && chmod 0600 /tmp/reemote-fixture-live/wg-cfg6/rwgc06.key'
+  sudo: true
+expect:
+  changed: false
+  reason: /tmp/reemote-fixture-live/wg-cfg6/rwgc06.conf already absent
+  shell:
+  - cmd: sh -c 'test ! -e /tmp/reemote-fixture-live/wg-cfg6/rwgc06.conf'
+    exit_status: 0
+expect_no_commands: true
+teardown:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-cfg6 /tmp/reemote-wireguard-f2601f9ea8a3b3c3'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir -- /tmp/reemote-fixture-live'
+  sudo: true
+  check: false

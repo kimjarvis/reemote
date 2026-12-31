@@ -1,0 +1,14 @@
+description: UserLingerEnabled reports admin has linger enabled.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+arg:
+- admin
+expect:
+  fact: true
+  shell:
+  - cmd: loginctl show-user admin -p Linger --value
+    stdout_contains: 'yes'

@@ -1,0 +1,7 @@
+kwargs:
+  ca_name: CA
+  config_path: relative/config/ca.json
+facts: {}
+exception:
+  name: ValueError
+  message: config_path must be <step_path>/config/ca.json under an absolute STEPPATH

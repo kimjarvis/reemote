@@ -1,0 +1,8 @@
+kwargs:
+  path: /etc/sysctl.d/50-network.conf
+  present: false
+facts:
+  sysctl_d.SysctlDropInConfig file_path=/etc/sysctl.d/50-network.conf: {}
+  sysctl_d.SysctlDropInFiles path=/etc/sysctl.d: []
+commands: []
+reason: sysctl.d file already absent (/etc/sysctl.d/50-network.conf)

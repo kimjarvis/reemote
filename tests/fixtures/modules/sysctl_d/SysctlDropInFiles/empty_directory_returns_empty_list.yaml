@@ -1,0 +1,3 @@
+command: LC_ALL=C; for f in /etc/sysctl.d/*.conf; do test -f "$f" && printf '%s\n' "$f"; done
+output: ''
+fact: []

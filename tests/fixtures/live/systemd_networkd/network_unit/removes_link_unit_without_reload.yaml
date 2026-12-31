@@ -1,0 +1,33 @@
+description: Removes a present .link unit; even with default reload=true no networkctl reload is chained.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/network_unit/removes_existing_unit_and_reloads.yaml
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 90-rmtunitrm.link
+    content: |
+      [Match]
+      OriginalName=rmtrm0
+
+      [Link]
+      MACAddressPolicy=none
+    reload: false
+  sudo: true
+kwargs:
+  filename: 90-rmtunitrm.link
+  present: false
+expect:
+  changed: true
+  reason: networkd unit /etc/systemd/network/90-rmtunitrm.link present, will remove
+  shell:
+  - cmd: test ! -e /etc/systemd/network/90-rmtunitrm.link
+    sudo: false
+teardown:
+- shell: rm -f /etc/systemd/network/90-rmtunitrm.link
+  sudo: true
+  check: false

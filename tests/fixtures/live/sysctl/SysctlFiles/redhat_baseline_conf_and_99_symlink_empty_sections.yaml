@@ -1,0 +1,14 @@
+description: AlmaLinux baseline sysctl.conf and 99-sysctl.conf symlink are comments-only.
+tier: isolated
+families:
+- RedHat
+seeded_from: tests/fixtures/modules/sysctl/SysctlFiles/sections_parse_comments_last_wins_and_empty_section.yaml
+expect:
+  contains:
+    /etc/sysctl.conf: {}
+    /etc/sysctl.d/99-sysctl.conf: {}
+  shell:
+  - cmd: awk 'NF && $1 !~ /^[#;]/ {n++} END {print n+0}' /etc/sysctl.conf
+    stdout_contains: '0'
+  - cmd: awk 'NF && $1 !~ /^[#;]/ {n++} END {print n+0}' /etc/sysctl.d/99-sysctl.conf
+    stdout_contains: '0'

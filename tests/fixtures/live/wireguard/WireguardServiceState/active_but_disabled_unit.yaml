@@ -1,0 +1,24 @@
+description: active but disabled unit
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardServiceState/inactive_and_disabled.yaml
+arg:
+- rwgs3
+setup:
+- shell: sh -c 'mkdir -p /etc/wireguard && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9CkFkZHJlc3MgPSAxMC4yNTMuMS4xLzI0Cg== | base64 -d > /etc/wireguard/rwgs3.conf && chown root:root /etc/wireguard/rwgs3.conf && chmod 0600 /etc/wireguard/rwgs3.conf'
+  sudo: true
+- shell: sh -c 'systemctl start wg-quick@rwgs3.service'
+  sudo: true
+expect:
+  fact:
+    active: true
+    enabled: false
+    enablement: disabled
+teardown:
+- shell: sh -c 'systemctl disable --now wg-quick@rwgs3.service'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgs3.conf'
+  sudo: true
+  check: false

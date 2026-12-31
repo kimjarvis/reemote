@@ -1,0 +1,49 @@
+description: ufw.state enables an inactive firewall and converges
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/ufw/state
+kwargs:
+  enabled: true
+expect:
+  changed: true
+  reason: ufw will be enabled
+  shell:
+  - cmd: ufw status verbose
+    sudo: true
+    stdout_contains: 'Status: active'
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-enable-when-inactive; mkdir -p /tmp/ufw-lv-enable-when-inactive; cp /etc/default/ufw
+    /tmp/ufw-lv-enable-when-inactive/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-enable-when-inactive/user.rules; cp /etc/ufw/user6.rules
+    /tmp/ufw-lv-enable-when-inactive/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-enable-when-inactive/ufw.conf'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  sudo: true
+- shell: ufw default deny incoming
+  check: true
+  sudo: true
+- shell: ufw default allow outgoing
+  check: true
+  sudo: true
+- shell: ufw default deny routed
+  check: true
+  sudo: true
+teardown:
+- shell: ufw disable
+  check: false
+  sudo: true
+- shell: sh -c 'cp /tmp/ufw-lv-enable-when-inactive/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-enable-when-inactive/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-enable-when-inactive/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-enable-when-inactive/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-enable-when-inactive; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  sudo: true
+timeout: 300

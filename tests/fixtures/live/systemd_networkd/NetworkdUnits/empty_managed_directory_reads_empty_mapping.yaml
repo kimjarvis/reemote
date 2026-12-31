@@ -1,0 +1,11 @@
+description: A host with no admin unit files in /etc/systemd/network reads an empty mapping.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/systemd_networkd/NetworkdUnits/empty_output_reads_empty_mapping.yaml
+requires_egress: false
+timeout: 60
+expect:
+  fact: {}

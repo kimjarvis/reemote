@@ -1,0 +1,6 @@
+kwargs:
+  level: verbose
+commands: []
+exception:
+  name: ValueError
+  message: level must be off, on, low, medium, high or full (got 'verbose')

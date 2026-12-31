@@ -1,0 +1,34 @@
+description: RuffCheckIssues returns [] when the only triggered rule is ignored.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffCheckIssues/ignore_only_option.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-options-ignore-rule-returns-empty && printf 'import os\n\nx = 1\n'
+    > /tmp/reemote-ruff-live/ruff-check-options-ignore-rule-returns-empty/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-options-ignore-rule-returns-empty
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - /tmp/reemote-ruff-live/ruff-check-options-ignore-rule-returns-empty/mod.py
+- - F401
+- - F401
+- null
+- null
+expect:
+  fact: []

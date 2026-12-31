@@ -1,0 +1,17 @@
+command: systemd-analyze cat-config systemd/journald.conf 2>/dev/null || cat /etc/systemd/journald.conf /etc/systemd/journald.conf.d/*.conf 2>/dev/null || true
+output:
+- '# /etc/systemd/journald.conf'
+- '[Journal]'
+- Storage=auto
+- Compress=no
+- '# /etc/systemd/journald.conf.d/90-first.conf'
+- '[Journal]'
+- Compress=yes
+- '# /etc/systemd/journald.conf.d/99-last.conf'
+- '[Journal]'
+- Compress=no
+- MaxRetentionSec=1month
+fact:
+  Storage: auto
+  Compress: 'no'
+  MaxRetentionSec: 1month

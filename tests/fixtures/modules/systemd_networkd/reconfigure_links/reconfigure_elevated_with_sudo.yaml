@@ -1,0 +1,9 @@
+kwargs:
+  interfaces:
+  - eth0
+  - br0
+  _sudo: true
+elevated: true
+commands:
+- sudo networkctl reconfigure eth0 br0
+reason: networkctl reconfigure eth0, br0 will run

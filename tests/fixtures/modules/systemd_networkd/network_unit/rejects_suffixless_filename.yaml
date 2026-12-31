@@ -1,0 +1,9 @@
+kwargs:
+  filename: 20-eth0
+  content: 'x
+
+    '
+facts: {}
+exception:
+  name: ValueError
+  message: 'networkd unit filename must end in .network, .netdev or .link, got: ''20-eth0'''

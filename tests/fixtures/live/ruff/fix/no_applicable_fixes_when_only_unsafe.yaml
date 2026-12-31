@@ -1,0 +1,35 @@
+description: ruff.fix yields no command when diagnostics only carry unsafe fixes and unsafe_fixes is off.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/fix/no_applicable_fixes_when_unfixable_or_unsafe.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-fix-no-applicable-fixes-when-only-unsafe && printf 'def f():\n    x = 1\n'
+    > /tmp/reemote-ruff-live/ruff-fix-no-applicable-fixes-when-only-unsafe/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-fix-no-applicable-fixes-when-only-unsafe
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - /tmp/reemote-ruff-live/ruff-fix-no-applicable-fixes-when-only-unsafe/mod.py
+  select:
+  - F841
+  unsafe_fixes: false
+expect:
+  changed: false
+  reason: no applicable ruff fixes

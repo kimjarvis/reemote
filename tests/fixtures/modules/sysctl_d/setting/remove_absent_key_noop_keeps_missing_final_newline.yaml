@@ -1,0 +1,8 @@
+kwargs:
+  file: /etc/sysctl.d/50-network.conf
+  key: vm.swappiness
+  present: false
+facts:
+  sysctl_d._SysctlDropInContent path=/etc/sysctl.d/50-network.conf: "# keep\nnet.ipv4.ip_forward = 0"
+commands: []
+reason: vm.swappiness already absent in /etc/sysctl.d/50-network.conf

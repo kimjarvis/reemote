@@ -1,0 +1,23 @@
+description: directory with a symbolic mode chmods on every materialization.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  path: /etc/containers/systemd/rmtq-live-dir-sym
+  mode: u=rwx,go=rx
+expect:
+  changed: true
+  reason: quadlet directory /etc/containers/systemd/rmtq-live-dir-sym absent, will create
+  shell:
+  - cmd: stat -c '%a %U %G' /etc/containers/systemd/rmtq-live-dir-sym
+    stdout_contains: 755 root root
+idempotence: false
+notes: A symbolic mode cannot be compared with stat's octal read, so pass 2 yields chmod again (same as files.directory).
+teardown:
+- shell: rm -rf -- /etc/containers/systemd/rmtq-live-dir-sym
+  sudo: true
+  check: false

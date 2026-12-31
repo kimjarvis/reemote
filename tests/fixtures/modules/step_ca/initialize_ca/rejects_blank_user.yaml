@@ -1,0 +1,7 @@
+kwargs:
+  ca_name: CA
+  user: ''
+facts: {}
+exception:
+  name: ValueError
+  message: user and group must not be empty

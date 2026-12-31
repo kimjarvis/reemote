@@ -1,0 +1,7 @@
+kwargs:
+  ca_name: CA
+  dns_names: []
+facts: {}
+exception:
+  name: ValueError
+  message: dns_names must contain at least one non-empty name

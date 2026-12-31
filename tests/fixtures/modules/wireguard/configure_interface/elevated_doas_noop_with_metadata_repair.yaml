@@ -1,0 +1,34 @@
+elevated: true
+kwargs:
+  address: 10.0.0.1/24
+  listen_port: 51820
+  mtu: 1420
+  peers:
+  - public_key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    allowed_ips:
+    - 10.0.0.2/32
+    - fd00::2/128
+    endpoint: 203.0.113.1:51820
+    persistent_keepalive: 25
+  _doas: true
+facts:
+  wireguard._WireguardConfigTemplate doas=True, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: |
+    [Interface]
+    Address = 10.0.0.1/24
+    PrivateKey = @REEMOTE_PRIVATE_KEY@
+    ListenPort = 51820
+    MTU = 1420
+
+    [Peer]
+    PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    AllowedIPs = 10.0.0.2/32, fd00::2/128
+    Endpoint = 203.0.113.1:51820
+    PersistentKeepalive = 25
+  wireguard._WireguardFileMetadata doas=True, path=/etc/wireguard/wg0.conf, su=False, sudo=False:
+    exists: true
+    owner: 0
+    group: 0
+    mode: 420
+commands:
+- doas -n sh -c 'chown root:root /etc/wireguard/wg0.conf && chmod 0600 /etc/wireguard/wg0.conf'
+reason: /etc/wireguard/wg0.conf metadata differs, will enforce root:root 0600

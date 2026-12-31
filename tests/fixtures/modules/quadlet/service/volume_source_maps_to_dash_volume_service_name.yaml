@@ -1,0 +1,12 @@
+kwargs:
+  unit: data.volume
+  state: stopped
+facts:
+  quadlet.QuadletGeneratedUnits units=('data-volume.service',), user_mode=False:
+    data-volume.service:
+      load: loaded
+      active: active
+      enabled: ''
+commands:
+- systemctl stop data-volume.service
+reason: data-volume.service running, will stop

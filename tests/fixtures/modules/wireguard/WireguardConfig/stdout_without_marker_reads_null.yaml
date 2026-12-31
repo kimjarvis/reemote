@@ -1,0 +1,14 @@
+command: sh -c 'if [ -e /etc/wireguard/wg0.conf ]; then printf '"'"'#reemote-wireguard-config\n'"'"'; cat -- /etc/wireguard/wg0.conf; fi'
+output: |
+  [Interface]
+  Address = 10.0.0.1/24
+  PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  ListenPort = 51820
+  MTU = 1420
+
+  [Peer]
+  PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  AllowedIPs = 10.0.0.2/32, fd00::2/128
+  Endpoint = 203.0.113.1:51820
+  PersistentKeepalive = 25
+fact: null

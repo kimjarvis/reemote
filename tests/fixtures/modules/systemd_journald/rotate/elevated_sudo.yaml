@@ -1,0 +1,7 @@
+elevated: true
+kwargs:
+  _sudo: true
+facts: {}
+commands:
+- sudo journalctl --rotate
+reason: journal rotation requested

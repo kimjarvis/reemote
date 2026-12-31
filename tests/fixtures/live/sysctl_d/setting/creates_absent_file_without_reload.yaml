@@ -1,0 +1,30 @@
+description: Setting a key in a missing file creates the file containing only that assignment, without reload.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/setting/creates_absent_file_without_reload_when_apply_false.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-create
+  check: true
+kwargs:
+  file: /tmp/reemote-sysctl-d-iso/setting-create/99-new.conf
+  key: net.core.somaxconn
+  value: '1024'
+  apply: false
+expect:
+  changed: true
+  reason: net.core.somaxconn differs in /tmp/reemote-sysctl-d-iso/setting-create/99-new.conf, will update
+  facts:
+  - fact: sysctl_d.SysctlDropInConfig
+    arg:
+    - /tmp/reemote-sysctl-d-iso/setting-create/99-new.conf
+    equals:
+      net.core.somaxconn: '1024'
+  shell:
+  - cmd: grep -qx 'net.core.somaxconn = 1024' /tmp/reemote-sysctl-d-iso/setting-create/99-new.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/setting-create
+  check: false

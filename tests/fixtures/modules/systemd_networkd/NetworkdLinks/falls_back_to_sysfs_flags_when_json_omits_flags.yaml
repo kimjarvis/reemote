@@ -1,0 +1,44 @@
+command: networkctl list --json=short && for d in /sys/class/net/*; do printf '#reemote-systemd-networkd-link-flags %s %s\n' "${d##*/}" "$(cat "$d/flags" 2>/dev/null)"; done
+output:
+- '{"Interfaces": [{"Name": "lo", "Type": "loopback"}, {"Name": "eth0", "Type": "ether"}, {"Name": "rndummy0", "Type": "dummy"}, {"Name": "eth1", "Flags": 130}]}'
+- '#reemote-systemd-networkd-link-flags lo 0x9'
+- '#reemote-systemd-networkd-link-flags eth0 0x1003'
+- '#reemote-systemd-networkd-link-flags rndummy0 0x82'
+- '#reemote-systemd-networkd-link-flags eth1 0x83'
+fact:
+  lo:
+    index: null
+    type: loopback
+    administrative_state: ''
+    operational_state: ''
+    up: true
+    mac: null
+    addresses: []
+    network_file: null
+  eth0:
+    index: null
+    type: ether
+    administrative_state: ''
+    operational_state: ''
+    up: true
+    mac: null
+    addresses: []
+    network_file: null
+  rndummy0:
+    index: null
+    type: dummy
+    administrative_state: ''
+    operational_state: ''
+    up: false
+    mac: null
+    addresses: []
+    network_file: null
+  eth1:
+    index: null
+    type: ''
+    administrative_state: ''
+    operational_state: ''
+    up: false
+    mac: null
+    addresses: []
+    network_file: null

@@ -1,0 +1,7 @@
+description: JournaldStorageMode is persistent on Ubuntu where the persistent directory exists.
+tier: system-wide
+families:
+- Ubuntu
+timeout: 30
+expect:
+  fact: persistent

@@ -1,0 +1,43 @@
+description: Stock Ubuntu application profiles include OpenSSH and Nginx Full
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/ufw/UfwApplications
+expect:
+  contains:
+  - OpenSSH
+  - Nginx Full
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-ubuntu-stock-profiles-listed; mkdir -p /tmp/ufw-lv-ubuntu-stock-profiles-listed;
+    cp /etc/default/ufw /tmp/ufw-lv-ubuntu-stock-profiles-listed/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-ubuntu-stock-profiles-listed/user.rules;
+    cp /etc/ufw/user6.rules /tmp/ufw-lv-ubuntu-stock-profiles-listed/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-ubuntu-stock-profiles-listed/ufw.conf'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  sudo: true
+- shell: ufw default deny incoming
+  check: true
+  sudo: true
+- shell: ufw default allow outgoing
+  check: true
+  sudo: true
+- shell: ufw default deny routed
+  check: true
+  sudo: true
+teardown:
+- shell: ufw disable
+  check: false
+  sudo: true
+- shell: sh -c 'cp /tmp/ufw-lv-ubuntu-stock-profiles-listed/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-ubuntu-stock-profiles-listed/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-ubuntu-stock-profiles-listed/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-ubuntu-stock-profiles-listed/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-ubuntu-stock-profiles-listed; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  sudo: true
+timeout: 300

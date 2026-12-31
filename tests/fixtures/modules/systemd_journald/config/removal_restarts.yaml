@@ -1,0 +1,10 @@
+kwargs:
+  present: false
+facts:
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote.conf: |
+    [Journal]
+    Compress=yes
+commands:
+- rm -f /etc/systemd/journald.conf.d/99-reemote.conf
+- systemctl restart systemd-journald.service
+reason: /etc/systemd/journald.conf.d/99-reemote.conf present, will remove

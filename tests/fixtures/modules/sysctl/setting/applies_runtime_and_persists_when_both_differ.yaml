@@ -1,0 +1,18 @@
+kwargs:
+  key: vm.swappiness
+  value: 10
+  _sudo: true
+elevated: true
+facts:
+  sysctl.Sysctl: {}
+  sysctl.SysctlFile path=/etc/sysctl.conf: null
+commands:
+- sudo sysctl -w vm.swappiness=10
+- command_type: SysctlFileUploadCommand
+  content: 'vm.swappiness = 10
+
+    '
+  dest: /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf
+- sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-sysctl-4bac2aa6ea0d0640/sysctl.conf /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.conf) && rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640'
+- sudo sysctl -p /etc/sysctl.conf
+reason: vm.swappiness not set to 10 at runtime, will apply; /etc/sysctl.conf missing or differs for vm.swappiness, will write

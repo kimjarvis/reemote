@@ -1,0 +1,34 @@
+description: two peers distinct endpoints and keepalives
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardPeers/custom_interface_used_in_dump_command.yaml
+arg:
+- rwgpr3
+- true
+setup:
+- shell: sh -c 'ip link del rwgpr3'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgpr3 type wireguard'
+  sudo: true
+- shell: sh -c 'wg set rwgpr3 peer tXAn72JiBU3dxkTtSELev46xx8276fO3pjd9ZU8VJTI= allowed-ips 10.253.2.0/24 persistent-keepalive 30'
+  sudo: true
+- shell: sh -c 'wg set rwgpr3 peer JUkaVbcgqL9a3MERqDMg7knCm9y5hI0gRG4vEckH00Y= allowed-ips 10.253.3.0/24 endpoint 127.0.0.1:53103 persistent-keepalive 45'
+  sudo: true
+expect:
+  contains:
+    tXAn72JiBU3dxkTtSELev46xx8276fO3pjd9ZU8VJTI=:
+      allowed_ips:
+      - 10.253.2.0/24
+      endpoint: null
+      persistent_keepalive: 30
+    JUkaVbcgqL9a3MERqDMg7knCm9y5hI0gRG4vEckH00Y=:
+      allowed_ips:
+      - 10.253.3.0/24
+      endpoint: 127.0.0.1:53103
+      persistent_keepalive: 45
+teardown:
+- shell: sh -c 'ip link del rwgpr3'
+  sudo: true
+  check: false

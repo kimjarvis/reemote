@@ -1,0 +1,9 @@
+kwargs:
+  path: /etc/sysctl.d/50-network.conf
+  settings:
+  - - a.b
+    - "1\ninjected = 2"
+facts: {}
+exception:
+  name: ValueError
+  message: sysctl value must be a single line

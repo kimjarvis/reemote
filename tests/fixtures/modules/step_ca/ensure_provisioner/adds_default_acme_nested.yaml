@@ -1,0 +1,11 @@
+kwargs:
+  provisioner_name: acme
+facts:
+  step_ca.StepCaConfig config_path=/etc/step-ca/config/ca.json:
+    authority:
+      provisioners:
+      - type: JWK
+        name: admin
+commands:
+- /usr/local/bin/step ca provisioner add acme --type=ACME --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000 --root=/etc/step-ca/certs/root_ca.crt
+reason: provisioner acme will be added

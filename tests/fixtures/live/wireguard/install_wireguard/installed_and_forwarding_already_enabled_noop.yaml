@@ -1,0 +1,18 @@
+description: installed and forwarding already enabled noop
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/install_wireguard/installed_tools_and_forwarding_noop_skips_both.yaml
+sudo: true
+kwargs:
+  ip_forward: true
+setup:
+- shell: sh -c 'sysctl -w net.ipv4.ip_forward=1'
+  sudo: true
+expect:
+  changed: false
+  reason: WireGuard tools already installed; IPv4 forwarding already enabled
+expect_no_commands: true
+teardown:
+- shell: sh -c 'sysctl -w net.ipv4.ip_forward=1'
+  sudo: true

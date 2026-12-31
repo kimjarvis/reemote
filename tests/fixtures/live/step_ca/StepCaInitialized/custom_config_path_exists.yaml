@@ -1,0 +1,23 @@
+description: StepCaInitialized reports true for a custom existing ca.json staged under RUN_DIR.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 30
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/init-custom/config'
+  check: true
+- shell: printf %s e30K | base64 -d > '${RUN_DIR}/init-custom/config/ca.json'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/init-custom'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/StepCaInitialized/custom_config_path_quoted.yaml
+arg:
+- ${RUN_DIR}/init-custom/config/ca.json
+expect:
+  fact: true
+  shell:
+  - cmd: test -f '${RUN_DIR}/init-custom/config/ca.json'

@@ -1,0 +1,36 @@
+description: RuffCheckIssues reports all default diagnostics for a relative path resolved through cwd.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/RuffCheckIssues/multiple_issues_full_fix_metadata.yaml
+requires_egress: true
+timeout: 180
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-default-relative-cwd-reports-f401-and-f841 && printf 'import os\n\n\ndef
+    f():\n    x = 1\n' > /tmp/reemote-ruff-live/ruff-check-default-relative-cwd-reports-f401-and-f841/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-default-relative-cwd-reports-f401-and-f841
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+arg:
+- - mod.py
+- null
+- null
+- null
+- /tmp/reemote-ruff-live/ruff-check-default-relative-cwd-reports-f401-and-f841
+expect:
+  contains:
+  - code: F401
+  - code: F841

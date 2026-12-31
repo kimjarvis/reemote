@@ -1,0 +1,8 @@
+arg:
+  cert_path: /etc/step ca/root.crt
+command: if command -v step >/dev/null 2>&1 && test -f '/etc/step ca/root.crt'; then step certificate inspect --format json -- '/etc/step ca/root.crt'; fi
+output: '{"subject_dn": "CN=Example Root CA", "issuer_dn": "CN=Example Root CA", "validity": {"start": "2026-01-01T00:00:00Z", "end": "2036-01-01T00:00:00Z"}}'
+fact:
+  subject: CN=Example Root CA
+  issuer: CN=Example Root CA
+  not_after: '2036-01-01T00:00:00Z'

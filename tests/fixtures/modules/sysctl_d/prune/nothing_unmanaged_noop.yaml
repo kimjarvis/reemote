@@ -1,0 +1,8 @@
+kwargs:
+  keep:
+  - /etc/sysctl.d/10-keep.conf
+facts:
+  sysctl_d.SysctlDropInFiles path=/etc/sysctl.d:
+  - /etc/sysctl.d/10-keep.conf
+commands: []
+reason: no unmanaged sysctl.d files in /etc/sysctl.d

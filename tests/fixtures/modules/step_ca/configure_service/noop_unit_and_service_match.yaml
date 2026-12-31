@@ -1,0 +1,44 @@
+kwargs: {}
+facts:
+  step_ca._StepUnit path=/etc/systemd/system/step-ca.service: '[Unit]
+
+    Description=Smallstep Certificate Authority
+
+    After=network-online.target
+
+    Wants=network-online.target
+
+
+    [Service]
+
+    User=step
+
+    Environment="STEPPATH=/etc/step-ca"
+
+    ExecStart="/usr/local/bin/step-ca" "/etc/step-ca/config/ca.json" "--password-file" "/etc/step-ca/secrets/password.txt"
+
+    Restart=on-failure
+
+    RestartSec=5
+
+    NoNewPrivileges=true
+
+    PrivateTmp=true
+
+    ProtectSystem=strict
+
+    ProtectHome=true
+
+    ReadWritePaths="/etc/step-ca/db" "/etc/step-ca/certs"
+
+
+    [Install]
+
+    WantedBy=multi-user.target
+
+    '
+  step_ca._StepService service=step-ca.service:
+  - true
+  - true
+commands: []
+reason: step-ca.service and its unit are already configured

@@ -1,0 +1,8 @@
+kwargs:
+  file: /etc/sysctl.d/50-network.conf
+  key: "a.b\ninjected"
+  value: 1
+facts: {}
+exception:
+  name: ValueError
+  message: sysctl key must be non-empty and contain no whitespace or '='

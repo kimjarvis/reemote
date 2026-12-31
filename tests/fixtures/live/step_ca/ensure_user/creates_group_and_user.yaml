@@ -1,0 +1,34 @@
+description: ensure_user creates an ephemeral system group and user elevated on the approved Ubuntu host.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: userdel steplvuser
+  check: false
+  sudo: true
+- shell: groupdel steplvgroup
+  check: false
+  sudo: true
+teardown:
+- shell: userdel steplvuser
+  check: false
+  sudo: true
+- shell: groupdel steplvgroup
+  check: false
+  sudo: true
+seeded_from: tests/fixtures/modules/step_ca/ensure_user/creates_group_and_user.yaml
+kwargs:
+  user: steplvuser
+  group: steplvgroup
+  shell: /usr/sbin/nologin
+expect:
+  changed: true
+  reason: group will be created; user will be created
+  shell:
+  - cmd: getent group steplvgroup
+    stdout_contains: steplvgroup
+  - cmd: getent passwd steplvuser
+    stdout_contains: /usr/sbin/nologin

@@ -1,0 +1,22 @@
+description: kw mapping unprivileged flags
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardInterfaces/combined_sudo_and_doas_flags_run_privileged.yaml
+arg:
+- false
+- false
+- false
+setup:
+- shell: sh -c 'ip link del rwgi04'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgi04 type wireguard'
+  sudo: true
+expect:
+  contains:
+  - rwgi04
+teardown:
+- shell: sh -c 'ip link del rwgi04'
+  sudo: true
+  check: false

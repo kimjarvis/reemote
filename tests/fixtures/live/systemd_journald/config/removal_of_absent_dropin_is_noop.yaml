@@ -1,0 +1,24 @@
+description: config with present=False is a zero-command no-op when the drop-in is already absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl reset-failed systemd-journald.service
+  sudo: true
+  check: false
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99-reemote-live-remove-absent.conf'
+  sudo: true
+  check: false
+kwargs:
+  dropin_name: 99-reemote-live-remove-absent.conf
+  present: false
+expect:
+  changed: false
+  reason: /etc/systemd/journald.conf.d/99-reemote-live-remove-absent.conf already absent
+expect_no_commands: true
+teardown:
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

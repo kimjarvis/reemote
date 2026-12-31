@@ -1,0 +1,8 @@
+kwargs:
+  key: vm.swappiness
+  value: 10
+  present: false
+  persist: false
+facts: {}
+commands: []
+reason: runtime value left unchanged (present=False); persistence skipped (persist=False)

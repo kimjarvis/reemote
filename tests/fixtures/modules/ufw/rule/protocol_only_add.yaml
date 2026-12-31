@@ -1,0 +1,7 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  protocol: tcp
+commands:
+- ufw allow in proto tcp
+reason: ufw rule will be added

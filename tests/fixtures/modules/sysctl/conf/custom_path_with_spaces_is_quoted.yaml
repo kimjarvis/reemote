@@ -1,0 +1,16 @@
+kwargs:
+  settings:
+  - - vm.swappiness
+    - 10
+  sysctl_file: /etc/sysctl.d/99 my.conf
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.d/99 my.conf: null
+commands:
+- command_type: SysctlFileUploadCommand
+  content: 'vm.swappiness = 10
+
+    '
+  dest: /tmp/reemote-sysctl-c2a09754a6a0e7bf/sysctl.conf
+- sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-c2a09754a6a0e7bf/sysctl.conf '"'"'/etc/sysctl.d/99 my.conf'"'"' && chown root:root '"'"'/etc/sysctl.d/99 my.conf'"'"' && chmod 0644 '"'"'/etc/sysctl.d/99 my.conf'"'"' && (! command -v restorecon >/dev/null 2>&1 || restorecon '"'"'/etc/sysctl.d/99 my.conf'"'"') && rm -rf /tmp/reemote-sysctl-c2a09754a6a0e7bf'
+- sysctl -p '/etc/sysctl.d/99 my.conf'
+reason: sysctl config /etc/sysctl.d/99 my.conf missing or differs from the settings

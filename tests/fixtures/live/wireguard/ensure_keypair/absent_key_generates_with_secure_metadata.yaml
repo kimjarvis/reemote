@@ -1,0 +1,28 @@
+description: absent key generates with secure metadata
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/ensure_keypair/absent_key_and_no_live_identity_generates_keypair.yaml
+sudo: true
+kwargs:
+  interface: rwgek1
+  key_dir: /tmp/reemote-fixture-live/wg-ek1
+setup:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-ek1'
+  sudo: true
+teardown:
+- shell: sh -c 'rm -rf -- /tmp/reemote-fixture-live/wg-ek1'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir -- /tmp/reemote-fixture-live'
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: /tmp/reemote-fixture-live/wg-ek1/rwgek1.key absent, will generate
+  shell:
+  - cmd: sh -c 'stat -c '"'"'%u:%g %a'"'"' /tmp/reemote-fixture-live/wg-ek1/rwgek1.key'
+    exit_status: 0
+    stdout_contains: 0:0 600
+  - cmd: sh -c 'test "$(wc -c < /tmp/reemote-fixture-live/wg-ek1/rwgek1.key)" -eq 45'
+    exit_status: 0

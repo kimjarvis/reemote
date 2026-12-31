@@ -1,0 +1,12 @@
+command: ufw app list || sudo -n ufw app list
+output: |
+  Available applications:
+    Nginx Full
+    Nginx HTTP
+    Nginx HTTPS
+    OpenSSH
+fact:
+- Nginx Full
+- Nginx HTTP
+- Nginx HTTPS
+- OpenSSH

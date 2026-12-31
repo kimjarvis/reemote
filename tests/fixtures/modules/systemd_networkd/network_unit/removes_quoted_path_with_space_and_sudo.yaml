@@ -1,0 +1,20 @@
+kwargs:
+  filename: 30 legacy.network
+  present: false
+  _sudo: true
+elevated: true
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/30 legacy.network: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes
+
+    '
+commands:
+- sudo rm -f '/etc/systemd/network/30 legacy.network'
+- sudo networkctl reload
+reason: networkd unit /etc/systemd/network/30 legacy.network present, will remove

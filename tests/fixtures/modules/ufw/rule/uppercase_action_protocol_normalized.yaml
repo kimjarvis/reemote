@@ -1,0 +1,9 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 22
+  protocol: TCP
+  action: ALLOW
+commands:
+- ufw allow in proto tcp from any to any port 22
+reason: ufw rule will be added

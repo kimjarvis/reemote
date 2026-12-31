@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  app: OpenSSH
+  from_ip: 10.0.0.0/8
+commands:
+- ufw allow in from 10.0.0.0/8 to any app OpenSSH
+reason: ufw rule will be added

@@ -1,0 +1,19 @@
+description: vacuum with time and files limits renders both journalctl thresholds.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+kwargs:
+  time: 3650d
+  files: 10000
+expect:
+  changed: true
+  reason: journal archive thresholds requested, will vacuum
+  shell:
+  - cmd: LC_ALL=C journalctl --disk-usage
+    stdout_contains: take up
+idempotence: false
+notes: 'vacuum with time/files limits is stateless: the operation always yields a journalctl vacuum command
+  instead of converging on a declarative state.'

@@ -1,0 +1,24 @@
+# Live rustup scenario: rustup.toolchains (remove_beta_scoped_home)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: toolchains with present false uninstalls beta from a scoped RUSTUP_HOME and converges on pass 2.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/toolchains/present_false_removes_only_installed_subset.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: RUSTUP_HOME='${RUN_DIR}/rt-remove/rustup' rustup toolchain install beta --profile minimal
+  timeout: 240
+kwargs:
+  toolchains:
+  - beta
+  present: false
+  rustup_home: ${RUN_DIR}/rt-remove/rustup
+expect:
+  changed: true
+  reason: toolchain beta installed, will uninstall
+  shell:
+  - cmd: ls '${RUN_DIR}/rt-remove/rustup/toolchains' | grep -q beta
+    exit_status: 1
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-remove'
+  timeout: 60

@@ -1,0 +1,9 @@
+kwargs:
+  path: /etc/sysctl.d/50-network.conf
+  settings:
+  - - bad key
+    - 1
+facts: {}
+exception:
+  name: ValueError
+  message: sysctl key must be non-empty and contain no whitespace or '='

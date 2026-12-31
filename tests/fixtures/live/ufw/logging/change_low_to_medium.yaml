@@ -1,0 +1,55 @@
+description: logging switches low to medium on active ufw
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/ufw/logging
+kwargs:
+  level: medium
+expect:
+  changed: true
+  reason: ufw logging will be set to medium
+  shell:
+  - cmd: ufw status verbose
+    sudo: true
+    stdout_contains: 'Logging: on (medium)'
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-change-low-to-medium; mkdir -p /tmp/ufw-lv-change-low-to-medium; cp /etc/default/ufw
+    /tmp/ufw-lv-change-low-to-medium/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-change-low-to-medium/user.rules; cp /etc/ufw/user6.rules
+    /tmp/ufw-lv-change-low-to-medium/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-change-low-to-medium/ufw.conf'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  sudo: true
+- shell: ufw default deny incoming
+  check: true
+  sudo: true
+- shell: ufw default allow outgoing
+  check: true
+  sudo: true
+- shell: ufw default deny routed
+  check: true
+  sudo: true
+- shell: ufw allow in proto tcp from any to any port 22
+  check: true
+  sudo: true
+- shell: ufw --force enable
+  check: true
+  sudo: true
+teardown:
+- shell: ufw disable
+  check: false
+  sudo: true
+- shell: sh -c 'cp /tmp/ufw-lv-change-low-to-medium/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-change-low-to-medium/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-change-low-to-medium/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-change-low-to-medium/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-change-low-to-medium; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  sudo: true
+timeout: 300

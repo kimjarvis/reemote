@@ -1,0 +1,42 @@
+description: Custom sysctl_file targets a drop-in instead of /etc/sysctl.conf.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/custom_dropin_file_targets_dropin.yaml
+setup:
+- shell: sysctl -w net.ipv4.ip_forward=1
+  sudo: true
+- shell: rm -f /etc/sysctl.d/90-network.conf
+  sudo: true
+  check: true
+teardown:
+- shell: sysctl -w net.ipv4.ip_forward=1
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.d/90-network.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-0f7e30a36c5562a7
+  sudo: true
+  check: false
+kwargs:
+  key: net.ipv4.ip_forward
+  value: 1
+  sysctl_file: /etc/sysctl.d/90-network.conf
+expect:
+  changed: true
+  reason: net.ipv4.ip_forward already set to 1 at runtime; /etc/sysctl.d/90-network.conf missing or differs for net.ipv4.ip_forward,
+    will write
+  facts:
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.d/90-network.conf
+    equals: 'net.ipv4.ip_forward = 1
+
+      '
+  - fact: sysctl.Sysctl
+    arg:
+    - - net.ipv4.ip_forward
+    contains:
+      net.ipv4.ip_forward: 1

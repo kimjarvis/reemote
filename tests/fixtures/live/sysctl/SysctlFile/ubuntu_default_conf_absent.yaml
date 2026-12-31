@@ -1,0 +1,10 @@
+description: Ubuntu baseline /etc/sysctl.conf is absent and reads as None.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl/SysctlFile/absent_file_reads_null.yaml
+arg:
+- /etc/sysctl.conf
+expect:
+  fact: null
+  allow_none: true

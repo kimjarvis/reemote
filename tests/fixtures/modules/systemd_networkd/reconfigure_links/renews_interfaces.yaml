@@ -1,0 +1,7 @@
+kwargs:
+  interfaces:
+  - eth0
+  renew: true
+commands:
+- networkctl renew eth0
+reason: networkctl renew eth0 will run

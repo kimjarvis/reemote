@@ -1,0 +1,11 @@
+kwargs:
+  _su: true
+facts:
+  wireguard._WireguardKeyFile doas=False, interface=wg0, key_dir=/etc/wireguard, su=True, sudo=False:
+    exists: true
+    valid: true
+    owner: 0
+    group: 0
+    mode: 384
+commands: []
+reason: /etc/wireguard/wg0.key keypair already exists with secure metadata

@@ -1,0 +1,8 @@
+kwargs:
+  unit: app.kube
+  state: started
+facts:
+  quadlet.QuadletGeneratedUnits units=('app.service',), user_mode=False: {}
+commands:
+- systemctl start app.service
+reason: app.service not running (not-loaded), will start

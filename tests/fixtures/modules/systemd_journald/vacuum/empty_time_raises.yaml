@@ -1,0 +1,6 @@
+kwargs:
+  time: ''
+facts: {}
+exception:
+  name: ValueError
+  message: time must be non-empty single-line journalctl duration text

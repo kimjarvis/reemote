@@ -1,0 +1,11 @@
+arg:
+  sudo: true
+command: sudo tailscale status --json
+output: '{"BackendState": "NeedsLogin", "Self": {"Online": false}}'
+exit_status: 1
+fact:
+  backend_state: NeedsLogin
+  self_dns_name: ''
+  tailscale_ips: []
+  current_tailnet: ''
+  online: false

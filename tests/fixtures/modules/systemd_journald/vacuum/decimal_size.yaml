@@ -1,0 +1,7 @@
+kwargs:
+  size: 1.5G
+facts:
+  systemd_journald.JournaldDiskUsage: null
+commands:
+- journalctl --vacuum-size=1.5G
+reason: journal disk usage unavailable, will run requested vacuum

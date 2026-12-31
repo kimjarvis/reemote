@@ -1,0 +1,6 @@
+kwargs:
+  _su: true
+elevated: true
+commands:
+- su -c 'networkctl reload'
+reason: networkctl reload will run

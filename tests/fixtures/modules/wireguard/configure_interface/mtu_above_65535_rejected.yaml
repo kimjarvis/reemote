@@ -1,0 +1,8 @@
+kwargs:
+  mtu: 65536
+facts:
+  wireguard._WireguardConfigTemplate doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: null
+commands: []
+exception:
+  name: ValueError
+  message: mtu must be between 68 and 65535

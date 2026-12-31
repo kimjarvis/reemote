@@ -1,0 +1,35 @@
+description: ruff.check honors a config selecting E501 on a clean relative-path module.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/check/clean_issues_passes.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-check-op-config-select-e501-on-clean-passes && printf 'x = 1\n' > /tmp/reemote-ruff-live/ruff-check-op-config-select-e501-on-clean-passes/clean.py
+    && printf '[lint]\nselect = ["E501"]\n' > /tmp/reemote-ruff-live/ruff-check-op-config-select-e501-on-clean-passes/check.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-check-op-config-select-e501-on-clean-passes
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - clean.py
+  config: /tmp/reemote-ruff-live/ruff-check-op-config-select-e501-on-clean-passes/check.toml
+  cwd: /tmp/reemote-ruff-live/ruff-check-op-config-select-e501-on-clean-passes
+expect:
+  changed: false
+  reason: ruff check passed
+expect_no_commands: true

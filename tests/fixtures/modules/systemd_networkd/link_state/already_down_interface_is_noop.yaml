@@ -1,0 +1,9 @@
+kwargs:
+  interface: br0
+  up: false
+facts:
+  systemd_networkd.NetworkdLinks:
+    br0:
+      up: false
+commands: []
+reason: link br0 is already down

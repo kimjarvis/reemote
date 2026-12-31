@@ -1,0 +1,6 @@
+command: stat -c '%a %U %G' /var/log/journal 2>/dev/null || true
+output: "  2775   root   systemd-journal  \n"
+fact:
+- '2775'
+- root
+- systemd-journal

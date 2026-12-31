@@ -1,0 +1,9 @@
+command: stat -c '%a %U %G' /var/log/journal 2>/dev/null || true
+output: |
+  stat: cannot statx '/var/log/journal': No such file or directory
+  755 root
+  770 root systemd-journal
+fact:
+- '0770'
+- root
+- systemd-journal

@@ -1,0 +1,12 @@
+kwargs:
+  unit: bld.build
+  state: stopped
+facts:
+  quadlet.QuadletGeneratedUnits units=('bld-build.service',), user_mode=False:
+    bld-build.service:
+      load: loaded
+      active: active
+      enabled: ''
+commands:
+- systemctl stop bld-build.service
+reason: bld-build.service running, will stop

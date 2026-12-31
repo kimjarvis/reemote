@@ -1,0 +1,54 @@
+description: Writes a new .network unit at mode 644 and chains networkctl reload.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/network_unit/writes_missing_network_unit_and_reloads.yaml
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmt-unit.network
+    present: false
+    reload: false
+  sudo: true
+kwargs:
+  filename: 10-rmt-unit.network
+  content: '[Match]
+
+    Name=rmtunit0
+
+
+    [Network]
+
+    DHCP=no
+
+    '
+expect:
+  changed: true
+  reason: networkd unit /etc/systemd/network/10-rmt-unit.network missing or differs from the content
+  facts:
+  - fact: systemd_networkd.NetworkdUnitFile
+    arg:
+    - /etc/systemd/network/10-rmt-unit.network
+    equals: '[Match]
+
+      Name=rmtunit0
+
+
+      [Network]
+
+      DHCP=no
+
+      '
+  shell:
+  - cmd: stat -c %a /etc/systemd/network/10-rmt-unit.network
+    stdout_contains: '644'
+teardown:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmt-unit.network
+    present: false
+    reload: false
+  sudo: true

@@ -1,0 +1,10 @@
+description: Hosts without networkd.conf or drop-ins read an empty mapping.
+tier: isolated
+families:
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/systemd_networkd/NetworkdConfig/stock_commented_file_reads_empty_mapping.yaml
+requires_egress: false
+timeout: 60
+expect:
+  fact: {}

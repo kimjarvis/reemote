@@ -1,0 +1,41 @@
+description: ensure_provisioner adds an ACME provisioner with challenge, force-cn and require-eab flags.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 90
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/prov-acme-flags/config'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-acme-flags/secrets'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-acme-flags/certs'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-acme-flags/db'
+  check: true
+- shell: printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > '${RUN_DIR}/prov-acme-flags/secrets/password.txt'
+  check: true
+- shell: sh -c 'export STEPPATH='${RUN_DIR}/prov-acme-flags'; /usr/local/bin/step ca init --name="Reemote Live CA" --dns=localhost
+    --address=127.0.0.1:18443 --provisioner=admin --password-file='${RUN_DIR}/prov-acme-flags/secrets/password.txt' --deployment-type=standalone
+    </dev/null >/dev/null 2>&1'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/prov-acme-flags'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/ensure_provisioner/adds_acme_flags_custom_paths.yaml
+kwargs:
+  provisioner_name: acme-eab-live
+  provisioner_type: ACME
+  ca_config: ${RUN_DIR}/prov-acme-flags/config/ca.json
+  ca_url: https://localhost:18443
+  challenge: http-01
+  force_cn: true
+  require_eab: true
+expect:
+  changed: true
+  reason: provisioner acme-eab-live will be added
+  shell:
+  - cmd: grep -q acme-eab-live '${RUN_DIR}/prov-acme-flags/config/ca.json'
+  - cmd: grep -q requireEAB '${RUN_DIR}/prov-acme-flags/config/ca.json'

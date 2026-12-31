@@ -1,0 +1,41 @@
+description: ensure_provisioner adds an X5C provisioner trusting a locally generated root certificate.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 90
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/prov-x5c/config'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-x5c/secrets'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-x5c/certs'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/prov-x5c/db'
+  check: true
+- shell: printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > '${RUN_DIR}/prov-x5c/secrets/password.txt'
+  check: true
+- shell: sh -c 'export STEPPATH='${RUN_DIR}/prov-x5c'; /usr/local/bin/step ca init --name="Reemote Live CA" --dns=localhost
+    --address=127.0.0.1:18443 --provisioner=admin --password-file='${RUN_DIR}/prov-x5c/secrets/password.txt' --deployment-type=standalone
+    </dev/null >/dev/null 2>&1'
+  check: true
+- shell: /usr/local/bin/step certificate create --profile root-ca --no-password --insecure "X5C Test Root" '${RUN_DIR}/prov-x5c/x5c-root.crt'
+    '${RUN_DIR}/prov-x5c/x5c-root.key'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/prov-x5c'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/ensure_provisioner/adds_x5c_top_level_fallback.yaml
+kwargs:
+  provisioner_name: x5c-live
+  provisioner_type: X5C
+  ca_config: ${RUN_DIR}/prov-x5c/config/ca.json
+  ca_url: https://localhost:18443
+  x5c_roots: ${RUN_DIR}/prov-x5c/x5c-root.crt
+expect:
+  changed: true
+  reason: provisioner x5c-live will be added
+  shell:
+  - cmd: grep -q x5c-live '${RUN_DIR}/prov-x5c/config/ca.json'

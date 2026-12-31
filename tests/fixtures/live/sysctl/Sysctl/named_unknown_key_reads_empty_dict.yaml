@@ -1,0 +1,11 @@
+description: Unknown key reads as an empty dict because sysctl errors are swallowed.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/Sysctl/empty_output_reads_empty_dict.yaml
+arg:
+- - reemote.no.such.key
+expect:
+  fact: {}

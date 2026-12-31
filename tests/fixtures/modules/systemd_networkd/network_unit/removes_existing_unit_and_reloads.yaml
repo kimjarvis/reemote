@@ -1,0 +1,18 @@
+kwargs:
+  filename: 20-eth0.network
+  present: false
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/20-eth0.network: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes
+
+    '
+commands:
+- rm -f /etc/systemd/network/20-eth0.network
+- networkctl reload
+reason: networkd unit /etc/systemd/network/20-eth0.network present, will remove

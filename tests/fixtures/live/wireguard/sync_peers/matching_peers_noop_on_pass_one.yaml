@@ -1,0 +1,42 @@
+description: matching peers noop on pass one
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/sync_peers/active_interface_absent_config_noop_and_skips_live_peers.yaml
+sudo: true
+kwargs:
+  interface: rwgsp4
+  key_dir: /etc/wireguard
+setup:
+- shell: sh -c 'ip link del rwgsp4'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp4.peer-sha256 /var/lib/reemote/wireguard/rwgsp4.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgsp4 type wireguard'
+  sudo: true
+- shell: sh -c 'mkdir -p /etc/wireguard && printf '"'"'%s'"'"' W0ludGVyZmFjZV0KUHJpdmF0ZUtleSA9IDBib0cxeURoa1JpOUJSWExwckpic3dkZ2c0aUt3M05RbGJTUytWTFZudTA9CkFkZHJlc3MgPSAxMC4yNDAuNC4xLzI0CgpbUGVlcl0KUHVibGljS2V5ID0gbEZrWnNwZW13OTRzd3MyM0pOWUNDbnVicE85U1RTazFid1g3c2MwWGFpZz0KQWxsb3dlZElQcyA9IDEwLjI0MC40LjAvMjQKRW5kcG9pbnQgPSAxMjcuMC4wLjE6NTMyODQKUGVyc2lzdGVudEtlZXBhbGl2ZSA9IDIwCg== | base64 -d > /etc/wireguard/rwgsp4.conf && chown root:root /etc/wireguard/rwgsp4.conf && chmod 0600 /etc/wireguard/rwgsp4.conf'
+  sudo: true
+- shell: sh -c 'wg set rwgsp4 peer lFkZspemw94sws23JNYCCnubpO9STSk1bwX7sc0Xaig= allowed-ips 10.240.4.0/24 persistent-keepalive 20 endpoint 127.0.0.1:53284'
+  sudo: true
+teardown:
+- shell: sh -c 'ip link del rwgsp4'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgsp4.conf'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp4.peer-sha256 /var/lib/reemote/wireguard/rwgsp4.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+expect:
+  changed: false
+  reason: rwgsp4 peers already up to date
+expect_no_commands: true

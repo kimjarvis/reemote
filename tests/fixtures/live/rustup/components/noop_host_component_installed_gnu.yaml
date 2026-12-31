@@ -1,0 +1,16 @@
+# Live rustup scenario: rustup.components (noop_host_component_installed_gnu)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: components is a no-op when the host component rustc-x86_64-unknown-linux-gnu is already installed for stable.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+seeded_from: tests/fixtures/modules/rustup/components/target_qualified_component_names_matched_verbatim_add_noop.yaml
+kwargs:
+  components:
+  - rustc-x86_64-unknown-linux-gnu
+  toolchain: stable
+expect:
+  changed: false
+  reason: all components already installed
+expect_no_commands: true

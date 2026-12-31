@@ -1,0 +1,26 @@
+facts:
+  ufw.UfwRules:
+  - number: 1
+    action: ALLOW
+    direction: FWD
+    log: false
+    v6: false
+    to_addr: Anywhere
+    port: '80'
+    protocol: tcp
+    app: ''
+    from_addr: 192.168.1.0/24
+    from_port: ''
+    interface: eth0
+    interface_out: eth1
+    comment: ''
+kwargs:
+  port: 80
+  protocol: tcp
+  route: true
+  from_ip: 192.168.1.0/24
+  interface_in: eth0
+  interface_out: eth2
+  present: false
+commands: []
+reason: ufw rule does not exist

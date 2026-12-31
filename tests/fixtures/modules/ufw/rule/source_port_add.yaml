@@ -1,0 +1,9 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 53
+  from_port: 1024
+  protocol: udp
+commands:
+- ufw allow in proto udp from any port 1024 to any port 53
+reason: ufw rule will be added

@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  app: OpenSSH
+  protocol: tcp
+exception:
+  name: ValueError
+  message: ufw rule cannot combine app with protocol

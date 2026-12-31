@@ -1,0 +1,18 @@
+description: A missing drop-in reads as an empty mapping rather than raising.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/SysctlDropInConfig/absent_file_reads_empty_mapping.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- '${RUN_DIR}/conf-missing'
+  check: true
+arg:
+- ${RUN_DIR}/conf-missing/missing.conf
+expect:
+  fact: {}
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/conf-missing'
+  check: false

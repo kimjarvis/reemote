@@ -1,0 +1,15 @@
+description: unit present=False is a no-op when the source file is absent.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  filename: rmtq-live-absent.container
+  present: false
+expect:
+  changed: false
+  reason: quadlet unit already absent (/etc/containers/systemd/rmtq-live-absent.container)
+expect_no_commands: true

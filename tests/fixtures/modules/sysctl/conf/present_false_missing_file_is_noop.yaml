@@ -1,0 +1,7 @@
+kwargs:
+  settings: []
+  present: false
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.d/99-reemote.conf: null
+commands: []
+reason: sysctl config already absent (/etc/sysctl.d/99-reemote.conf)

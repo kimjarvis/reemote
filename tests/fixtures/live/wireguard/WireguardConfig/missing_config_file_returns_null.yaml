@@ -1,0 +1,16 @@
+description: missing config file returns null
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardConfig/empty_stdout_reads_null.yaml
+arg:
+- rwgc3
+- ${RUN_DIR}/cfg3
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/cfg3'"'"''
+expect:
+  fact: null
+  allow_none: true
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/cfg3'"'"''
+  check: false

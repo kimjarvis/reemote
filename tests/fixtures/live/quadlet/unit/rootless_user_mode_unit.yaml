@@ -1,0 +1,30 @@
+description: unit writes a rootless volume file under the user's config tree and reloads the per-user manager.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+kwargs:
+  filename: rmtq-live-vol.volume
+  sections:
+  - - Volume
+    - []
+  path: /home/supervisor/.config/containers/systemd
+  user_mode: true
+expect:
+  changed: true
+  reason: quadlet unit /home/supervisor/.config/containers/systemd/rmtq-live-vol.volume missing or differs from the desired
+    sections
+  shell:
+  - cmd: test -f /home/supervisor/.config/containers/systemd/rmtq-live-vol.volume
+    exit_status: 0
+  - cmd: systemctl --user show -p LoadState --value rmtq-live-vol-volume.service
+    stdout_contains: loaded
+teardown:
+- shell: rm -f -- /home/supervisor/.config/containers/systemd/rmtq-live-vol.volume
+  check: false
+- shell: systemctl --user daemon-reload
+  check: false
+- shell: rmdir -- /home/supervisor/.config/containers/systemd 2>/dev/null || true
+  check: false

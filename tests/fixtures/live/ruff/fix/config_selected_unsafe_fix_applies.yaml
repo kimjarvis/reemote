@@ -1,0 +1,38 @@
+description: ruff.fix applies an unsafe F841 fix selected by config when unsafe_fixes is enabled.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/fix/applicable_count_with_unsafe_counts_both.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-applies && printf 'def f():\n    x = 1\n    return
+    2\n' > /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-applies/unsafe.py && printf '[lint]\nselect = ["F841"]\n'
+    > /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-applies/fix.toml
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-applies
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-applies/unsafe.py
+  config: /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-applies/fix.toml
+  unsafe_fixes: true
+expect:
+  changed: true
+  reason: 1 applicable ruff fix(es), will apply them
+  shell:
+  - cmd: ruff check --config /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-applies/fix.toml /tmp/reemote-ruff-live/ruff-fix-config-selected-unsafe-fix-applies/unsafe.py
+    exit_status: 0

@@ -1,0 +1,20 @@
+description: A drop-in path containing spaces is quoted for the read command.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/SysctlDropInConfig/quotes_path_with_spaces.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- '${RUN_DIR}/conf space' && mkdir -p -- '${RUN_DIR}/conf space' && printf %s dm0uc3dhcHBpbmVzcyA9IDEyCg==
+    | base64 -d > '${RUN_DIR}/conf space/with space.conf'
+  check: true
+arg:
+- ${RUN_DIR}/conf space/with space.conf
+expect:
+  fact:
+    vm.swappiness: '12'
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/conf space'
+  check: false

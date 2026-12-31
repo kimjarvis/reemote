@@ -1,0 +1,16 @@
+kwargs:
+  present: false
+  _sudo: true
+facts:
+  tailscale.TailscaleStatus doas=False, su=False, sudo=True:
+    backend_state: Running
+    self_dns_name: node.example.ts.net.
+    tailscale_ips:
+    - 100.64.0.1
+    - fd7a:115c:a1e0::1
+    current_tailnet: example.ts.net
+    online: true
+elevated: true
+commands:
+- sudo tailscale down
+reason: Tailscale is Running, will down

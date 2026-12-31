@@ -1,0 +1,10 @@
+kwargs:
+  running: false
+  enabled: false
+facts:
+  wireguard.WireguardServiceState interface=wg0:
+    active: false
+    enabled: false
+    enablement: disabled
+commands: []
+reason: wg0 already inactive; wg0 already disabled

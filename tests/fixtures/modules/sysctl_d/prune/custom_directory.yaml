@@ -1,0 +1,13 @@
+kwargs:
+  keep:
+  - /run/sysctl.d/10-keep.conf
+  path: /run/sysctl.d
+facts:
+  sysctl_d.SysctlDropInFiles path=/run/sysctl.d:
+  - /run/sysctl.d/10-keep.conf
+  - /run/sysctl.d/20-remove.conf
+  sysctl_d._BusyboxSysctl: false
+commands:
+- rm -f /run/sysctl.d/20-remove.conf
+- sysctl --system
+reason: will remove 1 unmanaged sysctl.d file(s) from /run/sysctl.d

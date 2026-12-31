@@ -1,0 +1,11 @@
+command: tailscale debug prefs
+output: '{"AdvertiseRoutes": ["0.0.0.0/0"], "RouteAll": false, "CorpDNS": false, "ShieldsUp": false, "RunSSH": false, "WantRunning": false}'
+fact:
+  advertise_routes:
+  - 0.0.0.0/0
+  advertise_exit_node: false
+  accept_routes: false
+  accept_dns: false
+  shields_up: false
+  ssh_enabled: false
+  want_running: false

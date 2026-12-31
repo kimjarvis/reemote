@@ -1,0 +1,8 @@
+command: sh -c 'if [ -e /etc/wireguard/wg0.conf ]; then printf '"'"'#reemote-wireguard-config\n'"'"'; REEMOTE_WG_KEY=/etc/wireguard/wg0.key awk '"'"'BEGIN { getline key < ENVIRON["REEMOTE_WG_KEY"] } /^[[:space:]]*PrivateKey[[:space:]]*=/ { value = $0; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]*$/, "", value); if (key != "" && value == key) print "PrivateKey = @REEMOTE_PRIVATE_KEY@"; else print "PrivateKey = @REEMOTE_PRIVATE_KEY_MISMATCH@"; next } { print }'"'"' /etc/wireguard/wg0.conf; fi'
+output: |
+  #reemote-wireguard-config
+  [Interface]
+  ListenPort = 51820
+fact: |
+  [Interface]
+  ListenPort = 51820

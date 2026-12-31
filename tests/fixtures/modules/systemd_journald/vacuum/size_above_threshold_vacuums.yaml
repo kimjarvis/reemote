@@ -1,0 +1,6 @@
+kwargs:
+  size: 1K
+facts:
+  systemd_journald.JournaldDiskUsage: 2048
+commands:
+- journalctl --vacuum-size=1K

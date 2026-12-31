@@ -1,0 +1,3 @@
+command: if journalctl --verify; then printf '#reemote-journald-verify True\n'; else printf '#reemote-journald-verify False\n'; fi
+output: ''
+fact: false

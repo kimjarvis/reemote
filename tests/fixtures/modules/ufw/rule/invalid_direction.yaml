@@ -1,0 +1,8 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 22
+  direction: forward
+exception:
+  name: ValueError
+  message: direction must be in or out (got 'forward')

@@ -1,0 +1,10 @@
+kwargs:
+  provisioner_name: x5c
+  provisioner_type: X5C
+facts:
+  step_ca.StepCaConfig config_path=/etc/step-ca/config/ca.json:
+    authority:
+      provisioners: []
+exception:
+  name: ValueError
+  message: X5C requires x5c_roots

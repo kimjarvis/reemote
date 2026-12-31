@@ -1,0 +1,31 @@
+description: Empty settings against an existing empty file is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/conf/empty_settings_existing_empty_file_is_noop.yaml
+setup:
+- shell: rm -f /etc/sysctl.d/99-reemote.conf
+  sudo: true
+  check: true
+- shell: 'sh -c ''mkdir -p /etc/sysctl.d && : > /etc/sysctl.d/99-reemote.conf && chown root:root /etc/sysctl.d/99-reemote.conf
+    && chmod 0644 /etc/sysctl.d/99-reemote.conf'''
+  sudo: true
+teardown:
+- shell: rm -f /etc/sysctl.d/99-reemote.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-5695ce26790159dc
+  sudo: true
+  check: false
+kwargs:
+  settings: []
+expect:
+  changed: false
+  reason: sysctl config already up to date (/etc/sysctl.d/99-reemote.conf)
+  facts:
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.d/99-reemote.conf
+    equals: ''
+expect_no_commands: true

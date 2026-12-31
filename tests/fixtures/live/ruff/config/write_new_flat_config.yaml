@@ -1,0 +1,37 @@
+description: ruff.config writes a new flat TOML configuration file with requested mode.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/config/creates_full_flat_config_absent.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-config-write-new-flat-config
+teardown:
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-config-write-new-flat-config
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  path: /tmp/reemote-ruff-live/ruff-config-write-new-flat-config/ruff.toml
+  config:
+  - - line-length
+    - 88
+  - - preview
+    - true
+  mode: '0640'
+expect:
+  changed: true
+  reason: content /tmp/reemote-ruff-live/ruff-config-write-new-flat-config/ruff.toml is absent, will install
+  facts:
+  - fact: files.FileContents
+    arg:
+    - /tmp/reemote-ruff-live/ruff-config-write-new-flat-config/ruff.toml
+    equals: 'line-length = 88
+
+      preview = true
+
+      '
+  shell:
+  - cmd: test "$(stat -c %a /tmp/reemote-ruff-live/ruff-config-write-new-flat-config/ruff.toml)" = "640"

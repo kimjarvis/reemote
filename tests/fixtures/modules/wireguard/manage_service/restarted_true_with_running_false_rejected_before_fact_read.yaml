@@ -1,0 +1,8 @@
+kwargs:
+  restarted: true
+  running: false
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: restarted requires running=True

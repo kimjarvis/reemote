@@ -1,0 +1,17 @@
+elevated: true
+kwargs:
+  settings:
+  - - Compress
+    - true
+  _sudo: true
+facts:
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/99-reemote.conf: null
+commands:
+- command_type: JournaldConfigUploadCommand
+  content: |
+    [Journal]
+    Compress=yes
+  dest: /tmp/reemote-journald-a46d6d49ea65cf48/journald.conf
+- sudo sh -c 'mkdir -p /etc/systemd/journald.conf.d && install -m 0644 /tmp/reemote-journald-a46d6d49ea65cf48/journald.conf /etc/systemd/journald.conf.d/99-reemote.conf && rm -rf /tmp/reemote-journald-a46d6d49ea65cf48'
+- sudo systemctl restart systemd-journald.service
+reason: /etc/systemd/journald.conf.d/99-reemote.conf missing or differs, will write

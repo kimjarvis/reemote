@@ -1,0 +1,11 @@
+arg:
+  keys:
+  - a.b
+  - c.d
+command: sysctl a.b c.d 2>/dev/null || true
+output:
+- a.b = 1
+- c.d = hello
+fact:
+  a.b: 1
+  c.d: hello

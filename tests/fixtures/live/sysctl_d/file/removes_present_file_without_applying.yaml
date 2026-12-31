@@ -1,0 +1,30 @@
+description: Removing a present drop-in deletes it and skips the system reload when apply is false.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/file/removes_file_apply_false_skips_reload_and_probe.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-rm && mkdir -p -- /tmp/reemote-sysctl-d-iso/file-rm && printf
+    %s dm0uc3dhcHBpbmVzcyA9IDEwCg== | base64 -d > /tmp/reemote-sysctl-d-iso/file-rm/50-net.conf
+  check: true
+kwargs:
+  path: /tmp/reemote-sysctl-d-iso/file-rm/50-net.conf
+  present: false
+  apply: false
+  dir_path: /tmp/reemote-sysctl-d-iso/file-rm
+expect:
+  changed: true
+  reason: sysctl.d file /tmp/reemote-sysctl-d-iso/file-rm/50-net.conf present, will remove
+  facts:
+  - fact: sysctl_d.SysctlDropInFiles
+    arg:
+    - /tmp/reemote-sysctl-d-iso/file-rm
+    equals: []
+  shell:
+  - cmd: test ! -e /tmp/reemote-sysctl-d-iso/file-rm/50-net.conf
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-rm
+  check: false

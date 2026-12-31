@@ -1,0 +1,10 @@
+kwargs:
+  version: 0.28.2
+  cli_source_url: https://example.test/step_{version}.tar.gz
+  cli_sha256: bad
+  ca_source_url: https://example.test/ca_{version}.tar.gz
+  ca_sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+facts: {}
+exception:
+  name: ValueError
+  message: cli_sha256 must be a 64-character hexadecimal digest

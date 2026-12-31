@@ -1,0 +1,7 @@
+kwargs:
+  interface: aaaaaaaaaaaaaaaa
+facts: {}
+commands: []
+exception:
+  name: ValueError
+  message: interface must be a Linux interface name of at most 15 characters

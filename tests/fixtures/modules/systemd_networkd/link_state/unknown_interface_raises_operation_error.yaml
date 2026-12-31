@@ -1,0 +1,11 @@
+kwargs:
+  interface: eth9
+facts:
+  systemd_networkd.NetworkdLinks:
+    eth0:
+      up: false
+    br0:
+      up: true
+exception:
+  name: OperationError
+  message: interface 'eth9' is not known to networkctl; check `networkctl list` before changing its link state.

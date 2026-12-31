@@ -1,0 +1,23 @@
+description: directory creates a missing rootful subdirectory with mode and ownership applied in one chained command.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  path: /etc/containers/systemd/rmtq-live-dir-owned
+  mode: '0750'
+  owner: supervisor
+  group: supervisor
+expect:
+  changed: true
+  reason: quadlet directory /etc/containers/systemd/rmtq-live-dir-owned absent, will create
+  shell:
+  - cmd: stat -c '%a %U %G' /etc/containers/systemd/rmtq-live-dir-owned
+    stdout_contains: 750 supervisor supervisor
+teardown:
+- shell: rm -rf -- /etc/containers/systemd/rmtq-live-dir-owned
+  sudo: true
+  check: false

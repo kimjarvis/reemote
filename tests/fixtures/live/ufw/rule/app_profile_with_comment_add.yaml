@@ -1,0 +1,59 @@
+description: ufw.rule app profile with comment add and pass-2 convergence
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/ufw/rule
+kwargs:
+  app: Nginx Full
+  comment: rmt app comment
+expect:
+  changed: true
+  reason: ufw rule will be added
+  shell:
+  - cmd: ufw status numbered
+    sudo: true
+    stdout_contains: Nginx Full
+  - cmd: ufw status numbered
+    sudo: true
+    stdout_contains: rmt app comment
+setup:
+- shell: sh -c 'set -e; rm -rf /tmp/ufw-lv-app-profile-with-comment-add; mkdir -p /tmp/ufw-lv-app-profile-with-comment-add;
+    cp /etc/default/ufw /tmp/ufw-lv-app-profile-with-comment-add/default.ufw; cp /etc/ufw/user.rules /tmp/ufw-lv-app-profile-with-comment-add/user.rules;
+    cp /etc/ufw/user6.rules /tmp/ufw-lv-app-profile-with-comment-add/user6.rules; cp /etc/ufw/ufw.conf /tmp/ufw-lv-app-profile-with-comment-add/ufw.conf'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw disable >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'ufw --force reset >/dev/null 2>&1 || true'
+  check: true
+  sudo: true
+- shell: sh -c 'rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: true
+  sudo: true
+- shell: ufw default deny incoming
+  check: true
+  sudo: true
+- shell: ufw default allow outgoing
+  check: true
+  sudo: true
+- shell: ufw default deny routed
+  check: true
+  sudo: true
+- shell: ufw allow in proto tcp from any to any port 22
+  check: true
+  sudo: true
+- shell: ufw --force enable
+  check: true
+  sudo: true
+teardown:
+- shell: ufw disable
+  check: false
+  sudo: true
+- shell: sh -c 'cp /tmp/ufw-lv-app-profile-with-comment-add/user.rules /etc/ufw/user.rules; cp /tmp/ufw-lv-app-profile-with-comment-add/user6.rules
+    /etc/ufw/user6.rules; cp /tmp/ufw-lv-app-profile-with-comment-add/ufw.conf /etc/ufw/ufw.conf; cp /tmp/ufw-lv-app-profile-with-comment-add/default.ufw
+    /etc/default/ufw; rm -rf /tmp/ufw-lv-app-profile-with-comment-add; rm -f /etc/ufw/*.20* /etc/ufw/*.2025*'
+  check: false
+  sudo: true
+timeout: 300

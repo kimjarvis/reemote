@@ -1,0 +1,35 @@
+description: ensure_user updates the login shell of an existing system account to nologin.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 60
+sudo: true
+setup:
+- shell: userdel stepmoduser
+  check: false
+  sudo: true
+- shell: groupdel stepmodgroup
+  check: false
+  sudo: true
+- shell: sh -c 'groupadd --system stepmodgroup && useradd --system --gid stepmodgroup --shell /bin/sh --no-create-home stepmoduser'
+  check: true
+  sudo: true
+teardown:
+- shell: userdel stepmoduser
+  check: false
+  sudo: true
+- shell: groupdel stepmodgroup
+  check: false
+  sudo: true
+seeded_from: tests/fixtures/modules/step_ca/ensure_user/updates_existing_shell.yaml
+kwargs:
+  user: stepmoduser
+  group: stepmodgroup
+  shell: /usr/sbin/nologin
+expect:
+  changed: true
+  reason: login shell will be updated
+  shell:
+  - cmd: getent passwd stepmoduser
+    stdout_contains: /usr/sbin/nologin

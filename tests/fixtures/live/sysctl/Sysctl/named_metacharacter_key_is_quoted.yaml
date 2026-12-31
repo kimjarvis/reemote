@@ -1,0 +1,17 @@
+description: Metacharacter key is shell-quoted and never executed.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl/Sysctl/named_keys_quote_metacharacter_key.yaml
+notes: Key carries a semicolon and a touch payload; the shell oracle proves no marker file was created.
+teardown:
+- shell: rm -f /tmp/reemote-sysctl-lv-metachar-injected
+  check: false
+arg:
+- - kern.evil; touch /tmp/reemote-sysctl-lv-metachar-injected
+expect:
+  fact: {}
+  shell:
+  - cmd: test ! -e /tmp/reemote-sysctl-lv-metachar-injected

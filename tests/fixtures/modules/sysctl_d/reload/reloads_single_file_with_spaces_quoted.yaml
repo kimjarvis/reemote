@@ -1,0 +1,6 @@
+kwargs:
+  file: /etc/sysctl.d/my dir.conf
+facts: {}
+commands:
+- sysctl -p '/etc/sysctl.d/my dir.conf'
+reason: will reload /etc/sysctl.d/my dir.conf

@@ -1,0 +1,12 @@
+description: installed and ip forward false noop
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/install_wireguard/elevated_doas_wraps_sysctl_only_when_tools_installed.yaml
+sudo: true
+kwargs:
+  ip_forward: false
+expect:
+  changed: false
+  reason: WireGuard tools already installed
+expect_no_commands: true

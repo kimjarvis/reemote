@@ -1,0 +1,5 @@
+command: sysctl -a 2>/dev/null || true
+output: "  vm.swappiness   =   10  \nfoo.bar=1\nvm.swappiness = 20\n= 1\n"
+fact:
+  foo.bar: '1'
+  vm.swappiness: '20'

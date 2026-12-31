@@ -1,0 +1,9 @@
+description: QuadletGeneratorPath reports the installed podman-system-generator binary.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+expect:
+  fact: /usr/lib/systemd/system-generators/podman-system-generator

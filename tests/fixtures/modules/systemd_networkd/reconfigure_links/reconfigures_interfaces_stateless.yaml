@@ -1,0 +1,7 @@
+kwargs:
+  interfaces:
+  - eth0
+  - br0
+commands:
+- networkctl reconfigure eth0 br0
+reason: networkctl reconfigure eth0, br0 will run

@@ -1,0 +1,22 @@
+description: A dedicated wireguard link appears in the unprivileged interface listing.
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardInterfaces/multiple_interfaces_split_on_whitespace.yaml
+setup:
+- shell: sh -c 'ip link del rwgi01'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgi01 type wireguard'
+  sudo: true
+expect:
+  contains:
+  - rwgi01
+  shell:
+  - cmd: wg show interfaces
+    exit_status: 0
+    stdout_contains: rwgi01
+teardown:
+- shell: sh -c 'ip link del rwgi01'
+  sudo: true
+  check: false

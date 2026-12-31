@@ -1,0 +1,12 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 25
+  protocol: tcp
+  action: deny
+  direction: out
+  interface: eth1
+  log: true
+commands:
+- ufw deny out on eth1 log proto tcp from any to any port 25
+reason: ufw rule will be added

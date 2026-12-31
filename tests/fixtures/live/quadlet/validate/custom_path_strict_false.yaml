@@ -1,0 +1,14 @@
+description: validate with strict=False names the custom source path in its reason.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+sudo: true
+kwargs:
+  path: /tmp/reemote-quadlet-live/validate-target
+  strict: false
+expect:
+  changed: false
+  reason: dry-run the Quadlet generator (/usr/lib/systemd/system-generators/podman-system-generator) against /tmp/reemote-quadlet-live/validate-target

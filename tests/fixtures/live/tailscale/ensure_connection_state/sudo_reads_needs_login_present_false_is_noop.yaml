@@ -1,0 +1,19 @@
+description: Elevated status read on a NeedsLogin node still reports disconnected for present=False
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+args: []
+kwargs:
+  present: false
+seeded_from: tests/fixtures/modules/tailscale/ensure_connection_state/needs_login_present_false_is_noop.yaml
+notes: Exercises the sudo elevation path for the TailscaleStatus read inside the operation;
+  the no-op outcome sends zero commands.
+expect_no_commands: true
+expect:
+  changed: false
+  reason: Tailscale already disconnected
+  facts:
+  - fact: tailscale.TailscaleStatus
+    contains:
+      backend_state: NeedsLogin

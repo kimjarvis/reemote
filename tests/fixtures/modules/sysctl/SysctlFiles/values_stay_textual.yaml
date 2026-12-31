@@ -1,0 +1,12 @@
+command: for f in /etc/sysctl.conf /etc/sysctl.d/*.conf; do test -f "$f" && { printf '#reemote-sysctl-files %s\n' "$f"; cat -- "$f"; }; done
+output: '#reemote-sysctl-files /etc/sysctl.conf
+
+  net.ipv4.ip_local_port_range = 1024 65535
+
+  kernel.core_pattern = |/usr/sbin/coredump %p
+
+  '
+fact:
+  /etc/sysctl.conf:
+    net.ipv4.ip_local_port_range: 1024 65535
+    kernel.core_pattern: '|/usr/sbin/coredump %p'

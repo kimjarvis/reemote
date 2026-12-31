@@ -1,0 +1,13 @@
+elevated: true
+kwargs:
+  _sudo: true
+  user: svc user
+  group: svc group
+  shell: /bin/sh
+facts:
+  step_ca._StepGroup group=svc group: false
+  step_ca._StepUser user=svc user: null
+commands:
+- sudo groupadd --system 'svc group'
+- sudo useradd --system --gid 'svc group' --shell /bin/sh --no-create-home 'svc user'
+reason: group will be created; user will be created

@@ -1,0 +1,15 @@
+description: A whole-system reload with busybox true skips the probe and runs the explicit sysctl -p precedence
+  walk.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl_d/reload/reloads_system_with_busybox.yaml
+requires_egress: false
+sudo: true
+kwargs:
+  busybox: true
+expect:
+  changed: true
+  reason: will reload the system sysctl configuration
+idempotence: false
+notes: 'reload is stateless: it always reports changed and yields a reload command, so pass 2 is not a no-op.'

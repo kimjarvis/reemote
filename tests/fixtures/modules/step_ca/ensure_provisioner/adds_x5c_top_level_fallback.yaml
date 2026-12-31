@@ -1,0 +1,12 @@
+kwargs:
+  provisioner_name: x5c
+  provisioner_type: X5C
+  x5c_roots: /etc/step-ca/certs/root_ca.crt
+facts:
+  step_ca.StepCaConfig config_path=/etc/step-ca/config/ca.json:
+    provisioners:
+    - type: JWK
+      name: admin
+commands:
+- /usr/local/bin/step ca provisioner add x5c --type=X5C --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000 --root=/etc/step-ca/certs/root_ca.crt --x5c-roots=/etc/step-ca/certs/root_ca.crt
+reason: provisioner x5c will be added

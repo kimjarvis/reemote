@@ -1,0 +1,44 @@
+description: 'Both runtime and /etc/sysctl.conf differ: applies and writes.'
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/applies_runtime_and_persists_when_both_differ.yaml
+setup:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640
+  sudo: true
+  check: false
+kwargs:
+  key: vm.swappiness
+  value: 10
+expect:
+  changed: true
+  reason: vm.swappiness not set to 10 at runtime, will apply; /etc/sysctl.conf missing or differs for vm.swappiness, will
+    write
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+    equals:
+      vm.swappiness: 10
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.conf
+    equals: 'vm.swappiness = 10
+
+      '
+  shell:
+  - cmd: stat -c '%a %U:%G' /etc/sysctl.conf
+    stdout_contains: 644 root:root

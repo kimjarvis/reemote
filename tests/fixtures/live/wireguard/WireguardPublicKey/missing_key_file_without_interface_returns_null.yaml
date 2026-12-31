@@ -1,0 +1,16 @@
+description: missing key file without interface returns null
+tier: isolated
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/WireguardPublicKey/empty_output_reads_null.yaml
+arg:
+- rwgpk9
+- ${RUN_DIR}/pk9
+setup:
+- shell: sh -c 'mkdir -p '"'"'${RUN_DIR}/pk9'"'"''
+expect:
+  fact: null
+  allow_none: true
+teardown:
+- shell: sh -c 'rm -rf -- '"'"'${RUN_DIR}/pk9'"'"''
+  check: false

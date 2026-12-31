@@ -1,0 +1,6 @@
+kwargs:
+  present: false
+facts:
+  wireguard._WireguardConfigTemplate doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: null
+commands: []
+reason: /etc/wireguard/wg0.conf already absent

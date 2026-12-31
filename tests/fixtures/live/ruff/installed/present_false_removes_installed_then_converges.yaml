@@ -1,0 +1,29 @@
+description: ruff.installed(present=False) removes an installed ruff and converges.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/installed/present_false_uv_removes.yaml
+requires_egress: true
+timeout: 300
+setup:
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+kwargs:
+  present: false
+  installer: uv
+expect:
+  changed: true
+  reason: ruff is installed, will remove it
+  shell:
+  - cmd: test -z "$(command -v ruff 2>/dev/null)"

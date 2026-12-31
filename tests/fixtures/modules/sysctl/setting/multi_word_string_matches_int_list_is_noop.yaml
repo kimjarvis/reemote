@@ -1,0 +1,13 @@
+kwargs:
+  key: net.ipv4.ip_local_port_range
+  value: 1024 65535
+facts:
+  sysctl.Sysctl:
+    net.ipv4.ip_local_port_range:
+    - 1024
+    - 65535
+  sysctl.SysctlFile path=/etc/sysctl.conf: 'net.ipv4.ip_local_port_range = 1024 65535
+
+    '
+commands: []
+reason: net.ipv4.ip_local_port_range already set to 1024 65535 at runtime; /etc/sysctl.conf already up to date for net.ipv4.ip_local_port_range

@@ -1,0 +1,33 @@
+description: Advertised subnet routes enable both kernel forwarding keys when they are disabled
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+args: []
+kwargs:
+  advertise_routes:
+  - 192.0.2.0/24
+seeded_from: tests/fixtures/modules/tailscale/configure_ip_forwarding/routes_enable_ipv4_and_ipv6_forwarding.yaml
+notes: Setup disables both forwarding keys; the scenario re-enables them as sudo sysctl
+  commands and teardown restores the demo-host baseline of 1/1.
+setup:
+- shell: sysctl -w net.ipv4.ip_forward=0
+  sudo: true
+- shell: sysctl -w net.ipv6.conf.all.forwarding=0
+  sudo: true
+teardown:
+- shell: sysctl -w net.ipv4.ip_forward=1
+  sudo: true
+  check: false
+- shell: sysctl -w net.ipv6.conf.all.forwarding=1
+  sudo: true
+  check: false
+expect:
+  changed: true
+  reason: IP forwarding disabled (net.ipv4.ip_forward, net.ipv6.conf.all.forwarding),
+    will enable
+  facts:
+  - fact: sysctl.Sysctl
+    contains:
+      net.ipv4.ip_forward: 1
+      net.ipv6.conf.all.forwarding: 1

@@ -1,0 +1,7 @@
+kwargs:
+  ip_forward: true
+facts:
+  wireguard._WireguardInstalled: true
+  wireguard._WireguardForwarding: true
+commands: []
+reason: WireGuard tools already installed; IPv4 forwarding already enabled

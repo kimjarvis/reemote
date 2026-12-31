@@ -1,0 +1,41 @@
+description: active interface absent config noop
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/wireguard/sync_peers/active_interface_absent_config_noop_and_skips_live_peers.yaml
+sudo: true
+kwargs:
+  interface: rwgsp2
+  key_dir: /etc/wireguard
+setup:
+- shell: sh -c 'ip link del rwgsp2'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp2.peer-sha256 /var/lib/reemote/wireguard/rwgsp2.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgsp2.conf'
+  sudo: true
+  check: false
+- shell: sh -c 'ip link add rwgsp2 type wireguard'
+  sudo: true
+teardown:
+- shell: sh -c 'ip link del rwgsp2'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /etc/wireguard/rwgsp2.conf'
+  sudo: true
+  check: false
+- shell: sh -c 'rm -f -- /var/lib/reemote/wireguard/rwgsp2.peer-sha256 /var/lib/reemote/wireguard/rwgsp2.peer-sha256.tmp'
+  sudo: true
+  check: false
+- shell: sh -c 'rmdir /var/lib/reemote/wireguard /var/lib/reemote'
+  sudo: true
+  check: false
+expect:
+  changed: false
+  reason: rwgsp2 configuration absent, no peers to sync
+expect_no_commands: true

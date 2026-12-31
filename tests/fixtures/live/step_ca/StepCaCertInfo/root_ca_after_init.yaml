@@ -1,0 +1,35 @@
+description: StepCaCertInfo inspects the root certificate emitted by an unprivileged step ca init.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 30
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/cert-ca/config'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/cert-ca/secrets'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/cert-ca/certs'
+  check: true
+- shell: mkdir -p -- '${RUN_DIR}/cert-ca/db'
+  check: true
+- shell: printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > '${RUN_DIR}/cert-ca/secrets/password.txt'
+  check: true
+- shell: sh -c 'export STEPPATH='${RUN_DIR}/cert-ca'; /usr/local/bin/step ca init --name="Reemote Live CA" --dns=localhost
+    --dns=stepca.live.test --address=127.0.0.1:18443 --provisioner=admin --password-file='${RUN_DIR}/cert-ca/secrets/password.txt'
+    --deployment-type=standalone </dev/null >/dev/null 2>&1'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/cert-ca'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/StepCaCertInfo/default_metadata.yaml
+arg:
+- ${RUN_DIR}/cert-ca/certs/root_ca.crt
+expect:
+  contains:
+    subject: O=Reemote Live CA, CN=Reemote Live CA Root CA
+    issuer: O=Reemote Live CA, CN=Reemote Live CA Root CA
+  shell:
+  - cmd: grep -q 'BEGIN CERTIFICATE' '${RUN_DIR}/cert-ca/certs/root_ca.crt'

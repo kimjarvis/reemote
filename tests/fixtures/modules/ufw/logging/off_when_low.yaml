@@ -1,0 +1,12 @@
+kwargs:
+  level: 'off'
+facts:
+  ufw.UfwStatus:
+    active: true
+    logging: low
+    default_incoming: deny
+    default_outgoing: allow
+    default_routed: disabled
+commands:
+- ufw logging off
+reason: ufw logging will be set to off

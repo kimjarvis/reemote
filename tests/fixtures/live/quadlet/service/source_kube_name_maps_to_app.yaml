@@ -1,0 +1,14 @@
+description: service maps source file app.kube to generated unit app.service and no-ops on a stopped unit.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+kwargs:
+  unit: app.kube
+  state: stopped
+expect:
+  changed: false
+  reason: app.service already stopped
+expect_no_commands: true

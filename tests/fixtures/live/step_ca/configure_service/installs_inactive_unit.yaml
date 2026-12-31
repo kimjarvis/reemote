@@ -1,0 +1,44 @@
+description: configure_service installs a custom unit with bind capability and reconciles it inactive and disabled.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 90
+sudo: true
+setup: &id001
+- shell: systemctl stop reemote-step-ca-live.service
+  check: false
+  sudo: true
+- shell: systemctl disable reemote-step-ca-live.service
+  check: false
+  sudo: true
+- shell: rm -f -- /etc/systemd/system/reemote-step-ca-live.service
+  check: false
+  sudo: true
+- shell: systemctl daemon-reload
+  check: false
+  sudo: true
+teardown: *id001
+seeded_from: tests/fixtures/modules/step_ca/configure_service/installs_absent_service_inactive.yaml
+kwargs:
+  user: supervisor
+  service: reemote-step-ca-live.service
+  unit_path: /etc/systemd/system/reemote-step-ca-live.service
+  step_ca_bin: /usr/local/bin/step-ca
+  config_path: /etc/step-ca-live/config/ca.json
+  password_file: /etc/step-ca-live/secrets/password.txt
+  data_dir: /etc/step-ca-live/db
+  certs_dir: /etc/step-ca-live/certs
+  running: false
+  enabled: false
+  bind_capability: true
+expect:
+  changed: true
+  reason: reemote-step-ca-live.service configuration will be reconciled
+  shell:
+  - cmd: test -f /etc/systemd/system/reemote-step-ca-live.service
+  - cmd: grep -q 'AmbientCapabilities=CAP_NET_BIND_SERVICE' /etc/systemd/system/reemote-step-ca-live.service
+  - cmd: systemctl show -p ActiveState reemote-step-ca-live.service
+    stdout_contains: ActiveState=inactive
+  - cmd: systemctl show -p UnitFileState reemote-step-ca-live.service
+    stdout_contains: UnitFileState=disabled

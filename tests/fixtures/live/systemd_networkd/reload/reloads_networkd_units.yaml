@@ -1,0 +1,18 @@
+description: Runs networkctl reload and leaves systemd-networkd active.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/reload/always_yields_a_reload.yaml
+requires_egress: false
+timeout: 120
+sudo: true
+kwargs: {}
+expect:
+  changed: true
+  reason: networkctl reload will run
+  shell:
+  - cmd: systemctl is-active systemd-networkd
+    stdout_contains: active
+    sudo: false
+idempotence: false
+notes: reload is stateless and yields networkctl reload on every pass.

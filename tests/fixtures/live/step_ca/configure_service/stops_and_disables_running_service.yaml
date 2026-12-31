@@ -1,0 +1,89 @@
+description: configure_service stops and disables a running service while leaving the matching unit untouched.
+tier: system-wide
+families:
+- Ubuntu
+requires_egress: false
+timeout: 150
+sudo: true
+setup:
+- shell: mkdir -p -- /etc/step-ca-live-stop/config
+  check: true
+  sudo: true
+- shell: mkdir -p -- /etc/step-ca-live-stop/secrets
+  check: true
+  sudo: true
+- shell: mkdir -p -- /etc/step-ca-live-stop/certs
+  check: true
+  sudo: true
+- shell: mkdir -p -- /etc/step-ca-live-stop/db
+  check: true
+  sudo: true
+- shell: sh -c 'printf %s cmVlbW90ZS1saXZlLXBhc3N3b3JkLTEyMwo= | base64 -d > "/etc/step-ca-live-stop/secrets/password.txt"'
+  check: true
+  sudo: true
+- shell: sh -c 'export STEPPATH=/etc/step-ca-live-stop; /usr/local/bin/step ca init --name="Reemote Live CA" --dns=localhost
+    --dns=stepca.live.test --address=127.0.0.1:18449 --provisioner=admin --password-file=/etc/step-ca-live-stop/secrets/password.txt
+    --deployment-type=standalone </dev/null >/dev/null 2>&1'
+  check: true
+  sudo: true
+- shell: chown -R supervisor:supervisor /etc/step-ca-live-stop
+  check: true
+  sudo: true
+- shell: chmod 0400 /etc/step-ca-live-stop/secrets/password.txt
+  check: true
+  sudo: true
+- op: step_ca.configure_service
+  kwargs:
+    user: supervisor
+    service: reemote-step-ca-live-stop.service
+    unit_path: /etc/systemd/system/reemote-step-ca-live-stop.service
+    step_ca_bin: /usr/local/bin/step-ca
+    config_path: /etc/step-ca-live-stop/config/ca.json
+    password_file: /etc/step-ca-live-stop/secrets/password.txt
+    data_dir: /etc/step-ca-live-stop/db
+    certs_dir: /etc/step-ca-live-stop/certs
+    running: true
+    enabled: true
+    bind_capability: false
+  sudo: true
+teardown:
+- shell: systemctl stop reemote-step-ca-live-stop.service
+  check: false
+  sudo: true
+- shell: systemctl disable reemote-step-ca-live-stop.service
+  check: false
+  sudo: true
+- shell: rm -f -- /etc/systemd/system/reemote-step-ca-live-stop.service
+  check: false
+  sudo: true
+- shell: systemctl daemon-reload
+  check: false
+  sudo: true
+- shell: rm -rf -- /etc/step-ca-live-stop
+  check: false
+  sudo: true
+seeded_from: tests/fixtures/modules/step_ca/configure_service/disable_service_only_when_unit_matches.yaml
+kwargs:
+  user: supervisor
+  service: reemote-step-ca-live-stop.service
+  unit_path: /etc/systemd/system/reemote-step-ca-live-stop.service
+  step_ca_bin: /usr/local/bin/step-ca
+  config_path: /etc/step-ca-live-stop/config/ca.json
+  password_file: /etc/step-ca-live-stop/secrets/password.txt
+  data_dir: /etc/step-ca-live-stop/db
+  certs_dir: /etc/step-ca-live-stop/certs
+  running: false
+  enabled: false
+  bind_capability: false
+expect:
+  changed: true
+  reason: reemote-step-ca-live-stop.service configuration will be reconciled
+  shell:
+  - cmd: test -f /etc/systemd/system/reemote-step-ca-live-stop.service
+  - cmd: grep -q AmbientCapabilities /etc/systemd/system/reemote-step-ca-live-stop.service
+    sudo: true
+    exit_status: 1
+  - cmd: systemctl show -p ActiveState reemote-step-ca-live-stop.service
+    stdout_contains: ActiveState=inactive
+  - cmd: systemctl show -p UnitFileState reemote-step-ca-live-stop.service
+    stdout_contains: UnitFileState=disabled

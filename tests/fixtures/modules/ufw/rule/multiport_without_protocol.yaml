@@ -1,0 +1,7 @@
+facts:
+  ufw.UfwRules: []
+kwargs:
+  port: 80,443
+exception:
+  name: ValueError
+  message: ufw multiport and range rules require a protocol

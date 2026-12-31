@@ -1,0 +1,10 @@
+description: Tailscale status --json with a null Peer object reports zero peers
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/tailscale/TailscalePeerCount/missing_peer_reads_zero.yaml
+notes: 'Baseline status JSON carries Peer: null on the demo hosts.'
+expect:
+  fact: 0

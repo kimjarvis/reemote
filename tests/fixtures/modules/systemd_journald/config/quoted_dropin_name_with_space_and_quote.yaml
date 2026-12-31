@@ -1,0 +1,16 @@
+kwargs:
+  settings:
+  - - Compress
+    - true
+  dropin_name: my drop'conf.conf
+facts:
+  systemd_journald._JournaldDropin path=/etc/systemd/journald.conf.d/my drop'conf.conf: null
+commands:
+- command_type: JournaldConfigUploadCommand
+  content: |
+    [Journal]
+    Compress=yes
+  dest: /tmp/reemote-journald-ec9443d6d45026e2/journald.conf
+- sh -c 'mkdir -p /etc/systemd/journald.conf.d && install -m 0644 /tmp/reemote-journald-ec9443d6d45026e2/journald.conf '"'"'/etc/systemd/journald.conf.d/my drop'"'"'"'"'"'"'"'"'conf.conf'"'"' && rm -rf /tmp/reemote-journald-ec9443d6d45026e2'
+- systemctl restart systemd-journald.service
+reason: /etc/systemd/journald.conf.d/my drop'conf.conf missing or differs, will write

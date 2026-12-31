@@ -1,0 +1,51 @@
+description: Existing duplicate key lines collapse to a single replacement.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/replaces_existing_key_and_collapses_duplicates.yaml
+setup:
+- shell: sysctl -w vm.swappiness=10
+  sudo: true
+- shell: 'sh -c ''mkdir -p /etc && printf %s ''"''"''# head
+
+    vm.swappiness = 5
+
+    vm.swappiness = 6
+
+    # tail
+
+    ''"''"'' > /etc/sysctl.conf && chown root:root /etc/sysctl.conf && chmod 0644 /etc/sysctl.conf'''
+  sudo: true
+teardown:
+- shell: sysctl -w vm.swappiness=60
+  sudo: true
+  check: false
+- shell: rm -f /etc/sysctl.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-4bac2aa6ea0d0640
+  sudo: true
+  check: false
+kwargs:
+  key: vm.swappiness
+  value: 10
+expect:
+  changed: true
+  reason: vm.swappiness already set to 10 at runtime; /etc/sysctl.conf missing or differs for vm.swappiness, will write
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - vm.swappiness
+    equals:
+      vm.swappiness: 10
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.conf
+    equals: '# head
+
+      vm.swappiness = 10
+
+      # tail
+
+      '

@@ -1,0 +1,17 @@
+kwargs:
+  key: net.ipv4.ip_forward
+  value: 1
+  sysctl_file: /etc/sysctl.d/90-network.conf
+facts:
+  sysctl.Sysctl:
+    net.ipv4.ip_forward: 1
+  sysctl.SysctlFile path=/etc/sysctl.d/90-network.conf: null
+commands:
+- command_type: SysctlFileUploadCommand
+  content: 'net.ipv4.ip_forward = 1
+
+    '
+  dest: /tmp/reemote-sysctl-0f7e30a36c5562a7/sysctl.conf
+- sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-0f7e30a36c5562a7/sysctl.conf /etc/sysctl.d/90-network.conf && chown root:root /etc/sysctl.d/90-network.conf && chmod 0644 /etc/sysctl.d/90-network.conf && (! command -v restorecon >/dev/null 2>&1 || restorecon /etc/sysctl.d/90-network.conf) && rm -rf /tmp/reemote-sysctl-0f7e30a36c5562a7'
+- sysctl -p /etc/sysctl.d/90-network.conf
+reason: net.ipv4.ip_forward already set to 1 at runtime; /etc/sysctl.d/90-network.conf missing or differs for net.ipv4.ip_forward, will write

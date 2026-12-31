@@ -1,0 +1,9 @@
+kwargs:
+  interface: eth0
+facts:
+  systemd_networkd.NetworkdLinks:
+    eth0:
+      up: false
+commands:
+- networkctl up eth0
+reason: link eth0 is down, will bring up

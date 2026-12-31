@@ -1,0 +1,10 @@
+arg:
+- /etc/systemd/journald.conf.d/my drop'conf.conf
+command: test -e '/etc/systemd/journald.conf.d/my drop'"'"'conf.conf' && { printf '#reemote-journald-dropin\n'; cat -- '/etc/systemd/journald.conf.d/my drop'"'"'conf.conf'; }
+output: |
+  #reemote-journald-dropin
+  [Journal]
+  Compress=yes
+fact: |
+  [Journal]
+  Compress=yes

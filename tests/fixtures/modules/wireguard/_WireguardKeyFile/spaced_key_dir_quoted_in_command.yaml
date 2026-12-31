@@ -1,0 +1,12 @@
+arg:
+  interface: wg1
+  key_dir: /etc/wg keys'
+  sudo: false
+  su: false
+  doas: false
+command: sh -c 'if [ -e '"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg1.key'"'"' ]; then printf '"'"'present\n'"'"'; stat -c '"'"'%u %g %a'"'"' '"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg1.key'"'"' 2>/dev/null || true; if public=$(wg pubkey < '"'"'/etc/wg keys'"'"'"'"'"'"'"'"'/wg1.key'"'"' 2>/dev/null) && [ -n "$public" ]; then printf '"'"'valid\n'"'"'; else printf '"'"'invalid\n'"'"'; fi; else printf '"'"'absent\n'"'"'; fi'
+output: |
+  absent
+fact:
+  exists: false
+  valid: false

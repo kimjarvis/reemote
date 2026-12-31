@@ -1,0 +1,8 @@
+arg:
+  keys:
+  - kern.evil; whoami
+command: sysctl 'kern.evil; whoami' 2>/dev/null || true
+output:
+- kern.evil; whoami = 7
+fact:
+  kern.evil; whoami: 7

@@ -1,0 +1,26 @@
+description: ruff.config converges with no commands when content and metadata already match.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/config/unchanged_content_and_metadata_noop.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-config-unchanged-content-and-metadata-noop && printf 'line-length = 88\n'
+    > /tmp/reemote-ruff-live/ruff-config-unchanged-content-and-metadata-noop/ruff.toml && chmod 0644 /tmp/reemote-ruff-live/ruff-config-unchanged-content-and-metadata-noop/ruff.toml
+teardown:
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-config-unchanged-content-and-metadata-noop
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  path: /tmp/reemote-ruff-live/ruff-config-unchanged-content-and-metadata-noop/ruff.toml
+  config:
+  - - line-length
+    - 88
+  mode: '0644'
+expect_no_commands: true
+expect:
+  changed: false
+  reason: file /tmp/reemote-ruff-live/ruff-config-unchanged-content-and-metadata-noop/ruff.toml already exists

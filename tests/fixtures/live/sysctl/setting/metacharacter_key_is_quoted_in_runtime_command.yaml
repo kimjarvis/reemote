@@ -1,0 +1,28 @@
+description: Metacharacter key is quoted in sysctl -w and never executed.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/metacharacter_key_is_quoted_in_runtime_command.yaml
+notes: Substituted a semicolon + touch payload in the key; the shell oracle proves the quoting prevents execution. Unknown
+  key is non-convergent.
+teardown:
+- shell: rm -f /tmp/reemote-sysctl-lv-metachar
+  sudo: true
+  check: false
+kwargs:
+  key: kern.evil; touch /tmp/reemote-sysctl-lv-metachar
+  value: 1
+  ignore_errors: true
+  persist: false
+expect:
+  changed: true
+  reason: kern.evil; touch /tmp/reemote-sysctl-lv-metachar not set to 1 at runtime, will apply; persistence skipped (persist=False)
+  facts:
+  - fact: sysctl.Sysctl
+    arg:
+    - - kern.evil; touch /tmp/reemote-sysctl-lv-metachar
+    equals: {}
+  shell:
+  - cmd: test ! -e /tmp/reemote-sysctl-lv-metachar
+idempotence: false

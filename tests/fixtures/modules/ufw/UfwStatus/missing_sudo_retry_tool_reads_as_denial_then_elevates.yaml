@@ -1,0 +1,24 @@
+command: ufw status verbose || sudo -n ufw status verbose
+output: ''
+exit_status: 127
+stderr: 'sh: sudo: not found'
+shell_results:
+  sudo ufw status verbose:
+    stdout: |
+      Status: active
+      Logging: on (low)
+      Default: deny (incoming), allow (outgoing), disabled (routed)
+      New profiles: skip
+
+      To                         Action      From
+      --                         ------      ----
+      22/tcp                     ALLOW IN    Anywhere
+      22/tcp (v6)                ALLOW IN    Anywhere (v6)
+    exit_status: 0
+    stderr: ''
+fact:
+  active: true
+  logging: low
+  default_incoming: deny
+  default_outgoing: allow
+  default_routed: disabled

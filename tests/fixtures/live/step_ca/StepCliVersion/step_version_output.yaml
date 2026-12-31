@@ -1,0 +1,14 @@
+description: StepCliVersion parses the installed step CLI version line across all supported families.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 30
+seeded_from: tests/fixtures/modules/step_ca/StepCliVersion/step_version_output.yaml
+expect:
+  fact: 0.28.2
+  shell:
+  - cmd: command -v step
+    stdout_contains: /step

@@ -1,0 +1,7 @@
+kwargs:
+  provisioner_name: x
+  provisioner_type: bad
+facts: {}
+exception:
+  name: ValueError
+  message: provisioner_type must be ACME, JWK, OIDC, SCEP or X5C

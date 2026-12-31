@@ -1,0 +1,11 @@
+kwargs:
+  key: vm.swappiness
+  value: 10
+  persist: false
+  _doas: true
+elevated: true
+facts:
+  sysctl.Sysctl: {}
+commands:
+- doas -n sysctl -w vm.swappiness=10
+reason: vm.swappiness not set to 10 at runtime, will apply; persistence skipped (persist=False)

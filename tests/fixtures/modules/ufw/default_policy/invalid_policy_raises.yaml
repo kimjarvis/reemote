@@ -1,0 +1,6 @@
+kwargs:
+  policy: drop
+commands: []
+exception:
+  name: ValueError
+  message: policy must be allow, deny or reject (got 'drop')

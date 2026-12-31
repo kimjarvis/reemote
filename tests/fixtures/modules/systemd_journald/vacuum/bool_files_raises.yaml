@@ -1,0 +1,6 @@
+kwargs:
+  files: true
+facts: {}
+exception:
+  name: ValueError
+  message: files must be a non-negative integer

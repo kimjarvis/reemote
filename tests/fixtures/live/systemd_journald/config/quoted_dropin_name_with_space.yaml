@@ -1,0 +1,34 @@
+description: config quotes a drop-in filename containing a space through upload, install, and removal.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+setup:
+- shell: systemctl reset-failed systemd-journald.service
+  sudo: true
+  check: false
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99 reemote live.conf'
+  sudo: true
+  check: false
+kwargs:
+  settings:
+  - - SystemMaxFiles
+    - 50
+  dropin_name: 99 reemote live.conf
+expect:
+  changed: true
+  reason: /etc/systemd/journald.conf.d/99 reemote live.conf missing or differs, will write
+  shell:
+  - cmd: test -f '/etc/systemd/journald.conf.d/99 reemote live.conf'
+  - cmd: grep -Fx 'SystemMaxFiles=50' '/etc/systemd/journald.conf.d/99 reemote live.conf'
+teardown:
+- shell: rm -f -- '/etc/systemd/journald.conf.d/99 reemote live.conf'
+  sudo: true
+  check: false
+- shell: systemctl restart systemd-journald.service
+  sudo: true
+  check: false
+- shell: rmdir -- '/etc/systemd/journald.conf.d' 2>/dev/null || true
+  sudo: true
+  check: false

@@ -1,0 +1,28 @@
+# Live rustup scenario: rustup.RustupToolchains (scoped_fake_home_mixed_channels_sorted)
+# Safety tier: isolated. All state lives under ${RUN_DIR} and is removed by teardown.
+description: RustupToolchains classifies fake scoped toolchains into stable, beta, nightly and custom channels.
+tier: isolated
+seeded_from: tests/fixtures/modules/rustup/RustupToolchains/channel_classification_whole_fields.yaml
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/rt-fake/rustup/toolchains/stable-x86_64-unknown-linux-gnu' '${RUN_DIR}/rt-fake/rustup/toolchains/beta-x86_64-unknown-linux-gnu'
+    '${RUN_DIR}/rt-fake/rustup/toolchains/nightly-2026-05-01-x86_64-unknown-linux-gnu' '${RUN_DIR}/rt-fake/rustup/toolchains/nightlyish'
+  timeout: 30
+arg:
+- ${RUN_DIR}/rt-fake/rustup
+expect:
+  fact:
+    beta-x86_64-unknown-linux-gnu:
+      default: false
+      channel: beta
+    nightly-2026-05-01-x86_64-unknown-linux-gnu:
+      default: false
+      channel: nightly
+    nightlyish:
+      default: false
+      channel: custom
+    stable-x86_64-unknown-linux-gnu:
+      default: false
+      channel: stable
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/rt-fake'
+  timeout: 60

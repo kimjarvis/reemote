@@ -1,0 +1,7 @@
+kwargs:
+  provisioner_name: jwk
+  provisioner_type: JWK
+facts: {}
+exception:
+  name: ValueError
+  message: JWK provisioner creation requires create=True

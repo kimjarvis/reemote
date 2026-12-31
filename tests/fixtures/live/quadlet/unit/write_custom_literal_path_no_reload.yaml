@@ -1,0 +1,25 @@
+description: unit writes to a custom literal path with daemon_reload=False without emitting daemon-reload.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+kwargs:
+  filename: rmtq-live-custom.volume
+  sections:
+  - - Volume
+    - []
+  path: /tmp/reemote-quadlet-live/unit-custom
+  daemon_reload: false
+expect:
+  changed: true
+  reason: quadlet unit /tmp/reemote-quadlet-live/unit-custom/rmtq-live-custom.volume missing or differs from the desired sections
+  shell:
+  - cmd: test -f /tmp/reemote-quadlet-live/unit-custom/rmtq-live-custom.volume
+    exit_status: 0
+teardown:
+- shell: rm -rf -- /tmp/reemote-quadlet-live/unit-custom
+  check: false
+- shell: rmdir -- /tmp/reemote-quadlet-live 2>/dev/null || true
+  check: false

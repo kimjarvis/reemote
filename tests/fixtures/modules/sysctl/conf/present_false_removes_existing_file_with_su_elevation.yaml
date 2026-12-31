@@ -1,0 +1,16 @@
+kwargs:
+  settings:
+  - - vm.swappiness
+    - 10
+  present: false
+  _su: true
+elevated: true
+facts:
+  sysctl.SysctlFile path=/etc/sysctl.d/99-reemote.conf: 'vm.swappiness = 10
+
+    net.ipv4.ip_forward = 1
+
+    '
+commands:
+- su -c 'rm -f /etc/sysctl.d/99-reemote.conf'
+reason: sysctl config /etc/sysctl.d/99-reemote.conf present, will remove

@@ -1,0 +1,29 @@
+description: present=False removes an existing drop-in file.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/conf/present_false_removes_existing_file_with_su_elevation.yaml
+notes: Offline seed used su elevation; the Ubuntu verification host uses sudo, so this scenario elevates with sudo.
+setup:
+- shell: 'sh -c ''mkdir -p /etc/sysctl.d && printf %s ''"''"''vm.swappiness = 10
+
+    ''"''"'' > /etc/sysctl.d/99-reemote.conf && chown root:root /etc/sysctl.d/99-reemote.conf && chmod 0644 /etc/sysctl.d/99-reemote.conf'''
+  sudo: true
+teardown:
+- shell: rm -f /etc/sysctl.d/99-reemote.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-5695ce26790159dc
+  sudo: true
+  check: false
+kwargs:
+  settings:
+  - - vm.swappiness
+    - 10
+  present: false
+expect:
+  changed: true
+  reason: sysctl config /etc/sysctl.d/99-reemote.conf present, will remove
+  shell:
+  - cmd: test ! -e /etc/sysctl.d/99-reemote.conf

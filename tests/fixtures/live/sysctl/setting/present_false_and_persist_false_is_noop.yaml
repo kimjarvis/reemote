@@ -1,0 +1,15 @@
+description: present=False and persist=False is a no-op.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/setting/present_false_and_persist_false_is_noop.yaml
+kwargs:
+  key: vm.swappiness
+  value: 60
+  present: false
+  persist: false
+expect:
+  changed: false
+  reason: runtime value left unchanged (present=False); persistence skipped (persist=False)
+expect_no_commands: true

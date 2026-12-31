@@ -1,0 +1,7 @@
+kwargs:
+  provisioner_name: acme
+facts:
+  step_ca.StepCaConfig config_path=/etc/step-ca/config/ca.json: null
+exception:
+  name: OperationError
+  message: 'CA must be initialized before adding a provisioner: no configuration readable at ''/etc/step-ca/config/ca.json'''

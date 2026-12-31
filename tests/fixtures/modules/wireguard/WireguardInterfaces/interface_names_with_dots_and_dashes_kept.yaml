@@ -1,0 +1,5 @@
+command: sh -c 'wg show interfaces 2>/dev/null || true'
+output: |
+  wg-1.ext
+fact:
+- wg-1.ext

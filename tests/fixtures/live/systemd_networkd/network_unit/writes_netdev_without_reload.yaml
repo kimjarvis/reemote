@@ -1,0 +1,49 @@
+description: Writes a .netdev unit with reload=false; no networkctl reload is chained.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/network_unit/netdev_write_reloads.yaml
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtunit0.netdev
+    present: false
+    reload: false
+  sudo: true
+kwargs:
+  filename: 10-rmtunit0.netdev
+  content: '[NetDev]
+
+    Name=rmtunit0
+
+    Kind=dummy
+
+    '
+  reload: false
+expect:
+  changed: true
+  reason: networkd unit /etc/systemd/network/10-rmtunit0.netdev missing or differs from the content
+  facts:
+  - fact: systemd_networkd.NetworkdUnitFile
+    arg:
+    - /etc/systemd/network/10-rmtunit0.netdev
+    equals: '[NetDev]
+
+      Name=rmtunit0
+
+      Kind=dummy
+
+      '
+  shell:
+  - cmd: stat -c %a /etc/systemd/network/10-rmtunit0.netdev
+    stdout_contains: '644'
+teardown:
+- op: systemd_networkd.network_unit
+  kwargs:
+    filename: 10-rmtunit0.netdev
+    present: false
+    reload: false
+  sudo: true

@@ -1,0 +1,40 @@
+description: ruff.fix applies only the selected F401 fixes when I001 is ignored.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/ruff/fix/all_options_render_and_forward_exact_fact_args.yaml
+requires_egress: true
+timeout: 300
+setup:
+- shell: mkdir -p -- /tmp/reemote-ruff-live/ruff-fix-ignore-excludes-selected-fixable-rule && printf 'import os\nimport json\n\nx
+    = 1\n' > /tmp/reemote-ruff-live/ruff-fix-ignore-excludes-selected-fixable-rule/mod.py
+- op: ruff.installed
+  kwargs:
+    version: 0.17.2
+    installer: uv
+  timeout: 180
+teardown:
+- op: ruff.installed
+  kwargs:
+    present: false
+    installer: uv
+  timeout: 180
+- shell: rm -rf -- /tmp/reemote-ruff-live/ruff-fix-ignore-excludes-selected-fixable-rule
+- shell: rmdir -- /tmp/reemote-ruff-live 2>/dev/null || true
+  check: false
+kwargs:
+  paths:
+  - /tmp/reemote-ruff-live/ruff-fix-ignore-excludes-selected-fixable-rule/mod.py
+  select:
+  - F401
+  - I001
+  ignore:
+  - I001
+expect:
+  changed: true
+  reason: 2 applicable ruff fix(es), will apply them
+  shell:
+  - cmd: grep -qxF 'x = 1' /tmp/reemote-ruff-live/ruff-fix-ignore-excludes-selected-fixable-rule/mod.py && ! grep -qF 'import
+      os' /tmp/reemote-ruff-live/ruff-fix-ignore-excludes-selected-fixable-rule/mod.py && ! grep -qF 'import json' /tmp/reemote-ruff-live/ruff-fix-ignore-excludes-selected-fixable-rule/mod.py

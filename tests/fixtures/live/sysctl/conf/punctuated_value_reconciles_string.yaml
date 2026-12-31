@@ -1,0 +1,41 @@
+description: Punctuated configured value reconciles the raw runtime string.
+tier: system-wide
+families:
+- Ubuntu
+sudo: true
+seeded_from: tests/fixtures/modules/sysctl/conf/punctuated_value_reconciles_string.yaml
+notes: Ubuntu baseline kernel.core_pattern is the simple string 'core', so this uses kernel.domainname whose live value '(none)'
+  is punctuated.
+setup:
+- shell: 'sh -c ''mkdir -p /etc/sysctl.d && printf %s ''"''"''kernel.domainname = (none)
+
+    ''"''"'' > /etc/sysctl.d/99-coredump.conf && chown root:root /etc/sysctl.d/99-coredump.conf && chmod 0644 /etc/sysctl.d/99-coredump.conf'''
+  sudo: true
+teardown:
+- shell: rm -f /etc/sysctl.d/99-coredump.conf
+  sudo: true
+  check: false
+- shell: rm -rf /tmp/reemote-sysctl-5b9d7dd83415e603
+  sudo: true
+  check: false
+kwargs:
+  settings:
+  - - kernel.domainname
+    - (none)
+  sysctl_file: /etc/sysctl.d/99-coredump.conf
+expect:
+  changed: false
+  reason: sysctl config already up to date (/etc/sysctl.d/99-coredump.conf)
+  facts:
+  - fact: sysctl.SysctlFile
+    arg:
+    - /etc/sysctl.d/99-coredump.conf
+    equals: 'kernel.domainname = (none)
+
+      '
+  - fact: sysctl.Sysctl
+    arg:
+    - - kernel.domainname
+    equals:
+      kernel.domainname: (none)
+expect_no_commands: true

@@ -1,0 +1,7 @@
+kwargs:
+  advertise_routes: []
+  advertise_exit_node: false
+  ipv6: true
+facts: {}
+commands: []
+reason: IP forwarding not needed without advertised routes or an exit node

@@ -1,0 +1,3 @@
+command: if command -v step >/dev/null 2>&1 && test -f /etc/step-ca/certs/root_ca.crt; then step certificate inspect --format json -- /etc/step-ca/certs/root_ca.crt; fi
+output: ''
+fact: null

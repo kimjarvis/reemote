@@ -1,0 +1,14 @@
+elevated: true
+kwargs:
+  _doas: true
+  running: false
+  enabled: false
+facts:
+  wireguard.WireguardServiceState interface=wg0:
+    active: true
+    enabled: true
+    enablement: enabled
+commands:
+- doas -n systemctl stop wg-quick@wg0.service
+- doas -n systemctl disable wg-quick@wg0.service
+reason: wg0 active, will stop; wg0 boot state differs, will disable

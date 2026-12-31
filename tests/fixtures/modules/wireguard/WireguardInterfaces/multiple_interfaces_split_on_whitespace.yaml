@@ -1,0 +1,6 @@
+command: sh -c 'wg show interfaces 2>/dev/null || true'
+output: |
+  wg0 wg1
+fact:
+- wg0
+- wg1

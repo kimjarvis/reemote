@@ -1,0 +1,14 @@
+kwargs:
+  _sudo: true
+  level: full
+elevated: true
+facts:
+  ufw.UfwStatus:
+    active: true
+    logging: low
+    default_incoming: deny
+    default_outgoing: allow
+    default_routed: disabled
+commands:
+- sudo ufw logging full
+reason: ufw logging will be set to full

@@ -1,0 +1,11 @@
+kwargs:
+  interface: wg-1
+facts:
+  wireguard.WireguardServiceState interface=wg-1:
+    active: false
+    enabled: false
+    enablement: disabled
+commands:
+- systemctl start wg-quick@wg-1.service
+- systemctl enable wg-quick@wg-1.service
+reason: wg-1 inactive, will start; wg-1 boot state differs, will enable

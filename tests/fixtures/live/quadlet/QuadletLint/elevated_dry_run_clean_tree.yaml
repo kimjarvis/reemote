@@ -1,0 +1,12 @@
+description: QuadletLint elevated dry-runs a clean source tree with no diagnostics.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+sudo: true
+arg:
+- true
+expect:
+  fact: []

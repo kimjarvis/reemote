@@ -1,0 +1,37 @@
+kwargs:
+  filename: 20-eth0.network
+  content: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes
+
+    '
+facts:
+  systemd_networkd.NetworkdUnitFile path=/etc/systemd/network/20-eth0.network: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes'
+commands:
+- command_type: NetworkdFileUploadCommand
+  content: '[Match]
+
+    Name=eth0
+
+
+    [Network]
+
+    DHCP=yes
+
+    '
+  dest: /tmp/reemote-systemd-networkd-bf27455dab7f974a/20-eth0.network
+- sh -c 'mkdir -p /etc/systemd/network && cp /tmp/reemote-systemd-networkd-bf27455dab7f974a/20-eth0.network /etc/systemd/network/20-eth0.network && chmod 0644 /etc/systemd/network/20-eth0.network && rm -rf /tmp/reemote-systemd-networkd-bf27455dab7f974a'
+- networkctl reload
+reason: networkd unit /etc/systemd/network/20-eth0.network missing or differs from the content

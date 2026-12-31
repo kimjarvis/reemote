@@ -1,0 +1,19 @@
+command: ufw app list || sudo -n ufw app list
+output: ''
+exit_status: 1
+stderr: 'sudo: a password is required'
+shell_results:
+  sudo ufw app list:
+    stdout: |
+      Available applications:
+        Nginx Full
+        Nginx HTTP
+        Nginx HTTPS
+        OpenSSH
+    exit_status: 0
+    stderr: ''
+fact:
+- Nginx Full
+- Nginx HTTP
+- Nginx HTTPS
+- OpenSSH

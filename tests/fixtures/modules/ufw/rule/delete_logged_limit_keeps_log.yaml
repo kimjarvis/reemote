@@ -1,0 +1,25 @@
+facts:
+  ufw.UfwRules:
+  - number: 1
+    action: LIMIT
+    direction: IN
+    log: true
+    v6: false
+    to_addr: Anywhere
+    port: '2222'
+    protocol: tcp
+    app: ''
+    from_addr: Anywhere
+    from_port: ''
+    interface: ''
+    interface_out: ''
+    comment: ''
+kwargs:
+  action: limit
+  port: 2222
+  protocol: tcp
+  log: true
+  present: false
+commands:
+- ufw delete limit in log proto tcp from any to any port 2222
+reason: ufw rule will be deleted

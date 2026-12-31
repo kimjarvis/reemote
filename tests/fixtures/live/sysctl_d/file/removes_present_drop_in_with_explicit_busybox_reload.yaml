@@ -1,0 +1,25 @@
+description: Removing a present drop-in with busybox true forces the explicit sysctl -p precedence walk without
+  probing.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/sysctl_d/file/removes_existing_file_busybox_reload.yaml
+requires_egress: false
+sudo: true
+setup:
+- shell: sh -c 'mkdir -p -- /etc/sysctl.d && printf %s dm0uc3dhcHBpbmVzcyA9IDYwCg== | base64 -d > /etc/sysctl.d/99-reemote-lv-sysctl-bb.conf'
+  sudo: true
+  check: true
+kwargs:
+  path: /etc/sysctl.d/99-reemote-lv-sysctl-bb.conf
+  present: false
+  busybox: true
+expect:
+  changed: true
+  reason: sysctl.d file /etc/sysctl.d/99-reemote-lv-sysctl-bb.conf present, will remove
+  shell:
+  - cmd: test ! -e /etc/sysctl.d/99-reemote-lv-sysctl-bb.conf
+teardown:
+- shell: rm -f -- /etc/sysctl.d/99-reemote-lv-sysctl-bb.conf
+  sudo: true
+  check: false

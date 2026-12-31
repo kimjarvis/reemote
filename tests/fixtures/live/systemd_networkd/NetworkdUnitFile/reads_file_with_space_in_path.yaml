@@ -1,0 +1,30 @@
+description: A path containing a space is shell-quoted before the file is read.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/systemd_networkd/NetworkdUnitFile/quotes_path_with_space_and_semicolon.yaml
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p '${RUN_DIR}/unit file'
+  check: true
+- shell: printf %s W01hdGNoXQpPcmlnaW5hbE5hbWU9cm10dW5pdDAKCltMaW5rXQpNQUNBZGRyZXNzUG9saWN5PW5vbmUK | base64 -d > '${RUN_DIR}/unit file/10 rmt.link'
+  check: true
+arg:
+- ${RUN_DIR}/unit file/10 rmt.link
+expect:
+  fact: '[Match]
+
+    OriginalName=rmtunit0
+
+
+    [Link]
+
+    MACAddressPolicy=none
+
+    '
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/unit file'
+  check: false

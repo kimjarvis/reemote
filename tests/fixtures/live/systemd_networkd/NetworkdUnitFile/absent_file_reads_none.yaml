@@ -1,0 +1,14 @@
+description: A missing unit path reads as None rather than empty content.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/systemd_networkd/NetworkdUnitFile/absent_file_reads_none.yaml
+requires_egress: false
+timeout: 60
+arg:
+- ${RUN_DIR}/unitfile-missing/absent.network
+expect:
+  fact: null
+  allow_none: true

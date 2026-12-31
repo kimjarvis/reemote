@@ -1,0 +1,15 @@
+description: flush always runs journalctl --flush as a stateless synchronization action.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+sudo: true
+timeout: 60
+expect:
+  changed: true
+  reason: journal flush requested
+  shell:
+  - cmd: LC_ALL=C journalctl --disk-usage
+    stdout_contains: take up
+idempotence: false
+notes: 'flush is stateless: the operation always yields journalctl --flush.'

@@ -1,0 +1,31 @@
+description: StepCaInitialized retries stat elevation when the parent directory denies traversal.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+sudo: true
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/protected-init/config'
+  check: true
+- shell: printf %s e30K | base64 -d > '${RUN_DIR}/protected-init/config/ca.json'
+  check: true
+- shell: chown -R root:root '${RUN_DIR}/protected-init'
+  check: true
+  sudo: true
+- shell: chmod 0700 '${RUN_DIR}/protected-init'
+  check: true
+  sudo: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/protected-init'
+  check: false
+  sudo: true
+seeded_from: tests/fixtures/modules/step_ca/StepCaInitialized/permission_denied_retries_elevated.yaml
+arg:
+- ${RUN_DIR}/protected-init/config/ca.json
+expect:
+  fact: true
+  shell:
+  - cmd: stat -c '%U %a' '${RUN_DIR}/protected-init'
+    stdout_contains: root 700

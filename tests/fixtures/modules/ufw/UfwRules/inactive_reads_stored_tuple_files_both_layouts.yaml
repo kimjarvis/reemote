@@ -1,0 +1,122 @@
+command: ufw status numbered || sudo -n ufw status numbered
+output: |
+  Status: inactive
+shell_results:
+  ? 'sh -c ''r=0; for f in /etc/ufw/user.rules /etc/ufw/user6.rules /var/lib/ufw/user.rules /var/lib/ufw/user6.rules; do [
+    -f "$f" ] || continue; grep -H "### tuple ###" "$f" || r=$?; done; exit $r'' || sudo -n sh -c ''r=0; for f in /etc/ufw/user.rules
+    /etc/ufw/user6.rules /var/lib/ufw/user.rules /var/lib/ufw/user6.rules; do [ -f "$f" ] || continue; grep -H "### tuple
+    ###" "$f" || r=$?; done; exit $r'''
+  : stdout: |
+      /etc/ufw/user.rules:### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in comment=687474702d696e
+      /etc/ufw/user.rules:### tuple ### deny udp 53 0.0.0.0/0 any 0.0.0.0/0 out_lo
+      /etc/ufw/user.rules:### tuple ### route:allow_log tcp 80 0.0.0.0/0 any 192.0.2.0/24 in_eth0!out_eth1
+      /etc/ufw/user.rules:### tuple ### route:allow udp 53 0.0.0.0/0 any 0.0.0.0/0 out_eth1
+      /var/lib/ufw/user.rules:### tuple ### allow tcp 80,443 0.0.0.0/0 any 0.0.0.0/0 Nginx%20Full - in
+      /var/lib/ufw/user.rules:### tuple ### allow tcp 22 0.0.0.0/0 any 192.0.2.0/24 - OpenSSH in
+      /etc/ufw/user6.rules:### tuple ### allow tcp 22 ::/0 any ::/0 in
+      /etc/ufw/user.rules:# not a tuple
+      /etc/ufw/user.rules:### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 fwd
+      /etc/ufw/user.rules:### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in comment=zz
+      /etc/ufw/user.rules:### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 a b c d
+      /etc/ufw/user.rules:### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in_eth0!out_eth1
+    exit_status: 0
+    stderr: ''
+fact:
+- number: 1
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: '22'
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: http-in
+- number: 2
+  action: DENY
+  direction: OUT
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: '53'
+  protocol: udp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: lo
+  interface_out: ''
+  comment: ''
+- number: 3
+  action: ALLOW
+  direction: FWD
+  log: true
+  v6: false
+  to_addr: Anywhere
+  port: '80'
+  protocol: tcp
+  app: ''
+  from_addr: 192.0.2.0/24
+  from_port: ''
+  interface: eth0
+  interface_out: eth1
+  comment: ''
+- number: 4
+  action: ALLOW
+  direction: FWD
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: '53'
+  protocol: udp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: eth1
+  comment: ''
+- number: 5
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: ''
+  protocol: ''
+  app: Nginx Full
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 6
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: false
+  to_addr: Anywhere
+  port: '22'
+  protocol: ''
+  app: ''
+  from_addr: 192.0.2.0/24
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''
+- number: 7
+  action: ALLOW
+  direction: IN
+  log: false
+  v6: true
+  to_addr: Anywhere
+  port: '22'
+  protocol: tcp
+  app: ''
+  from_addr: Anywhere
+  from_port: ''
+  interface: ''
+  interface_out: ''
+  comment: ''

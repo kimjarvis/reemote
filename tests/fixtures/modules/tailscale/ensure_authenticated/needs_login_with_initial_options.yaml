@@ -1,0 +1,20 @@
+kwargs:
+  auth_key: tskey-auth-abc123
+  hostname: node
+  login_server: https://login.example.ts.net
+  advertise_tags:
+  - tag:one
+  - tag:two
+facts:
+  tailscale.TailscaleStatus doas=False, su=False, sudo=False:
+    backend_state: NeedsLogin
+    self_dns_name: ''
+    tailscale_ips: []
+    current_tailnet: ''
+    online: false
+commands:
+- command_type: TailscaleAuthUploadCommand
+  auth_key: tskey-auth-abc123
+  dest: /tmp/reemote-tailscale-auth-3eb6964c8ef273bc/authkey
+- sh -c 'tailscale up --authkey=file:/tmp/reemote-tailscale-auth-3eb6964c8ef273bc/authkey --hostname=node --login-server=https://login.example.ts.net --advertise-tags=tag:one,tag:two; rc=$?; rm -rf -- /tmp/reemote-tailscale-auth-3eb6964c8ef273bc; exit $rc'
+reason: Tailscale state is NeedsLogin, will authenticate with the supplied key

@@ -1,0 +1,28 @@
+facts:
+  wireguard.WireguardInterfaces doas=False, su=False, sudo=False:
+  - wg0
+  wireguard.WireguardConfig doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: |
+    [Interface]
+    Address = 10.0.0.1/24
+    PrivateKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    ListenPort = 51820
+    MTU = 1420
+
+    [Peer]
+    PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    AllowedIPs = 10.0.0.2/32, fd00::2/128
+    Endpoint = vpn.example.test:51820
+    PersistentKeepalive = 25
+  wireguard.WireguardPeers doas=False, interface=wg0, su=False, sudo=False:
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:
+      allowed_ips:
+      - 10.0.0.2/32
+      - fd00::2/128
+      endpoint: 203.0.113.1:51820
+      persistent_keepalive: 25
+      latest_handshake: null
+      transfer_rx: 0
+      transfer_tx: 0
+  wireguard._WireguardPeerConfigChecksum doas=False, interface=wg0, su=False, sudo=False: c79880d09308b487a9504b544c144a13a750158c0d0e5d006b5b0483486cbe46
+commands: []
+reason: wg0 peers already up to date

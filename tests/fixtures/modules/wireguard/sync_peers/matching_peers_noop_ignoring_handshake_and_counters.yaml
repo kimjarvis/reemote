@@ -1,0 +1,21 @@
+facts:
+  wireguard.WireguardInterfaces doas=False, su=False, sudo=False:
+  - wg0
+  wireguard.WireguardConfig doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: |
+    [Interface]
+    PrivateKey = @REEMOTE_PRIVATE_KEY@
+
+    [Peer]
+    PublicKey = AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+    AllowedIPs = 10.0.0.2/32
+  wireguard.WireguardPeers doas=False, interface=wg0, su=False, sudo=False:
+    AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=:
+      allowed_ips:
+      - 10.0.0.2/32
+      endpoint: null
+      persistent_keepalive: 0
+      latest_handshake: 123
+      transfer_rx: 5
+      transfer_tx: 9
+commands: []
+reason: wg0 peers already up to date

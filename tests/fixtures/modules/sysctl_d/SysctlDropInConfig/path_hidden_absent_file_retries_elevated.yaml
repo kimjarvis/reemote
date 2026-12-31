@@ -1,0 +1,11 @@
+arg:
+  file_path: /etc/sysctl.d/50-network.conf
+command: sh -c 'test -f /etc/sysctl.d/50-network.conf && { printf "#reemote-sysctl-d-content\n"; cat -- /etc/sysctl.d/50-network.conf || printf "#reemote-sysctl-d-unreadable\n"; } || true'
+output: ''
+shell_results:
+  ? if [ -e /etc/sysctl.d ]; then [ -x /etc/sysctl.d ] || printf "#reemote-sysctl-d-path-hidden\n"; elif [ -e /etc ]; then [ -x /etc ] || printf "#reemote-sysctl-d-path-hidden\n"; fi
+  : "#reemote-sysctl-d-path-hidden\n"
+  ? sudo sh -c 'test -f /etc/sysctl.d/50-network.conf && { printf "#reemote-sysctl-d-content\n"; cat -- /etc/sysctl.d/50-network.conf || printf "#reemote-sysctl-d-unreadable\n"; } || true'
+  : "#reemote-sysctl-d-content\nvm.swappiness = 30\n"
+fact:
+  vm.swappiness: '30'

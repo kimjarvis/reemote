@@ -1,0 +1,16 @@
+description: QuadletGeneratedUnits user_mode queries the per-user systemd manager.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 30
+arg:
+- - systemd-journald.service
+- true
+expect:
+  fact:
+    systemd-journald.service:
+      load: not-found
+      active: inactive
+      enabled: ''

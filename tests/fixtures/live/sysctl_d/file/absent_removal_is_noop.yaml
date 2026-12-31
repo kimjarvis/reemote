@@ -1,0 +1,23 @@
+description: Removing a drop-in that is already absent is a no-op with no commands.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+seeded_from: tests/fixtures/modules/sysctl_d/file/absent_file_noop.yaml
+requires_egress: false
+setup:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-absent
+  check: true
+kwargs:
+  path: /tmp/reemote-sysctl-d-iso/file-absent/50-net.conf
+  present: false
+  apply: false
+  dir_path: /tmp/reemote-sysctl-d-iso/file-absent
+expect:
+  changed: false
+  reason: sysctl.d file already absent (/tmp/reemote-sysctl-d-iso/file-absent/50-net.conf)
+expect_no_commands: true
+teardown:
+- shell: rm -rf -- /tmp/reemote-sysctl-d-iso/file-absent
+  check: false

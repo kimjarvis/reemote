@@ -1,0 +1,8 @@
+arg:
+  interface: wg0
+  sudo: false
+  su: false
+  doas: false
+command: sh -c 'if [ -e /var/lib/reemote/wireguard/wg0.peer-sha256 ]; then cat -- /var/lib/reemote/wireguard/wg0.peer-sha256; fi'
+output: "  \n\t"
+fact: null

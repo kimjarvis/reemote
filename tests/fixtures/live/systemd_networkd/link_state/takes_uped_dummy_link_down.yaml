@@ -1,0 +1,31 @@
+description: Takes a dummy interface that is up down with networkctl down.
+tier: system-wide
+families:
+- Ubuntu
+seeded_from: tests/fixtures/modules/systemd_networkd/link_state/takes_an_up_interface_down.yaml
+requires_egress: false
+timeout: 120
+sudo: true
+setup:
+- shell: ip link add rmtlk1 type dummy
+  sudo: true
+  check: true
+- shell: ip link set rmtlk1 up
+  sudo: true
+  check: true
+kwargs:
+  interface: rmtlk1
+  up: false
+expect:
+  changed: true
+  reason: link rmtlk1 is up, will bring down
+  facts:
+  - fact: systemd_networkd.NetworkdLinks
+    contains:
+      rmtlk1:
+        type: ether
+        up: false
+teardown:
+- shell: ip link del rmtlk1
+  sudo: true
+  check: false

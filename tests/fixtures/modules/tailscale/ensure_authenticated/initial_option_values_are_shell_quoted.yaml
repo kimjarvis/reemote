@@ -1,0 +1,19 @@
+kwargs:
+  auth_key: top-secret
+  hostname: node; echo unsafe
+  login_server: https://login.example.ts.net/x y
+  advertise_tags:
+  - tag:one
+facts:
+  tailscale.TailscaleStatus doas=False, su=False, sudo=False:
+    backend_state: Unknown
+    self_dns_name: ''
+    tailscale_ips: []
+    current_tailnet: ''
+    online: false
+commands:
+- command_type: TailscaleAuthUploadCommand
+  auth_key: top-secret
+  dest: /tmp/reemote-tailscale-auth-190aec7389a3b0b5/authkey
+- sh -c 'tailscale up --authkey=file:/tmp/reemote-tailscale-auth-190aec7389a3b0b5/authkey '"'"'--hostname=node; echo unsafe'"'"' '"'"'--login-server=https://login.example.ts.net/x y'"'"' --advertise-tags=tag:one; rc=$?; rm -rf -- /tmp/reemote-tailscale-auth-190aec7389a3b0b5; exit $rc'
+reason: Tailscale state is Unknown, will authenticate with the supplied key

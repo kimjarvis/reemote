@@ -1,0 +1,12 @@
+elevated: true
+kwargs:
+  _su: true
+facts:
+  wireguard.WireguardServiceState interface=wg0:
+    active: false
+    enabled: false
+    enablement: disabled
+commands:
+- su -c 'systemctl start wg-quick@wg0.service'
+- su -c 'systemctl enable wg-quick@wg0.service'
+reason: wg0 inactive, will start; wg0 boot state differs, will enable

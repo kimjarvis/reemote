@@ -1,0 +1,31 @@
+description: prune removes stale source files in sorted order and keeps listed units.
+tier: system-wide
+families:
+- Ubuntu
+- RedHat
+requires_egress: false
+timeout: 60
+setup:
+- shell: mkdir -p -- /tmp/reemote-quadlet-live/prune-custom
+- shell: touch -- /tmp/reemote-quadlet-live/prune-custom/keep.container /tmp/reemote-quadlet-live/prune-custom/stale-a.network
+    /tmp/reemote-quadlet-live/prune-custom/stale-b.volume
+kwargs:
+  path: /tmp/reemote-quadlet-live/prune-custom
+  keep_units:
+  - keep.container
+  daemon_reload: false
+expect:
+  changed: true
+  reason: 'removing 2 unmanaged quadlet unit(s) from /tmp/reemote-quadlet-live/prune-custom: stale-a.network, stale-b.volume'
+  shell:
+  - cmd: test ! -e /tmp/reemote-quadlet-live/prune-custom/stale-a.network
+    exit_status: 0
+  - cmd: test ! -e /tmp/reemote-quadlet-live/prune-custom/stale-b.volume
+    exit_status: 0
+  - cmd: test -f /tmp/reemote-quadlet-live/prune-custom/keep.container
+    exit_status: 0
+teardown:
+- shell: rm -rf -- /tmp/reemote-quadlet-live/prune-custom
+  check: false
+- shell: rmdir -- /tmp/reemote-quadlet-live 2>/dev/null || true
+  check: false

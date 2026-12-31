@@ -1,0 +1,24 @@
+description: ensure_provisioner raises OperationError when the CA configuration file is absent.
+tier: isolated
+families:
+- Ubuntu
+- RedHat
+- Alpine
+requires_egress: false
+timeout: 45
+setup:
+- shell: mkdir -p -- '${RUN_DIR}/prov-missing/config'
+  check: true
+teardown:
+- shell: rm -rf -- '${RUN_DIR}/prov-missing'
+  check: false
+seeded_from: tests/fixtures/modules/step_ca/ensure_provisioner/rejects_uninitialized_ca.yaml
+kwargs:
+  provisioner_name: orphan
+  provisioner_type: ACME
+  ca_config: ${RUN_DIR}/prov-missing/config/ca.json
+  ca_url: https://localhost:18443
+expect_exception:
+  name: OperationError
+  phase: collect
+  message_contains: CA must be initialized

@@ -1,0 +1,6 @@
+kwargs: {}
+facts:
+  sysctl_d._BusyboxSysctl: false
+commands:
+- sysctl --system
+reason: will reload the system sysctl configuration

@@ -1,0 +1,8 @@
+kwargs:
+  listen_port: 0
+facts:
+  wireguard._WireguardConfigTemplate doas=False, interface=wg0, key_dir=/etc/wireguard, su=False, sudo=False: null
+commands: []
+exception:
+  name: ValueError
+  message: listen_port must be between 1 and 65535
